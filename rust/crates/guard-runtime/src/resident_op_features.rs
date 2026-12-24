@@ -131,6 +131,7 @@ pub(crate) const RESIDENT_OP_FEATURES: &[&str] = &[
     guard_contracts::GUARD_STORE_FEATURE,
     crate::guard_store_local_cli_history_replay::FEATURE,
     crate::guard_store_policy_projection::FEATURE,
+    crate::guard_store_fleet_posture_state::CLI_STATUS_FEATURE,
     guard_contracts::APPROVAL_GATE_FEATURE,
     guard_contracts::PACKAGE_AUTHORITY_FEATURE,
     guard_contracts::PACKAGE_INTENT_EXTRACT_FEATURE,

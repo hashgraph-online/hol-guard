@@ -21,6 +21,7 @@ const LAST_SENT_KEY: &str = "fleet_posture_last";
 const SETTINGS_KEY: &str = "fleet_posture_settings";
 /// `FORCE_FULL_STATE_KEY`.
 const FORCE_FULL_KEY: &str = "fleet_posture_force_full";
+pub(crate) const CLI_STATUS_FEATURE: &str = "guard-store-cloud-cli-status-v1";
 
 /// Whether `method` is one of the fleet posture state methods.
 pub(crate) fn handles(method: &str) -> bool {
@@ -88,12 +89,41 @@ pub(crate) fn state_method(connection: &Connection, args: &Args<'_>) -> StoreRes
     let opted_out = object_row(connection, SETTINGS_KEY)?
         .is_some_and(|row| row.get("enabled") == Some(&Value::Bool(false)));
     let last_sent = object_row(connection, LAST_SENT_KEY)?;
+    let full = full_inventory_requested(connection)?;
+    // This feature is opt-in by field presence. Unlike Args::raw, direct
+    // lookup distinguishes absent (legacy) from explicit null (invalid).
+    if let Some(view) = args.0.get("cli_status") {
+        if args.raw("status_projection") != Some(&Value::Bool(true)) {
+            return value_error("invalid_cli_status");
+        }
+        let Some(view) = view.as_object().filter(|view| view.len() == 2) else {
+            return value_error("invalid_cli_status");
+        };
+        let (Some(managed), Some(now)) = (
+            view.get("managed").and_then(Value::as_bool),
+            view.get("generated_at").and_then(Value::as_str),
+        ) else {
+            return value_error("invalid_cli_status");
+        };
+        // Reuse the existing Cloud row reader inside this same deferred
+        // transaction. Its malformed/missing-row behavior is unchanged;
+        // unrelated status rows never leave the resident in this view.
+        let cloud = crate::guard_store_cloud_status_rows::rows_method(connection)?;
+        return Ok(json!({
+            "generated_at": now,
+            "last_sync_at": cloud["last_sync_at"],
+            "fleet_posture": {
+                "reporting": if opted_out && !managed { "minimal" } else { "full" },
+                "managed": managed,
+                "opt_out_ignored": opted_out && managed,
+                "full_inventory_requested": full,
+                "last_sent": last_sent_status(last_sent.as_ref()),
+            },
+        }));
+    }
     let mut state = Map::new();
     state.insert("opted_out".into(), json!(opted_out));
-    state.insert(
-        "full_inventory_requested".into(),
-        json!(full_inventory_requested(connection)?),
-    );
+    state.insert("full_inventory_requested".into(), json!(full));
     if args.raw("status_projection") == Some(&Value::Bool(true)) {
         state.insert(
             "last_sent_status".into(),

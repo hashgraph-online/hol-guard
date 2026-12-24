@@ -32,6 +32,7 @@ GUARD_STORE_FEATURE = "guard-store-v1"
 CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
 POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
 POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
+CLOUD_CLI_STATUS_FEATURE = "guard-store-cloud-cli-status-v1"
 _POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _REQUEST_SCHEMA = "guard-store-request.v1"
@@ -160,6 +161,7 @@ def native_guard_store_call(
 
     projection = method in _POLICY_PROJECTION_METHODS
     claim_binding = method == "policy_claim_bundle_binding"
+    cloud_cli_status = method == "fleet_posture_state" and "cli_status" in args
     # These read-only methods must not mint the master signing key as a
     # side effect of transport preparation. A lost verifier fails the call.
     if projection or claim_binding:
@@ -204,6 +206,11 @@ def native_guard_store_call(
     required_feature = POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE
     if claim_binding:
         required_feature = POLICY_CLAIM_BINDING_FEATURE
+    elif cloud_cli_status:
+        required_feature = CLOUD_CLI_STATUS_FEATURE
+        capabilities = runtime_status.capabilities
+        if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
+            raise _unavailable("native_guard_store_unavailable")
     elif method == "consumer_artifact_history":
         required_feature = CONSUMER_HISTORY_FEATURE
         capabilities = runtime_status.capabilities
