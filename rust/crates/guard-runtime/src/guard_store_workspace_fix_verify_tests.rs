@@ -116,7 +116,7 @@ fn an_oversized_native_verification_refuses_before_mutating_any_row() {
 }
 
 #[test]
-fn expensive_verification_preserves_the_legacy_path_without_partial_settlement() {
+fn expensive_verification_defers_without_partial_settlement() {
     let connection = store();
     for index in 0..600 {
         proposal(&connection, &format!("p{index:05}"), "applied", 1, "");

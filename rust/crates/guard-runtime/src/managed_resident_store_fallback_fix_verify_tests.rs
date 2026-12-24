@@ -47,10 +47,16 @@ fn only_a_bound_unknown_write_refusal_allows_the_old_verifier() {
     let answer = reply_value(&payload, &response, soon());
     assert_eq!(answer["status"], "ok");
     assert_eq!(answer["code"], "ok");
-    assert_eq!(answer["payload"], false);
+    assert_eq!(answer["payload"], "workspace_fix_verification_unsupported");
     assert_eq!(answer["request_id"], response["request_id"]);
     assert_eq!(answer["request_sha256"], response["request_sha256"]);
     assert_eq!(answer["outbox_generation"], Value::Null);
+
+    let mut current_refusal = response.clone();
+    current_refusal["status"] = json!("ok");
+    current_refusal["code"] = json!("ok");
+    current_refusal["payload"] = json!(false);
+    assert_eq!(reply_value(&payload, &current_refusal, soon()), current_refusal);
 
     let mut explicit_null = response.clone();
     explicit_null["outbox_generation"] = Value::Null;

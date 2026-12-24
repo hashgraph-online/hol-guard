@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from codex_plugin_scanner.guard import workspace_assessment_fix_proposals as fixes
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable, _unavailable
@@ -253,7 +254,7 @@ def test_verdicts_are_settled_by_the_native_store(monkeypatch: pytest.MonkeyPatc
     ]
 
 
-@pytest.mark.parametrize("answer", [True, False, None, 1])
+@pytest.mark.parametrize("answer", [True, False, "workspace_fix_verification_unsupported", None, 1, 0, "other"])
 def test_single_transaction_verification_dispatch(monkeypatch: pytest.MonkeyPatch, answer: object) -> None:
     monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
     legacy: list[str] = []
@@ -264,7 +265,7 @@ def test_single_transaction_verification_dispatch(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(fixes, "_settle_against_newest", old)
     store = _Store([True, answer])
-    if answer is True or answer is False:
+    if isinstance(answer, bool) or answer == "workspace_fix_verification_unsupported":
         fixes.verify_proposals(store, KEYS, now_ms=40)
     else:
         with pytest.raises(RuntimeError, match="verify_workspace_fix_proposals"):
@@ -276,7 +277,7 @@ def test_single_transaction_verification_dispatch(monkeypatch: pytest.MonkeyPatc
             {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key, "now_ms": 40},
         ),
     ]
-    assert legacy == (["old"] if answer is False else [])
+    assert legacy == (["old"] if answer == "workspace_fix_verification_unsupported" else [])
 
 
 def test_older_verifier_remains_available_before_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -365,7 +366,7 @@ def test_no_pending_proposals_still_refuses_a_malformed_latest_run(monkeypatch: 
     ]
 
 
-def test_prebegin_no_write_refusal_keeps_historical_runner_limit_behavior(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_bound_foreign_write_refusal_keeps_historical_runner_limit_behavior(monkeypatch: pytest.MonkeyPatch) -> None:
     from codex_plugin_scanner.guard import native_runner_authority as runner
 
     monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
@@ -388,17 +389,37 @@ def test_prebegin_no_write_refusal_keeps_historical_runner_limit_behavior(monkey
         "state": "applied",
         "verification_run_id": None,
     }
-    # A positive probe, then an authenticated before-BEGIN refusal. The old
-    # runner's explicit bound failure leaves the proposal list readable and
-    # does not send its settlement write.
+    # A positive probe, then an exact authenticated foreign unknown-method
+    # marker permits the older runner; its size refusal must not settle.
     listed_row = _row(state="applied", diff_text=None, applied_at_ms=4)
-    store = _Store([True, False, {"items": [pending], "next": None}, {"items": [listed_row], "next": None}])
+    store = _Store(
+        [
+            True,
+            "workspace_fix_verification_unsupported",
+            {"items": [pending], "next": None},
+            {"items": [listed_row], "next": None},
+        ]
+    )
     listed = fixes.list_proposals(store, KEYS, now_ms=40)
     assert len(listed) == 1 and listed[0]["proposal_id"] == "p1" and listed[0]["state"] == "applied"
     assert [method for method, _args in store.calls] == [
         "workspace_fix_verification_pending",
         "verify_workspace_fix_proposals",
         "list_workspace_fix_proposals_to_verify",
+        "list_workspace_fix_proposals",
+    ]
+
+
+def test_native_budget_refusal_only_reads_the_proposal_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
+    row = _row(state="applied", diff_text=None, applied_at_ms=4)
+    store = _Store([True, False, {"items": [row], "next": None}])
+    [listed] = fixes.list_proposals(store, KEYS, now_ms=40)
+    assert listed["state"] == "applied"
+    assert listed["verification_run_id"] is None and listed["verified_at_ms"] is None
+    assert [method for method, _args in store.calls] == [
+        "workspace_fix_verification_pending",
+        "verify_workspace_fix_proposals",
         "list_workspace_fix_proposals",
     ]
 

@@ -19,9 +19,9 @@ mod wire;
 #[path = "guard_store_workspace_fix_verify_work.rs"]
 mod work;
 
-// A request that will not fit the historical runner frame can use the old
-// transport after a bound, explicitly non-mutating response. Keep work inside
-// the SQLite write transaction bounded; do not partially verify a page.
+// Keep the complete verification within the historical runner frame and a
+// bounded SQLite write transaction. A refusal never permits partial settlement
+// or replay through the older verifier.
 const MAX_ROWS: usize = 4096;
 // Keep room for the prior envelope's actual host path and canonical escaping.
 const FRAME_RESERVE: usize = 1024 * 1024;
@@ -31,8 +31,8 @@ pub(crate) const FEATURE: &str = "workspace-fix-verification-store-v1";
 const METHOD: &str = "verify_workspace_fix_proposals";
 
 // Count every scoped row through the covering scope index before any
-// state filter or sort. A long history selects the old verifier, outside
-// this writer transaction, rather than blocking other storage writers.
+// state filter or sort. A long history defers verification rather than
+// blocking other storage writers.
 pub(super) const RUN_SCOPE_SQL: &str =
     "select 1 from workspace_assessment_runs indexed by workspace_assessment_recent \
      where codebase_key = ? and worktree_key = ? limit ?";
@@ -80,8 +80,8 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
     };
     let raw = Value::Object(raw);
     let Some(run) = checked_run(raw) else {
-        // Malformed or unsupported rows go to the old strict decoder
-        // without any proposal mutation.
+        // Malformed or unsupported rows defer verification
+        // without any proposal settlement.
         return Ok(Value::Bool(false));
     };
     let Some(run_id) = run["run_id"].as_str().map(str::to_owned) else {
@@ -149,8 +149,8 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
         Ok(true)
     })?;
     if !bounded {
-        // No writes have taken place. The earlier runner path retains its
-        // historical request limits and can decide whether a frame will fit.
+        // No proposal settlement took place. Defer this verification
+        // without retrying through the older path.
         return Ok(Value::Bool(false));
     }
     if proposals.is_empty() {
@@ -260,7 +260,7 @@ fn bounded_scope(connection: &Connection, scope: Scope, keys: &[Value]) -> Store
 }
 
 /// The schema's non-partial scope index guarantees a bounded range search.
-/// A missing or modified index selects the old path rather than executing
+/// A missing or modified index defers verification rather than executing
 /// an unexpectedly unbounded operation inside the writer transaction.
 fn scope_index_is_valid(connection: &Connection, scope: Scope) -> StoreResult<bool> {
     let partial = query_one(
@@ -394,8 +394,8 @@ fn decode(row: &mut Row, key: &str) -> bool {
         .and_then(|raw| serde_json::from_str(raw).ok())
     else {
         // A legacy JSON spelling (including a non-scalar Unicode escape)
-        // can be rejected by the Rust decoder before any mutation. Let the
-        // historical path retain its exact failure/representation behavior.
+        // can be rejected by the Rust decoder before proposal settlement.
+        // Refuse verification rather than replay an unbounded older decoder.
         return false;
     };
     row.insert(key.to_owned(), parsed);

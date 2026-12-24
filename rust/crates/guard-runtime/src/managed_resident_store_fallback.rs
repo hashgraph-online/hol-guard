@@ -106,12 +106,9 @@ fn defer_unknown_fix_verification(
     }
     refusal.status = "ok".to_owned();
     refusal.code = "ok".to_owned();
-    refusal.payload = Some(if pending {
-        // A typed distinct reply, not a false no-work observation.
-        Value::from("workspace_fix_verification_unsupported")
-    } else {
-        Value::Bool(false)
-    });
+    // The same finite compatibility marker on both methods distinguishes
+    // an authenticated foreign refusal from a real current native false.
+    refusal.payload = Some(Value::from("workspace_fix_verification_unsupported"));
     serde_json::to_vec(&refusal).ok()
 }
 

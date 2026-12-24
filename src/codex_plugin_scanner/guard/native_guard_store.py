@@ -260,6 +260,14 @@ def native_guard_store_call(
     generation = response.get("outbox_generation")
     if status != "ok" or code != "ok" or (generation is not None and (type(generation) is not int or generation < 0)):
         raise _unavailable("native_guard_store_response_invalid")
+    if (
+        generation is not None
+        and method in {"workspace_fix_verification_pending", "verify_workspace_fix_proposals"}
+        and payload == "workspace_fix_verification_unsupported"
+    ):
+        # Only a bound foreign unknown-method refusal with no generation
+        # permits the older verifier. Never replay a reported store mutation.
+        raise _unavailable("native_guard_store_response_invalid")
     return payload, generation
 
 

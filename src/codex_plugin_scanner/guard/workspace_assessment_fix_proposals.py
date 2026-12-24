@@ -246,11 +246,10 @@ def verify_proposals(
                     raise
                 # No frame; read actual rows without replaying the uncertain write.
                 return
-            if settled is True:
-                return
-            if settled is not False:
+            if isinstance(settled, bool):
+                return  # A current success or refusal never permits legacy replay.
+            if type(settled) is not str or settled != _VERIFY_STORE_UNSUPPORTED:
                 raise RuntimeError("native verify_workspace_fix_proposals returned no answer")
-            # False is a proven before-write refusal, not a lost acknowledgement.
         elif type(pending) is not str or pending != _VERIFY_STORE_UNSUPPORTED:
             raise RuntimeError("native workspace_fix_verification_pending returned no answer")
     for _ in range(_VERIFY_ATTEMPTS):

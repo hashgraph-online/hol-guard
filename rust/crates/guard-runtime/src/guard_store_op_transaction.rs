@@ -10,9 +10,8 @@ use crate::guard_store_db::{exec, query_all, query_one, text, StoreResult};
 use crate::guard_store_outbox_identity::payload_digest;
 
 /// Only verification can explicitly defer before the writer starts. A
-/// contended store must not hide a batch that the historical read/runner
-/// path cannot settle at all. The old path keeps the configured wait for
-/// its own real settlement, without paying two busy timeouts.
+/// contended store leaves proposal settlement for a later independent
+/// verification instead of rerouting through the older writer.
 pub(super) fn begin_write(
     connection: &Connection,
     method: &str,
@@ -25,7 +24,7 @@ pub(super) fn begin_write(
         return Ok(true);
     }
     // The same exact fields the dispatched verifier requires: contention
-    // must not turn an invalid request into a compatibility refusal.
+    // must not turn an invalid request into a verification deferral.
     args.int("now_ms")?;
     args.str("codebase_key")?;
     args.str("worktree_key")?;
