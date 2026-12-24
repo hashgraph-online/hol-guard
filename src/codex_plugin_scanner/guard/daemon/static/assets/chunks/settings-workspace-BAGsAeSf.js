@@ -3869,6 +3869,8 @@ function CigarSavingsPanel({ savings }) {
   ].filter((fact) => fact !== null);
   const readable = total.measured_sessions > 0;
   const measured = readable && used > 0 && saved > 0;
+  const covered = savings.apps.reduce((sum, app) => app.rate_percent > 0 ? sum + app.measured_sessions : sum, 0);
+  const untested = covered < total.measured_sessions ? " or has not tested their app" : "";
   const share = measured ? Math.max(4, Math.round(used / (used + saved) * 100)) : 100;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "cigar-savings", "aria-labelledby": "cigar-savings-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "cigar-savings-title", children: measured ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -3901,12 +3903,14 @@ function CigarSavingsPanel({ savings }) {
     ] }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "cigar-savings-facts", children: facts.map((fact) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: fact }, fact)) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(AppRows, { apps: savings.apps }),
-    measured && total.measured_sessions < total.sessions ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "cigar-usage-foot", children: [
+    measured && covered < total.sessions ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "cigar-usage-foot", children: [
       "The estimate covers ",
-      exact$1.format(total.measured_sessions),
+      exact$1.format(covered),
       " of ",
       plural(total.sessions, "session", "sessions"),
-      ". Guard could not read the rest."
+      ". Guard could not read the rest",
+      untested,
+      "."
     ] }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "cigar-usage-recent cigar-savings-how", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "How we estimate" }),

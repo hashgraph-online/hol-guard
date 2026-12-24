@@ -1,7 +1,7 @@
 //! The names a change gives for finding the tests that use what it touched.
 use super::super::super::ending::end_note;
 use super::super::Hunk;
-use super::{add_tests, names, Changed};
+use super::{add_tests, files, names, Changed};
 use serde_json::json;
 use std::fs;
 use std::time::Duration;
@@ -148,7 +148,8 @@ fn the_files_a_changes_note_shows_are_those_whose_code_it_holds() {
         names: Vec::new(),
         files: files(&format!("{diff}\n{whole}"), &texts),
     };
-    let (mut response, mut shown) = (json!({}), Vec::new());
+    let mut response = json!({"hookSpecificOutput": {"additionalContext": ""}});
+    let mut shown = Vec::new();
     changed.attach(&mut response, &mut shown);
     assert!(context(&response).contains("src/b.py:4-6"));
     assert_eq!(shown, ["src/a.py", "src/b.py"]);
