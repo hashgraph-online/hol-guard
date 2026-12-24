@@ -56,7 +56,10 @@ fn an_unshaped_command_runs_whole_only_with_entry_on() {
     assert_eq!(refused.reason_code, PYTEST_INVALID_COMMAND_REASON_CODE);
 
     let plan = prepare(&input(&root, RAW, true)).unwrap();
-    assert_eq!(plan["command"], json!(["/bin/sh", "-c", RAW]));
+    assert_eq!(
+        plan["command"],
+        json!(crate::restricted_pytest::workspace_shell_argv(RAW).unwrap())
+    );
     assert_eq!(plan["read_only_roots"], json!([]));
     assert!(plan["bootstrap_git"].is_null() && plan["prefix_command"].is_null());
     assert_eq!(plan["profile_version"], json!(WORKSPACE_PROFILE));
