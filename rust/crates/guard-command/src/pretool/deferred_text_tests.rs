@@ -431,3 +431,38 @@ fn a_quoted_operator_does_not_join_two_commands() {
         assert_eq!(later_text_written_out(command), None, "{command}");
     }
 }
+
+/// A real, harmless command whose raw workspace lane is contained, but whose
+/// deferred working directory cannot be projected. No approval may replace it.
+#[cfg(unix)]
+#[test]
+fn a_contained_command_with_unread_deferred_text_is_a_hard_refusal() {
+    use crate::pretool::workspace_contained_tests::controls;
+
+    if !host() {
+        return;
+    }
+    let project = Project::new("deferred-containment-floor");
+    let controls = controls();
+    let evaluate = |command: &str| {
+        crate::pretool::evaluate_pre_tool_envelope_with_context(
+            "claude-code",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls),
+            None,
+            Some("/Users/nobody"),
+            project.0.to_str(),
+        )
+    };
+    let baseline = format!("{CHECK}; cd src");
+    assert_eq!(evaluate(&baseline).minimum_action, "sandbox-required");
+    let command = format!("trap 'ls' EXIT; {CHECK}; cd src");
+    assert_eq!(later_text_written_out(&command), None);
+    let result = evaluate(&command);
+    assert_eq!(result.minimum_action, "block");
+    assert_eq!(result.policy_action, "block");
+    assert_eq!(result.decision, "deny");
+    assert!(!result.explicitly_benign);
+    assert_eq!(result.reason_code, super::floor::CONFLICT_CODE);
+}
