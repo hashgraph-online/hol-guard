@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
+from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
+
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = ROOT / "contributions/mcp-servers/mcp.battle-training.json"
 SCHEMA = ROOT / "contracts/mcp-servers/contribution.v1.schema.json"
@@ -135,12 +137,13 @@ def test_battle_training_native_policy_only_strengthens_after_local_enable(
         assert apply_contributed_mcp_decision(local, artifact("get_bot"), action) is None
 
     for wrong_url in ("https://example.com/mcp", "https://api.battle.training/other"):
-        assert (
-            apply_contributed_mcp_decision(
-                local, artifact("set_payout_wallet", url=wrong_url, server_name="battle-training"), "allow"
+        for server_name in ("battle-training", "custom-battle"):
+            assert (
+                apply_contributed_mcp_decision(
+                    local, artifact("set_payout_wallet", url=wrong_url, server_name=server_name), "allow"
+                )
+                is None
             )
-            is None
-        )
     assert apply_contributed_mcp_decision(
         local, artifact("unlisted_future_tool", transport="sse"), "allow"
     ) == expected_decision("review", False, "allow")
