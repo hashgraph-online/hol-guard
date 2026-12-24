@@ -3,7 +3,8 @@
 use guard_contracts::PreToolResultV1;
 
 const REVIEW_CODE: &str = "native_shell_deferred_text_review";
-const REVIEW_REASON: &str = "HOL Guard requires review because this command gives the shell text to run \
+const REVIEW_REASON: &str =
+    "HOL Guard requires review because this command gives the shell text to run \
      later (`trap`, `alias` or a callback option) that cannot be checked in advance. Run that \
      step as a command of its own instead.";
 pub(super) const CONFLICT_CODE: &str = "native_shell_deferred_text_containment_conflict";
@@ -158,12 +159,21 @@ mod tests {
             let result = compose(verdict("block", "raw-hard"), verdict(later, "later"), false);
             assert_hard(&result, "raw-hard");
         }
-        for raw in ["allow", "warn", "review", "require-reapproval", "sandbox-required"] {
+        for raw in [
+            "allow",
+            "warn",
+            "review",
+            "require-reapproval",
+            "sandbox-required",
+        ] {
             let result = compose(verdict(raw, "raw"), verdict("block", "later-hard"), false);
             assert_hard(&result, "later-hard");
         }
         let conflict = unresolved(verdict("sandbox-required", "raw-sandbox"));
-        assert_hard(&compose(conflict, verdict("block", "later-hard"), false), "later-hard");
+        assert_hard(
+            &compose(conflict, verdict("block", "later-hard"), false),
+            "later-hard",
+        );
         for later in ["allow", "warn", "sandbox-required"] {
             let result = compose(
                 verdict("sandbox-required", "raw-sandbox"),
