@@ -347,7 +347,10 @@ pub(in crate::pretool) fn disabled(value: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{configuration_routed, disabled, fast_forward_merge, merge_inert, GitConfig, Pull};
+    use super::{
+        configuration_routed, disabled, fast_forward_merge, merge_inert, repository_restates_user,
+        GitConfig, Pull,
+    };
 
     #[test]
     fn only_a_value_git_reads_as_false_turns_a_pager_off() {
