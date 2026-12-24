@@ -1,7 +1,7 @@
 use super::*;
 
 const POSTURE: Outcome<'static> =
-    Outcome::Refused(Some("native_policy_snapshot_posture_commit_failed"));
+    Outcome::Refused(Some("native_policy_snapshot_posture_commit_failed"), None);
 
 /// Refuses once a second and returns the seconds at which a restart was due.
 fn refuse(
@@ -31,11 +31,8 @@ fn any_ready_hook_ends_the_run() {
     let start = Instant::now();
     assert!(refuse(&watch, POSTURE, start, 0..44).is_empty());
     assert!(!watch.observe(Outcome::Ready, start + Duration::from_secs(44)));
-    assert!(refuse(&watch, POSTURE, start, 45..89).is_empty());
-    // Three refusals in a burst are not a stuck Guard; three that lasted are.
-    let state = |at| watch.health(start + Duration::from_secs(at))["state"].clone();
-    assert_eq!(state(89), "retrying");
-    assert_eq!(state(90), "stuck");
+    assert!(refuse(&watch, POSTURE, start, 45..90).is_empty());
+    assert_eq!(refuse(&watch, POSTURE, start, 90..91), [90]);
 }
 
 #[test]
@@ -59,14 +56,14 @@ fn hooks_that_only_ran_out_of_time_wait_longer() {
 #[test]
 fn a_restart_cannot_fix_files_that_disagree() {
     let watch = Watch::default();
-    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL));
+    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL), None);
     assert!(refuse(&watch, mismatch, Instant::now(), 0..3_600).is_empty());
 }
 
 #[test]
 fn an_earlier_file_mismatch_does_not_hold_back_a_later_fault() {
-    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL));
-    for later in [Outcome::Refused(None), Outcome::Unanswered] {
+    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL), None);
+    for later in [Outcome::Refused(None, None), Outcome::Unanswered] {
         let watch = Watch::default();
         let start = Instant::now();
         assert!(!watch.observe(mismatch, start));
@@ -76,9 +73,9 @@ fn an_earlier_file_mismatch_does_not_hold_back_a_later_fault() {
 
 #[test]
 fn a_run_of_file_mismatches_is_not_counted_once_the_files_agree() {
-    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL));
+    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL), None);
     // Each later fault waits its own full time, however long the mismatch was.
-    for (later, due) in [(Outcome::Refused(None), 170), (POSTURE, 95)] {
+    for (later, due) in [(Outcome::Refused(None, None), 170), (POSTURE, 95)] {
         let watch = Watch::default();
         let start = Instant::now();
         assert!(refuse(&watch, mismatch, start, 0..3).is_empty());
@@ -101,10 +98,10 @@ fn a_few_refusals_do_not_shorten_the_wait_for_hooks_that_ran_out_of_time() {
 fn a_refusal_without_a_publisher_error_waits_as_long_as_silence() {
     let watch = Watch::default();
     let start = Instant::now();
-    assert!(refuse(&watch, Outcome::Refused(None), start, 0..119).is_empty());
+    assert!(refuse(&watch, Outcome::Refused(None, None), start, 0..119).is_empty());
     // One hook of another workspace shows the publishers are fine.
     assert!(!watch.observe(Outcome::Ready, start + Duration::from_secs(119)));
-    assert!(refuse(&watch, Outcome::Refused(None), start, 120..239).is_empty());
+    assert!(refuse(&watch, Outcome::Refused(None, None), start, 120..239).is_empty());
 }
 
 #[test]
@@ -135,79 +132,106 @@ fn a_requested_repair_acts_at_once_but_only_on_a_refusing_guard() {
     assert!(!watch.repairing(start + REPAIRING));
 }
 
-/// Three refusals in four seconds, as when another process holds the lock.
-fn short_burst(watch: &Watch, start: Instant, at: u64) {
-    assert!(refuse(watch, POSTURE, start, at..at + 4).is_empty());
+/// A refusal by a publisher that has failed since `began`, in seconds.
+fn failing_since(began: u64, at: u64) -> Outcome<'static> {
+    Outcome::Refused(
+        Some("native_policy_snapshot_generation_lock_timeout"),
+        Some(Duration::from_secs(at - began)),
+    )
 }
 
 #[test]
-fn short_bursts_that_each_recover_never_add_up_to_a_stuck_guard() {
+fn short_faults_that_recovered_never_add_up_to_a_restart() {
     let watch = Watch::default();
     let start = Instant::now();
-    let at = |seconds| start + Duration::from_secs(seconds);
-    for burst in 0..12 {
-        let began = burst * 300;
-        // Hooks answered directly in between never reach the watch.
-        watch.settle_with(at(began), || Some(at(began.saturating_sub(5))));
-        short_burst(&watch, start, began);
-    }
-    watch.settle_with(at(3_400), || Some(at(3_390)));
-    let health = watch.health(at(3_400));
-    assert_eq!(health["state"], "ready");
-    assert_eq!(health["self_repairs"], 0);
-    assert!(!watch.repair_requested(at(3_400)));
-}
-
-#[test]
-fn rare_hooks_still_reveal_publishers_that_stopped() {
-    // Nothing acknowledged at all, or not since the first refusal.
-    for acknowledged in [None, Some(0)] {
-        let watch = Watch::default();
-        let start = Instant::now();
-        let at = |seconds| start + Duration::from_secs(seconds);
-        let restarted = [10, 310, 610].map(|seconds| {
-            watch.settle_with(at(seconds), || acknowledged.map(at));
-            watch.observe(POSTURE, at(seconds))
-        });
-        assert_eq!(restarted, [false, false, true]);
+    for burst in (0..86_400).step_by(300) {
+        for at in burst..burst + 20 {
+            let now = start + Duration::from_secs(at);
+            assert!(!watch.observe(failing_since(burst, at), now), "at {at}");
+            assert_eq!(watch.health(now)["state"], "retrying");
+        }
     }
 }
 
 #[test]
-fn an_acknowledgement_does_not_excuse_a_fault_still_being_hit() {
+fn short_faults_never_add_up_while_a_queued_republish_hides_their_error() {
     let watch = Watch::default();
     let start = Instant::now();
-    let restarted: Vec<u64> = (0..60)
-        .filter(|seconds| {
-            let now = start + Duration::from_secs(*seconds);
-            watch.settle_with(now, || Some(now));
-            watch.observe(POSTURE, now)
+    for at in (0..3_600).step_by(300) {
+        let outcome = Outcome::Refused(None, Some(Duration::from_secs(1)));
+        assert!(!watch.observe(outcome, start + Duration::from_secs(at)));
+    }
+    // Without word of a failure the publisher may hang: that still counts.
+    let watch = Watch::default();
+    let due: Vec<u64> = (0..900)
+        .step_by(300)
+        .filter(|at| {
+            watch.observe(
+                Outcome::Refused(None, None),
+                start + Duration::from_secs(*at),
+            )
         })
         .collect();
-    assert_eq!(restarted, [45]);
+    assert_eq!(due, [600]);
 }
 
 #[test]
-fn a_recovery_no_hook_reported_ends_the_repair_and_its_backoff() {
+fn a_publisher_that_never_recovers_is_restarted_however_rare_the_hooks_are() {
     let watch = Watch::default();
     let start = Instant::now();
-    let at = |seconds| start + Duration::from_secs(seconds);
-    assert_eq!(refuse(&watch, POSTURE, start, 0..46), [45]);
-    watch.settle_with(at(110), || Some(at(100)));
-    assert_eq!(watch.health(at(110))["state"], "ready");
-    assert_eq!(watch.health(at(110))["self_repairs"], 1);
-    short_burst(&watch, start, 120);
-    watch.settle_with(at(800), || Some(at(790)));
-    assert_eq!(watch.health(at(800))["self_repairs"], 0);
+    let mut due = Vec::new();
+    for at in (0..1_500).step_by(300) {
+        if watch.observe(failing_since(0, at), start + Duration::from_secs(at)) {
+            due.push(at);
+        }
+    }
+    assert_eq!(due, [600]);
 }
 
 #[test]
-fn the_acknowledgement_is_read_from_the_file_the_publishers_renew() {
-    let home = tempfile::tempdir().unwrap();
-    let now = Instant::now() + Duration::from_secs(1);
-    assert!(acknowledged_at(home.path(), now).is_none());
-    let lane = home.path().join("native-runtime").join("direct-lane");
-    std::fs::create_dir_all(&lane).unwrap();
-    std::fs::write(lane.join("ack.json"), "{}").unwrap();
-    assert!(acknowledged_at(home.path(), now).is_some());
+fn a_fault_that_comes_and_goes_within_a_minute_is_still_one_fault() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    let due: Vec<u64> = (0..100)
+        .step_by(10)
+        .filter(|at| watch.observe(failing_since(*at, *at), start + Duration::from_secs(*at)))
+        .collect();
+    assert_eq!(due, [50]);
+}
+
+#[test]
+fn a_recovery_no_hook_saw_resets_the_backoff_once_it_was_stable() {
+    for (gap, restarts) in [(599, 1), (600, 0)] {
+        let watch = Watch::default();
+        let start = Instant::now();
+        assert_eq!(refuse(&watch, POSTURE, start, 0..46), [45]);
+        let at = 45 + gap;
+        let now = start + Duration::from_secs(at);
+        assert!(!watch.observe(failing_since(at, at), now));
+        assert_eq!(watch.health(now)["self_repairs"], restarts);
+    }
+}
+
+#[test]
+fn a_short_burst_does_not_turn_into_a_stuck_guard_afterwards() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    assert!(refuse(&watch, POSTURE, start, 0..10).is_empty());
+    let health = |at| watch.health(start + Duration::from_secs(at));
+    assert_eq!(health(68)["state"], "retrying");
+    let later = health(69);
+    assert_eq!(later["state"], "unknown");
+    assert_eq!(later["refused_seconds"], Value::Null);
+    assert_eq!(later["last_error"], Value::Null);
+}
+
+#[test]
+fn a_stuck_guard_is_still_reported_minutes_after_the_last_refusal() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    // The second fault meets the wait after the first restart.
+    assert_eq!(refuse(&watch, POSTURE, start, 0..110), [45]);
+    let state = |at| watch.health(start + Duration::from_secs(at))["state"].clone();
+    assert_eq!(state(400), "stuck");
+    assert_eq!(state(709), "unknown");
 }

@@ -72,7 +72,7 @@ pub(super) fn respond(config: &ReadConfig, reads: &NativeReads) -> Option<Value>
         "quarantined_store": crate::storage_retention::quarantine_summary(guard_home),
         "onefile_extraction": Value::Null,
         "repair_self_check": repair_self_check,
-        "policy_publication": policy_publication(guard_home),
+        "policy_publication": crate::daemon_edge::publication_watch::shared().health(std::time::Instant::now()),
         "uptime_seconds": uptime,
         "pid": reads.daemon_pid(),
         "tables": tables,
@@ -97,14 +97,6 @@ pub(super) fn respond(config: &ReadConfig, reads: &NativeReads) -> Option<Value>
             "rejected": 0,
         },
     }))
-}
-
-/// Whether hooks can get their policy, as the daemon last saw it.
-fn policy_publication(guard_home: &std::path::Path) -> Value {
-    let watch = crate::daemon_edge::publication_watch::shared();
-    let now = std::time::Instant::now();
-    watch.settle(guard_home, now);
-    watch.health(now)
 }
 
 /// The persisted command-activity counters as the details report them.

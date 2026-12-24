@@ -127,6 +127,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
     """Publisher state and actions for resident recovery."""
 
     _resident_failure_streak: int = 0
+    _failing_since_monotonic: float | None = None
     _last_attempt_monotonic: float | None = None
     _last_revive_monotonic: float | None = None
     _resident_revive_attempts: int = 0
@@ -135,6 +136,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
     def _init_resident_recovery(self, reviver: Callable[[Path], bool] | None = None) -> None:
         self._resident_failure_streak = 0
+        self._failing_since_monotonic = None
         self._last_attempt_monotonic = None
         self._last_revive_monotonic = None
         self._resident_revive_attempts = 0
@@ -147,6 +149,18 @@ class NativePolicySnapshotResidentRecoveryMixin:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
             return publisher._resident_failure_streak
+
+    def failing_ms(self) -> int | None:
+        """How long publication has failed without one success, or None while it works.
+
+        A queued republish clears the last error but not this: only a published
+        policy shows that the publisher recovered.
+        """
+
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        with publisher._condition:
+            since = publisher._failing_since_monotonic
+            return None if since is None else max(0, int((publisher._monotonic_clock() - since) * 1_000))
 
     def nudge_retry(self, *, force: bool = False) -> bool:
         """Pull the next publish attempt forward for a caller that is waiting.
@@ -251,7 +265,11 @@ class NativePolicySnapshotResidentRecoveryMixin:
                 recovery = recovery or receipt.recovery
         record_reason("native_policy_publication_failed", f"code={safe}")
         with publisher._condition:
-            if publisher._closed or publisher._epoch != publish_epoch:
+            if publisher._closed:
+                return
+            if publisher._failing_since_monotonic is None:
+                publisher._failing_since_monotonic = publisher._monotonic_clock()
+            if publisher._epoch != publish_epoch:
                 return
             publisher._last_error = safe
             expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
@@ -298,6 +316,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         publisher._resident_failure_streak = 0
+        publisher._failing_since_monotonic = None
         publisher._resident_revive_attempts = 0
 
     def _start_resident_revival(self) -> threading.Thread | None:

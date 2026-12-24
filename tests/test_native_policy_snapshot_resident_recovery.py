@@ -473,3 +473,27 @@ def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path, monkeypat
 
     assert len(publisher.waits) == 1
     assert time.monotonic() - started < 2.0
+
+
+def test_only_a_published_policy_ends_the_time_a_publisher_has_been_failing(tmp_path: Path) -> None:
+    clock = _DeterministicClock()
+    publisher = _idle_publisher(tmp_path, clock)
+    try:
+        assert publisher.failing_ms() is None
+        _record_recovery(publisher, 1)
+        clock.monotonic += 30
+        # A queued republish clears the error, not the fault.
+        publisher.request_publish()
+        assert publisher.last_error is None
+        assert publisher.failing_ms() == 30_000
+        _record_recovery(publisher, 2)
+        clock.monotonic += 30
+        assert publisher.failing_ms() == 60_000
+
+        with publisher._condition:
+            publisher._note_resident_acknowledged_locked()
+        assert publisher.failing_ms() is None
+        _record_recovery(publisher, 1)
+        assert publisher.failing_ms() == 0
+    finally:
+        publisher.close()
