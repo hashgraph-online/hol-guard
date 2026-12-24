@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..native_hook_bridge import native_hook_bridge_executable
+from ..native_hook_bridge import forced_runtime_passed_over, native_hook_bridge_executable
 
 RELAY_FEATURE = "mcp-stdio-relay-no-python-handoff-v1"
 _LEGACY_RELAY_FEATURE = "mcp-stdio-relay-v1"
@@ -142,7 +142,7 @@ def run_relay(argv: list[str], *, guard_home: Path) -> int:
         except _PreviousRelayProgramMismatchError:
             print(_PROGRAM_MISMATCH, file=sys.stderr)
             return 1
-    if runtime is None:
+    if runtime is None or forced_runtime_passed_over():
         print(UNAVAILABLE, file=sys.stderr)
         return 1
     launch = [str(runtime), RELAY_COMMAND, sys.executable, *argv]

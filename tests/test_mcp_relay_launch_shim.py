@@ -99,6 +99,25 @@ def test_without_a_relaying_runtime_the_command_refuses_and_names_the_repair(
     assert "hol-guard repair" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("usable", [False, True])
+def test_another_runtime_does_not_stand_in_for_the_forced_one(
+    usable: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    forced = tmp_path / "forced-runtime"
+    forced.touch()
+    selected = forced if usable else tmp_path / "bundled-runtime"
+    status = SimpleNamespace(mode="force", identity=SimpleNamespace(path=selected.resolve()))
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(forced))
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
+    monkeypatch.setattr(launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: selected)
+    launched: list[list[str]] = []
+    monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix", execv=lambda _, argv: launched.append(argv)))
+
+    assert launch.run_relay([], guard_home=Path("/synthetic/guard-home")) == 1
+    assert bool(launched) is usable
+    assert (launch.UNAVAILABLE in capsys.readouterr().err) is not usable
+
+
 @pytest.mark.parametrize("platform", ["posix", "nt"])
 def test_a_runtime_that_cannot_start_names_the_repair(
     platform: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

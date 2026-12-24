@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -41,4 +42,18 @@ def native_hook_bridge_executable(
     return durable_hook_runtime(status.identity, guard_home)
 
 
-__all__ = ["native_hook_bridge_executable"]
+def forced_runtime_passed_over() -> bool:
+    """Whether the runtime this process was told to use is there but another one was selected."""
+
+    from .native_runtime import _NATIVE_BINARY_ENV, _resolved_candidate_path, native_runtime_status
+
+    forced = Path(os.environ.get(_NATIVE_BINARY_ENV) or "").expanduser()
+    if not forced.is_absolute() or not forced.is_file():
+        return False
+    status = native_runtime_status()
+    if status.mode != "force" or status.identity is None:
+        return False
+    return _resolved_candidate_path(forced) != status.identity.path
+
+
+__all__ = ["forced_runtime_passed_over", "native_hook_bridge_executable"]

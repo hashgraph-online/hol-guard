@@ -109,6 +109,11 @@ def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     if sessions:
         operation["sessions"] = sessions
     answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
+    if sessions and (answer is None or "stopped" not in answer):
+        # A runtime from before sessions refuses the whole request over them,
+        # and can still settle the rest.
+        known = {key: value for key, value in operation.items() if key != "sessions"}
+        answer = native_launcher_call(known, launcher=launcher, deadline=deadline)
     stopped = answer.get("stopped") if answer is not None else None
     if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
         _HOOK_PROCESS_SURVIVORS.difference_update(stopped)

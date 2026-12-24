@@ -162,3 +162,30 @@ fn a_group_without_its_leader_leaves_time_to_settle_its_session() {
     assert_eq!(ended, [id]);
     assert!(gone(Pid::from_raw(left)));
 }
+
+#[test]
+fn a_process_that_vanished_during_the_last_look_proves_nothing() {
+    let look = |vanished: &[i32]| Look {
+        members: Vec::new(),
+        vanished: vanished.iter().copied().map(Pid::from_raw).collect(),
+    };
+    assert!(look(&[]).proves_empty_after(&look(&[])));
+    assert!(look(&[]).proves_empty_after(&look(&[70])));
+    // Ended before the last look and still listed.
+    assert!(look(&[70]).proves_empty_after(&look(&[70])));
+    // A member that started 71 and ended, which then did the same.
+    assert!(!look(&[71]).proves_empty_after(&look(&[70])));
+}
+
+#[test]
+fn a_process_outside_the_session_is_not_signalled() {
+    let other = leader("sleep 60");
+    let pid = Pid::from_raw(other.try_into().unwrap());
+    let of = Membership {
+        session: Pid::from_raw(i32::MAX),
+        group: None,
+    };
+    stop_member(pid, of);
+    std::thread::sleep(Duration::from_millis(200));
+    end(other);
+}

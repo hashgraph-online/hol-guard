@@ -24,7 +24,7 @@ pub(crate) struct LostSession {
 #[cfg(unix)]
 pub(crate) fn stop_session(session: LostSession) -> bool {
     use nix::errno::Errno;
-    use nix::sys::signal::{kill, Signal};
+    use nix::sys::signal::kill;
     use nix::unistd::{getsid, Pid};
 
     let (Ok(id), Ok(group)) = (
@@ -36,53 +36,121 @@ pub(crate) fn stop_session(session: LostSession) -> bool {
     if id <= 1 || getsid(None).map_or(true, |own| own.as_raw() == id) {
         return false;
     }
-    let id = Pid::from_raw(id);
-    match kill(id, None) {
+    let of = Membership {
+        session: Pid::from_raw(id),
+        group: group.map(Pid::from_raw),
+    };
+    match kill(of.session, None) {
         Err(Errno::ESRCH) => {}
         // The launcher is gone, so this is a later process under its id.
         Ok(()) | Err(Errno::EPERM) => return true,
         Err(_) => return false,
     }
-    // A member that starts another and ends during the first look hides both.
-    for _ in 0..2 {
-        let Some(members) = members(id, group.map(Pid::from_raw)) else {
-            return false;
-        };
-        if !members.is_empty() {
-            for member in members {
-                let _ = kill(member, Signal::SIGKILL);
-            }
-            return false;
-        }
+    let Some(first) = look(of) else {
+        return false;
+    };
+    if first.stop_members(of) {
+        return false;
     }
-    true
+    let Some(second) = look(of) else {
+        return false;
+    };
+    !second.stop_members(of) && second.proves_empty_after(&first)
 }
 
-/// The members of `session`, or of one of its groups; `None` when a process
-/// cannot be told apart from a member.
+/// What makes a process part of a lost launch.
 #[cfg(unix)]
-fn members(
+#[derive(Clone, Copy)]
+struct Membership {
     session: nix::unistd::Pid,
     group: Option<nix::unistd::Pid>,
-) -> Option<Vec<nix::unistd::Pid>> {
-    use nix::errno::Errno;
-    use nix::unistd::{getpgid, getsid};
+}
 
-    let mut members = Vec::new();
+#[cfg(unix)]
+impl Membership {
+    fn holds(self, pid: nix::unistd::Pid) -> nix::Result<bool> {
+        use nix::unistd::{getpgid, getsid};
+
+        Ok(getsid(Some(pid))? == self.session
+            && match self.group {
+                Some(group) => getpgid(Some(pid))? == group,
+                None => true,
+            })
+    }
+}
+
+/// One look at every process.
+#[cfg(unix)]
+#[derive(Default)]
+struct Look {
+    members: Vec<nix::unistd::Pid>,
+    /// Listed, and ended before they could be asked where they belong.
+    vanished: Vec<nix::unistd::Pid>,
+}
+
+#[cfg(unix)]
+impl Look {
+    fn stop_members(&self, of: Membership) -> bool {
+        for member in &self.members {
+            stop_member(*member, of);
+        }
+        !self.members.is_empty()
+    }
+
+    /// A process that vanished may have been a member that started another one
+    /// after the list was made. Only those that had already ended before this
+    /// look, such as one nobody has reaped, cannot have.
+    fn proves_empty_after(&self, earlier: &Self) -> bool {
+        self.members.is_empty()
+            && self
+                .vanished
+                .iter()
+                .all(|pid| earlier.vanished.contains(pid))
+    }
+}
+
+/// `None` when a process cannot be told apart from a member.
+#[cfg(unix)]
+fn look(of: Membership) -> Option<Look> {
+    let mut seen = Look::default();
     for pid in process_ids()? {
-        match getsid(Some(pid)) {
-            Ok(found) if found == session => {}
-            Ok(_) | Err(Errno::ESRCH) => continue,
+        match of.holds(pid) {
+            Ok(true) => seen.members.push(pid),
+            Ok(false) => {}
+            Err(nix::errno::Errno::ESRCH) => seen.vanished.push(pid),
             Err(_) => return None,
         }
-        match group.map(|group| (group, getpgid(Some(pid)))) {
-            None => members.push(pid),
-            Some((group, Ok(found))) if found == group => members.push(pid),
-            Some((_, Ok(_) | Err(Errno::ESRCH))) => {}
-            Some((_, Err(_))) => return None,
-        }
     }
-    Some(members)
+    Some(seen)
+}
+
+/// Ends one member. The descriptor keeps naming the process it was opened for,
+/// so a later process under the same id is never signalled. A kernel without
+/// descriptors for processes leaves the member running and unconfirmed.
+#[cfg(target_os = "linux")]
+fn stop_member(member: nix::unistd::Pid, of: Membership) {
+    use rustix::process::{pidfd_open, pidfd_send_signal, Pid, PidfdFlags, Signal};
+
+    let Some(process) =
+        Pid::from_raw(member.as_raw()).and_then(|pid| pidfd_open(pid, PidfdFlags::empty()).ok())
+    else {
+        return;
+    };
+    if of.holds(member) == Ok(true) {
+        let _ = pidfd_send_signal(&process, Signal::KILL);
+    }
+}
+
+/// Ends one member. No call here names a process other than by its id, so the
+/// membership is read again right before the signal. An id comes back only
+/// after every other one was handed out, which leaves no practical window.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn stop_member(member: nix::unistd::Pid, of: Membership) {
+    use nix::sys::signal::{kill, Signal};
+
+    if of.holds(member) == Ok(true) {
+        let _ = kill(member, Signal::SIGKILL);
+    }
 }
 
 #[cfg(target_os = "macos")]

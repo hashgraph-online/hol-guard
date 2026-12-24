@@ -177,6 +177,24 @@ def test_a_launcher_killed_while_starting_its_child_is_settled_by_its_session(
     assert [launch._containment_failed(launcher="runtime") for _ in range(4)] == [True, True, True, False]
 
 
+@pytest.mark.parametrize("refusal", [None, {"error": "unknown field"}])
+def test_a_runtime_that_does_not_know_sessions_still_settles_a_group(
+    monkeypatch: pytest.MonkeyPatch, refusal: dict[str, object] | None
+) -> None:
+    process = subprocess.Popen(["true"])
+    process.wait()
+    lost = LaunchTrace(
+        process=process, leads_session=True, output_ended=True, starting=True, child_pid=731, child_marker="began"
+    )
+    assert launch._track_lost_launch(lost)
+
+    def older(operation: dict[str, object], **_kwargs: object) -> dict[str, object] | None:
+        return refusal if "sessions" in operation else {"stopped": [], "stopped_groups": [731]}
+
+    monkeypatch.setattr(launch, "native_launcher_call", older)
+    assert not launch._containment_failed(launcher="runtime")
+
+
 def test_a_session_is_looked_at_only_once_the_launcher_and_its_lines_are_done() -> None:
     process = subprocess.Popen(["sleep", "60"])
     try:
