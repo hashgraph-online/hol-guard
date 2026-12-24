@@ -4058,7 +4058,10 @@ export async function repairApprovalCenter(): Promise<{ repaired: boolean; clear
   if (isGuardDemoMode()) {
     return { repaired: true, cleared: ["locator", "daemon_state"] };
   }
-  const response = await fetchWithGuardAuth("/v1/daemon/repair", { method: "POST" });
+  const response = await fetchWithGuardAuth("/v1/daemon/repair", {
+    method: "POST",
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!response.ok) {
     throw new Error(`Repair failed with ${response.status}`);
   }

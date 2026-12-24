@@ -23,7 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -31,10 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import source_ids
 
-WARM_WORKFLOW = ".github/workflows/native-ci-cache-warm.yml"
+WARM_WORKFLOW = ".github/workflows/pull-request-compiler-state.yml"
 STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
-# The more main has changed since a state was saved, the less of it is reused.
-FRESH_HOURS = 1
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
@@ -120,8 +118,8 @@ def github_api(environment: Mapping[str, str]) -> Api:
     return get
 
 
-def newest_state(name: str, repository_id: int, api: Api) -> tuple[int, datetime] | None:
-    """Return the run and time of the newest state that main's warm workflow saved."""
+def newest_state(name: str, repository_id: int, api: Api) -> int | None:
+    """Return the run of the newest state that main's warm workflow saved."""
     listed = api(f"actions/artifacts?per_page=100&name={urllib.parse.quote(name, safe='')}")
     candidates = []
     for artifact in listed["artifacts"]:
@@ -134,10 +132,10 @@ def newest_state(name: str, repository_id: int, api: Api) -> tuple[int, datetime
             and source.get("head_repository_id") == repository_id
         ):
             candidates.append((datetime.fromisoformat(artifact["created_at"].replace("Z", "+00:00")), source["id"]))
-    for created, run_id in sorted(candidates, reverse=True)[:3]:
+    for _, run_id in sorted(candidates, reverse=True)[:3]:
         run = api(f"actions/runs/{run_id}")
         if run["path"].partition("@")[0] == WARM_WORKFLOW and run["event"] == "push" and run["head_branch"] == "main":
-            return run_id, created
+            return run_id
     return None
 
 
@@ -228,9 +226,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"::warning::Looking up compiler state failed ({type(error).__name__}).", file=sys.stderr)
         found = None
     if found is not None:
-        run_id, created = found
-        fresh = datetime.now(timezone.utc) - created < timedelta(hours=FRESH_HOURS)
-        print(f"run-id={run_id}\nfresh={str(fresh).lower()}")
+        print(f"run-id={found}")
     return 0
 
 
