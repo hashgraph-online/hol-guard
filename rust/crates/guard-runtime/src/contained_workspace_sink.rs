@@ -112,6 +112,7 @@ pub(crate) use filters::matched;
 pub(crate) use filters::matched_with_limits;
 #[cfg(unix)]
 pub(crate) use filters::matched_within;
+use guard_command::contained_box_view::{lends_again, open_lending};
 use guard_command::contained_expectation::{same_chain, workspace_chain};
 use guard_command::contained_stage_clock::{self as clock, Stage};
 pub(crate) use plan_check::entered_sibling;
@@ -473,14 +474,11 @@ fn run_in_box(
     };
     // Planning and the plan's check see what the hook's check saw.
     let view_payload = Value::Object(payload.clone());
-    let _view = guard_command::contained_box_view::open_lending(
-        command,
-        Some(&authority.arguments.guard_home),
-        &authority.arguments.harness,
-        crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
-        Path::new(&root),
-        Some(Path::new(&home)),
-    );
+    let harness = authority.arguments.harness.as_str();
+    let guard = Some(authority.arguments.guard_home.as_path());
+    let session = crate::contained_prompt_grants::session_of(harness, &view_payload);
+    let (folder, user) = (Path::new(&root), Some(Path::new(&home)));
+    let _view = open_lending(command, guard, harness, session, folder, user);
     let mut plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
@@ -508,6 +506,9 @@ fn run_in_box(
         return Err(Failure::invalid(
             "The command evidence changed before launch.",
         ));
+    }
+    if !lends_again(command, guard, harness, session, folder, user) {
+        return Err(Failure::invalid(READS_CHANGED));
     }
     if !publish {
         clock::time(grants, || {

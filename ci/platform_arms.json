@@ -52,11 +52,11 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Windows opens the view with an empty loan. The workspace sandbox a loan is handed to does not run there, so a command that reads another project keeps the review it has without the sandbox.",
+   "note": "Windows lends nothing, the stricter answer. The workspace sandbox a loan is handed to does not run there, so a command that reads another project keeps the review it has without the sandbox.",
    "file": "rust/crates/guard-command/src/contained_box_view.rs",
-   "item": "fn open_lending -- non-Unix block",
+   "item": "fn loan( _command: &str, _guard_home: Option<&Path>, _harness: &str, _session: Option<&str>, _workspace: &Path, _home: Option<&Path>, ) -> Vec<PathBuf>",
    "cfg": "not(unix)",
-   "body": "a163b1f07dd4"
+   "body": "afb8d38ad0c9"
   },
   {
    "verdict": "windows-unsupported",

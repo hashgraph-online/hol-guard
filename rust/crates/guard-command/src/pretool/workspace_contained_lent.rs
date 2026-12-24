@@ -78,13 +78,16 @@ pub(crate) fn lent(
 }
 
 /// The words of `command` that start at the root. A name with a blank in it
-/// is one path the word would only begin, and a word that goes on from a quote
-/// or an expansion does not start at the root, so neither is among them. A
-/// comment names nothing the command opens.
+/// is one path the word would only begin, a word that goes on from a quote or an
+/// expansion does not start at the root, and one that goes on behind its end
+/// names something longer, so none of them is among them. A comment names
+/// nothing the command opens.
 fn full_paths(command: &str) -> Vec<&str> {
     let mut words = Vec::new();
     // Quotes are read line by line. After a line that leaves one open, a `#`
-    // that looks quoted may stand behind the end of that quote.
+    // that looks quoted may stand behind the end of that quote. This holds to
+    // the end: the lone apostrophe of a heredoc's prose is no quote, and one
+    // carried on from it would take every later comment for a quoted text.
     let mut left_open = false;
     for line in command.split('\n') {
         let mut quote = None;
@@ -102,8 +105,8 @@ fn full_paths(command: &str) -> Vec<&str> {
             let word = start.take();
             let joined = word.is_some();
             if let Some((from, false)) = word {
-                let within_a_name = c.is_whitespace() && quote.is_some();
-                if line[from..].starts_with('/') && !within_a_name {
+                let end = Ending { line, from, at };
+                if line[from..].starts_with('/') && end.is_the_words(quote, left_open) {
                     words.push(&line[from..at]);
                 }
             }
@@ -121,6 +124,44 @@ fn full_paths(command: &str) -> Vec<&str> {
         left_open |= quote.is_some();
     }
     words
+}
+
+/// Where a text that starts at the root meets a mark that may end its word.
+struct Ending<'a> {
+    line: &'a str,
+    from: usize,
+    at: usize,
+}
+
+impl Ending<'_> {
+    /// Whether the word ends here. The shell joins `"/a/b"c`, `/a/b{,c}` and
+    /// `"/a/b;c"` into names that `/a/b` only begins. A comma or a colon
+    /// stands between the paths of a list, as in `/a/b:/c/d`.
+    fn is_the_words(&self, quote: Option<char>, left_open: bool) -> bool {
+        let (before, rest) = (&self.line[..self.from], &self.line[self.at..]);
+        let mut rest = rest.chars();
+        let Some(mark) = rest.next() else {
+            return quote.is_none();
+        };
+        let next = rest.next();
+        let ends = |marks: &str| next.is_none_or(|c| c.is_whitespace() || marks.contains(c));
+        let quoted_alone = quote.is_some() && before.ends_with(['"', '\'', '`']);
+        // Every name of a `{/a/b,/a/c}d` list goes on behind the list.
+        let word = before.rsplit(char::is_whitespace).next().unwrap_or(before);
+        if quote.is_none() && word.matches('{').count() > word.matches('}').count() {
+            return false;
+        }
+        match mark {
+            '"' | '\'' | '`' if quote.is_none() && !left_open => false,
+            '"' | '\'' | '`' => ends(")]},:;|&<>") || (next.is_some() && next == quote),
+            ',' | ':' => ends("/\"'`$)]}<"),
+            '}' | ']' => ends(")]},:;|&<>\"'`"),
+            '{' | '[' | '(' => self.line[..self.at].ends_with('/'),
+            '=' => false,
+            _ if mark.is_whitespace() => quote.is_none(),
+            _ => !quoted_alone,
+        }
+    }
 }
 
 /// Whether a word would start after `before`, so a `#` there starts a comment.

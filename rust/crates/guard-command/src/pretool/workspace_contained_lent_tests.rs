@@ -238,6 +238,52 @@ fn a_part_of_a_longer_name_is_not_lent() {
     }
 }
 
+/// The shell joins what stands behind a path without a blank to its name, so
+/// the folder that the name only begins is not lent.
+#[test]
+fn a_path_whose_name_goes_on_is_not_lent() {
+    let place = Place::new("goes-on");
+    for command in [
+        "python3 tool.py \"HOME/work/other/data\"junk",
+        "python3 tool.py 'HOME/work/other/data'junk",
+        "python3 tool.py \"HOME/work/other/data\"'junk'",
+        "python3 tool.py \"HOME/work/other/data\"$NAME",
+        "python3 tool.py \"HOME/work/other/data\"{1,2}",
+        "python3 tool.py \"HOME/work/other/data\"/../notes",
+        "python3 tool.py HOME/work/other/data\"junk\"",
+        "python3 tool.py HOME/work/other/data''junk",
+        "python3 tool.py HOME/work/other/data{1,2}",
+        "python3 tool.py {HOME/work/other/data,HOME/work/other/data}junk",
+        "python3 tool.py HOME/work/other/data[0-9]",
+        "python3 tool.py HOME/work/other/data=junk",
+        "python3 tool.py HOME/work/other/data,junk",
+        "python3 tool.py HOME/work/other/data:junk",
+        "python3 tool.py \"HOME/work/other/data;junk\"",
+        "python3 tool.py \"HOME/work/other/data&junk\"",
+        "python3 tool.py \"HOME/work/other/data(1)\"",
+        "python3 tool.py \"HOME/work/other/data'junk\"",
+        "bash -c \"python3 tool.py 'HOME/work/other/data'junk\"",
+    ] {
+        assert!(place.lent(command).is_empty(), "{command}");
+    }
+    let data = vec![place.path("work/other/data")];
+    for command in [
+        "python3 tool.py \"HOME/work/other/data\";ls",
+        "python3 tool.py \"HOME/work/other/data\"|head",
+        "(python3 tool.py HOME/work/other/data)",
+        "python3 tool.py HOME/work/other/data>out.txt",
+        "python3 tool.py --in=HOME/work/other/data:HOME/work/other/data",
+        "python3 tool.py HOME/work/other/data/{rows,more}.csv",
+        "bash -c \"python3 tool.py 'HOME/work/other/data'\"",
+        "python3 -c \"import os; os.listdir('HOME/work/other/data')\"",
+        "python3 - <<'EOF'\nfor d in ['HOME/work/other/data', '.']:\n    print(d)\nEOF",
+        "python3 - <<'EOF'\nopen(\"HOME/work/other/data\",\"r\")\nEOF",
+        "python3 - <<'EOF'\nnames = {\"HOME/work/other/data\": 1}\nEOF",
+    ] {
+        assert_eq!(place.lent(command), data, "{command}");
+    }
+}
+
 /// The shell never opens what a comment names, so the reader of the command
 /// is not told of a path by it either.
 #[test]

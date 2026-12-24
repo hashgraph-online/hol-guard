@@ -87,18 +87,57 @@ pub fn open_lending(
     home: Option<&Path>,
 ) -> Scope {
     let scope = open(guard_home, harness, session, workspace, home);
-    #[cfg(unix)]
-    if crate::contained_entry::enabled(guard_home, harness) {
-        let lent =
-            crate::pretool::workspace_contained::lent::lent(command, workspace, home, guard_home);
-        let named = session.zip(guard_home).map_or(0, |(session, guard)| {
-            crate::contained_prompt_reads::granted(guard, harness, session).len()
-        });
-        VIEW.with(|view| view.borrow_mut().lent = with_room(lent, named));
-    }
-    #[cfg(not(unix))]
-    let _ = command;
+    let lent = loan(command, guard_home, harness, session, workspace, home);
+    VIEW.with(|view| view.borrow_mut().lent = lent);
     scope
+}
+
+/// Whether the loan in hand would be given again as it is. The launch asks
+/// once it has noted which files the lent paths lead to, so what it hands to
+/// the box is what passed the screens, and not a folder put there since.
+pub fn lends_again(
+    command: &str,
+    guard_home: Option<&Path>,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> bool {
+    let given = lent();
+    given.is_empty() || given == loan(command, guard_home, harness, session, workspace, home)
+}
+
+#[cfg(unix)]
+fn loan(
+    command: &str,
+    guard_home: Option<&Path>,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    if !crate::contained_entry::enabled(guard_home, harness) {
+        return Vec::new();
+    }
+    let lent =
+        crate::pretool::workspace_contained::lent::lent(command, workspace, home, guard_home);
+    let named = session.zip(guard_home).map_or(0, |(session, guard)| {
+        crate::contained_prompt_reads::granted(guard, harness, session).len()
+    });
+    with_room(lent, named)
+}
+
+/// Off Unix nothing is lent.
+#[cfg(not(unix))]
+fn loan(
+    _command: &str,
+    _guard_home: Option<&Path>,
+    _harness: &str,
+    _session: Option<&str>,
+    _workspace: &Path,
+    _home: Option<&Path>,
+) -> Vec<PathBuf> {
+    Vec::new()
 }
 
 /// `lent`, or nothing when the box may have no room for all of it: a run is
