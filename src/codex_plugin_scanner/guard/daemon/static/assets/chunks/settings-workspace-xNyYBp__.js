@@ -4089,11 +4089,11 @@ function ToolCard({ week, today, days }) {
       ] }, field)) })
     ] }),
     restart ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "cigar-usage-foot", children: [
-      "After a summary, a chat went on with about ",
+      "After a summary, each request sent again what its chat went on with: about ",
       exact.format(restart.size),
-      " tokens, and each request sent them again: ",
+      " tokens, at most ",
       restart.share,
-      "% of all input. That part is the summary, your instruction files, and the skills and tools the app loads. A new chat starts without the summary."
+      "% of all input. That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary."
     ] }) : null,
     week.recent.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "cigar-usage-recent", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Latest sessions" }),
