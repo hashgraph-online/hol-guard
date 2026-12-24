@@ -148,7 +148,25 @@ fn a_day_an_older_guard_wrote_counts_no_more_prompts_than_files() {
     // A prompt on the same day does not turn the older count into a new one.
     help(&rig, &["src/a.rs"], NOW);
     let total = report(&rig, NOW);
-    assert_eq!((total.prompts, total.files_shown), (6, 1));
+    assert_eq!((total.prompts, total.files_shown), (1, 1));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn files_of_newer_days_do_not_vouch_for_an_older_guards_prompts() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + DAY + n, 1_000)).collect();
+    let rig = rig(&lines);
+    // Only a hint, on a day whose code count is not known.
+    help(&rig, &[], NOW);
+    let path = rig.guard.join(FILE_NAME);
+    let written = std::fs::read_to_string(&path).unwrap();
+    let older = written.replace(r#""prompts":1,"#, r#""prompts":5,"#);
+    let older = older.replace(r#""coded":0,"#, "");
+    assert!(older.contains(r#""prompts":5"#) && !older.contains("coded"));
+    std::fs::write(&path, older).unwrap();
+    help(&rig, &["src/a.rs", "src/b.rs"], NOW + DAY);
+    let total = report(&rig, NOW + DAY);
+    assert_eq!((total.prompts, total.files_shown), (1, 2));
     assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
 }
 

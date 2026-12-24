@@ -80,6 +80,9 @@ export function CigarSavingsPanel({ savings }: { savings: Savings | null | undef
   ].filter((fact): fact is string => fact !== null);
   const readable = total.measured_sessions > 0;
   const measured = readable && used > 0 && saved > 0;
+  // Read sessions of an app Guard has not tested add nothing to the estimate.
+  const covered = savings.apps.reduce((sum, app) => app.rate_percent > 0 ? sum + app.measured_sessions : sum, 0);
+  const untested = covered < total.measured_sessions ? " or has not tested their app" : "";
   const share = measured ? Math.max(4, Math.round((used / (used + saved)) * 100)) : 100;
   return <section className="cigar-savings" aria-labelledby="cigar-savings-title">
     <h3 id="cigar-savings-title">{measured ? <>CIGAR saved about <strong>{spoken.format(saved)}</strong> tokens {when}</> : <>CIGAR helped {plural(total.sessions, "session", "sessions")} {when}</>}</h3>
@@ -95,8 +98,8 @@ export function CigarSavingsPanel({ savings }: { savings: Savings | null | undef
     </> : null}
     <ul className="cigar-savings-facts">{facts.map((fact) => <li key={fact}>{fact}</li>)}</ul>
     <AppRows apps={savings.apps} />
-    {measured && total.measured_sessions < total.sessions
-      ? <p className="cigar-usage-foot">The estimate covers {exact.format(total.measured_sessions)} of {plural(total.sessions, "session", "sessions")}. Guard could not read the rest.</p> : null}
+    {measured && covered < total.sessions
+      ? <p className="cigar-usage-foot">The estimate covers {exact.format(covered)} of {plural(total.sessions, "session", "sessions")}. Guard could not read the rest{untested}.</p> : null}
     <details className="cigar-usage-recent cigar-savings-how">
       <summary>How we estimate</summary>
       <p>A token is a small piece of text, about ¾ of a word. AI apps read and write in tokens, and you pay for them.</p>

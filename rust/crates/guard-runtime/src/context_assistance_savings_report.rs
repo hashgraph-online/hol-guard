@@ -119,14 +119,18 @@ fn session(helped: &Helped, roots: &[PathBuf], start: u64) -> Totals {
         .cloned()
         .collect();
     let coded: u64 = days.clone().filter_map(|day| day.coded).sum();
-    let unsorted: u64 = days
-        .clone()
-        .filter(|day| day.coded.is_none())
-        .map(|day| day.prompts)
-        .sum();
+    // Days an older Guard wrote also count prompts that got a hint and no
+    // code. The files shown on those days are the best limit there is.
+    let older = days.clone().filter(|day| day.coded.is_none());
+    let unsorted: u64 = older.clone().map(|day| day.prompts).sum();
+    let on_older = |at: u64| older.clone().any(|day| day.day == at / DAY_SECS);
+    let evidence = files
+        .iter()
+        .filter(|file| on_older(file.at) || on_older(file.last))
+        .count() as u64;
     let mut totals = Totals {
         sessions: 1,
-        prompts: coded + unsorted,
+        prompts: coded + unsorted.min(evidence),
         context_tokens: days.map(|day| day.chars).sum::<u64>() / CHARS_PER_TOKEN,
         files_shown: files.len() as u64,
         ..Totals::default()
@@ -160,10 +164,8 @@ fn session(helped: &Helped, roots: &[PathBuf], start: u64) -> Totals {
         };
         totals.files_opened_anyway = usage.opened.len() as u64;
         totals.used_tokens = usage.tokens;
-        // Days an older Guard wrote also count prompts that got a hint and no
-        // code. The files shown are the best limit there is for those.
-        let prompts = coded + unsorted.min(totals.files_shown);
-        totals.estimated_saved_tokens = saved(&helped.app, usage.tokens, usage.sized, prompts);
+        totals.estimated_saved_tokens =
+            saved(&helped.app, usage.tokens, usage.sized, totals.prompts);
     }
     totals
 }

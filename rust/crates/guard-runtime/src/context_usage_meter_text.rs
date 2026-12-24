@@ -150,10 +150,20 @@ fn savings(report: &Value, lines: &mut Vec<String>) {
         lines.push(format!(
             "CIGAR saved about {saved} tokens in the last {days} days. This is an estimate."
         ));
-        if measured < sessions {
+        // Read sessions of an app Guard has not tested add nothing to it.
+        let covered: u64 = (list(report, "apps").iter())
+            .filter(|app| int(app, "rate_percent") > 0)
+            .map(|app| int(app, "measured_sessions"))
+            .sum();
+        if covered < sessions {
+            let untested = if covered < measured {
+                " or has not tested their app"
+            } else {
+                ""
+            };
             lines.push(format!(
-                "  The estimate covers {} of {} sessions. Guard could not read the rest.",
-                grouped(measured),
+                "  The estimate covers {} of {} sessions. Guard could not read the rest{untested}.",
+                grouped(covered),
                 grouped(sessions)
             ));
         }

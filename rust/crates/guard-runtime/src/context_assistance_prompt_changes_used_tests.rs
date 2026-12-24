@@ -116,6 +116,7 @@ fn a_change_that_starts_no_scan_leaves_open_whether_there_are_tests() {
         Some(Changed {
             text: String::new(),
             names,
+            files: Vec::new(),
         }),
         &[],
         Duration::from_secs(5),
@@ -125,6 +126,32 @@ fn a_change_that_starts_no_scan_leaves_open_whether_there_are_tests() {
     end_note(&mut response, "codex", 0, None);
     let note = context(&response);
     assert!(note.contains("and then check the result"), "{note}");
+}
+
+/// The savings report counts a prompt as helped by the files whose code its
+/// note held: in a diff, or as a definition under its path and lines. A file
+/// the note only names is not one, nor is one whose name merely ends alike.
+#[test]
+fn the_files_a_changes_note_shows_are_those_whose_code_it_holds() {
+    let texts: Vec<(String, String)> = ["src/a.py", "src/b.py", "src/c.py", "a.py"]
+        .map(|path| (path.to_owned(), String::new()))
+        .to_vec();
+    let named =
+        "Changed definitions (current line numbers):\nsrc/a.py: go 1-2\nsrc/c.py: run 3-9\n";
+    assert_eq!(files(named, &texts), Vec::<String>::new());
+    let diff = "diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1 +1 @@\n";
+    let whole = "Changed definitions as they read now:\nsrc/b.py:4-6\n```\ndef go():\n```";
+    let note = format!("{named}\n{diff}\n{whole}");
+    assert_eq!(files(&note, &texts), ["src/a.py", "src/b.py"]);
+    let changed = Changed {
+        text: note,
+        names: Vec::new(),
+        files: files(&format!("{diff}\n{whole}"), &texts),
+    };
+    let (mut response, mut shown) = (json!({}), Vec::new());
+    changed.attach(&mut response, &mut shown);
+    assert!(context(&response).contains("src/b.py:4-6"));
+    assert_eq!(shown, ["src/a.py", "src/b.py"]);
 }
 
 /// What `add_tests` adds for a change to `Group.split_value`, with
@@ -169,6 +196,7 @@ assert Group([]).split_value(\"a b\") == [\"a\", \"b\"]\n";
     let changed = Changed {
         text: String::new(),
         names: names(&changed, &texts),
+        files: Vec::new(),
     };
     let mut response = json!({
         "hookSpecificOutput": { "additionalContext": "What changed:" }
