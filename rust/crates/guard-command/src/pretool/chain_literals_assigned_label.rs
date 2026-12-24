@@ -43,7 +43,7 @@ pub(in super::super) fn printed_text(
             return false;
         }
         match before[start..index].iter().collect::<String>().as_str() {
-            "if" | "elif" | "while" | "until" | "do" | "then" | "else" | "!" => {}
+            word if super::super::display::is_opener(word) => {}
             "echo" => return true,
             "printf" => return printed_by_format(chars, begin + index, at),
             _ => return false,
@@ -108,30 +108,9 @@ fn printed_by_format(chars: &[char], from: usize, at: usize) -> bool {
 /// nothing, and neither does a `[` that starts a word or a quoted run, as in
 /// `echo "[n] $n"`.
 fn opens(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bool {
-    let earlier = &chars[..end];
-    let literal = super::super::single_quoted(earlier, spans);
-    let closed = |at: usize| {
-        spans
-            .iter()
-            .any(|span| span.start <= at && at < span.end && span.end <= end)
-    };
-    earlier.iter().enumerate().any(|(at, character)| {
-        if literal[at] || closed(at) {
-            return false;
-        }
-        let previous = at.checked_sub(1).map(|at| earlier[at]);
-        match character {
-            '(' => previous == Some('('),
-            '[' => previous
-                .is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | ';' | '&' | '|' | '[' | '"')),
-            '{' if previous == Some('$') => {
-                let close = earlier[at + 1..]
-                    .iter()
-                    .find(|c| !(c.is_ascii_alphanumeric() || **c == '_'));
-                close != Some(&'}')
-            }
-            _ => false,
-        }
+    let single = super::super::single_quoted(&chars[..end], spans);
+    super::opens_unless(chars, spans, end, |at, previous| {
+        single[at] || chars[at] == '[' && previous == Some('"')
     })
 }
 

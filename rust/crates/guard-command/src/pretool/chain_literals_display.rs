@@ -156,16 +156,18 @@ pub(super) fn display_slot(
         || label::whole_quoted_value(chars, spans, substitution)
 }
 
-/// `words` without the keywords ahead of the command they lead to. Each of
-/// them runs that command as it stands and only reads its status.
+/// Whether `word` is a keyword ahead of the command it leads to. Each of them
+/// runs that command as it stands and only reads its status.
+pub(super) fn is_opener(word: &str) -> bool {
+    matches!(
+        word,
+        "if" | "elif" | "while" | "until" | "do" | "then" | "else" | "!"
+    )
+}
+
+/// `words` without the keywords ahead of the command they lead to.
 pub(super) fn after_openers(words: &[String]) -> &[String] {
-    let opens = |word: &String| {
-        matches!(
-            word.as_str(),
-            "if" | "elif" | "while" | "until" | "do" | "then" | "else" | "!"
-        )
-    };
-    let start = words.iter().position(|word| !opens(word));
+    let start = words.iter().position(|word| !is_opener(word));
     &words[start.unwrap_or(words.len())..]
 }
 
