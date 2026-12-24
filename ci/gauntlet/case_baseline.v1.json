@@ -4082,6 +4082,10 @@
     "sha256": "0933dc6ed6cb2fe7b8c80dbbb21e308e5c737c76e82d33d5e78294df7ac093f9",
     "original": true
    },
+   "omp-native-read-sibling-published-github-files": {
+    "expectation": "allow",
+    "sha256": "069114c976f9d0da086f4687dae88ce773be7eeed43dba367a37ced2fe97f7d9"
+   },
    "omp-native-grep-and-glob-in-a-home-skill-folder": {
     "expectation": "allow",
     "sha256": "81ce8f96563cfd0582a33e39080d1e207437805d96e4cc22b33cea3664f9e387",
@@ -9958,6 +9962,10 @@
    {
     "sha256": "f2755d8f82f18cd2b0d3e1832ca29ef82142cc9891064eadd0305393824e37d2",
     "reason": "require the searched source line in the escaped-bracket search output"
+   },
+   {
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
+    "reason": "the plan and sibling reads compare the whole path, not its ending"
    }
   ]
  }

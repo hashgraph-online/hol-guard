@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static FIXTURE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-fn fixture_root() -> PathBuf {
+pub(super) fn fixture_root() -> PathBuf {
     let nonce = FIXTURE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
@@ -313,11 +313,11 @@ fn codex_plan_evidence_reads_but_auth_and_config_do_not() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-fn read(value: &Path, home: &Path, cwd: &Path) -> bool {
+pub(super) fn read(value: &Path, home: &Path, cwd: &Path) -> bool {
     super::bounded_structured_file_read_target(value.to_str().unwrap(), home.to_str(), cwd.to_str())
 }
 
-fn plant(path: &Path, body: &str) {
+pub(super) fn plant(path: &Path, body: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, body).unwrap();
 }
