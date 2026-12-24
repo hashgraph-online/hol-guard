@@ -1,0 +1,27 @@
+name: Set up ripgrep
+description: Install the distribution's ripgrep package without refreshing the package index in every job.
+runs:
+  using: composite
+  steps:
+    - name: Identify the runner image
+      id: platform
+      shell: bash
+      run: echo "image=${ImageOS:?}-${ImageVersion:?}" >> "$GITHUB_OUTPUT"
+    - name: Restore the exact package
+      id: cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ${{ runner.temp }}/ripgrep-package
+        key: ripgrep-package-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.platform.outputs.image }}-${{ hashFiles('ci/containment/install-ripgrep.sh', '.github/actions/setup-ripgrep/action.yml') }}
+    - name: Install and verify the search tool
+      shell: bash
+      env:
+        RIPGREP_PACKAGE_CACHE_DIR: ${{ runner.temp }}/ripgrep-package
+        RIPGREP_PACKAGE_CACHE_HIT: ${{ steps.cache.outputs.cache-hit }}
+      run: bash ci/containment/install-ripgrep.sh
+    - name: Save the verified package
+      if: steps.cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ${{ runner.temp }}/ripgrep-package
+        key: ${{ steps.cache.outputs.cache-primary-key }}
