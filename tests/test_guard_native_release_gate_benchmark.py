@@ -286,3 +286,56 @@ def test_provider_decide_bench_reads_the_runtime_p95(tmp_path: Path, monkeypatch
     )
 
     assert benchmark._bench_provider_decide(runtime=tmp_path / "runtime", iterations=400) == 0.042
+
+
+def test_browser_pair_diagnostic_matches_correlated_and_separate_upper_tails() -> None:
+    browser = [4.0] * 95 + [40.0] * 5
+    correlated = [2.0] * 95 + [30.0] * 5
+    separate = [30.0] * 5 + [2.0] * 95
+    paired = benchmark.browser_pair_diagnostics(browser, correlated, benchmark._summary, benchmark._percentile)
+    assert paired["at_or_above_p95"] == {"browser_count": 5, "plain_mcp_count": 5, "both_count": 5}
+    assert paired["paired_delta_ms"]["p95_ms"] == 10.0
+    unpaired = benchmark.browser_pair_diagnostics(browser, separate, benchmark._summary, benchmark._percentile)
+    assert unpaired["at_or_above_p95"] == {"browser_count": 5, "plain_mcp_count": 5, "both_count": 0}
+    assert unpaired["paired_delta_ms"]["p95_ms"] == 38.0
+    # The independent series p95 difference is the same for both cases.
+    assert benchmark._summary(correlated) == benchmark._summary(separate)
+
+
+def test_browser_pair_diagnostic_groups_by_actual_alternating_order() -> None:
+    browser, plain = [10.0, 4.0] * 5, [2.0] * 10
+    result = benchmark.browser_pair_diagnostics(browser, plain, benchmark._summary, benchmark._percentile)
+    assert result["pair_count"] == 10
+    assert result["browser_first"]["pair_count"] == 5
+    assert result["browser_first"]["paired_delta_ms"]["p50_ms"] == 8.0
+    assert result["plain_mcp_first"]["pair_count"] == 5
+    assert result["plain_mcp_first"]["paired_delta_ms"]["p50_ms"] == 2.0
+    assert result["at_or_above_p95"] == {"browser_count": 5, "plain_mcp_count": 10, "both_count": 5}
+    assert benchmark.browser_pair_diagnostics(browser, [], benchmark._summary, benchmark._percentile) == {
+        "status": "unavailable",
+        "pair_count": 0,
+    }
+
+
+def test_paired_diagnostic_does_not_replace_the_independent_p95_gate(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Both independent p95s are 30 ms, yet the paired delta p95 is 28 ms.
+    # The gate intentionally compares the two independent series, not the
+    # paired distribution that helps diagnose a noisy runner.
+    browser = [2.0] * 95 + [30.0] * 5
+    plain = [30.0] * 5 + [2.0] * 95
+    monkeypatch.setattr(benchmark, "_validated_runtime", lambda path: path)
+    monkeypatch.setattr(
+        benchmark, "_run_benchmarks", lambda **_: ([1.0] * 100, [1.0] * 100, [20.0] * 3, 50.0, browser, plain)
+    )
+    monkeypatch.setattr(benchmark, "_bench_provider_decide", lambda **_: 0.5)
+    monkeypatch.setattr(sys, "argv", ["bench", "--runtime", str(tmp_path / "runtime"), "--enforce"])
+    assert benchmark.main() == 0
+    captured = capsys.readouterr()
+    assert "PERFORMANCE GATE" not in captured.err
+    result = benchmark.json.loads(captured.out)
+    assert result["browser_decision"]["added_p95_ms"] == 0.0
+    assert result["browser_decision"]["pair_diagnostic"]["paired_delta_ms"]["p95_ms"] == 28.0

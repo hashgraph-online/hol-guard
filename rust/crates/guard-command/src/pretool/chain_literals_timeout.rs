@@ -8,10 +8,11 @@
 //!
 //! When a producer timed out and the command, with each timed-out producer
 //! standing in as allowed, earns no more than a review, the block becomes the
-//! timeout review the producer earned. The hook then retries the command with
-//! the longer budget, where every check runs again. A producer that is refused
-//! for any other reason, or a stand-in that blocks, requires containment, or
-//! needs reapproval, keeps the block.
+//! timeout review the producer earned. A producer inside a loop is found by
+//! unrolling the loop, as the projection does. The hook then retries the
+//! command with the longer budget, where every check runs again. A producer
+//! that is refused for any other reason, or a stand-in that blocks, requires
+//! containment, or needs reapproval, keeps the block.
 //!
 //! A Git read whose configuration probe ran out of time is held under the Git
 //! context reasons, which the hook also reviews again with the longer budget.
@@ -21,7 +22,8 @@
 //! own action, so the hook looks once more before it asks.
 
 use super::super::{extract_generic_signals, payload_with_command};
-use super::{inert, EVALUATION_FAILED};
+use super::{inert, unrolled, EVALUATION_FAILED};
+use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
 use std::cell::RefCell;
@@ -112,6 +114,7 @@ pub(super) fn name_budget_hold(
 pub(super) fn settle(
     judged: PreToolResultV1,
     payload: &Value,
+    context: PathContext<'_>,
     producers: &Producers,
     evaluate: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
@@ -138,7 +141,9 @@ pub(super) fn settle(
                 || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict))
         }
     };
-    let Some(standin) = inert::project(&command, passes) else {
+    let Some(standin) =
+        inert::project(&command, passes).or_else(|| unrolled::project(&command, context, passes))
+    else {
         return judged;
     };
     let verdict = judge(&standin);
