@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from dataclasses import replace
 
 from ..models import Finding, FindingReviewGap
@@ -24,6 +25,20 @@ _GIT_REVIEW_GUIDANCE = {
         "Trace the values supplied to env, including executable lookup and Git configuration variables.",
     ),
 }
+
+
+def git_review_lines(calls: list[ast.Call], nodes: list[ast.AST]) -> set[int]:
+    """Keep annotations off lines shared with another candidate or raw string match."""
+    checked_nodes = {node for call in calls for node in ast.walk(call)}
+    literal_ranges = [
+        (node.lineno, node.end_lineno or node.lineno)
+        for node in nodes
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, (str, bytes))
+        and (node not in checked_nodes or node.lineno != node.end_lineno)
+    ]
+    counts = Counter(call.lineno for call in calls)
+    return {line for line, count in counts.items() if count == 1 and not any(a <= line <= b for a, b in literal_ranges)}
 
 
 def annotate_git_review_gap(finding: Finding, gap: FindingReviewGap) -> Finding:

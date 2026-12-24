@@ -9,7 +9,7 @@ from pathlib import Path
 from ..models import Finding, FindingReviewGap, Severity
 from ..path_support import read_text_file_within_root
 from .mcp_stdio import has_source_encoding
-from .process_git_utility import annotate_git_review_gap, git_utility_scope
+from .process_git_utility import annotate_git_review_gap, git_review_lines, git_utility_scope
 from .process_package import standalone_script
 
 PROCESS_RULES = {
@@ -290,6 +290,7 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
     lines = {c.lineno for c in calls}
     if any(isinstance(n, ast.Call) and n not in calls and n.lineno in lines for n in nodes):
         return ProcessEvidence()
+    review_lines = git_review_lines(calls, nodes)
     checked = {n.value for n in nodes if isinstance(n, ast.Attribute) and n.attr in {"PIPE", "DEVNULL"}}
     checked.update(c.func.value for c in calls if isinstance(c.func, ast.Attribute))
     if (
@@ -301,7 +302,7 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
         or _shadowed("os", nodes)
         or any(isinstance(n, ast.Name) and n.id == "subprocess" and n not in checked for n in nodes)
     ):
-        return ProcessEvidence(git_review_gaps=dict.fromkeys(lines, FindingReviewGap.GIT_BINDINGS))
+        return ProcessEvidence(git_review_gaps=dict.fromkeys(review_lines, FindingReviewGap.GIT_BINDINGS))
     forwarded = {c.lineno for c in calls if isinstance(c.args[0], ast.BinOp)}
     callers_unverified = forwarded and (root is None or path is None or not standalone_script(root, path, content))
     edits: dict[ast.expr, str] = {c.func: "subprocess.call" for c in calls}
@@ -343,7 +344,7 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
         _proved_process_scope(tree, nodes, calls, filters, edits)
         or git_utility_scope(tree, nodes, calls, filters, edits)
     ):
-        return ProcessEvidence(git_review_gaps=dict.fromkeys(lines, FindingReviewGap.GIT_BINDINGS))
+        return ProcessEvidence(git_review_gaps=dict.fromkeys(review_lines, FindingReviewGap.GIT_BINDINGS))
     unresolved_env = {
         c.lineno
         for c in calls
@@ -354,7 +355,7 @@ def _python(content: str, root: Path | None, path: Path | None) -> ProcessEviden
     if callers_unverified:
         gaps.update(dict.fromkeys(forwarded, FindingReviewGap.GIT_CALLERS))
     if gaps:
-        return ProcessEvidence(git_review_gaps=gaps)
+        return ProcessEvidence(git_review_gaps={line: gaps[line] for line in review_lines.intersection(gaps)})
     return ProcessEvidence(lines, mask_python_spans(content, edits).removeprefix("#!/usr/bin/env python3\n"))
 
 
