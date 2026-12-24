@@ -43,6 +43,8 @@ fn a_name_built_from_a_lookup_that_steers_keeps_the_failure() {
         "S=$(cat VERSION); B=x$S; echo $((B + 1))",
         "S=$(cat VERSION); B=x$S; export B; ls",
         "S=$(cat VERSION); B=x$S; declare -x B; ls",
+        "S=$(cat VERSION); B=x$S; declare -i B=0; ls",
+        "S=$(cat VERSION); B=x$S; declare -x \"B+=0\"; ls",
         "S=$(cat VERSION); B=x$S; eval \"ls $B\"",
         "S=$(cat VERSION); B=\"$(bash $S)\"; ls $B",
         "S=$(cat VERSION); B=`bash $S`; ls $B",

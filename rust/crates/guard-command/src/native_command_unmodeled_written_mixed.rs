@@ -99,6 +99,11 @@ fn text_before(
             .iter()
             .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
     });
+    // Node takes `..` from the text, while the reads below follow a link in
+    // front of it, so the two could name different files.
+    if run.path.split('/').any(|part| part == "..") {
+        return None;
+    }
     let path = located(&run.path, moves, context)?;
     match std::fs::symlink_metadata(&path) {
         Ok(found) if found.is_file() && found.len() <= EARLIER_TEXT_LIMIT => {

@@ -46,7 +46,7 @@ pub(super) fn with_copies(pieces: &[String], names: &BTreeSet<String>) -> Option
         words
             .next()
             .is_some_and(|word| EXPORTERS.contains(&word.trim_matches(['\'', '"', '\\'])))
-            && words.any(|word| copies.contains(word.trim_matches(['\'', '"'])))
+            && words.any(|word| copies.contains(declared_name(word)))
     });
     (!leaves && !everything).then_some(all)
 }
@@ -75,6 +75,14 @@ pub(super) fn assigns_followed_names(piece: &str, names: &BTreeSet<String>) -> b
 const EXPORTERS: &[&str] = &[
     "export", "declare", "typeset", "readonly", "local", "command", "builtin", "eval",
 ];
+
+/// The name a declaration's word gives an attribute or a value: `B` in `B`,
+/// `B=0`, `B+=0`, `B[1]=0` and `"B=0"`.
+fn declared_name(word: &str) -> &str {
+    let word = word.trim_start_matches(['\'', '"', '\\']);
+    word.find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+        .map_or(word, |end| &word[..end])
+}
 
 /// The words of a statement behind the group and the keywords that open it.
 fn statement_words(piece: &str) -> impl Iterator<Item = &str> {

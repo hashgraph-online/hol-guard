@@ -297,6 +297,8 @@ fn a_script_nobody_can_name_keeps_the_block_of_a_rewrite() {
     let dir = project.scratch();
     let controls = controls(serde_json::json!([]), false);
     std::fs::write(format!("{dir}/old.py"), "print(9)\n").unwrap();
+    std::fs::create_dir_all(format!("{dir}/sub")).unwrap();
+    std::fs::write(format!("{dir}/old.js"), "9\n").unwrap();
     std::fs::write(format!("{dir}/raw.py"), [0xff, 0xfe, 0x00]).unwrap();
     std::fs::write(format!("{dir}/big.py"), "#".repeat(300 * 1024)).unwrap();
     std::fs::write(format!("{dir}/fresh.js.js"), "1\n").unwrap();
@@ -318,6 +320,8 @@ fn a_script_nobody_can_name_keeps_the_block_of_a_rewrite() {
         // The text of the old file is not one this reader takes.
         format!("{}python3 {dir}/raw.py", project.written("raw.py")),
         format!("{}python3 {dir}/big.py", project.written("big.py")),
+        // Node takes `..` from the text, and a link may stand in front of it.
+        format!("cat > {dir}/sub/../old.js <<'JS'\nconsole.log(1)\nJS\nnode {dir}/sub/../old.js"),
         // Without the operand, Node runs `fresh.js.js` and Bash searches.
         format!("{}node {dir}/fresh.js", project.written("fresh.js")),
         "cat > fresh.sh <<'SH'\nls\nSH\nbash fresh.sh".to_owned(),
