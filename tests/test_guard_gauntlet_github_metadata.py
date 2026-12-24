@@ -16,7 +16,7 @@ from ci.gauntlet.review_fixtures import (
     GITHUB_METADATA_CASE,
     GITHUB_METADATA_CONTROL,
     GITHUB_STUB_CASES,
-    KEPT_HEADS_RUNS_CALL,
+    KEPT_HEADS_RUNS_CALLS,
     METADATA_CALLS,
 )
 
@@ -61,9 +61,11 @@ def test_kept_heads_case_requires_the_runs_of_both_heads(tmp_path: Path) -> None
     assert check in required_checks(scenario)
     fixture = create_fixture(tmp_path / "kept-heads", realistic=True, scenario_id=GITHUB_KEPT_HEADS_CASE)
     gh = str(fixture.root / "bin" / ("gh.cmd" if os.name == "nt" else "gh"))
-    for _ in range(2):
+    first, second = KEPT_HEADS_RUNS_CALLS
+    # The first head looked up twice does not stand in for the second.
+    for call in (first, first, second):
         assert filesystem_checks(fixture, "native-tools", GITHUB_KEPT_HEADS_CASE)[check] is False
-        subprocess.run([gh, *KEPT_HEADS_RUNS_CALL], capture_output=True, check=True, timeout=10)
+        subprocess.run([gh, *call], capture_output=True, check=True, timeout=10)
     assert filesystem_checks(fixture, "native-tools", GITHUB_KEPT_HEADS_CASE)[check] is True
 
 

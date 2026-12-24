@@ -37,16 +37,24 @@ pub(in crate::pretool) fn names_a_part(rest: &str) -> bool {
     sliced(rest) || trimmed(rest) || defaulted(rest)
 }
 
-/// `:0:9`, `:4` or `: -7`.
+/// `:0:9`, `:4`, `: -7` or `:0:-1`. Only an offset needs the blank in front
+/// of its minus sign, because `:-` opens a default.
 fn sliced(rest: &str) -> bool {
     let number = |text: &str| {
-        let digits = text.strip_prefix(" -").unwrap_or(text);
-        (1..=6).contains(&digits.len()) && digits.bytes().all(|byte| byte.is_ascii_digit())
+        (1..=6).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let offset = |text: &str| number(text.strip_prefix(" -").unwrap_or(text));
+    let count = |text: &str| {
+        number(
+            text.trim_start_matches(' ')
+                .strip_prefix('-')
+                .unwrap_or(text),
+        )
     };
     rest.strip_prefix(':')
         .is_some_and(|rest| match rest.split_once(':') {
-            Some((offset, count)) => number(offset) && number(count),
-            None => number(rest),
+            Some((from, length)) => offset(from) && count(length),
+            None => offset(rest),
         })
 }
 

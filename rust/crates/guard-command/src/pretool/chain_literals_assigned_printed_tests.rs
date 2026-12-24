@@ -8,6 +8,8 @@ fn read(command: &str) -> Option<String> {
 fn a_printed_part_of_a_kept_value_is_printed_text() {
     for part in [
         "${h:0:9}",
+        "${h:0:-1}",
+        "${h: -7:-1}",
         "${h:4}",
         "${h: -7}",
         "${h: -7:3}",
@@ -62,6 +64,8 @@ fn a_part_that_runs_sets_or_steers_anything_is_not_read() {
         "${h^^}",
         "${h:h}",
         "${h:0:9:1}",
+        "${h:0:-}",
+        "${h:0:--1}",
         "${h:}",
         "${h#}",
         "\\${h:0:9}",
