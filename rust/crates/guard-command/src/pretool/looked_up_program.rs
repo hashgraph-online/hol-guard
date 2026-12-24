@@ -62,12 +62,16 @@ pub(super) fn rejudge(
     let Some(named) = with_lookups(&command, Read::First) else {
         return raw;
     };
+    // Read right after each judgement: whether that one may have lost a check.
+    let spent = || crate::pretool::git_probe::probe_budget_spent(deadline);
     let first = judged(&named);
+    let first_late = spent();
     // A lookup with no fallback names one program, and one program has one
     // answer. Judged again, the same text could run out of time and differ.
     let fallback = with_lookups(&command, Read::Fallback)
         .filter(|text| *text != named)
         .map(|text| judged(&text));
+    let late = [first_late, spent()];
     if let Some(stopped) = [Some(&first), fallback.as_ref()]
         .into_iter()
         .flatten()
@@ -84,13 +88,15 @@ pub(super) fn rejudge(
     let readings: Vec<PreToolResultV1> = [Some(first), fallback].into_iter().flatten().collect();
     let question = readings
         .iter()
-        .filter(|judged| asks(judged))
-        .max_by_key(|judged| strictness(judged))
-        .cloned();
+        .zip(late)
+        .filter(|(judged, _)| asks(judged))
+        .max_by_key(|(judged, _)| strictness(judged))
+        .map(|(judged, late)| (judged.clone(), late));
     // The raw text had a review of its own. A saved answer to that review must
     // not cover a named command that asks for more.
     if !failed {
         return question
+            .map(|(judged, _)| judged)
             .filter(|judged| strictness(judged) > strictness(&raw))
             .unwrap_or(raw);
     }
@@ -104,8 +110,8 @@ pub(super) fn rejudge(
     {
         return raw;
     }
-    if let Some(question) = question.filter(|_| readings.iter().any(contained)) {
-        return unfinished(question, &readings, deadline).unwrap_or(raw);
+    if let Some((question, late)) = question.filter(|_| readings.iter().any(contained)) {
+        return unfinished(question, late, &readings).unwrap_or(raw);
     }
     let Some(judged) = readings.into_iter().max_by_key(strictness) else {
         return raw;
@@ -137,14 +143,15 @@ pub(super) fn rejudge(
 /// The question that says a check did not finish, where time ran out between
 /// the two programs. Both may need the sandbox then, and the one judged late
 /// kept only the review it started from, so the refusal would rest on a check
-/// that never ran.
+/// that never ran. `late` is about the program that asks: a question reached
+/// in time is final, however long the judgements after it took.
 fn unfinished(
     mut question: PreToolResultV1,
+    late: bool,
     readings: &[PreToolResultV1],
-    deadline: Option<Instant>,
 ) -> Option<PreToolResultV1> {
     let boxed = crate::pretool::workspace_contained::REASON;
-    let late = crate::pretool::git_probe::probe_budget_spent(deadline)
+    let late = late
         && question.minimum_action == "review"
         && LEFT_BY_A_LATE_CHECK.contains(&question.reason_code.as_str())
         && readings.iter().all(|judged| {

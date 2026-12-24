@@ -128,6 +128,18 @@ fn settled_by(
     first: (&str, &str),
     fallback: (&str, &str),
 ) -> (String, String) {
+    settled_after(deadline, "", raw, first, fallback)
+}
+
+/// Like [`settled_by`], where the time runs out during the judgement of the
+/// text that starts with `slow`.
+fn settled_after(
+    deadline: Option<Instant>,
+    slow: &str,
+    raw: (&str, &str),
+    first: (&str, &str),
+    fallback: (&str, &str),
+) -> (String, String) {
     let command = "P=$(which python3 || which python); $P tools/a.py";
     let judged = rejudge(
         verdict(raw.0, raw.1),
@@ -136,6 +148,9 @@ fn settled_by(
         deadline,
         |payload| {
             let text = payload["tool_input"]["command"].as_str().unwrap();
+            if let Some(limit) = deadline.filter(|_| !slow.is_empty() && text.starts_with(slow)) {
+                std::thread::sleep(limit.saturating_duration_since(Instant::now()));
+            }
             let (action, reason) = match text {
                 "P=python3; $P tools/a.py" => first,
                 "P=python; $P tools/a.py" => fallback,
@@ -213,6 +228,30 @@ fn a_program_judged_after_the_time_ran_out_asks_to_run_again() {
         settled_by(spent(), refused, contained, stop),
         (stop.0.into(), stop.1.into())
     );
+}
+
+/// Only the judgement of the program that asks counts. One reached in time is
+/// final, so the refusal holds although a later judgement used up the time.
+#[test]
+fn a_question_reached_in_time_keeps_the_refusal() {
+    let refused = ("block", EVALUATION_FAILED);
+    let contained = ("sandbox-required", CONTAINED);
+    let asks = ("review", GENERAL);
+    let late = ("review", LEFT_BY_A_LATE_CHECK[0]);
+    for (slow, first, fallback, answer) in [
+        ("P=env;", asks, contained, refused),
+        ("P=env;", contained, asks, refused),
+        ("P=python;", asks, contained, refused),
+        ("P=python;", contained, asks, late),
+        ("P=python3;", asks, contained, late),
+    ] {
+        let soon = Instant::now() + Duration::from_millis(900);
+        assert_eq!(
+            settled_after(Some(soon), slow, refused, first, fallback),
+            (answer.0.into(), answer.1.into()),
+            "{slow} {first:?} {fallback:?}"
+        );
+    }
 }
 
 #[test]
