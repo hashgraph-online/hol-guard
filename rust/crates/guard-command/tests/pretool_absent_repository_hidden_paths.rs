@@ -199,7 +199,7 @@ fn a_missing_language_tool_folder_in_a_repository_is_allowed() {
         "work/app/.git",
         "work/sib/.git",
         "work/sib/service",
-        "work/sib/node_modules",
+        "work/sib/node_modules/left-pad",
         "work/plain",
     ] {
         std::fs::create_dir_all(root.join(directory)).unwrap();
@@ -218,6 +218,7 @@ fn a_missing_language_tool_folder_in_a_repository_is_allowed() {
             (format!("ls -d {sib}/.venv"), true),
             (format!("ls -d {sib}/.venv {app}/.venv 2>/dev/null"), true),
             ("ls -d ~/work/sib/.venv 2>&1".to_owned(), true),
+            (format!("stat {sib}/.venv"), true),
             (format!("ls {sib}/.venv/bin | head -5"), true),
             (format!("ls -ld {sib}/service/.venv/bin/pytest"), true),
             (format!("ls -la {sib}/.pytest_cache"), true),
@@ -225,12 +226,19 @@ fn a_missing_language_tool_folder_in_a_repository_is_allowed() {
             (format!("ls -d {plain}/.venv"), false),
             (format!("ls -d {sib}/out/.venv"), false),
             (format!("ls -d {sib}/node_modules/.venv"), false),
+            (format!("ls -d {sib}/node_modules/left-pad/.venv"), false),
+            (format!("ls -d {sib}/node_modules/absent/.venv"), false),
             (format!("ls -d {sib}/.toolstate/.venv"), false),
             (format!("ls -d {sib}/.venv/.toolstate"), false),
             (format!("ls -d {sib}/.venv/.env"), false),
             (format!("ls -d {sib}/.venv/.ssh"), false),
             (format!("ls -d {sib}/.venv {sib}/.netrc"), false),
             (format!("ls -d {sib}/.venv-login"), false),
+            // A search opens what is there by the time it runs, so it does not
+            // take the names a listing may ask for.
+            (format!("grep -rn word {sib}/.venv"), false),
+            (format!("rg word {sib}/.venv"), false),
+            (format!("cat {sib}/.venv/*.txt"), false),
             // Only the listing is relieved: a write into the environment
             // plants a program that runs later.
             (format!("echo x > {sib}/.venv/bin/pytest"), false),
