@@ -108,6 +108,7 @@ static YAML_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
 pub(super) fn ci_workflow_path(path: &str) -> bool {
     let lowered = path.replace('\\', "/").to_ascii_lowercase();
     // `.github/./workflows` and `.github//workflows` name the same folder.
+    // `..` stays as written: a write through one asks before this is read.
     let parts = lowered.split('/').filter(|part| !matches!(*part, "" | "."));
     let plain = parts.fold(String::new(), |path, part| path + "/" + part);
     let name = plain.rsplit('/').next().unwrap_or_default();

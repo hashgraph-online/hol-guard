@@ -28,6 +28,14 @@ fn ci_paths_are_the_files_a_forge_runs() {
     ] {
         assert!(ci_workflow_path(path), "{path}");
     }
+    // Read the cautious way on purpose: neither is a workflow that runs, and
+    // counting them as one only keeps the credential check on.
+    for path in [
+        ".github/workflows/ci.yml/",
+        ".github/workflows/../dependabot.yml",
+    ] {
+        assert!(ci_workflow_path(path), "{path}");
+    }
     for path in [
         "/w/proj/src/ci.yml",
         "/w/proj/.github/dependabot.yml",
