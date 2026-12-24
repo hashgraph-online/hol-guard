@@ -361,8 +361,10 @@ pub(in crate::pretool) fn in_temporary(path: &Path) -> bool {
 }
 
 /// Whether every folder from the temporary directory down to `folder` is this
-/// user's and closed to others' writes.
-pub(super) fn own_steps(folder: &Path) -> bool {
+/// user's and closed to others' writes. The two levels macOS makes for every
+/// account above a user's own temporary folder are passed over, but never
+/// `folder` itself, which may be another account's.
+pub(in crate::pretool) fn own_steps(folder: &Path) -> bool {
     let Some(temporary) = temporary_roots()
         .into_iter()
         .find(|temporary| folder.starts_with(temporary))
@@ -373,7 +375,7 @@ pub(super) fn own_steps(folder: &Path) -> bool {
     let steps = folder.components().count() - temporary.components().count();
     folder
         .ancestors()
-        .take(steps.saturating_sub(shared))
+        .take(steps.saturating_sub(shared).max(steps.min(1)))
         .all(|step| std::fs::symlink_metadata(step).is_ok_and(|metadata| owned(&metadata)))
 }
 

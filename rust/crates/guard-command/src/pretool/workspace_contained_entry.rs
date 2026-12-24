@@ -45,7 +45,7 @@
 //! the command is always applied before it runs.
 
 use super::{
-    extensions_contain, find_delete, host_eligible, mark_contained, removal, workspace_admissible,
+    extensions_contain, find_delete, mark_contained, removal, workspace_admissible,
     EXTENSION_REVIEW,
 };
 use crate::native_command_controls::CompiledNativeCommandControls;
@@ -103,13 +103,12 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         )
         || result.action.action_type != PreToolActionTypeV1::Command
         || result.action.sensitive_target
-        || !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness)
-        || call.payload.get(crate::contained_entry::UNREACHABLE_FIELD) == Some(&Value::Bool(true))
-        || !host_eligible(call.harness, call.event, call.payload)
-        || crate::contained_entry::runtime_sink_off(
-            std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
+        || !serves(
+            call.context.guard_home,
+            call.harness,
+            call.event,
+            call.payload,
         )
-        || crate::contained_entry::drives_a_browser(call.payload)
     {
         return;
     }
@@ -439,6 +438,7 @@ pub(crate) use raw_shape::raw_shape;
 
 #[path = "workspace_contained_entry_box.rs"]
 mod box_probe;
+pub(in crate::pretool) use box_probe::serves;
 
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
@@ -478,7 +478,7 @@ mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
 pub(in crate::pretool) use harm::written_over;
-pub(in crate::pretool) use launch_folder::judge_as_written;
+pub(in crate::pretool) use launch_folder::{judge_as_written, judge_written_as};
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 pub(in crate::pretool) use reach_screens::piped_and_redirected_names_keep_review;
 use remote::{acts_on_a_remote_service, hint_program};
