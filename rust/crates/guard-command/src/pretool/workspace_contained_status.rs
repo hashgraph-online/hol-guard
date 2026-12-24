@@ -64,7 +64,10 @@ pub(crate) fn set_by_the_sandbox(name: &str) -> bool {
 pub(super) fn changes_box_setting(model: &CanonicalCommandV1) -> bool {
     model.segments.iter().any(|segment| {
         segment.executable.is_none()
-            && segment.environment_names.iter().any(|name| set_by_the_sandbox(name))
+            && segment
+                .environment_names
+                .iter()
+                .any(|name| set_by_the_sandbox(name))
     })
 }
 
