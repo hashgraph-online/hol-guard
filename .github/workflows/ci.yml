@@ -302,6 +302,22 @@ jobs:
           uv run --no-sync python scripts/prepare_extension_directory.py --compiler rust/target/release/guard-command-source --write-and-check
       - name: Record the verified projections for the test shards
         run: python3 scripts/ci/projection_receipt.py --compiler rust/target/release/guard-command-source
+      - name: Build the portable wheel for the Windows package
+        if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+        env:
+          HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
+        run: |
+          set -euo pipefail
+          SOURCE_SHA=$(rust/target/release/hol-guard-runtime capabilities --json | jq -r '.build_sha')
+          HOL_GUARD_BUNDLE_SOURCE_SHA="$SOURCE_SHA" uv build --wheel --out-dir "$RUNNER_TEMP/portable-wheel"
+      - name: Upload the portable wheel
+        if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: portable-guard-wheel
+          path: ${{ runner.temp }}/portable-wheel/hol_guard-*-py3-none-any.whl
+          if-no-files-found: error
+          retention-days: 1
       - name: Upload native command evaluators
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -1830,6 +1846,24 @@ jobs:
         with:
           python-version: "3.12"
 
+  windows-pi-recovery:
+    # Tests the published package, so the installed checks need not wait for it.
+    needs: [plan, windows-installed-wheel]
+    if: >-
+      !cancelled() &&
+      needs.windows-installed-wheel.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-job-windows-pi-recovery
+        with:
+          python-version: "3.12"
+
   windows-installed-discovery:
     # Use the same wheel as Windows Pi recovery. Isolate adapter families so
     # sequential packaging work cannot consume each other's probe deadlines.
@@ -1844,7 +1878,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        discovery-shard: [cli-help, cli-reviewed, click, oclif-colon, oclif-space, mcp, large, mcp-retirement]
+        discovery-shard: [cli, help, cli-schema, cli-reviewed, click, oclif-colon, oclif-space, mcp, large, mcp-retirement, state-retirement]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1858,7 +1892,7 @@ jobs:
           name: windows-installed-discovery-wheel
           path: ${{ runner.temp }}/windows-installed-discovery-wheel
       - name: Check installed Windows discovery and replay
-        if: matrix.discovery-shard != 'mcp-retirement'
+        if: matrix.discovery-shard != 'mcp-retirement' && matrix.discovery-shard != 'state-retirement'
         shell: pwsh
         env:
           DISCOVERY_SHARD: ${{ matrix.discovery-shard }}
@@ -1875,11 +1909,30 @@ jobs:
           & $python -I scripts/ci/verify_extension_builder_install.py --python $python --wheel $wheels[0].FullName `
             --discovery-only --discovery-shard $env:DISCOVERY_SHARD `
             --output (Join-Path $env:RUNNER_TEMP "hol-guard-extension-discovery-install.json")
-          if ($env:DISCOVERY_SHARD -eq 'cli-help') {
+          if ($env:DISCOVERY_SHARD -eq 'help') {
             $env:HOL_GUARD_NATIVE = 'auto'
             $env:HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY = '1'
             & $python -I scripts/ci/check_installed_desktop_bootstrap_projection.py
           }
+
+      - name: Install the current and prior stable Windows packages
+        if: matrix.discovery-shard == 'mcp-retirement' || matrix.discovery-shard == 'state-retirement'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $current = Join-Path $env:RUNNER_TEMP "windows-mcp-current"
+          $previous = Join-Path $env:RUNNER_TEMP "windows-mcp-previous"
+          $python = Join-Path $current "Scripts/python.exe"
+          $priorPython = Join-Path $previous "Scripts/python.exe"
+          uv venv --python 3.12 $current
+          uv venv --python 3.12 $previous
+          uv pip install --python $python $wheels[0].FullName pytest==9.0.3
+          uv pip install --python $priorPython 'https://files.pythonhosted.org/packages/18/7e/c6169d2a254ab7dc97c54d470666304351a7b03fa8bbf37817521c21881b/hol_guard-3.62.0-py3-none-win_amd64.whl#sha256=f2c68df3866a08b94c41e65f991ccfe9ee9c46c9373fc6a8cf3f9cda1eba2a5e'
+          & $priorPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"'
 
       - name: Prove installed Windows current and prior stable MCP relays
         if: matrix.discovery-shard == 'mcp-retirement'
@@ -1895,12 +1948,8 @@ jobs:
           if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
           $current = Join-Path $env:RUNNER_TEMP "windows-mcp-current"
           $previous = Join-Path $env:RUNNER_TEMP "windows-mcp-previous"
-          uv venv --python 3.12 $current
-          uv venv --python 3.12 $previous
           $python = Join-Path $current "Scripts/python.exe"
           $priorPython = Join-Path $previous "Scripts/python.exe"
-          uv pip install --python $python $wheels[0].FullName pytest==9.0.3
-          uv pip install --python $priorPython 'https://files.pythonhosted.org/packages/18/7e/c6169d2a254ab7dc97c54d470666304351a7b03fa8bbf37817521c21881b/hol_guard-3.62.0-py3-none-win_amd64.whl#sha256=f2c68df3866a08b94c41e65f991ccfe9ee9c46c9373fc6a8cf3f9cda1eba2a5e'
           $runtime = & $python -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
           $priorRuntime = & $priorPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)'
           $env:HOL_GUARD_MCP_INSTALLED_WHEEL = $wheels[0].FullName
@@ -1931,7 +1980,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
 
       - name: Prove installed Windows current surface read retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1952,7 +2001,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable surface read retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1973,7 +2022,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
 
       - name: Prove installed Windows current local CLI history replay
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1994,7 +2043,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
 
       - name: Prove installed Windows prior stable local CLI history replay
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2015,7 +2064,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
 
       - name: Prove installed Windows current daemon lifecycle scenario retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2041,7 +2090,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable daemon lifecycle scenario retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2067,7 +2116,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current daemon recovery retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2088,7 +2137,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable daemon recovery retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2109,7 +2158,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
       - name: Prove installed Windows current approval context scenario retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2130,7 +2179,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable approval context scenario retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2151,7 +2200,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
 
       - name: Prove installed Windows current daemon handler retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2173,7 +2222,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable daemon handler retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2378,7 +2427,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, pytest-shard-plan, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, pytest-shard-plan, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-pi-recovery, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2424,7 +2473,7 @@ jobs:
                                 "gauntlet-scripted", "gauntlet-box-overhead", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
                                 "cross-platform", "windows-native-runtime", "windows-native-tests",
-                                "windows-installed-wheel", "windows-installed-discovery",
+                                "windows-installed-wheel", "windows-pi-recovery", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["python-focused", "coverage", "native-workspace", "native-workspace-runtime",
@@ -2438,7 +2487,7 @@ jobs:
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability", "mcp-installed-retirement",
                       "gauntlet-scripted","gauntlet-box-overhead","cisco-full","pi-exact-continuation","cross-platform",
-                      "windows-native-runtime","windows-native-tests","windows-installed-wheel","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
+                      "windows-native-runtime","windows-native-tests","windows-installed-wheel","windows-pi-recovery","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
           missing = [j for j in providers if j not in needs]

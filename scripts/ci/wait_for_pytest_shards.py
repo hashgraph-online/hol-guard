@@ -206,8 +206,10 @@ def _snapshot(
                 # is legitimately skipped, which is not a coverage blocker. On a
                 # pull_request a non-success plan still fails the barrier.
                 if (
-                    plan_skippable and name == "plan"
-                    and job.get("status") == "completed" and job.get("conclusion") == "skipped"
+                    plan_skippable
+                    and name == "plan"
+                    and job.get("status") == "completed"
+                    and job.get("conclusion") == "skipped"
                 ):
                     continue
                 _job_state(job, _PREREQUISITE_LABELS[name])
@@ -219,10 +221,7 @@ def _snapshot(
                 # even on an earlier API page. Read the bounded snapshot before
                 # reporting the placeholder so the actual blocker is retained.
                 invalid_shard_name_seen = True
-                pending_matrix_only &= (
-                    name == _MATRIX_PLACEHOLDER
-                    and job.get("status") in _PENDING_STATUSES
-                )
+                pending_matrix_only &= name == _MATRIX_PLACEHOLDER and job.get("status") in _PENDING_STATUSES
                 continue
             index = int(match[1])
             if index in seen_shards:

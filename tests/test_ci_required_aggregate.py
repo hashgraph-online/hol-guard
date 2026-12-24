@@ -45,6 +45,7 @@ LANE_GATED = {
     "windows-native-runtime",
     "windows-native-tests",
     "windows-installed-wheel",
+    "windows-pi-recovery",
     "windows-installed-discovery",
     "windows-shim-admin",
     "windows-packaged-daemon",

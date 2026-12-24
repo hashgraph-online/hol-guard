@@ -405,9 +405,7 @@ def test_live_coverage_matrix_opens_every_generated_response_file(tmp_path: Path
         "jobs"
     ]
     planner = next(
-        step
-        for step in jobs["pytest-shard-plan"]["steps"]
-        if step.get("uses") == "./.github/actions/plan-pytest"
+        step for step in jobs["pytest-shard-plan"]["steps"] if step.get("uses") == "./.github/actions/plan-pytest"
     )
     # shard-count is a `${{ env.NAME }}` expression referencing the workflow-level
     # env block; resolve it to the literal before int() so the placeholder is not

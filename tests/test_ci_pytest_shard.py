@@ -223,7 +223,7 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     cache_consumers = (
         ("compatibility", "pi-exact-continuation", 1),
         ("cross-platform", "windows-installed-wheel", 2),
-        ("windows-installed-wheel", "windows-installed-discovery", 2),
+        ("windows-installed-wheel", "windows-pi-recovery", 2),
         ("windows-packaged-daemon", "macos-native-runtime", 2),
         ("macos-skill-identity", "macos-gates", 2),
         ("macos-gates", "required", 2),
