@@ -9482,6 +9482,14 @@
     "expectation": "allow",
     "sha256": "a09c1c2e0faba36149e6c34cdf61da92f618aa536d0ad2a5ef0872704f14f408"
    },
+   "approved-retry-script-beside-a-lookup": {
+    "expectation": "allow",
+    "sha256": "56b41e70c9e4b2ccd02e2c2b50d87043fbbcb5fc79117dcb8660898f9c5196d7"
+   },
+   "approved-retry-script-output-read-back": {
+    "expectation": "allow",
+    "sha256": "d1c95e52281f832a667ca144a56875705418456825d70023050812f4896c4de1"
+   },
    "approved-retry-loop-built-value": {
     "expectation": "allow",
     "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"
