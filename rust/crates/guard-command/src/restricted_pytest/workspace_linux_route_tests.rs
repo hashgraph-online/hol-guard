@@ -1,0 +1,111 @@
+use super::super::tests::{input, root};
+use super::*;
+
+fn runtime_route() -> Route {
+    Route::Runtime(PathBuf::from("/opt/guard/hol-guard-runtime"))
+}
+
+/// `backend`, an argv whose backend mounts the overlays, as the runtime's
+/// route has to spell it.
+fn through_the_runtime(backend: &[String]) -> Vec<String> {
+    let mut mounts = Vec::new();
+    let mut rest = Vec::new();
+    let mut words = backend.iter();
+    while let Some(word) = words.next() {
+        if word != "--overlay-src" {
+            rest.push(word.clone());
+            continue;
+        }
+        let mut next = || words.next().unwrap().clone();
+        let (lower, flag, upper, work, target) = (next(), next(), next(), next(), next());
+        assert_eq!((flag.as_str(), &target), ("--overlay", &lower));
+        let merged = upper.replace("/upper", "/merged");
+        rest.extend(["--bind".to_owned(), merged.clone(), target]);
+        mounts.extend([lower, upper, work, merged]);
+    }
+    let mut argv = vec![
+        "/opt/guard/hol-guard-runtime".to_owned(),
+        "overlay-box".to_owned(),
+    ];
+    argv.extend(mounts);
+    argv.push("--".to_owned());
+    argv.extend(rest);
+    argv
+}
+
+#[test]
+fn the_runtimes_route_changes_who_mounts_the_overlay_and_nothing_else() {
+    let root = root("route");
+    std::fs::write(root.join("ws/.env"), "SECRET=1").unwrap();
+    let request = input(&root, &["/bin/sh", "-c", "make all"]);
+    let backend = workspace_argv_by(&request, Some(&Route::Backend)).unwrap();
+    assert_eq!(backend, workspace_argv_by(&request, None).unwrap());
+    let runtime = workspace_argv_by(&request, Some(&runtime_route())).unwrap();
+    assert_eq!(runtime, through_the_runtime(&backend));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_launch_that_mounts_no_overlay_starts_the_backend_itself() {
+    let argv = vec!["/usr/bin/bwrap".to_owned(), "--".to_owned()];
+    let overlays = Overlays::new(Some(&runtime_route()));
+    assert_eq!(overlays.launched(argv.clone()), argv);
+}
+
+#[test]
+fn only_the_runtime_itself_is_asked_to_mount_an_overlay() {
+    // This test program links the same code and has no such mode.
+    assert_eq!(runtime(), None);
+}
+
+#[test]
+fn a_host_that_has_a_route_has_no_outage_and_another_names_one() {
+    assert_eq!(box_outage().is_none(), route().is_some());
+}
+
+#[test]
+fn a_linked_worktrees_shared_git_is_mounted_by_the_runtime_as_well() {
+    let root = root("route-linked");
+    let main = root.join("main");
+    for folder in ["main/.git/worktrees/ws", "shared/upper", "shared/work"] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let mut request = input(&root, &["/bin/sh", "-c", "make all"]);
+    request.linked_git = Some(crate::restricted_pytest::workspace_linked::LinkedGit {
+        common: main.join(".git"),
+        admin: main.join(".git/worktrees/ws"),
+    });
+    request.shared_upper = Some(root.join("shared/upper"));
+    request.shared_work = Some(root.join("shared/work"));
+    let backend = workspace_argv_by(&request, Some(&Route::Backend)).unwrap();
+    let runtime = workspace_argv_by(&request, Some(&runtime_route())).unwrap();
+    assert_eq!(runtime, through_the_runtime(&backend));
+    assert_eq!(runtime.iter().position(|word| word == "--"), Some(10));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn each_cause_is_told_apart() {
+    const APPARMOR: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
+    const CLONE: &str = "/proc/sys/kernel/unprivileged_userns_clone";
+    const LIMIT: &str = "/proc/sys/user/max_user_namespaces";
+    let told = |starts: bool, set: &[(&str, u64)]| {
+        cause(starts, |path| {
+            set.iter()
+                .find(|(name, _)| *name == path)
+                .map(|(_, value)| *value)
+        })
+    };
+    let usual = [(APPARMOR, 0), (CLONE, 1), (LIMIT, 60_000)];
+    assert_eq!(told(false, &usual), BoxOutage::BackendFailed);
+    assert_eq!(told(true, &usual), BoxOutage::NoOverlay);
+    let restricted = [(APPARMOR, 1), (CLONE, 1)];
+    assert_eq!(told(false, &restricted), BoxOutage::AppArmor);
+    assert_eq!(told(true, &restricted), BoxOutage::OverlayNeedsBackend);
+    assert_eq!(told(false, &[(LIMIT, 0)]), BoxOutage::NamespacesOff);
+    assert_eq!(
+        told(false, &[(CLONE, 0), (APPARMOR, 1)]),
+        BoxOutage::NamespacesOff
+    );
+    assert_eq!(told(false, &[]), BoxOutage::BackendFailed);
+}

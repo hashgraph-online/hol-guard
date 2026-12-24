@@ -61,6 +61,13 @@ pub(crate) fn budget_spent_code() -> &'static str {
     crate::request_context_op::BUDGET_EXCEEDED
 }
 
+/// Give up every capability and any way to gain one, for this process and all
+/// it starts, and check that the kernel says so.
+#[cfg(target_os = "linux")]
+pub(crate) fn drop_all_capabilities() -> Result<(), &'static str> {
+    capabilities::drop_all()
+}
+
 pub(crate) fn evaluate(
     operation: &str,
     input: &serde_json::Value,

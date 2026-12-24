@@ -1441,6 +1441,7 @@
       "src/restricted_pytest/workspace_linux_masks.rs",
       "src/restricted_pytest/workspace_linux_pins.rs",
       "src/restricted_pytest/workspace_linux_pins_tests.rs",
+      "src/restricted_pytest/workspace_linux_route.rs",
       "src/restricted_pytest/workspace_overlay.rs",
       "src/restricted_pytest/workspace_overlay_install.rs",
       "src/restricted_pytest/workspace_overlay_op.rs",

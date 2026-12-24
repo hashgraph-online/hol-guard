@@ -141,6 +141,10 @@ runs:
               test-runtime-*)
                 # A sandbox test must fail, not return early, without a sandbox.
                 export GUARD_REQUIRE_BOX=1
+                # The runtime mounts the overlay itself for an older bubblewrap,
+                # and the tests compare that route with bubblewrap's own. This
+                # image lets only programs with a profile make a namespace.
+                sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
                 packages=(--package hol-guard-runtime)
                 nextest_args+=(--partition "hash:${CARGO_CHECK##*-}/4")
                 ;;
