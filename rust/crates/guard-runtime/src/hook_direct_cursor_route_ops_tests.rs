@@ -7,6 +7,8 @@ fn route_of(payload: Value) -> &'static str {
 }
 
 const ALLOW: fn() -> Value = || json!({"policy_action": "allow"});
+const UNANSWERED: fn() -> Value =
+    || json!({"policy_action": "allow", "reason_code": "native_pre_tool_unavailable"});
 
 fn shell(extra: Value) -> Value {
     let mut payload = json!({
@@ -43,7 +45,7 @@ fn native_route_requests_the_binding_only_for_a_scoped_probe() {
     };
     assert_eq!(
         review(&params).unwrap(),
-        json!({"value": ALLOW(), "needs": "probe_binding"})
+        json!({"value": UNANSWERED(), "needs": "probe_binding"})
     );
     params["snapshot"] = json!({"generation": 1});
     params["probe_budget_ms"] = json!(500);
@@ -51,6 +53,14 @@ fn native_route_requests_the_binding_only_for_a_scoped_probe() {
         review(&params).unwrap(),
         json!({"value": ALLOW(), "needs": null})
     );
+    // Asked in full, the edge refuses a policy it never admitted.
+    params["sink_command"] = json!(["guard"]);
+    params["snapshot"] = json!({"generation": 1, "policy_digest": "0", "runtime_identity": "0"});
+    assert_eq!(
+        review(&params).unwrap(),
+        json!({"value": UNANSWERED(), "needs": null})
+    );
+    params.as_object_mut().unwrap().remove("sink_command");
     params["payload"] = shell(json!({}));
     assert_eq!(
         review(&params).unwrap(),

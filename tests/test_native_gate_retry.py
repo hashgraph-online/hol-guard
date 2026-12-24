@@ -13,6 +13,7 @@ from tests.native_gate_retry import (
     EXTENSION_TIMEOUT_REASON,
     GIT_CONTEXT_REASONS,
     HINTED_DAEMON_BUDGET_SECONDS,
+    PROBE_DAEMON_REVIEWED_REASONS,
     REVIEW_DEADLINE_REASON,
     UNAVAILABLE_REASON,
     NativeUnavailableRetryWarning,
@@ -93,6 +94,20 @@ def test_a_missed_budget_is_retried_at_the_hook_budget(missed: dict[str, object]
     with pytest.warns(NativeUnavailableRetryWarning):
         review_with_unavailable_retry("case", review)
     assert deadlines == [None, None]
+
+
+@pytest.mark.parametrize("missed", [_UNAVAILABLE, _DEADLINE])
+def test_a_route_probe_that_missed_its_budget_is_retried_at_the_daemon_budget(missed: dict[str, object]) -> None:
+    # The live bridge hands Cursor's probe to the daemon whenever the resident did not answer it.
+    deadlines: list[float | None] = []
+    review, _ = _scripted(missed, _ALLOW, deadlines=deadlines)
+    started = time.monotonic()
+    with pytest.warns(NativeUnavailableRetryWarning):
+        review_with_unavailable_retry("case@cursor", review, daemon_reviewed=PROBE_DAEMON_REVIEWED_REASONS)
+    first, retry = deadlines
+    assert first is None
+    assert retry is not None
+    assert DAEMON_BUDGET_SECONDS <= retry - started < DAEMON_BUDGET_SECONDS + 0.5
 
 
 @pytest.mark.parametrize("reason", sorted(GIT_CONTEXT_REASONS))

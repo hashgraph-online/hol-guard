@@ -6,14 +6,18 @@ use serde_json::{json, Map, Value};
 
 use super::cursor::{daemon_answer, route, Route, ROUTED_REASON};
 use crate::policy_store::PolicySnapshotStore;
-use guard_contracts::GUARD_HOOK_ENVELOPE_V2_SCHEMA;
+use guard_contracts::{GuardHookEnvelopeV2, GUARD_HOOK_ENVELOPE_V2_SCHEMA};
 
 const SINK_ROUTE: &str = "sink";
 const INVALID: &str = "native_hook_render_invalid";
+/// What the review of a call that got no answer is named everywhere else.
+const UNANSWERED: &str = "native_pre_tool_unavailable";
 
 /// The daemon's native shell route. Ask for the acknowledged policy binding
 /// only when a probe needs it. The first answer already carries the response
-/// a probe gets if the binding cannot be obtained.
+/// a probe gets if the binding cannot be obtained, or if the caller's time runs
+/// out before the second call answers. That allow says the probe was never
+/// reviewed, so it cannot pass for a reviewed one that routes nothing.
 pub(crate) fn answer(
     params: &Map<String, Value>,
     request_id: &str,
@@ -34,12 +38,15 @@ pub(crate) fn answer(
         Ok(Route::Probe) => {
             let needs = (workspace.is_some() && !params.contains_key("snapshot"))
                 .then_some("probe_binding");
-            let edge = if let Some(workspace) = workspace {
-                review_probe(params, workspace, payload, request_id, store)
-            } else {
-                None
+            let edge = match workspace {
+                Some(workspace) => review_probe(params, workspace, payload, request_id, store),
+                None => Ok(None),
             };
-            (probe_response(edge.as_ref()), needs)
+            let value = match edge {
+                Ok(edge) if needs.is_none() => probe_response(edge.as_ref()),
+                _ => json!({ "policy_action": "allow", "reason_code": UNANSWERED }),
+            };
+            (value, needs)
         }
         Ok(Route::Sink) if workspace.is_some() && !params.contains_key("sink_command") => {
             (Value::Null, Some("sink_command"))
@@ -56,19 +63,39 @@ pub(crate) fn answer(
     ]))
 }
 
+/// The edge's answer, `None` when there is none to give, and an error when the
+/// edge was asked and could not finish.
 fn review_probe(
     params: &Map<String, Value>,
     workspace: &str,
     payload: &Map<String, Value>,
     request_id: &str,
     store: &PolicySnapshotStore,
-) -> Option<Value> {
+) -> Result<Option<Value>, String> {
+    let Some(envelope) = probe_envelope(params, workspace, payload, request_id) else {
+        return Ok(None);
+    };
+    let postures = params.get("harness_postures");
+    let Some(bytes) = crate::edge::evaluate_cursor_probe(envelope, store, postures)? else {
+        return Ok(None);
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| error.to_string())
+}
+
+fn probe_envelope(
+    params: &Map<String, Value>,
+    workspace: &str,
+    payload: &Map<String, Value>,
+    request_id: &str,
+) -> Option<GuardHookEnvelopeV2> {
     let snapshot = params.get("snapshot")?.as_object()?;
     let budget = params.get("probe_budget_ms")?.as_u64()?.clamp(1, 9_000);
     let sink_command = params.get("sink_command")?.as_array()?;
     let mut payload = payload.clone();
     let environment = payload.remove("guard_execution_environment");
-    let envelope = crate::strict_json::from_value(json!({
+    crate::strict_json::from_value(json!({
         "schema": GUARD_HOOK_ENVELOPE_V2_SCHEMA,
         "request_id": request_id,
         "harness": "cursor",
@@ -85,11 +112,7 @@ fn review_probe(
         },
         "containment_sink": {"sink_command": sink_command, "native_sink": true},
     }))
-    .ok()?;
-    let bytes = crate::edge::evaluate_cursor_probe(envelope, store, params.get("harness_postures"))
-        .ok()
-        .flatten()?;
-    serde_json::from_slice(&bytes).ok()
+    .ok()
 }
 
 /// `probe`, `sink` or `review`: the route Cursor's `PreToolUse` takes. A call

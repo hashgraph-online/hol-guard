@@ -56,10 +56,14 @@ CONTAINMENT_TIMEOUT_REASON = "native_shell_deferred_text_containment_timed_out"
 # The holds the live hook hands to the daemon instead of showing.
 DAEMON_REVIEWED_REASONS = GIT_CONTEXT_REASONS | {EXTENSION_TIMEOUT_REASON, CONTAINMENT_TIMEOUT_REASON}
 RETRIED_REASONS = BUDGET_MISS_REASONS | DAEMON_REVIEWED_REASONS
+# Cursor's route probe goes to the daemon whenever the resident gave it no answer (``reply`` in
+# ``cursor_hook_bridge_probe.rs``), so a probe that missed its budget is handed on as well.
+PROBE_DAEMON_REVIEWED_REASONS = DAEMON_REVIEWED_REASONS | BUDGET_MISS_REASONS
 # What the daemon gives a `PreToolUse` it is handed, by `expires_at` in
 # `rust/crates/guard-runtime/src/daemon_edge_hook_admission.rs`: at most three seconds, or, for the
 # agents `uses_hinted_tool_budget` names, the bridge's five (`DAEMON_BUDGET` in
 # `bounded_hook_bridge.rs`) less the late-answer grace and the transport reserve.
+# Some of those agents' own bridges wait longer, so this is the shortest wait in that group.
 DAEMON_BUDGET_SECONDS = 3.0
 HINTED_DAEMON_BUDGET_SECONDS = 4.35
 HINTED_HARNESSES = frozenset({"omp", "claude-code", "codex", "qoder", "grok"})
@@ -195,6 +199,7 @@ def review_with_unavailable_retry(
     review: Review,
     *,
     on_retry: Callable[[], None] | None = None,
+    daemon_reviewed: frozenset[str] = DAEMON_REVIEWED_REASONS,
 ) -> dict[str, object]:
     result, detail = _timed(review, None)
     reason = result.get("reason_code")
@@ -211,7 +216,7 @@ def review_with_unavailable_retry(
         on_retry()
     # A hold the live hook hands on goes to the daemon's budget; any other
     # missed budget is retried at the same hook budget it missed.
-    deadline = time.monotonic() + daemon_budget(case_id) if reason in DAEMON_REVIEWED_REASONS else None
+    deadline = time.monotonic() + daemon_budget(case_id) if reason in daemon_reviewed else None
     retried, detail = _timed(review, deadline)
     if retried.get("reason_code") in BUDGET_MISS_REASONS:
         warnings.warn(
