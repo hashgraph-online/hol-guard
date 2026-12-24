@@ -35,20 +35,22 @@ pub(crate) fn announcing() -> bool {
     std::env::var_os(ANNOUNCE_VARIABLE).is_some_and(|value| value == "1")
 }
 
-fn announce(line: &Value) {
+fn announce(line: &Value) -> std::io::Result<()> {
     let mut out = std::io::stdout();
-    let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+    writeln!(out, "{line}").and_then(|()| out.flush())
 }
 
-/// Written before the child exists.
-pub(crate) fn announce_starting() {
-    announce(&json!({ "launch": "starting" }));
+/// Written before the child exists. The child must not start when this fails:
+/// a client that never saw the line takes it as proof that nothing did.
+pub(crate) fn announce_starting() -> std::io::Result<()> {
+    announce(&json!({ "launch": "starting" }))
 }
 
-/// Written as soon as the child exists.
+/// Written as soon as the child exists. Without it the client still knows a
+/// child was started, and keeps refusing until that is settled.
 pub(crate) fn announce_started(pid: u32) {
     let marker = crate::resident_process_identity::process_start_marker(pid).ok();
-    announce(&json!({ "launch": "started", "pid": pid, "marker": marker }));
+    let _ = announce(&json!({ "launch": "started", "pid": pid, "marker": marker }));
 }
 
 /// Stops each group and returns the ids confirmed gone.

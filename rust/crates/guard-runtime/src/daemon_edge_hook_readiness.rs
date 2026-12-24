@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use super::admission::{truthy, Rejection, LATE_ANSWER_GRACE};
 use super::{hook_scheduler, Hook, READINESS_WAIT};
 use crate::daemon_edge::publication_watch::{self, Outcome};
-use crate::daemon_edge::workspace_preparation;
+use crate::daemon_edge::workspace_preparation::{self, Unready};
 use crate::policy_store::policy_store_direct_lane::subdirectory;
 
 impl Hook<'_> {
@@ -158,10 +158,14 @@ impl Hook<'_> {
             super::library::readiness::workspace_ready(self.config, &workspace, deadline);
         #[cfg(not(any(unix, windows)))]
         let already_ready = false;
-        if !already_ready && !self.prepare_workspace(&workspace, deadline) {
-            // Why is not known here, so it counts as no answer.
-            self.observe(Outcome::Unanswered);
-            return not_ready;
+        if !already_ready {
+            if let Err(unready) = self.prepare_workspace(&workspace, deadline) {
+                self.observe(match &unready {
+                    Unready::Refused(error) => Outcome::Refused(error.as_deref()),
+                    Unready::Unanswered => Outcome::Unanswered,
+                });
+                return not_ready;
+            }
         }
         self.observe(Outcome::Ready);
         (
@@ -177,7 +181,7 @@ impl Hook<'_> {
         )
     }
 
-    fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
+    fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> Result<(), Unready> {
         workspace_preparation::converge(deadline, |step, wait, registration_receipt| {
             let registration_probe = self.registration_probe(Some(workspace), &step, deadline);
             let wait = wait.min(deadline.saturating_duration_since(Instant::now()));

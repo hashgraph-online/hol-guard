@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -214,3 +215,39 @@ def test_the_real_launcher_recovers_a_process_that_lost_one(tmp_path: Path) -> N
         launcher=_NATIVE,
     )
     assert (again.stdout, again.containment_failed) == ("again\n", False)
+
+
+@pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
+@pytest.mark.parametrize("readable", [True, False])
+def test_no_child_starts_when_its_launch_line_cannot_be_written(tmp_path: Path, readable: bool) -> None:
+    """A client that never saw the line takes that as proof that nothing started."""
+    assert _NATIVE is not None
+    ran = tmp_path / "ran"
+    request = {
+        "op": "launch",
+        "command": ["/usr/bin/touch", str(ran)],
+        "cwd": str(tmp_path),
+        "environment": {},
+        "input_text": "",
+        "timeout_millis": 10_000,
+        "output_limit": 1024,
+    }
+    read_end, write_end = os.pipe()
+    if not readable:
+        os.close(read_end)
+    launcher = subprocess.Popen(
+        [_NATIVE, *transport.LAUNCHER_ARGS],
+        stdin=subprocess.PIPE,
+        stdout=write_end,
+        stderr=subprocess.DEVNULL,
+        env={**os.environ, ANNOUNCE_VARIABLE: "1"},
+    )
+    os.close(write_end)
+    assert launcher.stdin is not None
+    launcher.stdin.write(json.dumps(request).encode() + b"\n")
+    launcher.stdin.flush()
+    launcher.wait(timeout=30)
+    launcher.stdin.close()
+    if readable:
+        os.close(read_end)
+    assert ran.exists() is readable

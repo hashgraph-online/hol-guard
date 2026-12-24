@@ -280,8 +280,8 @@ pub fn run_isolated_hook_process_extended(
         return refused_outcome(false, true);
     }
 
-    if extras.announce {
-        crate::hook_launch_groups::announce_starting();
+    if extras.announce && crate::hook_launch_groups::announce_starting().is_err() {
+        return refused_outcome(false, false);
     }
     let (mut child, tree, liveness) = match spawn_contained(command, cwd, environment, extras) {
         Ok(spawned) => spawned,
