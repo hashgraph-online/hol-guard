@@ -24,10 +24,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use guard_command::command_model::{parse_shell_command, CanonicalCommand, CommandSegment};
+use guard_command::pretool::printf_assigns;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{Map, Value};
 
 use super::compound::{self, Answer, Judged, Step};
+use paths::{Change, Known};
 use words::Word;
 
 /// The most segments a command may have. Each is evaluated once.
@@ -72,8 +74,15 @@ const SECRET_REVIEWS: [&str; 2] = [
     "native_sensitive_access_review",
 ];
 
+/// The review of a Git command after a program Guard does not know, which
+/// could have changed what Git runs. The grant names that program, and a Git
+/// command with a review of its own keeps it in the rest of the line.
+const GIT_AFTER_PROGRAM: &str = "native_git_execution_context_review";
+
 /// One command of the line, as the grant and the rest of the line read it.
 struct Launch {
+    /// The program, with quotes removed and variables replaced.
+    program: String,
     /// The launch alone: no environment, redirect, substitution or prose.
     alone: String,
     /// The `NAME=value` words before it that hold no expansion.
@@ -100,9 +109,7 @@ struct Line {
     launches: Vec<Launch>,
     /// The commands its substitutions run, which the user may have blocked.
     nested: Vec<String>,
-    /// A leading `cd DIR &&` as written, and the directory it leaves the
-    /// steps in.
-    change: Option<(String, String)>,
+    change: Option<Change>,
 }
 
 /// Whether the reviewed command in `envelope` runs because its scripts are
@@ -114,7 +121,8 @@ pub(super) fn lifts(
     deadline: Instant,
 ) -> bool {
     let reason = result.get("reason_code").and_then(Value::as_str);
-    let recognized = crate::connector_setup::grant_answers_review(reason);
+    let recognized =
+        crate::connector_setup::grant_answers_review(reason) || reason == Some(GIT_AFTER_PROGRAM);
     if !(recognized || reason.is_some_and(|code| SECRET_REVIEWS.contains(&code)))
         || !crate::hook_direct::saved_decision::overridable(result)
     {
@@ -144,10 +152,7 @@ pub(super) fn lifts(
         Some((alone, verdict))
     };
     let mut steps = Vec::with_capacity(line.launches.len());
-    let directory = line
-        .change
-        .as_ref()
-        .map(|(_, directory)| directory.as_str());
+    let directory = line.change.as_ref().map(|change| change.directory.as_str());
     for launch in &line.launches {
         let Some((payload, verdict)) = judge(&launch.alone, directory) else {
             return false;
@@ -191,7 +196,15 @@ pub(super) fn lifts(
     }
     let passes =
         |text: &str| judge(text, None).is_some_and(|(_, verdict)| compound::allowed(&verdict));
-    let change = line.change.as_ref().map_or("", |(change, _)| change);
+    let (change, assignments) = line
+        .change
+        .as_ref()
+        .map_or(("", ""), |change| (&change.enter, &change.assignments));
+    let from = line.change.as_ref().map_or(0, |change| change.next);
+    let rest = |instead| {
+        let rest = without(&line.text, from, &granted, instead);
+        format!("{change}{assignments}{rest}")
+    };
     // A setting reaches the granted launch alone, so the rest of the line is
     // judged without it, and its name and value before a no-op.
     if !granted
@@ -201,22 +214,27 @@ pub(super) fn lifts(
     {
         return false;
     }
-    if passes(&without(&line.text, &granted, |launch| &launch.stand_in)) {
+    if passes(&rest(|launch| &launch.stand_in)) {
         return true;
     }
     let mut bodies = granted.iter().flat_map(|launch| &launch.bodies).peekable();
     bodies.peek().is_some()
-        && passes(&without(&line.text, &granted, |launch| &launch.bare))
+        && passes(&rest(|launch| &launch.bare))
         && bodies.all(|body| {
             // A variable is set by the line, which the body alone lacks.
             !body.contains(['$', '`']) && passes(&format!("{change}{body}"))
         })
 }
 
-/// `text` with each granted launch replaced by what `instead` names.
-fn without(text: &[char], launches: &[&Launch], instead: fn(&Launch) -> &String) -> String {
+/// `text` from `at` on, with each granted launch replaced by what `instead`
+/// names.
+fn without(
+    text: &[char],
+    mut at: usize,
+    launches: &[&Launch],
+    instead: fn(&Launch) -> &String,
+) -> String {
     let mut rest = String::with_capacity(text.len());
-    let mut at = 0;
     for launch in launches {
         rest.extend(&text[at..launch.span.0]);
         rest.push_str(instead(launch));
@@ -252,12 +270,13 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
     {
         return None;
     }
-    let text: Vec<char> = model.normalized_text.chars().collect();
+    let mut text: Vec<char> = model.normalized_text.chars().collect();
     let mut launches = Vec::new();
     let mut nested = Vec::new();
-    let mut change = None;
+    paths::join_lines(&model, &mut text);
+    let (known, change) = paths::leading(&model, &text, envelope)?;
     let mut end = 0;
-    for (index, segment) in model.segments.iter().enumerate() {
+    for segment in &model.segments {
         if !segment.execution_context.starts_with("top:") {
             // Substitutions stay in the rest of the line; one that changes
             // its own shell cannot reach this one.
@@ -268,16 +287,29 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
             return None;
         }
         end = segment.end;
-        if index == 0 && segment.executable.as_deref() == Some("cd") {
-            change = Some(leading_change(&model, &text, envelope)?);
+        if change
+            .as_ref()
+            .is_some_and(|change| change.start == segment.start)
+        {
             continue;
         }
-        let directory = change
-            .as_ref()
-            .map(|(_, directory): &(String, String)| directory.as_str());
+        let directory = change.as_ref().map(|change| change.directory.as_str());
         let bases = [directory, cwd, Some(envelope.source.home_dir.as_str())];
         let names_file = |value: &str| names_file(value, &bases);
-        launches.extend(read_segment(&model, &text, segment, &names_file)?);
+        let launch = read_segment(&model, &text, segment, &known, &names_file)?;
+        // If the change fails, a relative program is looked up where the line
+        // started, so that directory must not hold another one.
+        if change.as_ref().is_some_and(|change| change.unconditional)
+            && launch.as_ref().is_some_and(|launch| {
+                let program = launch.program.as_str();
+                program.contains('/')
+                    && !program.starts_with('/')
+                    && cwd.is_none_or(|cwd| Path::new(cwd).join(program).symlink_metadata().is_ok())
+            })
+        {
+            return None;
+        }
+        launches.extend(launch);
     }
     Some(Line {
         text,
@@ -285,33 +317,6 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
         nested,
         change,
     })
-}
-
-/// `cd DIR &&` at the start of the line and the directory it changes into, by
-/// the rule a single launch after `cd` follows.
-fn leading_change(
-    model: &CanonicalCommand,
-    text: &[char],
-    envelope: &GuardHookEnvelopeV2,
-) -> Option<(String, String)> {
-    let first = model.segments.first()?;
-    let next = model
-        .segments
-        .iter()
-        .skip(1)
-        .find(|segment| segment.execution_context.starts_with("top:"))?;
-    let change: String = text.get(..next.start)?.iter().collect();
-    if first.end > next.start {
-        return None;
-    }
-    let rules = envelope.local_cli_rules.as_ref()?;
-    let (_, directory) = crate::local_cli_hook_op::cd_then_launch(
-        &format!("{change}{NO_OP}"),
-        envelope.source.cwd.as_deref()?,
-        Some(&envelope.source.home_dir),
-        &rules.env,
-    )?;
-    Some((change, directory))
 }
 
 /// Whether `value` is the name of a file in one of `bases` or a directory
@@ -339,15 +344,10 @@ fn read_segment(
     model: &CanonicalCommand,
     text: &[char],
     segment: &CommandSegment,
+    known: &Known,
     names_file: &dyn Fn(&str) -> bool,
 ) -> Option<Option<Launch>> {
-    let substitutions: Vec<(usize, usize)> = model
-        .embedded_commands
-        .iter()
-        .filter(|embedded| segment.start <= embedded.start && embedded.end <= segment.end)
-        .map(|embedded| (embedded.start, embedded.end))
-        .collect();
-    let mut found = words::read(text, (segment.start, segment.end), &substitutions)?;
+    let mut found = paths::read_words(model, text, segment)?;
     let first = found.first()?;
     if SYNTAX_STEPS.contains(&first.value.as_str()) {
         let named = first.value != "for"
@@ -380,13 +380,15 @@ fn read_segment(
     let Some(program) = found.first() else {
         return Some(None);
     };
-    if program.expands && program.value != "[" {
-        return None;
-    }
-    let program = program.value.as_str();
+    let resolved = if program.expands && program.value != "[" {
+        Some(known.path(program)?)
+    } else {
+        None
+    };
+    let program = resolved.as_deref().unwrap_or(&program.value);
     if compound::STATE_STEPS.contains(&program)
         || UNREAD_STEPS.contains(&program)
-        || (program == "printf" && found.iter().any(|word| word.value.starts_with("-v")))
+        || (program == "printf" && printf_assigns(&segment.text))
     {
         return None;
     }
@@ -404,6 +406,10 @@ fn read_segment(
             }
             stand_in.push(word.raw.clone());
             bare.push(word.raw.clone());
+            continue;
+        }
+        if let Some(program) = resolved.as_ref().filter(|_| index == 0) {
+            alone.push(program.clone());
             continue;
         }
         dynamic |= word.expands;
@@ -429,6 +435,7 @@ fn read_segment(
         }
     }
     Some(Some(Launch {
+        program: program.to_owned(),
         alone: alone.join(" "),
         settings,
         stand_in: stand_in.join(" "),
@@ -443,6 +450,8 @@ fn read_segment(
 
 #[path = "edge_local_cli_remainder_environment.rs"]
 mod environment;
+#[path = "edge_local_cli_remainder_paths.rs"]
+mod paths;
 #[path = "edge_local_cli_remainder_words.rs"]
 mod words;
 

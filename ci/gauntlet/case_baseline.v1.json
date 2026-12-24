@@ -9499,6 +9499,14 @@
     "expectation": "block",
     "sha256": "f8c1f8cda025f6eea0efd5211940bb3f1f6107db57eca96a3cf15a2613ad460b"
    },
+   "connector-granted-script-cd-and-variable": {
+    "expectation": "allow",
+    "sha256": "3ab6a5a56f85e856349c710a0d97222e0ba097e1d09360f5df03be143476b9e2"
+   },
+   "connector-granted-script-cd-and-variable-reads-secret": {
+    "expectation": "block",
+    "sha256": "55dca5fabcf0ed901b8e81909e8b94383d620c3902fd3f6c31ee4873070aa620"
+   },
    "connector-granted-mcp-stdio-tool": {
     "expectation": "allow",
     "sha256": "312bef195ad69a42acd4b237f3b4c7c631925d31fcbd528943ec1097a8e53319",
