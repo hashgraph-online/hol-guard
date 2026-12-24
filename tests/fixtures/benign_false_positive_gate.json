@@ -65047,6 +65047,153 @@
       "expect": "allow"
     },
     {
+      "id": "grep-tool-escaped-call-past-committed-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "renderWidget\\(",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-escaped-block-past-committed-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "fn render_widget\\(\\) \\{",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-escaped-import-past-committed-vectors",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "import \\{ widgetFrame|widgetPanel\\(",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-escaped-group-for-key-name-in-committed-vectors",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder",
+        "omp"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "aws_access_\\(key\\|secret\\)_id",
+        "path": "${HOME}/Code/scanner-kit"
+      },
+      "cwd": "credential_named_sources",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-tool-escaped-call-past-edge-clone-env-backup",
+      "fix_area": "search",
+      "harnesses": [
+        "omp",
+        "grok",
+        "cursor"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "renderWidget\\(",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-escaped-group-over-edge-clone-env-backup",
+      "fix_area": "negative",
+      "harnesses": [
+        "omp",
+        "grok",
+        "cursor"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "edge_\\(previous\\|next\\)_setting",
+        "path": "${HOME}/edge-clone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "grep-extended-escaped-call-pattern-clearance",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rnE \"widgetFrame\\(|ordinary-batch\" src 2>/dev/null | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-basic-open-call-pattern-clearance",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rn \"widgetPanel(\\|ordinary-batch\" src 2>/dev/null | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-extended-escaped-block-pattern-clearance",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -rnE \"function widget\\(\\) \\{\" src 2>/dev/null | head -20"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "grep-extended-regex-group-alternation-pattern-clearance",
       "fix_area": "search",
       "harnesses": [
