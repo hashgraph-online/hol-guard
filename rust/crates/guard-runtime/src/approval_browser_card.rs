@@ -13,7 +13,10 @@ use guard_command::browser_action_project::{
 };
 use guard_command::browser_call_facts::{call_facts, CallPlaces};
 use guard_command::browser_card::browser_card;
-use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
+use guard_command::browser_driver_compile::CompiledBrowserDriverV1;
+use guard_command::browser_driver_match::{
+    match_browser_driver, BrowserDriverMatch, BrowserToolCallIdentity,
+};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::browser_hook_mcp::cursor_hook_server;
 use guard_command::browser_upload_files::upload_files_marking;
@@ -130,6 +133,46 @@ fn agent_name(harness: &str) -> &'static str {
     }
 }
 
+/// How a stored call names its tool and server. Every reader of a stored browser call matches it
+/// through this, so they agree on which driver it reached.
+pub(crate) struct StoredBrowserCall<'a> {
+    harness_tool_name: &'a str,
+    mcp_server: Option<String>,
+    mcp_tool: Option<&'a str>,
+}
+
+impl<'a> StoredBrowserCall<'a> {
+    pub(crate) fn read(
+        envelope: &'a Map<String, Value>,
+        harness: &str,
+        browser_intent: &Value,
+    ) -> Option<Self> {
+        let mcp_tool = envelope_text(envelope, "mcp_tool");
+        let harness_tool_name = envelope_text(envelope, "tool_name").or(mcp_tool)?;
+        let launched = launched_server(envelope, harness, browser_intent);
+        Some(Self {
+            harness_tool_name,
+            // Cursor's bare tool name is the server's own tool name.
+            mcp_tool: mcp_tool.or(launched.as_ref().map(|_| harness_tool_name)),
+            mcp_server: envelope_text(envelope, "mcp_server")
+                .map(str::to_owned)
+                .or(launched),
+        })
+    }
+
+    pub(crate) fn matched<'d>(
+        &self,
+        drivers: &'d [CompiledBrowserDriverV1],
+    ) -> Option<BrowserDriverMatch<'d, '_>> {
+        let call = BrowserToolCallIdentity::named(
+            self.harness_tool_name,
+            self.mcp_server.as_deref(),
+            self.mcp_tool,
+        );
+        match_browser_driver(drivers, &call)
+    }
+}
+
 /// The card for one stored approval, or `None` when no first-party profile classifies the call.
 ///
 /// BP-T062: when the relay filed the call on a page whose site differs from the one a grant last
@@ -147,15 +190,8 @@ pub(crate) fn approval_browser_card(
     first_secret: FirstSecret<'_>,
 ) -> Option<Value> {
     let envelope = envelope.as_object()?;
-    let tool_name = envelope_text(envelope, "tool_name");
-    let mcp_tool = envelope_text(envelope, "mcp_tool");
-    let harness_tool_name = tool_name.or(mcp_tool)?;
-    let launched = launched_server(envelope, harness, browser_intent);
-    let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
-    // Cursor's bare tool name is the server's own tool name.
-    let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
-    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
-    let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
+    let call = StoredBrowserCall::read(envelope, harness, browser_intent)?;
+    let matched = call.matched(first_party_browser_drivers())?;
     let arguments = tool_input(envelope);
     let context = BrowserProjectionContext {
         harness,

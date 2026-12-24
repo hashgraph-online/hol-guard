@@ -349,9 +349,12 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 25: Drift watch, profile drafting, platform parity
 
-- [ ] **BPN-T093** A scheduled job under `ci/` that compares each first-party driver's tool list (pinned and newest) with its profile and opens an issue on drift. Evidence: job run on a doctored fixture.
-- [ ] **BPN-T094** `hol-guard extensions generate --browser --from-tools` drafts a profile from a live tool list. Evidence: CLI test.
-- [ ] **BPN-T095** Windows and Linux: launch-switch rows for the common Chromium-family browsers, keychain storage, download marks. Evidence: gate rows on three systems in CI.
+- [x] **BPN-T093** A scheduled job under `ci/` that compares each first-party driver's tool list (pinned and newest) with its profile and opens an issue on drift. Evidence: job run on a doctored fixture.
+  Landed: `.github/workflows/browser-driver-drift.yml` runs `scripts/browser_tool_drift.py --fail-on-drift` each day and turns red on drift. The two releases are checked apart, so one that does not start cannot hide the other's changes. A new tool whose name a profile cannot hold is counted, not named. The job that opens the issue stays separate, so the job that starts upstream packages has no write access. The check fails on incomplete coverage, including unsupported or ambiguous names (counts only). The Browser area lists recent stored approval identities matched to built-in profile aliases, not verified connected drivers; partial or unavailable samples are labeled. Local report copying defaults to counts; users explicitly choose whether to include potentially identifying tool names. Tests: `tests/test_browser_tool_drift.py` (doctored fixture), `browser_unlisted_tools_tests.rs`, `browser-area-unlisted.test.tsx`.
+- [x] **BPN-T094** `hol-guard extensions generate --browser --from-tools` drafts a profile from a live tool list. Evidence: CLI test.
+  Landed: the native runtime starts the driver, reads its tool list and asks the contributor to confirm each verb. A list that could not be read to its end is refused, and no credential from the shell reaches the driver. Ctrl-C while the driver is listing stops it too. Tests: `browser_driver_live_draft_tests.rs` and `tests/test_guard_extension_builder_browser.py`.
+- [x] **BPN-T095** Windows and Linux: launch-switch rows for the common Chromium-family browsers, keychain storage, download marks. Evidence: gate rows on three systems in CI.
+  Landed: launch switches and own-profile folders for Vivaldi, Opera, Arc and Edge Canary next to the browsers already covered. Nine `neg-browser-launch-*` gate rows use Linux, macOS and Windows paths. The benign gate runs them on Linux and macOS, and `browser_launch_gate_rows.rs` replays the same rows on Windows. Keychain storage already had a backend for each system; its tests now also run on Windows. Download marks have a test on each system.
 
 ## Phase 6: aging, teams, providers
 
