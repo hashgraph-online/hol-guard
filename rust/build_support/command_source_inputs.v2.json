@@ -520,6 +520,7 @@
       "src/pretool/chain_literals_listed_names.rs",
       "src/pretool/chain_literals_listed_words.rs",
       "src/pretool/chain_literals_listed_xargs.rs",
+      "src/pretool/chain_literals_plain_names.rs",
       "src/pretool/chain_literals_process_id.rs",
       "src/pretool/chain_literals_loop.rs",
       "src/pretool/chain_literals_pwd.rs",

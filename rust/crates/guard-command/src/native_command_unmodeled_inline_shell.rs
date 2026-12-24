@@ -413,6 +413,20 @@ fn with_variable(word: &str, name: &str, value: &str) -> Option<String> {
     })
 }
 
+/// Whether a word that `written` has and `text` has not names a protected
+/// path: `D=~/.hol-guard; cat > $D/x <<'E'` with `$D` written out.
+pub(crate) fn writes_out_a_protected_path(text: &str, written: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| c.is_whitespace() || ";&|()<>{}`'\"".contains(c))
+            .map(str::to_owned)
+            .collect()
+    };
+    let before: std::collections::HashSet<String> = words(text).into_iter().collect();
+    words(written)
+        .iter()
+        .any(|word| !before.contains(word) && protected(word))
+}
+
 fn protected(word: &str) -> bool {
     word.split_whitespace().any(|part| {
         let part = part.split_once('=').map_or(part, |(_, value)| value);

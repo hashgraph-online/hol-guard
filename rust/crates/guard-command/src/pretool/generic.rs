@@ -575,8 +575,9 @@ fn judged_in_directory(
             };
             // A setting fixed above a loop, a heredoc or a substitution is
             // read as the text it holds, by the same judges.
-            let fixed =
-                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            let fixed = |payload: &Value| {
+                chain_literals::fixed::rejudge(quoted(payload), payload, context.home_dir, quoted)
+            };
             let closed =
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
             let restated = |payload: &Value| {
