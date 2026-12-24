@@ -48,6 +48,15 @@ const NAMES_PATH: [&str; 9] = [
     "--require",
     "--root",
 ];
+/// Options that take a name, or a module's path. `--reporter web` asks for the
+/// reporter called that, `--reporter ./web/lines.mjs` loads a file.
+const NAMES_MODULE: [&str; 5] = [
+    "--environment",
+    "--mode",
+    "--pool",
+    "--reporter",
+    "--test-reporter",
+];
 /// Options that take text to find in a test's name, whatever folder has it.
 const MATCHES_NAME: [&str; 6] = [
     "--grep",
@@ -86,7 +95,10 @@ fn used(command: &str, cwd: &Path) -> Vec<PathBuf> {
     let named = words.iter().enumerate().take(MAX_WORDS);
     let named = named.filter_map(|(at, word)| {
         let before = at.checked_sub(1).map(|before| words[before].as_str());
-        let path = own.join(path_in(before, word)?).canonicalize().ok()?;
+        let word = path_in(before, word)?;
+        let path = own.join(word).canonicalize();
+        let path = path.or_else(|_| own.join(literal_folder(word)).canonicalize());
+        let path = path.ok()?;
         let folder = if path.is_dir() {
             path
         } else {
@@ -98,24 +110,29 @@ fn used(command: &str, cwd: &Path) -> Vec<PathBuf> {
     std::iter::once(own).chain(named).collect()
 }
 
-/// The path `word` may name, given the word before it. A pattern stands for
-/// the folder its literal part ends in, since no file has the pattern's name.
+/// The path `word` may name, given the word before it.
 fn path_in<'a>(before: Option<&str>, word: &'a str) -> Option<&'a str> {
-    if before.is_some_and(|before| MATCHES_NAME.contains(&before)) {
-        return None;
-    }
-    let path = match word.split_once('=') {
+    let (option, path) = match word.split_once('=') {
         Some((option, path)) if option.starts_with('-') => {
-            NAMES_PATH.contains(&option).then_some(path)?
+            let known = NAMES_PATH.contains(&option) || NAMES_MODULE.contains(&option);
+            (known.then_some(option)?, path)
         }
-        _ => word,
+        // After another option this may be a path: it may take no value at all.
+        _ => (before.unwrap_or_default(), word),
     };
-    Some(match path.find(['*', '?', '[', '{']) {
-        Some(at) => path[..at]
+    let named = NAMES_MODULE.contains(&option) && !path.contains('/');
+    (!named && !MATCHES_NAME.contains(&option)).then_some(path)
+}
+
+/// The folder the literal part of a pattern ends in, since no file has the
+/// pattern's own name. A word without a pattern stays as it is.
+fn literal_folder(word: &str) -> &str {
+    match word.find(['*', '?', '[', '{']) {
+        Some(at) => word[..at]
             .rsplit_once('/')
             .map_or(".", |(folder, _)| folder),
-        None => path,
-    })
+        None => word,
+    }
 }
 
 /// The folder a leading `cd` moves to, else the session's own.

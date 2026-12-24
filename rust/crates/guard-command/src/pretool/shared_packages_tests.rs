@@ -140,9 +140,49 @@ fn a_pattern_names_the_folder_its_literal_part_ends_in() {
         "bun test --test-name-pattern=web test/root.test.ts",
         "bun test --test-name-pattern web test/root.test.ts",
         "npx vitest run -t web",
-        "npx vitest run --reporter=web",
     ] {
         assert!(!hidden(command, &root), "{command}");
+    }
+}
+
+#[test]
+fn a_folder_named_like_a_pattern_is_looked_up_by_its_name() {
+    let root = tempfile::tempdir().unwrap();
+    let (store, root) = (root.path().join("store"), root.path().join("all"));
+    install(&root.join("web/[slug]/node_modules/uvu"), Some(&store));
+    std::fs::write(root.join("web/[slug]/check.test.mjs"), "").unwrap();
+    assert!(hidden("node 'web/[slug]/check.test.mjs'", &root));
+    // As a pattern it stands for `web`, where nothing is installed.
+    assert!(!hidden("node --test 'web/[abc]/check.test.mjs'", &root));
+}
+
+#[test]
+fn an_option_that_takes_a_name_names_a_folder_only_as_a_path() {
+    let root = tempfile::tempdir().unwrap();
+    let (store, root) = (root.path().join("store"), root.path().join("all"));
+    install(&root.join("web/node_modules/uvu"), Some(&store));
+    std::fs::write(root.join("web/lines.mjs"), "").unwrap();
+    for command in [
+        "npx vitest run --reporter web",
+        "npx vitest run --reporter=web",
+        "npx vitest run --environment web",
+        "npx vitest run --mode web",
+        "node --test --test-reporter web",
+        "node --test --test-reporter=web",
+    ] {
+        assert!(!hidden(command, &root), "{command}");
+    }
+    for command in [
+        "node --test --test-reporter=./web/lines.mjs",
+        "node --test --test-reporter ./web/lines.mjs",
+        "npx vitest run --reporter ./web/lines.mjs",
+        // The word after an option that takes no value is a path of its own.
+        "node --test web/lines.mjs",
+        "npx vitest run --coverage web",
+        "pnpm -C web test",
+        "npx vitest run --reporter dot web",
+    ] {
+        assert!(hidden(command, &root), "{command}");
     }
 }
 
