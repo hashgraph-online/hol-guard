@@ -108,6 +108,7 @@ fn resolved(live: Option<Call>) -> Resolved {
         noise: None,
         live,
         fill: None,
+        used: None,
     }
 }
 

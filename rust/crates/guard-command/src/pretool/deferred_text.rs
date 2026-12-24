@@ -10,17 +10,15 @@
 //! an alias changes what a following word means, and a few builtins call their
 //! text back with arguments of their own. Those keep a review, as does an
 //! action the shell would still expand, or one that runs beside a change of
-//! directory. This only ever makes a verdict stricter.
+//! directory. A mandatory containment floor can never become an ordinary review.
 
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
 
 use super::evaluate::guard_origin::shell_self::segments;
 
-const REASON_CODE: &str = "native_shell_deferred_text_review";
-const REASON: &str = "HOL Guard requires review because this command gives the shell text to run \
-     later (`trap`, `alias` or a callback option) that cannot be checked in advance. Run that \
-     step as a command of its own instead.";
+#[path = "deferred_text_floor.rs"]
+mod floor;
 
 /// Builtins that take text to run later.
 const DEFERRING: &[&str] = &[
@@ -70,15 +68,18 @@ const DIRECTORY_CHANGES: &[&str] = &["cd", "chdir", "popd", "pushd"];
 /// The most actions one command may hold before it keeps a review.
 const MAX_ACTIONS: usize = 4;
 
-/// Judge `payload` again with its deferred text written out, when `raw` would
-/// let the command run.
+/// Judge the deferred text only on the existing allow/warn/contained lane.
+/// The original review, reapproval and hard refusal routes stay intact.
 pub(super) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
     context: super::super::PathContext<'_>,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
-    if strictness(&raw) > SANDBOXED {
+    if !matches!(
+        raw.minimum_action.as_str(),
+        "allow" | "warn" | "sandbox-required"
+    ) {
         return raw;
     }
     let Some(command) = super::extract_generic_signals(payload)
@@ -90,49 +91,20 @@ pub(super) fn rejudge(
         return raw;
     };
     let Some(projections) = later_text_written_out(&command) else {
-        return super::result::generic_result(raw.action, "review", REASON_CODE, REASON);
+        return floor::unresolved(raw);
     };
     let mut verdict = raw;
     for projected in projections {
         let judged = judge(&super::payload_with_command(payload, &command, &projected));
-        if strictness(&judged) <= strictness(&verdict) {
-            continue;
-        }
-        let launched = strictness(&judged) != SANDBOXED
+        let launches = !floor::sandboxed(&judged)
+            || floor::sandboxed(&verdict)
             || super::chain_literals::launch::launches_as_judged(&judged, &command, context);
-        let judged = if launched {
-            judged
-        } else {
-            super::chain_literals::launch::reviewed(judged)
-        };
-        // The verdict is about the command as it was sent.
-        verdict = PreToolResultV1 {
-            action: verdict.action,
-            ..judged
-        };
+        verdict = floor::compose(verdict, judged, launches);
     }
     verdict
 }
 
-const SANDBOXED: usize = 2;
-
-fn strictness(result: &PreToolResultV1) -> usize {
-    [
-        "allow",
-        "warn",
-        "sandbox-required",
-        "review",
-        "require-reapproval",
-    ]
-    .iter()
-    .position(|action| *action == result.minimum_action)
-    .unwrap_or(usize::MAX)
-}
-
-/// Whether the call is a patch already proven to be an ordinary file edit.
-///
-/// Codex sends a patch in the field a shell command uses. Its lines go into
-/// files and no shell reads them, so a `trap` in an edited script is text.
+/// Codex patch text goes into files rather than the shell.
 fn is_proven_patch(tool: Option<&str>, raw: &PreToolResultV1) -> bool {
     tool == Some("apply_patch") && raw.reason_code == "native_exact_safe_file_write"
 }

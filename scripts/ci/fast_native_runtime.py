@@ -34,8 +34,8 @@ from typing import IO, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import darwin_cross
-from scripts.ci.compiler_state import remove_state
-from scripts.ci.source_ids import date_sources
+from scripts.ci.compiler_state import PlacementIncompleteError, remove_state, validate_profile
+from scripts.ci.source_ids import SourceIdentityError, capture, date_sources, record_verified
 
 LARGE_CRATES = ("guard-command", "hol-guard-runtime")
 MANIFEST = "rust/Cargo.toml"
@@ -151,6 +151,62 @@ def bundle_for_a_mac(root: Path, environment: Mapping[str, str]) -> int:
     return 0
 
 
+def _remove_unproven_outputs(root: Path, profiles: list[Path], evaluators: bool, darwin: bool) -> None:
+    for profile in profiles:
+        # A failed source proof must not publish any executable or link bundle.
+        try:
+            expected = root.resolve() / profile.relative_to(root)
+            resolved = profile.resolve()
+        except RuntimeError as error:
+            # Python 3.12 raises RuntimeError for a symlink loop.
+            raise SourceIdentityError("native output profile identity changed") from error
+        if resolved != expected:
+            raise SourceIdentityError("native output profile identity changed")
+        validate_profile(profile, root)
+    failure: OSError | None = None
+
+    def remove_output(path: Path) -> None:
+        nonlocal failure
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as error:
+            if failure is None:
+                failure = error
+
+    for profile in profiles:
+        for program in (RUNTIME, "guard-command-source") if evaluators else (RUNTIME,):
+            for suffix in ("", ".exe"):
+                remove_output(profile / (program + suffix))
+        if darwin:
+            for bundle in (RUNTIME_BUNDLE, MARK_TESTS_BUNDLE):
+                for suffix in ("", ".zst"):
+                    remove_output(profile / (bundle + suffix))
+    if failure is not None:
+        raise failure
+
+
+def _reject_unproven_outputs(root: Path, profiles: list[Path], evaluators: bool, darwin: bool) -> int:
+    print("::error::Native compiler source identity changed or was unavailable.", flush=True)
+    _remove_unproven_outputs(root, profiles, evaluators, darwin)
+    for profile in profiles:
+        remove_state(profile)
+    return 1
+
+
+def _clear_for_retry(root: Path, profiles: list[Path], evaluators: bool, darwin: bool) -> None:
+    try:
+        for profile in profiles:
+            remove_state(profile)
+    except (OSError, ValueError, PlacementIncompleteError) as failure:
+        # Do not attempt another state mutation after failed cleanup. Discard
+        # only the known output names, preserving the original terminal error.
+        try:
+            _remove_unproven_outputs(root, profiles, evaluators, darwin)
+        except (OSError, ValueError) as output_failure:
+            raise failure from output_failure
+        raise
+
+
 def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, darwin: bool = False) -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
     command = build_command(evaluators, darwin)
@@ -159,23 +215,46 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
         profiles.append(root / TARGET_DIRECTORY / darwin_cross.TARGET / "release")
         darwin_cross.install_tools(root.resolve() / DARWIN_TOOLS)
         environment = darwin_cross.environment(environment, root.resolve() / DARWIN_TOOLS)
+    before = capture(root)
     try:
-        print(f"Files unchanged since main saved its state: {date_sources(root, profiles)}", flush=True)
+        if before is None:
+            raise SourceIdentityError("source identity unavailable")
+        unchanged = date_sources(root, profiles, expected=before)
+        if capture(root) != before:
+            raise SourceIdentityError("source changed after dating")
+        print(f"Files unchanged since main saved its state: {unchanged}", flush=True)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"::warning::Comparing files with the saved state failed ({type(error).__name__}).", flush=True)
-        for profile in profiles:
-            remove_state(profile)
+        _clear_for_retry(root, profiles, evaluators, darwin)
+        before = capture(root)
+    if before is None:
+        return _reject_unproven_outputs(root, profiles, evaluators, darwin)
     chosen = build_environment(environment)
     outcome = build_from_state(command, root, chosen)
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)
-        for profile in profiles:
-            remove_state(profile)
+        _clear_for_retry(root, profiles, evaluators, darwin)
+        before = capture(root)
+        if before is None:
+            return _reject_unproven_outputs(root, profiles, evaluators, darwin)
         chosen = dict(environment)
         outcome = run(command, root, chosen)
-    if outcome.code == 0 and darwin:
-        return bundle_for_a_mac(root, chosen)
-    return outcome.code
+    if outcome.code != 0:
+        return outcome.code
+    # Both Darwin link bundles and both compiler profiles share one source proof.
+    if darwin:
+        code = bundle_for_a_mac(root, chosen)
+        if code != 0:
+            return code
+    stable = before is not None and capture(root) == before
+    if stable:
+        for profile in profiles:
+            if not profile.is_dir() or not record_verified(root, profile, before):
+                stable = False
+                break
+    if not stable:
+        return _reject_unproven_outputs(root, profiles, evaluators, darwin)
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

@@ -1,7 +1,7 @@
 import { r as reactExports, bt as planGuardHookRemoval, bb as fetchResolvedApprovalGate, bu as removeAllGuardHooks, bv as GuardRepairRequestError, j as jsxRuntimeExports, A as ActionButton, bg as ApprovalProofModal, T as Tag, bw as runGuardRepair, bx as repairApprovalCenter, b8 as repairProofRejected, by as PROTECTION_POSTURE_COPY, bz as POSTURE_OUTCOME_COLUMNS, bA as harnessPostureRows, bB as overrideRows, bk as harnessRowTone, bC as harnessPostureSummary, bD as joinNames, bE as sortHarnessRows, bF as globalPosture, bG as selectHarnessPosture, bH as restartHarnessWatch, g as HiMiniMagnifyingGlass, bI as harnessWatchPrompt, bJ as harnessPostureOptions, bK as canRestartHarnessWatch, bn as HiMiniEye, aE as HiMiniShieldCheck, bm as harnessRowStatus, bL as PULSE_FACE_SCAN_OPTIONS, bM as authorizeApprovalGatePulseSetup, bN as confirmApprovalGatePulseEnrollment, bO as waitForPulseApproval, v as fetchWithGuardAuth, bP as beginApprovalGatePulseEnrollment, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, bR as SelectMenu, bS as disableApprovalGatePulse, bT as setApprovalGatePulseShowCommand, bU as recoverApprovalGatePulse, Z as HiMiniBeaker, d as HiMiniSquares2X2, aj as HiMiniLockClosed, bV as HiMiniBellAlert, bW as HiMiniAdjustmentsHorizontal, bX as HiMiniGlobeAlt, c as HiMiniCircleStack, aO as HiMiniCloud, bY as TabBar, a5 as HiMiniChevronRight, aQ as useFocusTrap, bZ as fetchCloudReviewSettings, i as HiMiniArrowPath, b_ as ApprovalProofFieldInputs, b$ as isApprovalProofSubmitDisabled, c0 as buildApprovalProofCredentials, c1 as changeCloudReviewSettings, a as HiMiniCommandLine, c2 as isRecord$1, c3 as HiMiniArrowTopRightOnSquare, a4 as contextStatusCopy, c4 as engineLabel, ah as HiMiniCheckCircle, aR as HiMiniExclamationTriangle, c5 as HiMiniPauseCircle, S as SettingsSaveProofModal, c6 as commitDashboardLocation, c7 as HiMiniCodeBracketSquare, c8 as HiMiniFolderPlus, c9 as HiMiniClock, l as listContextWorkspaces, ca as HiMiniFolderOpen, b as HiMiniFolder, n as harnessDisplayName, ag as HiMiniDocumentText, C as ContextAssistanceApiError, cb as refusal, cc as grantContextWorkspace, cd as manageContextWorkspace, ce as compileWorkspaceContext, ai as HiMiniArrowRight, cf as HiMiniChatBubbleLeftEllipsis, cg as HiMiniDocumentMagnifyingGlass, aa as HiMiniCheck, ch as HiMiniPower, ci as HiMiniEyeSlash, cj as HiMiniCpuChip, ck as HiMiniAcademicCap, aP as HiMiniQuestionMarkCircle, cl as isGuardDemoMode, cm as HiMiniClipboardDocument, cn as HiMiniArrowLeft, aK as HiMiniSparkles, co as subscribeDashboardLocation, cp as HiMiniChatBubbleLeftRight, cq as turnOnJob, cr as shouldResumeTurnOn, cs as turnOnRequestedAt, ct as forgetTurnOn, cu as rememberTurnOn, cv as forgetTurnOnClick, cw as rememberTurnOnJob, f as fetchContextAssistance, a3 as controlContextAssistance, cx as fetchContextInstallations, cy as HiMiniArrowDownTray, cz as downloadBlob, cA as savedEvidenceCopy, cB as guardAwareHref, cC as ConfirmDialog, cD as fetchContextData, cE as forgetContextHistory, cF as forgetSavedEvidence, cG as resolveProtectionLevelCopy, cH as useConfirmDialog, E as fetchSettings, cI as fetchRuntimeSnapshot, cJ as clearHarnessWatchOverrides, cK as withHarnessPosturePatch, cL as updateSettings, cM as clearPolicy, cN as clearReviewQueue, cO as revokeApprovalGateCooldown, cP as disableApprovalGateTotp, cQ as importSettings, cR as resetSettings, cS as resolveSettingsSaveProofKind, cT as requiresSettingsSaveProof, cU as enrollApprovalGateTotp, cV as verifyApprovalGateTotp, cW as clearEvidence, cX as exportDiagnostics, cY as exportSettings, cZ as setupDesktopNotifications, aM as EmptyState, c_ as settingsWatchBannerModel, Y as WorkspacePageHeader, aB as WatchProtectionBanner, c$ as navigateFromAnchor, a9 as HiMiniChevronDown, B as Badge, d0 as resolveSettingsSaveProofModalCopy, d1 as isProtectionPosture, d2 as deriveProtectionPosture, d3 as normalizeHarnessPostures, d4 as approvalGateCooldownLabel } from "../guard-dashboard.js";
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-QSejsdJy.js";
 import { Q as QRCode, c as clusterNoteSource } from "./index-B2Yi2bAE.js";
-import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-DCZLDLOS.js";
+import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-D-Q_vJWp.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-dSTkeTII.js";
 import { i as installationLabel, v as versionQuiet, a as versionButton, r as runtimeHostLabel, p as platformLabel, b as versionPrimary, c as versionField, s as saveCigarPreference, d as versionHeading, e as versionLead, f as readRecentProjects, g as forgetProject, P as ProjectFilesPicker, M as MAX_PROJECT_FILES, F as FolderPickerDialog, h as rememberProject, C as ContextNotesPanel, j as ContextAgentsPanel, k as clearRecentProjects, l as CIGAR_SETUP_STAGE_LABELS, m as cigarJobPending, n as canCommitCigarJob, o as loadCigarVersionsData, q as requestCigarVersions, t as cigarJobActive, u as planCigarSetup, w as planCigarHeldJob, x as planCigarStart, y as CigarSetupStopped, z as runCigarSetup, A as CigarSetupError, B as cigarSetupReason, D as parseCigarVersionJob, E as sameCigarPreferences, G as versionList, H as withCigarSelection } from "./selection-settings-Bi9enOcx.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
@@ -3809,12 +3809,12 @@ function period(days) {
   return days === 7 ? "this week" : "in the last " + days + " days";
 }
 function rates(apps) {
-  const named = apps.filter((app) => app.measured_sessions > 0).map((app) => (NAMES$1[app.app] ?? app.app) + " " + app.rate_percent + "%");
-  return named.length ? named.join(", ") : "about half";
+  const named = apps.filter((app) => app.measured_sessions > 0 && app.rate_percent > 0).map((app) => (NAMES$1[app.app] ?? app.app) + " " + app.rate_percent + "%");
+  return named.length ? " (" + named.join(", ") + ")" : "";
 }
 function AppRows({ apps }) {
-  const measured = apps.filter((app) => app.measured_sessions > 0);
-  if (!measured.length) return null;
+  const shown = apps.filter((app) => app.measured_sessions > 0 || app.rate_percent === 0);
+  if (!shown.length) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "cigar-usage-table cigar-savings-apps", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("caption", { className: "sr-only", children: "Tokens by app" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
@@ -3822,15 +3822,27 @@ function AppRows({ apps }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", children: "Used" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", children: "Saved (estimate)" })
     ] }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: measured.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: shown.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "row", children: NAMES$1[app.app] ?? app.app }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { title: exact$1.format(app.used_tokens) + " tokens", children: count$1(app.used_tokens) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { title: "About " + exact$1.format(app.estimated_saved_tokens) + " tokens, at " + app.rate_percent + "%", children: [
+      app.measured_sessions > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("td", { title: exact$1.format(app.used_tokens) + " tokens", children: count$1(app.used_tokens) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: "Could not read" }),
+      app.rate_percent > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { title: "About " + exact$1.format(app.estimated_saved_tokens) + " tokens, at most " + app.rate_percent + "% of the work", children: [
         "~",
         rough.format(app.estimated_saved_tokens)
-      ] })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: "Not tested" })
     ] }, app.app)) })
   ] });
+}
+function lede(used, saved, readable) {
+  if (!readable) {
+    return "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below.";
+  }
+  if (used === 0) {
+    return "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below.";
+  }
+  if (saved === 0) {
+    return "Guard has measured no saving for those sessions, so it gives no estimate. What it did measure is below.";
+  }
+  return "That's a careful estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + ".";
 }
 function CigarSavingsPanel({ savings }) {
   if (!savings) return null;
@@ -3856,7 +3868,9 @@ function CigarSavingsPanel({ savings }) {
     checked ? exact$1.format(skipped) + " of " + plural(checked, "file", "files") + " shown, the AI didn't need to open again" : null
   ].filter((fact) => fact !== null);
   const readable = total.measured_sessions > 0;
-  const measured = readable && used > 0;
+  const measured = readable && used > 0 && saved > 0;
+  const covered = savings.apps.reduce((sum, app) => app.rate_percent > 0 ? sum + app.measured_sessions : sum, 0);
+  const untested = covered < total.measured_sessions ? " or has not tested their app" : "";
   const share = measured ? Math.max(4, Math.round(used / (used + saved) * 100)) : 100;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "cigar-savings", "aria-labelledby": "cigar-savings-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "cigar-savings-title", children: measured ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -3870,7 +3884,7 @@ function CigarSavingsPanel({ savings }) {
       " ",
       when2
     ] }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "cigar-savings-lede", children: measured ? "That's our best estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + "." : readable ? "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below." : "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "cigar-savings-lede", children: lede(used, saved, readable) }),
     measured ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cigar-savings-bar", role: "img", "aria-label": "Used " + spoken.format(used) + " tokens. Without CIGAR, about " + spoken.format(saved) + " more.", style: { ["--used"]: share + "%" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "cigar-savings-used" }),
@@ -3889,21 +3903,23 @@ function CigarSavingsPanel({ savings }) {
     ] }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "cigar-savings-facts", children: facts.map((fact) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: fact }, fact)) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(AppRows, { apps: savings.apps }),
-    measured && total.measured_sessions < total.sessions ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "cigar-usage-foot", children: [
+    measured && covered < total.sessions ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "cigar-usage-foot", children: [
       "The estimate covers ",
-      exact$1.format(total.measured_sessions),
+      exact$1.format(covered),
       " of ",
       plural(total.sessions, "session", "sessions"),
-      ". Guard could not read the rest."
+      ". Guard could not read the rest",
+      untested,
+      "."
     ] }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "cigar-usage-recent cigar-savings-how", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "How we estimate" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "A token is a small piece of text, about ¾ of a word. AI apps read and write in tokens, and you pay for them." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard counts the tokens each helped session really used, from the app's own records on this computer. Nothing leaves this computer." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Guard can't rerun your work without CIGAR, so the saved number comes from our own tests, where CIGAR cut tokens by ",
+        "Guard can't rerun your work without CIGAR, so the saved number comes from our own tests of ordinary work. It uses the lowest saving we measured for each app",
         rates(savings.apps),
-        ". Your real savings may be higher or lower."
+        " and counts a few model requests per prompt at most. Your real savings may be higher or lower."
       ] })
     ] })
   ] });

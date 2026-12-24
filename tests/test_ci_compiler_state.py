@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci import compiler_state, rust_test_state
+from scripts.ci import compiler_state, rust_test_state, source_ids
 from scripts.ci.fast_native_runtime import Outcome
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
@@ -27,19 +27,29 @@ def _state(profile: Path) -> Path:
     return profile
 
 
-def test_a_placed_state_keeps_dependencies_that_were_there(tmp_path: Path) -> None:
-    unpacked, profile = _state(tmp_path / "unpacked"), tmp_path / "release"
+def test_a_placed_state_replaces_the_complete_generation(tmp_path: Path) -> None:
+    # A new source record must never date a fingerprint left over from an
+    # unrelated earlier compiler state. Only entries outside the state remain.
+    import json
+
+    unpacked, profile = _state(tmp_path / "unpacked"), _state(tmp_path / "release")
+    record = json.dumps(
+        {"version": 2, "time": 1_700_000_000, "ids": {"rust/lib.rs": "file 420 " + "a" * 64}, "reusable": True}
+    )
+    (unpacked / source_ids.RECORD).write_text(record)
     (unpacked / "deps" / "libshared.rlib").write_text("new")
     (unpacked / "incremental" / "crate-1").mkdir()
     (unpacked / "incremental" / "crate-1" / "session").write_text("new")
-    (profile / "deps").mkdir(parents=True)
     (profile / "deps" / "libshared.rlib").write_text("old")
-    (profile / "deps" / "libother.rlib").write_text("kept")
-    (profile / "incremental" / "crate-1").mkdir(parents=True)
+    (profile / "deps" / "libother.rlib").write_text("stale")
+    (profile / "incremental" / "crate-1").mkdir()
     (profile / "incremental" / "crate-1" / "stale").write_text("old")
-    assert compiler_state.main(["place", "--unpacked", str(unpacked), "--directory", str(profile)]) == 0
+    (profile / "unrelated").write_text("kept")
+    compiler_state.place(unpacked, profile)
     assert (profile / "deps" / "libshared.rlib").read_text() == "new"
-    assert (profile / "deps" / "libother.rlib").read_text() == "kept"
+    assert not (profile / "deps" / "libother.rlib").exists()
+    assert (profile / "unrelated").read_text() == "kept"
+    assert (profile / source_ids.RECORD).read_text() == record
     assert [path.name for path in (profile / "incremental" / "crate-1").iterdir()] == ["session"]
 
 
@@ -80,13 +90,20 @@ def test_state_from_anywhere_else_is_ignored(artifact: dict[str, Any]) -> None:
 
 
 @pytest.mark.parametrize(
-    "run", [{"path": ".github/workflows/ci.yml"}, {"event": "pull_request"}, {"head_branch": "feature"}]
+    "run",
+    [
+        {"path": ".github/workflows/ci.yml"},
+        {"path": ".github/workflows/native-ci-cache-warm.yml"},
+        {"event": "pull_request"},
+        {"head_branch": "feature"},
+    ],
 )
 def test_state_from_another_kind_of_run_is_ignored(run: dict[str, str]) -> None:
     assert compiler_state.newest_state(NAME, REPOSITORY, _api([_artifact(1)], **run)) is None
 
 
 def test_find_reports_the_run_that_saved_the_state(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
     for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(compiler_state, "github_api", lambda _environment: None)
@@ -96,6 +113,7 @@ def test_find_reports_the_run_that_saved_the_state(monkeypatch, capsys) -> None:
 
 
 def test_a_failed_lookup_means_building_from_nothing(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
     for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
         monkeypatch.setenv(key, value)
 
@@ -105,6 +123,76 @@ def test_a_failed_lookup_means_building_from_nothing(monkeypatch, capsys) -> Non
     monkeypatch.setattr(compiler_state, "github_api", lambda _environment: unavailable)
     assert compiler_state.main(["find", "--family", "evaluators"]) == 0
     assert capsys.readouterr().out == f"name={NAME}\n"
+
+
+def test_unsupported_dating_neither_downloads_nor_publishes_dated_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: False)
+    monkeypatch.setattr(compiler_state, "newest_state", lambda *_args: pytest.fail("unusable dated lookup"))
+    assert compiler_state.main(["find", "--family", "evaluators"]) == 0
+    assert capsys.readouterr().out == f"name={NAME}\n"
+    monkeypatch.setattr(compiler_state, "trim", lambda *_args: pytest.fail("unusable dated archive"))
+    assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", "evaluators"]) == 0
+    assert capsys.readouterr().out == "saved=false\n"
+    # Non-dated Windows test state remains eligible, even without descriptor dating.
+    monkeypatch.setattr(compiler_state, "github_api", lambda _env: None)
+    monkeypatch.setattr(compiler_state, "newest_state", lambda *_args: 42)
+    assert compiler_state.main(["find", "--family", "windows-tests-command"]) == 0
+    assert "run-id=42\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("family", ["evaluators", "windows-tests-command"])
+def test_warmer_refuses_a_nonreusable_record(
+    family: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
+    monkeypatch.setattr(source_ids, "capture", lambda _root: None)
+    _state(tmp_path)
+    (tmp_path / "incremental/guard-1").mkdir()
+    source_ids._write_record(tmp_path, None)
+    assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", family]) == 1
+    assert capsys.readouterr().out == "saved=false\n"
+
+
+@pytest.mark.parametrize(("mode", "expected"), [("preflight", 4), ("rollback", 3), ("uncertain", 2)])
+def test_place_cli_distinguishes_untouched_rolled_back_and_uncertain(
+    mode: str, expected: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(compiler_state, "ROOT", tmp_path)
+    profile = _state(tmp_path / "rust/target/release")
+    (profile / "deps/old").write_bytes(b"old")
+    source_ids._write_record(profile, {"rust/lib.rs": "file 420 " + "a" * 64})
+    stage = compiler_state.prepare_stage(profile)
+    unpacked = stage / "unpacked"
+    if mode == "preflight":
+        unpacked.mkdir()
+    else:
+        _state(unpacked)
+        source_ids._write_record(unpacked, {"rust/lib.rs": "file 420 " + "b" * 64})
+    replace = Path.replace
+    moved = 0
+
+    def fail(source: Path, target: Path) -> Path:
+        nonlocal moved
+        moved += 1
+        if source == unpacked / source_ids.RECORD or (
+            mode == "uncertain" and source.parent.name.startswith("compiler-state-backup-")
+        ):
+            raise OSError("synthetic placement failure")
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", fail)
+    assert compiler_state.main(["place", "--directory", str(profile), "--unpacked", str(unpacked)]) == expected
+    if mode == "preflight":
+        assert moved == 0
+    if mode != "uncertain":
+        assert (profile / "deps/old").read_bytes() == b"old"
+        assert source_ids.read_record(profile / source_ids.RECORD)["ids"] == {"rust/lib.rs": "file 420 " + "a" * 64}
+    else:
+        assert list(profile.parent.glob("compiler-state-backup-*"))
 
 
 def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
@@ -133,6 +221,8 @@ def test_the_warmer_fails_when_a_build_leaves_no_state(
         _state(tmp_path)
         if built == "fast":
             (tmp_path / "incremental/guard-1").mkdir()
+            source_ids._write_record(tmp_path, {"rust/lib.rs": "file 420 " + "a" * 64})
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
     assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", "evaluators"]) == (
         0 if has_state else 1
     )
@@ -141,7 +231,8 @@ def test_the_warmer_fails_when_a_build_leaves_no_state(
 
 
 @pytest.mark.parametrize(
-    "family", ["evaluators", "runtime", "macos-runtime", "rust-tests-core", "windows-tests-command"]
+    "family",
+    ["evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools", "rust-tests-core", "windows-tests-command"],
 )
 def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, family: str) -> None:
     files = next(files for start, files in compiler_state.RECIPES.items() if family.startswith(start))
@@ -217,13 +308,16 @@ def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
     )
     assert 'if [[ "$CARGO_CHECK" == test-command-programs-* ]]; then' in recipe_route
     assert 'echo "HOL_GUARD_CI_COMMAND_LIBRARY=optimized" >> "$GITHUB_ENV"' in recipe_route
-    ordinary = "${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}"
+    ordinary = (
+        "${{ github.event_name == 'pull_request' && github.base_ref == 'main' && "
+        "!startsWith(github.head_ref, 'release-please--') }}"
+    )
     jobs = load_ci_workflow()["jobs"]
     for name in ("native-workspace", "native-workspace-runtime"):
         assert jobs[name]["env"]["HOL_GUARD_CI_FAST_NATIVE"] == ordinary
     restore = next(step for step in recipe if step.get("uses") == "./.github/actions/restore-compiler-state")
     condition = " ".join(restore["if"].split())
-    assert "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')" in condition
+    assert ordinary.removeprefix("${{ ").removesuffix(" }}") in condition
     save = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/save-compiler-state")
     assert restore["with"]["directory"] == save["with"]["directory"] == str(rust_test_state.DEBUG)
 
@@ -235,7 +329,10 @@ def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
     )
     assert reader["if"].endswith("env.HOL_GUARD_CI_FAST_NATIVE == 'true'")
     save = next(step for step in windows["steps"] if step.get("uses") == "./.github/actions/save-compiler-state")
-    assert reader["with"] == {key: value.replace("matrix.suite", "inputs.suite") for key, value in save["with"].items()}
+    assert reader["with"] == {
+        **{key: value.replace("matrix.suite", "inputs.suite") for key, value in save["with"].items()},
+        "dependency-cache": "true",
+    }
 
 
 @pytest.mark.parametrize(

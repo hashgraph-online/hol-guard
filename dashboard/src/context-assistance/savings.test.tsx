@@ -11,7 +11,7 @@ const totals = (over: Record<string, number> = {}) => ({
 const spoken = (n: number) => new Intl.NumberFormat(undefined, { notation: "compact", compactDisplay: "long", maximumSignificantDigits: 2 }).format(n);
 const exact = (n: number) => new Intl.NumberFormat().format(n);
 const text = (value: string) => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-const wire = (total = totals(), apps = [{ app: "codex", rate_percent: 52, ...total }]) =>
+const wire = (total = totals(), apps = [{ app: "codex", rate_percent: 23, ...total }]) =>
   ({ schema: "guard-cigar-savings.v1", window_days: 7, estimate: true, total, apps });
 
 // The page only shows an estimate Guard labeled as one, and never lets a bad estimate hide the usage numbers.
@@ -26,7 +26,7 @@ assert.equal(parseUsageMeter(meter).savings, null);
 
 const full = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire())} />);
 assert.match(full, text("CIGAR saved about <strong>" + spoken(1_400_000) + "</strong> tokens this week"));
-assert.match(full, /That&#x27;s our best estimate/);
+assert.match(full, /That&#x27;s a careful estimate/);
 assert.match(full, text("used " + spoken(1_200_000) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken(2_600_000) + "."));
 assert.match(full, /Saved \(estimate\)/);
 assert.match(full, /12 prompts got project code from CIGAR/);
@@ -36,7 +36,8 @@ assert.match(full, text('role="img" aria-label="Used ' + spoken(1_200_000) + " t
 assert.match(full, /--used:46%/);
 assert.match(full, /How we estimate/);
 assert.match(full, /about ¾ of a word/);
-assert.match(full, /Codex 52%/);
+assert.match(full, /the lowest saving we measured for each app \(Codex 23%\) and counts a few model requests per prompt at most/);
+assert.match(full, /tokens, at most 23% of the work/);
 assert.doesNotMatch(full, /Guard could not read the rest/);
 
 // Some sessions unreadable: the estimate says what it covers, and only read sessions count reopened files.
@@ -49,7 +50,7 @@ const blind = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire
 assert.match(blind, /CIGAR helped 3 sessions this week/);
 assert.match(blind, /can&#x27;t estimate the tokens saved/);
 assert.doesNotMatch(blind, /saved about|role="img"|<table/);
-assert.match(blind, /cut tokens by about half\./, "with no app measured the method still reads as a sentence");
+assert.match(blind, /the lowest saving we measured for each app and counts/, "with no app measured the method still reads as a sentence");
 assert.match(blind, /12 prompts got project code/);
 assert.doesNotMatch(blind, /didn&#x27;t need to open again/, "unread sessions never claim files went unopened");
 
@@ -57,6 +58,26 @@ assert.doesNotMatch(blind, /didn&#x27;t need to open again/, "unread sessions ne
 const zero = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire(totals({ used_tokens: 0, estimated_saved_tokens: 0 })))} />);
 assert.match(zero, /found no tokens used/);
 assert.doesNotMatch(zero, /could not read|saved about|role="img"/);
+
+// Only an app Guard never tested: its use is shown, its saving is not guessed.
+const untestedTotals = totals({ estimated_saved_tokens: 0 });
+const untested = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire(untestedTotals, [{ app: "qoder", rate_percent: 0, ...untestedTotals }]))} />);
+assert.match(untested, /Guard has measured no saving for those sessions/);
+assert.match(untested, /<td>Not tested<\/td>/);
+assert.doesNotMatch(untested, /saved about|role="img"|qoder 0%|found no tokens/);
+
+// Reading a session of an untested app does not put it in the estimate.
+const mixed = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire(totals(), [
+  { app: "codex", rate_percent: 23, ...totals({ sessions: 2, measured_sessions: 2 }) },
+  { app: "qoder", rate_percent: 0, ...totals({ sessions: 1, measured_sessions: 1, estimated_saved_tokens: 0 }) },
+]))} />);
+assert.match(mixed, /The estimate covers 2 of 3 sessions\. Guard could not read the rest or has not tested their app\./);
+
+// An app Guard never tested stays in the table when its records could not be read.
+const unreadTotals = totals({ sessions: 1, measured_sessions: 0, files_checked: 0, files_opened_anyway: 0, used_tokens: 0, estimated_saved_tokens: 0 });
+const unread = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire(unreadTotals, [{ app: "qoder", rate_percent: 0, ...unreadTotals }]))} />);
+assert.match(unread, /<td>Could not read<\/td><td>Not tested<\/td>/);
+assert.match(unread, /could not read those sessions/);
 
 // Nothing helped yet, or no estimate at all.
 const empty = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire(totals({ sessions: 0, prompts: 0, context_tokens: 0, files_shown: 0, files_checked: 0, files_opened_anyway: 0, measured_sessions: 0, used_tokens: 0, estimated_saved_tokens: 0 }), []))} />);

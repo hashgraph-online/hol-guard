@@ -61,11 +61,13 @@ runs:
         inputs.check != 'clippy' &&
         steps.runtime-archive.outputs.cache-hit != 'true' &&
         github.event_name == 'pull_request' &&
+        github.base_ref == 'main' &&
         !startsWith(github.head_ref, 'release-please--')
       uses: ./.github/actions/restore-compiler-state
       with:
         family: ${{ steps.state-family.outputs.family }}
         directory: rust/target/debug
+        dependency-cache: "true"
     - name: Install content-addressed compiler cache
       if: >-
         inputs.check != 'clippy' &&

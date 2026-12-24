@@ -289,6 +289,42 @@ fn connect_calls_the_provider_outside_the_store_and_stores_after() {
     let stored = provider_connection(&edge.store(), SHIELD).unwrap().unwrap();
     assert_eq!(stored.state, State::Connected);
     assert_eq!(stored.last_verified_at_ms, Some(NOW));
+
+    // The user forgets the device while a second connect waits for its provider.
+    let preview = format!("{base}/connect/preview");
+    let (_, preview) = edge.call(Some(&none), "POST", &preview, Value::Null);
+    let body = json!({"key": key, "proof": preview["challenge"]});
+    let forgets: Verify<'_> = &|_| {
+        let purge = forget_every_provider(edge.home.path()).expect("purged");
+        assert_eq!(purge.providers_forgotten, 1);
+        Ok(true)
+    };
+    let (status, answer) = edge.call_verifying(Some(&none), "POST", &connect, body, forgets);
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(provider_connection(&edge.store(), SHIELD).unwrap(), None);
+}
+
+/// A connect stores its key under the ledger, so the forget must wait for it and then remove it.
+#[test]
+fn forgetting_every_provider_waits_for_a_connect_that_is_storing() {
+    let edge = Edge::new();
+    let _shield = connect_shield(&edge);
+    let (started, begun) = std::sync::mpsc::channel();
+    let storing = lock_ledger();
+    std::thread::scope(|scope| {
+        let forget = scope.spawn(|| {
+            started.send(()).unwrap();
+            forget_every_provider(edge.home.path())
+        });
+        begun.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!forget.is_finished());
+        let still = provider_connection(&edge.store(), SHIELD).unwrap();
+        assert!(still.is_some(), "nothing is removed while a connect stores");
+        drop(storing);
+        assert_eq!(forget.join().unwrap().unwrap().providers_forgotten, 1);
+    });
+    assert_eq!(provider_connection(&edge.store(), SHIELD).unwrap(), None);
 }
 
 #[test]

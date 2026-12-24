@@ -55,6 +55,7 @@ runs:
       with:
         family: windows-tests-${{ inputs.suite }}
         directory: rust/target/release
+        dependency-cache: "true"
     - name: Install content-addressed compiler cache
       if: steps.executables.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba

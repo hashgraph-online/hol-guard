@@ -25,6 +25,7 @@ use super::{authorize_origin, authorize_token, json_response, refusals, NativeRe
 use crate::browser_driver_connect::Environment;
 use crate::browser_driver_connect_routes::{self as connect_routes, ConnectContext};
 use crate::browser_live_routes as live;
+use crate::browser_memory_routes as memory;
 use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
@@ -211,6 +212,27 @@ pub(super) fn serve(
                 .map(|grant| clear(&routes::clear_filters(grant)))
                 .collect();
             live::stopped(&stop, &cleared)
+        }
+        Some(Some(Step::SessionEnded(grants))) => {
+            let cleared: Vec<_> = grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            crate::browser_session_end::ended(&cleared)
+        }
+        Some(Some(Step::ForgetDevice(forget))) => {
+            let cleared: Vec<_> = forget
+                .grants
+                .iter()
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            let purge = super::integrations::forget_every_provider(Path::new(&config.guard_home));
+            // Read again: an approval may have saved a grant since the ones above were listed.
+            let left = with_store(config, |connection| {
+                routes::every_live_grant(&BrowserContext { connection, now_ms })
+            });
+            let left = left.and_then(Result::ok).map(|grants| grants.len());
+            memory::device_forgotten(&forget, &cleared, left, purge.as_ref())
         }
     }
 }
