@@ -16,7 +16,7 @@ inputs:
 outputs:
   restored:
     description: Set to true when the state is in place.
-    value: ${{ steps.stream.outputs.restored == 'true' || steps.unpack.outputs.restored == 'true' }}
+    value: ${{ steps.stream.outputs.restored == 'true' }}
 runs:
   using: composite
   steps:
@@ -33,7 +33,7 @@ runs:
         if [ -n "$SECOND_FAMILY" ]; then
           "$python" scripts/ci/compiler_state.py find --family "$SECOND_FAMILY" | sed 's/^/second-/' >> "$GITHUB_OUTPUT"
         fi
-    - name: Stream the compiler state into place
+    - name: Verify and install complete compiler-state generations
       id: stream
       if: steps.find.outputs.run-id != '' || steps.find.outputs.second-run-id != ''
       shell: bash
@@ -48,70 +48,59 @@ runs:
       run: |
         set -o pipefail
         python=$(command -v python || command -v python3)
-        # The download fails when a byte differs from the recorded digest. Until
-        # then the state stays apart from what the profile already holds.
-        restore() {
-          local run_id=$1 name=$2 directory=$3 result=0
-          local unpacked="$directory/../unpacked-compiler-state"
-          mkdir -p "$directory" "$unpacked"
-          "$python" scripts/ci/artifact_download.py --run-id "$run_id" --name "$name" |
-            zstd -dc | tar -xf - -C "$unpacked" &&
-            "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$directory" || result=1
-          rm -rf "$unpacked"
-          return "$result"
+        # Each archive has its own private stage. The artifact reader verifies
+        # the complete raw ZIP before parsing it; no ordinary-download bypass.
+        cold() {
+          "$python" scripts/ci/compiler_state.py discard --directory "$1" || return 2
+          return 3
         }
+        restore() (
+          local run_id=$1 name=$2 directory=$3 stage status
+          if ! stage=$("$python" scripts/ci/compiler_state.py stage --directory "$directory"); then
+            cold "$directory"
+            return $?
+          fi
+          trap 'rm -rf -- "$stage"' EXIT
+          if "$python" scripts/ci/artifact_download.py --run-id "$run_id" --name "$name" --scratch "$stage" |
+            zstd -dc | "$python" scripts/ci/compiler_state.py extract --unpacked "$stage/unpacked"; then
+            status=0
+            "$python" scripts/ci/compiler_state.py place --unpacked "$stage/unpacked" --directory "$directory" || status=$?
+            if [ "$status" = 0 ]; then return 0; fi
+            # Only proven complete rollback is eligible for a cold build.
+            if [ "$status" != 3 ]; then return "$status"; fi
+          fi
+          cold "$directory"
+        )
+        if [ -n "$RUN_ID" ] && [ -n "$SECOND_RUN_ID" ]; then
+          "$python" scripts/ci/compiler_state.py check-pair --directory "$DIRECTORY" --second-directory "$SECOND_DIRECTORY" || exit $?
+        fi
         second=""
         if [ -n "$SECOND_RUN_ID" ]; then
           restore "$SECOND_RUN_ID" "$SECOND_STATE_NAME" "$SECOND_DIRECTORY" &
           second=$!
         fi
-        if [ -n "$RUN_ID" ] && restore "$RUN_ID" "$STATE_NAME" "$DIRECTORY"; then
+        first_status=3
+        if [ -n "$RUN_ID" ]; then
+          first_status=0
+          restore "$RUN_ID" "$STATE_NAME" "$DIRECTORY" || first_status=$?
+        fi
+        second_status=3
+        if [ -n "$second" ]; then
+          second_status=0
+          wait "$second" || second_status=$?
+        fi
+        # Join both children even if one failed. No build follows an
+        # uncertain placement or a failed cold cleanup in either profile.
+        for status in "$first_status" "$second_status"; do
+          if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi
+        done
+        if [ "$first_status" = 0 ]; then
           echo "restored=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "restored=false" >> "$GITHUB_OUTPUT"
         fi
-        if [ -n "$second" ] && wait "$second"; then
+        if [ "$second_status" = 0 ]; then
           echo "second-restored=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "second-restored=false" >> "$GITHUB_OUTPUT"
         fi
-    - name: Download the compiler state the ordinary way
-      if: steps.find.outputs.run-id != '' && steps.stream.outputs.restored != 'true'
-      continue-on-error: true
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-      with:
-        name: ${{ steps.find.outputs.name }}
-        path: ${{ runner.temp }}/compiler-state
-        run-id: ${{ steps.find.outputs.run-id }}
-        github-token: ${{ github.token }}
-    - name: Download the second compiler state the ordinary way
-      if: steps.find.outputs.second-run-id != '' && steps.stream.outputs.second-restored != 'true'
-      continue-on-error: true
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
-      with:
-        name: ${{ steps.find.outputs.second-name }}
-        path: ${{ runner.temp }}/second-compiler-state
-        run-id: ${{ steps.find.outputs.second-run-id }}
-        github-token: ${{ github.token }}
-    - name: Unpack the compiler state
-      id: unpack
-      if: >-
-        (steps.find.outputs.run-id != '' && steps.stream.outputs.restored != 'true') ||
-        (steps.find.outputs.second-run-id != '' && steps.stream.outputs.second-restored != 'true')
-      shell: bash
-      env:
-        DIRECTORY: ${{ inputs.directory }}
-        SECOND_DIRECTORY: ${{ inputs.second-directory }}
-      run: |
-        set -o pipefail
-        python=$(command -v python || command -v python3)
-        unpack() {
-          local archive="$RUNNER_TEMP/$1/state.tar.zst" directory=$2 result=0
-          local unpacked="$directory/../unpacked-compiler-state"
-          if [ ! -f "$archive" ]; then return 1; fi
-          mkdir -p "$directory" "$unpacked"
-          zstd -dc "$archive" | tar -xf - -C "$unpacked" &&
-            "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$directory" || result=1
-          if [ "$result" != 0 ]; then echo "::warning::The compiler state could not be unpacked."; fi
-          rm -rf "$archive" "$unpacked"
-          return "$result"
-        }
-        # Only what the ordinary download brought is here.
-        if unpack compiler-state "$DIRECTORY"; then echo "restored=true" >> "$GITHUB_OUTPUT"; fi
-        if [ -n "$SECOND_DIRECTORY" ]; then unpack second-compiler-state "$SECOND_DIRECTORY" || true; fi

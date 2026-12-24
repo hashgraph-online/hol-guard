@@ -33,7 +33,7 @@ from typing import IO, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.compiler_state import remove_state
-from scripts.ci.source_ids import date_sources
+from scripts.ci.source_ids import SourceIdentityError, capture, date_sources, record_verified
 
 LARGE_CRATES = ("guard-command", "hol-guard-runtime")
 MANIFEST = "rust/Cargo.toml"
@@ -131,23 +131,52 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
     profiles = [root / RELEASE]
     if target:
         profiles.append(root / TARGET_DIRECTORY / target / "release")
+    before = capture(root)
     try:
-        print(f"Files unchanged since main saved its state: {date_sources(root, profiles)}", flush=True)
+        if before is None:
+            raise SourceIdentityError("source identity unavailable")
+        unchanged = date_sources(root, profiles, expected=before)
+        if capture(root) != before:
+            raise SourceIdentityError("source changed after dating")
+        print(f"Files unchanged since main saved its state: {unchanged}", flush=True)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"::warning::Comparing files with the saved state failed ({type(error).__name__}).", flush=True)
         for profile in profiles:
             remove_state(profile)
+        before = capture(root)
     outcome = build_from_state(command, root, build_environment(environment, evaluators, target))
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)
         for profile in profiles:
             remove_state(profile)
+        before = capture(root)
         outcome = run(command, root, environment)
-    if outcome.code == 0 and target:
+    if outcome.code != 0:
+        return outcome.code
+    stable = before is not None and capture(root) == before
+    if stable:
+        for profile in profiles:
+            if profile.is_dir() and not record_verified(root, profile, before):
+                stable = False
+                break
+    if not stable:
+        print("::error::Native compiler source identity changed or was unavailable.", flush=True)
+        for profile in profiles:
+            # A successful compiler may have placed a top-level executable.
+            # A failed source proof must never hand that output to the caller.
+            expected = root.resolve() / profile.relative_to(root)
+            if profile.resolve() != expected:
+                raise SourceIdentityError("native output profile identity changed")
+            remove_state(profile)
+            for program in (RUNTIME, "guard-command-source") if evaluators else (RUNTIME,):
+                for suffix in ("", ".exe"):
+                    (profile / (program + suffix)).unlink(missing_ok=True)
+        return 1
+    if target:
         # Callers expect the program where a build for the host leaves it.
         (root / RELEASE).mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / TARGET_DIRECTORY / target / "release" / RUNTIME, root / RELEASE / RUNTIME)
-    return outcome.code
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:

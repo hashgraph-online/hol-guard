@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci import fast_native_runtime as fast
+from scripts.ci import fast_native_runtime as fast, source_ids
 from scripts.ci.compiler_state import STATE_DIRECTORIES
 
 
@@ -20,6 +20,10 @@ def _state(root: Path) -> Path:
         (release / name).mkdir(parents=True)
     # The build compares the files of a checkout with those main built from.
     subprocess.run(["git", "init", "-q", str(root)], check=True)
+    source = root / "source.rs"
+    source.write_text("fn main() {}", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "source.rs"], check=True)
+    source_ids.record(root, release)
     return release
 
 
@@ -63,6 +67,10 @@ def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
     built.write_bytes(b"program")
     for profile in (built.parent, tmp_path / fast.RELEASE):
         (profile / "deps").mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    source = tmp_path / "source.rs"
+    source.write_text("fn main() {}", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "source.rs"], check=True)
     calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
     assert fast.build(tmp_path, {}, target=target) == 0
     assert (tmp_path / fast.RELEASE / "hol-guard-runtime").read_bytes() == b"program"
@@ -94,9 +102,85 @@ def test_a_state_is_not_used_when_the_files_cannot_be_compared(tmp_path: Path, m
     release = _state(tmp_path)
     shutil.rmtree(tmp_path / ".git")
     calls = _record(monkeypatch, [fast.Outcome(0)])
-    assert fast.build(tmp_path, {}) == 0
+    assert fast.build(tmp_path, {}) == 1
     assert len(calls) == 1
     assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
+def test_unknown_link_clears_saved_state_before_compiler(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = _state(tmp_path)
+    (tmp_path / "link").symlink_to(tmp_path / "source.rs")
+
+    def run(*_args, **_kwargs):
+        assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+        return fast.Outcome(0)
+
+    monkeypatch.setattr(fast, "run", run)
+    assert fast.build(tmp_path, {}) == 1
+    with pytest.raises((OSError, source_ids.SourceIdentityError)):
+        source_ids.read_record(release / source_ids.RECORD)
+
+
+def test_changed_source_during_build_is_never_saved_as_reusable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = _state(tmp_path)
+
+    output = release / "hol-guard-runtime"
+    unrelated = release / "unrelated-artifact"
+    unrelated.write_bytes(b"keep")
+
+    def run(*_args, **_kwargs):
+        (tmp_path / "source.rs").write_text("fn main() { panic!() }", encoding="utf-8")
+        output.write_bytes(b"must not be consumed")
+        return fast.Outcome(0)
+
+    monkeypatch.setattr(fast, "run", run)
+    assert fast.build(tmp_path, {}) == 1
+    assert not output.exists()
+    assert unrelated.read_bytes() == b"keep"
+    with pytest.raises((OSError, source_ids.SourceIdentityError)):
+        source_ids.read_record(release / source_ids.RECORD)
+
+
+@pytest.mark.skipif(not source_ids.dating_supported(), reason="requires descriptor-bound source dating")
+def test_changed_source_after_dating_clears_saved_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = _state(tmp_path)
+    date_sources = fast.date_sources
+
+    def mutate_after_dating(*args, **kwargs):
+        result = date_sources(*args, **kwargs)
+        path = tmp_path / "source.rs"
+        path.write_text("fn main() { panic!() }", encoding="utf-8")
+        os.utime(path, (source_ids.UNCHANGED, source_ids.UNCHANGED))
+        return result
+
+    def run(*_args, **_kwargs):
+        assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+        return fast.Outcome(0)
+
+    monkeypatch.setattr(fast, "date_sources", mutate_after_dating)
+    monkeypatch.setattr(fast, "run", run)
+    assert fast.build(tmp_path, {}) == 0
+
+
+def test_unavailable_descriptor_preserves_exact_binary_cache_not_dated_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = _state(tmp_path)
+    exact_binary = release / "hol-guard-runtime"
+    exact_binary.write_bytes(b"program")
+    dependency_download = tmp_path / "rust/target/download"
+    dependency_download.write_bytes(b"dependency")
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: False)
+
+    def run(*_args, **_kwargs):
+        assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+        assert exact_binary.read_bytes() == b"program"
+        assert dependency_download.read_bytes() == b"dependency"
+        return fast.Outcome(0)
+
+    monkeypatch.setattr(fast, "run", run)
+    assert fast.build(tmp_path, {}) == 0
 
 
 @pytest.mark.parametrize("result", [fast.Outcome(0), fast.Outcome(101, rejected=True)])
@@ -107,7 +191,7 @@ def test_success_and_rejected_source_are_final(
     calls = _record(monkeypatch, [result])
     assert fast.build(tmp_path, {}) == result.code
     assert len(calls) == 1
-    assert (release / "deps").is_dir()
+    assert (release / "deps").is_dir() == source_ids.dating_supported()
 
 
 @pytest.mark.parametrize(
@@ -139,7 +223,7 @@ def test_a_lost_compiler_session_keeps_the_state_for_one_more_try(
     calls = _record(monkeypatch, [lost, fast.Outcome(0)])
     assert fast.build(tmp_path, {}) == 0
     assert [environment.get("CARGO_INCREMENTAL") for _, environment in calls] == ["1", "1"]
-    assert (release / "incremental").is_dir()
+    assert (release / "incremental").is_dir() == source_ids.dating_supported()
 
 
 def test_a_second_lost_session_ends_in_the_ordinary_build(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

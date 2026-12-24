@@ -68,6 +68,7 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         "'contracts/**'",
         "'spec/**'",
         "'src/codex_plugin_scanner/guard/contracts/**'",
+        "'src/codex_plugin_scanner/guard/schemas/**'",
         "'.github/actions/setup-rust/action.yml'",
         "'.github/actions/ci-job-macos-native-runtime/action.yml'",
         "'.cargo/**'",
@@ -90,6 +91,7 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     assert "--config" not in build["run"]
     save = next(step for step in steps if step.get("name") == "Save the macOS native runtime cache")
     assert save["if"] == (
+        "steps.runtime-platform.outputs.sources-reusable == 'true' && "
         f"{optimized} && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"
     )

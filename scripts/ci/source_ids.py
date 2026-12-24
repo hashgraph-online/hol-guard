@@ -1,15 +1,9 @@
-"""Tell Cargo which files changed since main saved its compiler state.
+"""Content identities for the exact checkout bytes used by native builds.
 
-Cargo compares file dates, and a checkout dates every file to the minute it was
-made, so all of them look changed. Here the content decides. Main records an id
-for every file and directory it built from. A pull request compares its own ids
-with that record right before it builds: what is identical gets an old date, and
-everything else gets the current one. Cargo then skips the crates whose inputs
-are all identical and rebuilds the others.
-
-The ids are the ones Git keeps, so nothing has to be read twice. Files that Git
-does not track, or that differ from the commit, are hashed where they lie, byte
-for byte.
+Git enumerates source names, not byte identities. A filtered or normalized
+working tree can differ from its index without Git reporting a change. Only
+regular, nonlinked physical files with verified ancestry are reusable. Unknown
+source or saved-state identity forces a cold build instead of backdating.
 """
 
 from __future__ import annotations
@@ -17,155 +11,456 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
+import re
+import secrets
+import stat
 import subprocess
 import sys
+import tempfile
 import time
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import TypedDict
 
-# Written next to the state that was built from these files.
 RECORD = "source-ids.json"
-# Older than any build, and not so old that a tool refuses it.
+RECORD_VERSION = 2
+MAX_RECORD_BYTES = 32 * 1024 * 1024
 UNCHANGED = 1_500_000_000
-# Build outputs, Python's own cache, which holds dates, and installed packages,
-# which link to places on the machine.
 IGNORED = tuple(
     f":(exclude,glob){pattern}"
     for pattern in ("rust/target/**", "**/__pycache__/**", "**/.venv/**", "**/node_modules/**")
 )
-SYMLINK = "120000"
-# They decide the line endings a checkout writes, which the ids do not show.
 ATTRIBUTES = ".gitattributes"
+_FILE_ID = re.compile(r"file [0-9]+ [a-f0-9]{64}")
+_DIRECTORY_ID = re.compile(r"dir [a-f0-9]{64}")
+
+
+class SourceIdentityError(ValueError):
+    """The checkout or compiler record cannot be identified for reuse."""
+
+
+class SourceRecord(TypedDict):
+    version: int
+    time: float
+    reusable: bool
+    ids: dict[str, str]
 
 
 def _git(root: Path, *arguments: str) -> str:
-    # Git writes bytes and may meet any file name; surrogates carry those through.
     result = subprocess.run(["git", *arguments], cwd=root, check=True, stdout=subprocess.PIPE)
     return result.stdout.decode("utf-8", "surrogateescape")
-
-
-def _content_id(content: bytes) -> str:
-    """Name some bytes the way Git does."""
-    return hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
 
 
 def _listed(output: str) -> list[str]:
     return [entry for entry in output.split("\0") if entry]
 
 
+def _relative(name: str) -> bool:
+    path = Path(name)
+    return (
+        bool(name) and "\0" not in name and (os.name != "nt" or "\\" not in name)
+        and not path.is_absolute() and not path.drive
+        and all(part not in {"", ".", ".."} for part in name.split("/"))
+    )
+
+
+def _linked(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+    )
+
+
+def _anchor_identity(info: os.stat_result) -> tuple[int, int, int]:
+    return (info.st_dev, info.st_ino, info.st_mode)
+
+
+Observation = tuple[os.stat_result, tuple[tuple[int, int, int], ...]]
+
+
+def _observe_path(root: Path, name: str) -> Observation:
+    if not _relative(name):
+        raise SourceIdentityError("invalid source path")
+    current = root
+    root_info = root.lstat()
+    if _linked(root_info) or not stat.S_ISDIR(root_info.st_mode):
+        raise SourceIdentityError("invalid checkout root")
+    ancestors = [_anchor_identity(root_info)]
+    parts = name.split("/")
+    for index, part in enumerate(parts):
+        current /= part
+        info = current.lstat()
+        if _linked(info) or (index < len(parts) - 1 and not stat.S_ISDIR(info.st_mode)):
+            raise SourceIdentityError("linked or non-directory source ancestor")
+        if index < len(parts) - 1:
+            ancestors.append(_anchor_identity(info))
+    return info, tuple(ancestors)
+
+
+def _physical_stat(root: Path, name: str) -> os.stat_result:
+    return _observe_path(root, name)[0]
+
+
+def _identity(info: os.stat_result) -> tuple[int, ...]:
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _descriptor_walk_supported() -> bool:
+    return os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+
+
+@contextmanager
+def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[int]:
+    """Bind physical reads and dates to the observed checkout and ancestor identities."""
+    info, ancestors = observed
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    with ExitStack() as stack:
+        def opened(path: str, mode: int, parent: int | None = None) -> int:
+            if parent is None:
+                fd = os.open(path, mode)
+            else:
+                fd = os.open(path, mode, dir_fd=parent)
+            stack.callback(os.close, fd)
+            return fd
+
+        if _descriptor_walk_supported():
+            directory = flags | os.O_DIRECTORY
+            parent = opened(root.anchor, directory)
+            for part in root.parts[1:]:
+                parent = opened(part, directory, parent)
+            if _anchor_identity(os.fstat(parent)) != ancestors[0]:
+                raise SourceIdentityError("checkout identity changed")
+            parts = name.split("/")
+            for part, expected in zip(parts[:-1], ancestors[1:], strict=True):
+                parent = opened(part, directory, parent)
+                if _anchor_identity(os.fstat(parent)) != expected:
+                    raise SourceIdentityError("source ancestor identity changed")
+            fd = opened(parts[-1], directory if stat.S_ISDIR(info.st_mode) else flags, parent)
+        else:
+            # Only used for read-only physical hashing on platforms without
+            # dir_fd. Check the entire observation before consuming any bytes.
+            fd = opened(str(root / name), flags)
+        if _identity(os.fstat(fd)) != _identity(info):
+            raise SourceIdentityError("source identity changed")
+        current, current_ancestors = _observe_path(root, name)
+        if _identity(current) != _identity(info) or current_ancestors != ancestors:
+            raise SourceIdentityError("source ancestry changed")
+        yield fd
+
+
+def _regular_id(root: Path, name: str, observed: Observation) -> str:
+    info, ancestors = observed
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SourceIdentityError("nonregular or shared source file")
+    with _opened_source(root, name, observed) as fd:
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        current, current_ancestors = _observe_path(root, name)
+        if (
+            _identity(os.fstat(fd)) != _identity(info)
+            or _identity(current) != _identity(info)
+            or current_ancestors != ancestors
+        ):
+            raise SourceIdentityError("source identity changed")
+    return f"file {stat.S_IMODE(info.st_mode)} {digest}"
+
+
 def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
-    """Map each file on disk, under the given paths or anywhere, to its content id."""
+    """Name every physical regular file within the Git inventory."""
+    root = root.resolve(strict=True)
     scope = ("--", *(paths or (".",)), *IGNORED)
-    ids = {}
+    names: set[str] = set()
     for entry in _listed(_git(root, "ls-files", "-z", "--stage", *scope)):
         described, _, name = entry.partition("\t")
-        mode, content, _stage = described.split(" ")
-        ids[name] = f"{mode} {content}"
-    # The index describes the commit. These files may hold something else.
-    differing = _listed(_git(root, "diff-files", "-z", "--name-only", *scope))
-    differing += _listed(_git(root, "ls-files", "-z", "--others", *scope))
-    base = os.path.realpath(root)
-    for name in sorted(set(differing)):
-        mode = ids.pop(name, "untracked").split(" ")[0]
-        path = root / name
-        if os.path.realpath(path.parent) != os.path.normpath(os.path.join(base, os.path.dirname(name))):
-            # A link took the place of a directory above, so this file is gone.
+        mode, _content, stage = described.split(" ")
+        if stage != "0" or mode not in {"100644", "100755"} or name in names:
+            raise SourceIdentityError("unmerged or nonregular indexed source")
+        names.add(name)
+    names.update(_listed(_git(root, "ls-files", "-z", "--others", *scope)))
+    ids: dict[str, str] = {}
+    for name in sorted(names):
+        try:
+            observed = _observe_path(root, name)
+        except FileNotFoundError:
+            # A deleted source is absent from the physical identity.
             continue
-        if path.is_symlink():
-            ids[name] = f"{SYMLINK} {_content_id(os.fsencode(os.readlink(path)))}"
-        elif path.is_file():
-            ids[name] = f"{mode} {_content_id(path.read_bytes())}"
-        elif path.exists():
-            # Never equal to anything, so nothing is skipped because of it.
-            ids[name] = f"unknown {time.time_ns()}"
+        ids[name] = _regular_id(root, name, observed)
     return ids
 
 
-def directory_ids(files: Mapping[str, str]) -> dict[str, str]:
-    """Map each directory to an id of every name and content below it."""
+def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
+    """Include empty generated directories, not only parents of Git-listed files."""
+    names: set[str] = set()
+
+    def fail(error: OSError) -> None:
+        raise error
+
+    for start in starts:
+        if not start.exists():
+            continue
+        for directory, children, _files in os.walk(start, topdown=True, onerror=fail, followlinks=False):
+            base = Path(directory)
+            relative = base.relative_to(root).as_posix()
+            if relative != ".":
+                if not stat.S_ISDIR(_physical_stat(root, relative).st_mode):
+                    raise SourceIdentityError("invalid source directory")
+                names.add(relative)
+            children[:] = [
+                child for child in children
+                if child not in {".git", "__pycache__", ".venv", "node_modules"}
+                and (base / child).relative_to(root).as_posix() != "rust/target"
+            ]
+            for child in children:
+                name = (base / child).relative_to(root).as_posix()
+                if not stat.S_ISDIR(_physical_stat(root, name).st_mode):
+                    raise SourceIdentityError("invalid source directory")
+    return names
+
+
+def directory_ids(files: Mapping[str, str], directories: Iterable[str] = ()) -> dict[str, str]:
+    """Map every directory to the identities of all descendants, including empty directories."""
     below: dict[str, list[str]] = {}
-    for name in sorted(files):
+    for name, content in sorted([*files.items(), *((directory, "directory") for directory in directories)]):
         parent = name
+        if content == "directory":
+            below.setdefault(name, [])
         while parent:
             parent = parent.rpartition("/")[0]
-            below.setdefault(parent, []).append(f"{name}\0{files[name]}\0")
+            below.setdefault(parent, []).append(f"{name}\0{content}\0")
     return {
-        name: hashlib.sha256("".join(entries).encode("utf-8", "surrogateescape")).hexdigest()
+        name: "dir " + hashlib.sha256("".join(entries).encode("utf-8", "surrogateescape")).hexdigest()
         for name, entries in below.items()
         if name
     }
 
 
 def source_ids(root: Path) -> dict[str, str]:
+    root = root.resolve(strict=True)
     files = file_ids(root)
-    return {**files, **directory_ids(files)}
+    return {**files, **directory_ids(files, _directory_names(root, [root]))}
+
+
+def exact_identity(root: Path, patterns: Iterable[str]) -> tuple[str, bool]:
+    """Name a complete exact cache entry, or a unique nonreusable miss."""
+    try:
+        root = root.resolve(strict=True)
+        scope = sorted(patterns)
+        paths = [pattern.removesuffix("/**") for pattern in scope]
+        files = file_ids(root, [*paths, f":(glob)**/{ATTRIBUTES}"])
+        directories = _directory_names(root, [root / path for path in paths if (root / path).is_dir()])
+        listed = json.dumps(
+            {"scope": scope, "ids": sorted({**files, **directory_ids(files, directories)}.items())},
+            separators=(",", ":"),
+        )
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return secrets.token_hex(32), False
+    return hashlib.sha256(listed.encode()).hexdigest(), True
 
 
 def key(root: Path, patterns: Iterable[str]) -> str:
-    """Digest the files under some paths, for the name of an exact cache entry."""
-    paths = [pattern.removesuffix("/**") for pattern in patterns]
-    files = file_ids(root, [*paths, f":(glob)**/{ATTRIBUTES}"])
-    listed = json.dumps(sorted(files.items()), separators=(",", ":"))
-    return hashlib.sha256(listed.encode()).hexdigest()
+    return exact_identity(root, patterns)[0]
+
+
+def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise SourceIdentityError("duplicate source record field")
+        result[key] = value
+    return result
+
+
+def _read_identity_file(path: Path, limit: int) -> bytes:
+    info = path.lstat()
+    if _linked(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SourceIdentityError("invalid source record file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    with os.fdopen(fd, "rb") as stream:
+        if _identity(os.fstat(stream.fileno())) != _identity(info):
+            raise SourceIdentityError("source record identity changed")
+        data = stream.read(limit + 1)
+        if _identity(os.fstat(stream.fileno())) != _identity(info) or _identity(path.lstat()) != _identity(info):
+            raise SourceIdentityError("source record identity changed")
+    if len(data) > limit:
+        raise SourceIdentityError("oversized source record")
+    return data
+
+
+def read_record(path: Path) -> SourceRecord:
+    """Read a bounded, complete v2 source record suitable for compiler-state reuse."""
+    try:
+        row = json.loads(_read_identity_file(path, MAX_RECORD_BYTES), object_pairs_hook=_unique_pairs)
+    except (ValueError, RecursionError) as error:
+        raise SourceIdentityError("invalid source record JSON") from error
+    if (
+        not isinstance(row, dict) or set(row) != {"version", "time", "reusable", "ids"}
+        or type(row["version"]) is not int or row["version"] != RECORD_VERSION
+        or row["reusable"] is not True or type(row["time"]) not in {int, float}
+        or not 0 < row["time"] < 4_102_444_800 or not math.isfinite(row["time"])
+        or not isinstance(row["ids"], dict) or not row["ids"]
+    ):
+        raise SourceIdentityError("unknown or invalid source record")
+    ids: dict[str, str] = {}
+    for name, content in row["ids"].items():
+        if (
+            not isinstance(name, str) or not _relative(name) or not isinstance(content, str)
+            or not (_FILE_ID.fullmatch(content) or _DIRECTORY_ID.fullmatch(content))
+        ):
+            raise SourceIdentityError("invalid source record identity")
+        ids[name] = content
+    return {"version": RECORD_VERSION, "time": float(row["time"]), "reusable": True, "ids": ids}
+
+
+def capture(root: Path) -> dict[str, str] | None:
+    """Capture a complete physical identity, or make uncertainty explicit."""
+    try:
+        return source_ids(root)
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return None
+
+
+def _write_json_atomic(path: Path, value: object) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(value, stream)
+        except BaseException:
+            stream.close()
+            temporary.unlink(missing_ok=True)
+            raise
+    try:
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _write_record(profile: Path, ids: Mapping[str, str] | None) -> None:
+    _write_json_atomic(profile / RECORD, {"version": RECORD_VERSION, "time": time.time(), "reusable": bool(ids), "ids": ids or {}})
+
+
+def record(root: Path, profile: Path) -> None:
+    """Record a snapshot, for callers not using mtime-based reuse."""
+    _write_record(profile, capture(root))
+
+
+def record_verified(root: Path, profile: Path, before: Mapping[str, str] | None) -> bool:
+    """Only admit a dated build when its before/after physical source identities match."""
+    after = capture(root) if before is not None else None
+    verified = before is not None and before == after
+    _write_record(profile, after if verified else None)
+    return verified
 
 
 def _attributes(ids: Mapping[str, str]) -> dict[str, str]:
     return {name: content for name, content in ids.items() if name.rpartition("/")[2] == ATTRIBUTES}
 
 
-def _unchanged(root: Path, ids: Mapping[str, str], records: Sequence[Mapping[str, str]]) -> set[str]:
-    if any(_attributes(recorded) != _attributes(ids) for recorded in records):
-        return set()
-    unchanged = {name for name, content in ids.items() if all(entry.get(name) == content for entry in records)}
-    # Cargo reads the date of the file behind a link, which can lie anywhere, so
-    # no date can tell it that a link changed. It has to rebuild everything.
-    if any((root / name).is_symlink() for name in ids.keys() - unchanged):
-        return set()
-    return unchanged
+def dating_supported() -> bool:
+    """Backdate only on a platform with descriptor-relative, no-follow timestamps."""
+    return _descriptor_walk_supported() and os.utime in os.supports_fd
 
 
-def record(root: Path, profile: Path) -> None:
-    """Note what main built from, next to the state of that build."""
-    (profile / RECORD).write_text(json.dumps({"time": time.time(), "ids": source_ids(root)}), encoding="utf-8")
+def _touch_source(root: Path, name: str, observed: Observation, date: float) -> None:
+    """Change the verified object's date through its open descriptor."""
+    if not dating_supported() or not _relative(name):
+        raise SourceIdentityError("descriptor-bound source timestamps unavailable")
+    with _opened_source(root, name, observed) as fd:
+        os.utime(fd, (date, date))
 
 
-def date_sources(root: Path, profiles: Iterable[Path]) -> int:
-    """Date every file by whether it changed since the state in these profiles.
-
-    Several states can lie side by side. A file counts as unchanged only when
-    each of them was built from the same content. Returns how many did.
-    """
-    records = []
+def date_sources(
+    root: Path, profiles: Iterable[Path], *, expected: Mapping[str, str] | None = None
+) -> int:
+    """Only backdate verified source identities shared by every complete saved state."""
+    records: list[SourceRecord] = []
     for profile in profiles:
-        if (profile / RECORD).is_file():
-            records.append(json.loads((profile / RECORD).read_text(encoding="utf-8")))
-        elif (profile / ".fingerprint").is_dir():
-            # A state of unknown origin: treat every file as changed.
-            records.append({"time": 0, "ids": {}})
+        if (profile / RECORD).exists():
+            records.append(read_record(profile / RECORD))
+        elif any((profile / name).exists() for name in (".fingerprint", "build", "deps", "incremental")):
+            raise SourceIdentityError("compiler state missing source record")
     if not records:
         return 0
-    # The other machine's clock may run ahead, and a changed file has to be
-    # newer than everything in the state.
+    if not dating_supported():
+        raise SourceIdentityError("descriptor-bound source timestamps unavailable")
+    root = root.resolve(strict=True)
     changed = max(time.time(), *(entry["time"] + 1 for entry in records))
     ids = source_ids(root)
-    unchanged = _unchanged(root, ids, [entry["ids"] for entry in records])
-    dated = 0
+    if expected is not None and ids != expected:
+        raise SourceIdentityError("source changed before dating")
+    unchanged = {
+        name for name, content in ids.items() if all(entry["ids"].get(name) == content for entry in records)
+    }
+    if any(_attributes(entry["ids"]) != _attributes(ids) for entry in records):
+        unchanged.clear()
+    # Before touching any date, reject unsafe ancestry or changed type. The caller
+    # discards all state on any failure, including a partial date update.
+    observed: dict[str, Observation] = {}
     for name in ids:
-        path = root / name
-        # A link may lead out of the checkout, where no date may change.
-        if path.is_symlink() or not path.exists():
-            continue
-        dated += name in unchanged
-        date = UNCHANGED if name in unchanged else changed
-        os.utime(path, (date, date))
-    return dated
+        observation = _observe_path(root, name)
+        info = observation[0]
+        if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode) and info.st_nlink == 1):
+            raise SourceIdentityError("source identity changed")
+        observed[name] = observation
+    for name, observation in observed.items():
+        _touch_source(root, name, observation, UNCHANGED if name in unchanged else changed)
+    return len(unchanged)
+
+
+def write_snapshot(root: Path, path: Path, patterns: Sequence[str]) -> tuple[str, bool]:
+    """Store the exact input scope and identity for later cache selection and output verification."""
+    digest, reusable = exact_identity(root, patterns)
+    _write_json_atomic(path, {"version": RECORD_VERSION, "patterns": list(patterns), "digest": digest, "reusable": reusable})
+    return digest, reusable
+
+
+def verify_snapshot(root: Path, path: Path, expected_digest: str) -> None:
+    """Refuse cache selection or output when the original key and physical scope differ."""
+    try:
+        row = json.loads(_read_identity_file(path, 64 * 1024), object_pairs_hook=_unique_pairs)
+    except (ValueError, RecursionError) as error:
+        raise SourceIdentityError("invalid native cache identity") from error
+    if (
+        not isinstance(row, dict) or set(row) != {"version", "patterns", "digest", "reusable"}
+        or type(row["version"]) is not int or row["version"] != RECORD_VERSION
+        or row["reusable"] is not True or not isinstance(row["patterns"], list)
+        or not row["patterns"] or not all(isinstance(value, str) and value for value in row["patterns"])
+        or not isinstance(row["digest"], str) or re.fullmatch(r"[a-f0-9]{64}", row["digest"]) is None
+        or row["digest"] != expected_digest
+    ):
+        raise SourceIdentityError("unknown native cache identity")
+    digest, reusable = exact_identity(root, row["patterns"])
+    if not reusable or digest != row["digest"]:
+        raise SourceIdentityError("native cache source identity changed")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Print the exact content key of some paths.")
-    parser.add_argument("patterns", nargs="+", help="a file, or a directory followed by /**")
-    print(f"sources={key(Path.cwd(), parser.parse_args(argv).patterns)}")
+    parser = argparse.ArgumentParser(description="Print or verify the exact physical content key of some paths.")
+    parser.add_argument("patterns", nargs="*", help="a file, or a directory followed by /**")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--snapshot", type=Path, help="retain the exact scope and digest for later checks")
+    mode.add_argument("--verify-snapshot", type=Path, help="verify the original scope and digest")
+    parser.add_argument("--expected-digest", help="the original cache key digest")
+    arguments = parser.parse_args(argv)
+    if arguments.verify_snapshot is not None:
+        if arguments.patterns or arguments.expected_digest is None:
+            parser.error("verification requires the original digest and retained source scope")
+        try:
+            verify_snapshot(Path.cwd(), arguments.verify_snapshot, arguments.expected_digest)
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            print("::error::Native cache source identity could not be verified.", file=sys.stderr)
+            return 1
+        return 0
+    if not arguments.patterns or arguments.expected_digest is not None:
+        parser.error("source scope is required for cache identity creation")
+    if arguments.snapshot is not None:
+        digest, reusable = write_snapshot(Path.cwd(), arguments.snapshot, arguments.patterns)
+    else:
+        digest, reusable = exact_identity(Path.cwd(), arguments.patterns)
+    print(f"sources={digest}")
+    print(f"sources-reusable={str(reusable).lower()}")
     return 0
 
 

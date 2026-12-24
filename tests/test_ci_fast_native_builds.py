@@ -28,6 +28,10 @@ FAST_JOBS = {
     "windows-installed-wheel",
     *PLATFORM_RUNTIMES,
 }
+ORDINARY_PR = (
+    "github.event_name == 'pull_request' && github.base_ref == 'main' && "
+    "!startsWith(github.head_ref, 'release-please--')"
+)
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
 )
@@ -37,9 +41,54 @@ def test_only_ordinary_pull_requests_skip_optimization() -> None:
     workflow = load_ci_workflow()
     assert FLAG not in workflow["env"]
     flags = {name: job["env"][FLAG] for name, job in workflow["jobs"].items() if FLAG in job.get("env", {})}
-    assert flags == dict.fromkeys(
-        FAST_JOBS, "${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}"
+    assert flags == dict.fromkeys(FAST_JOBS, f"${{{{ {ORDINARY_PR} }}}}")
+
+
+@pytest.mark.parametrize(
+    ("event", "base", "head", "expected"),
+    [
+        ("pull_request", "main", "feature/ordinary", True),
+        ("pull_request", "main", "release-please--branches--main", False),
+        ("pull_request", "release/3.0", "fix/ordinary-name", False),
+        ("pull_request", "release/3.2", "fix/ordinary-name", False),
+        ("pull_request", "release/3.63", "fix/ordinary-name", False),
+        ("pull_request", "release/3.2", "release-please--branches--release-3.2", False),
+        ("pull_request", "", "feature/ordinary", False),
+        ("pull_request", "maintenance", "feature/ordinary", False),
+        ("push", "main", "feature/ordinary", False),
+        ("push", "release/3.2", "feature/ordinary", False),
+        ("schedule", "main", "", False),
+        ("workflow_dispatch", "main", "feature/ordinary", False),
+    ],
+)
+def test_fast_paths_require_an_ordinary_main_target(event: str, base: str, head: str, expected: bool) -> None:
+    jobs = load_ci_workflow()["jobs"]
+    clauses = {
+        "github.event_name == 'pull_request'": event == "pull_request",
+        "github.base_ref == 'main'": base == "main",
+        "!startsWith(github.head_ref, 'release-please--')": not head.startswith("release-please--"),
+    }
+
+    def selected(expression: str) -> bool:
+        return all(clauses[clause] for clause in expression.split(" && "))
+
+    for name in FAST_JOBS:
+        expression = jobs[name]["env"][FLAG].removeprefix("${{ ").removesuffix(" }}")
+        assert selected(expression) is expected, name
+    runtime = jobs["native-workspace-runtime"]["env"]["HOL_GUARD_CI_BUILD_JOBS"]
+    assert selected(runtime.removeprefix("${{ ").removesuffix(" && '4' || '1' }}")) is expected
+    runner = jobs["macos-native-runtime"]["runs-on"]
+    runner_expression = runner.removeprefix("${{ (").removesuffix(") && 'macos-15-intel' || 'macos-latest' }}")
+    assert selected(runner_expression) is expected
+    restore = next(
+        step
+        for step in composite_action_steps("ci-job-rust-workspace")
+        if step.get("uses") == "./.github/actions/restore-compiler-state"
     )
+    restore_expression = " ".join(restore["if"].split())
+    prefix = "inputs.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true' && "
+    assert restore_expression.startswith(prefix)
+    assert selected(restore_expression.removeprefix(prefix)) is expected
 
 
 def test_the_shared_linux_runtime_is_always_optimized() -> None:
@@ -102,20 +151,20 @@ def test_each_of_two_states_is_restored_on_its_own() -> None:
     steps = composite_action_steps("restore-compiler-state")
     stream = next(step for step in steps if step.get("id") == "stream")
     assert stream["if"] == "steps.find.outputs.run-id != '' || steps.find.outputs.second-run-id != ''"
-    downloads = [step for step in steps if step.get("uses", "").startswith("actions/download-artifact@")]
-    assert len(downloads) == 2
-    unpack = next(step for step in steps if step.get("id") == "unpack")
-    for prefix, download in zip(("", "second-"), downloads, strict=True):
-        missing = f"steps.find.outputs.{prefix}run-id != '' && steps.stream.outputs.{prefix}restored != 'true'"
-        assert download["if"] == missing
-        assert f"({missing})" in unpack["if"]
-        assert f'echo "{prefix}restored=true"' in stream["run"]
-        assert f"unpack {prefix}compiler-state" in unpack["run"]
+    assert not any(step.get("uses", "").startswith("actions/download-artifact@") for step in steps)
+    run = stream["run"]
+    assert 'compiler_state.py check-pair --directory "$DIRECTORY" --second-directory "$SECOND_DIRECTORY"' in run
+    assert 'restore "$SECOND_RUN_ID" "$SECOND_STATE_NAME" "$SECOND_DIRECTORY" &' in run
+    assert 'restore "$RUN_ID" "$STATE_NAME" "$DIRECTORY" || first_status=$?' in run
+    assert 'wait "$second" || second_status=$?' in run
+    assert 'for status in "$first_status" "$second_status"' in run
+    assert 'if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi' in run
+    assert 'echo "restored=true"' in run and 'echo "second-restored=true"' in run
 
 
 def test_pull_requests_build_the_apple_silicon_runtime_with_enough_memory() -> None:
     jobs = load_ci_workflow()["jobs"]
-    ordinary = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')"
+    ordinary = ORDINARY_PR
     assert jobs["macos-native-runtime"]["runs-on"] == f"${{{{ ({ordinary}) && 'macos-15-intel' || 'macos-latest' }}}}"
     # The program is still tested on the machine it is built for.
     assert jobs["macos-skill-identity"]["runs-on"] == jobs["macos-gates"]["runs-on"] == "macos-latest"
@@ -229,7 +278,10 @@ def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None
     assert fast["if"] == f"{miss} && env.{FLAG} == 'true'"
     assert build["if"] == f"{miss} && env.{FLAG} != 'true'"
     saves = [step for step in steps if step.get("uses", "").startswith("actions/cache/save@")]
-    assert [step["if"] for step in saves] == [f"{miss} && env.{FLAG} != 'true' && {TRUSTED_MAIN}"]
+    assert [step["if"] for step in saves] == [
+        "steps.runtime-platform.outputs.sources-reusable == 'true' && "
+        f"{miss} && env.{FLAG} != 'true' && {TRUSTED_MAIN}"
+    ]
     # A pull request reads the saved compiler state and can never write it.
     assert "save-state" not in fast.get("with", {})
     states = [

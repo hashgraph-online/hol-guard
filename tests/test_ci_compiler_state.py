@@ -28,19 +28,30 @@ def _state(profile: Path) -> Path:
     return profile
 
 
-def test_a_placed_state_keeps_dependencies_that_were_there(tmp_path: Path) -> None:
-    unpacked, profile = _state(tmp_path / "unpacked"), tmp_path / "release"
+def test_a_placed_state_replaces_the_complete_generation(tmp_path: Path) -> None:
+    # A new source record must never date a fingerprint left over from an
+    # unrelated earlier compiler state. Only entries outside the state remain.
+    import json
+
+    from scripts.ci import source_ids
+
+    unpacked, profile = _state(tmp_path / "unpacked"), _state(tmp_path / "release")
+    record = json.dumps({"version": 2, "time": 1_700_000_000,
+        "ids": {"rust/lib.rs": "file 420 " + "a" * 64}, "reusable": True})
+    (unpacked / source_ids.RECORD).write_text(record)
     (unpacked / "deps" / "libshared.rlib").write_text("new")
     (unpacked / "incremental" / "crate-1").mkdir()
     (unpacked / "incremental" / "crate-1" / "session").write_text("new")
-    (profile / "deps").mkdir(parents=True)
     (profile / "deps" / "libshared.rlib").write_text("old")
-    (profile / "deps" / "libother.rlib").write_text("kept")
-    (profile / "incremental" / "crate-1").mkdir(parents=True)
+    (profile / "deps" / "libother.rlib").write_text("stale")
+    (profile / "incremental" / "crate-1").mkdir()
     (profile / "incremental" / "crate-1" / "stale").write_text("old")
-    assert compiler_state.main(["place", "--unpacked", str(unpacked), "--directory", str(profile)]) == 0
+    (profile / "unrelated").write_text("kept")
+    compiler_state.place(unpacked, profile)
     assert (profile / "deps" / "libshared.rlib").read_text() == "new"
-    assert (profile / "deps" / "libother.rlib").read_text() == "kept"
+    assert not (profile / "deps" / "libother.rlib").exists()
+    assert (profile / "unrelated").read_text() == "kept"
+    assert (profile / source_ids.RECORD).read_text() == record
     assert [path.name for path in (profile / "incremental" / "crate-1").iterdir()] == ["session"]
 
 
@@ -218,13 +229,16 @@ def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
     )
     assert 'if [[ "$CARGO_CHECK" == test-command-programs-* ]]; then' in recipe_route
     assert 'echo "HOL_GUARD_CI_COMMAND_LIBRARY=optimized" >> "$GITHUB_ENV"' in recipe_route
-    ordinary = "${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}"
+    ordinary = (
+        "${{ github.event_name == 'pull_request' && github.base_ref == 'main' && "
+        "!startsWith(github.head_ref, 'release-please--') }}"
+    )
     jobs = load_ci_workflow()["jobs"]
     for name in ("native-workspace", "native-workspace-runtime"):
         assert jobs[name]["env"]["HOL_GUARD_CI_FAST_NATIVE"] == ordinary
     restore = next(step for step in recipe if step.get("uses") == "./.github/actions/restore-compiler-state")
     condition = " ".join(restore["if"].split())
-    assert "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')" in condition
+    assert ordinary.removeprefix("${{ ").removesuffix(" }}") in condition
     save = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/save-compiler-state")
     assert restore["with"]["directory"] == save["with"]["directory"] == str(rust_test_state.DEBUG)
 
