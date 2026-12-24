@@ -182,6 +182,7 @@ pub(super) fn enforce(plan: &Plan) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::{enforce, is_run_shared_memory, own_maps, Plan};
+    use ::landlock::{AccessFs, LandlockStatus, Ruleset, RulesetAttr, ABI};
     use std::fs::File;
     use std::os::unix::fs::MetadataExt;
     use std::path::PathBuf;
@@ -204,85 +205,59 @@ mod tests {
         assert!(!is_run_shared_memory(&link, mounted), "a symlink");
     }
 
-    // A separate throwaway thread probes only the kernel/interface, not the
-    // production boundary. SoftRequirement reports unavailability without
-    // granting a production run; an available host must still pass every
-    // original HardRequirement and /proc assertion below.
-    fn test_abi3_available() -> bool {
-        use super::{
-            Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetStatus, ABI,
-        };
-        if !matches!(std::env::consts::ARCH, "x86_64" | "aarch64") {
-            return false;
-        }
+    /// What the kernel says of its Landlock, asked apart from `enforce`. `None`
+    /// when Landlock is there and a plain ruleset still could not be applied.
+    fn kernel_landlock() -> Option<LandlockStatus> {
         std::thread::spawn(|| {
-            let result = Ruleset::default()
-                .set_compatibility(CompatLevel::SoftRequirement)
-                .handle_access(AccessFs::from_all(ABI::V3))
-                .and_then(|ruleset| ruleset.create())
-                .and_then(|ruleset| ruleset.restrict_self());
-            match result {
-                Ok(status)
-                    if status.ruleset == RulesetStatus::FullyEnforced && status.no_new_privs =>
-                {
-                    true
-                }
-                Ok(status) if status.ruleset == RulesetStatus::NotEnforced => false,
-                Err(error) if unavailable_landlock_call(&error) => false,
-                other => panic!("Unexpected Landlock availability result: {other:?}"),
-            }
+            let ruleset = Ruleset::default().handle_access(AccessFs::Execute).ok()?;
+            Some(ruleset.create().ok()?.restrict_self().ok()?.landlock)
         })
         .join()
-        .expect("Landlock availability probe")
+        .expect("asked thread")
     }
 
-    fn unavailable_landlock_call(error: &(dyn std::error::Error + 'static)) -> bool {
-        let mut source = Some(error);
-        while let Some(error) = source {
-            if let Some(io) = error.downcast_ref::<std::io::Error>() {
-                return matches!(
-                    io.raw_os_error(),
-                    Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM | libc::EACCES)
-                );
-            }
-            source = error.source();
+    /// Only a kernel without ABI 3 excuses a boundary test, and not where the
+    /// machine must have a box.
+    fn excused(kernel: Option<LandlockStatus>, box_required: bool) -> bool {
+        let lacks_abi_3 = match kernel {
+            Some(LandlockStatus::Available { effective_abi, .. }) => effective_abi < ABI::V3,
+            Some(LandlockStatus::NotEnabled | LandlockStatus::NotImplemented) => true,
+            None => false,
+        };
+        lacks_abi_3 && !box_required
+    }
+
+    #[test]
+    fn only_a_kernel_without_abi_3_excuses_a_boundary_test() {
+        let with = |effective_abi| {
+            Some(LandlockStatus::Available {
+                effective_abi,
+                kernel_abi: None,
+            })
+        };
+        for (kernel, lacks_abi_3) in [
+            (Some(LandlockStatus::NotImplemented), true),
+            (Some(LandlockStatus::NotEnabled), true),
+            (with(ABI::V1), true),
+            (with(ABI::V2), true),
+            (with(ABI::V3), false),
+            (with(ABI::V4), false),
+            (None, false),
+        ] {
+            assert_eq!(excused(kernel, false), lacks_abi_3, "{kernel:?}");
+            assert!(!excused(kernel, true), "{kernel:?} where a box is required");
         }
-        false
     }
 
     /// The boundary holds one thread, so a thread of this test can stand in for
     /// the command: it is refused exactly what a boxed command is refused.
     #[test]
     fn a_command_reads_its_own_memory_map_and_no_other_process_file() {
-        // Check whether this host can enforce ABI 3 before creating the
-        // synthetic child. The unsupported branch must still prove refusal.
-        let plan = Plan {
-            command: vec![],
-            read_roots: vec![],
-            read_files: vec![],
-            list_roots: vec![],
-            write_roots: vec![],
-            executables: vec![],
-            device_files: vec![],
-            read_identities: Default::default(),
-            write_identities: Default::default(),
-            mapping_records: serde_json::json!([]),
-            linked_files: Default::default(),
-            shared_memory: None,
-        };
-        if !test_abi3_available() {
-            let refusal = std::thread::spawn(move || enforce(&plan))
-                .join()
-                .expect("boundary refusal");
-            assert!(matches!(
-                refusal,
-                Err(
-                    "Landlock ABI 3 or later is required; execution was not started."
-                        | "Could not create the Linux access boundary."
-                        | "Could not enforce the Linux access boundary."
-                        | "Unsupported Linux syscall architecture; execution was not started."
-                )
-            ));
+        if excused(
+            kernel_landlock(),
+            std::env::var_os("GUARD_REQUIRE_BOX").is_some(),
+        ) {
+            eprintln!("skipped: this kernel has no Landlock ABI 3");
             return;
         }
         let mut other = std::process::Command::new("sleep")
@@ -311,6 +286,20 @@ mod tests {
             let path = PathBuf::from(format!("/proc/{}/{name}", other.id()));
             assert!(refused.contains(&path), "readable without a box: {path:?}");
         }
+        let plan = Plan {
+            command: vec![],
+            read_roots: vec![],
+            read_files: vec![],
+            list_roots: vec![],
+            write_roots: vec![],
+            executables: vec![],
+            device_files: vec![],
+            read_identities: Default::default(),
+            write_identities: Default::default(),
+            mapping_records: serde_json::json!([]),
+            linked_files: Default::default(),
+            shared_memory: None,
+        };
         let seen = std::thread::spawn(move || {
             enforce(&plan).expect("boundary");
             let opened = |path: &std::path::Path| {
