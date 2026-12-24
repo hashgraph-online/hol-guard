@@ -27,14 +27,15 @@ function ContextHomeStatusView(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { role: "status", className: "text-sm text-slate-600", children: label })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: props.error ? "alert" : void 0, className: "text-sm text-slate-600", children: copy.detail }),
+    props.stopFailed && !props.stopping ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-slate-600", children: "Guard could not confirm that CIGAR is off. Try turning it off again." }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", onClick: props.onOpenSettings, children: "Open CIGAR" }),
-      props.error && !props.loading ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", onClick: props.onRefresh, children: "Try again" }) : null,
+      props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", onClick: props.onRefresh, children: "Try again" }) : null,
       canStop ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", disabled: props.stopping, onClick: props.onStop, children: "Turn off CIGAR" }) : null
     ] })
   ] });
 }
-function ContextHomeStatus({ onOpenSettings }) {
+function ContextHomeStatus({ onOpenSettings, stopFailed, onStopFailed }) {
   const [status, setStatus] = reactExports.useState(null);
   const [loading, setLoading] = reactExports.useState(true);
   const [stopping, setStopping] = reactExports.useState(false);
@@ -53,9 +54,11 @@ function ContextHomeStatus({ onOpenSettings }) {
     try {
       const result = await fetchContextAssistance(controller.signal);
       if (generation === revision.current) {
+        const running = Boolean(result.requested_enabled || result.effective_enabled || result.job);
         setStatus(result);
         setError(false);
-        setStopAvailable(Boolean(result.requested_enabled || result.effective_enabled || result.job));
+        setStopAvailable(running);
+        if (!running) onStopFailed(false);
       }
     } catch {
       if (generation === revision.current) {
@@ -65,7 +68,7 @@ function ContextHomeStatus({ onOpenSettings }) {
     } finally {
       if (generation === revision.current) setLoading(false);
     }
-  }, []);
+  }, [onStopFailed]);
   reactExports.useEffect(() => {
     void refresh();
     const visible = () => {
@@ -81,12 +84,19 @@ function ContextHomeStatus({ onOpenSettings }) {
     };
   }, [refresh]);
   reactExports.useEffect(() => {
-    if (!status?.effective_enabled && !status?.job) return;
+    if (!status || !status.effective_enabled && !status.job && !stopFailed) return;
     const timer = window.setTimeout(() => {
       if (!document.hidden) void refresh();
     }, status.job ? 1e3 : 1e4);
     return () => window.clearTimeout(timer);
-  }, [refresh, status]);
+  }, [refresh, status, stopFailed]);
+  reactExports.useEffect(() => {
+    if (!error || loading || stopping) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 1e4);
+    return () => window.clearInterval(timer);
+  }, [error, loading, refresh, stopping]);
   async function stop() {
     if (pendingStop.current) return;
     pendingStop.current = true;
@@ -97,6 +107,7 @@ function ContextHomeStatus({ onOpenSettings }) {
     setStopping(true);
     setLoading(false);
     setError(false);
+    onStopFailed(false);
     try {
       const result = await controlContextAssistance("stop", controller.signal);
       if (generation === revision.current) {
@@ -104,6 +115,7 @@ function ContextHomeStatus({ onOpenSettings }) {
         setStopAvailable(Boolean(result.requested_enabled || result.effective_enabled || result.job));
       }
     } catch {
+      onStopFailed(true);
       if (generation === revision.current) {
         setStatus(null);
         setError(true);
@@ -121,6 +133,7 @@ function ContextHomeStatus({ onOpenSettings }) {
       stopping,
       error,
       stopAvailable,
+      stopFailed,
       onRefresh: () => void refresh(),
       onStop: () => void stop(),
       onOpenSettings
@@ -1245,7 +1258,14 @@ function HomeWorkspace(props) {
             onOpenSupplyChain: props.onOpenSupplyChain
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ContextHomeStatus, { onOpenSettings: props.onOpenCigar ?? props.onOpenSettings }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ContextHomeStatus,
+          {
+            onOpenSettings: props.onOpenCigar ?? props.onOpenSettings,
+            stopFailed: props.cigarStopFailed,
+            onStopFailed: props.onCigarStopFailed
+          }
+        ),
         dailyStory && /* @__PURE__ */ jsxRuntimeExports.jsxs(
           CollapsibleCard,
           {

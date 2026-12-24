@@ -14,7 +14,8 @@ on:
       - 'scripts/refresh_extension_artifacts.py'
       - 'scripts/ci/native_cache_environment.py'
       - 'scripts/ci/fast_native_runtime.py'
-      - 'scripts/ci/rustc_retry.py'
+      - 'scripts/ci/darwin_cross.py'
+      - 'scripts/ci/zig-requirements.txt'
       - 'scripts/ci/artifact_download.py'
       - 'scripts/ci/compiler_state.py'
       - 'scripts/ci/source_ids.py'
@@ -49,15 +50,16 @@ env:
 # takes main's latest commit without waiting for the slower builds.
 jobs:
   pull-request-state:
-    runs-on: ${{ matrix.runner }}
+    runs-on: ${{ matrix.build == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 60
     concurrency:
-      group: pull-request-state-${{ github.ref }}-${{ matrix.runner }}
+      group: pull-request-state-${{ github.ref }}-${{ matrix.build }}
       cancel-in-progress: false
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, windows-latest, macos-15-intel]
+        # Pull requests compile the macOS runtime on Linux too.
+        build: [linux, windows, macos]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -68,7 +70,8 @@ jobs:
       - uses: ./.github/actions/fast-native-runtime
         with:
           save-state: "true"
-          evaluators: ${{ matrix.runner == 'ubuntu-24.04' }}
+          evaluators: ${{ matrix.build == 'linux' }}
+          darwin: ${{ matrix.build == 'macos' }}
           build-sha: ${{ github.sha }}
 
   pull-request-rust-test-state:
