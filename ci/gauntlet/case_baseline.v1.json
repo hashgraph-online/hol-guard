@@ -7302,6 +7302,50 @@
      ]
     }
    },
+   "shell-trap-action-git-metadata-review": {
+    "expectation": "block",
+    "sha256": "e2a55464153fc032f4a3539800dca11698b2bd0d07ace49df8e407fb053a78da",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "shell-alias-text-git-metadata-twin-protected": {
+    "expectation": "block",
+    "sha256": "c5d3141e0d4b48cde1bb14640a6ad3804009575f1bc5261845a974c542db4867",
+    "verdict": {
+     "deny_reasons": [
+      "native_shell_deferred_text_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "omp-native-shell-trap-prints-after-listing": {
+    "expectation": "allow",
+    "sha256": "d20632278b52a99c92eaa2ada2f502422a8fd571eea92560c44a7a70f73afba2"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
