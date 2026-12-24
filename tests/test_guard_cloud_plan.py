@@ -1,0 +1,49 @@
+"""The plan name and credits Guard shows for a connected account."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from codex_plugin_scanner.guard.cloud_plan import cloud_plan_credits, cloud_plan_name
+from codex_plugin_scanner.guard.package_firewall_defaults import extract_cloud_user_profile
+
+_USER = {"email": "sam@example.com"}
+
+
+def _profile(**entitlement: object) -> dict[str, str]:
+    profile = extract_cloud_user_profile({"guard_local_entitlement": {"user_profile": _USER, **entitlement}})
+    assert profile is not None
+    return profile
+
+
+def test_a_level_names_the_plan_and_its_credits() -> None:
+    profile = _profile(hol_level="gold", usage={"included": 2000, "left": 1480})
+    assert cloud_plan_name(profile, "pro") == "HOL Gold"
+    assert cloud_plan_credits(profile) == "1,480 of 2,000 included credits left"
+
+
+@pytest.mark.parametrize(
+    ("plan_id", "name"),
+    [("solo", "HOL Blue"), ("pro", "HOL Gold"), ("free", "No plan"), ("unknown", None), (None, None)],
+)
+def test_the_plan_id_names_the_plan_when_no_level_is_sent(plan_id: str | None, name: str | None) -> None:
+    profile = _profile()
+    assert cloud_plan_name(profile, plan_id) == name
+    assert cloud_plan_credits(profile) is None
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [None, "2000", {"included": True, "left": 1}, {"included": 5, "left": 9}, {"included": 0, "left": 0}],
+)
+def test_an_unusable_figure_is_left_out(usage: object) -> None:
+    assert cloud_plan_credits(_profile(hol_level="gold", usage=usage)) is None
+
+
+def test_an_old_figure_is_hidden() -> None:
+    profile = _profile(hol_level="gold", usage={"included": 2000, "left": 1480})
+    later = datetime.now(timezone.utc) + timedelta(hours=25)
+    assert cloud_plan_credits(profile, now=later) is None
+    assert cloud_plan_name(profile, "pro") == "HOL Gold"
