@@ -35,15 +35,16 @@ runs:
       run: |
         set -o pipefail
         python=$(command -v python || command -v python3)
-        mkdir -p "$DIRECTORY"
-        # The download fails when a byte differs from the recorded digest, and
-        # then nothing that was unpacked may stay.
+        # The download fails when a byte differs from the recorded digest. Until
+        # then the state stays apart from what the profile already holds.
+        unpacked="$DIRECTORY/../unpacked-compiler-state"
+        mkdir -p "$DIRECTORY" "$unpacked"
         if "$python" scripts/ci/artifact_download.py --run-id "$RUN_ID" --name "$STATE_NAME" |
-          zstd -dc | tar -xf - -C "$DIRECTORY"; then
+          zstd -dc | tar -xf - -C "$unpacked" &&
+          "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$DIRECTORY"; then
           echo "restored=true" >> "$GITHUB_OUTPUT"
-        else
-          (cd "$DIRECTORY" && rm -rf .fingerprint build deps incremental)
         fi
+        rm -rf "$unpacked"
     - name: Download the compiler state the ordinary way
       if: steps.find.outputs.run-id != '' && steps.stream.outputs.restored != 'true'
       continue-on-error: true
@@ -63,13 +64,15 @@ runs:
         archive="$RUNNER_TEMP/compiler-state/state.tar.zst"
         restored=false
         if [ -f "$archive" ]; then
-          mkdir -p "$DIRECTORY"
-          if zstd -dc "$archive" | tar -xf - -C "$DIRECTORY"; then
+          python=$(command -v python || command -v python3)
+          unpacked="$DIRECTORY/../unpacked-compiler-state"
+          mkdir -p "$DIRECTORY" "$unpacked"
+          if zstd -dc "$archive" | tar -xf - -C "$unpacked" &&
+            "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$DIRECTORY"; then
             restored=true
           else
             echo "::warning::The compiler state could not be unpacked."
-            (cd "$DIRECTORY" && rm -rf .fingerprint build deps incremental)
           fi
-          rm -f "$archive"
+          rm -rf "$archive" "$unpacked"
         fi
         echo "restored=$restored" >> "$GITHUB_OUTPUT"

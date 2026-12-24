@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -108,7 +109,7 @@ def resolve_link(environment: Mapping[str, str], artifact_id: int) -> str:
 
 def read_part(link: Link, start: int, stop: int) -> bytes:
     """Read the bytes from `start` up to `stop`, trying again after a failure."""
-    refused = ""
+    url = refused = ""
     for attempt in range(ATTEMPTS):
         try:
             url = link.url(refused)
@@ -119,7 +120,7 @@ def read_part(link: Link, start: int, stop: int) -> bytes:
                 data = response.read()
             if len(data) == stop - start:
                 return data
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             if attempt == ATTEMPTS - 1:
                 raise
             if isinstance(error, urllib.error.HTTPError) and error.code == 403:
@@ -201,7 +202,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         link = Link(lambda: resolve_link(os.environ, artifact_id))
         started = time.monotonic()
         stream(link, size, digest, sys.stdout.buffer)
-    except (DownloadError, OSError, KeyError, TypeError, ValueError, struct.error) as error:
+    except (
+        DownloadError,
+        OSError,
+        http.client.HTTPException,
+        KeyError,
+        TypeError,
+        ValueError,
+        struct.error,
+    ) as error:
         # An address in the message could carry the signed link.
         detail = f": {error}" if isinstance(error, DownloadError) else ""
         print(f"::warning::Streaming the artifact failed ({type(error).__name__}{detail}).", file=sys.stderr)

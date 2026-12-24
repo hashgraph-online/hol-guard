@@ -48,11 +48,14 @@ runs:
         PACKAGE_VERSION: ${{ inputs.package-version }}
         BUILD_SHA: ${{ inputs.build-sha }}
         PYTHON: ${{ steps.tools.outputs.python }}
-        BUILD_OPTIONS: ${{ inputs.evaluators == 'true' && '--evaluators' || runner.os == 'macOS' && '--target aarch64-apple-darwin' || '' }}
+        EVALUATORS: ${{ inputs.evaluators }}
       run: |
         if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
         if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
-        "$PYTHON" scripts/ci/fast_native_runtime.py build $BUILD_OPTIONS
+        options=()
+        if [ "$EVALUATORS" = true ]; then options+=(--evaluators); fi
+        if [ "$RUNNER_OS" = macOS ]; then options+=(--target aarch64-apple-darwin); fi
+        "$PYTHON" scripts/ci/fast_native_runtime.py build ${options[@]+"${options[@]}"}
     # The ordinary build that follows a failed fast one leaves no state, which
     # fails this step so that main notices.
     - name: Save the compiler state for pull requests

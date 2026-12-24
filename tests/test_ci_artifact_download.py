@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import threading
 import urllib.error
 import zipfile
 from collections.abc import Iterator
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
@@ -142,7 +144,7 @@ def test_any_other_layout_is_refused_before_output(service: _Service, capfdbinar
 
 
 def test_a_lost_connection_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
-    answers: list[Any] = [urllib.error.URLError("reset"), b"ab", b"abcd"]
+    answers: list[Any] = [urllib.error.URLError("reset"), http.client.IncompleteRead(b"a"), b"ab", b"abcd"]
 
     class Response(io.BytesIO):
         status = 206
@@ -159,12 +161,27 @@ def test_a_lost_connection_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> No
     assert artifact_download.read_part(link, 0, 4) == b"abcd"
 
 
-def test_nothing_from_a_failed_stream_stays_in_place() -> None:
+def test_a_refused_first_link_lookup_is_tried_again(service: _Service, monkeypatch: pytest.MonkeyPatch) -> None:
+    refusal = urllib.error.HTTPError("https://github.com/", 403, "forbidden", Message(), None)
+    answers: list[Any] = [refusal, f"{service.url}/storage?link=1"]
+
+    def resolve() -> str:
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(artifact_download.time, "sleep", lambda _seconds: None)
+    assert artifact_download.read_part(artifact_download.Link(resolve), 0, 4) == service.data[:4]
+
+
+def test_nothing_from_a_failed_stream_reaches_the_profile() -> None:
     find, stream, download, unpack = composite_action_steps("restore-compiler-state")
     assert find["id"] == "find"
     assert "set -o pipefail" in stream["run"]
-    _, failed = stream["run"].split("else\n")
-    assert "rm -rf .fingerprint build deps incremental" in failed
-    assert "restored=true" not in failed
+    for step in (stream, unpack):
+        assert 'tar -xf - -C "$unpacked"' in step["run"]
+        assert 'tar -xf - -C "$DIRECTORY"' not in step["run"]
+        assert step["run"].index("tar -xf") < step["run"].index("compiler_state.py place")
     for fallback in (download, unpack):
         assert "steps.stream.outputs.restored != 'true'" in fallback["if"]

@@ -98,7 +98,7 @@ def test_pull_requests_build_the_apple_silicon_runtime_with_enough_memory() -> N
         for step in composite_action_steps("fast-native-runtime")
         if step.get("name") == "Build from the saved compiler state"
     )
-    assert "runner.os == 'macOS' && '--target aarch64-apple-darwin'" in build["env"]["BUILD_OPTIONS"]
+    assert 'if [ "$RUNNER_OS" = macOS ]; then options+=(--target aarch64-apple-darwin); fi' in build["run"]
 
 
 @pytest.mark.parametrize(

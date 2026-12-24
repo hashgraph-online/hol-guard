@@ -77,6 +77,17 @@ def remove_state(profile: Path) -> None:
         shutil.rmtree(profile / name, ignore_errors=True)
 
 
+def place(unpacked: Path, profile: Path) -> None:
+    """Move a complete unpacked state into a profile that may already hold dependencies."""
+    for name in STATE_DIRECTORIES:
+        (profile / name).mkdir(parents=True, exist_ok=True)
+        for source in (unpacked / name).iterdir():
+            target = profile / name / source.name
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            source.replace(target)
+
+
 def trim(profile: Path) -> int | None:
     """Drop everything Cargo recorded about this repository's own crates.
 
@@ -113,7 +124,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     find.add_argument("--family", required=True)
     drop = commands.add_parser("trim", help="prepare a finished build's state for saving")
     drop.add_argument("--directory", type=Path, required=True)
+    put = commands.add_parser("place", help="move an unpacked state into a profile")
+    put.add_argument("--unpacked", type=Path, required=True)
+    put.add_argument("--directory", type=Path, required=True)
     arguments = parser.parse_args(argv)
+    if arguments.command == "place":
+        place(arguments.unpacked, arguments.directory)
+        return 0
     if arguments.command == "trim":
         removed = trim(arguments.directory)
         print(f"saved={str(removed is not None).lower()}")

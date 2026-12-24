@@ -99,7 +99,7 @@ def build_inventory(
 
 
 def collect_test_items(
-    root: Path, *, validate_invariants: bool = False, ignored: Collection[str] = ()
+    root: Path, *, validate_invariants: bool = False, ignored: Collection[str] = (), allow_empty: bool = False
 ) -> list[pytest.Item]:
     collector = _NodeCollector(frozenset(root / path for path in ignored))
     # Collection needs assertions, not execution's assertion-message rewriting.
@@ -107,7 +107,8 @@ def collect_test_items(
     if validate_invariants:
         arguments.append("--validate-test-invariants")
     result = pytest.main(arguments, plugins=[collector])
-    if result != pytest.ExitCode.OK:
+    empty = allow_empty and result == pytest.ExitCode.NO_TESTS_COLLECTED
+    if result != pytest.ExitCode.OK and not empty:
         details = "\n".join(collector.failures)
         raise RuntimeError(f"pytest collection failed with exit code {result}\n{details}")
     return collector.items

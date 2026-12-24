@@ -28,6 +28,22 @@ def _state(profile: Path) -> Path:
     return profile
 
 
+def test_a_placed_state_keeps_dependencies_that_were_there(tmp_path: Path) -> None:
+    unpacked, profile = _state(tmp_path / "unpacked"), tmp_path / "release"
+    (unpacked / "deps" / "libshared.rlib").write_text("new")
+    (unpacked / "incremental" / "crate-1").mkdir()
+    (unpacked / "incremental" / "crate-1" / "session").write_text("new")
+    (profile / "deps").mkdir(parents=True)
+    (profile / "deps" / "libshared.rlib").write_text("old")
+    (profile / "deps" / "libother.rlib").write_text("kept")
+    (profile / "incremental" / "crate-1").mkdir(parents=True)
+    (profile / "incremental" / "crate-1" / "stale").write_text("old")
+    assert compiler_state.main(["place", "--unpacked", str(unpacked), "--directory", str(profile)]) == 0
+    assert (profile / "deps" / "libshared.rlib").read_text() == "new"
+    assert (profile / "deps" / "libother.rlib").read_text() == "kept"
+    assert [path.name for path in (profile / "incremental" / "crate-1").iterdir()] == ["session"]
+
+
 def _artifact(run_id: int, hour: int = 1, *, name: str = NAME, expired: bool = False, **source: Any) -> dict[str, Any]:
     origin = {"id": run_id, "head_branch": "main", "repository_id": REPOSITORY, "head_repository_id": REPOSITORY}
     created = f"2026-12-23T{hour:02d}:00:00Z"

@@ -39,6 +39,12 @@ def test_every_worker_count_collects_the_same_tests_and_markers(suite: Path) -> 
     assert collection.collect_markers(suite, workers=3) == single
 
 
+def test_a_process_may_own_only_files_without_tests(suite: Path) -> None:
+    single = collection.collect_markers(suite, workers=1)
+    (suite / "tests" / "test_empty.py").write_text("VALUE = 1\n" * 500)
+    assert collection.collect_markers(suite, workers=5) == single
+
+
 def test_a_file_that_does_not_import_fails_the_collection(suite: Path) -> None:
     (suite / "tests" / "test_broken.py").write_text("import a_module_that_does_not_exist\n")
     with pytest.raises(RuntimeError, match="a_module_that_does_not_exist"):

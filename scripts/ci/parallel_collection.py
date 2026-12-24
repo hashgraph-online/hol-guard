@@ -107,7 +107,8 @@ def main(argv: Sequence[str]) -> int:
 
     root, listing, output = (Path(argument) for argument in argv)
     ignored = cast(list[str], json.loads(listing.read_text(encoding="utf-8")))
-    items = collect_test_items(root, ignored=ignored)
+    # One process may own only files without tests. The merged result may not be empty.
+    items = collect_test_items(root, ignored=ignored, allow_empty=True)
     collected = {item.nodeid: [marker.name for marker in item.iter_markers()] for item in items}
     if len(collected) != len(items):
         raise RuntimeError("pytest collected the same test twice")
