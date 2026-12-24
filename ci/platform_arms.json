@@ -52,6 +52,22 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows lends nothing, the stricter answer. The workspace sandbox a loan is handed to does not run there, so a command that reads another project keeps the review it has without the sandbox.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "fn loan( _command: &str, _guard_home: Option<&Path>, _harness: &str, _session: Option<&str>, _workspace: &Path, _home: Option<&Path>, ) -> Vec<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "afb8d38ad0c9"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows answers that no path is lent, the stricter answer: every check that asks keeps the review it gives without a loan. No workspace sandbox runs there to hold the loan.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "pub(crate) fn lends(_written: &str) -> bool",
+   "cfg": "not(unix)",
+   "body": "fc214bdf2404"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "The workspace sandbox does not run off Unix, so nothing beyond the workspace is visible to it and a cd it cannot follow keeps the command's decision. Fails closed.",
    "file": "rust/crates/guard-command/src/contained_box_view.rs",
    "item": "pub fn open( _guard_home: Option<&Path>, _harness: &str, session: Option<&str>, _workspace: &Path, _home: Option<&Path>, ) -> Scope",
@@ -588,6 +604,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows finds no project to root a run at, because it has no workspace sandbox to root. The command keeps the session folder as its root and the decision it has without the sandbox.",
+   "file": "rust/crates/guard-command/src/pretool/nested_project.rs",
+   "item": "fn nested_project -- cfg! expression",
+   "cfg": "unix",
+   "body": "1696dd6a49fc"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows can relocate long session paths. Keep edits under review when the note location cannot be proven.",
    "file": "rust/crates/guard-command/src/pretool/omp_session_notes.rs",
    "item": "fn edit -- cfg! expression",
@@ -836,6 +860,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows has no workspace shell to recognise, so only the plain `/bin/sh -c` form is read. No sink runs that sandbox there, and any other form grants no loopback port, which withholds the network whole. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/script_content/loopback.rs",
+   "item": "fn launched_text(command: &[String]) -> Option<&str>",
+   "cfg": "not(unix)",
+   "body": "4484f14c3e36"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows has no owner-and-mode check for the folders between a tool's home and a linked skill folder, so a link in the search root keeps its review and only an unlinked skill folder is searched without one. Conservative: the same search reviews as it did before this rule.",
    "file": "rust/crates/guard-command/src/pretool/search/agent_root.rs",
    "item": "fn owner_only_folder(_folder: &Path, _home: &Path) -> bool",
@@ -937,6 +969,14 @@
    "item": "mod named_reads",
    "cfg": "not(unix)",
    "body": "98cfde19fa1d"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "No sink runs a workspace shell on Windows, so a command that asks for the status of one pipeline stage is taken as unreadable there and keeps its review. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_dollar.rs",
+   "item": "fn box_shell(_text: &str) -> Option<Vec<String>>",
+   "cfg": "not(unix)",
+   "body": "ae9fd63f8ba3"
   },
   {
    "verdict": "windows-unsupported",

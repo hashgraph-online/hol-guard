@@ -30,9 +30,10 @@ def test_runtime_cache_preserves_the_optimized_profile_and_cold_build_allowance(
     assert "CARGO_PROFILE_RELEASE_OPT_LEVEL" not in workflow["env"]
     # Cold crate-graph builds on this stack measure ~19 min on macOS (PRs read
     # the compiler cache read-only until main seeds new crates), so the macOS
-    # allowance is 25. Windows needs room for integration tests after cold
-    # runtime and unit test builds measured at 23 and 20 minutes.
-    allowances = {"macos-native-runtime": 25, "windows-native-runtime": 65}
+    # allowance is 40: pull requests build on a slower Intel machine. Windows
+    # needs room for integration tests after cold runtime and unit test builds
+    # measured at 23 and 20 minutes.
+    allowances = {"macos-native-runtime": 40, "windows-native-runtime": 65}
     for name, allowance in allowances.items():
         job = workflow["jobs"][name]
         assert job["timeout-minutes"] == allowance
@@ -53,11 +54,15 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     assert "scripts.ci.native_cache_environment" in platform["run"]
     assert "restore-keys" not in restore["with"]
     for token in (
-        "runner.arch",
-        "steps.runtime-platform.outputs.image",
+        "macos-hol-guard-runtime-v4-arm64-",
         "steps.runtime-platform.outputs.compiler-env",
         "env.CARGO_PROFILE_RELEASE_LTO",
         "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS",
+        "steps.runtime-platform.outputs.sources",
+    ):
+        assert token in restore["with"]["key"]
+    assert "python -m scripts.ci.source_ids " in platform["run"]
+    for token in (
         "'rust/**'",
         "'contributions/**'",
         "'contracts/**'",
@@ -68,9 +73,10 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         "'.cargo/**'",
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
+        "'scripts/ci/source_ids.py'",
     ):
-        assert token in restore["with"]["key"]
-    assert "'.github/workflows/ci.yml'" not in restore["with"]["key"]
+        assert token in platform["run"]
+    assert "ci.yml" not in platform["run"]
     miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
     optimized = f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     assert setup["if"] == optimized

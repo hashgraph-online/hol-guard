@@ -1,6 +1,7 @@
 //! Descriptor-rooted discovery without file reads, symlinks or hardlink aliases.
 use super::BoundaryResult as Result;
 use guard_command::restricted_pytest::venv_record::VenvRecords;
+use guard_command::secret_path_walk::SecretPathWalk;
 use nix::dir::Dir;
 use nix::fcntl::{open, openat, AtFlags, OFlag};
 use nix::sys::stat::{fstatat, Mode};
@@ -66,13 +67,13 @@ impl Frame {
     }
 }
 
-fn protected(path: &Path, root: &Path) -> Result<bool> {
+fn protected(path: &Path, name: &str, secrets: &SecretPathWalk) -> Result<bool> {
     let text = path.to_str().ok_or(MESSAGE)?;
-    Ok(path
-        .file_name()
-        .and_then(|v| v.to_str())
-        .is_some_and(|v| PROTECTED.contains(&v.to_lowercase().as_str()))
-        || guard_command::secret_path_probe::is_request_secret_path(text, Some(root), Some(root)))
+    // Every name on the list starts with a dot in any spelling of its case.
+    Ok(
+        (name.starts_with('.') && PROTECTED.contains(&name.to_lowercase().as_str()))
+            || secrets.is_secret(text, name),
+    )
 }
 
 pub(super) fn child(parent: &File, name: &std::ffi::CStr, device: u64, inode: u64) -> Result<File> {
@@ -219,6 +220,7 @@ pub(super) fn walk(
     let mut candidates = Candidates::new();
     let mut inserted: Vec<(String, PathBuf)> = Vec::new();
     let mut checkpoint: Option<Checkpoint> = None;
+    let secrets = SecretPathWalk::new(root);
     loop {
         let unit_parent = lenient_depth > 0 && stack.len() == lenient_depth;
         let Some(frame) = stack.last_mut() else {
@@ -270,7 +272,7 @@ pub(super) fn walk(
         let Ok(text) = name.to_str() else {
             continue;
         };
-        if protected(&path, root)? {
+        if protected(&path, text, &secrets)? {
             continue;
         }
         // Asked once: an environment's files are hashed against a bound.
@@ -297,6 +299,17 @@ pub(super) fn walk(
                 metadata.st_dev as u64,
                 metadata.st_ino as u64,
             )?;
+            // Counting names is far cheaper than reading each file's identity,
+            // which a subtree that is dropped in the end would waste.
+            let skipped = |path: &Path, name: &str| protected(path, name, &secrets).unwrap_or(true);
+            if unit_parent
+                && super::subtree_size::exceeds(&file, &path, unit_limit, deadline, skipped)?
+            {
+                if needed(&path, required) {
+                    return Err(ENTRY_BUDGET);
+                }
+                continue;
+            }
             let mark = Checkpoint {
                 path: if unit_parent {
                     path.clone()

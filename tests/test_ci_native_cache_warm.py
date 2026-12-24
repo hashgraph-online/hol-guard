@@ -31,7 +31,10 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
     assert ".github/workflows/ci.yml" in paths
     for script in (
         "fast_native_runtime.py",
+        "artifact_download.py",
         "compiler_state.py",
+        "source_ids.py",
+        "rustc_retry.py",
         "rust_test_state.py",
         "rust_test_selection.py",
         "rust_test_compiler.sh",
@@ -48,7 +51,7 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
 def test_only_the_warmer_saves_compiler_state_for_pull_requests() -> None:
     warm = yaml.safe_load((ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text())
     job = warm["jobs"]["pull-request-state"]
-    assert set(job["strategy"]["matrix"]["runner"]) == {"ubuntu-24.04", "windows-latest"}
+    assert set(job["strategy"]["matrix"]["runner"]) == {"ubuntu-24.04", "windows-latest", "macos-15-intel"}
     state = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/fast-native-runtime")
     assert state["with"]["save-state"] == "true"
     assert state["with"]["evaluators"] == "${{ matrix.runner == 'ubuntu-24.04' }}"
@@ -72,7 +75,12 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
         ("windows", "windows-native-runtime", "ci-job-windows-native-runtime"),
     ):
         job, required = warm["jobs"][platform], raw_ci["jobs"][producer]
-        assert job["runs-on"] == required["runs-on"]
+        if platform == "macos":
+            # Ordinary pull requests build on a larger Intel machine; main does not.
+            assert job["runs-on"] == "macos-latest"
+            assert required["runs-on"].endswith("&& 'macos-15-intel' || 'macos-latest' }}")
+        else:
+            assert job["runs-on"] == required["runs-on"]
         assert job["timeout-minutes"] == required["timeout-minutes"]
         assert job["concurrency"] == {
             "group": f"native-ci-build-${{{{ github.sha }}}}-{platform}",

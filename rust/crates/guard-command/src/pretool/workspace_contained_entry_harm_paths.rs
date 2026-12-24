@@ -44,7 +44,7 @@ pub(super) fn reaches_outside(model: &CanonicalCommandV1, place: &Place<'_>) -> 
     use super::super::super::{cwd, reach};
     let read = |segment: &CommandSegmentV1, scratch: Option<&Path>| -> Vec<(String, PathBuf)> {
         let Some(scratch) = scratch else {
-            return Vec::new();
+            return super::lent_operands::of(segment);
         };
         let words = segment.arguments.iter();
         words

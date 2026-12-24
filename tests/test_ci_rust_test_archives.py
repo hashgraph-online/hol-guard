@@ -37,7 +37,8 @@ def test_required_consumers_are_the_only_test_archive_producers():
     producers = {
         path.name
         for path in workflows.glob("*.yml")
-        if "scripts/ci/archive_rust_tests.sh" in path.read_text() or "ci-job-rust-workspace" in path.read_text()
+        if "scripts/ci/archive_rust_tests.sh" in path.read_text()
+        or "uses: ./.github/actions/ci-job-rust-workspace" in path.read_text()
     }
     assert producers == {"ci.yml"}
     ci = workflow("ci.yml")
@@ -143,7 +144,7 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "5cda15d692b30a485b43e85c0d66a17f4e05d8e0bf4d92ae0d88baecad5421a1"
+            "9b7213845e6d58e9f1b8b3850a3773a21c86fdf3c0a074b3d82a4fc355c658ab"
         )
 
 
