@@ -57,12 +57,17 @@ def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
     built = tmp_path / "rust/target" / target / "release/hol-guard-runtime"
     built.parent.mkdir(parents=True)
     built.write_bytes(b"program")
+    for profile in (built.parent, tmp_path / fast.RELEASE):
+        (profile / "deps").mkdir(parents=True)
     calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
     assert fast.build(tmp_path, {}, target=target) == 0
     assert (tmp_path / fast.RELEASE / "hol-guard-runtime").read_bytes() == b"program"
     # The ordinary build that follows a failed one compiles for the same target.
     assert all(command[command.index("--target") + 1] == target for command, _ in calls)
-    assert calls[0][1]["CARGO_INCREMENTAL"] == "0"
+    assert calls[0][1]["CARGO_INCREMENTAL"] == "1"
+    assert calls[0][1]["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] == "1024"
+    # It keeps neither the program's saved state nor the build tools'.
+    assert not (built.parent / "deps").exists() and not (tmp_path / fast.RELEASE / "deps").exists()
 
 
 def test_a_failed_target_build_publishes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

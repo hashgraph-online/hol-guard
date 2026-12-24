@@ -72,19 +72,24 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
 
 
 def test_main_saves_the_state_that_pull_requests_restore() -> None:
-    family = "== 'ubuntu-24.04' && 'evaluators-v2' || 'runtime' }}"
+    family = "== 'ubuntu-24.04' && 'evaluators' || 'runtime' }}"
     warm = (ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text(encoding="utf-8")
     action = (ROOT / ".github/actions/fast-native-runtime/action.yml").read_text(encoding="utf-8")
     assert warm.count(family) == 1
     assert action.count(family.replace("'ubuntu-24.04'", "'true'")) == 2
-    restore = next(
-        step
-        for step in composite_action_steps("fast-native-runtime")
-        if step.get("uses") == "./.github/actions/restore-compiler-state"
+    steps = composite_action_steps("fast-native-runtime")
+    # On macOS the build tools have a second state.
+    restored, saved = (
+        [(step["if"], step["with"]) for step in steps if step.get("uses") == f"./.github/actions/{name}-compiler-state"]
+        for name in ("restore", "save")
     )
-    # Main saves no macOS state.
-    assert restore["if"] == "inputs.save-state != 'true' && runner.os != 'macOS'"
-    assert "runner: [ubuntu-24.04, windows-latest]" in warm
+    assert [condition for condition, _ in restored] == [
+        "inputs.save-state != 'true'",
+        "inputs.save-state != 'true' && runner.os == 'macOS'",
+    ]
+    assert saved == [(condition.replace("!=", "==", 1), inputs) for condition, inputs in restored]
+    # The machines are the ones that ordinary pull requests build on.
+    assert "runner: [ubuntu-24.04, windows-latest, macos-15-intel]" in warm
 
 
 def test_pull_requests_build_the_apple_silicon_runtime_with_enough_memory() -> None:
@@ -162,7 +167,7 @@ def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None
         for step in composite_action_steps("fast-native-runtime")
         if step.get("uses") == "./.github/actions/save-compiler-state"
     ]
-    assert [step["if"] for step in states] == ["inputs.save-state == 'true'"]
+    assert states and all(step["if"].startswith("inputs.save-state == 'true'") for step in states)
 
 
 def test_only_an_unoptimized_wheel_may_exceed_the_published_size() -> None:

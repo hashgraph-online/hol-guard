@@ -87,7 +87,7 @@ def test_state_from_another_kind_of_run_is_ignored(run: dict[str, str]) -> None:
     assert compiler_state.newest_state(NAME, REPOSITORY, _api([_artifact(1)], **run)) is None
 
 
-@pytest.mark.parametrize(("age", "fresh"), [(1, "true"), (compiler_state.FRESH_HOURS + 1, "false")])
+@pytest.mark.parametrize(("age", "fresh"), [(0, "true"), (compiler_state.FRESH_HOURS, "false")])
 def test_find_reports_the_run_and_whether_it_is_recent(monkeypatch, capsys, age: int, fresh: str) -> None:
     created = datetime.now(timezone.utc) - timedelta(hours=age)
     for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
@@ -127,13 +127,43 @@ def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("built", "has_state"), [("fast", True), ("ordinary", False), ("nothing", False)])
-def test_the_warmer_fails_when_a_build_leaves_no_state(tmp_path: Path, capsys, built: str, has_state: bool) -> None:
+def test_the_warmer_fails_when_a_build_leaves_no_state(
+    tmp_path: Path, monkeypatch, capsys, built: str, has_state: bool
+) -> None:
+    for key, value in ENVIRONMENT.items():
+        monkeypatch.setenv(key, value)
     if built != "nothing":
         _state(tmp_path)
         if built == "fast":
             (tmp_path / "incremental/guard-1").mkdir()
-    assert compiler_state.main(["trim", "--directory", str(tmp_path)]) == (0 if has_state else 1)
-    assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n"
+    assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", "evaluators"]) == (
+        0 if has_state else 1
+    )
+    named = f"name={NAME}\n" if has_state else ""
+    assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n{named}"
+
+
+@pytest.mark.parametrize("family", ["evaluators", "runtime", "rust-tests-core", "windows-tests-command"])
+def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, family: str) -> None:
+    files = next(files for start, files in compiler_state.RECIPES.items() if family.startswith(start))
+    for name in files:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    before = compiler_state.recipe(family, tmp_path)
+    assert compiler_state.artifact_name(family, ENVIRONMENT) == f"compiler-state-{family}-{before}-Linux-X64-ubuntu24"
+    seen = {before}
+    for name in files:
+        with (tmp_path / name).open("a", encoding="utf-8") as recipe:
+            recipe.write("# changed\n")
+        seen.add(compiler_state.recipe(family, tmp_path))
+    assert len(seen) == len(files) + 1
+
+
+def test_main_saves_a_new_state_as_soon_as_a_build_setting_changes() -> None:
+    # PyYAML reads the workflow key "on" as True.
+    paths = yaml.safe_load(WARM.read_text(encoding="utf-8"))[True]["push"]["paths"]
+    for name in {name for files in compiler_state.RECIPES.values() for name in files}:
+        assert any(name == path or (path.endswith("/**") and name.startswith(path[:-2])) for path in paths), name
 
 
 def test_only_a_push_to_main_can_save_state() -> None:

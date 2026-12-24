@@ -11,8 +11,8 @@ against the hook's time limit. They are compiled in more, smaller units without
 optimizing across them, so a change recompiles only the units it touches.
 
 macOS builds the Apple silicon runtime on an Intel machine, because the hosted
-Apple silicon ones have less memory than the largest crate needs. It has no saved
-state: the build is short without it.
+Apple silicon ones have less memory than the largest crate needs. The Intel
+machine is slow, so this build also splits those crates into more units.
 
 Nothing here builds a shipped file. Main, the release pull request and every
 release build use the ordinary release profile.
@@ -54,12 +54,14 @@ def build_command(evaluators: bool = False, target: str = "") -> list[str]:
 
 
 def build_environment(base: Mapping[str, str], evaluators: bool = False, target: str = "") -> dict[str, str]:
-    """Turn on multi-threaded compilation, and incremental where state is saved."""
+    """Turn on incremental, multi-threaded compilation."""
     environment = dict(base)
     environment.pop("RUSTC_WRAPPER", None)
-    environment.update(CARGO_INCREMENTAL="0" if target else "1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
-    if evaluators:
-        environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="256", CARGO_PROFILE_RELEASE_LTO="off")
+    environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
+    if evaluators or target:
+        # Time limits are checked against the evaluators, so they are split less.
+        units = "256" if evaluators else "1024"
+        environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS=units, CARGO_PROFILE_RELEASE_LTO="off")
     return environment
 
 
@@ -123,6 +125,8 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)
         remove_state(root / RELEASE)
+        if target:
+            remove_state(root / TARGET_DIRECTORY / target / "release")
         outcome = run(command, root, environment)
     if outcome.code == 0 and target:
         # Callers expect the program where a build for the host leaves it.

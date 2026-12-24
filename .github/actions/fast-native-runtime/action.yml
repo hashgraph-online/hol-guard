@@ -28,13 +28,19 @@ runs:
         "$python" scripts/refresh_extension_artifacts.py --trust-only
     # The compiler checks what it reuses, so older state is safe. Main builds its
     # state from nothing, so files for removed dependencies never pile up.
-    # macOS builds from nothing. There the compiler can lose its own open session
-    # when a large state takes long to load.
+    # macOS compiles for another platform than its own, so Cargo keeps the build
+    # tools in a second directory with a state of its own.
     - name: Restore main's compiler state
-      if: inputs.save-state != 'true' && runner.os != 'macOS'
+      if: inputs.save-state != 'true'
       uses: ./.github/actions/restore-compiler-state
       with:
-        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
+        directory: ${{ runner.os == 'macOS' && 'rust/target/aarch64-apple-darwin/release' || 'rust/target/release' }}
+    - name: Restore main's compiler state for the macOS build tools
+      if: inputs.save-state != 'true' && runner.os == 'macOS'
+      uses: ./.github/actions/restore-compiler-state
+      with:
+        family: runtime-build-tools
         directory: rust/target/release
     - name: Install pinned Rust toolchain
       shell: bash
@@ -62,5 +68,11 @@ runs:
       if: inputs.save-state == 'true'
       uses: ./.github/actions/save-compiler-state
       with:
-        family: ${{ inputs.evaluators == 'true' && 'evaluators-v2' || 'runtime' }}
+        family: ${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
+        directory: ${{ runner.os == 'macOS' && 'rust/target/aarch64-apple-darwin/release' || 'rust/target/release' }}
+    - name: Save the compiler state of the macOS build tools
+      if: inputs.save-state == 'true' && runner.os == 'macOS'
+      uses: ./.github/actions/save-compiler-state
+      with:
+        family: runtime-build-tools
         directory: rust/target/release

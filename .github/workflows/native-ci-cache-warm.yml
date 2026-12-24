@@ -30,7 +30,9 @@ on:
       - '.github/actions/ci-job-macos-native-runtime/**'
       - '.github/actions/ci-job-windows-native-runtime/**'
       - '.github/actions/ci-job-windows-native-tests/**'
+      - '.github/actions/ci-job-rust-workspace/**'
       - 'scripts/ci/windows_native_tests.py'
+      - 'scripts/release/workspace_opt_profile.py'
       - 'scripts/ci/rust_test_archive_inputs.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/native-ci-cache-warm.yml'
@@ -68,9 +70,9 @@ jobs:
 
   macos:
     runs-on: macos-latest
-    # Matches ci.yml macos-native-runtime (25): the warmer must finish the same
+    # Matches ci.yml macos-native-runtime (40): the warmer must finish the same
     # cold crate-graph compile to seed the namespace on main.
-    timeout-minutes: 25
+    timeout-minutes: 40
     concurrency:
       group: native-ci-build-${{ github.sha }}-macos
       queue: max
@@ -114,15 +116,16 @@ jobs:
           suite: ${{ matrix.suite }}
 
   # The jobs below save the compiler state that ordinary pull requests build
-  # from. macOS has none. Each state is made from nothing, so files for removed
-  # code never pile up, and is made again only when main's newest one is three hours old.
+  # from. Each state is made from nothing, so files for removed code never pile
+  # up, and is made again only when main's newest one is an hour old or was built
+  # with other settings.
   pull-request-state:
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, windows-latest]
+        runner: [ubuntu-24.04, windows-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -134,7 +137,7 @@ jobs:
         id: state
         shell: bash
         env:
-          FAMILY: ${{ matrix.runner == 'ubuntu-24.04' && 'evaluators-v2' || 'runtime' }}
+          FAMILY: ${{ matrix.runner == 'ubuntu-24.04' && 'evaluators' || 'runtime' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/fast-native-runtime

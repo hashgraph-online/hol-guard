@@ -2419,9 +2419,9 @@ jobs:
     # Raised 15 -> 25 for the one-time cold crate-graph compile on this branch:
     # the new catalog-data/host-build crates have no main-seeded sccache
     # entries and PR runs read the compiler cache read-only, so a PR build
-    # measures ~19 min until main seeds the namespace. The cap stays a hang
-    # guard at roughly 2x the warm duration.
-    timeout-minutes: 25
+    # measures ~19 min until main seeds the namespace. The Intel build can take
+    # longer when main has no saved state for it. The cap stays a hang guard.
+    timeout-minutes: 40
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:

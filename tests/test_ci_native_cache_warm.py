@@ -49,7 +49,7 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
 def test_only_the_warmer_saves_compiler_state_for_pull_requests() -> None:
     warm = yaml.safe_load((ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text())
     job = warm["jobs"]["pull-request-state"]
-    assert set(job["strategy"]["matrix"]["runner"]) == {"ubuntu-24.04", "windows-latest"}
+    assert set(job["strategy"]["matrix"]["runner"]) == {"ubuntu-24.04", "windows-latest", "macos-15-intel"}
     state = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/fast-native-runtime")
     assert state["with"]["save-state"] == "true"
     assert state["with"]["evaluators"] == "${{ matrix.runner == 'ubuntu-24.04' }}"
