@@ -4,9 +4,11 @@
 use super::provider;
 use super::store;
 use super::POLICY_NEED;
+use crate::browser_live::grant_uses::Use;
 use crate::mcp_tool_policy_decision::Decision;
 use crate::mcp_tool_policy_flow::{evaluate_pass, Ctx, Pass, PassMemo, Phase, Stop};
 use crate::provider_noise_session::NoiseCall;
+use guard_command::effect_decision::GuardAction;
 use guard_contracts::McpToolPolicyObservationV1;
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -34,7 +36,8 @@ const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 /// here: only the decide path writes it, once the call is answered with a
 /// review.
 /// A session handoff the hook recorded for the call is the one exception:
-/// asking for it claims it for this relay (`relay_session_handoff.rs`).
+/// asking for it claims it for this relay (`relay_session_handoff.rs`), and so does allowing the
+/// call.
 pub(super) fn run_policy(
     subject: &guard_contracts::McpToolPolicySubjectV1,
     saved: Option<&store::Saved<'_>>,
@@ -43,7 +46,7 @@ pub(super) fn run_policy(
     page_url: Option<&str>,
     page_script_hashes: &[String],
     fill: Option<&crate::browser_fill::Fill>,
-) -> Result<(Decision, Option<NoiseCall>), &'static str> {
+) -> Result<(Decision, Option<NoiseCall>, Option<Use>), &'static str> {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
     let memo = PassMemo::with_catalog(subject, catalog).with_fill(fill);
     for _ in 0..MAX_POLICY_ROUNDS {
@@ -59,7 +62,16 @@ pub(super) fn run_policy(
         };
         let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
         match pass {
-            Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
+            Ok(Pass::Final(decision)) => {
+                let used = used_grants(catalog.guard_home, &decision, &observations);
+                let home = std::path::Path::new(catalog.guard_home);
+                if matches!(decision.action, GuardAction::Allow | GuardAction::Warn)
+                    && !catalog.guard_home.is_empty()
+                {
+                    crate::browser_grant_scope::pair_allowed(home, subject);
+                }
+                return Ok((*decision, memo.into_noise(), used));
+            }
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
                 let scope =
@@ -85,6 +97,35 @@ pub(super) fn run_policy(
         }
     }
     Err(POLICY_NEED)
+}
+
+/// The saved grants that allowed the call, which `settle` records once it is let through, so the
+/// Browser area can say when each was last used.
+fn used_grants(
+    guard_home: &str,
+    decision: &Decision,
+    seen: &[McpToolPolicyObservationV1],
+) -> Option<Use> {
+    if decision.action != GuardAction::Allow || decision.source != "temporary-mcp-grant" {
+        return None;
+    }
+    let mut used: Option<Use> = None;
+    for observation in seen {
+        let row = &observation.result["decision"];
+        let text = |key| row.get(key).and_then(Value::as_str);
+        if observation.need["kind"] != "grant_lookup"
+            || text("action") != Some("allow")
+            || text("source") != Some(crate::browser_routes::GRANT_SOURCE)
+        {
+            continue;
+        }
+        if let (Some(harness), Some(selector)) = (text("harness"), text("artifact_id")) {
+            used.get_or_insert_with(|| Use::new(guard_home, harness))
+                .selectors
+                .push(selector.to_owned());
+        }
+    }
+    used
 }
 
 /// What the proxy observes for a saved lookup against a store with no saved

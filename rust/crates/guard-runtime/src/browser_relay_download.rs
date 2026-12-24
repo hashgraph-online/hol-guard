@@ -7,9 +7,68 @@
 //! grant covers. Its only parameter is the file's kind, so Always allow covers that kind of file
 //! from that site, as PRD C5 names the grant, and a program never rides on a document's approval.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
 use guard_browser_relay::command::{params_digest, CommandFacts};
 use guard_browser_relay::downloads::{Download, DOWNLOAD_BEHAVIOR};
 use serde_json::{Map, Value};
+
+/// The folders this process's allowed downloads went to, with how many each got. They are kept in
+/// memory only: the stored history names no folder (`browser_live/history.rs`).
+static SAVED: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
+
+/// The holding folders of the browsers this relay started.
+static HOLDING: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Names a folder whose files go with the browser's profile.
+pub(crate) fn holding(folder: &Path) {
+    HOLDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .insert(folder.to_path_buf());
+}
+
+/// Counts an allowed download at `path`. One still in a holding folder goes with the browser's
+/// profile, so it is not counted as kept.
+pub(crate) fn saved(path: &Path) {
+    count_in(
+        &mut SAVED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        &HOLDING
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        path,
+    );
+}
+
+fn count_in(folders: &mut BTreeMap<PathBuf, usize>, holding: &BTreeSet<PathBuf>, path: &Path) {
+    let folder = path.parent().filter(|folder| !holding.contains(*folder));
+    if let Some(folder) = folder {
+        *folders.entry(folder.to_path_buf()).or_default() += 1;
+    }
+}
+
+/// One line per folder that got a download, for the note at the end of the session.
+pub(crate) fn saved_lines() -> Vec<String> {
+    lines(
+        &SAVED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+    )
+}
+
+fn lines(folders: &BTreeMap<PathBuf, usize>) -> Vec<String> {
+    folders
+        .iter()
+        .map(|(folder, count)| {
+            let files = if *count == 1 { "file" } else { "files" };
+            format!("{count} downloaded {files} in {}", folder.display())
+        })
+        .collect()
+}
 
 /// The command a held download is decided as.
 pub(crate) fn download_facts(download: &Download) -> CommandFacts {
@@ -28,5 +87,38 @@ pub(crate) fn download_facts(download: &Download) -> CommandFacts {
         page_site: download.site.clone(),
         input_release: false,
         error_page: false,
+        moving: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_note_names_each_folder_that_kept_a_file() {
+        let mut folders = BTreeMap::new();
+        let name = crate::mcp_relay_started_browser::HOLDING;
+        let profile = Path::new("profile").join(name);
+        let holding = BTreeSet::from([profile.clone()]);
+        for path in [
+            Path::new("out").join("a.pdf"),
+            Path::new("out").join("b.pdf"),
+            Path::new("other").join("c.csv"),
+            profile.join("held"),
+            // A folder of the user's own that only shares the name keeps its file.
+            Path::new("mine").join(name).join("d.pdf"),
+        ] {
+            count_in(&mut folders, &holding, &path);
+        }
+        let mine = Path::new("mine").join(name);
+        assert_eq!(
+            lines(&folders),
+            [
+                format!("1 downloaded file in {}", mine.display()),
+                "1 downloaded file in other".to_owned(),
+                "2 downloaded files in out".to_owned(),
+            ]
+        );
     }
 }

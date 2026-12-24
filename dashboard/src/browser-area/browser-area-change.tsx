@@ -4,7 +4,9 @@ import {
   applyBrowserChange,
   BrowserProtectionApiError,
   previewBlock,
+  previewDevice,
   previewForget,
+  previewHistory,
   previewRevoke,
   type BrowserChangePreview,
 } from "./browser-area-api";
@@ -13,6 +15,7 @@ import { browserErrorMessage, previewQuestion, settledMessage } from "./browser-
 
 export type ChangeRequest =
   | { kind: "revoke"; decisionId: number }
+  | { kind: "history" | "device" }
   | {
       kind: "forget" | "block";
       site: string;
@@ -30,19 +33,34 @@ function codeOf(error: unknown): string {
   return error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed";
 }
 
-function previewFor(request: ChangeRequest): Promise<BrowserChangePreview> {
-  if (request.kind === "revoke") return previewRevoke(request.decisionId);
-  return request.kind === "forget" ? previewForget(request.site) : previewBlock(request.site);
+async function previewFor(request: ChangeRequest): Promise<BrowserChangePreview> {
+  switch (request.kind) {
+    case "history":
+      return previewHistory();
+    case "device":
+      return previewDevice();
+    case "revoke":
+      return previewRevoke(request.decisionId);
+    case "forget":
+      return previewForget(request.site);
+    case "block":
+      return previewBlock(request.site);
+  }
 }
 
 const DONE_COPY: Record<BrowserChangePreview["kind"], (subject: string) => string> = {
   revoke: (subject) => `Revoked the grant for ${subject}.`,
   forget: (subject) => `Guard forgot ${subject}.`,
   block: (subject) => `${subject} is blocked for every agent.`,
+  history: () => "Guard forgot the recent sessions.",
+  device: () => "Guard forgot this device.",
 };
 
 /** What the applied change did, after also continuing the paused session it was made for. */
-async function finish(preview: BrowserChangePreview, resume: string | undefined): Promise<{ text: string; tone: "done" | "error" }> {
+async function finish(preview: BrowserChangePreview, resume?: string, answer?: Record<string, unknown>): Promise<{ text: string; tone: "done" | "error" }> {
+  if (preview.kind === "device" && answer?.forgotten !== true) {
+    return { text: "Guard could not remove everything. Try again to remove the rest.", tone: "error" };
+  }
   const done = preview.settled ? settledMessage(preview) : DONE_COPY[preview.kind](preview.subject);
   if (resume === undefined) return { text: done, tone: "done" };
   try {
@@ -63,7 +81,7 @@ export function useBrowserChange(onChanged: () => void) {
     setState({ kind: "working" });
     try {
       const preview = await previewFor(request);
-      const resume = request.kind === "revoke" ? undefined : request.resume;
+      const resume = "resume" in request ? request.resume : undefined;
       setState(preview.settled ? { kind: "message", ...(await finish(preview, resume)) } : { kind: "confirm", preview, resume });
     } catch (error) {
       setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });
@@ -73,8 +91,8 @@ export function useBrowserChange(onChanged: () => void) {
     async (preview: BrowserChangePreview, resume?: string) => {
       setState({ kind: "working" });
       try {
-        await applyBrowserChange(preview);
-        setState({ kind: "message", ...(await finish(preview, resume)) });
+        const answer = await applyBrowserChange(preview);
+        setState({ kind: "message", ...(await finish(preview, resume, answer)) });
         onChanged();
       } catch (error) {
         setState({ kind: "message", text: browserErrorMessage(codeOf(error)), tone: "error" });

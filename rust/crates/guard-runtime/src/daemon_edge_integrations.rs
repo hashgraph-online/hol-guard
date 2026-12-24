@@ -46,6 +46,7 @@ use crate::provider_integration_fixture::{fixture_origin, served_providers, with
 use crate::provider_integration_lookup::LookupReport;
 use crate::provider_integration_managed::managed_settings;
 use crate::provider_integration_managed::ManagedProviderSettings;
+use crate::provider_integration_purge::{purge_provider_integrations, ProviderPurge};
 use crate::provider_integration_queue::has_queued_lookups;
 use crate::provider_integration_routes::{
     self as routes, PreparedConnect, ProofLedger, RouteAnswer, RouteContext, WithTransport,
@@ -190,6 +191,16 @@ fn split(answer: RouteAnswer) -> (u16, Value) {
 
 fn lock_ledger() -> std::sync::MutexGuard<'static, ProofLedger> {
     ledger().lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// Forgets every provider and its key. The proof ledger is held throughout, as it is while a
+/// connect stores its key: one that stored first is removed here, and every one still waiting for
+/// its provider is refused. `None` when a provider or its key could not be removed.
+pub(super) fn forget_every_provider(guard_home: &Path) -> Option<ProviderPurge> {
+    let mut ledger = lock_ledger();
+    let purge = purge_provider_integrations(guard_home).ok();
+    ledger.advance_all();
+    purge
 }
 
 pub(super) fn serve(
