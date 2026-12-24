@@ -294,3 +294,42 @@ fn status_resolves_the_flow_in_flight() {
         "Repair Guard Cloud access"
     );
 }
+
+#[test]
+fn cloud_connect_repair_and_not_required_keep_the_complete_status_contract() {
+    let expected = json!({
+        "state": "idle",
+        "title": "Repair Guard Cloud access to publish insights",
+        "detail": "Guard Cloud sign-in on this machine needs repair before it can publish a public share \
+             link. Start local connect here and finish approval in your browser.",
+        "action_label": "Repair Guard Cloud access",
+        "connect_url": "https://hol.example/guard/connect",
+        "authorize_url": null,
+        "browser_opened": null,
+        "request_id": null,
+        "poll_after_ms": null,
+        "purpose": "insights_share",
+    });
+    for (required, flow) in [(true, expected), (false, Value::Null)] {
+        let facts = facts(required, true);
+        let mut call = |name: &str, _: Value| {
+            assert_eq!(name, "connect.facts");
+            Ok(facts.clone())
+        };
+        let mut host = Host {
+            call: &mut call,
+            args: Map::new(),
+        };
+        assert_eq!(
+            finish(status(&mut host)),
+            Some((
+                200,
+                json!({
+                    "connect_required": required,
+                    "connect_flow": flow,
+                    "dashboard_url": "https://hol.example/guard",
+                }),
+            )),
+        );
+    }
+}
