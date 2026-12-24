@@ -23831,7 +23831,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "n=$(grep -c '<<<<<<<' README.md); echo $n"
+        "command": "n=$(grep -c '<<<<<<<' README.md); git log -1 --oneline; echo $n"
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
@@ -23999,7 +23999,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "n=$(git ls-files docs | wc -l)\nlabel=\"docs-$n\"\necho \"$label\""
+        "command": "rev=$(git rev-parse --short HEAD)\nlabel=\"docs-$rev\"\necho \"$label\""
       },
       "cwd": "worktree",
       "expect": "allow_or_review"

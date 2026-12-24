@@ -213,4 +213,9 @@ fn a_heredoc_program_may_load_code_no_body_shows() {
         );
         assert!(!super::loads_unseen_code_first(&text, inert), "{text}");
     }
+    // Nothing here proves that no `bunfig.toml` names a preload.
+    assert!(super::loads_unseen_code_first(
+        "bun run - <<'EOF'\n1\nEOF",
+        inert
+    ));
 }

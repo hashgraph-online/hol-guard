@@ -58,7 +58,8 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
 
 /// Whether an interpreter runs a heredoc of `text` after code an inherited
 /// setting can make it load first, which no body shows: `NODE_OPTIONS`,
-/// `PERL5OPT` or `RUBYOPT`.
+/// `PERL5OPT` or `RUBYOPT`. Bun also preloads what a project's `bunfig.toml`
+/// names, which no setting here proves absent.
 pub(in super::super) fn loads_unseen_code_first(
     text: &str,
     context: crate::pretool::PathContext<'_>,
@@ -66,6 +67,7 @@ pub(in super::super) fn loads_unseen_code_first(
     (!context.npm_config_inert && feeds(text, "node"))
         || (!context.perl_environment_inert && feeds(text, "perl"))
         || (!context.gem_config_absent && feeds(text, "ruby"))
+        || feeds(text, "bun")
 }
 
 fn feeds(text: &str, program: &str) -> bool {

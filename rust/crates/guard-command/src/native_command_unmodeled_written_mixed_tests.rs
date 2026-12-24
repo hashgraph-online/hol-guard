@@ -345,6 +345,32 @@ fn a_script_nobody_can_name_keeps_the_block_of_a_rewrite() {
     }
 }
 
+/// The review shows the new text only, so an old one that wipes a disk or a
+/// home, and still runs where the write fails, keeps the block.
+#[test]
+fn a_rewrite_over_a_destructive_script_stays_blocked() {
+    let project = Project::new();
+    let dir = project.scratch();
+    let controls = controls(serde_json::json!([]), false);
+    for (old, action, code) in [
+        ("ls docs\nrm -rf ~\n", "block", FAILED),
+        ("ls docs; rm -rf /\n", "block", FAILED),
+        ("mkfs.ext4 /dev/sdb1\n", "block", FAILED),
+        ("dd if=a.img of=/dev/disk2\n", "block", FAILED),
+        ("ls docs\n", "review", "native_command_review_required"),
+        ("rm -rf build\n", "review", "native_command_review_required"),
+    ] {
+        std::fs::write(format!("{dir}/old.sh"), old).unwrap();
+        let command = format!("{}bash {dir}/old.sh", project.written("old.sh"));
+        let found = project.decision(&controls, &command);
+        assert_eq!(
+            (found.0.as_str(), found.1.as_str()),
+            (action, code),
+            "{old}"
+        );
+    }
+}
+
 /// With a program turned off, a rewrite whose old text nobody shows on the
 /// review card is stopped, whether or not that text names the program.
 #[test]
