@@ -343,6 +343,15 @@ def test_native_contract_preflight_is_required_without_delaying_artifact_fanout(
         i for i, step in enumerate(steps) if step.get("name") == "Bind the compiled native runtime for test discovery"
     )
     assert matching < cached < binding < planning
+    # A failed-jobs rerun days later still needs the plan, new or restored.
+    plan_action = yaml.safe_load((ROOT / ".github/actions/plan-pytest/action.yml").read_text(encoding="utf-8"))
+    uploads = [
+        step
+        for step in [*steps, *plan_action["runs"]["steps"]]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+        and step["with"]["name"].startswith("pytest-shard-plan-")
+    ]
+    assert [step["with"]["retention-days"] for step in uploads] == [7, 7]
     assert "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" in steps[binding]["run"]
     assert sum(step.get("uses") == "./.github/actions/setup-ci-python" for step in steps) == 1
     assert (
