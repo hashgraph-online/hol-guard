@@ -46763,7 +46763,7 @@ async function claimAutomaticRepair(signature, storage2 = browserStorage(), lock
     const now2 = Date.now();
     if (!automaticRepairDue(signature, now2, storage2)) return false;
     recordAutomaticRepair(signature, now2, storage2);
-    return true;
+    return storedStarts(storage2)[signature] === now2;
   };
   return locks === null ? claim() : locks.request(STORAGE_KEY, claim);
 }
@@ -47286,8 +47286,9 @@ function QueueConnectionLost({ message, onRetry, onRepair }) {
   }, []);
   const reconnect = reactExports.useCallback(async (failedTries) => {
     const mayRepair = failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== void 0 && await automaticRepairAllowed();
+    const repairs = mayRepair && shownRef.current && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false);
     if (!shownRef.current) return;
-    if (mayRepair && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false)) {
+    if (repairs) {
       repairedRef.current = true;
       try {
         await onRepair();

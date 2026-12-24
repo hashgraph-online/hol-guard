@@ -84,6 +84,8 @@ function browserLocks(): RepairLocks | null {
 /**
  * Takes the one automatic repair a problem gets per interval. The browser lock
  * makes checking and recording one step, so two open pages never both get it.
+ * A browser that cannot store the claim cannot share it, so there the person
+ * starts the repair.
  */
 export async function claimAutomaticRepair(
   signature: string,
@@ -94,7 +96,7 @@ export async function claimAutomaticRepair(
     const now = Date.now();
     if (!automaticRepairDue(signature, now, storage)) return false;
     recordAutomaticRepair(signature, now, storage);
-    return true;
+    return storedStarts(storage)[signature] === now;
   };
   return locks === null ? claim() : locks.request(STORAGE_KEY, claim);
 }

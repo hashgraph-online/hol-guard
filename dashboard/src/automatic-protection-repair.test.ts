@@ -53,6 +53,9 @@ assert.equal(await claimAutomaticRepair("f:fail:u", shared, locks), true);
 assert.equal(await claimAutomaticRepair("f:fail:u", shared, locks), false, "one problem is claimed once");
 assert.equal(lockNames.length, 2, "checking and recording happen inside the lock");
 assert.equal(await claimAutomaticRepair("g:fail:t", shared, null), true, "a browser without locks still repairs");
+assert.equal(await claimAutomaticRepair("h:fail:s", null, null), false, "a claim no other page can see is not taken");
+const fullStorage = { ...memoryStorage(), setItem: () => { throw new Error("full"); } };
+assert.equal(await claimAutomaticRepair("i:fail:r", fullStorage, locks), false, "nor is one that could not be saved");
 
 assert.equal(await withDeadline(Promise.resolve("ok"), 5), "ok");
 await assert.rejects(withDeadline(new Promise(() => undefined), 5), /did not answer in time/);

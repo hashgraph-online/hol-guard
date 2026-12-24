@@ -50,10 +50,12 @@ function QueueConnectionLost({ message, onRetry, onRepair }: QueueConnectionErro
     // never past an approval gate.
     const mayRepair = failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== undefined
       && await automaticRepairAllowed();
-    // Guard may have come back during that check, and then nothing needs repair.
-    if (!shownRef.current) return;
     // Every open page sees the same outage, and one repair serves them all.
-    if (mayRepair && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false)) {
+    const repairs = mayRepair && shownRef.current
+      && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false);
+    // Guard may have come back during these checks, and then nothing needs repair.
+    if (!shownRef.current) return;
+    if (repairs) {
       repairedRef.current = true;
       try {
         await onRepair();
