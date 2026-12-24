@@ -593,7 +593,10 @@
                 "executables": [
                   "npm",
                   "npm.cmd",
-                  "npm.exe"
+                  "npm.exe",
+                  "bun",
+                  "bun.cmd",
+                  "bun.exe"
                 ],
                 "fail_secure_unknown_options": false,
                 "forbidden_flags": [

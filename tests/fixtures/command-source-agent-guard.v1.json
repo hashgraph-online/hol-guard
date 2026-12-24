@@ -598,61 +598,64 @@
                       "executables": [
                         "npm",
                         "npm.cmd",
-                        "npm.exe"
-                      ],
-                      "fail_secure_unknown_options": false,
-                      "forbidden_flags": [
-                        "--help",
-                        "-h"
-                      ],
-                      "interspersed_flags": [
-                        "--dry-run",
-                        "--force",
-                        "--global",
-                        "--json",
-                        "--no",
-                        "--no-backup",
-                        "--no-color",
-                        "--no-install",
-                        "--package",
-                        "--parameterize-allowlist",
-                        "--silent",
-                        "--version",
-                        "-g",
-                        "-v",
-                        "-y"
-                      ],
-                      "interspersed_options_with_values": [
-                        "--cache",
-                        "--call",
-                        "--cwd",
-                        "--dir",
-                        "--filter",
-                        "--package",
-                        "--workspace",
-                        "-c",
-                        "-p",
-                        "-w"
-                      ],
-                      "inverse_flag_pairs": [],
-                      "leading_options_with_values": [
-                        "--cache",
-                        "--call",
-                        "--cwd",
-                        "--dir",
-                        "--filter",
-                        "--package",
-                        "--workspace",
-                        "-c",
-                        "-p",
-                        "-w"
-                      ],
-                      "options_with_values": [],
-                      "paths": [
-                        [
-                          "exec",
-                          "@lostbee/agent-guard",
-                          "fix"
+                        "npm.exe",
+                        "bun",
+                        "bun.cmd",
+                        "bun.exe"
+                    ],
+                    "fail_secure_unknown_options": false,
+                    "forbidden_flags": [
+                      "--help",
+                      "-h"
+                    ],
+                    "interspersed_flags": [
+                      "--dry-run",
+                      "--force",
+                      "--global",
+                      "--json",
+                      "--no",
+                      "--no-backup",
+                      "--no-color",
+                      "--no-install",
+                      "--package",
+                      "--parameterize-allowlist",
+                      "--silent",
+                      "--version",
+                      "-g",
+                      "-v",
+                      "-y"
+                    ],
+                    "interspersed_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "inverse_flag_pairs": [],
+                    "leading_options_with_values": [
+                      "--cache",
+                      "--call",
+                      "--cwd",
+                      "--dir",
+                      "--filter",
+                      "--package",
+                      "--workspace",
+                      "-c",
+                      "-p",
+                      "-w"
+                    ],
+                    "options_with_values": [],
+                    "paths": [
+                      [
+                        "exec",
+                        "@lostbee/agent-guard",
+                        "fix"
                         ],
                         [
                           "exec",
