@@ -712,6 +712,7 @@
    "class": "rust_io",
    "paths": [
     "rust/crates/guard-hook-core/**",
+    "rust/crates/guard-folder-read/**",
     "rust/crates/guard-secure-fs/**",
     "rust/crates/guard-cigar-artifacts/**",
     "rust/crates/guard-seatbelt/**",

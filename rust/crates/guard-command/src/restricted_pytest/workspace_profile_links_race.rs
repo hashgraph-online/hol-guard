@@ -30,6 +30,11 @@ pub(super) fn seen(root: &Path, relative: &str) {
     });
 }
 
+/// Whether a test changes the tree while the walk runs.
+pub(super) fn active() -> bool {
+    HOOK.with(|hook| hook.borrow().is_some())
+}
+
 fn on_entry(hook: impl FnMut(&Path, &str) + 'static) {
     HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
@@ -449,5 +454,45 @@ fn a_package_credential_replaced_before_it_is_read_refuses_the_box() {
     let result = found(&root);
     done();
     assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A listing that says a file has one name spares reading it. With a race
+/// under test that is never taken on trust, so the same tree searched both
+/// ways has to give the same names.
+#[test]
+fn what_a_listing_says_changes_no_name_that_is_withheld() {
+    let root = workspace("race-listing");
+    fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    for name in [
+        ".env",
+        "notes/single.txt",
+        "node_modules/pkg/server.key",
+        "node_modules/pkg/index.js",
+    ] {
+        fs::write(root.join(name), "synthetic\n").unwrap();
+    }
+    for (name, other) in [
+        (".env", "aliases/env.txt"),
+        ("config/secrets/app.json", "a/plain.txt"),
+        ("node_modules/pkg/server.key", "node_modules/pkg/plain.js"),
+        ("notes/single.txt", "a/ordinary.txt"),
+    ] {
+        fs::hard_link(root.join(name), root.join(other)).unwrap();
+    }
+    let listed = found(&root);
+    on_entry(|_, _| {});
+    let read = found(&root);
+    done();
+    assert_eq!(listed, read);
+    let names = listed.unwrap();
+    for other in [
+        "aliases/env.txt",
+        "a/plain.txt",
+        "node_modules/pkg/plain.js",
+    ] {
+        assert!(names.contains(&root.join(other)), "{other}: {names:?}");
+    }
+    assert!(!names.contains(&root.join("a/ordinary.txt")), "{names:?}");
     let _ = fs::remove_dir_all(&root);
 }

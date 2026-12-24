@@ -107,6 +107,7 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     assert upload["with"]["path"].split()[1:] == [
         "rust/target/release/hol-guard-runtime.bundle.zst",
         "rust/target/release/download-mark-tests.bundle.zst",
+        "rust/target/release/folder-read-tests.bundle.zst",
     ]
     verify_before = step_index(steps, "Verify native source identity before cache restore")
     verify_build = step_index(steps, "Verify native source identity before optimized build")
