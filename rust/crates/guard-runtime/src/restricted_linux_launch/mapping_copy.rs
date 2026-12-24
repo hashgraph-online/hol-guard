@@ -1,7 +1,6 @@
 //! Stable no-follow copies with exact original identity and content digest.
 use super::mapping_records::Record;
 use super::plan::Result;
-use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -39,7 +38,7 @@ pub(super) fn seal(record: &Record, destination: &Path) -> Result<File> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(destination)
         .map_err(|_| "Executable mapping copy could not be created.")?;
-    let mut digest = Sha256::new();
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
     let mut remaining = record.identity[2];
     let mut buffer = vec![0u8; 1024 * 1024];
     while remaining > 0 {
@@ -65,7 +64,7 @@ pub(super) fn seal(record: &Record, destination: &Path) -> Result<File> {
                 .metadata()
                 .map_err(|_| "Executable mapping content changed.")?,
         )? != record.identity
-        || format!("{:x}", digest.finalize()) != record.digest
+        || hex::encode(digest.finish()) != record.digest
     {
         return Err("Executable mapping content changed.");
     }

@@ -1742,6 +1742,9 @@ jobs:
           sudo chown -R root:root /usr/local/go
           sudo chmod -R go-w /usr/local/go
           echo "/usr/local/go/bin" >> "$GITHUB_PATH"
+          # Outside the checkout: pytest loads the repository's conftest even to
+          # print its version, and that needs a catalog this job never generates.
+          cd "$RUNNER_TEMP"
           /usr/bin/pytest --version
           /usr/local/go/bin/go version
       # The runner image leaves the global program and package folders open for
