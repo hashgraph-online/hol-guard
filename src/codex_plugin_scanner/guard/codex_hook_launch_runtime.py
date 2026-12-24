@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
-from .hook_launch_trace import LaunchTrace, launcher_identity
+from .hook_launch_trace import LaunchTrace
 from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
 from .hook_launcher_transport import exchange_launch as _exchange
 from .native_process_stop_scope import scoped_native_stop_event
@@ -39,8 +39,9 @@ _SURVIVOR_CHECK_TIMEOUT_SECONDS = 1.0
 # leaves only once its process is confirmed gone (the old quarantine kept the
 # handle and cleared only when the retry reaped it). ``_UNKNOWN_SURVIVOR`` is a
 # survivor the launcher could not name: nothing can confirm it stopped.
-# ``_LOST_LAUNCHES`` holds launches whose launcher had to be killed: what it
-# wrote, read again later, can settle one instead of latching for good.
+# ``_LOST_LAUNCHES`` holds launches whose launcher had to be killed. A POSIX
+# numeric group is not a retained ownership handle; only a proven local
+# non-breakaway Windows job may settle a lost launch.
 _UNKNOWN_SURVIVOR = -1
 _LOST_LAUNCHES: list[LaunchTrace] = []
 _HOOK_PROCESS_SURVIVORS: set[int] = set()
@@ -78,8 +79,8 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
     while _HOOK_PROCESS_SURVIVORS_LOCK.acquire(timeout=max(0.0, check_deadline - time.monotonic())):
         try:
             _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
-            if not _HOOK_PROCESS_SURVIVORS and not _LOST_LAUNCHES:
-                return False
+            if not _HOOK_PROCESS_SURVIVORS:
+                return bool(_LOST_LAUNCHES)
             if _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS or (os.name == "nt" and _HOOK_PROCESS_SURVIVORS):
                 return True
             if launcher is not None:
@@ -99,22 +100,12 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
 def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     """Probe and update the current latch while the caller holds its lock."""
     operation: dict[str, object] = {"op": "check_survivors", "pids": sorted(_HOOK_PROCESS_SURVIVORS)}
-    groups = [group for lost in _LOST_LAUNCHES if (group := lost.lost_group()) is not None]
-    if groups:
-        operation["groups"] = groups
     answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
     stopped = answer.get("stopped") if answer is not None else None
     if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
         _HOOK_PROCESS_SURVIVORS.difference_update(stopped)
-    ended = answer.get("stopped_groups") if answer is not None else None
-    asked = {group["pid"] for group in groups}
-    if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
-        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost.child_pid not in ended]
-    if answer is not None and answer.get("announces") is True:
-        answered_by = launcher_identity(launcher)
-        for lost in _LOST_LAUNCHES:
-            lost.announces = lost.announces or (answered_by is not None and lost.launcher == answered_by)
-        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
+    # A mixed-version native runtime may still report numeric groups ended.
+    # Neither that report nor an announcement capability clears a lost launch.
     return bool(_HOOK_PROCESS_SURVIVORS or _LOST_LAUNCHES)
 
 
@@ -399,7 +390,6 @@ def run_isolated_hook_process(
     trace = LaunchTrace(
         # A child allowed to leave the job outlives the launcher that owned it.
         windows_job=os.name == "nt" and windows_kill_on_job_close and not allow_windows_breakaway,
-        launcher=launcher_identity(path),
     )
     exchange_options: _ExchangeOptions = {"bounded_input": True} if bounded_input else {}
     answer, started = _exchange(

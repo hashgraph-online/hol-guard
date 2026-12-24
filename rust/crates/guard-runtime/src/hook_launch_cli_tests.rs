@@ -22,7 +22,7 @@ fn survivor_check_confirms_only_reaped_processes() {
     );
     assert_eq!(
         result,
-        json!({"announces": true, "stopped": [stopped], "stopped_groups": []})
+        json!({"announces": false, "group_recovery_supported": false, "stopped": [stopped], "stopped_groups": []})
     );
 }
 
@@ -38,7 +38,24 @@ fn survivor_check_never_clears_the_non_unix_quarantine() {
     );
     assert_eq!(
         result,
-        json!({"announces": true, "stopped": [], "stopped_groups": []})
+        json!({"announces": false, "group_recovery_supported": false, "stopped": [], "stopped_groups": []})
+    );
+}
+
+#[test]
+fn lost_group_recovery_is_explicitly_unsupported() {
+    let result = answer(
+        request(
+            &json!({"op": "check_survivors", "pids": [],
+                "groups": [{"pid": 731, "marker": "fixture"}]})
+            .to_string(),
+        ),
+        Arc::new(AtomicBool::new(false)),
+    );
+    assert_eq!(
+        result,
+        json!({"announces": false, "group_recovery_supported": false,
+            "stopped": [], "stopped_groups": []})
     );
 }
 
