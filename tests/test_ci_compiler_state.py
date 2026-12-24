@@ -232,7 +232,15 @@ def test_the_warmer_fails_when_a_build_leaves_no_state(
 
 @pytest.mark.parametrize(
     "family",
-    ["evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools", "rust-tests-core", "windows-tests-command"],
+    [
+        "clippy",
+        "evaluators",
+        "runtime",
+        "macos-runtime",
+        "macos-runtime-build-tools",
+        "rust-tests-core",
+        "windows-tests-command",
+    ],
 )
 def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, family: str) -> None:
     files = next(files for start, files in compiler_state.RECIPES.items() if family.startswith(start))

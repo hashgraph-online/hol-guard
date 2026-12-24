@@ -21,6 +21,8 @@ on:
       - 'scripts/ci/compiler_state_tar.py'
       - 'scripts/ci/source_ids.py'
       - 'scripts/ci/source_dates.py'
+      - 'scripts/ci/clippy_report.py'
+      - 'scripts/ci/clippy_state.py'
       - 'scripts/ci/rust_test_state.py'
       - 'scripts/ci/rust_test_selection.py'
       - 'scripts/ci/rust_test_compiler.sh'
@@ -75,6 +77,34 @@ jobs:
           evaluators: ${{ matrix.build == 'linux' }}
           darwin: ${{ matrix.build == 'macos' }}
           build-sha: ${{ github.sha }}
+
+  pull-request-lint-state:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: pull-request-lint-state-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: 'true'
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+      - name: Install the pinned Rust toolchain and linter
+        shell: bash
+        run: |
+          rustup toolchain install 1.89.0 --profile minimal --component clippy
+          rustup default 1.89.0
+      - name: Lint the workspace
+        shell: bash
+        run: python scripts/ci/clippy_state.py --report "$RUNNER_TEMP/clippy.jsonl"
+      - uses: ./.github/actions/save-compiler-state
+        with:
+          family: clippy
+          directory: rust/target/debug
 
   pull-request-rust-test-state:
     runs-on: ubuntu-24.04

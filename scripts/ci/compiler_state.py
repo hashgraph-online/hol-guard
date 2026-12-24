@@ -56,6 +56,12 @@ NATIVE_RECIPE = (
 )
 # The files that choose a build's compiler settings, by the start of its family name.
 RECIPES = {
+    "clippy": (
+        *NATIVE_RECIPE,
+        "scripts/ci/clippy_report.py",
+        "scripts/ci/clippy_state.py",
+        ".github/actions/ci-job-rust-workspace/action.yml",
+    ),
     "evaluators": NATIVE_RECIPE,
     "macos-runtime": (*NATIVE_RECIPE, "scripts/ci/darwin_cross.py", "scripts/ci/zig-requirements.txt"),
     "runtime": NATIVE_RECIPE,
@@ -76,7 +82,7 @@ RECIPES = {
 }
 # These builds date every file by its content first, see source_ids.py, so Cargo
 # may keep what it recorded about crates that did not change.
-DATED = ("evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
+DATED = ("clippy", "evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
 # Nearly every change rebuilds these, and they are the largest files.
 ALWAYS_REBUILT = {"hol_guard_runtime", "guard_command_source"}
 Api = Callable[[str], Mapping[str, Any]]

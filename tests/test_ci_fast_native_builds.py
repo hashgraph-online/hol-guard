@@ -86,7 +86,7 @@ def test_fast_paths_require_an_ordinary_main_target(event: str, base: str, head:
         if step.get("uses") == "./.github/actions/restore-compiler-state"
     )
     restore_expression = " ".join(restore["if"].split())
-    prefix = "inputs.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true' && "
+    prefix = "steps.runtime-archive.outputs.cache-hit != 'true' && "
     assert restore_expression.startswith(prefix)
     assert selected(restore_expression.removeprefix(prefix)) is expected
 
