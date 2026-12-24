@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
 
+/// The file or folder a write to `target` lands on, through every link, or
+/// `None` when that cannot be told. Callers compare the result with the names
+/// that are protected, so a new name must be the one the system will use.
 pub(super) fn canonical_write_target(target: &Path) -> Option<PathBuf> {
     let mut existing = target;
     let mut missing = Vec::new();
@@ -23,12 +26,23 @@ pub(super) fn canonical_write_target(target: &Path) -> Option<PathBuf> {
                 );
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                missing.push(existing.file_name()?.to_os_string());
+                let name = existing.file_name()?;
+                if cfg!(windows) && !name.to_str().is_some_and(windows_keeps) {
+                    return None;
+                }
+                missing.push(name.to_os_string());
                 existing = existing.parent()?;
             }
             Err(_) => return None,
         }
     }
+}
+
+/// Whether Windows creates a file under this name as it is written. It drops a
+/// dot or a space at the end and takes a colon for a data stream, so a write to
+/// `AGENTS.md.` lands on `AGENTS.md`.
+pub(super) fn windows_keeps(name: &str) -> bool {
+    !name.ends_with(['.', ' ']) && !name.contains(':')
 }
 
 // A matching repository name is not proof. Git's common directory and the
@@ -198,3 +212,7 @@ pub(in crate::pretool) fn bounded_git_metadata(path: &Path) -> Option<String> {
     file.take(4097).read_to_string(&mut text).ok()?;
     (text.len() <= 4096).then_some(text)
 }
+
+#[cfg(test)]
+#[path = "worktree_writes_tests.rs"]
+mod tests;

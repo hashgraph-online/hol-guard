@@ -105,6 +105,7 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
     save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert save["if"] == (
+        "steps.runtime-platform.outputs.sources-reusable == 'true' && "
         "steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && "
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"

@@ -882,9 +882,13 @@ fn probe(
             "grep.fallbacktonoindex" => operation == "grep" && !disabled,
             // A `.gitattributes` rule can select a configured merge driver,
             // which a merge-tree check starts for each path it merges. Only
-            // Git's built-in drivers run in a proven check.
+            // Git's built-in drivers, and one that keeps the current side,
+            // run in a proven check.
             key if key.starts_with("merge.") && key.ends_with(".driver") => {
-                operation == "merge-tree" && !value.is_empty()
+                operation == "merge-tree"
+                    && !value.is_empty()
+                    && !(super::git_merge_driver::keeps_the_current_side(value)
+                        && super::git_merge_driver::system_true(&home, &cwd, execution_environment))
             }
             // A configured verification program (a very common developer
             // setting) runs only when signature verification is requested:

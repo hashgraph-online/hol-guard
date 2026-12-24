@@ -271,6 +271,8 @@ def _signed_checkout(home: Path) -> None:
         ("core.pager", "cat"),
         ("pager.log", "false"),
         ("pull.rebase", "false"),
+        # Git's documented way to keep this side of a generated file.
+        ("merge.ours.driver", "true"),
         # The checkout names its own exclude file as its ignore list.
         ("core.excludesfile", ".git/info/exclude"),
     ):
