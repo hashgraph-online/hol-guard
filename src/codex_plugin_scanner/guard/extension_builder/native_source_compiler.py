@@ -422,8 +422,13 @@ def run_source_compiler(
     compiler: Path | None = None,
     timeout: float = _DEFAULT_TIMEOUT_SECONDS,
     fetch: Callable[[dict[str, object]], bytes] | None = None,
+    compiled: dict[str, object] | None = None,
 ) -> dict[str, object]:
-    """Run one native source-compiler operation using bounded JSON stdin."""
+    """Run one native source-compiler operation using bounded JSON stdin.
+
+    ``compiled``, for ``test`` only, receives the compile answer for the tested
+    build, so a caller that needs both does not compile the same input twice.
+    """
     operations = {"compile", "validate", "check", "test", "compare", "authoring-kit-projection"}
     operations.update({"schema", "descriptor-schema", "authoring-admission", "bundle-metadata", "bundle-compatibility"})
     if subcommand not in operations:
@@ -432,6 +437,8 @@ def run_source_compiler(
         _hex(digest, length=_SHA64, field="program digest")
     elif digest is not None:
         raise NativeSourceCompilerError("digest is only valid for the check subcommand")
+    if compiled is not None and subcommand != "test":
+        raise NativeSourceCompilerError("a compile answer is only available from the test subcommand")
     if compiler is None and (
         configured_compiler := os.environ.get(_DEVELOPMENT_COMPILER_ENV) or os.environ.get(_TEST_COMPILER_ENV)
     ):
@@ -487,21 +494,29 @@ def run_source_compiler(
         arguments = [str(executable), subcommand]
         if subcommand == "check" and digest is not None:
             arguments.append(digest)
+        build_request = request.get("build") if request is not None and subcommand in {"test", "compare"} else request
+
+        def compile_identical_input() -> dict[str, object]:
+            assert isinstance(build_request, Mapping)
+            returncode, stdout, stderr = _run_bounded(
+                [str(executable), "compile"], _canonical_request(build_request), timeout=timeout
+            )
+            return _decode_output(stdout, returncode=returncode, stderr=stderr)
+
+        if compiled is not None:
+            # Compile first: a rejected source reports its compile error, not a fixture mismatch.
+            compiled.update(compile_identical_input())
         returncode, stdout, stderr = _run_bounded(arguments, payload, timeout=timeout)
         result = _decode_output(stdout, returncode=returncode, stderr=stderr)
         binding_result = result
-        build_request = request.get("build") if request is not None and subcommand in {"test", "compare"} else request
         if (
             manifest is not None
             and subcommand in {"validate", "check", "test", "compare"}
             and isinstance(build_request, Mapping)
-            and build_request.get("base") == "packaged"
+            and (compiled is not None or build_request.get("base") == "packaged")
         ):
             # Bind compact responses through compilation of the identical input.
-            returncode, stdout, stderr = _run_bounded(
-                [str(executable), "compile"], _canonical_request(build_request), timeout=timeout
-            )
-            binding_result = _decode_output(stdout, returncode=returncode, stderr=stderr)
+            binding_result = compile_identical_input() if compiled is None else compiled
             program = binding_result.get("program")
             result_digest = result.get("candidate_program_digest" if subcommand == "compare" else "program_digest")
             _hex(result_digest, length=_SHA64, field="program digest")
