@@ -140,6 +140,8 @@ fn the_candidate_window_is_the_one_the_gate_fixtures_avoid() {
     for (home, start) in [
         ("/synthetic/gate-14/guard-home", 5152),
         ("/synthetic/gate-39/guard-home", 5776),
+        // How a network share reads once resolved.
+        (r"\\?\UNC\server\share\fixture-108\guard-home", 5172),
     ] {
         let expected: Vec<u16> = (0..25)
             .map(|step| 4781 + (start - 4781 + step) % 1000)

@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 import re
 from functools import cache
-from pathlib import Path
+from pathlib import Path, PurePath
 
 # As in `rust/crates/guard-command/src/browser_guard_origin.rs`.
 DAEMON_DEFAULT_PORT = 4781
@@ -24,9 +24,22 @@ _CASES = Path(__file__).parent / "fixtures" / "benign_false_positive_gate.json"
 _LOOPBACK_PORT = re.compile(r"(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]):(\d{1,5})")
 
 
-def candidate_ports(guard_home: Path) -> frozenset[int]:
-    """The ports a daemon for `guard_home`, an already resolved path, would try."""
-    offset = int.from_bytes(hashlib.sha256(str(guard_home).encode()).digest()[:4], "big")
+def _hashed_spelling(guard_home: PurePath) -> str:
+    """The home as the runtime hashes it: Rust's resolved spelling without its `\\\\?\\` prefix."""
+    text = str(guard_home)
+    if text.startswith("\\\\?\\"):
+        return text[4:]
+    # Rust resolves a network share to `\\?\UNC\server\share`, so `UNC` stays after the prefix goes.
+    return f"UNC\\{text[2:]}" if text.startswith("\\\\") else text
+
+
+def candidate_ports(guard_home: PurePath) -> frozenset[int]:
+    """The ports a daemon for `guard_home`, an already resolved path, would try.
+
+    A path that is not valid Unicode raises: the runtime would hash other bytes for it.
+    """
+    spelled = _hashed_spelling(guard_home).encode("utf-8", "strict")
+    offset = int.from_bytes(hashlib.sha256(spelled).digest()[:4], "big")
     return frozenset(DAEMON_DEFAULT_PORT + (offset + step) % _PORT_RANGE for step in range(_CANDIDATE_WINDOW))
 
 
