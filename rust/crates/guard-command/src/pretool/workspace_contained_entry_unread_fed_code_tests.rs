@@ -12,10 +12,11 @@ fn code_in_a_quoted_heredoc_is_read_as_the_interpreter_alone() {
         (fed("python3 -", ""), "python3 --version\n"),
         (fed("python3", ""), "python3 --version\n"),
         (fed("node", ""), "node --version\n"),
+        (fed("python3 -", " # it's a check"), "python3 --version\n"),
         (fed("node -", "") + "\n\n", "node --version\n\n"),
         (
             fed("python3 -I -u -", " | head -3"),
-            "python3 -I -u --version | head -3\n",
+            "python3 --version | head -3\n",
         ),
         (
             fed("cd docs && python3.12 -", " > out.txt"),
@@ -65,6 +66,10 @@ fn any_other_heredoc_leaves_the_command_as_it_was() {
         // A name the shell builds, and code inside a substitution.
         fed("$PYTHON -", ""),
         fed("\"python3\" -", ""),
+        // A program of the project, whatever it is named.
+        fed("./python3 -", ""),
+        fed("tools/python3 -", ""),
+        fed("../bin/node -", ""),
         format!("echo \"$(python3 - <<'EOF'\n{BODY}\nEOF\n)\""),
         // Input from elsewhere stands beside the heredoc.
         fed("python3 - < data.csv", ""),

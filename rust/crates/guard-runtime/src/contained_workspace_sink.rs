@@ -523,7 +523,9 @@ fn run_in_box(
         let lent = lent
             .iter()
             .filter_map(|path| path.to_str().map(str::to_owned));
-        let session_reads = lent.chain(session_reads).collect();
+        // What the person named in a prompt comes first: a loan takes only the
+        // room that is left.
+        let session_reads = session_reads.into_iter().chain(lent).collect();
         let session_reads = roots::read_roots(&granted_roots, session_reads);
         (granted_roots, session_reads)
     });

@@ -75,11 +75,31 @@ pub fn box_root(command: &str, workspace: &Path, home: &Path) -> PathBuf {
         return workspace.to_path_buf();
     };
     let plan = crate::pretool::contained_wrapper_plan(command, at, None, Some(home), None);
+    // The launch asks again from the one project a peeled `cd` enters.
+    let peeled_into = plan.plan.as_ref().and(plan.nested_project.as_ref());
+    whole_text_root(&plan, at, home)
+        .or_else(|| peeled_into.filter(|root| root.is_dir()).cloned())
+        .unwrap_or_else(|| workspace.to_path_buf())
+}
+
+/// The sibling repository the launch runs `command` in as it was written, any
+/// `cd` included. A `cd` to the root itself is peeled instead, and the launch
+/// asks about the rest from there.
+pub fn whole_text_folder(command: &str, workspace: &Path, home: &Path) -> Option<PathBuf> {
+    let (at, home) = (workspace.to_str()?, home.to_str()?);
+    let plan = crate::pretool::contained_wrapper_plan(command, at, None, Some(home), None);
+    whole_text_root(&plan, at, home)
+}
+
+fn whole_text_root(
+    plan: &crate::pretool::ContainedWrapperPlan,
+    workspace: &str,
+    home: &str,
+) -> Option<PathBuf> {
     plan.anchored_sibling_root
         .clone()
-        .or_else(|| entered_sibling(&plan, at, home))
+        .or_else(|| entered_sibling(plan, workspace, home))
         .filter(|root| root.is_dir())
-        .unwrap_or_else(|| workspace.to_path_buf())
 }
 
 /// The folder the launch runs `command` from, for judging it in the hook: the

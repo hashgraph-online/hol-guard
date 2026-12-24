@@ -94,6 +94,33 @@ fn the_entered_project_roots_the_run() {
     }
 }
 
+/// The launch peels a `cd` to the project itself and asks again from there,
+/// and a blank in the project's own name is no other place.
+#[test]
+fn a_peeled_cd_roots_the_box_in_the_project_it_enters() {
+    let home = Home::new("peeled");
+    home.repository("work/my app");
+    let work = home.0.join("work");
+    for (command, root) in [
+        (
+            format!("cd {} && cat package.json", home.at("work/app")),
+            home.0.join("work/app"),
+        ),
+        (
+            format!("cd '{}' && {BODY}", home.at("work/my app")),
+            home.0.join("work/my app"),
+        ),
+    ] {
+        assert_eq!(home.found(&command), Some(root.clone()), "{command}");
+        assert_eq!(box_root(&command, &work, &home.0), root, "{command}");
+        assert_eq!(
+            launch_root(&command, &work, &home.0),
+            Some(root),
+            "{command}"
+        );
+    }
+}
+
 #[test]
 fn a_named_place_outside_the_project_keeps_the_session_folder() {
     let home = Home::new("named");
@@ -112,6 +139,9 @@ fn a_named_place_outside_the_project_keeps_the_session_folder() {
         format!("cat {app}*/.env"),
         "cat \"$(pwd)/../other/.env\"".to_owned(),
         format!("ls {work}"),
+        // A name with a blank in it is one name.
+        "cat '../app notes/README.md'".to_owned(),
+        format!("cat \"{app} notes/README.md\""),
         "ls ~".to_owned(),
         // `cd` out again.
         "cd .. && ls other".to_owned(),

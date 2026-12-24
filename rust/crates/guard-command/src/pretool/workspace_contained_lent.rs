@@ -16,7 +16,10 @@
 //!   temporary folder or file of this user's own. A loose file in the home
 //!   folder is in neither and keeps its review;
 //! - it is not in another agent session's scratch folder;
-//! - a single file has one name and holds no credential.
+//! - a single file has one name and holds no credential, and in a temporary
+//!   folder nobody else may write to it;
+//! - a folder is small enough to look through, and nothing in it is named like
+//!   a credential, is a file with a second name, or is no file at all.
 //!
 //! The answer comes from the command's text and the files as they are, because
 //! the hook and the launch ask at different times and must agree. The launch
@@ -32,6 +35,9 @@ const MAX_LENT: usize = 8;
 /// Longer text is lent nothing.
 const MAX_TEXT: usize = 64 * 1024;
 const MAX_WORDS: usize = 512;
+/// The most entries the lent folders of one command hold together. Both
+/// sandboxes search far more, so neither leaves out a folder lent here.
+const MAX_ENTRIES: usize = 8_000;
 
 /// The canonical paths `command` names that its run is lent.
 pub(crate) fn lent(
@@ -44,11 +50,12 @@ pub(crate) fn lent(
     if command.len() > MAX_TEXT {
         return found;
     }
-    let words = command.split(|c: char| c.is_whitespace() || "\"'`()[]{}<>,;=|&:".contains(c));
-    for (count, word) in words.filter(|word| word.starts_with('/')).enumerate() {
-        if count == MAX_WORDS {
-            return Vec::new();
-        }
+    let words = full_paths(command);
+    if words.len() > MAX_WORDS {
+        return found;
+    }
+    let mut entries = MAX_ENTRIES;
+    for word in words {
         let Some(path) = named(word) else {
             continue;
         };
@@ -56,6 +63,9 @@ pub(crate) fn lent(
             continue;
         }
         if let Some(path) = lendable(path, workspace, home, guard_home) {
+            if path.is_dir() && !holds_nothing_private(&path, &mut entries) {
+                continue;
+            }
             if !found.contains(&path) {
                 found.push(path);
             }
@@ -65,6 +75,44 @@ pub(crate) fn lent(
         }
     }
     found
+}
+
+/// The words of `command` that start at the root. A name with a blank in it
+/// is one path the word would only begin, and a word that goes on from a quote
+/// or an expansion does not start at the root, so neither is among them.
+fn full_paths(command: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    for line in command.split('\n') {
+        let mut quote = None;
+        let mut goes_on = false;
+        let mut start = None;
+        for (at, c) in line.char_indices().chain([(line.len(), '\n')]) {
+            if !(c.is_whitespace() || "\"'`()[]{}<>,;=|&:".contains(c)) {
+                start.get_or_insert((at, goes_on));
+                goes_on = false;
+                continue;
+            }
+            let word = start.take();
+            let joined = word.is_some();
+            if let Some((from, false)) = word {
+                let within_a_name = c != '\n' && c.is_whitespace() && quote.is_some();
+                if line[from..].starts_with('/') && !within_a_name {
+                    words.push(&line[from..at]);
+                }
+            }
+            goes_on = matches!(c, ')' | ']' | '}');
+            if matches!(c, '"' | '\'' | '`') {
+                if quote == Some(c) {
+                    quote = None;
+                    goes_on = true;
+                } else if quote.is_none() {
+                    quote = Some(c);
+                    goes_on = joined;
+                }
+            }
+        }
+    }
+    words
 }
 
 /// The path `word` names: itself, or the folder a file pattern looks in.
@@ -93,11 +141,61 @@ fn lendable(
     let own = if scratch::in_temporary(&path) {
         let holder = if folder { &path } else { path.parent()? };
         scratch::own_steps(holder)
+            && (folder || closed_to_others(&path))
             && (!folder || scratch::granted(&path, workspace, home, guard_home))
     } else {
         in_a_repository(&path, home?)
     };
     (own && (folder || named_reads::plain_text_of_one_name(&path))).then_some(path)
+}
+
+/// Whether nobody but the owner of the file `path` may write to it. Many
+/// programs leave files in the temporary folder that anyone can change.
+fn closed_to_others(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.symlink_metadata()
+        .is_ok_and(|metadata| metadata.permissions().mode() & 0o022 == 0)
+}
+
+/// Whether everything in `folder` could be looked at and nothing there is
+/// named like a credential or could be one under a second name. `left` is
+/// what may still be looked at.
+///
+/// The sandbox hides credentials by name as well. This keeps the review the
+/// person is asked for when a command is pointed at a folder that holds one.
+fn holds_nothing_private(folder: &Path, left: &mut usize) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return false;
+        };
+        for entry in entries {
+            let Some(rest) = left.checked_sub(1) else {
+                return false;
+            };
+            *left = rest;
+            let Ok((path, metadata)) =
+                entry.and_then(|entry| Ok((entry.path(), entry.metadata()?)))
+            else {
+                return false;
+            };
+            let private = path.to_str().is_none_or(|text| {
+                crate::credential_patterns::withholds(text)
+                    || guard_secure_fs::credential_named_path(&path)
+            });
+            let kind = metadata.file_type();
+            if private || (kind.is_file() && metadata.nlink() != 1) {
+                return false;
+            }
+            if kind.is_dir() {
+                folders.push(path);
+            } else if !kind.is_file() && !kind.is_symlink() {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Whether `path` lies in this user's repository somewhere below `home`,

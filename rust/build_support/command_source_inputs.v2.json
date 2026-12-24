@@ -1028,6 +1028,7 @@
       "src/pretool/script_content/docstrings_formatted.rs",
       "src/pretool/script_content/entry_harm.rs",
       "src/pretool/script_content/entry_lent_reads.rs",
+      "src/pretool/script_content/entry_node.rs",
       "src/pretool/script_content/entry_stdin.rs",
       "src/pretool/script_content/destructive_git.rs",
       "src/pretool/script_content/destructive_git_source.rs",

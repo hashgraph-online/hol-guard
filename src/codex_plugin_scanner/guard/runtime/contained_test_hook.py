@@ -35,6 +35,7 @@ from .contained_wrapper import (
     nested_project_root,
     peel_contained_wrapper,
     peels_contained_wrapper,
+    runs_from_workspace,
     sibling_project_root,
 )
 from .restricted_inline_eval import prepare_restricted_inline_eval, run_restricted_inline_eval
@@ -47,17 +48,6 @@ from .restricted_pytest_model import (
 from .restricted_pytest_validation import _path_is_within
 from .restricted_workspace import receipt_matches, run_workspace_contained
 from .restricted_workspace_windows import run_windows_chain
-
-
-def _runs_from_workspace(tool_input: Mapping[str, object], workspace: Path) -> bool:
-    """Whether the call starts in the workspace: no `cwd` argument, or that root."""
-    directory = tool_input.get("cwd")
-    if directory is None:
-        return True
-    try:
-        return Path(str(directory)).resolve(strict=True) == workspace.resolve(strict=True)
-    except OSError:
-        return False
 
 
 def run_authorized_contained_test(
@@ -85,8 +75,8 @@ def run_authorized_contained_test(
         cwd = workspace
     if (
         sys.platform == "win32"
-        and _runs_from_workspace(tool_input, workspace)
-        and _runs_from_workspace({"cwd": str(cwd)}, workspace)
+        and runs_from_workspace(tool_input, workspace)
+        and runs_from_workspace({"cwd": str(cwd)}, workspace)
     ):
         # An AppContainer needs a native step plan because it has no shell.
         first = settled_authority(authorize, payload)
@@ -204,11 +194,12 @@ def run_authorized_contained_test(
         inside = _path_is_within(directory, workspace.resolve(strict=True))
         # Only the workspace sandbox is rooted at one project of the session folder.
         # A read-only test run keeps the session folder, as its receipt was given for.
-        nested = (
-            nested_project_root(tool_input["command"], workspace=workspace, home=home_dir)
-            if route == "workspace" and inside and directory != workspace.resolve(strict=True)
-            else None
-        )
+        nested = None
+        if route == "workspace" and inside and directory != workspace.resolve(strict=True):
+            try:
+                nested = nested_project_root(tool_input["command"], workspace=workspace, home=home_dir)
+            except RuntimeError as error:
+                raise _reject(receipt) from error
         if nested is not None:
             workspace, inside = nested, False
         elif not inside:

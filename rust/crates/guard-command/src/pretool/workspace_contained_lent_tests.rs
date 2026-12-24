@@ -143,6 +143,91 @@ fn nothing_private_broad_or_linked_is_lent() {
     }
 }
 
+/// The sandbox hides what is named like a credential. A folder that holds one
+/// keeps the review too, and so does one that could not be looked through.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_holds_something_private_is_not_lent() {
+    let place = Place::new("holds");
+    let data = place.path("work/other/data");
+    let command = "python3 tool.py HOME/work/other/data";
+    place.file("work/other/data/deep/more.csv", "1\n");
+    assert_eq!(place.lent(command), vec![data.clone()]);
+    assert!(place.lent("python3 tool.py HOME/work/other").is_empty());
+    for name in [".env", "id_rsa", "server.pem"] {
+        let private = place.file(&format!("work/other/data/deep/{name}"), "x\n");
+        assert!(place.lent(command).is_empty(), "{name}");
+        std::fs::remove_file(private).unwrap();
+        assert_eq!(place.lent(command), vec![data.clone()], "{name}");
+    }
+    let second = data.join("deep/second.csv");
+    std::fs::hard_link(place.path("loose.csv"), &second).unwrap();
+    assert!(place.lent(command).is_empty(), "a file with two names");
+    std::fs::remove_file(second).unwrap();
+    for index in 0..super::MAX_ENTRIES {
+        std::fs::File::create(data.join(format!("{index}.csv"))).unwrap();
+    }
+    assert!(place.lent(command).is_empty(), "too many files to look at");
+}
+
+/// Another account may have written a temporary file that is open to it.
+#[cfg(unix)]
+#[test]
+fn a_temporary_file_others_may_write_is_not_lent() {
+    use std::os::unix::fs::PermissionsExt;
+    let place = Place::new("open");
+    let folder = Path::new("/tmp")
+        .canonicalize()
+        .unwrap()
+        .join(format!("lent-open-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let mode = |path: &Path, mode| {
+        std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+    };
+    mode(&folder, 0o700);
+    let rows = folder.join("rows.csv");
+    std::fs::write(&rows, "1\n").unwrap();
+    let command = format!("python3 tool.py {}", rows.display());
+    let mut found = Vec::new();
+    for bits in [0o600, 0o644, 0o664, 0o646] {
+        mode(&rows, bits);
+        found.push(!place.lent(&command).is_empty());
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(found, [true, true, false, false]);
+}
+
+/// A name in quotes may hold a blank, and what stands before it is another
+/// path, which the command does not name.
+#[test]
+fn a_part_of_a_longer_name_is_not_lent() {
+    let place = Place::new("parts");
+    place.file("work/other/data two/rows.csv", "1\n");
+    for command in [
+        "python3 tool.py 'HOME/work/other/data two/rows.csv'",
+        "python3 tool.py \"HOME/work/other/data two/rows.csv\"",
+        "python3 tool.py HOME/work/other/data\\ two/rows.csv",
+        "python3 tool.py \"$ROOT\"HOME/work/other/data/rows.csv",
+        "python3 tool.py base\"HOME/work/other/data/rows.csv\"",
+        "python3 tool.py $(pwd)HOME/work/other/data/rows.csv",
+    ] {
+        assert!(place.lent(command).is_empty(), "{command}");
+    }
+    let rows = place.path("work/other/data/rows.csv");
+    for command in [
+        "python3 tool.py 'HOME/work/other/data/rows.csv'",
+        "python3 tool.py \"a b\" \"HOME/work/other/data/rows.csv\"",
+        "echo it's; python3 tool.py HOME/work/other/data/rows.csv",
+    ] {
+        let expected = if command.starts_with("echo") {
+            Vec::new()
+        } else {
+            vec![rows.clone()]
+        };
+        assert_eq!(place.lent(command), expected, "{command}");
+    }
+}
+
 #[test]
 fn a_command_that_names_too_many_paths_is_lent_none() {
     let place = Place::new("many");
@@ -221,6 +306,12 @@ fn a_write_or_a_private_read_beside_a_loan_keeps_its_stop() {
         "python3 - <<'EOF'\nprint(open('HOME/work/other/id_rsa').read())\nEOF",
         "python3 - <<'EOF'\nprint(open('HOME/work/other/.env').read())\nEOF",
         "python3 - <<'EOF'\nprint(open('HOME/work/other/data' + '/../id_rsa').read())\nEOF",
+        "python3 - <<'EOF'\nprint(open('HOME/work/other/data' '/../id_rsa').read())\nEOF",
+        "python3 - <<'EOF'\nprint(open('HOME/work' + ('/other/data/rows.csv')).read())\nEOF",
+        "python3 - <<'EOF'\nprint(open(('HOME/work/other/data') + '/../id_rsa').read())\nEOF",
+        "python3 - <<'EOF'\nprint(open('HOME/work/other/data'.replace('data', 'id_rsa')).read())\nEOF",
+        "python3 - <<'EOF'\nprint(open('HOME/work/other/%s' % 'id_rsa').read())\nEOF",
+        "python3 - <<'EOF'\nimport os\nprint(os.listdir('HOME/work/other'))\nEOF",
         "python3 - <<'EOF'\nprint(open('HOME/loose.csv').read())\nEOF",
         "python3 tool.py HOME/loose.csv",
         "python3 tool.py -o HOME/work/other/data/rows.csv",
@@ -252,15 +343,22 @@ fn a_write_or_a_private_read_beside_a_loan_keeps_its_stop() {
 fn harmless_code_in_a_heredoc_runs_contained_wherever_it_starts() {
     let place = Place::new("fed");
     place.file("work/project/docs/table.csv", "a,b\n");
+    place.file("work/project/python3", "#!/bin/sh\n");
     let on = guard_home("lent-fed-on", &["omp"]);
     let off = guard_home("lent-fed-off", &[]);
     for command in [
         "cd docs && python3 - <<'EOF'\nx = open('table.csv').read()\nprint(len(x))\nEOF",
         "cd docs; python3 - <<'EOF' | head -3\nx = open('table.csv').read()\nprint(len(x))\nEOF",
         "node - <<'EOF'\nconsole.log(1 + 1)\nEOF",
+        "python3 -I -u - <<'EOF' | head -3 # it's short\nprint(1)\nEOF",
         "python3 - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF\nls docs; echo done",
     ] {
-        assert_eq!(place.decide(command, &on).1, CONTAINED, "{command}");
+        let after = place.decide(command, &on);
+        if cfg!(unix) && host() {
+            assert_eq!(after.1, CONTAINED, "{command}");
+        } else {
+            assert_ne!(after.0, "allow", "{command}");
+        }
     }
     for command in [
         "cd docs && python3 - <<'EOF'\nimport os\nos.remove('table.csv')\nEOF",
@@ -270,6 +368,11 @@ fn harmless_code_in_a_heredoc_runs_contained_wherever_it_starts() {
         "cd docs && python3 - <<'EOF'\nimport urllib.request as u\nu.urlopen('https://example.com')\nEOF",
         "cd docs && python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['rm', 'table.csv'])\nEOF",
         "cd docs && node - <<'EOF'\nrequire('fs').rmSync('table.csv')\nEOF",
+        "node - <<'EOF'\nmodule['requ' + 'ire']('fs').unlinkSync('tool.py')\nEOF",
+        "node - <<'EOF'\nfs.rmSync('tool.py')\nEOF",
+        "node - <<'EOF'\n[]['fil' + 'ter']['const' + 'ructor']('return 1')()\nEOF",
+        "./python3 - <<'EOF'\nprint(1)\nEOF",
+        "HOME/work/project/python3 - <<'EOF'\nprint(1)\nEOF",
         "cd docs && python3 - <<'EOF'; rm table.csv\nx = 1\nEOF",
         "cd docs && python3 - <<'EOF' > ../tool.py\nx = 1\nEOF",
         "cd docs && python3 - <<'EOF' | bash\nprint('ls')\nEOF",

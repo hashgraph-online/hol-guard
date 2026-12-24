@@ -236,6 +236,14 @@ fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<Pa
 /// `;` or a new line. A `cd` in a pipeline or in the background moves no later
 /// command, and `..` after a link is not where the text says.
 pub(crate) fn leading_cd_target(command: &str, home: &str) -> Option<PathBuf> {
+    leading_cd(command, home)
+        .map(|(target, _)| target)
+        .filter(|target| target.is_absolute())
+}
+
+/// [`leading_cd_target`], for a path below the folder the command starts in
+/// too, with the text from the operator after the `cd`.
+pub(crate) fn leading_cd<'a>(command: &'a str, home: &str) -> Option<(PathBuf, &'a str)> {
     let blank = [' ', '\t'];
     let rest = command
         .trim_start_matches([' ', '\t', '\n'])
@@ -266,13 +274,14 @@ pub(crate) fn leading_cd_target(command: &str, home: &str) -> Option<PathBuf> {
     }
     let target = match word.strip_prefix("~/") {
         Some(below) if !quoted => PathBuf::from(home).join(below.trim_start_matches('/')),
+        // An option, `cd -` or another user's home is no folder by name.
+        _ if word.is_empty() || word.starts_with(['-', '~', '+']) => return None,
         _ => PathBuf::from(word),
     };
-    (target.is_absolute()
-        && !target
-            .components()
-            .any(|part| part == std::path::Component::ParentDir))
-    .then_some(target)
+    (!target
+        .components()
+        .any(|part| part == std::path::Component::ParentDir))
+    .then_some((target, next))
 }
 
 /// `sibling_run` read for `command`, as the classifier reads it.

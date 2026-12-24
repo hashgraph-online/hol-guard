@@ -37,14 +37,11 @@ static OPEN_CALL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?P<method>(?:\b(?P<receiver>\w+)|\))\s*\.\s*)?\bopen\s*\(")
         .expect("static pattern")
 });
-/// Node has no reach screen, so any way out of plain computing is unanswered.
-static NODE_BEYOND_COMPUTING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(require|import|process|eval|Function|fetch|globalThis|WebSocket|Deno|Bun)\b|[.\x22\x27]\s*constructor\b")
-        .expect("static pattern")
-});
 /// Interpreters whose code no screen reads.
 const UNREAD_INTERPRETERS: [&str; 5] = ["ruby", "perl", "php", "lua", "osascript"];
 
+#[path = "entry_node.rs"]
+mod entry_node;
 #[path = "entry_stdin.rs"]
 mod entry_stdin;
 #[path = "entry_lent_reads.rs"]
@@ -86,7 +83,41 @@ pub(in crate::pretool) fn reads_fed_code_in_full(
     let [program] = found.sources.as_slice() else {
         return false;
     };
-    found.complete && reads_as_shown(program) && !program_holds(found, context)
+    found.complete
+        && reads_as_shown(program)
+        && !program_holds(found, context)
+        && !model
+            .segments
+            .iter()
+            .any(|segment| starts_a_file_of_the_project(segment, context))
+}
+
+/// Whether the segment starts a file of the workspace or of a temporary folder
+/// by its full path. Named like an interpreter, it may still take the code for
+/// something else. The link a virtual environment holds leads to a real one.
+fn starts_a_file_of_the_project(
+    segment: &crate::CommandSegmentV1,
+    context: PathContext<'_>,
+) -> bool {
+    use super::super::workspace_contained::{sandbox_directory, scratch};
+    let program = segment.executable.as_deref().unwrap_or_default();
+    if !program.starts_with('/') {
+        return false;
+    }
+    let program = std::path::Path::new(program);
+    let real = program
+        .canonicalize()
+        .unwrap_or_else(|_| program.to_path_buf());
+    let Some(workspace) = sandbox_directory(context) else {
+        return true;
+    };
+    let changeable =
+        |path: &std::path::Path| path.starts_with(&workspace) || scratch::in_temporary(path);
+    let interpreter = real
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("python") || name.starts_with("node"));
+    changeable(&real) || (changeable(program) && !interpreter)
 }
 
 /// Whether an interpreter splits and decodes `program` as the screens do. It
@@ -280,7 +311,7 @@ fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
                     host_reach::python_reaches_host_beyond_library_text(source, &graph)
                 })
         }
-        Some(Language::Node) => NODE_BEYOND_COMPUTING.is_match(program),
+        Some(Language::Node) => entry_node::does_more_than_compute(program),
         None => true,
     }
 }

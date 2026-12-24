@@ -45,13 +45,16 @@ pub(in crate::pretool) fn without_read_code(text: &str) -> Option<String> {
     }
     let characters: Vec<char> = text.chars().collect();
     let before = characters.get(..heredoc.operator_start)?;
-    let mut read = launch_without_input(&before.iter().collect::<String>())?;
+    let mut read = launch_alone(&before.iter().collect::<String>())?;
     read.push_str(" --version");
     let line = characters.get(heredoc.declaration_end..heredoc.body_start)?;
-    if !ends_the_command(line) {
+    if is_a_comment(line) {
+        read.push('\n');
+    } else if ends_the_command(line) {
+        read.extend(line);
+    } else {
         return None;
     }
-    read.extend(line);
     read.extend(characters.get(heredoc.end..)?);
     extract_heredocs(&read).is_empty().then_some(read)
 }
@@ -108,6 +111,11 @@ fn only_runs_code(command: &Command) -> bool {
     if command.words.first() != Some(program) || program.contains(HIDDEN) {
         return false;
     }
+    // A program of the project may be named like an interpreter and take the
+    // text for something else.
+    if program.contains('/') && !program.starts_with('/') {
+        return false;
+    }
     let name = program_name(program);
     let python = name.strip_prefix("python").is_some_and(|version| {
         version
@@ -127,16 +135,32 @@ fn only_runs_code(command: &Command) -> bool {
     }
 }
 
-/// The text before a heredoc without the `-` that names standard input.
-fn launch_without_input(before: &str) -> Option<String> {
+/// The text before a heredoc without the `-` that names standard input and
+/// without the interpreter's options, which load nothing. An option before
+/// `--version` would read as the start of a program that is given code.
+fn launch_alone(before: &str) -> Option<String> {
     let before = before.trim_end_matches([' ', '\t']);
     let launch = match before.strip_suffix('-') {
         Some(launch) if launch.ends_with([' ', '\t']) => launch.trim_end_matches([' ', '\t']),
         _ => before,
     };
+    let mut launch = launch;
+    while let Some((rest, option)) = launch.rsplit_once([' ', '\t']) {
+        if !PYTHON_OPTIONS.contains(&option) {
+            break;
+        }
+        launch = rest.trim_end_matches([' ', '\t']);
+    }
     launch
         .ends_with(|character: char| character.is_ascii_alphanumeric())
         .then(|| launch.to_owned())
+}
+
+/// Whether nothing but a comment follows the delimiter on its line.
+fn is_a_comment(line: &[char]) -> bool {
+    let rest: String = line.iter().collect();
+    let text = rest.trim_start_matches([' ', '\t']);
+    text.len() < rest.len() && text.starts_with('#')
 }
 
 /// Whether what follows the delimiter on its line starts another command or

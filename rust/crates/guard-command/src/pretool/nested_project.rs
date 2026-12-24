@@ -47,7 +47,7 @@ pub(in crate::pretool) fn nested_project(
     if !cfg!(unix) || command.len() > MAX_TEXT {
         return None;
     }
-    let spelled = super::contained_wrapper_plan::leading_cd_target(command, home)?;
+    let (spelled, rest) = super::contained_wrapper_plan::leading_cd(command, home)?;
     let directory = std::fs::canonicalize(spelled).ok()?;
     let inside = std::fs::canonicalize(workspace).ok()?;
     if directory == inside || !directory.starts_with(&inside) || !directory.is_dir() {
@@ -72,7 +72,7 @@ pub(in crate::pretool) fn nested_project(
         && visible(&real_home)
         && visible(&inside)
         && !in_repository_data
-        && !names_another_place(command, &directory, &root, &inside, home))
+        && !names_another_place(rest, &directory, &root, &inside, home))
     .then_some(root)
 }
 
@@ -107,11 +107,13 @@ fn names_another_place(
     let text = command.replace("${HOME}", home).replace("$HOME", home);
     let plain = |c: char| c.is_alphanumeric() || "_./~@+-".contains(c);
     let mut words = 0;
+    let mut quote = None;
     let mut previous = "";
     let mut before = ' ';
     let mut rest = text.as_str();
     while let Some(start) = rest.find(plain) {
         before = rest[..start].chars().next_back().unwrap_or(before);
+        quote = quote_after(quote, &rest[..start]);
         let tail = &rest[start..];
         let end = tail.find(|c| !plain(c)).unwrap_or(tail.len());
         let word = &tail[..end];
@@ -138,8 +140,9 @@ fn names_another_place(
             }
             _ => directory.join(word),
         };
-        // A pattern or an expansion goes on with the last name.
-        if !word.ends_with('/') && next.is_some_and(|c| "*?[{$\\".contains(c)) {
+        // A pattern, an expansion or a blank in quotes goes on with the name.
+        let goes_on = |c: char| "*?[{$\\".contains(c) || (c == ' ' && quote.is_some());
+        if !word.ends_with('/') && next.is_some_and(goes_on) {
             path.pop();
         }
         let elsewhere = |path: &Path| {
@@ -154,6 +157,17 @@ fn names_another_place(
         before = ' ';
     }
     false
+}
+
+/// The quote open after `text`, when `open` was open before it. Each line is
+/// read on its own, so an apostrophe in a note does not reach past it.
+fn quote_after(open: Option<char>, text: &str) -> Option<char> {
+    text.chars().fold(open, |open, c| match (open, c) {
+        (_, '\n') => None,
+        (None, '"' | '\'') => Some(c),
+        (Some(quote), _) if quote == c => None,
+        _ => open,
+    })
 }
 
 /// `path` with each `..` taken from the text.

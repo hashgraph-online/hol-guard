@@ -293,8 +293,7 @@ pub(super) fn sibling_root(
 ) -> Option<PathBuf> {
     let command = payload.get("tool_input")?.get("command")?.as_str()?;
     let at = Path::new(workspace);
-    let root = guard_command::contained_box_fit::box_root(command, at, home);
-    (root != at).then_some(root)
+    guard_command::contained_box_fit::whole_text_folder(command, at, home).filter(|root| root != at)
 }
 
 /// The sibling repository a call's leading `cd` enters below its root, which
