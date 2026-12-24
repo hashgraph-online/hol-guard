@@ -48,6 +48,7 @@ def test_hook_readiness_runs_one_step_requested_by_the_native_edge(monkeypatch, 
         current_workspace_readiness_binding=Mock(return_value={"direct_lane_proof": proof}),
         last_error="native_policy_snapshot_resident_changed",
         resident_failure_streak=lambda: 2,
+        failing_ms=lambda: 90_000,
     )
     worker = SimpleNamespace(
         _publish_native_policy=True,
@@ -79,6 +80,10 @@ def test_hook_readiness_runs_one_step_requested_by_the_native_edge(monkeypatch, 
     assert result["direct_lane_proof"] == proof
     assert result["workspace_convergence"]["last_error"] == "native_policy_snapshot_resident_changed"
     assert result["workspace_convergence"]["resident_failure_streak"] == 2
+    # Beside the convergence facts: a daemon of a previous version refuses
+    # fields it does not know inside them.
+    assert result["policy_failing_ms"] == 90_000
+    assert "policy_failing_ms" not in result["workspace_convergence"]
     publisher.register_workspace.assert_called_once_with(workspace, deadline=100.3)
     publisher.start.assert_called_once_with()
     assert publisher.nudge_retry.call_count == (0 if action == "wait" else 1)
