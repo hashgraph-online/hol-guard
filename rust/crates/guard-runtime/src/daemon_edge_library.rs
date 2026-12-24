@@ -35,7 +35,9 @@ mod host;
 use host::MAX_HOST_PHASES;
 #[cfg(all(test, unix))]
 pub(in crate::daemon_edge) use host::{host_args, read_host_start};
-pub(in crate::daemon_edge) use host::{restart_publishers, restart_requested_since, run_host};
+pub(in crate::daemon_edge) use host::{
+    restart_publishers, restart_requested_since, run_host, wait_or_restart,
+};
 
 #[path = "daemon_edge_library_transport.rs"]
 mod transport;

@@ -27,6 +27,14 @@ pub(crate) struct LostGroup {
     marker: Option<String>,
 }
 
+/// Set on the launcher alone to ask for the launch lines. It is not a request
+/// field because an earlier runtime refuses a request with one it does not know.
+pub(crate) const ANNOUNCE_VARIABLE: &str = "HOL_GUARD_HOOK_LAUNCH_ANNOUNCE";
+
+pub(crate) fn announcing() -> bool {
+    std::env::var_os(ANNOUNCE_VARIABLE).is_some_and(|value| value == "1")
+}
+
 fn announce(line: &Value) {
     let mut out = std::io::stdout();
     let _ = writeln!(out, "{line}").and_then(|()| out.flush());
@@ -81,15 +89,18 @@ fn stop_group(group: &LostGroup) -> bool {
     if kill(members, None) == Err(Errno::ESRCH) {
         return true;
     }
-    match crate::resident_process_identity::process_start_marker(group.pid) {
+    // Only a leader proven to be the launched one is signalled. Without that
+    // proof the group may belong to someone else, so it stays unconfirmed.
+    let found = crate::resident_process_identity::process_start_marker(group.pid);
+    match (group.marker.as_ref(), found) {
+        (Some(marker), Ok(found)) if *marker == found => {
+            kill(members, Signal::SIGKILL) == Err(Errno::ESRCH)
+        }
         // The id cannot be reused while its group still has a member, so a
         // different process under it means the original group ended.
-        Ok(found) if group.marker.as_ref().is_some_and(|marker| *marker != found) => return true,
-        // Nothing proves this running leader is the one that was launched.
-        Ok(_) if group.marker.is_none() => return false,
-        _ => {}
+        (Some(_), Ok(_)) => true,
+        _ => false,
     }
-    kill(members, Signal::SIGKILL) == Err(Errno::ESRCH)
 }
 
 /// The launcher's Job Object ends its members when the launcher exits, so a

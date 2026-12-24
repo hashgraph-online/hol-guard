@@ -13,7 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TypedDict
 
-from .hook_launch_trace import LaunchTrace
+from .hook_launch_trace import ANNOUNCE_VARIABLE, LAUNCH_LINE_LIMIT, LaunchTrace
 from .launcher_input_pipe import open_pipe_writer, write_to_pipe
 
 LAUNCHER_ARGS = ("hook-launch", "--stdin")
@@ -90,7 +90,7 @@ def exchange_launch(
         process = subprocess.Popen(
             [launcher, *LAUNCHER_ARGS],
             cwd=cwd,
-            env=dict(environment),
+            env={**environment, ANNOUNCE_VARIABLE: "1"} if trace is not None else dict(environment),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -106,9 +106,9 @@ def exchange_launch(
     def read_answer() -> None:
         try:
             if process.stdout is not None:
-                line = process.stdout.readline() if trace is not None else b""
+                line = process.stdout.readline(LAUNCH_LINE_LIMIT) if trace is not None else b""
                 while trace is not None and trace.take_line(line):
-                    line = process.stdout.readline()
+                    line = process.stdout.readline(LAUNCH_LINE_LIMIT)
                 chunks.append(line + process.stdout.read())
                 if trace is not None:
                     trace.output_ended = True

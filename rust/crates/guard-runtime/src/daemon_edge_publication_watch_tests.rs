@@ -32,10 +32,10 @@ fn any_ready_hook_ends_the_run() {
     assert!(refuse(&watch, POSTURE, start, 0..44).is_empty());
     assert!(!watch.observe(Outcome::Ready, start + Duration::from_secs(44)));
     assert!(refuse(&watch, POSTURE, start, 45..89).is_empty());
-    assert_eq!(
-        watch.health(start + Duration::from_secs(89))["state"],
-        "stuck"
-    );
+    // Three refusals in a burst are not a stuck Guard; three that lasted are.
+    let state = |at| watch.health(start + Duration::from_secs(at))["state"].clone();
+    assert_eq!(state(89), "retrying");
+    assert_eq!(state(90), "stuck");
 }
 
 #[test]
@@ -61,6 +61,38 @@ fn a_restart_cannot_fix_files_that_disagree() {
     let watch = Watch::default();
     let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL));
     assert!(refuse(&watch, mismatch, Instant::now(), 0..3_600).is_empty());
+}
+
+#[test]
+fn an_earlier_file_mismatch_does_not_hold_back_a_later_fault() {
+    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL));
+    for later in [Outcome::Refused(None), Outcome::Unanswered] {
+        let watch = Watch::default();
+        let start = Instant::now();
+        assert!(!watch.observe(mismatch, start));
+        assert_eq!(refuse(&watch, later, start, 1..150), [121]);
+    }
+}
+
+#[test]
+fn a_few_refusals_do_not_shorten_the_wait_for_hooks_that_ran_out_of_time() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    assert!(!watch.observe(POSTURE, start));
+    assert!(!watch.observe(Outcome::Unanswered, start + Duration::from_secs(50)));
+    assert!(!watch.observe(Outcome::Unanswered, start + Duration::from_secs(60)));
+    assert!(!watch.observe(Outcome::Unanswered, start + Duration::from_secs(70)));
+    assert!(watch.observe(Outcome::Unanswered, start + Duration::from_secs(170)));
+}
+
+#[test]
+fn a_refusal_without_a_publisher_error_waits_as_long_as_silence() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    assert!(refuse(&watch, Outcome::Refused(None), start, 0..119).is_empty());
+    // One hook of another workspace shows the publishers are fine.
+    assert!(!watch.observe(Outcome::Ready, start + Duration::from_secs(119)));
+    assert!(refuse(&watch, Outcome::Refused(None), start, 120..239).is_empty());
 }
 
 #[test]

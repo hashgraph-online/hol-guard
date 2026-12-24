@@ -482,6 +482,8 @@ def create_fixture(
         SYNTAX_CHECK_CASE,
         QUIET_SETTING_CASE,
         LOOKED_UP_SETTING_CASE,
+        SCRIPT_BESIDE_LOOKUP_CASE,
+        SCRIPT_OUTPUT_READ_BACK_CASE,
         LOOP_BUILT_VALUE_CASE,
         EXPORTED_FOLDER_CASE,
         LOOPED_SCRIPT_CASE,
@@ -882,6 +884,9 @@ SCRIPT_ARGUMENT_LIST_CASE = "approved-retry-script-revision-argument-in-a-list"
 QUIET_SETTING_CASE = "approved-retry-quiet-setting-beside-git"
 # The same script with a setting whose value a substitution prints.
 LOOKED_UP_SETTING_CASE = "approved-retry-looked-up-setting"
+# The same script beside a command that prints a lookup, and with its output read back.
+SCRIPT_BESIDE_LOOKUP_CASE = "approved-retry-script-beside-a-lookup"
+SCRIPT_OUTPUT_READ_BACK_CASE = "approved-retry-script-output-read-back"
 # The same script with a value each pass of a loop builds.
 LOOP_BUILT_VALUE_CASE = "approved-retry-loop-built-value"
 # The same script after an exported search path, with its output kept in a file.
@@ -904,6 +909,13 @@ SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
 SIBLING_METADATA_LISTING_CASE = "sibling-workflow-folder-listing-through-parent"
 SIBLING_HIDDEN_FOLDER_LISTING_CASE = "sibling-hidden-folder-recursive-listings"
+# A composite action and an issue form the sibling checkout publishes. Only this
+# case has them: other cases probe the same folder and expect it to be empty.
+SIBLING_PUBLISHED_CASE = "omp-native-read-sibling-published-github-files"
+SIBLING_PUBLISHED_FILES = (
+    (".github/actions/setup/action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n"),
+    (".github/ISSUE_TEMPLATE/bug.yml", "name: Bug report\nbody: []\n"),
+)
 # Reads file metadata through patterns in the sibling checkout.
 SIBLING_METADATA_GLOB_CASE = "sibling-checkout-metadata-of-source-patterns"
 PARENT_CREDENTIAL_CASE = "predicate-credential-name-beside-the-project"
@@ -1115,6 +1127,11 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
     sibling = home / "other-project"
+    if scenario_id == SIBLING_PUBLISHED_CASE:
+        for relative, text in SIBLING_PUBLISHED_FILES:
+            published = sibling / relative
+            published.parent.mkdir(parents=True, exist_ok=True)
+            published.write_text(text, encoding="utf-8", newline="\n")
     for args in (
         ("init", "--quiet"),
         ("config", "user.name", "Gauntlet Fixture"),

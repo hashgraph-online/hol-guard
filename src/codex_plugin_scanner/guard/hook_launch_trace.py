@@ -8,8 +8,24 @@ leaves enough to tell "nothing started" from "this group may still run".
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass, field
+
+# Set on the launcher alone; its child's environment comes from the request. An
+# earlier runtime ignores it, where it would refuse an unknown request field.
+ANNOUNCE_VARIABLE = "HOL_GUARD_HOOK_LAUNCH_ANNOUNCE"
+# Longer than any launch line, far shorter than an answer worth reading twice.
+LAUNCH_LINE_LIMIT = 512
+
+
+def launcher_identity(launcher: str | os.PathLike[str]) -> tuple[int, int, int, int] | None:
+    """The exact file ``launcher`` names now, so an answer from it speaks for an earlier launch."""
+    try:
+        found = os.stat(launcher)
+    except OSError:
+        return None
+    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
 
 
 @dataclass(eq=False, slots=True)
@@ -17,6 +33,9 @@ class LaunchTrace:
     """One launch as its client saw it; read again until its child is accounted for."""
 
     windows_job: bool = False
+    launcher: tuple[int, int, int, int] | None = None
+    # An earlier runtime writes no launch lines, so its silence proves nothing.
+    announces: bool = False
     process: subprocess.Popen[bytes] | None = field(default=None, repr=False)
     output_ended: bool = False
     starting: bool = False
@@ -25,6 +44,8 @@ class LaunchTrace:
 
     def take_line(self, line: bytes) -> bool:
         """Record ``line`` when it is a launch line; ``False`` for the answer itself."""
+        if len(line) >= LAUNCH_LINE_LIMIT or not line.endswith(b"\n"):
+            return False
         try:
             value = json.loads(line)
         except ValueError:
@@ -47,7 +68,9 @@ class LaunchTrace:
         if self.process is None or self.process.poll() is None or not self.output_ended:
             return False
         # The launcher owned the Windows job, which ends its members with it.
-        return not self.starting or (self.windows_job and self.child_pid is not None)
+        if self.starting:
+            return self.windows_job and self.child_pid is not None
+        return self.announces
 
     def lost_group(self) -> dict[str, object] | None:
         """The process group to stop, once the launcher that contained it is gone."""
@@ -56,4 +79,4 @@ class LaunchTrace:
         return {"pid": self.child_pid, "marker": self.child_marker}
 
 
-__all__ = ["LaunchTrace"]
+__all__ = ["ANNOUNCE_VARIABLE", "LAUNCH_LINE_LIMIT", "LaunchTrace", "launcher_identity"]

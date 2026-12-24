@@ -114,8 +114,9 @@ where the box refuses ordinary work.
 - A test in the macOS test box cannot create a Git repository inside the workspace.
 - A Python kept outside the project by a tool such as `uv`, and some system Pythons reached through
   a link, cannot start in the box.
-- On Linux, projects whose packages are hard links into a shared store fail in the box. Contained
-  entry there also needs bubblewrap 0.11 or later.
+- On Linux, contained entry needs bubblewrap 0.11 or later. Without it, a test or type check in a
+  project whose packages are hard links into a shared store, as pnpm and Bun install them, asks
+  first: the stricter read-only box cannot open those files.
 
 **Where the hook cannot answer**
 

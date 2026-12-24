@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypedDict
 
-from .hook_launch_trace import LaunchTrace
+from .hook_launch_trace import LaunchTrace, launcher_identity
 from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
 from .hook_launcher_transport import exchange_launch as _exchange
 from .native_process_stop_scope import scoped_native_stop_event
@@ -39,8 +39,8 @@ _SURVIVOR_CHECK_TIMEOUT_SECONDS = 1.0
 # leaves only once its process is confirmed gone (the old quarantine kept the
 # handle and cleared only when the retry reaped it). ``_UNKNOWN_SURVIVOR`` is a
 # survivor the launcher could not name: nothing can confirm it stopped.
-# ``_LOST_LAUNCHES`` holds launches whose launcher announced its child, so a
-# launcher that had to be killed is settled later instead of latching for good.
+# ``_LOST_LAUNCHES`` holds launches whose launcher had to be killed: what it
+# wrote, read again later, can settle one instead of latching for good.
 _UNKNOWN_SURVIVOR = -1
 _LOST_LAUNCHES: list[LaunchTrace] = []
 _HOOK_PROCESS_SURVIVORS: set[int] = set()
@@ -78,7 +78,7 @@ def _containment_failed(*, deadline: float | None = None, launcher: str | os.Pat
             _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
             if not _HOOK_PROCESS_SURVIVORS and not _LOST_LAUNCHES:
                 return False
-            if _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS or os.name == "nt":
+            if _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS or (os.name == "nt" and _HOOK_PROCESS_SURVIVORS):
                 return True
             if launcher is not None:
                 return _check_survivors(launcher, check_deadline)
@@ -108,6 +108,11 @@ def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
     asked = {group["pid"] for group in groups}
     if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
         _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost.child_pid not in ended]
+    if answer is not None and answer.get("announces") is True:
+        answered_by = launcher_identity(launcher)
+        for lost in _LOST_LAUNCHES:
+            lost.announces = lost.announces or (answered_by is not None and lost.launcher == answered_by)
+        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
     return bool(_HOOK_PROCESS_SURVIVORS or _LOST_LAUNCHES)
 
 
@@ -115,8 +120,9 @@ def _track_lost_launch(trace: LaunchTrace, answer: Mapping[str, object] | None =
     """Track what an unsettled launch may have left running; ``False`` when that is nothing."""
     if trace.child_ended():
         return False
-    # A launcher that is still exiting can yet prove its child never started.
-    if trace.child_pid is not None or (trace.process is not None and trace.process.poll() is None):
+    # Without an answer only the launch lines tell, and the last of them, or the
+    # launcher's exit, may not have been read yet.
+    if trace.child_pid is not None or (answer is None and trace.process is not None):
         with _HOOK_PROCESS_SURVIVORS_LOCK:
             _LOST_LAUNCHES.append(trace)
     else:
@@ -388,7 +394,11 @@ def run_isolated_hook_process(
         return BoundedHookProcessResult(None, "", False, False, containment_failed=True)
     if path is None:
         return BoundedHookProcessResult(None, "", False, False)
-    trace = LaunchTrace(windows_job=os.name == "nt" and windows_kill_on_job_close)
+    trace = LaunchTrace(
+        # A child allowed to leave the job outlives the launcher that owned it.
+        windows_job=os.name == "nt" and windows_kill_on_job_close and not allow_windows_breakaway,
+        launcher=launcher_identity(path),
+    )
     exchange_options: _ExchangeOptions = {"bounded_input": True} if bounded_input else {}
     answer, started = _exchange(
         path,
@@ -405,7 +415,6 @@ def run_isolated_hook_process(
             "kill_on_close": windows_kill_on_job_close,
             "job_memory_limit_bytes": windows_job_memory_limit_bytes,
             "active_process_limit": windows_active_process_limit,
-            "announce": True,
         },
         cwd=cwd,
         environment=environment,

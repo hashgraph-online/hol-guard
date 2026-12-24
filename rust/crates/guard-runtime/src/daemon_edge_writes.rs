@@ -38,19 +38,6 @@ const PLUGIN_SLUG_BYTES: usize = 256;
 /// `native_daemon_handler._MAX_LIST_ITEMS`.
 const MAX_HANDLER_LIST_ITEMS: usize = 4_096;
 
-/// A repair asked for while hooks are refused replaces the processes that
-/// publish their policy, even though the daemon itself answers.
-fn restart_stuck_publishers(config: &ReadConfig, answer: &mut Value) {
-    let watch = crate::daemon_edge::publication_watch::shared();
-    if !watch.repair_requested(std::time::Instant::now()) {
-        return;
-    }
-    crate::daemon_edge::library::restart_publishers(config.guard_home(), "repair_requested");
-    if let Some(cleared) = answer.get_mut("cleared").and_then(Value::as_array_mut) {
-        cleared.push(Value::from("policy_publishers"));
-    }
-}
-
 #[path = "daemon_edge_cloud_connect.rs"]
 pub(super) mod cloud_connect;
 #[path = "daemon_edge_context_assistance.rs"]
@@ -749,7 +736,7 @@ fn control_post(
         );
         return Some(match answer {
             Some(mut body) => {
-                restart_stuck_publishers(config, &mut body);
+                crate::daemon_edge::publication_watch::repair(config.guard_home(), &mut body);
                 (200, body, caller.cors_origin, false)
             }
             None => (DROPPED, Value::Null, caller.cors_origin, false),

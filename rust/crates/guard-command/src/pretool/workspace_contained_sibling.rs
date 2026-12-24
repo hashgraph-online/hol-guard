@@ -43,7 +43,8 @@ fn sibling_list(
     // The sink rejoins an `&&` list after a sibling root and runs it there.
     // A shape it would not rejoin must not be admitted here, or the `cd`
     // would run under the session workspace's profile instead.
-    if target.starts_with(&workspace)
+    if (target.starts_with(&workspace)
+        && !super::super::contained_wrapper::enters_nested(model, &workspace, context.home_dir?))
         || !joined_filters(model, context)
         || super::super::contained_wrapper::sibling_project_root(&target, context.home_dir?)
             .as_deref()
@@ -153,7 +154,9 @@ fn sibling_cd_root(model: &CanonicalCommandV1, context: PathContext<'_>) -> Opti
         .or_else(|| super::super::segment_proof::sequenced_list_cwd_context(model, context))?;
     let target = PathBuf::from(target);
     let workspace = std::fs::canonicalize(context.cwd?).ok()?;
-    if target.starts_with(&workspace) {
+    if target.starts_with(&workspace)
+        && !super::super::contained_wrapper::enters_nested(model, &workspace, context.home_dir?)
+    {
         return None;
     }
     let root = super::super::contained_wrapper::sibling_project_root(&target, context.home_dir?)?;

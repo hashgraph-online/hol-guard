@@ -12,7 +12,7 @@ import pytest
 
 from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch
 from codex_plugin_scanner.guard import hook_launcher_transport as transport
-from codex_plugin_scanner.guard.hook_launch_trace import LaunchTrace
+from codex_plugin_scanner.guard.hook_launch_trace import ANNOUNCE_VARIABLE, LaunchTrace
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in launcher is a POSIX script")
 
@@ -56,10 +56,68 @@ def _group() -> subprocess.Popen[bytes]:
     return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
 
 
-def test_a_launcher_that_died_before_starting_its_child_leaves_no_latch(tmp_path: Path) -> None:
-    result = _launch(_stuck_launcher(tmp_path / "launcher"))
-    assert (result.timed_out, result.containment_failed) == (True, False)
-    assert launch.hook_processes_contained()
+@pytest.mark.parametrize("announces", [True, False])
+def test_silence_means_nothing_started_only_from_a_launcher_that_announces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, announces: bool
+) -> None:
+    launcher = _stuck_launcher(tmp_path / "launcher")
+    result = _launch(launcher)
+    assert (result.timed_out, result.containment_failed) == (True, True)
+    answer: dict[str, object] = {"stopped": [], **({"announces": True} if announces else {})}
+    monkeypatch.setattr(launch, "native_launcher_call", lambda *_a, **_k: answer)
+    # Another file's answer says nothing about this one.
+    other = _stuck_launcher(tmp_path / "other")
+    assert launch._containment_failed(launcher=other)
+    assert launch._containment_failed(launcher=launcher) is not announces
+
+
+def test_the_child_never_sees_the_launch_line_request(tmp_path: Path) -> None:
+    """An earlier runtime refuses an unknown request field, so the request must not carry one."""
+    seen = tmp_path / "seen"
+    launcher = tmp_path / "launcher"
+    launcher.write_text(
+        f"#!/bin/sh\nread -r request\nprintf '%s\\n%s' \"${ANNOUNCE_VARIABLE}\" \"$request\" > '{seen}'\n",
+        encoding="utf-8",
+    )
+    launcher.chmod(0o700)
+    _launch(str(launcher))
+    asked, request = seen.read_text(encoding="utf-8").split("\n", 1)
+    assert asked == "1"
+    assert "announce" not in request.lower()
+
+
+@pytest.mark.parametrize(
+    ("options", "ends_with_launcher"),
+    [({}, True), ({"allow_windows_breakaway": True}, False), ({"windows_kill_on_job_close": False}, False)],
+)
+def test_only_a_child_held_in_its_job_ends_with_a_windows_launcher(
+    monkeypatch: pytest.MonkeyPatch, options: dict[str, bool], ends_with_launcher: bool
+) -> None:
+    traces: list[LaunchTrace] = []
+
+    def exchange(*_args: object, trace: LaunchTrace, **_kwargs: object) -> tuple[None, bool]:
+        traces.append(trace)
+        return None, False
+
+    monkeypatch.setattr(launch, "_exchange", exchange)
+    cwd = Path.cwd()
+    with monkeypatch.context() as patched:
+        patched.setattr(launch.os, "name", "nt")
+        launch.run_isolated_hook_process(
+            ["true"], input_text="", cwd=cwd, environment={}, timeout_seconds=1.0, launcher="runtime", **options
+        )
+    assert [trace.windows_job for trace in traces] == [ends_with_launcher]
+
+
+def test_an_answer_that_is_not_a_launch_line_is_left_unparsed(monkeypatch: pytest.MonkeyPatch) -> None:
+    trace = LaunchTrace()
+
+    def refuse(_line: bytes) -> object:
+        raise AssertionError("a partial or large line was parsed")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.hook_launch_trace.json.loads", refuse)
+    assert not trace.take_line(b'{"returncode": 0')
+    assert not trace.take_line(b"x" * 600 + b"\n")
 
 
 def test_a_lost_child_is_stopped_by_the_next_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -106,11 +164,13 @@ def test_a_launcher_killed_while_starting_its_child_stays_latched(tmp_path: Path
 
 def test_a_launcher_that_is_still_exiting_is_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
     process = subprocess.Popen(["sleep", "60"])
-    trace = LaunchTrace(process=process, output_ended=True)
+    trace = LaunchTrace(process=process, announces=True)
     assert launch._track_lost_launch(trace)
-    assert [trace] == launch._LOST_LAUNCHES
     process.kill()
     process.wait()
+    # Its exit alone is not enough while its last lines are still unread.
+    assert launch._containment_failed(launcher="runtime")
+    trace.output_ended = True
     assert launch.hook_processes_contained()
 
 

@@ -169,6 +169,19 @@ fn pin(roots: &Value) -> Vec<Pinned> {
         .collect()
 }
 
+/// Pins for the paths a run is lent, which the box reads like the granted ones.
+/// The loan is of the path the command names, so one that now goes through a
+/// link has nothing to compare and refuses the launch.
+pub(super) fn pin_lent(lent: &[PathBuf]) -> Vec<Pinned> {
+    lent.iter()
+        .map(|path| Pinned {
+            path: path.clone(),
+            identity: identity(path)
+                .filter(|_| path.canonicalize().is_ok_and(|opened| opened == *path)),
+        })
+        .collect()
+}
+
 /// The pins the box compares with what it mounted. A path with nothing to
 /// compare, or with a name the command line cannot carry, refuses the launch.
 #[cfg(target_os = "linux")]
@@ -293,8 +306,7 @@ pub(super) fn sibling_root(
 ) -> Option<PathBuf> {
     let command = payload.get("tool_input")?.get("command")?.as_str()?;
     let at = Path::new(workspace);
-    let root = guard_command::contained_box_fit::box_root(command, at, home);
-    (root != at).then_some(root)
+    guard_command::contained_box_fit::whole_text_folder(command, at, home).filter(|root| root != at)
 }
 
 /// The sibling repository a call's leading `cd` enters below its root, which
@@ -305,7 +317,7 @@ pub(crate) fn entered_sibling(command: &str, workspace: &str, home: &str) -> Opt
     if plan.anchored_sibling_root.is_some() {
         return None;
     }
-    guard_command::contained_box_fit::entered_sibling(&plan.plan?.directory, workspace, home)
+    guard_command::contained_box_fit::entered_sibling(&plan, workspace, home)
 }
 
 #[cfg(test)]

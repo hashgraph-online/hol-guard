@@ -2,12 +2,18 @@
 
 The compiler can reuse the work of an earlier build when it still has that
 build's incremental state, so main saves the state of the same build and ordinary
-pull requests start from it. Cargo and rustc check every reused piece against the
-current source; missing or stale state only makes the build slower.
+pull requests start from it. Files are dated by content first, so Cargo rebuilds
+exactly the crates whose inputs differ, and rustc checks every piece it reuses
+against the current source. Missing or stale state only makes the build slower.
 
 On macOS and Windows the two largest crates are not optimized. The Linux
-evaluators keep every optimization flag, because the gates review real commands
-against the hook's time limit.
+evaluators keep the optimization level, because the gates review real commands
+against the hook's time limit. They are compiled in more, smaller units without
+optimizing across them, so a change recompiles only the units it touches.
+
+macOS builds the Apple silicon runtime on an Intel machine, because the hosted
+Apple silicon ones have less memory than the largest crate needs. The Intel
+machine is slow, so this build also splits those crates into more units.
 
 Nothing here builds a shipped file. Main, the release pull request and every
 release build use the ordinary release profile.
@@ -21,24 +27,28 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
 from pathlib import Path
+from typing import IO, NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.compiler_state import remove_state
+from scripts.ci.source_ids import date_sources
 
 LARGE_CRATES = ("guard-command", "hol-guard-runtime")
-SAVE_INTERVAL_HOURS = 6
 MANIFEST = "rust/Cargo.toml"
-RELEASE = Path("rust/target/release")
-STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
+TARGET_DIRECTORY = Path("rust/target")
+RELEASE = TARGET_DIRECTORY / "release"
+RUNTIME = "hol-guard-runtime"
+LOST_SESSION = "failed to create dependency graph"
+RETRY = Path(__file__).resolve().with_name("rustc_retry.py")
 
 
-def period(now: datetime) -> str:
-    """Name the six-hour window that shares one saved state."""
-    return f"{now:%Y%m%d}-{now.hour // SAVE_INTERVAL_HOURS}"
-
-
-def build_command(evaluators: bool = False) -> list[str]:
+def build_command(evaluators: bool = False, target: str = "") -> list[str]:
     command = ["cargo", "build", "--manifest-path", MANIFEST, "--locked", "--release"]
     command += ["-p", "hol-guard-runtime", "--bin", "hol-guard-runtime", "--timings"]
+    if target:
+        command += ["--target", target]
     if evaluators:
         return [*command, "-p", "guard-command", "--bin", "guard-command-source"]
     for crate in LARGE_CRATES:
@@ -46,83 +56,107 @@ def build_command(evaluators: bool = False) -> list[str]:
     return command
 
 
-def build_environment(base: Mapping[str, str]) -> dict[str, str]:
-    """Turn on incremental, multi-threaded compilation for this build alone."""
+def build_environment(base: Mapping[str, str], evaluators: bool = False, target: str = "") -> dict[str, str]:
+    """Turn on incremental, multi-threaded compilation."""
     environment = dict(base)
     environment.pop("RUSTC_WRAPPER", None)
     environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
+    if evaluators or target:
+        # Smaller pieces mean a change recompiles less code. The programs run as
+        # fast as with 256 pieces, which matters to checks that have time limits.
+        environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1024", CARGO_PROFILE_RELEASE_LTO="off")
+    if target:
+        # Only macOS builds for another platform, and only there can the compiler
+        # lose its session.
+        environment["RUSTC_WORKSPACE_WRAPPER"] = str(RETRY)
     return environment
 
 
-def remove_state(release: Path) -> None:
-    for name in STATE_DIRECTORIES:
-        shutil.rmtree(release / name, ignore_errors=True)
+class Outcome(NamedTuple):
+    """How one Cargo run ended."""
+
+    code: int
+    # The source itself does not compile, so no other settings will help.
+    rejected: bool = False
+    # The compiler deleted its own open session, which leaves saved state intact.
+    lost_session: bool = False
 
 
-def run(command: Sequence[str], root: Path, environment: Mapping[str, str]) -> tuple[int, bool]:
-    """Run Cargo, show its output, and say whether the source itself was rejected."""
+def run(command: Sequence[str], root: Path, environment: Mapping[str, str], stdout: IO[str] | None = None) -> Outcome:
+    """Run Cargo, show its errors, and say why it failed."""
     process = subprocess.Popen(
-        command, cwd=root, env=environment, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace"
+        command,
+        cwd=root,
+        env=environment,
+        stdout=stdout,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert process.stderr is not None
-    rejected = plain_error = False
+    rejected = plain_error = lost_session = False
     for line in process.stderr:
         sys.stderr.write(line)
         # Syntax and lint errors have no code, but unlike a linker or compiler
         # failure they point at a source line right after the message.
         rejected = rejected or line.startswith("error[E") or (plain_error and line.lstrip().startswith("--> "))
         plain_error = line.startswith("error:") and "internal compiler error" not in line
-    return process.wait(), rejected
+        lost_session = lost_session or LOST_SESSION in line
+    return Outcome(process.wait(), rejected, lost_session)
 
 
-def build(root: Path, environment: Mapping[str, str], evaluators: bool = False) -> int:
-    """Build with the fast settings, or with the compiler's stable ones if those fail."""
-    command = build_command(evaluators)
-    code, rejected = run(command, root, build_environment(environment))
-    if code == 0 or rejected:
-        return code
-    print("::warning::The fast build failed; building again without saved state.", flush=True)
-    remove_state(root / RELEASE)
-    return run(command, root, environment)[0]
+def build_from_state(
+    command: Sequence[str], root: Path, environment: Mapping[str, str], stdout: IO[str] | None = None
+) -> Outcome:
+    """Run one incremental build, once more if the compiler lost its open session.
 
-
-def trim(release: Path) -> int | None:
-    """Drop finished programs and libraries that a fresh checkout always rebuilds.
-
-    Returns None when the ordinary build ran instead and left no state to save.
+    A compiler that takes a while to load a large state can mistake its own new
+    session for an abandoned one. The saved state is untouched, and the second
+    try loads it from memory.
     """
-    incremental = release / "incremental"
-    # Cargo creates the directory for an ordinary build too, but leaves it empty.
-    if not incremental.is_dir() or not any(incremental.iterdir()):
-        return None
-    # Each incremental directory is named after the crate it belongs to.
-    members = {path.name.rpartition("-")[0] for path in (release / "incremental").iterdir()}
-    removed = 0
-    for path in (release / "deps").iterdir():
-        name = path.name.split(".", 1)[0].rpartition("-")[0]
-        if path.is_file() and (name in members or name.removeprefix("lib") in members):
-            path.unlink()
-            removed += 1
-    return removed
+    outcome = run(command, root, environment, stdout)
+    if outcome.code == 0 or outcome.rejected or not outcome.lost_session:
+        return outcome
+    print("::warning::The compiler lost its incremental session; trying once more.", flush=True)
+    if stdout is not None:
+        stdout.seek(0)
+        stdout.truncate()
+    return run(command, root, environment, stdout)
+
+
+def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, target: str = "") -> int:
+    """Build with the fast settings, or with the compiler's stable ones if those fail."""
+    command = build_command(evaluators, target)
+    profiles = [root / RELEASE]
+    if target:
+        profiles.append(root / TARGET_DIRECTORY / target / "release")
+    try:
+        print(f"Files unchanged since main saved its state: {date_sources(root, profiles)}", flush=True)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"::warning::Comparing files with the saved state failed ({type(error).__name__}).", flush=True)
+        for profile in profiles:
+            remove_state(profile)
+    outcome = build_from_state(command, root, build_environment(environment, evaluators, target))
+    if outcome.code != 0 and not outcome.rejected:
+        print("::warning::The fast build failed; building again without saved state.", flush=True)
+        for profile in profiles:
+            remove_state(profile)
+        outcome = run(command, root, environment)
+    if outcome.code == 0 and target:
+        # Callers expect the program where a build for the host leaves it.
+        (root / RELEASE).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / TARGET_DIRECTORY / target / "release" / RUNTIME, root / RELEASE / RUNTIME)
+    return outcome.code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("build", "period", "trim"))
+    parser.add_argument("command", choices=("build",))
     parser.add_argument("--evaluators", action="store_true", help="build both optimized Linux evaluators")
+    parser.add_argument("--target", default="", help="compile the runtime for this platform instead of the host")
     arguments = parser.parse_args(argv)
-    if arguments.command == "period":
-        print(f"period={period(datetime.now(timezone.utc))}")
-        return 0
-    if arguments.command == "trim":
-        removed = trim(RELEASE)
-        if removed is None:
-            print("::warning::The fast build left no state, so none is saved.", file=sys.stderr)
-        else:
-            print(f"Removed {removed} rebuilt files from the saved state", file=sys.stderr)
-        print(f"saved={str(removed is not None).lower()}")
-        return 0
-    return build(Path.cwd(), os.environ, arguments.evaluators)
+    return build(Path.cwd(), os.environ, arguments.evaluators, arguments.target)
 
 
 if __name__ == "__main__":

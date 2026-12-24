@@ -5,7 +5,8 @@ use super::*;
 
 fn sleeper() -> Child {
     Command::new("/bin/sh")
-        .args(["-c", "sleep 60 & wait"])
+        // One process, so the test that reaps its child leaves none behind.
+        .args(["-c", "exec sleep 60"])
         .stdin(Stdio::null())
         .process_group(0)
         .spawn()
@@ -60,4 +61,22 @@ fn ids_that_would_reach_other_processes_are_refused() {
     for pid in [0, 1, own, u32::MAX] {
         assert!(!stop_group(&lost(pid, None)), "{pid}");
     }
+}
+
+#[test]
+fn a_group_whose_leader_cannot_be_named_is_left_alone() {
+    // The leader ends at once and is reaped, while a member keeps its group.
+    let mut leader = Command::new("/bin/sh")
+        .args(["-c", "sleep 60 & exit 0"])
+        .stdin(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let pid = leader.id();
+    leader.wait().unwrap();
+    let members = nix::unistd::Pid::from_raw(-(pid as i32));
+    let stopped = stop_lost(&[lost(pid, Some("began".into()))]);
+    let left = nix::sys::signal::kill(members, nix::sys::signal::Signal::SIGKILL);
+    assert!(stopped.is_empty());
+    assert_eq!(left, Ok(()));
 }

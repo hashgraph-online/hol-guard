@@ -9,6 +9,7 @@
 //! receipts are in the store, and hooks stay refused until a new process has
 //! published.
 
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -34,19 +35,65 @@ const NEEDS_REINSTALL: &str = "native_command_program_binding_mismatch";
 #[derive(Clone, Copy)]
 pub(in crate::daemon_edge) enum Outcome<'a> {
     Ready,
+    /// Refused with the publisher's own error. Without one the publisher is
+    /// healthy as far as it knows and the fault may be this workspace's, so it
+    /// counts as slowly as no answer: one ready hook elsewhere clears it.
     Refused(Option<&'a str>),
     Unanswered,
 }
 
+/// Hooks in a row that failed the same way.
+#[derive(Clone, Copy, Default)]
+struct Streak {
+    since: Option<Instant>,
+    count: u64,
+}
+
+impl Streak {
+    fn add(&mut self, now: Instant) {
+        self.since.get_or_insert(now);
+        self.count = self.count.saturating_add(1);
+    }
+
+    /// Whether it is long enough, in hooks and in time, to be a fault.
+    fn lasted(&self, patience: Duration, now: Instant) -> bool {
+        self.count >= STUCK_REFUSALS
+            && self
+                .since
+                .is_some_and(|since| now.saturating_duration_since(since) >= patience)
+    }
+}
+
 #[derive(Default)]
 struct State {
-    refusing_since: Option<Instant>,
-    refusals: u64,
-    answered: bool,
+    refused: Streak,
+    silent: Streak,
     last_error: Option<String>,
     ready_since: Option<Instant>,
     restarts: u32,
     restarted_at: Option<Instant>,
+}
+
+impl State {
+    fn refusing_since(&self) -> Option<Instant> {
+        self.refused
+            .since
+            .into_iter()
+            .chain(self.silent.since)
+            .min()
+    }
+
+    fn stuck(&self, now: Instant) -> bool {
+        self.refused.lasted(STUCK_AFTER, now) || self.silent.lasted(SILENT_AFTER, now)
+    }
+
+    /// Whether a restart can help. Files that disagree need more than one, but
+    /// publishers that stopped answering are restarted all the same.
+    fn restartable(&self, now: Instant) -> bool {
+        self.silent.lasted(SILENT_AFTER, now)
+            || (self.refused.lasted(STUCK_AFTER, now)
+                && self.last_error.as_deref() != Some(NEEDS_REINSTALL))
+    }
 }
 
 #[derive(Default)]
@@ -60,11 +107,10 @@ impl Watch {
     /// Records one outcome; `true` when the publishers must be restarted now.
     pub(in crate::daemon_edge) fn observe(&self, outcome: Outcome<'_>, now: Instant) -> bool {
         let mut state = self.state();
-        let error = match outcome {
+        match outcome {
             Outcome::Ready => {
-                state.refusing_since = None;
-                state.refusals = 0;
-                state.answered = false;
+                state.refused = Streak::default();
+                state.silent = Streak::default();
                 state.last_error = None;
                 let ready_since = *state.ready_since.get_or_insert(now);
                 if now.saturating_duration_since(ready_since) >= STABLE {
@@ -72,31 +118,21 @@ impl Watch {
                 }
                 return false;
             }
-            Outcome::Refused(error) => {
-                state.answered = true;
-                error
+            Outcome::Refused(Some(error)) => {
+                state.refused.add(now);
+                state.last_error = Some(error.to_owned());
             }
-            Outcome::Unanswered => None,
-        };
-        state.ready_since = None;
-        state.refusals = state.refusals.saturating_add(1);
-        if let Some(error) = error {
-            state.last_error = Some(error.to_owned());
+            Outcome::Refused(None) => {
+                state.silent.add(now);
+                state.last_error = None;
+            }
+            Outcome::Unanswered => state.silent.add(now),
         }
-        let since = *state.refusing_since.get_or_insert(now);
-        let patience = if state.answered {
-            STUCK_AFTER
-        } else {
-            SILENT_AFTER
-        };
+        state.ready_since = None;
         let cooling = state
             .restarted_at
             .is_some_and(|at| now.saturating_duration_since(at) < cooldown(state.restarts));
-        if state.refusals < STUCK_REFUSALS
-            || now.saturating_duration_since(since) < patience
-            || state.last_error.as_deref() == Some(NEEDS_REINSTALL)
-            || cooling
-        {
+        if cooling || !state.restartable(now) {
             return false;
         }
         restarted(&mut state, now);
@@ -107,7 +143,7 @@ impl Watch {
     /// no wait and no cooldown.
     pub(in crate::daemon_edge) fn repair_requested(&self, now: Instant) -> bool {
         let mut state = self.state();
-        if state.refusing_since.is_none() {
+        if state.refusing_since().is_none() {
             return false;
         }
         restarted(&mut state, now);
@@ -127,11 +163,11 @@ impl Watch {
         let repairing = self.repairing(now);
         let state = self.state();
         let refused = state
-            .refusing_since
+            .refusing_since()
             .map(|since| now.saturating_duration_since(since).as_secs());
         let name = match refused {
             Some(_) if repairing => "repairing",
-            Some(_) if state.refusals >= STUCK_REFUSALS => "stuck",
+            Some(_) if state.stuck(now) => "stuck",
             Some(_) => "retrying",
             None if state.ready_since.is_some() => "ready",
             None => "unknown",
@@ -149,15 +185,29 @@ fn restarted(state: &mut State, now: Instant) {
     state.restarts = state.restarts.saturating_add(1);
     state.restarted_at = Some(now);
     // The replacement gets the full wait before it is judged stuck too.
-    state.refusing_since = Some(now);
-    state.refusals = 0;
-    state.answered = false;
+    state.refused = Streak {
+        since: Some(now),
+        count: 0,
+    };
+    state.silent = Streak::default();
 }
 
 fn cooldown(restarts: u32) -> Duration {
     COOLDOWN_MIN
         .saturating_mul(1 << restarts.saturating_sub(1).min(16))
         .min(COOLDOWN_MAX)
+}
+
+/// A repair asked for while hooks are refused replaces the processes that
+/// publish their policy, even though the daemon itself answers.
+pub(in crate::daemon_edge) fn repair(guard_home: &Path, answer: &mut Value) {
+    if !shared().repair_requested(Instant::now()) {
+        return;
+    }
+    super::library::restart_publishers(guard_home, "repair_requested");
+    if let Some(cleared) = answer.get_mut("cleared").and_then(Value::as_array_mut) {
+        cleared.push(Value::from("policy_publishers"));
+    }
 }
 
 /// The one watch of this process, which serves one Guard home.

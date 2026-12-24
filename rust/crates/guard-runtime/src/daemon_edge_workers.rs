@@ -443,7 +443,9 @@ fn supervise_host(
             continue;
         }
         wait = next_host_wait(wait, ran.then(|| started.elapsed()));
-        sleep(wait);
+        if library::wait_or_restart(wait, started, &mut sleep) {
+            wait = HOST_RESTART_MIN;
+        }
     }
 }
 

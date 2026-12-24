@@ -94,8 +94,30 @@ pub(in crate::daemon_edge) fn restart_requested_since(started: Instant) -> bool 
         .is_some_and(|requested| requested >= started)
 }
 
+/// Waits between two host starts, in short steps: `true` as soon as a restart
+/// is asked for after `started`, because every hook waits on the next host.
+pub(in crate::daemon_edge) fn wait_or_restart(
+    wait: Duration,
+    started: Instant,
+    sleep: &mut impl FnMut(Duration),
+) -> bool {
+    let mut left = wait;
+    while !left.is_zero() {
+        if restart_requested_since(started) {
+            return true;
+        }
+        let step = left.min(HOST_POLL);
+        sleep(step);
+        left -= step;
+    }
+    restart_requested_since(started)
+}
+
 /// Ends both children that publish policy. The worker host's supervisor and
-/// the next library call start their replacements.
+/// the next library call start their replacements. As when the daemon itself
+/// restarts, a helper launcher ends with its publisher because its input
+/// closes, and a commit left behind is held off by the publication lock and
+/// refused by its generation.
 pub(in crate::daemon_edge) fn restart_publishers(guard_home: &Path, reason: &str) {
     crate::daemon_edge::lifecycle::record(
         guard_home,

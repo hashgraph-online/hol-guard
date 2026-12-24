@@ -73,12 +73,20 @@ impl Hook<'_> {
             return;
         }
         let guard_home = self.config.guard_home().to_path_buf();
-        let restart =
-            move || super::library::restart_publishers(&guard_home, "policy_publication_stuck");
+        let restart = |home: &std::path::Path| {
+            super::library::restart_publishers(home, "policy_publication_stuck");
+        };
         // Off this thread: the hook still owes its caller an answer in time.
-        let _ = std::thread::Builder::new()
+        // Without a thread it is done here, because a late answer to one hook
+        // costs less than leaving every hook refused for the whole cooldown.
+        let home = guard_home.clone();
+        if std::thread::Builder::new()
             .name("daemon-publisher-restart".into())
-            .spawn(restart);
+            .spawn(move || restart(&home))
+            .is_err()
+        {
+            restart(&guard_home);
+        }
     }
 
     /// `POST /v1/hooks/<harness>/readiness`: prepares the workspace's policy
@@ -153,6 +161,7 @@ impl Hook<'_> {
         if !already_ready && !self.prepare_workspace(&workspace, deadline) {
             return not_ready;
         }
+        self.observe(Outcome::Ready);
         (
             200,
             json!({
