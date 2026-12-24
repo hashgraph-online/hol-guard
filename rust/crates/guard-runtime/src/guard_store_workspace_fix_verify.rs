@@ -30,41 +30,39 @@ const BUDGET: usize = RUNNER_AUTHORITY_MAX_BYTES - FRAME_RESERVE;
 pub(crate) const FEATURE: &str = "workspace-fix-verification-store-v1";
 const METHOD: &str = "verify_workspace_fix_proposals";
 
-// Count every scoped row through the covering scope index before any
-// state filter or sort. A long history defers verification rather than
-// blocking other storage writers.
-pub(super) const RUN_SCOPE_SQL: &str =
-    "select 1 from workspace_assessment_runs indexed by workspace_assessment_recent \
-     where codebase_key = ? and worktree_key = ? limit ?";
-pub(super) const PROPOSAL_SCOPE_SQL: &str =
-    "select 1 from workspace_fix_proposals indexed by workspace_fix_proposals_recent \
-     where codebase_key = ? and worktree_key = ? limit ?";
+// Canonical partial indexes installed by the existing schema owner. They bound
+// the work to eligible rows, not all accumulated history of this worktree.
+const RUN_INDEX: &str = "workspace_assessment_verify_newest";
+const PROPOSAL_INDEX: &str = "workspace_fix_proposals_verify_eligible";
+const RUN_DDL: &str = "create index workspace_assessment_verify_newest \
+    on workspace_assessment_runs (codebase_key, worktree_key, finished_at_ms) \
+    where state in ('completed', 'partial')";
+const PROPOSAL_DDL: &str = "create index workspace_fix_proposals_verify_eligible \
+    on workspace_fix_proposals (codebase_key, worktree_key, proposal_id) \
+    where state in ('applied', 'still_present')";
+pub(super) const NEWEST_SQL: &str = "select run_id from workspace_assessment_runs \
+     indexed by workspace_assessment_verify_newest \
+     where codebase_key = ? and worktree_key = ? and state in ('completed', 'partial') \
+     order by finished_at_ms desc, rowid desc limit 1";
+pub(super) const PROPOSAL_SCOPE_SQL: &str = "select 1 from workspace_fix_proposals \
+     indexed by workspace_fix_proposals_verify_eligible \
+     where codebase_key = ? and worktree_key = ? and state in ('applied', 'still_present') limit ?";
 pub(super) const PROPOSALS_SQL: &str = "select proposal_id, ecosystem, package_name, fix_version, \
             advisory_ids_json as advisory_ids, rule_ids_json as rule_ids, snapshot_digest, \
             applied_at_ms, state, verification_run_id from workspace_fix_proposals \
-       indexed by workspace_fix_proposals_recent \
+       indexed by workspace_fix_proposals_verify_eligible \
        where codebase_key = ? and worktree_key = ? \
          and state in ('applied', 'still_present') limit ?";
 
 pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value> {
     let now = args.int("now_ms")?;
     let keys = super::keys(args)?;
-    if !bounded_scope(connection, Scope::Runs, &keys)? {
+    if !index_matches(connection, RUN_INDEX, RUN_DDL, "finished_at_ms")?
+        || !scope_query_is_bounded(connection, NEWEST_SQL, &keys, RUN_INDEX)?
+    {
         return Ok(Value::Bool(false));
     }
-    // The same small id-only query chooses the run now and rechecks it
-    // during settlement. The writer lock and bounded scope make both
-    // searches bounded, even though finish order needs a small sort.
-    if !scope_query_is_bounded(
-        connection,
-        super::NEWEST_RUN_SQL,
-        &keys,
-        Scope::Runs.index(),
-        true,
-    )? {
-        return Ok(Value::Bool(false));
-    }
-    let Some(newest) = query_one(connection, super::NEWEST_RUN_SQL, &keys)? else {
+    let Some(newest) = query_one(connection, NEWEST_SQL, &keys)? else {
         return Ok(Value::Bool(true));
     };
     let Some(run_id) = newest["run_id"].as_str() else {
@@ -97,26 +95,30 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
     let Some(mut bytes) = encoded_len(&Value::Object(run.clone()), BUDGET) else {
         return Ok(Value::Bool(false));
     };
-    if !bounded_scope(connection, Scope::Proposals, &keys)? {
+    if !index_matches(connection, PROPOSAL_INDEX, PROPOSAL_DDL, "proposal_id")? {
         return Ok(Value::Bool(false));
     }
     let mut proposals = Vec::new();
     let mut bounded = true;
     let mut params = keys.to_vec();
     params.push(Value::from((MAX_ROWS + 1) as u64));
-    if !scope_query_is_bounded(
-        connection,
-        PROPOSALS_SQL,
-        &params,
-        Scope::Proposals.index(),
-        false,
-    )? {
+    // Preserve the preflight row cap without scanning terminal history.
+    if !scope_query_is_bounded(connection, PROPOSAL_SCOPE_SQL, &params, PROPOSAL_INDEX)?
+        || !scope_query_is_bounded(connection, PROPOSALS_SQL, &params, PROPOSAL_INDEX)?
+    {
+        return Ok(Value::Bool(false));
+    }
+    let mut count = 0usize;
+    query_each(connection, PROPOSAL_SCOPE_SQL, &params, |_| {
+        count += 1;
+        Ok(count <= MAX_ROWS)
+    })?;
+    if count > MAX_ROWS {
         return Ok(Value::Bool(false));
     }
     query_each(connection, PROPOSALS_SQL, &params, |mut row: Row| {
-        // Scope count bounds the index scan. Filter eligible state in
-        // SQL, without sorting or materializing the excluded ID fields.
-        // The old order is restored only after the byte/work cap below.
+        // The verified partial index includes only eligible state. Stop
+        // before materializing excluded or over-budget fields.
         if proposals.len() == MAX_ROWS {
             bounded = false;
             return Ok(false);
@@ -204,7 +206,7 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
         ("now_ms".to_owned(), Value::from(now)),
         ("updates".to_owned(), Value::Array(verdicts)),
     ]);
-    let settled = super::settle(connection, &Args(&arguments))?;
+    let settled = super::settle_with_newest(connection, &Args(&arguments), NEWEST_SQL)?;
     if settled != Value::Bool(true) {
         // Under the enclosing write transaction the newest run cannot
         // change. Do not turn a violated invariant into a retry.
@@ -213,80 +215,48 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
     Ok(Value::Bool(true))
 }
 
-#[derive(Clone, Copy)]
-enum Scope {
-    Runs,
-    Proposals,
-}
-
-impl Scope {
-    fn table(self) -> &'static str {
-        match self {
-            Self::Runs => "workspace_assessment_runs",
-            Self::Proposals => "workspace_fix_proposals",
-        }
-    }
-
-    fn index(self) -> &'static str {
-        match self {
-            Self::Runs => "workspace_assessment_recent",
-            Self::Proposals => "workspace_fix_proposals_recent",
-        }
-    }
-
-    fn sql(self) -> &'static str {
-        match self {
-            Self::Runs => RUN_SCOPE_SQL,
-            Self::Proposals => PROPOSAL_SCOPE_SQL,
-        }
-    }
-}
-
-fn bounded_scope(connection: &Connection, scope: Scope, keys: &[Value]) -> StoreResult<bool> {
-    if !scope_index_is_valid(connection, scope)? {
-        return Ok(false);
-    }
-    let mut params = keys.to_vec();
-    params.push(Value::from((MAX_ROWS + 1) as u64));
-    if !scope_query_is_bounded(connection, scope.sql(), &params, scope.index(), false)? {
-        return Ok(false);
-    }
-    let mut count = 0usize;
-    query_each(connection, scope.sql(), &params, |_| {
-        count += 1;
-        Ok(count <= MAX_ROWS)
-    })?;
-    Ok(count <= MAX_ROWS)
-}
-
-/// The schema's non-partial scope index guarantees a bounded range search.
-/// A missing or modified index defers verification rather than executing
-/// an unexpectedly unbounded operation inside the writer transaction.
-fn scope_index_is_valid(connection: &Connection, scope: Scope) -> StoreResult<bool> {
-    let partial = query_one(
+/// Validate the exact definition, including the partial predicate, before
+/// relying on the index to bound an eligible-only range scan.
+fn index_matches(
+    connection: &Connection,
+    index: &str,
+    ddl: &str,
+    last_column: &str,
+) -> StoreResult<bool> {
+    let row = query_one(
         connection,
-        "select partial from pragma_index_list(?) where name = ?",
-        &[Value::from(scope.table()), Value::from(scope.index())],
+        "select sql from sqlite_schema where type = 'index' and name = ?",
+        &[Value::from(index)],
     )?;
-    if partial.as_ref().and_then(|row| row["partial"].as_i64()) != Some(0) {
+    let actual = row.as_ref().and_then(|row| row["sql"].as_str());
+    if !actual.is_some_and(|sql| {
+        sql.split('\'')
+            .skip(1)
+            .step_by(2)
+            .eq(ddl.split('\'').skip(1).step_by(2))
+            && sql
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .to_ascii_lowercase()
+                == ddl
+    }) {
         return Ok(false);
     }
     let mut columns = Vec::new();
     query_each(
         connection,
-        "select name, coll from pragma_index_xinfo(?) where key = 1 order by seqno",
-        &[Value::from(scope.index())],
+        "select name, coll, desc from pragma_index_xinfo(?) where key = 1 order by seqno",
+        &[Value::from(index)],
         |row| {
-            columns.push((row["name"].clone(), row["coll"].clone()));
+            columns.push((row["name"].clone(), row["coll"].clone(), row["desc"].clone()));
             Ok(columns.len() <= 3)
         },
     )?;
     Ok(columns
-        == [
-            (Value::from("codebase_key"), Value::from("BINARY")),
-            (Value::from("worktree_key"), Value::from("BINARY")),
-            (Value::from("created_at_ms"), Value::from("BINARY")),
-        ])
+        == ["codebase_key", "worktree_key", last_column].map(|name| {
+            (Value::from(name), Value::from("BINARY"), Value::from(0))
+        }))
 }
 
 fn scope_query_is_bounded(
@@ -294,7 +264,6 @@ fn scope_query_is_bounded(
     sql: &str,
     params: &[Value],
     index: &str,
-    allow_sort: bool,
 ) -> StoreResult<bool> {
     let mut indexed_range = false;
     let mut sort = false;
@@ -312,7 +281,7 @@ fn scope_query_is_bounded(
             Ok(true)
         },
     )?;
-    Ok(indexed_range && (allow_sort || !sort))
+    Ok(indexed_range && !sort)
 }
 
 fn by_id_query_is_bounded(

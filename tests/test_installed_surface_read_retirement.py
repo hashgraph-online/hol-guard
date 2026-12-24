@@ -140,6 +140,7 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
     from tests.workspace_fix_support import (
         KEYS,
         T0,
+        assert_current_verification_after_large_history,
         assert_current_verification_refusal,
         assess,
         finding,
@@ -239,6 +240,14 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
             assert_current_verification_refusal(
                 refused_store, refused_id, cause=cause, now_ms=T0 + 500, monkeypatch=monkeypatch
             )
+        fixture = tmp_path / "long-history"
+        fixture_root = fixture / "worktree"
+        fixture_root.mkdir(parents=True)
+        history_store = seeded_store(fixture, fixture_root)
+        before = assess(history_store, snapshot="before", at=T0 + 100, findings=[finding()])
+        history_id = seed_applied_verification_proposal(history_store, before)
+        assess(history_store, snapshot="after", at=T0 + 400, findings=[])
+        assert_current_verification_after_large_history(history_store, history_id, now_ms=T0 + 500)
     assert _selected_identity(kind) == selected
 
 

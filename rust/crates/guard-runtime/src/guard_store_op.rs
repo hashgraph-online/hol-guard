@@ -370,6 +370,12 @@ fn evaluate_mode(
             return Err(error);
         }
     };
+    // A deferred verifier must not finalize unrelated outbox rows.
+    if writes && request.method == "verify_workspace_fix_proposals" && payload == Value::Bool(false) {
+        settle_staged(false);
+        connection.execute_batch("ROLLBACK")?;
+        return Ok((payload, None));
+    }
     // A connector-setup review's context is kept in the write that stored it.
     if let (Some(delegated), Kind::Write) = (&delegated, kind) {
         if let Some(code) = delegated.record_connector_context(&connection, &payload) {

@@ -192,6 +192,10 @@ fn verification_pending(connection: &Connection, args: &Args) -> StoreResult<Val
 /// proposal takes its verdict only while its state and verification run are
 /// still the ones it was judged from.
 fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    settle_with_newest(connection, args, NEWEST_RUN_SQL)
+}
+
+fn settle_with_newest(connection: &Connection, args: &Args, newest_sql: &str) -> StoreResult<Value> {
     let run_id = args.str("run_id")?;
     let now = args.int("now_ms")?;
     let updates = objects(args, "updates")?;
@@ -214,7 +218,7 @@ fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
             prior_run,
         ]);
     }
-    let newest = query_one(connection, NEWEST_RUN_SQL, &keys(args)?)?;
+    let newest = query_one(connection, newest_sql, &keys(args)?)?;
     if newest.as_ref().and_then(|row| row["run_id"].as_str()) != Some(run_id) {
         return Ok(Value::Bool(false));
     }

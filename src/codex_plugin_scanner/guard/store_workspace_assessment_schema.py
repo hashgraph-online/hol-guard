@@ -28,6 +28,14 @@ FINDINGS_BYTE_BUDGET: Final = MAX_FINDINGS_JSON_BYTES - 1024
 MAX_FIX_DIFF_BYTES: Final = 64 * 1024
 MAX_FIX_EDITS_JSON_BYTES: Final = 16 * 1024
 
+_VERIFY_RUN_INDEX: Final = """CREATE INDEX IF NOT EXISTS workspace_assessment_verify_newest
+    ON workspace_assessment_runs (codebase_key, worktree_key, finished_at_ms)
+    WHERE state IN ('completed', 'partial')"""
+_VERIFY_PROPOSAL_INDEX: Final = """CREATE INDEX IF NOT EXISTS workspace_fix_proposals_verify_eligible
+    ON workspace_fix_proposals (codebase_key, worktree_key, proposal_id)
+    WHERE state IN ('applied', 'still_present')"""
+
+
 _STATEMENTS: Final = (
     """
     CREATE TABLE IF NOT EXISTS workspace_assessment_state (
@@ -121,6 +129,7 @@ _STATEMENTS: Final = (
     CREATE INDEX IF NOT EXISTS workspace_assessment_recent
     ON workspace_assessment_runs (codebase_key, worktree_key, created_at_ms DESC)
     """,
+    _VERIFY_RUN_INDEX,
 )
 
 _FIX_PROPOSAL_STATEMENTS: Final = (
@@ -164,7 +173,32 @@ _FIX_PROPOSAL_STATEMENTS: Final = (
     CREATE INDEX IF NOT EXISTS workspace_fix_proposals_recent
     ON workspace_fix_proposals (codebase_key, worktree_key, created_at_ms DESC)
     """,
+    _VERIFY_PROPOSAL_INDEX,
 )
+
+
+def _canonical_index_sql(value: str) -> str:
+    # Preserve the case of quoted state literals (SQLite compares them as
+    # data); only DDL spelling and whitespace are case-insensitive.
+    return "'".join(
+        part if index % 2 else part.lower() for index, part in enumerate(" ".join(value.split()).split("'"))
+    )
+
+
+def _verification_index_matches(connection: sqlite3.Connection, name: str, statement: str) -> bool:
+    row = connection.execute("select sql from sqlite_schema where type = 'index' and name = ?", (name,)).fetchone()
+    return bool(
+        row
+        and isinstance(row[0], str)
+        and _canonical_index_sql(row[0]) == _canonical_index_sql(statement.replace(" IF NOT EXISTS", "", 1))
+    )
+
+
+def workspace_fix_verification_schema_is_current(connection: sqlite3.Connection) -> bool:
+    """Require both exact additive indexes before the existing schema fast path."""
+    return _verification_index_matches(connection, "workspace_assessment_verify_newest", _VERIFY_RUN_INDEX) and (
+        _verification_index_matches(connection, "workspace_fix_proposals_verify_eligible", _VERIFY_PROPOSAL_INDEX)
+    )
 
 
 def ensure_workspace_assessment_schema(connection: sqlite3.Connection, *, applied_at: str) -> None:
@@ -173,6 +207,8 @@ def ensure_workspace_assessment_schema(connection: sqlite3.Connection, *, applie
         for statement in _STATEMENTS:
             connection.execute(statement)
         _validate_schema_object_sql(connection, _STATEMENTS, family_label="workspace assessment ", allow_unique=True)
+        if not _verification_index_matches(connection, "workspace_assessment_verify_newest", _VERIFY_RUN_INDEX):
+            raise RuntimeError("incompatible workspace assessment verification index")
         connection.execute(
             "insert or ignore into schema_migrations (version, applied_at) values (?, ?)",
             (WORKSPACE_ASSESSMENT_MIGRATION_VERSION, applied_at),
@@ -190,6 +226,10 @@ def ensure_workspace_fix_proposal_schema(connection: sqlite3.Connection, *, appl
         for statement in _FIX_PROPOSAL_STATEMENTS:
             connection.execute(statement)
         _validate_schema_object_sql(connection, _FIX_PROPOSAL_STATEMENTS, family_label="workspace fix proposal ")
+        if not _verification_index_matches(
+            connection, "workspace_fix_proposals_verify_eligible", _VERIFY_PROPOSAL_INDEX
+        ):
+            raise RuntimeError("incompatible workspace fix proposal verification index")
         connection.execute(
             "insert or ignore into schema_migrations (version, applied_at) values (?, ?)",
             (WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION, applied_at),
@@ -212,4 +252,5 @@ __all__ = [
     "WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION",
     "ensure_workspace_assessment_schema",
     "ensure_workspace_fix_proposal_schema",
+    "workspace_fix_verification_schema_is_current",
 ]

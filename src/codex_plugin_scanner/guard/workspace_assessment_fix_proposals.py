@@ -242,9 +242,9 @@ def verify_proposals(
             except NativeGuardStoreUnavailable as error:
                 if error.reason != "native_guard_store_unavailable":
                     raise
-                if not (_allow_unconfirmed_listing and error.missing_transport_frame):
+                if not (_allow_unconfirmed_listing and (error.missing_transport_frame or error.uncertain_frame)):
                     raise
-                # No frame; read actual rows without replaying the uncertain write.
+                # Read actual rows without replaying a write whose result is uncertain.
                 return
             if isinstance(settled, bool):
                 return  # A current success or refusal never permits legacy replay.

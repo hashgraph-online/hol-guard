@@ -192,29 +192,30 @@ fn nested_id_comparisons_are_bounded_before_any_settlement() {
 #[test]
 fn native_writer_uses_limited_scope_indexes_without_a_sort() {
     let connection = store();
-    for (query, index) in [
+    for (query, index, params) in [
         (
-            super::super::verify::RUN_SCOPE_SQL,
-            "workspace_assessment_recent",
+            super::super::verify::NEWEST_SQL,
+            "workspace_assessment_verify_newest",
+            vec![Value::from("c"), Value::from("w")],
         ),
         (
             super::super::verify::PROPOSAL_SCOPE_SQL,
-            "workspace_fix_proposals_recent",
+            "workspace_fix_proposals_verify_eligible",
+            vec![Value::from("c"), Value::from("w"), Value::from(4097)],
         ),
         (
             super::super::verify::PROPOSALS_SQL,
-            "workspace_fix_proposals_recent",
+            "workspace_fix_proposals_verify_eligible",
+            vec![Value::from("c"), Value::from("w"), Value::from(4097)],
         ),
     ] {
         let sql = format!("explain query plan {query}");
-        let mut statement = connection.prepare(&sql).expect("query plan");
-        let plan = statement
-            .query_map(rusqlite::params!["c", "w", 4097], |row| {
-                row.get::<_, String>(3)
-            })
-            .expect("query plan rows")
-            .collect::<Result<Vec<_>, _>>()
-            .expect("query plan text");
+        let mut plan = Vec::new();
+        crate::guard_store_db::query_each(&connection, &sql, &params, |row| {
+            plan.push(row["detail"].as_str().expect("query plan").to_owned());
+            Ok(true)
+        })
+        .expect("query plan rows");
         assert!(
             plan.iter().any(|entry| entry.contains("SEARCH")
                 && entry.contains(index)
@@ -229,23 +230,35 @@ fn native_writer_uses_limited_scope_indexes_without_a_sort() {
 }
 
 #[test]
-fn a_long_noneligible_history_also_defers_before_writing() {
+fn a_long_noneligible_history_does_not_prevent_verification() {
     let connection = store();
     for index in 0..4097 {
         proposal(
             &connection,
             &format!("history{index:05}"),
-            "prepared",
+            if index % 2 == 0 {
+                "verified_fixed"
+            } else {
+                "rejected"
+            },
             1,
             "",
         );
     }
     proposal(&connection, "eligible", "applied", 1, "");
     assessed(&connection, "newer", 20, complete(), json!([]));
-    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(verify(&connection), Value::Bool(true));
     assert_eq!(
         state_of(&connection, "eligible"),
-        ("applied".to_owned(), None)
+        ("verified_fixed".to_owned(), Some("newer".to_owned()))
+    );
+    assert_eq!(
+        state_of(&connection, "history00000"),
+        ("verified_fixed".to_owned(), None)
+    );
+    assert_eq!(
+        state_of(&connection, "history00001"),
+        ("rejected".to_owned(), None)
     );
 }
 
@@ -255,12 +268,12 @@ fn a_missing_or_wrong_scope_index_defers_without_mutation() {
     proposal(&connection, "eligible", "applied", 1, "");
     assessed(&connection, "newer", 20, complete(), json!([]));
     connection
-        .execute_batch("drop index workspace_fix_proposals_recent")
+        .execute_batch("drop index workspace_fix_proposals_verify_eligible")
         .expect("drop");
     assert_eq!(verify(&connection), Value::Bool(false));
     connection
         .execute_batch(
-            "create index workspace_fix_proposals_recent on workspace_fix_proposals (state)",
+            "create index workspace_fix_proposals_verify_eligible on workspace_fix_proposals (codebase_key, worktree_key, proposal_id) where state in ('applied', 'still_present', 'rejected')",
         )
         .expect("wrong index");
     assert_eq!(verify(&connection), Value::Bool(false));
@@ -271,16 +284,17 @@ fn a_missing_or_wrong_scope_index_defers_without_mutation() {
 }
 
 #[test]
-fn a_long_assessed_run_history_defers_before_either_newest_sort() {
+fn a_long_assessed_run_history_still_selects_the_newest_tie() {
     let connection = store();
     proposal(&connection, "pending", "applied", 1, "");
     for index in 0..4097 {
         finished_run(&connection, &format!("r{index:05}"), 20);
     }
-    assert_eq!(verify(&connection), Value::Bool(false));
+    assessed(&connection, "a-newest", 20, complete(), json!([]));
+    assert_eq!(verify(&connection), Value::Bool(true));
     assert_eq!(
         state_of(&connection, "pending"),
-        ("applied".to_owned(), None)
+        ("verified_fixed".to_owned(), Some("a-newest".to_owned()))
     );
 }
 

@@ -303,3 +303,79 @@ def assert_current_verification_refusal(
     assert real_call("verify_workspace_fix_proposals", {**args, "now_ms": now_ms}) is True
     after = real_call("get_workspace_fix_proposal", {"proposal_id": proposal_id})
     assert after["state"] == "verified_fixed" and after["verification_run_id"] == run_id
+
+
+def assert_current_verification_after_large_history(store: GuardStore, proposal_id: str, *, now_ms: int) -> None:
+    """Terminal proposals and old assessed runs do not exhaust eligible work."""
+    assert fixes._native_verification_available()
+    # Exercise the real daemon-managed schema fast path against an older
+    # synthetic store, without deleting any data or old migration records.
+    with store._connect() as connection:
+        versions = list(connection.execute("select version, applied_at from schema_migrations order by version"))
+        connection.execute("drop index workspace_assessment_verify_newest")
+        connection.execute("drop index workspace_fix_proposals_verify_eligible")
+    assert not store._schema_is_current()
+    store = GuardStore(store.guard_home, daemon_managed_schema=True)
+    assert store._schema_is_current()
+    with store._connect() as connection:
+        assert (
+            list(connection.execute("select version, applied_at from schema_migrations order by version")) == versions
+        )
+    run = assessments.latest_assessed_run(store, KEYS)
+    assert run is not None
+    run_id = run["run_id"]
+    with store._connect() as connection:
+        # Copy only existing synthetic fixture values into terminal history.
+        # All identities are novel, and the historical newest run remains older.
+        connection.execute(
+            """WITH RECURSIVE ids(i) AS (
+                SELECT 0 UNION ALL SELECT i+1 FROM ids WHERE i < 4096
+            )
+            INSERT INTO workspace_fix_proposals (
+                proposal_id, codebase_key, worktree_key, finding_id, ecosystem, package_name, fix_version,
+                advisory_ids_json, rule_ids_json, source_run_id, snapshot_digest, manifest_path,
+                base_sha256, new_sha256, edits_json, diff_text, state, created_at_ms, updated_at_ms,
+                applied_at_ms, verified_at_ms, verification_run_id
+            )
+            SELECT printf('history-%05d', i), codebase_key, worktree_key, finding_id, ecosystem,
+                package_name, fix_version, advisory_ids_json, rule_ids_json, source_run_id,
+                snapshot_digest, manifest_path, base_sha256, new_sha256, edits_json, diff_text,
+                CASE WHEN i%2=0 THEN 'verified_fixed' ELSE 'rejected' END, created_at_ms,
+                updated_at_ms, applied_at_ms, verified_at_ms, verification_run_id
+            FROM workspace_fix_proposals, ids WHERE proposal_id = ?""",
+            (proposal_id,),
+        )
+        connection.execute(
+            """WITH RECURSIVE ids(i) AS (
+                SELECT 0 UNION ALL SELECT i+1 FROM ids WHERE i < 4096
+            )
+            INSERT INTO workspace_assessment_runs (
+                run_id, codebase_key, worktree_key, snapshot_digest, input_manifest_digest,
+                detector_set_digest, feed_context_digest, kind, trigger_kind, state, dirty_generation,
+                lease_generation, lease_owner, lease_until_ms, coverage_json, findings_json, error_code,
+                created_at_ms, triggered_at_ms, started_at_ms, finished_at_ms
+            )
+            SELECT printf('history-%05d', i), codebase_key, worktree_key, snapshot_digest,
+                input_manifest_digest, detector_set_digest, feed_context_digest, kind, trigger_kind,
+                state, dirty_generation, lease_generation, lease_owner, lease_until_ms, coverage_json,
+                findings_json, error_code, created_at_ms, triggered_at_ms, started_at_ms, finished_at_ms
+            FROM workspace_assessment_runs, ids WHERE run_id = (
+                SELECT source_run_id FROM workspace_fix_proposals WHERE proposal_id = ?
+            )""",
+            (proposal_id,),
+        )
+        assert connection.execute("select count(*) from workspace_fix_proposals").fetchone()[0] == 4098
+        assert connection.execute("select count(*) from workspace_assessment_runs").fetchone()[0] == 4099
+    args = {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key}
+    assert store._native_store_call("workspace_fix_verification_pending", args) is True
+    assert store._native_store_call("verify_workspace_fix_proposals", {**args, "now_ms": now_ms}) is True
+    after = store._native_store_call("get_workspace_fix_proposal", {"proposal_id": proposal_id})
+    assert after["state"] == "verified_fixed" and after["verification_run_id"] == run_id
+    with store._connect() as connection:
+        assert (
+            connection.execute(
+                "select count(*) from workspace_fix_proposals "
+                "where proposal_id like 'history-%' and verification_run_id is null"
+            ).fetchone()[0]
+            == 4097
+        )

@@ -25,6 +25,9 @@ create table workspace_assessment_runs (
 );
 create index workspace_assessment_recent
     on workspace_assessment_runs (codebase_key, worktree_key, created_at_ms desc);
+create index workspace_assessment_verify_newest
+    on workspace_assessment_runs (codebase_key, worktree_key, finished_at_ms)
+    where state in ('completed', 'partial');
 create table workspace_fix_proposals (
     proposal_id text not null primary key, codebase_key text not null, worktree_key text not null,
     finding_id text not null, ecosystem text not null, package_name text not null,
@@ -37,6 +40,9 @@ create table workspace_fix_proposals (
 );
 create index workspace_fix_proposals_recent
     on workspace_fix_proposals (codebase_key, worktree_key, created_at_ms desc);
+create index workspace_fix_proposals_verify_eligible
+    on workspace_fix_proposals (codebase_key, worktree_key, proposal_id)
+    where state in ('applied', 'still_present');
 ";
 
 fn store() -> Connection {

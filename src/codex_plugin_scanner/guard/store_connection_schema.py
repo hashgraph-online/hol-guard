@@ -86,6 +86,7 @@ from .store_workspace_assessment_schema import (
     WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION,
     ensure_workspace_assessment_schema,
     ensure_workspace_fix_proposal_schema,
+    workspace_fix_verification_schema_is_current,
 )
 
 if TYPE_CHECKING:
@@ -584,8 +585,7 @@ class StoreConnectionSchemaMixin:
             journal_mode_row = connection.execute("pragma journal_mode").fetchone()
             if journal_mode_row is not None and str(journal_mode_row[0]).lower() == "wal":
                 connection.execute("pragma synchronous=NORMAL")
-            # Enlarge the page cache and mmap window so multi-GB stores don't
-            # thrash the default 2 MiB cache.
+            # Enlarge page cache and mmap so multi-GB stores don't thrash the default 2 MiB cache.
             connection.execute(f"pragma cache_size=-{SQLITE_CACHE_SIZE_KIB}")
             connection.execute(f"pragma mmap_size={SQLITE_MMAP_SIZE_BYTES}")
             initial_changes = connection.total_changes
@@ -775,8 +775,7 @@ class StoreConnectionSchemaMixin:
         except sqlite3.DatabaseError as error:
             schema_current = self._schema_is_current()
             fatal = self._is_fatal_sqlite_error(error) or sqlite_error_is_io(error)
-            # Recovery declining after a transient means the store is healthy.
-            # Re-raise only when the schema is not already current.
+            # Recovery declining after a transient only raises if the schema is not current.
             if (fatal or not schema_current) and not self._recover_fatal_sqlite_store(error) and not schema_current:
                 raise
             self._initialize_policy_integrity()
@@ -1486,6 +1485,7 @@ class StoreConnectionSchemaMixin:
                         and "oauth_source" in approval_columns
                         and required_approval_columns <= approval_columns
                         and local_cli_schema_is_current(connection)
+                        and workspace_fix_verification_schema_is_current(connection)
                     )
                 finally:
                     connection.close()

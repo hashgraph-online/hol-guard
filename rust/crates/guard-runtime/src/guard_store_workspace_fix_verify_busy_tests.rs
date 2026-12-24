@@ -94,6 +94,25 @@ fn positive_probe_with_contended_writer_defers_only_the_new_verification() {
         .expect("outbox hash");
     assert!(hash.is_empty(), "deferred write finalized outbox");
     writer.execute_batch("COMMIT").expect("release writer");
+    writer
+        .execute("update workspace_assessment_runs set dirty_generation = 0.5", [])
+        .expect("malformed run");
+    let deferred = evaluate(&verification);
+    assert_eq!(deferred["status"], "ok");
+    assert_eq!(deferred["payload"], false);
+    assert_eq!(deferred["outbox_generation"], Value::Null);
+    assert_eq!(state_of(&writer, "p"), ("applied".to_owned(), None));
+    let hash: String = writer
+        .query_row(
+            "select payload_hash from guard_review_outbox_events where stream_sequence=1",
+            [],
+            |r| r.get(0),
+        )
+        .expect("outbox hash");
+    assert!(hash.is_empty(), "refusal after BEGIN finalized outbox");
+    writer
+        .execute("update workspace_assessment_runs set dirty_generation = 1", [])
+        .expect("restore run");
     let completed = evaluate(&verification);
     assert_eq!(completed["status"], "ok");
     assert_eq!(completed["payload"], true);

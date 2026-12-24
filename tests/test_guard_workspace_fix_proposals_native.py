@@ -425,8 +425,9 @@ def test_native_budget_refusal_only_reads_the_proposal_list(monkeypatch: pytest.
 
 
 @pytest.mark.parametrize("committed", [False, True])
+@pytest.mark.parametrize("framed", [False, True])
 def test_uncertain_verification_reply_lists_only_authoritative_rows(
-    monkeypatch: pytest.MonkeyPatch, committed: bool
+    monkeypatch: pytest.MonkeyPatch, committed: bool, framed: bool
 ) -> None:
     monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
 
@@ -438,7 +439,8 @@ def test_uncertain_verification_reply_lists_only_authoritative_rows(
     run_id = "r2" if committed else None
     row = _row(state=state, verification_run_id=run_id, verified_at_ms=40 if committed else None)
     error = _unavailable("native_guard_store_unavailable")
-    error.missing_transport_frame = True
+    error.missing_transport_frame = not framed
+    error.uncertain_frame = framed
     store = _Store([True, error, {"items": [row], "next": None}])
     listed = fixes.list_proposals(store, KEYS, now_ms=40)
     assert [(item["state"], item["verification_run_id"]) for item in listed] == [(state, run_id)]
