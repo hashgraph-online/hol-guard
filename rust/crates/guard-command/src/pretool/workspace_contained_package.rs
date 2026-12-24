@@ -320,7 +320,7 @@ pub(super) fn local_package_work(
             return true;
         }
         let Some(executable) = segment.executable.as_deref() else {
-            return false;
+            return super::status::only_binds(model, segment);
         };
         let name = super::super::executable_basename(executable).to_ascii_lowercase();
         // Which project a manager works on is the directory the chain stands

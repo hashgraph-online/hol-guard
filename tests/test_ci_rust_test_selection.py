@@ -93,12 +93,18 @@ def test_unit_tests_that_start_the_built_runtime_run_where_it_is_built() -> None
     # A new user belongs in RUNTIME_PROGRAM_MODULES: the library checks compile
     # no program, so its tests would fail there.
     assert users == {
+        "contained_overlay_box_live_tests.rs",
+        "contained_overlay_box_tests.rs",
         "contained_pin_check_tests.rs",
         "contained_pin_check_box_tests.rs",
         "contained_workspace_sink_launcher.rs",
         "contained_workspace_sink_entry_run_tests.rs",
     }
-    assert RUNTIME_PROGRAM_MODULES == ("contained_pin_check", "contained_workspace_sink::wrapper::entry_run_tests")
+    assert RUNTIME_PROGRAM_MODULES == (
+        "contained_overlay_box",
+        "contained_pin_check",
+        "contained_workspace_sink::wrapper::entry_run_tests",
+    )
 
 
 @pytest.mark.parametrize("check", ["clippy", "test-command-3", "test-runtime-5", "core", ""])

@@ -92,8 +92,11 @@ mod contained_wrapper_plan;
 mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
+mod nested_project;
+mod nested_spelling;
 mod readonly_sink_shape;
-#[cfg(target_os = "linux")]
+// Retain the package-link detection characterization without granting authority.
+#[cfg(all(test, target_os = "linux"))]
 mod shared_packages;
 #[cfg(target_os = "linux")]
 mod venv_links;
@@ -101,9 +104,10 @@ pub mod windows_workspace;
 #[cfg(unix)]
 pub(crate) use contained_wrapper_plan::leading_cd_target;
 pub use contained_wrapper_plan::{
-    contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
-    ContainedWrapperPlan, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON,
-    CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
+    contained_wrapper_plan, contained_written_script, ContainedOutput, ContainedWorktreeAdd,
+    ContainedWrapperCore, ContainedWrapperPlan, ContainedWrittenScript, CONTAINED_PUBLISH_REASON,
+    CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
+    CONTAINED_WRITTEN_SCRIPT_REASON,
 };
 
 /// Whether `program <arguments>` is a matcher stage the contained sink may
@@ -146,7 +150,7 @@ pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
 mod which_on_path;
 mod windows_escaped_paths;
-mod workspace_contained;
+pub(crate) mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
@@ -208,6 +212,7 @@ pub(crate) mod git_grep;
 pub(crate) mod git_hash_object;
 mod git_init_chain;
 pub(crate) mod git_init_target;
+mod git_merge_driver;
 pub(crate) mod git_merge_file_read;
 pub(crate) mod git_merge_tree_read;
 mod git_message_text;
@@ -1162,7 +1167,7 @@ fn pathspec_magic_path(value: &str) -> &str {
     path.strip_prefix(':').unwrap_or(path)
 }
 
-fn destructive_command(value: &str) -> bool {
+pub(crate) fn destructive_command(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     if root_removal::removes_a_root(&lowered) {
         return true;

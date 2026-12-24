@@ -8,8 +8,7 @@
 //! status and body from that answer.
 
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
@@ -29,6 +28,16 @@ mod evidence;
 pub(super) use evidence::Dispatch as EvidenceDispatch;
 #[path = "daemon_edge_library_legacy.rs"]
 pub(crate) mod legacy;
+
+#[path = "daemon_edge_library_host.rs"]
+mod host;
+#[cfg(all(test, unix))]
+use host::MAX_HOST_PHASES;
+#[cfg(all(test, unix))]
+pub(in crate::daemon_edge) use host::{host_args, read_host_start};
+pub(in crate::daemon_edge) use host::{
+    restart_publishers, restart_requested_since, run_host, wait_or_restart,
+};
 
 #[path = "daemon_edge_library_transport.rs"]
 mod transport;
@@ -217,6 +226,18 @@ fn retire_resident(guard_home: &str, resident: &Arc<Resident>) {
     }
 }
 
+/// Stops the resident serving `guard_home`; the next call starts another.
+fn retire_current(guard_home: &str) {
+    let current = residents()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(guard_home)
+        .cloned();
+    if let Some(resident) = current {
+        retire_resident(guard_home, &resident);
+    }
+}
+
 pub(super) fn has_pending_evidence(config: &ReadConfig) -> bool {
     config
         .evidence_dispatch
@@ -363,85 +384,6 @@ fn start_resident_with_evidence_timeout(
         .get_or_init(|| EvidenceDispatch::start(guard_home, config.store_source()))
         .clone();
     spawn_library(command, evidence, evidence_timeout, 1, |_, _| true, || {})
-}
-
-/// The CLI arguments for the worker host.
-pub(in crate::daemon_edge) fn host_args(guard_home: &str) -> [String; 4] {
-    [
-        "desktop".to_owned(),
-        "daemon-workers".to_owned(),
-        "--guard-home".to_owned(),
-        guard_home.to_owned(),
-    ]
-}
-
-/// Runs the worker host until it exits and returns `None` when it could not
-/// be started. Its standard input stays open while this process lives.
-/// `ready` hears once the host has made its first policy publication.
-pub(in crate::daemon_edge) fn run_host(
-    config: &ReadConfig,
-    ready: Option<mpsc::Sender<()>>,
-) -> Option<()> {
-    let (argv, guard_home, cwd) = config.cli()?;
-    let (program, prefix) = argv.split_first()?;
-    let mut command = Command::new(program);
-    command
-        .args(prefix)
-        .args(host_args(guard_home))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
-    }
-    isolate_group(&mut command);
-    let mut child = command.spawn().ok()?;
-    // Held, never written: the host stops when this end closes.
-    let _input = child.stdin.take();
-    if let Some(output) = child.stdout.take() {
-        let journal = std::path::PathBuf::from(guard_home);
-        let _ = thread::Builder::new()
-            .name("daemon-worker-host-output".into())
-            .spawn(move || {
-                let mut lines = BufReader::new(output);
-                read_host_start(&mut lines, &journal, ready);
-                // Anything later is drained so the host never blocks on it.
-                let _ = std::io::copy(&mut lines, &mut std::io::sink());
-            });
-    }
-    let _ = child.wait();
-    Some(())
-}
-
-/// The most start steps one host may journal before it says `ready`.
-const MAX_HOST_PHASES: usize = 16;
-
-/// Reads the host's start lines up to `ready`. Each `phase <step>` line is
-/// journaled as `host_<step>`, so a slow start names the step that spent it;
-/// `ready` is heard once, and any other line ends the start without it.
-pub(in crate::daemon_edge) fn read_host_start(
-    lines: &mut impl BufRead,
-    guard_home: &std::path::Path,
-    ready: Option<mpsc::Sender<()>>,
-) {
-    let mut line = String::new();
-    for _ in 0..=MAX_HOST_PHASES {
-        line.clear();
-        if !matches!(lines.read_line(&mut line), Ok(read) if read > 0) {
-            return;
-        }
-        let text = line.trim_end();
-        if text == "ready" {
-            if let Some(ready) = ready {
-                let _ = ready.send(());
-            }
-            return;
-        }
-        let Some(step) = text.strip_prefix("phase ") else {
-            return;
-        };
-        super::lifecycle::record(guard_home, &format!("host_{step}"), None, None, None);
-    }
 }
 
 fn stop(mut child: Child) {

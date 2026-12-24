@@ -44,6 +44,7 @@ pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
 pub mod browser_driver_observe;
+mod browser_element_target;
 pub mod browser_first_party_drivers;
 pub mod browser_guard_origin;
 pub mod browser_hook_mcp;
@@ -265,7 +266,7 @@ mod home_path_text;
 mod home_path_text_parity_tests;
 pub mod homebrew_intent;
 pub mod hook_config_risk;
-#[cfg(unix)]
+#[cfg_attr(windows, allow(dead_code))]
 mod host_trigger_catalog;
 mod inline_shell_quoting;
 pub mod jsonc;
@@ -365,6 +366,7 @@ pub mod runtime_artifact_identity;
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
 pub mod secret_path_probe;
+pub mod secret_path_walk;
 mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
@@ -706,6 +708,7 @@ mod harness_profile_decision_tests;
 pub mod harness_profile_set;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
+pub use hook_adapter_redact::redacted_tool_input;
 #[path = "adapters/hook/hook_adapter_secret_path.rs"]
 mod hook_adapter_secret_path;
 #[cfg(all(test, unix))]
@@ -728,6 +731,8 @@ pub mod js_semver;
 pub mod linux_artifact_supply_chain;
 #[cfg(any(unix, windows))]
 pub mod local_mcp_stdio;
+#[cfg(all(unix, test))]
+mod local_mcp_stdio_launch_tests;
 #[cfg(all(unix, test))]
 mod local_mcp_stdio_tests;
 pub mod mcp_decision;

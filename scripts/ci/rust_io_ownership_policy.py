@@ -83,6 +83,8 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
         "src/codex_plugin_scanner/guard/native_resident_client.py",
         "src/codex_plugin_scanner/guard/native_runtime_resilience.py",
         "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
+        # stat() only tells whether the launcher file changed; no decision.
+        "src/codex_plugin_scanner/guard/hook_launch_trace.py",
         # Thin adapter over `daemon-manage --stdin`: private auth read and lock handles only.
         "src/codex_plugin_scanner/guard/native_daemon_manage.py",
         # Interpreter bootstrap identity only; no policy or command decisions.
@@ -93,6 +95,9 @@ _TRANSPORT_IDENTITY_PATHS: Final = frozenset(
 )
 _TRANSPORT_INTEGRITY_PATHS: Final = frozenset(
     {
+        # Bundle pages only reassemble bytes against the resident snapshot digest.
+        # They never determine a signature, key restriction, or policy decision.
+        "src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py",
         # Reassembled resident fragments are bound by the native result digest.
         "src/codex_plugin_scanner/guard/native_rich_command_model.py",
         "src/codex_plugin_scanner/guard/native_context.py",
@@ -147,6 +152,8 @@ _TRANSPORT_AUTHORITY_PATHS: Final = frozenset(
 )
 _TRANSPORT_DECODE_PATHS: Final = frozenset(
     {
+        # Decode only bounded native trust-bundle page bytes and the matched JSON envelope.
+        "src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py",
         # Strict DTO decoding of request-bound rich parser replies; semantics are native.
         "src/codex_plugin_scanner/guard/native_rich_command_model.py",
         "src/codex_plugin_scanner/guard/native_hook_edge.py",

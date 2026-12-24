@@ -14,7 +14,11 @@ on:
       - 'scripts/refresh_extension_artifacts.py'
       - 'scripts/ci/native_cache_environment.py'
       - 'scripts/ci/fast_native_runtime.py'
+      - 'scripts/ci/darwin_cross.py'
+      - 'scripts/ci/zig-requirements.txt'
+      - 'scripts/ci/artifact_download.py'
       - 'scripts/ci/compiler_state.py'
+      - 'scripts/ci/source_ids.py'
       - 'scripts/ci/rust_test_state.py'
       - 'scripts/ci/rust_test_selection.py'
       - 'scripts/ci/rust_test_compiler.sh'
@@ -29,14 +33,14 @@ on:
       - '.github/actions/ci-job-macos-native-runtime/**'
       - '.github/actions/ci-job-windows-native-runtime/**'
       - '.github/actions/ci-job-windows-native-tests/**'
+      - '.github/actions/ci-job-rust-workspace/**'
       - 'scripts/ci/windows_native_tests.py'
+      - 'scripts/release/workspace_opt_profile.py'
       - 'scripts/ci/rust_test_archive_inputs.py'
       - '.github/workflows/ci.yml'
       - '.github/workflows/native-ci-cache-warm.yml'
 
 permissions:
-  # Finding out whether main's saved compiler state is still recent.
-  actions: read
   contents: read
 
 # Finish the current warm build and retain only the latest pending push.
@@ -62,12 +66,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-native-command-build
+        with:
+          prepare-directory: "false"
 
   macos:
     runs-on: macos-latest
-    # Matches ci.yml macos-native-runtime (25): the warmer must finish the same
+    # Matches ci.yml macos-native-runtime (40): the warmer must finish the same
     # cold crate-graph compile to seed the namespace on main.
-    timeout-minutes: 25
+    timeout-minutes: 40
     concurrency:
       group: native-ci-build-${{ github.sha }}-macos
       queue: max
@@ -109,140 +115,3 @@ jobs:
       - uses: ./.github/actions/ci-job-windows-native-tests
         with:
           suite: ${{ matrix.suite }}
-
-  # These three jobs save the compiler state that ordinary pull requests build
-  # from. macOS has none, because building without it is faster there. Each state is made from nothing, so files for removed code never pile
-  # up, and is made again only when main's newest one is three hours old.
-  pull-request-state:
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, windows-latest]
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
-        with:
-          python-version: "3.12"
-      - name: Check whether main's saved state is still recent
-        id: state
-        shell: bash
-        env:
-          FAMILY: ${{ matrix.runner == 'ubuntu-24.04' && 'evaluators-v2' || 'runtime' }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/fast-native-runtime
-        if: steps.state.outputs.fresh != 'true'
-        with:
-          save-state: "true"
-          evaluators: ${{ matrix.runner == 'ubuntu-24.04' }}
-          build-sha: ${{ github.sha }}
-
-  pull-request-rust-test-state:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        partition: [runtime, command, core]
-    env:
-      # Repeat the flags that ordinary pull requests compile each package with.
-      HOL_GUARD_CI_FAST_NATIVE: 'true'
-      HOL_GUARD_CI_COMMAND_LIBRARY: ${{ matrix.partition == 'command' && 'optimized' || 'unoptimized' }}
-      HOL_GUARD_CI_SCCACHE: 'off'
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
-        with:
-          python-version: "3.12"
-      - name: Check whether main's saved state is still recent
-        id: state
-        shell: bash
-        env:
-          FAMILY: rust-tests-${{ matrix.partition }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
-      # The profile and compiler steps repeat the required Rust workspace job.
-      # A contract test keeps the two alike.
-      - name: Configure the checked test profile
-        if: steps.state.outputs.fresh != 'true'
-        shell: bash -e {0}
-        run: |
-          echo "CARGO_PROFILE_TEST_OPT_LEVEL=1" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only" >> "$GITHUB_ENV"
-      - name: Install the pinned Rust toolchain and trust bindings
-        if: steps.state.outputs.fresh != 'true'
-        shell: bash
-        run: |
-          python scripts/refresh_extension_artifacts.py --trust-only
-          rustup toolchain install 1.89.0 --profile minimal
-          rustup default 1.89.0
-      - name: Route workspace crates through the test compiler
-        if: steps.state.outputs.fresh != 'true'
-        shell: bash -e {0}
-        run: |
-          wrapper_hash="$(sha256sum scripts/ci/rust_test_compiler.sh | cut -d ' ' -f 1)"
-          wrapper="$RUNNER_TEMP/hol-guard-rust-test-$wrapper_hash"
-          install -m 0755 scripts/ci/rust_test_compiler.sh "$wrapper"
-          echo "RUSTC_WORKSPACE_WRAPPER=$wrapper" >> "$GITHUB_ENV"
-          bash scripts/ci/setup_test_linker.sh
-      - name: Compile the tests
-        if: steps.state.outputs.fresh != 'true'
-        env:
-          PARTITION: ${{ matrix.partition }}
-        shell: bash
-        run: python scripts/ci/rust_test_state.py --check "test-$PARTITION"
-      - uses: ./.github/actions/save-compiler-state
-        if: steps.state.outputs.fresh != 'true'
-        with:
-          family: rust-tests-${{ matrix.partition }}
-          directory: rust/target/debug
-
-  pull-request-windows-test-state:
-    runs-on: windows-latest
-    timeout-minutes: 65
-    strategy:
-      fail-fast: false
-      matrix:
-        suite: [runtime, command]
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
-        with:
-          python-version: "3.12"
-      - name: Check whether main's saved state is still recent
-        id: state
-        shell: bash
-        env:
-          FAMILY: windows-tests-${{ matrix.suite }}
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
-      - name: Compile the tests as a pull request does
-        if: steps.state.outputs.fresh != 'true'
-        shell: pwsh
-        env:
-          PYTHONUTF8: '1'
-          SUITE: ${{ matrix.suite }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          python scripts/refresh_extension_artifacts.py --trust-only
-          rustup toolchain install 1.89.0 --profile minimal
-          rustup default 1.89.0
-          $optConfig = Join-Path $env:RUNNER_TEMP 'workspace-opt.toml'
-          python scripts/release/workspace_opt_profile.py --opt-level 0 --output $optConfig
-          python scripts/ci/windows_native_tests.py build --suite $env:SUITE --directory rust/target/windows-native-tests --config $optConfig --incremental
-      - uses: ./.github/actions/save-compiler-state
-        if: steps.state.outputs.fresh != 'true'
-        with:
-          family: windows-tests-${{ matrix.suite }}
-          directory: rust/target/release

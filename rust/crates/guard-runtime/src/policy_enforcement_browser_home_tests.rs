@@ -85,27 +85,24 @@ fn the_launch_is_read_from_the_home_the_hook_reports() {
 }
 
 #[test]
-fn a_product_browser_cannot_bypass_guard_site_decisions() {
+fn a_product_browser_only_skips_a_second_question_for_a_named_navigation() {
     let home = tempfile::tempdir().expect("harness home");
     std::fs::create_dir(home.path().join("project")).expect("project");
     let reported = home.path().to_str().expect("printable");
     let reason = |mode: &str, tool: &str| {
-        let result = call_through_hook(
-            home.path(),
-            reported,
-            mode,
-            tool,
-            json!({"url": "https://shop.example/cart", "tabId": 1}),
-        );
-        assert_ne!(result.minimum_action, "allow", "{tool} {mode}");
-        result.reason_code
+        let input = json!({"url": "https://shop.example/cart", "tabId": 1});
+        call_through_hook(home.path(), reported, mode, tool, input).reason_code
     };
     for tool in [
         "mcp__Claude_Browser__navigate",
         "mcp__claude-in-chrome__navigate",
     ] {
-        for mode in ["default", "acceptEdits", "plan", "bypassPermissions"] {
-            assert_ne!(reason(mode, tool), "native_browser_routine");
+        for mode in ["default", "acceptEdits", "plan"] {
+            assert_eq!(reason(mode, tool), "native_browser_routine", "{tool}");
+        }
+        // The product does not ask in these modes.
+        for mode in ["auto", "bypassPermissions", "dontAsk"] {
+            assert_ne!(reason(mode, tool), "native_browser_routine", "{tool}");
         }
     }
 
@@ -200,4 +197,50 @@ fn a_tool_still_running_the_old_server_is_told_to_restart() {
     let mut result = generic_result("review");
     assert!(super::browser::lift_unless_restart(&mut result, None));
     assert_eq!(result.minimum_action, "allow");
+}
+
+#[test]
+fn a_saved_site_block_keeps_the_hook_review() {
+    let home = tempfile::tempdir().expect("harness home");
+    std::fs::create_dir(home.path().join("project")).expect("project");
+    let guard_home = home.path().join(".hol-guard");
+    std::fs::create_dir(&guard_home).expect("guard home");
+    let state = json!({"mcpServers": {"playwright": {
+        "command": "npx",
+        "args": ["@playwright/mcp@latest"],
+    }}});
+    std::fs::write(home.path().join(".claude.json"), state.to_string()).expect("state");
+    let reported = home.path().to_str().expect("printable");
+    let _guard = guard_command::browser_guard_origin::scope_call_guard_home(guard_home.to_str());
+    let open = |tool: &str| {
+        let input = json!({"url": "https://shop.example.test/cart"});
+        call_through_hook(home.path(), reported, "default", tool, input)
+    };
+    let tools = [
+        "mcp__playwright__browser_navigate",
+        "mcp__Claude_Browser__navigate",
+    ];
+    for tool in tools {
+        assert_eq!(open(tool).reason_code, "native_browser_routine", "{tool}");
+    }
+    let selectors =
+        crate::browser_site_deny::call_deny_selectors(None, Some("https://shop.example.test/cart"));
+    let store = rusqlite::Connection::open(guard_home.join("guard.db")).expect("store");
+    store
+        .execute_batch(
+            "create table policy_decisions (harness text not null, scope text not null, \
+             artifact_id text, artifact_hash text, action text not null, expires_at text)",
+        )
+        .expect("schema");
+    store
+        .execute(
+            "insert into policy_decisions values ('claude-code', 'artifact', ?1, null, 'block', null)",
+            [&selectors[0]],
+        )
+        .expect("block");
+    for tool in tools {
+        let kept = open(tool);
+        assert_ne!(kept.reason_code, "native_browser_routine", "{tool}");
+        assert_ne!(kept.minimum_action, "allow", "{tool}");
+    }
 }

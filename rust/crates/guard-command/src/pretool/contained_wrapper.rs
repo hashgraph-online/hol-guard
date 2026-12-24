@@ -178,6 +178,16 @@ fn within(target: &std::path::Path, root: &std::path::Path) -> bool {
     target.starts_with(root)
 }
 
+/// Whether the command enters a project inside `workspace` and stays there,
+/// which roots its run as a sibling repository does (`nested_project`).
+pub(super) fn enters_nested(
+    model: &CanonicalCommandV1,
+    workspace: &std::path::Path,
+    home: &str,
+) -> bool {
+    super::nested_project::nested_project(&model.normalized_text, workspace, home).is_some()
+}
+
 /// Whether the sink peels a relative leading `cd` into the workspace: only on
 /// Windows, and only when `&&` joins it to the next command
 /// (`peel_contained_wrapper`).
@@ -302,7 +312,7 @@ pub(super) fn sink_peels_leading_cd(
         return false;
     };
     let target = std::path::PathBuf::from(target);
-    let inside = within(&target, &cwd);
+    let inside = within(&target, &cwd) && !enters_nested(model, &cwd, home);
     let operand = first.arguments.first().map_or("", String::as_str);
     let relative = !operand.starts_with(['/', '~']);
     let sequenced = model.segments.get(1).is_some_and(|next| {
@@ -348,7 +358,8 @@ pub(super) fn contained_core_in(
         let target = super::segment_proof::verified_cwd_compound_context(model, context)?;
         let workspace = std::fs::canonicalize(context.cwd?).ok()?;
         let target = std::path::Path::new(&target);
-        let inside = within(target, &workspace);
+        let inside =
+            within(target, &workspace) && !enters_nested(model, &workspace, context.home_dir?);
         let sibling = project_root(target, context.home_dir?, roots);
         if !inside && sibling.is_none() {
             return None;

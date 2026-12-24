@@ -77,13 +77,18 @@ def test_loading_the_helper_keeps_the_ci_package_importable() -> None:
 
 
 def test_only_ordinary_pull_requests_use_the_linux_wheel() -> None:
-    evaluators = load_ci_workflow()["jobs"]["native-command-evaluators"]["steps"]
+    jobs = load_ci_workflow()["jobs"]
+    linux = jobs["dashboard-integration-wheel"]["steps"]
     windows = composite_action_steps("ci-job-windows-installed-wheel")
-    built = [step for step in evaluators if "portable" in step.get("name", "")]
+    built = [step for step in linux if "portable" in step.get("name", "")]
     downloaded = [step for step in windows if "portable" in step.get("name", "")]
     assert len(built) == 2
     assert len(downloaded) == 1
     assert [step["if"] for step in [*built, *downloaded]] == [FAST, "steps.portable-wheel.outcome == 'success'", FAST]
+    assert "dashboard-integration-wheel" in jobs["windows-installed-wheel"]["needs"]
+    # Cached evaluators name another commit, and Windows accepts only its own.
+    assert 'if [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; then' in built[0]["run"]
+    assert 'HOL_GUARD_BUNDLE_SOURCE_SHA="$GITHUB_SHA" uv build --wheel' in built[0]["run"]
     seal = next(step["run"] for step in windows if "portable_wheel.py" in step.get("run", ""))
     # Main and the release pull request still build the wheel on Windows.
     reuse, build = seal.split("if (-not $pureWheel) {", 1)
@@ -95,9 +100,13 @@ def test_only_ordinary_pull_requests_use_the_linux_wheel() -> None:
 
 
 def test_a_lost_linux_wheel_never_blocks_a_job() -> None:
-    evaluators = load_ci_workflow()["jobs"]["native-command-evaluators"]["steps"]
+    jobs = load_ci_workflow()["jobs"]
+    linux = jobs["dashboard-integration-wheel"]["steps"]
     windows = composite_action_steps("ci-job-windows-installed-wheel")
-    shared = [step for step in [*evaluators, *windows] if "portable" in step.get("name", "")]
+    # The wait is for speed alone: a failed Linux job still lets Windows build.
+    assert "dashboard-integration-wheel" not in jobs["windows-installed-wheel"]["if"]
+    assert "!cancelled()" in jobs["windows-installed-wheel"]["if"]
+    shared = [step for step in [*linux, *windows] if "portable" in step.get("name", "")]
     assert len(shared) == 3
     assert all(step["continue-on-error"] is True for step in shared)
     # A rerun of the job uploads the wheel again under the same name.

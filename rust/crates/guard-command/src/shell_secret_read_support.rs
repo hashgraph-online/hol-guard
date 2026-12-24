@@ -145,7 +145,7 @@ const SECRET_PATH_TEXT_MARKERS: &[(&str, &str)] = &[
     (".git-credentials", "Git credential store"),
 ];
 
-fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
+pub(crate) fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
     static M: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -186,7 +186,7 @@ fn sensitive_basename_labels() -> &'static BTreeMap<&'static str, &'static str> 
         .collect()
     })
 }
-fn sensitive_basename_keywords() -> &'static [&'static str] {
+pub(crate) fn sensitive_basename_keywords() -> &'static [&'static str] {
     &[
         "private_key",
         "private-key",
@@ -195,7 +195,7 @@ fn sensitive_basename_keywords() -> &'static [&'static str] {
         "wallet-key",
     ]
 }
-fn redacted_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
+pub(crate) fn redacted_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
     static M: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -208,7 +208,7 @@ fn redacted_basename_labels() -> &'static BTreeMap<&'static str, &'static str> {
         .collect()
     })
 }
-fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str> {
+pub(crate) fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str> {
     static M: OnceLock<BTreeMap<&'static str, &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -225,7 +225,8 @@ fn sensitive_directory_labels() -> &'static BTreeMap<&'static str, &'static str>
 /// client picks, so no fixed basename can anchor them: an AWS SSO token cache
 /// and a gcloud account directory are both named after the account. Git's
 /// cache helper keeps a socket that hands out what it holds to any caller.
-fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'static str)] {
+pub(crate) fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'static str)]
+{
     const AWS_SSO: &[&str] = &[".aws", "sso"];
     const GCLOUD_LEGACY: &[&str] = &["gcloud", "legacy_credentials"];
     const GIT_CACHE: &[&str] = &[".cache", "git", "credential"];
@@ -238,7 +239,8 @@ fn sensitive_directory_sequences() -> &'static [(&'static [&'static str], &'stat
         (GIT_CACHE, "Git credential cache"),
     ]
 }
-fn sensitive_suffix_labels() -> &'static BTreeMap<&'static [&'static str], &'static str> {
+pub(crate) fn sensitive_suffix_labels() -> &'static BTreeMap<&'static [&'static str], &'static str>
+{
     static M: OnceLock<BTreeMap<&'static [&'static str], &'static str>> = OnceLock::new();
     M.get_or_init(|| {
         [
@@ -305,7 +307,7 @@ fn sensitive_suffix_labels() -> &'static BTreeMap<&'static [&'static str], &'sta
 /// Basename extensions that name a key or certificate bundle whatever the
 /// file is called. `.pem` is left out: it is as often a public certificate as
 /// a private key, and `private-key.pem` is already a sensitive basename.
-fn sensitive_extension_labels() -> &'static [(&'static str, &'static str)] {
+pub(crate) fn sensitive_extension_labels() -> &'static [(&'static str, &'static str)] {
     &[
         (".pfx", "keystore or certificate bundle"),
         (".p12", "keystore or certificate bundle"),
@@ -499,6 +501,8 @@ pub(crate) fn classify_request_secret_path(
     classify_secret_path_profile(path, cwd, home_dir, true)
 }
 
+// A new rule here must also be reflected in `is_ordinary` in
+// secret_path_walk.rs, which skips this check for a name no rule can match.
 fn classify_secret_path_profile(
     path: &str,
     cwd: Option<&Path>,

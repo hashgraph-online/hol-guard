@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Mapping
+from typing import TypeVar
 
 from scripts.ci.python_capability_cleanup_flow import _ScopeBindingFlow
 from scripts.ci.python_capability_cleanup_static import (
@@ -21,11 +22,17 @@ from scripts.ci.python_capability_cleanup_static import (
     _StaticValue,
 )
 
+_T = TypeVar("_T")
+
+
+def _without(values: Mapping[str, _T], names: frozenset[str]) -> dict[str, _T]:
+    return {name: value for name, value in values.items() if name not in names}
+
 
 class _StaticScopeAnalysis:
     """Collect static bindings without allowing sibling lexical scopes to leak."""
 
-    def __init__(self, tree: ast.Module, module: str = "") -> None:
+    def __init__(self, tree: ast.Module, module: str = "", *, compute_callsites: bool = True) -> None:
         self.tree = tree
         self.module = module
         self.function_exports: dict[str, dict[str, _FunctionIdentity | None]] = {}
@@ -38,7 +45,8 @@ class _StaticScopeAnalysis:
         self._walk(tree, self.root)
         for scope in self.scopes:
             self._finalize(scope)
-        self._compute_callsite_bindings()
+        if compute_callsites:
+            self._compute_callsite_bindings()
 
     def function_identity(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> _FunctionIdentity:
         return self.module, id(node)
@@ -150,13 +158,12 @@ class _StaticScopeAnalysis:
                 module_bindings = parent.merged_module_bindings if parent is not None else {}
             if isinstance(scope.node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 parameters = _function_parameters(scope.node)
-                for parameter in parameters:
-                    bindings = {**bindings, parameter: None}
-                    sequences = {**sequences, parameter: None}
-                    import_aliases.discard(parameter)
-                    importlib_aliases.discard(parameter)
-                    function_bindings = {**function_bindings, parameter: None}
-                    module_bindings = {**module_bindings, parameter: None}
+                bindings = _without(bindings, parameters)
+                sequences = _without(sequences, parameters)
+                import_aliases -= parameters
+                importlib_aliases -= parameters
+                function_bindings = _without(function_bindings, parameters)
+                module_bindings = _without(module_bindings, parameters)
             flow = _ScopeBindingFlow(
                 self,
                 scope,
