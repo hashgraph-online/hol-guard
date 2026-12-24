@@ -34,7 +34,10 @@ fn only_a_command_that_can_use_the_environment_asks_early() {
         "./run.sh",
         "bash run.sh",
     ] {
-        assert!(uses_environment(command, &root, &environments), "{command}");
+        assert!(
+            uses_environment(command, std::slice::from_ref(&root), &environments),
+            "{command}"
+        );
     }
     for command in [
         "npm test",
@@ -44,7 +47,7 @@ fn only_a_command_that_can_use_the_environment_asks_early() {
         "cargo build",
     ] {
         assert!(
-            !uses_environment(command, &root, &environments),
+            !uses_environment(command, std::slice::from_ref(&root), &environments),
             "{command}"
         );
     }
@@ -56,10 +59,14 @@ fn past_a_read_bound_a_command_may_use_python() {
     let large = "#\n".repeat(40 * 1024);
     std::fs::write(root.join("large.sh"), &large).unwrap();
     std::fs::write(root.join("large.log"), &large).unwrap();
-    assert!(uses_environment("./large.sh", &root, &environments));
+    assert!(uses_environment(
+        "./large.sh",
+        std::slice::from_ref(&root),
+        &environments
+    ));
     assert!(!uses_environment(
         "grep value large.log",
-        &root,
+        std::slice::from_ref(&root),
         &environments
     ));
     let many: Vec<_> = (0..=MAX_SCRIPTS).map(|n| format!("part-{n}.txt")).collect();
@@ -68,9 +75,120 @@ fn past_a_read_bound_a_command_may_use_python() {
     }
     assert!(uses_environment(
         &format!("cat {}", many.join(" ")),
-        &root,
+        std::slice::from_ref(&root),
         &environments
     ));
+}
+
+/// A private home with the session's repository and one beside it. `/tmp`, as
+/// the place of a sibling repository is judged by its path.
+struct Beside(PathBuf);
+
+impl Beside {
+    fn new(name: &str) -> Self {
+        let home = Path::new("/tmp").join(format!("guard-venv-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for repository in ["work/app", "work/other"] {
+            let git = home.join(repository).join(".git");
+            std::fs::create_dir_all(&git).unwrap();
+            std::fs::write(git.join("config"), "[core]\n\tbare = false\n").unwrap();
+        }
+        std::fs::create_dir(home.join("work/other/web")).unwrap();
+        Self(home.canonicalize().unwrap())
+    }
+
+    /// Gives a repository an environment that holds one package file. With
+    /// `linked` the file is shared with a store and no `RECORD` lists it.
+    fn environment(&self, repository: &str, linked: bool) {
+        let environment = self.0.join(repository).join(".venv");
+        let site = environment.join("lib/python3.12/site-packages/sample");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::write(environment.join("pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+        std::fs::write(site.join("core.py"), "VALUE = 1\n").unwrap();
+        if linked {
+            std::fs::hard_link(site.join("core.py"), self.0.join("store.py")).unwrap();
+        }
+    }
+
+    fn asks(&self, command: &str) -> bool {
+        let (home, cwd) = (self.0.to_str(), self.0.join("work/app"));
+        let context = PathContext::for_session(home, cwd.to_str(), None);
+        unreadable(Some(command), context)
+    }
+
+    fn other(&self) -> String {
+        self.0.join("work/other").to_str().unwrap().to_owned()
+    }
+}
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn a_box_in_another_project_does_not_ask_for_the_session_s_packages() {
+    let home = Beside::new("quiet");
+    home.environment("work/app", true);
+    let other = home.other();
+    let run = |then: &str| format!("cd {other} && {then}");
+    // No environment there, and then one the box can read.
+    assert!(!home.asks(&run("python3 tool.py")));
+    home.environment("work/other", false);
+    assert!(!home.asks(&run("python3 tool.py")));
+    assert!(!home.asks(&run("cd web && python3 tool.py")));
+    // The session's own project still asks.
+    assert!(home.asks("python3 tool.py"));
+}
+
+#[test]
+fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
+    let home = Beside::new("asks");
+    home.environment("work/other", true);
+    let other = home.other();
+    std::fs::write(format!("{other}/Makefile"), "check:\n\tpytest -q\n").unwrap();
+    std::fs::write(format!("{other}/web/run.sh"), "python3 -m tool\n").unwrap();
+    std::fs::write(home.0.join("work/app/quiet.sh"), "python3 -m tool\n").unwrap();
+    std::fs::write(format!("{other}/quiet.sh"), "echo built\n").unwrap();
+    for then in [
+        "python3 tool.py",
+        "make check",
+        "cd web && ./run.sh",
+        "bash web/run.sh",
+    ] {
+        assert!(home.asks(&format!("cd {other} && {then}")), "{then}");
+    }
+    assert!(home.asks("cd ~/work/other && make check"));
+    // A command there with no sign of Python keeps its route, and a script of
+    // the same name in the session's project says nothing about it.
+    for then in ["node --test a.test.js", "./quiet.sh"] {
+        assert!(!home.asks(&format!("cd {other} && {then}")), "{then}");
+    }
+    // More folders than are followed may hide a use of Python.
+    let enter = |count: usize| -> String {
+        let steps: String = (0..count).map(|n| format!("cd {other}/d{n} && ")).collect();
+        format!("cd {other} && {steps}node --test a.test.js")
+    };
+    let folders = |count| entered_folders(&enter(count), &home.0, Path::new(&other), &home.0);
+    assert_eq!(folders(MAX_FOLDERS - 1).unwrap().len(), MAX_FOLDERS);
+    assert_eq!(folders(MAX_FOLDERS), None);
+    assert!(!home.asks("python3 tool.py"), "the session's own project");
+}
+
+/// Below the root of the other repository a relative `cd` names no certain
+/// folder for the launch, so the session's own packages are asked about.
+#[test]
+fn a_box_whose_folder_cannot_be_told_is_judged_by_the_session() {
+    let home = Beside::new("unknown");
+    home.environment("work/app", true);
+    let relative = "cd ../other/web && python3 tool.py";
+    let work = home.0.join("work/app");
+    assert_eq!(
+        crate::contained_box_fit::launch_root(relative, &work, &home.0),
+        None
+    );
+    assert!(home.asks(relative));
 }
 
 #[test]

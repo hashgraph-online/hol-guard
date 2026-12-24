@@ -118100,6 +118100,28 @@
       "harnesses": ["codex", "claude-code", "omp"]
     },
     {
+      "id": "entry-on-sibling-make-from-an-unlisted-linked-venv",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "cd ${HOME}/other-project && make -kC src"},
+      "cwd": "linked_venv_unlisted_repo",
+      "expect": "allow",
+      "contained_entry": true,
+      "linux_only": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
+      "id": "neg-entry-on-sibling-with-an-unlisted-linked-venv-make",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {"command": "cd ${HOME}/Code/linked-venv-unlisted-repo && make check"},
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "linux_only": true,
+      "harnesses": ["claude-code", "omp"]
+    },
+    {
       "id": "neg-entry-on-subshell-cd-back",
       "fix_area": "negative",
       "tool": "shell",

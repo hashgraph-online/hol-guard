@@ -1,6 +1,8 @@
 //! A box is chosen for a Python command only when it can read the
 //! workspace's installed packages. A command with no sign of using the
-//! environment keeps its route: the box hides what it cannot read.
+//! environment keeps its route: the box hides what it cannot read. A command
+//! that enters a repository beside the workspace runs in a box rooted there, so
+//! the packages of that repository are the ones asked about.
 
 use super::{PathContext, PreToolDecisionV1};
 use crate::restricted_pytest::venv_record::{environments, venv_links_admissible};
@@ -21,6 +23,9 @@ const PYTHON_TOOLS: [&str; 12] = [
 const MAX_SCRIPT: u64 = 64 * 1024;
 const MAX_SCRIPTS: usize = 32;
 const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
+/// The most folders one command is followed into. One that names more may use
+/// the environment.
+const MAX_FOLDERS: usize = 8;
 
 /// Turns a sandbox requirement into the ordinary review.
 pub(super) fn review_result(
@@ -64,15 +69,58 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
     else {
         return false;
     };
-    let environments = environments(&workspace);
+    // A folder that cannot be told, or may not hold a box, is judged as the
+    // session's own.
+    let entered = context.home_dir.map(Path::new).and_then(|home| {
+        let root = crate::contained_box_fit::launch_root(command, &workspace, home)?;
+        let root = crate::workspace_roots::workspace_admissible(&root, Some(home))?;
+        (root != workspace).then(|| (entered_folders(command, cwd, &root, home), root))
+    });
+    let (folders, root) = entered.unwrap_or_else(|| (Some(vec![cwd.to_path_buf()]), workspace));
+    let environments = environments(&root);
     !environments.is_empty()
-        && uses_environment(command, cwd, &environments)
-        && !venv_links_admissible(&workspace)
+        && folders.is_none_or(|folders| uses_environment(command, &folders, &environments))
+        && !venv_links_admissible(&root)
 }
 
-/// Whether `command`, or a script or task file it names, names Python, a
-/// program of one of `environments`, or one of their folders.
-fn uses_environment(command: &str, cwd: &Path, environments: &[PathBuf]) -> bool {
+/// The folders a command that runs in the box of `root` starts its programs
+/// from: `root` and every folder named after a `cd`, a `pushd` or a `-C`.
+/// `None` when they are too many to follow.
+fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Option<Vec<PathBuf>> {
+    let mut folders = vec![root.to_path_buf()];
+    let mut place = cwd.to_path_buf();
+    let mut change = None;
+    for word in words(command) {
+        if matches!(word, "cd" | "pushd" | "-C") {
+            change = Some(word);
+            continue;
+        }
+        if word.starts_with('-') {
+            continue;
+        }
+        let Some(change) = change.take() else {
+            continue;
+        };
+        let folder = match word.strip_prefix('~') {
+            Some(below) => home.join(below.trim_start_matches('/')),
+            None => place.join(word),
+        };
+        if change != "-C" {
+            place.clone_from(&folder);
+        }
+        if !folders.contains(&folder) {
+            if folders.len() == MAX_FOLDERS {
+                return None;
+            }
+            folders.push(folder);
+        }
+    }
+    Some(folders)
+}
+
+/// Whether `command`, or a script or task file it names in one of `folders`,
+/// names Python, a program of one of `environments`, or one of their folders.
+fn uses_environment(command: &str, folders: &[PathBuf], environments: &[PathBuf]) -> bool {
     let mut files = Vec::new();
     for word in words(command) {
         if names_python(word, environments) {
@@ -85,8 +133,10 @@ fn uses_environment(command: &str, cwd: &Path, environments: &[PathBuf]) -> bool
             "task" => &["Taskfile.yml", "Taskfile.yaml"],
             _ => &[],
         };
-        files.extend(tasks.iter().map(|name| cwd.join(name)));
-        files.push(cwd.join(word));
+        for folder in folders {
+            files.extend(tasks.iter().map(|name| folder.join(name)));
+            files.push(folder.join(word));
+        }
     }
     let (mut read, mut bytes) = (0usize, 0u64);
     for file in files {
