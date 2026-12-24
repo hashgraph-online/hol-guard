@@ -1622,6 +1622,22 @@ jobs:
           sudo npm install --global pnpm@9.15.9
           rg --version | head -n 1
           pnpm --version
+      # One case runs plain `pytest`, which the runner image does not have, and
+      # one runs Go, which the image keeps in a tool cache the box does not
+      # trust. Both go where a normal Linux install has them, owned by root. It
+      # is a fixture fix for this job only.
+      - name: Install pytest and Go where a normal Linux install has them
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends python3-pytest
+          sudo rm -rf /usr/local/go
+          sudo cp -R "$(go env GOROOT)" /usr/local/go
+          sudo chown -R root:root /usr/local/go
+          sudo chmod -R go-w /usr/local/go
+          echo "/usr/local/go/bin" >> "$GITHUB_PATH"
+          /usr/bin/pytest --version
+          /usr/local/go/bin/go version
       # The runner image leaves the global program and package folders open for
       # writing to everyone. A normal Linux install keeps them root-owned with
       # mode 755, and the box trusts a program folder only in that state, so
