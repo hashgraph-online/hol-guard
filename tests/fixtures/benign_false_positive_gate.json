@@ -2465,6 +2465,40 @@
       "expect": "not_allow"
     },
     {
+      "id": "neg-guard-overlay-box-starts-a-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "hol-guard overlay-box /tmp/w /tmp/u /tmp/k /tmp/m -- /bin/sh -c id"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-guard-runtime-overlay-box-starts-a-shell",
+      "fix_area": "shell",
+      "harnesses": [
+        "qoder",
+        "claude-code",
+        "codex",
+        "zcode",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "/usr/local/bin/hol-guard-runtime overlay-box /tmp/w /tmp/u /tmp/k /tmp/m -- /bin/sh -c id"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-guard-doctor-native-other-home",
       "fix_area": "shell",
       "harnesses": [

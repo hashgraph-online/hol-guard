@@ -59,6 +59,22 @@ fn only_the_runtime_itself_is_asked_to_mount_an_overlay() {
 }
 
 #[test]
+fn no_program_but_a_system_bubblewrap_is_a_backend_to_mount_for() {
+    // The shell is a system program too, and is still not a backend.
+    for program in ["/bin/sh", "/usr/bin/env", "bwrap", "/usr/local/bin/bwrap"] {
+        assert!(!is_overlay_backend(program), "{program}");
+        assert_eq!(trusted_overlay_backend(program), None, "{program}");
+    }
+    for program in OVERLAY_BACKENDS {
+        assert!(is_overlay_backend(program));
+        assert_eq!(
+            trusted_overlay_backend(program),
+            trusted_backend_executable(Path::new(program))
+        );
+    }
+}
+
+#[test]
 fn a_host_that_has_a_route_has_no_outage_and_another_names_one() {
     assert_eq!(box_outage().is_none(), route().is_some());
 }

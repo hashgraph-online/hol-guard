@@ -199,7 +199,9 @@ mod route;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
 use masks::{credential_masks, credential_masks_listing, Unreadable};
 pub use pins::PIN_CHECK_VERB;
-pub use route::{box_outage, BoxOutage, OVERLAY_BOX_VERB};
+pub use route::{
+    box_outage, is_overlay_backend, trusted_overlay_backend, BoxOutage, OVERLAY_BOX_VERB,
+};
 use route::{Overlays, Route};
 
 /// Whether the launch can list and hide every credential path under `root`.

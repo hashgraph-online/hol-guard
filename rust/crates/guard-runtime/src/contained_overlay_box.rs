@@ -13,6 +13,7 @@
 //! this too, and the sandbox is then unavailable.
 
 pub(crate) use guard_command::restricted_pytest::OVERLAY_BOX_VERB as VERB;
+use guard_command::restricted_pytest::{is_overlay_backend, trusted_overlay_backend};
 
 /// Exit code when the box was not started, as bubblewrap reports it.
 const START_FAILED: i32 = 1;
@@ -33,6 +34,9 @@ struct Overlay<'a> {
 }
 
 /// `overlay-box (<lower> <upper> <work> <merged>)+ -- <bwrap> <argument>…`.
+///
+/// Any caller can type this, so it starts bubblewrap from its system path and
+/// no other program.
 fn parse(arguments: &[String]) -> Option<(Vec<Overlay<'_>>, &[String])> {
     let [verb, rest @ ..] = arguments else {
         return None;
@@ -46,7 +50,7 @@ fn parse(arguments: &[String]) -> Option<(Vec<Overlay<'_>>, &[String])> {
                     && (1..=MAX_OVERLAYS).contains(&overlays.len())
                     && command
                         .first()
-                        .is_some_and(|program| program.starts_with('/'));
+                        .is_some_and(|program| is_overlay_backend(program));
                 return usable.then_some((overlays, command));
             }
             [lower, upper, work, merged, more @ ..] => {
@@ -104,8 +108,11 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn start(overlays: &[Overlay], _command: &[String]) -> String {
-    let _ = overlays.iter().map(options).count();
+fn start(overlays: &[Overlay], command: &[String]) -> String {
+    let _ = (
+        overlays.iter().map(options).count(),
+        trusted_overlay_backend(&command[0]),
+    );
     "an overlay needs Linux".to_owned()
 }
 
@@ -114,6 +121,9 @@ fn start(overlays: &[Overlay], _command: &[String]) -> String {
 fn start(overlays: &[Overlay], command: &[String]) -> String {
     use std::os::unix::process::CommandExt;
 
+    let Some(backend) = trusted_overlay_backend(&command[0]) else {
+        return "it is not a system program that only root can change".to_owned();
+    };
     if let Err(reason) = enter_namespace() {
         return format!("Guard could not {reason}");
     }
@@ -123,7 +133,7 @@ fn start(overlays: &[Overlay], command: &[String]) -> String {
     if crate::restricted_linux_launch::drop_all_capabilities().is_err() {
         return "Guard could not give up its rights".to_owned();
     }
-    let error = std::process::Command::new(&command[0])
+    let error = std::process::Command::new(backend)
         .args(&command[1..])
         .exec();
     format!("could not be started: {error}")

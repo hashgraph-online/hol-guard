@@ -92,6 +92,22 @@ pub(super) fn route() -> Option<&'static Route> {
         .as_ref()
 }
 
+/// The only programs [`OVERLAY_BOX_VERB`] becomes, whoever asks.
+const OVERLAY_BACKENDS: [&str; 2] = ["/usr/bin/bwrap", "/bin/bwrap"];
+
+/// Whether `program` is spelled as a backend a box may be started with.
+pub fn is_overlay_backend(program: &str) -> bool {
+    OVERLAY_BACKENDS.contains(&program)
+}
+
+/// The file behind such a spelling, under the check every backend passes: a
+/// system program that only root can change.
+pub fn trusted_overlay_backend(program: &str) -> Option<PathBuf> {
+    is_overlay_backend(program)
+        .then(|| trusted_backend_executable(Path::new(program)))
+        .flatten()
+}
+
 /// Why `route` found none; `None` where it found one. Only a status asks, so
 /// the probes that tell the causes apart cost no launch anything.
 pub fn box_outage() -> Option<BoxOutage> {
@@ -99,7 +115,7 @@ pub fn box_outage() -> Option<BoxOutage> {
         return None;
     }
     let Ok((_, bwrap)) = select_backend("linux", None, "/usr/bin:/bin") else {
-        let present = ["/usr/bin/bwrap", "/bin/bwrap"]
+        let present = OVERLAY_BACKENDS
             .iter()
             .any(|path| Path::new(path).symlink_metadata().is_ok());
         return Some(if present {
