@@ -205,14 +205,15 @@ class GuardMCPServer:
             tool_watch: asyncio.Task[None] | None = None
 
             async def watch_tools(self, session: ServerSession) -> None:
-                while (names := await asyncio.to_thread(owner._native.watch_tool_names)) is not None:
-                    if names != self.last_tool_names:
+                while True:
+                    keep_watching, names = await asyncio.to_thread(owner._native.watch_tool_names)
+                    if names is not None and names != self.last_tool_names:
                         self.last_tool_names = names
                         try:
                             await session.send_tool_list_changed()
                         except (BrokenResourceError, ClosedResourceError):
                             return
-                    if not names:
+                    if not keep_watching:
                         return
                     await asyncio.sleep(0.5)
 
@@ -231,7 +232,8 @@ class GuardMCPServer:
 
             async def list_tools(self) -> list[Any]:
                 native = await asyncio.to_thread(owner._native.allowed)
-                self.last_tool_names = frozenset(str(tool["name"]) for tool in native if "name" in tool)
+                if self.tool_watch is None or self.tool_watch.done():
+                    self.last_tool_names = frozenset(str(tool["name"]) for tool in native if "name" in tool)
                 return [*await super().list_tools(), *(_native_tool(tool) for tool in native)]
 
             async def run_stdio_async(self) -> None:

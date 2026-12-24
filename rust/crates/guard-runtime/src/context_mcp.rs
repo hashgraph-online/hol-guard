@@ -52,7 +52,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     };
     let mut held: Option<HeldLease> = None;
     let mut ask = |message: Value| {
-        if held.is_none() {
+        if held.is_none() && message.get("action").and_then(Value::as_str) != Some("watch") {
             held = crate::context_assistance_client::state_dir(&home)
                 .and_then(|dir| HeldLease::acquire(&dir).ok());
         }
@@ -188,11 +188,23 @@ impl Session<'_> {
 }
 
 fn ready_tool_names(session: &Session<'_>, ask: &mut Ask<'_>) -> Value {
-    if session.credential.is_none() || !session.clusters_enabled() {
+    let Some(credential) = &session.credential else {
+        return json!({"tool_names": null});
+    };
+    if !crate::guard_config_load::network_alpha_eligible() {
         return json!({"tool_names": null});
     }
-    // A revoked or expired connection exposes no project tools.
-    json!({"tool_names": session.current_tools(ask).unwrap_or_default()})
+    if !session.clusters_enabled() {
+        return json!({"retry": true});
+    }
+    match ask(json!({"action": "watch", "credential": credential})) {
+        Ok(state) => json!({"tool_names": state["tools"]}),
+        Err(code) if code == "native_context_assistance_context_scope_denied" => {
+            json!({"tool_names": []})
+        }
+        Err(code) if code == UNAVAILABLE => json!({"tool_names": [], "retry": true}),
+        Err(_) => json!({"retry": true}),
+    }
 }
 
 /// The answer to one request.

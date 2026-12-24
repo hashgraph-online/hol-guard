@@ -38,6 +38,11 @@ pub(crate) fn agent(
     input: Value,
     held: Option<&HeldLease>,
 ) -> Result<Value, String> {
+    let timeout = if input.get("action").and_then(Value::as_str) == Some("watch") {
+        Duration::from_millis(300)
+    } else {
+        AGENT_TIMEOUT
+    };
     let request = json!({
         "schema": AGENT_REQUEST_SCHEMA,
         "request_id": call_id("context-agent"),
@@ -53,7 +58,7 @@ pub(crate) fn agent(
         AGENT_RESULT_SCHEMA,
         &digest,
         Limits {
-            timeout: AGENT_TIMEOUT,
+            timeout,
             max_bytes: MAX_AGENT_REQUEST_BYTES,
         },
         held,
