@@ -44,6 +44,7 @@ NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
     "scripts/ci/source_ids.py",
+    "scripts/ci/source_dates.py",
     # The producer and archive contract are part of the saved generation.
     WARM_WORKFLOW,
     "scripts/ci/compiler_state.py",
@@ -443,9 +444,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command == "trim":
         if dated and not source_ids.dating_supported():
             # This platform cannot reuse a dated generation. Do not publish
-            # an archive that would be downloaded only to be discarded.
+            # an archive that would be downloaded only to be discarded, and
+            # fail, because its pull requests would build from nothing unnoticed.
             print("saved=false")
-            return 0
+            print("::error::This platform cannot date sources, so no state was saved.", file=sys.stderr)
+            return 1
         removed = trim(arguments.directory, dated)
         if removed is None:
             print("saved=false")

@@ -135,7 +135,7 @@ def test_unsupported_dating_neither_downloads_nor_publishes_dated_state(
     assert compiler_state.main(["find", "--family", "evaluators"]) == 0
     assert capsys.readouterr().out == f"name={NAME}\n"
     monkeypatch.setattr(compiler_state, "trim", lambda *_args: pytest.fail("unusable dated archive"))
-    assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", "evaluators"]) == 0
+    assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", "evaluators"]) == 1
     assert capsys.readouterr().out == "saved=false\n"
     # Non-dated Windows test state remains eligible, even without descriptor dating.
     monkeypatch.setattr(compiler_state, "github_api", lambda _env: None)
