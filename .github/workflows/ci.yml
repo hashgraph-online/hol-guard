@@ -1968,7 +1968,7 @@ jobs:
           & $python -I scripts/ci/verify_extension_builder_install.py --python $python --wheel $wheels[0].FullName `
             --discovery-only --discovery-shard $env:DISCOVERY_SHARD `
             --output (Join-Path $env:RUNNER_TEMP "hol-guard-extension-discovery-install.json")
-          if ($env:DISCOVERY_SHARD -eq 'help') {
+          if ($env:DISCOVERY_SHARD -eq 'mcp') {
             $env:HOL_GUARD_NATIVE = 'auto'
             $env:HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY = '1'
             & $python -I scripts/ci/check_installed_desktop_bootstrap_projection.py

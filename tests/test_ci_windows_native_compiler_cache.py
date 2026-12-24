@@ -64,10 +64,9 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
     )
     restore = next(step for step in steps if step.get("id") == "runtime-cache")
     key = restore["with"]["key"]
-    assert "hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**'" in key
+    assert key.endswith("-${{ steps.runtime-platform.outputs.sources }}")
     assert "env.CARGO_PROFILE_RELEASE_LTO" in key
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
-    assert key.endswith("'!rust/target/**') }}")
 
 
 def test_runtime_preserves_the_compiler_cache_on_release_hits_and_misses() -> None:
