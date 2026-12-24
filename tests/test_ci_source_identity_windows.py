@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.ci import source_dates, source_ids
+from tests.support.links import symlink_or_skip
 
 
 def _stat(**overrides: int) -> SimpleNamespace:
@@ -128,7 +129,7 @@ def test_windows_opens_a_link_itself_and_not_its_target(tmp_path: Path) -> None:
     target.write_bytes(b"outside")
     before = target.stat().st_mtime_ns
     link = tmp_path / "link.txt"
-    link.symlink_to(target)
+    symlink_or_skip(link, target)
     fd = source_dates.open_for_date(link)
     try:
         source_dates.set_date(fd, source_ids.UNCHANGED)
@@ -136,3 +137,19 @@ def test_windows_opens_a_link_itself_and_not_its_target(tmp_path: Path) -> None:
         os.close(fd)
     assert target.stat().st_mtime_ns == before
     assert link.lstat().st_mtime_ns == source_ids.UNCHANGED * 10**9
+
+
+def test_a_refused_link_skips_a_developer_machine_but_never_ci(tmp_path: Path, monkeypatch) -> None:
+    refused = OSError("refused")
+    refused.winerror = 1314
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        raise refused
+
+    monkeypatch.setattr(Path, "symlink_to", refuse)
+    monkeypatch.delenv("CI", raising=False)
+    with pytest.raises(pytest.skip.Exception):
+        symlink_or_skip(tmp_path / "link", tmp_path)
+    monkeypatch.setenv("CI", "true")
+    with pytest.raises(OSError, match="refused"):
+        symlink_or_skip(tmp_path / "link", tmp_path)
