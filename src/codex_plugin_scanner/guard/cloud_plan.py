@@ -63,15 +63,22 @@ def cloud_plan_credits(profile: object, *, now: datetime | None = None) -> str |
     if not isinstance(profile, Mapping):
         return None
     try:
-        included = int(str(profile["credits_included"]))
-        left = int(str(profile["credits_left"]))
+        included_text, left_text = str(profile["credits_included"]), str(profile["credits_left"])
+        if not all(value.isascii() and value.isdecimal() for value in (included_text, left_text)):
+            return None
+        included, left = int(included_text), int(left_text)
         read_at = datetime.fromisoformat(str(profile["credits_read_at"]))
     except (KeyError, ValueError):
         return None
-    if read_at.tzinfo is None:
+    # Saved metadata can outlive its original validation. Never present an
+    # impossible balance or a timestamp from the future as a fresh reading.
+    if read_at.tzinfo is None or not (included > 0 and 0 <= left <= included):
         return None
-    age = (now or datetime.now(timezone.utc)) - read_at
-    if age > _CREDITS_MAX_AGE:
+    current = now or datetime.now(timezone.utc)
+    if current.utcoffset() is None:
+        return None
+    age = current - read_at
+    if not timedelta(0) <= age <= _CREDITS_MAX_AGE:
         return None
     return f"{left:,} of {included:,} included credits left, checked {_age_text(age)}"
 

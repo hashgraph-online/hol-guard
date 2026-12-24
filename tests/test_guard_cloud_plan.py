@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from codex_plugin_scanner.guard.package_firewall_defaults import extract_cloud_user_profile
 
 from codex_plugin_scanner.guard.cloud_plan import cloud_plan_credits, cloud_plan_name
-from codex_plugin_scanner.guard.package_firewall_defaults import extract_cloud_user_profile
 
 _USER = {"email": "sam@example.com"}
 
@@ -63,3 +65,101 @@ def test_an_old_figure_is_hidden() -> None:
     later = datetime.now(timezone.utc) + timedelta(hours=25)
     assert cloud_plan_credits(profile, now=later) is None
     assert cloud_plan_name(profile, "pro") == "HOL Gold"
+
+
+@pytest.mark.parametrize(
+    ("included", "left"),
+    [
+        ("0", "0"),
+        ("-2", "-1"),
+        ("5", "-1"),
+        ("5", "6"),
+        ("5", "bad"),
+        ("bad", "1"),
+        ("1_0", "1"),
+        (" 5", "1"),
+        ("5", "1.0"),
+        ("\uff15", "1"),
+    ],
+)
+def test_saved_invalid_balances_are_hidden(included: str, left: str) -> None:
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert (
+        cloud_plan_credits(
+            {"credits_included": included, "credits_left": left, "credits_read_at": now.isoformat()}, now=now
+        )
+        is None
+    )
+
+
+def test_saved_balance_time_must_be_aware_and_not_future() -> None:
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    profile = {"credits_included": "10", "credits_left": "0"}
+    for stamp in ("bad", now.replace(tzinfo=None).isoformat(), (now + timedelta(seconds=1)).isoformat()):
+        assert cloud_plan_credits({**profile, "credits_read_at": stamp}, now=now) is None
+    recent = {**profile, "credits_read_at": now.isoformat()}
+    assert cloud_plan_credits(recent, now=now) == "0 of 10 included credits left, checked just now"
+    assert cloud_plan_credits(recent, now=now.replace(tzinfo=None)) is None
+
+
+@pytest.mark.parametrize(
+    ("connected", "degraded", "retry", "expired", "review_error"),
+    [
+        (True, False, False, False, None),
+        (False, False, False, False, None),
+        (True, True, False, False, None),
+        (True, False, True, False, None),
+        (True, False, False, True, None),
+        (True, False, False, False, "cloud_auth_expired"),
+        (True, False, False, False, "cloud_connect_required"),
+    ],
+)
+def test_dashboard_plan_is_shown_only_for_connected_account(
+    monkeypatch: pytest.MonkeyPatch,
+    connected: bool,
+    degraded: bool,
+    retry: bool,
+    expired: bool,
+    review_error: str | None,
+) -> None:
+    from codex_plugin_scanner.guard.store import GuardStore
+    from codex_plugin_scanner.guard.store_cloud_status_rows import CloudStatusRows
+
+    from codex_plugin_scanner.guard import approvals
+
+    profile = _profile(hol_level="gold", usage={"included": 10, "left": 3})
+    rows = CloudStatusRows(cloud_auth_expired=expired, guard_cloud_review_sync_state={"last_error_code": review_error})
+    store = SimpleNamespace(
+        get_cloud_sync_profile=lambda: {"sync_url": "https://example.test/sync"} if connected else None,
+        get_oauth_local_credentials=lambda **_kwargs: {"cloud_user_profile": profile, "supply_chain_plan_id": "pro"},
+        get_cloud_workspace_id=lambda: "fixture-workspace",
+        cloud_status_rows=lambda: rows,
+    )
+    monkeypatch.setattr(approvals, "synced_policy_bundle_validation", lambda _store: (None, None))
+    monkeypatch.setattr(approvals, "_policy_ack_facts", lambda *_args: {})
+    monkeypatch.setattr(approvals, "connect_retry_required_from_state", lambda _state: retry)
+    monkeypatch.setattr(approvals, "connect_retry_refresh_race_from_state", lambda _state: False)
+    status = {
+        **dict.fromkeys(approvals._GUARD_URL_FIELDS, "https://example.test/"),
+        "cloud_state_label": "Fixture state",
+        "cloud_state_detail": "Fixture state",
+        "cloud_sync_health": {},
+        "cloud_policy_last_ack_at": None,
+        "proof_status": {},
+    }
+    monkeypatch.setattr(approvals, "_runtime_cloud_status", lambda *_args, **_kwargs: status)
+    context = approvals._build_runtime_cloud_context(
+        cast("GuardStore", store),
+        None,
+        oauth_storage_health={"configured": True, "state": "degraded" if degraded else "ready"},
+    )
+    pairing = context["cloud_pairing_state"]
+    assert isinstance(pairing, dict)
+    # Only the two new display fields change; old identity and profile fields stay intact.
+    assert pairing["plan_id"] == "pro"
+    assert pairing["cloud_user_profile"] == profile
+    if connected and not (degraded or retry or expired or review_error):
+        assert pairing["plan_name"] == "HOL Gold"
+        assert pairing["plan_credits"] == "3 of 10 included credits left, checked just now"
+    else:
+        assert pairing["plan_name"] is None and pairing["plan_credits"] is None

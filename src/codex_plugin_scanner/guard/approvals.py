@@ -1494,6 +1494,9 @@ def _build_runtime_cloud_context(
         if isinstance(raw_plan_id, str) and raw_plan_id:
             cloud_plan_id = raw_plan_id
     cloud_workspace_id = store.get_cloud_workspace_id()
+    account_connected = cloud_profile is not None and not (
+        oauth_repair_required or connect_retry_required or status_rows.account_details_stale
+    )
     return {
         "sync_configured": cloud_profile is not None,
         "cloud_user_profile": cloud_user_profile,
@@ -1510,10 +1513,8 @@ def _build_runtime_cloud_context(
             "cloud_user_profile": cloud_user_profile,
             "workspace_id": cloud_workspace_id,
             "plan_id": cloud_plan_id,
-            "plan_name": cloud_plan_name(cloud_user_profile, cloud_plan_id),
-            "plan_credits": None
-            if oauth_repair_required or connect_retry_required or status_rows.account_details_stale
-            else cloud_plan_credits(cloud_user_profile),
+            "plan_name": cloud_plan_name(cloud_user_profile, cloud_plan_id) if account_connected else None,
+            "plan_credits": cloud_plan_credits(cloud_user_profile) if account_connected else None,
             **guard_urls,
         },
         **guard_urls,
