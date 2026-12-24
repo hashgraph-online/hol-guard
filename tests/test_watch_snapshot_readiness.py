@@ -9,6 +9,8 @@ import pytest
 import codex_plugin_scanner.guard.native_policy_snapshot_publisher as publisher_module
 from codex_plugin_scanner.guard.native_policy_snapshot import NativePolicySnapshotPublisher
 from codex_plugin_scanner.guard.native_policy_snapshot_codec import _digest_v3
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import NativePolicySnapshotError
+from codex_plugin_scanner.guard.native_policy_snapshot_harness_postures import PostureCommitBusyError
 from codex_plugin_scanner.guard.store import GuardStore
 
 from .native_policy_snapshot_test_fixtures import _DeterministicClock, _status
@@ -287,5 +289,72 @@ def test_resident_mtime_churn_withdraws_watch_when_policy_moves_to_enforce(
         )
         assert not publisher.is_ready()
         assert publisher.current_snapshot_binding() is None
+    finally:
+        publisher.close()
+
+
+@pytest.mark.parametrize(
+    ("failure", "republish", "expected_renewals"),
+    [
+        # The disk record no longer matches the acknowledged generation, so the
+        # same generation can never be committed.
+        (NativePolicySnapshotError("native_policy_snapshot_posture_commit_failed"), False, [None, 7]),
+        # Resident files moved before the retry, which asks for a new publish.
+        (NativePolicySnapshotError("native_policy_snapshot_posture_commit_failed"), True, [None, 7]),
+        # Another process held the lock: the same generation can commit later.
+        (PostureCommitBusyError("native_policy_snapshot_posture_commit_failed"), False, [None, None]),
+        # The resident moved: the policy itself is still current.
+        (NativePolicySnapshotError("native_policy_snapshot_resident_changed"), False, [None, None]),
+    ],
+)
+def test_a_refused_posture_commit_retries_with_a_later_generation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: NativePolicySnapshotError,
+    republish: bool,
+    expected_renewals: list[int | None],
+) -> None:
+    clock = _DeterministicClock()
+    publisher = _publisher(tmp_path, clock)
+    monkeypatch.setattr(publisher.store, "get_hook_approval_center_origin", lambda: None)
+    monkeypatch.setattr(publisher.store, "read_local_cli_revision", lambda: 0)
+    monkeypatch.setattr(publisher.store, "has_local_cli_block_rules", lambda: False)
+    monkeypatch.setattr(publisher, "_plan_worker_retry", lambda _error: None)
+    monkeypatch.setattr(publisher, "_current_input_fingerprint", lambda: ((), ()))
+    publisher._compiled_watch_ends = (None, {})
+    monkeypatch.setattr(
+        publisher,
+        "_publication_context",
+        lambda **_: (_status().identity, None, b"key", {}, {}, lambda **_kwargs: b"unused"),
+    )
+    monkeypatch.setattr(publisher, "_compiled_command_extensions", lambda: {})
+    renewals: list[int | None] = []
+
+    def publish(*, renew_after_generation: int | None = None, **_kwargs: object) -> tuple[dict[str, object], int]:
+        renewals.append(renew_after_generation)
+        # An unchanged policy keeps its generation until a renewal is asked for.
+        return {**_ready_snapshot(clock, "enforce"), "generation": (renew_after_generation or 6) + 1}, 7
+
+    def commit(_path: object, _home: object, *, postures: dict[str, str], **_kwargs: object) -> dict[str, str]:
+        if len(renewals) == 1:
+            raise failure
+        return postures
+
+    monkeypatch.setattr(publisher_module, "_publish_snapshot_v3", publish)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_policy_snapshot_publication.commit_native_harness_postures", commit
+    )
+    try:
+        publisher._publish_once()
+        assert publisher.last_error == str(failure)
+        assert not publisher.is_ready()
+        if republish:
+            publisher.request_publish()
+        publisher._retry_not_before_monotonic = clock.monotonic - 1.0
+        publisher._publish_once()
+        assert renewals == expected_renewals
+        assert publisher.is_ready(), publisher.last_error
+        assert publisher._renewal_after_generation is None
+        assert publisher._refused_posture_generation is None
     finally:
         publisher.close()

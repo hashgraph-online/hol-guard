@@ -4084,13 +4084,7 @@
    },
    "omp-native-read-sibling-published-github-files": {
     "expectation": "allow",
-    "sha256": "46ac476a446bb36f58d4c81010d969e06c935d09c9e9e01c0ce7f680ec76c3eb",
-    "edits": [
-     {
-      "sha256": "069114c976f9d0da086f4687dae88ce773be7eeed43dba367a37ced2fe97f7d9",
-      "reason": "Second command now fails when either read fails"
-     }
-    ]
+    "sha256": "069114c976f9d0da086f4687dae88ce773be7eeed43dba367a37ced2fe97f7d9"
    },
    "omp-native-grep-and-glob-in-a-home-skill-folder": {
     "expectation": "allow",
@@ -4421,6 +4415,16 @@
     "expectation": "allow",
     "sha256": "5018617243b1e705c53ebcfff46dd7026325f7a6c14296e50c47a35dfdf398a4",
     "original": true
+   },
+   "omp-native-grep-escaped-bracket-pattern-clearance": {
+    "expectation": "allow",
+    "sha256": "1562a80bce35be512881645892626cb414ed8aa1e7445443dae784b10a123d53",
+    "edits": [
+     {
+      "sha256": "b88a56d1d0dba7d52b69cbafd9cc408cb01dbcc67ad99a9bf5eb3386cecc0645",
+      "reason": "search a clone that holds an untracked settings backup, so the case needs the new pattern reading"
+     }
+    ]
    },
    "omp-native-grep-regex-pattern-clearance": {
     "expectation": "allow",
@@ -9918,19 +9922,11 @@
     "reason": "Require the borrowed-dependency search to reach the borrowing worktree"
    },
    {
-    "sha256": "eea678fbdadc402330b1aa27557ed10f81a6adbb99d3c0dd97a48b447a726a5a",
-    "reason": "The sibling checkout case now needs a read of each published file"
+    "sha256": "f2755d8f82f18cd2b0d3e1832ca29ef82142cc9891064eadd0305393824e37d2",
+    "reason": "require the searched source line in the escaped-bracket search output"
    },
    {
-    "sha256": "5b8d1a26edb9eb0211099330bf93a0946f1a2a8e78423a6515674bd480b0357f",
-    "reason": "The sibling checkout case holds every read to the two published files"
-   },
-   {
-    "sha256": "be564a025786715704849a69629146fba4b5590fdee21e141e2560dcaace2a07",
-    "reason": "the plan and sibling reads accept every line selector the other checks accept"
-   },
-   {
-    "sha256": "6a4c97d6e9f8a1da72a35e63ea2742be2ca92454fbcab16390b6d321d283780a",
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
     "reason": "the plan and sibling reads compare the whole path, not its ending"
    }
   ]

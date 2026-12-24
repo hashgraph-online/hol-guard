@@ -3,8 +3,8 @@
 The ordinary pytest failure reports and exit status are unchanged. The
 controller alone emits this small breadcrumb, including under xdist.
 
-To investigate a canceled shard, reproduce its existing collection/sort/shard
-plan from the exact merge tree. Match the SHA-256 against each complete node ID
+To investigate a canceled shard, reproduce its collection from the exact merge
+tree with tests/native_gate_shard.py, which writes gate-shard.txt. Match the SHA-256 against each complete node ID
 in gate-shard.txt (UTF-8 with surrogatepass; remove only the line terminator).
 Print only the matching one-based line number, not the raw node ID. For example:
 
