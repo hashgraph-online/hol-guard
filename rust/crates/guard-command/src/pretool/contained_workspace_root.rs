@@ -7,8 +7,8 @@
 //! root test module, such as a folder that only holds several checkouts.
 //! Handing such a call to that planner ends in a refusal the user cannot
 //! approve, so the call keeps the review it had, which the general workspace
-//! sandbox then takes where it admits the directory. So does a call whose
-//! packages these profiles cannot open on Linux (`shared_packages`).
+//! sandbox then takes where it admits the directory. Package hard links are
+//! not a reason to widen a mandatory read-only profile to workspace writes.
 use std::path::Path;
 
 /// Profiles the sink plans against the session directory itself.
@@ -20,10 +20,9 @@ const SESSION_ROOTED: [&str; 4] = [
 ];
 
 /// `false` when the sink would refuse the runtime the session `PATH` names,
-/// the packages that runtime loads, or the directory: an existing one its
-/// planner does not take as a project root. A leading directory change is the
-/// sink's own to re-anchor, and a directory that does not exist here is not
-/// this check's to judge.
+/// or the directory: an existing one its planner does not take as a project
+/// root. A leading directory change is the sink's own to re-anchor, and a
+/// directory that does not exist here is not this check's to judge.
 pub(super) fn sink_plans_from(
     reason: Option<&str>,
     command: Option<&str>,
@@ -31,10 +30,6 @@ pub(super) fn sink_plans_from(
     home_dir: Option<&str>,
 ) -> bool {
     if runtime_refused(reason, command, cwd, home_dir) {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    if super::shared_packages::unreadable(reason, command, cwd) {
         return false;
     }
     if !reason.is_some_and(|reason| SESSION_ROOTED.contains(&reason)) {

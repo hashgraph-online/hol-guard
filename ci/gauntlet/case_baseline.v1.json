@@ -4960,6 +4960,10 @@
     "sha256": "945ba04f89d54aaa49f270863c605b9f76cac6533f93dc6ab4d6a0c36787081d",
     "original": true
    },
+   "omp-native-git-merge-preview-forms": {
+    "expectation": "allow",
+    "sha256": "3baaace24eb9306f88e6e15a0c48f8468ce5fce9118b22b5f9765a937a8e5717"
+   },
    "omp-native-git-merge-file-stdout-tmp-copy": {
     "expectation": "allow",
     "sha256": "09afe0e6e224cd4cdd197a49b55bfa29e1fdde2d2ea14fbfe389c9c10053208f",

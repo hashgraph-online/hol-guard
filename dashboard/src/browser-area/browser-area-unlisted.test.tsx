@@ -81,6 +81,11 @@ try {
   }
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/drivers/unlisted", { method: "POST" }), /Invalid browser protection API path/);
   assert.equal(seen, 4);
+  // Every route the history and "forget this device" controls call must pass the page's own allowlist.
+  globalThis.fetch = async () => Response.json({});
+  for (const path of ["history", "history/forget", "forget-device", "forget-device/preview"]) {
+    assert.equal((await fetchBrowserProtectionApi(`/v1/browser/${path}`, { method: "POST", body: "{}" })).status, 200, path);
+  }
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);

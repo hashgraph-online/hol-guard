@@ -14,6 +14,7 @@ use guard_contracts::PolicyDecisionLookupRequestV1;
 use rusqlite::{params, OptionalExtension};
 use serde_json::Value;
 
+use crate::browser_live::grant_uses::used_soon;
 use crate::hook_direct::saved_decision::review_request::browser::HookLaunch;
 use crate::hook_direct::saved_decision::site_grant::{
     blocks, covers, granted, relay, site_selectors, SiteSelectors,
@@ -107,6 +108,7 @@ pub(super) fn answer(
         return None;
     }
     let mut gate = crate::browser_own_gate::Gate::default();
+    let mut used = Vec::new();
     for selector in &selectors.grant {
         if !gate.reads(selector) {
             continue;
@@ -116,11 +118,16 @@ pub(super) fn answer(
         let Ok(found) = evaluate(lookup) else {
             continue;
         };
-        if covers(&found, selector) && gate.answered_by(selector) {
+        if !covers(&found, selector) {
+            continue;
+        }
+        used.push(selector);
+        if gate.answered_by(selector) {
             if !unblocked(lookup, &selectors.deny, &evaluate) {
                 return None;
             }
             selectors.remember_grant();
+            used_soon(Path::new(&lookup.guard_home), &lookup.harness, used);
             return Some((granted(verdict), "accepted"));
         }
     }

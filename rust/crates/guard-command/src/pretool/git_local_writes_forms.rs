@@ -4,6 +4,7 @@
 //! and `stash show` reads beside them.
 
 use super::super::git_remote_config::GitConfig;
+use super::super::git_session_probe::Probe;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::time::Instant;
 
@@ -387,7 +388,7 @@ pub(super) fn show_diff_drivers_disarmed(segment: &CommandSegmentV1) -> Option<(
 /// read; `apply` and `pop` merge the entry, which may run a configured merge
 /// driver, and then run `git status`, held to the proof of that read.
 pub(super) fn stash_free(
-    effective: &GitConfig,
+    (effective, probe): (&GitConfig, &Probe),
     model: &CanonicalCommandV1,
     index: usize,
     context: super::super::PathContext<'_>,
@@ -410,10 +411,8 @@ pub(super) fn stash_free(
             stdout_piped,
         ) == Some(true)
     };
-    let merge_driver = effective.keys().any(|key| {
-        let key = key.to_ascii_lowercase();
-        key.starts_with("merge.") && key.ends_with(".driver")
-    });
+    let merge_driver = super::super::git_merge_driver::starts_a_program(effective)
+        || !probe.finds_the_system_true(effective);
     let stash_pages = stdout_piped
         || effective
             .get("pager.stash")

@@ -42,6 +42,7 @@ fn state_commands_go_to_browser_state_after_the_guard_home() {
         "status"
     ])));
     assert!(state_command(&words(&["--yes", "sites", "forget", "x"])));
+    assert!(state_command(&words(&["--forget", "state"])));
     assert!(!state_command(&words(&["--json", "explain"])));
     assert!(!state_command(&words(&["--guard-home", "/g", "explain"])));
     assert!(!state_command(&words(&["report-prompt", "status"])));

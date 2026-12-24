@@ -500,3 +500,6 @@ fn a_cursor_call_is_lifted_by_its_launch_command() {
     }
     super::browser_launch::set_test_home(None);
 }
+
+#[path = "policy_enforcement_browser_reapproval_tests.rs"]
+mod reapproval;

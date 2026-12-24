@@ -394,7 +394,7 @@ fn cursor_launch(prepared: &crate::hook_adapter_value::OMap) -> Option<(String, 
 
 /// Plain JSON for a hook value. `OValue::to_wire` is the tagged-array form the Python bridge reads,
 /// which the profile pointers cannot walk.
-fn plain_json(value: &OValue) -> Value {
+pub(crate) fn plain_json(value: &OValue) -> Value {
     match value {
         OValue::Null => Value::Null,
         OValue::Bool(flag) => Value::Bool(*flag),
