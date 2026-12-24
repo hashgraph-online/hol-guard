@@ -330,7 +330,8 @@ def test_native_contract_preflight_is_required_without_delaying_artifact_fanout(
     # Only coverage waits for the plan. Gates and wheels start from the producer.
     assert not any(step.get("uses") == "./.github/actions/plan-pytest" for step in steps)
     planner = document["jobs"]["pytest-shard-plan"]
-    assert planner["needs"] == ["plan", "native-command-evaluators"]
+    # It starts beside the evaluators; test_ci_wait_for_run_job.py pins its wait.
+    assert planner["needs"] == "plan"
     waiting = {name for name, job in document["jobs"].items() if "pytest-shard-plan" in job.get("needs", [])}
     assert waiting == {"coverage", "duration-manifest-candidate", "required"}
     steps = planner["steps"]
