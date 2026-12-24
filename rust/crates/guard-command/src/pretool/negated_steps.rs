@@ -38,14 +38,15 @@ const LEAVES_NOTHING: [&str; 18] = [
 const GIT_QUESTIONS: [&str; 5] = ["diff", "grep", "ls-files", "rev-parse", "status"];
 
 /// The list `command` runs with each `!` taken off, or `None` when it negates
-/// no step, or when dropping the `!` could change what a later step finds.
+/// no step, or when dropping the `!` could change what a later step finds. A
+/// blank the shell keeps in a word, such as a no-break space, is not read.
 pub(super) fn unnegated(command: &str) -> Option<String> {
-    let command = command.trim();
+    let command = command.trim_matches([' ', '\n', '\t']);
     if command.len() > MAX_COMMAND_BYTES
         || !command.contains('!')
         || command
             .chars()
-            .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+            .any(|c| (c.is_control() || c.is_whitespace()) && !matches!(c, ' ' | '\n' | '\t'))
         || names_launcher(command)
     {
         return None;
@@ -117,18 +118,42 @@ fn leaves_nothing(step: &str) -> bool {
         && pipeline_stages(step).is_some_and(|stages| {
             stages.into_iter().all(|stage| {
                 let mut words = stage.split_whitespace();
-                match words.next() {
-                    Some("git") => {
-                        words
-                            .next()
-                            .is_some_and(|verb| GIT_QUESTIONS.contains(&verb))
-                            && !stage.contains("--output")
-                    }
-                    Some(program) => LEAVES_NOTHING.contains(&program),
-                    None => false,
-                }
+                let Some(program) = words.next() else {
+                    return false;
+                };
+                let asks = if program == "git" {
+                    words
+                        .next()
+                        .is_some_and(|verb| GIT_QUESTIONS.contains(&verb))
+                } else {
+                    LEAVES_NOTHING.contains(&program)
+                };
+                asks && !does_more(program, words)
             })
         })
+}
+
+/// Whether an option among `words` has a reader write a file, run another
+/// program or set a name. The shell takes quotes and backslashes out, so
+/// `--outp\ut` is `--output`, and Git knows an option by the start of its name.
+/// What a `$name` stands for may be such an option.
+fn does_more<'a>(program: &str, mut words: impl Iterator<Item = &'a str>) -> bool {
+    words.any(|word| {
+        let word = word.replace(['\'', '"', '\\'], "");
+        let short = word.starts_with('-') && !word.starts_with("--");
+        match program {
+            "git" => {
+                let long = ["--ou", "--op", "$"].iter().any(|part| word.contains(part));
+                long || (short && word.contains('O'))
+            }
+            "rg" => ["--pre", "--hostname-bin", "$"]
+                .iter()
+                .any(|part| word.contains(part)),
+            // `test -v 'a[x=1]'` reads the subscript as arithmetic and sets `x`.
+            "[" | "test" => word == "-v" || word == "-R" || word.contains('['),
+            _ => false,
+        }
+    })
 }
 
 /// Whether every redirect the shell reads in this step discards or merges its
@@ -142,8 +167,9 @@ fn writes_no_file(step: &str) -> bool {
                 chars.next();
                 bare.push('_');
             }
-            // `$'…'` has escapes of its own, so its end is not looked for.
-            '\'' if bare.ends_with('$') => return false,
+            // `$'…'` has escapes of its own, so its end is not looked for, and
+            // `$"…"` is a word without its `$`.
+            '\'' | '"' if bare.ends_with('$') => return false,
             '\'' => {
                 if !chars.any(|quoted| quoted == '\'') {
                     return false;

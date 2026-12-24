@@ -47,6 +47,20 @@ fn a_negated_step_reads_as_the_step_it_runs() {
             "! git diff --quiet && echo changed; make",
             "git diff --quiet; echo changed; make",
         ),
+        // A line that ends in `&&` or `||` goes on in the next one.
+        (
+            "test -s a.md &&\n! grep -q x a.md",
+            "test -s a.md && grep -q x a.md",
+        ),
+        (
+            "test -s a.md && \n\n\t! grep -q x a.md ||\n  ls",
+            "test -s a.md && grep -q x a.md; ls",
+        ),
+        // The last step may run what it likes: nothing comes after it.
+        (
+            "ls && ! git diff --output=s.sh",
+            "ls && git diff --output=s.sh",
+        ),
         // Quoted text is text: no redirect, no operator, no keyword.
         (
             "! grep -q '<h1> && ; [[:space:]]' a.html 2>/dev/null && ls",
@@ -89,6 +103,27 @@ fn a_step_that_work_depends_on_keeps_the_text_as_submitted() {
         "! make check && sh s.sh",
         "! git stash && sh s.sh",
         "! git diff --output=s.sh && sh s.sh",
+        "! git diff --outp\\ut=s.sh; sh s.sh",
+        "! git diff --out'put'=s.sh; sh s.sh",
+        "! git diff --outpu=s.sh; sh s.sh",
+        "! git diff $o; sh s.sh",
+        "! git grep -O x; ls",
+        "! git grep --open-files-in-pager=less x; ls",
+        "! rg --pre ./s.sh x a.md; ls",
+        "! rg \"--pre=./s.sh\" x a.md; ls",
+        "! rg --hostname-bin ./s.sh x a.md; ls",
+        "! rg $o x a.md; ls",
+        // Bash reads the subscript as arithmetic, which can set a name.
+        "! test -v 'a[x=1]' && ls",
+        "! [ -v 'a[x=1]' ] && ls",
+        // The shell keeps this space in the file's name.
+        "ls && ! cat a.md\u{a0}; ls",
+        "ls && ! cat a.md\u{2003}",
+        // An empty step is no step.
+        "ls &&; ! grep -q x a.md",
+        "ls && && ! grep -q x a.md",
+        "! grep -q x a.md &&",
+        "! grep -q x a.md &&\n",
         "! LC_ALL=C grep -q x a.md && ls",
         "! 'grep' -q x a.md && ls",
         "! grep -q $'\\'' a.md && ls",
@@ -119,6 +154,8 @@ fn checking_that_text_is_gone_is_allowed() {
         "! grep -q nosuch Cargo.toml; ls",
         "[ -s Cargo.toml ] && ! grep -q nosuch Cargo.toml",
         "ls && ! test -s nofile",
+        "test -s Cargo.toml &&\n! grep -q nosuch Cargo.toml",
+        "test -s Cargo.toml &&\n  grep -q name Cargo.toml &&\n  ! grep -q nosuch Cargo.toml",
     ] {
         assert_eq!(decide(command).0, "allow", "{command}");
     }

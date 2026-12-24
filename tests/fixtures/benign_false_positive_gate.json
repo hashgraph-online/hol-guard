@@ -120666,6 +120666,86 @@
       "expect": "allow"
     },
     {
+      "id": "negated-search-on-the-line-after-a-joiner",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "test -s README.md &&\n! grep -q nosuchword README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "chain-of-checks-over-three-lines-ending-negated",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "test -s README.md &&\n  test -s package.json &&\n  ! grep -q nosuchword README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "loop-step-goes-on-in-the-next-line",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in README.md package.json; do\n  test -s \"$f\" &&\n  grep -c nosuchword \"$f\"\ndone"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "recursive-delete-on-the-line-after-a-negated-search",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "! grep -q nosuchword README.md &&\nrm -rf src"
+      },
+      "cwd": "worktree",
+      "expect": "review"
+    },
+    {
+      "id": "loop-step-deletes-in-the-next-line",
+      "fix_area": "negative",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for f in src; do\n  test -e \"$f\" &&\n  rm -rf \"$f\"\ndone"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "listing-then-negated-search-on-its-own-line",
       "fix_area": "shell",
       "harnesses": [
