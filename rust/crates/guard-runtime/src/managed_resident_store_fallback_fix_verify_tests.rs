@@ -100,3 +100,36 @@ fn only_a_bound_unknown_write_refusal_allows_the_old_verifier() {
     duplicate.extend_from_slice(br#", "status": "error"}"#);
     assert_eq!(reply(&payload, duplicate.clone(), soon()), duplicate);
 }
+
+#[test]
+fn pending_read_only_defers_on_a_bound_foreign_method_refusal() {
+    use crate::guard_store_op_kind::{method_kind, Kind};
+
+    assert!(method_kind("workspace_fix_verification_pending") == Some(Kind::Snapshot));
+    let (payload, mut response) = request();
+    let mut modified = crate::strict_json_value(&payload).unwrap();
+    modified["request"]["method"] = json!("workspace_fix_verification_pending");
+    modified["request"]["args"] = json!({"codebase_key":"c","worktree_key":"w"});
+    let parsed: GuardStoreRequestV1 = serde_json::from_value(modified["request"].clone()).unwrap();
+    response["request_sha256"] = json!(crate::guard_store_op::request_digest(&parsed).unwrap());
+    let payload = serde_json::to_vec(&modified).unwrap();
+    let soon = || Instant::now() + Duration::from_millis(500);
+    let answer = reply_value(&payload, &response, soon());
+    assert_eq!(answer["payload"], "workspace_fix_verification_unsupported");
+    assert_eq!(answer["request_id"], response["request_id"]);
+    assert_eq!(answer["request_sha256"], response["request_sha256"]);
+    assert_eq!(answer["outbox_generation"], Value::Null);
+    for (field, value) in [
+        ("request_id", json!("other")),
+        ("request_sha256", json!("sha256:wrong")),
+        ("schema", json!("other")),
+        ("code", json!("native_guard_store_busy")),
+        ("payload", json!({"message":METHOD_UNKNOWN,"extra":true})),
+        ("outbox_generation", json!(0)),
+    ] {
+        let mut malformed = response.clone();
+        malformed[field] = value;
+        assert_eq!(reply_value(&payload, &malformed, soon()), malformed);
+    }
+    assert_eq!(reply_value(&payload, &response, Instant::now()), response);
+}

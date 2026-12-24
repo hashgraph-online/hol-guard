@@ -54,6 +54,7 @@ pub(crate) fn handles(method: &str) -> bool {
             | "list_workspace_fix_proposals_to_verify"
             | "settle_workspace_fix_proposals"
             | "verify_workspace_fix_proposals"
+            | "workspace_fix_verification_pending"
             | "store_prepared_workspace_fix_proposals"
             | "set_workspace_fix_proposal_state"
     )
@@ -67,6 +68,7 @@ pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> St
         "list_workspace_fix_proposals_to_verify" => to_verify(connection, args),
         "settle_workspace_fix_proposals" => settle(connection, args),
         "verify_workspace_fix_proposals" => verify::verify(connection, args),
+        "workspace_fix_verification_pending" => verification_pending(connection, args),
         "store_prepared_workspace_fix_proposals" => store_prepared(connection, args),
         "set_workspace_fix_proposal_state" => set_state(connection, args),
         _ => Err(StoreError::Invalid("native_guard_store_method_unknown")),
@@ -156,6 +158,33 @@ fn to_verify(connection: &Connection, args: &Args) -> StoreResult<Value> {
          order by proposal_id"
     );
     page(connection, &sql, &params, |row| row["proposal_id"].clone())
+}
+
+/// The previous listing path did not request a writer if no assessed run
+/// or no applied proposal existed. Preserve that read-only no-work signal.
+/// A positive answer carries no authority: the writer rechecks both under
+/// its own transaction before selecting or mutating anything.
+fn verification_pending(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let keys = keys(args)?;
+    let row = query_one(
+        connection,
+        "select exists(select 1 from workspace_assessment_runs \
+         where codebase_key = ? and worktree_key = ? and state in ('completed', 'partial')) \
+         and exists(select 1 from workspace_fix_proposals \
+         where codebase_key = ? and worktree_key = ? and state in ('applied', 'still_present')) \
+         as pending",
+        &[
+            keys[0].clone(),
+            keys[1].clone(),
+            keys[0].clone(),
+            keys[1].clone(),
+        ],
+    )?;
+    match row.as_ref().and_then(|row| row["pending"].as_i64()) {
+        Some(0) => Ok(Value::Bool(false)),
+        Some(1) => Ok(Value::Bool(true)),
+        _ => Err(StoreError::Invalid("native_guard_store_invalid")),
+    }
 }
 
 /// Records each verdict of `run_id`, only while it is still the worktree's

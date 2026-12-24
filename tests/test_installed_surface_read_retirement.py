@@ -191,7 +191,7 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
             patches.setattr(runner, "native_runner_authority", observe_authority)
             fixes.verify_proposals(store, KEYS, now_ms=now)
         if kind == "current":
-            assert store_calls == ["verify_workspace_fix_proposals"]
+            assert store_calls == ["workspace_fix_verification_pending", "verify_workspace_fix_proposals"]
             assert authority_calls == []
         else:
             assert store_calls == [
@@ -218,6 +218,17 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
     verify(T0 + 700, "still_present", still)
     fixed = assess(store, snapshot="fixed", at=T0 + 800, findings=[])
     verify(T0 + 900, "verified_fixed", fixed)
+    store_calls.clear()
+    authority_calls.clear()
+    with monkeypatch.context() as patches:
+        patches.setattr(store, "_native_store_call", observe_store)
+        patches.setattr(runner, "native_runner_authority", observe_authority)
+        fixes.verify_proposals(store, KEYS, now_ms=T0 + 1_000)
+    assert authority_calls == []
+    if kind == "current":
+        assert store_calls == ["workspace_fix_verification_pending", "latest_workspace_assessment_run"]
+    else:
+        assert store_calls == ["latest_workspace_assessment_run", "list_workspace_fix_proposals_to_verify"]
     assert _selected_identity(kind) == selected
 
 

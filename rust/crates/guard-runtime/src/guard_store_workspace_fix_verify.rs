@@ -14,6 +14,8 @@ use crate::context_digest_json::write_canonical_json_with_limit;
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{query_each, query_one, runtime_error, Row, StoreResult};
 
+#[path = "guard_store_workspace_fix_verify_wire.rs"]
+mod wire;
 #[path = "guard_store_workspace_fix_verify_work.rs"]
 mod work;
 
@@ -21,7 +23,8 @@ mod work;
 // transport after a bound, explicitly non-mutating response. Keep work inside
 // the SQLite write transaction bounded; do not partially verify a page.
 const MAX_ROWS: usize = 4096;
-const FRAME_RESERVE: usize = 1024;
+// Keep room for the prior envelope's actual host path and canonical escaping.
+const FRAME_RESERVE: usize = 1024 * 1024;
 const BUDGET: usize = RUNNER_AUTHORITY_MAX_BYTES - FRAME_RESERVE;
 
 pub(crate) const FEATURE: &str = "workspace-fix-verification-store-v1";
@@ -162,8 +165,11 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
             .cmp(&right["proposal_id"].as_str())
     });
     let inputs = json!({"run": run, "proposals": proposals});
-    let answer = crate::workspace_fix_verify::dispatch(&inputs)
-        .map_err(|code| crate::guard_store_db::StoreError::Invalid(code))?;
+    let Some(answer) = wire::answer(&inputs) else {
+        // Same proof must fit the previous strict request and response
+        // envelopes. No proposal writes have occurred.
+        return Ok(Value::Bool(false));
+    };
     let Some(updates) = answer["updates"].as_array() else {
         return invalid();
     };

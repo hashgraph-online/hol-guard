@@ -233,7 +233,8 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "command_queue_lane_rows"
         // Two rows read as one consent pair.
         | "exact_cloud_review_state"
-        | "consumer_artifact_history" => Kind::Snapshot,
+        | "consumer_artifact_history"
+        | "workspace_fix_verification_pending" => Kind::Snapshot,
         // The authority revision and the two continuity rows a commit is
         // checked against, as one view.
         "custom_extension_continuity_rows" => Kind::Snapshot,

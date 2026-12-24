@@ -337,3 +337,85 @@ fn frame_limit_defers_large_eligible_rows_before_settlement() {
         ("applied".to_owned(), None)
     );
 }
+
+#[test]
+fn no_work_preflight_is_read_only_even_with_a_writer() {
+    let temporary = tempfile::tempdir().expect("temporary store");
+    let path = temporary.path().join("guard.db");
+    let writer = Connection::open(&path).expect("writer");
+    writer.execute_batch(super::SCHEMA).expect("schema");
+    writer
+        .execute_batch("PRAGMA journal_mode=WAL")
+        .expect("wal");
+    writer
+        .execute_batch(
+            "create table guard_review_outbox_events (
+        stream_sequence integer primary key, payload_json text, payload_hash text,
+        oauth_source text, oauth_subject_hash text, workspace_id text,
+        machine_id text, machine_installation_id text);
+        insert into guard_review_outbox_events (stream_sequence, payload_json, payload_hash)
+        values (1, '{}', '');",
+        )
+        .expect("unfinalized outbox");
+    let pending = |worktree: &str| {
+        let request: guard_contracts::GuardStoreRequestV1 = serde_json::from_value(json!({
+            "schema": guard_contracts::GUARD_STORE_REQUEST_SCHEMA,
+            "request_id": "preflight",
+            "store_path": path.to_str().expect("store path"),
+            "guard_home": temporary.path().to_str().expect("home path"),
+            "method": "workspace_fix_verification_pending",
+            "source": "default", "busy_timeout_ms": 100,
+            "args": {"codebase_key": "c", "worktree_key": worktree},
+        }))
+        .expect("preflight request");
+        // Exercise the same transaction selection and finalization as a resident.
+        let (payload, generation) = crate::guard_store_op::evaluate(&request).expect("preflight");
+        assert_eq!(generation, None);
+        payload
+    };
+    writer
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("writer lock");
+    assert_eq!(pending("w"), Value::Bool(false));
+    writer.execute_batch("COMMIT").expect("unlock");
+    assert_eq!(pending("w"), Value::Bool(false));
+    let hash: String = writer
+        .query_row(
+            "select payload_hash from guard_review_outbox_events where stream_sequence = 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("outbox hash");
+    assert!(hash.is_empty(), "preflight changed outbox");
+    proposal(&writer, "p", "prepared", 1, "");
+    assessed(&writer, "newer", 20, complete(), json!([]));
+    assert_eq!(pending("w"), Value::Bool(false));
+    proposal(&writer, "q", "applied", 1, "");
+    assert_eq!(pending("w"), Value::Bool(true));
+    assert_eq!(pending("other"), Value::Bool(false));
+}
+
+#[test]
+fn historical_runner_envelope_rejects_nested_depth_and_collection_width() {
+    let connection = store();
+    proposal(&connection, "pending", "applied", 1, "");
+    let nested = (0..35).fold(Value::Null, |value, _| json!([value]));
+    for invalid_extra in [nested, json!(vec![Value::Null; 4097])] {
+        assessed(&connection, "newer", 20, complete(), json!([]));
+        let findings = json!([{"ecosystem":"npm","package_name":"other","extra":invalid_extra}]);
+        connection
+            .execute(
+                "update workspace_assessment_runs set findings_json = ?1",
+                [findings.to_string()],
+            )
+            .expect("stored historical representation");
+        assert_eq!(verify(&connection), Value::Bool(false));
+        assert_eq!(
+            state_of(&connection, "pending"),
+            ("applied".to_owned(), None)
+        );
+        connection
+            .execute("delete from workspace_assessment_runs", [])
+            .expect("reset");
+    }
+}

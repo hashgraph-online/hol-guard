@@ -58,10 +58,10 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     }
 }
 
-/// An older foreign resident cannot run the new write method. Its exact
-/// bound unknown-method refusal permits a non-mutating compatibility reply
-/// to the caller, never local execution of that write. Uncertain or malformed
-/// responses remain errors; a known current method cannot be retried.
+/// An older foreign resident cannot answer the new verification methods.
+/// Its exact bound unknown-method refusal permits a non-mutating compatibility
+/// reply, never local execution of the write or an unbound preflight.
+/// Uncertain or malformed responses remain errors.
 fn defer_unknown_fix_verification(
     payload: &[u8],
     response: &Value,
@@ -76,9 +76,10 @@ fn defer_unknown_fix_verification(
     }
     let request: GuardStoreRequestV1 =
         serde_json::from_value(envelope.get("request")?.clone()).ok()?;
+    let pending = request.method == "workspace_fix_verification_pending";
     if request.schema != GUARD_STORE_REQUEST_SCHEMA
-        || request.method != "verify_workspace_fix_proposals"
-        || request.args.len() != 3
+        || (!pending && request.method != "verify_workspace_fix_proposals")
+        || request.args.len() != (if pending { 2 } else { 3 })
         || !request
             .args
             .get("codebase_key")
@@ -87,7 +88,7 @@ fn defer_unknown_fix_verification(
             .args
             .get("worktree_key")
             .is_some_and(Value::is_string)
-        || !request.args.get("now_ms").is_some_and(Value::is_i64)
+        || (!pending && !request.args.get("now_ms").is_some_and(Value::is_i64))
     {
         return None;
     }
@@ -105,7 +106,12 @@ fn defer_unknown_fix_verification(
     }
     refusal.status = "ok".to_owned();
     refusal.code = "ok".to_owned();
-    refusal.payload = Some(Value::Bool(false));
+    refusal.payload = Some(if pending {
+        // A typed distinct reply, not a false no-work observation.
+        Value::from("workspace_fix_verification_unsupported")
+    } else {
+        Value::Bool(false)
+    });
     serde_json::to_vec(&refusal).ok()
 }
 
@@ -119,7 +125,12 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     }
     let request: GuardStoreRequestV1 =
         serde_json::from_value(envelope.get("request")?.clone()).ok()?;
-    if !answerable_in_isolation(&request.method) {
+    if request.method == "workspace_fix_verification_pending"
+        || !answerable_in_isolation(&request.method)
+    {
+        // The new preflight accepts only its exact bound compatibility
+        // refusal above; generic isolated read handling must not mask a
+        // stale, malformed or unbound response.
         return None;
     }
     // The caller's digest covers the request as sent; the local busy wait

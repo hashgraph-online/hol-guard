@@ -56,6 +56,7 @@ _MAX_FIELD_CHARS: Final = 128
 # Newer runs finishing during each native call can only delay settling.
 _VERIFY_ATTEMPTS: Final = 3
 _VERIFY_STORE_FEATURE: Final = "workspace-fix-verification-store-v1"
+_VERIFY_STORE_UNSUPPORTED: Final = "workspace_fix_verification_unsupported"
 _VERIFY_RUN_KEYS: Final = ("run_id", "snapshot_digest", "started_at_ms", "coverage", "findings")
 _VERIFY_PROPOSAL_KEYS: Final = (
     "proposal_id",
@@ -232,15 +233,22 @@ def verify_proposals(store: Any, keys: assessments.WorktreeKeys, *, now_ms: int)
     """
 
     if _native_verification_available():
-        settled = store._native_store_call("verify_workspace_fix_proposals", {**_key_args(keys), "now_ms": now_ms})
-        if settled is True:
+        pending = store._native_store_call("workspace_fix_verification_pending", _key_args(keys))
+        if pending is False:
+            # Keep the historical strict latest-row decode even without work.
+            assessments.latest_assessed_run(store, keys)
             return
-        if settled is not False:
-            raise RuntimeError("native verify_workspace_fix_proposals returned no answer")
-        # False proves no proposal mutation: the native owner hit a bound
-        # or the foreign resident gave an exact bound unknown-method refusal.
-        # Older-runtime selection before dispatch also permits compatibility;
-        # uncertain transport never retries.
+        if pending is True:
+            settled = store._native_store_call("verify_workspace_fix_proposals", {**_key_args(keys), "now_ms": now_ms})
+            if settled is True:
+                return
+            if settled is not False:
+                raise RuntimeError("native verify_workspace_fix_proposals returned no answer")
+            # False is a bound refusal before proposal writes, not a lost
+            # acknowledgement. The writer rechecks all state itself.
+        elif type(pending) is not str or pending != _VERIFY_STORE_UNSUPPORTED:
+            raise RuntimeError("native workspace_fix_verification_pending returned no answer")
+        # Only a proven no-write refusal permits the historical verifier.
     for _ in range(_VERIFY_ATTEMPTS):
         if _settle_against_newest(store, keys, now_ms=now_ms):
             return
