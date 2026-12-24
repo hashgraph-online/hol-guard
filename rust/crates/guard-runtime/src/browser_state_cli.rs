@@ -125,9 +125,11 @@ fn execute(
         prompt,
         out,
         err,
+        answered: false,
     };
     match session.run(daemon) {
         Ok(()) => 0,
+        Err(_) if session.answered => 2,
         Err(refusal) => fail(&refusal, command.json, session.out, session.err),
     }
 }
@@ -139,6 +141,8 @@ struct Session<'a> {
     prompt: &'a mut dyn Prompt,
     out: &'a mut dyn Write,
     err: &'a mut dyn Write,
+    /// The answer already names the refusal, so nothing more is written.
+    answered: bool,
 }
 
 impl Session<'_> {

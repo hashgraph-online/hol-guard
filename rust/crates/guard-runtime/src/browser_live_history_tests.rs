@@ -2,8 +2,8 @@ use rusqlite::{params, Connection};
 use serde_json::Value;
 
 use super::{
-    add, count, drop_expired, forget, forgotten_ms, sessions, Outcome, Session, KEPT_SECONDS,
-    MAX_LISTED, MAX_SESSIONS, MAX_STEPS,
+    add, count, drop_expired, forget, forgets, forgotten_ms, sessions, Outcome, Session,
+    KEPT_SECONDS, MAX_LISTED, MAX_SESSIONS, MAX_STEPS,
 };
 
 const NOW: i64 = 1_900_000_000;
@@ -193,6 +193,9 @@ fn forgetting_leaves_when_it_happened() {
     forget(&store, NOW).expect("forget");
     forget(&store, NOW + 5).expect("again");
     assert_eq!(forgotten_ms(&store).expect("marker"), Some(NOW + 5));
+    assert_eq!(forgets(&store).expect("count"), Some(2));
+    forget(&store, NOW + 5).expect("the same millisecond");
+    assert_eq!(forgets(&store).expect("count"), Some(3));
 }
 
 #[test]

@@ -15,7 +15,7 @@ use guard_command::hook_adapter_paths::PathEnv;
 use serde_json::{json, Map, Value};
 
 /// The argument names a driver takes typed text under, alone or for each field of a form.
-const TYPED_VALUE_KEYS: [&str; 3] = ["text", "value", "values"];
+const TYPED_VALUE_KEYS: [&str; 4] = ["text", "value", "values", "promptText"];
 const REMOVED: &str = "[redacted]";
 
 /// Adds the server, the tool and the redacted arguments to a row that files a browser intent.
@@ -45,6 +45,8 @@ pub(crate) fn name_call(
     let filed = driver_server(&server, &tool, metadata).to_owned();
     if intent.get("secret_kind").is_some_and(Value::is_string)
         || crate::browser_live::call::step(Some(&filed), &tool, &arguments, "act") == "type"
+        // An answer to a page's dialog is typed text too.
+        || tool.contains("dialog")
     {
         arguments.values_mut().for_each(drop_typed_values);
         drop_typed_keys(&mut arguments);

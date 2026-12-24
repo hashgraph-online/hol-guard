@@ -16,6 +16,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use super::control::{self, Cause, Change};
+use super::ended;
 use super::grant_uses::Use;
 use super::history::{self, Outcome, Session};
 use super::ledger::{self, Ask};
@@ -126,10 +127,10 @@ pub(crate) fn flush_records_for_test() {
 }
 
 impl Record {
-    /// Writes what happened at `at_ms`. A history the user forgot since then stays forgotten, but
-    /// the session is still listed as live so it can be stopped.
+    /// Writes what happened at `at_ms`, under that time. A history the user forgot since then stays
+    /// forgotten, but the session is still listed as live so it can be stopped. A session that
+    /// ended since then is not listed again.
     fn write(self, at_ms: i64) {
-        let now = super::now_unix();
         let guard_home = match &self {
             Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
             Self::Used(used) => &used.guard_home,
@@ -142,17 +143,33 @@ impl Record {
         let Some(store) = super::open(guard_home) else {
             return;
         };
-        let kept = !forgotten_since(&store.connection, at_ms);
-        let _ = match &self {
-            Self::Acted(call) | Self::Blocked(call) if !kept => call.seen(&store.connection, now),
-            Self::Refused(_) if !kept => Ok(()),
-            Self::Acted(call) => call.acted_in(&store.connection, now),
-            Self::Blocked(call) => call.blocked_in(&store.connection, now),
-            Self::Refused(call) => call.refused_in(&store.connection, now),
-            Self::Used(used) => used.write(&store.connection, now),
+        let _ = self.write_in(&store.connection, at_ms);
+    }
+
+    /// The checks and the write are one transaction, so a forget or an end cannot land between them.
+    fn write_in(&self, connection: &Connection, at_ms: i64) -> rusqlite::Result<()> {
+        let at = at_ms / 1_000;
+        let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+        let kept = !forgotten_since(&write, at_ms);
+        match self {
+            Self::Acted(call) | Self::Blocked(call) => {
+                let live = !ended::since(&write, &call.key, at_ms)?;
+                match self {
+                    Self::Acted(_) if live && kept => call.acted_in(&write, at)?,
+                    Self::Acted(_) if kept => call.took_in(&write, at)?,
+                    Self::Blocked(_) if live && kept => call.blocked_in(&write, at)?,
+                    Self::Blocked(_) if kept => call.refused_in(&write, at)?,
+                    _ if live => call.seen(&write, at)?,
+                    _ => {}
+                }
+            }
+            Self::Refused(call) if kept => call.refused_in(&write, at)?,
+            Self::Refused(_) => {}
+            Self::Used(used) => used.write(&write, at)?,
             #[cfg(test)]
             Self::Barrier(_) => unreachable!("barrier already handled"),
-        };
+        }
+        write.commit()
     }
 }
 
@@ -371,6 +388,11 @@ impl Call {
             opens: self.verb == "open",
         };
         strip::acted(connection, &self.key, &action, now_unix)?;
+        self.took_in(connection, now_unix)
+    }
+
+    /// Counts the step in the history alone.
+    fn took_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
         let took = Outcome::Took {
             step: self.step,
             site: self.site.as_deref(),

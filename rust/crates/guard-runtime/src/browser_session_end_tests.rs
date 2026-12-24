@@ -122,3 +122,46 @@ fn an_ended_session_says_which_grants_are_left() {
     let answer = crate::browser_session_end::ended(&[Some(1), None, Some(1)]);
     assert_eq!(answer.body, json!({"grants_removed": 2, "grants_left": 1}));
 }
+
+/// The hook lists the harness session and saves its session-only answers under a name of its own.
+#[test]
+fn what_the_hook_kept_for_the_ended_session_goes_too() {
+    let store = store(&[
+        "browser-grant:v2:driver:session:hook:site:d".to_owned(),
+        "browser-grant:v2:driver:session:other-hook:site:d".to_owned(),
+    ]);
+    crate::browser_live::prepare(&store).expect("tables");
+    store
+        .execute_batch(
+            "create table guard_relay_session_pairs (relay_session text not null,
+               session_ref_digest text not null, server_identity_hash text not null,
+               expires_unix integer not null)",
+        )
+        .expect("pairs");
+    let now = crate::browser_live::now_unix();
+    for (session, hook) in [(SESSION, "hook"), (OTHER, "other-hook")] {
+        strip::seen(&store, hook, "codex", "hook", "guard", now).expect("live row");
+        store
+            .execute(
+                "insert into guard_relay_session_pairs values (?1, ?2, 'server', ?3)",
+                rusqlite::params![session, hook, now + 60],
+            )
+            .expect("pair");
+    }
+    let context = BrowserContext {
+        connection: &store,
+        now_ms: u64::try_from(now).expect("time") * 1_000,
+    };
+    let body = json!({ "session": SESSION }).to_string();
+    let ids: Vec<i64> = grants(&context, body.as_bytes())
+        .expect("grants")
+        .iter()
+        .map(|grant| grant.decision_id)
+        .collect();
+    assert_eq!(ids, [1]);
+    let left: Vec<String> = store
+        .prepare("select session_key from browser_live_sessions")
+        .and_then(|mut rows| rows.query_map([], |row| row.get(0))?.collect())
+        .expect("rows");
+    assert_eq!(left, ["other-hook"]);
+}

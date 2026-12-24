@@ -96,8 +96,8 @@ struct Sessions {
     /// Sessions that opened a public site. Unlike the read list this does not age out with
     /// `READ_TTL` or the per-session site limit; it leaves only with its session (BPN-T066).
     public: BTreeSet<Key>,
-    /// The forget the lists are newer than, as the store names it.
-    forgotten_ms: Option<i64>,
+    /// How many forgets the lists are newer than, as the store counts them.
+    forgets: Option<i64>,
 }
 
 impl Sessions {
@@ -123,10 +123,23 @@ impl Sessions {
 
     /// Drops every read list when the user forgot the history since the last call. That a session
     /// opened a public site stays known, because it only tightens what comes next.
-    fn forget_since(&mut self, forgotten_ms: Option<i64>) {
-        if self.forgotten_ms != forgotten_ms {
-            self.forgotten_ms = forgotten_ms;
+    fn forget_since(&mut self, forgets: Option<i64>) {
+        if self.forgets != forgets {
+            self.forgets = forgets;
             self.sites.clear();
+        }
+    }
+
+    /// Adds a site a call opened. One the user forgot since the call was decided is not listed for
+    /// reading, but a public one still marks its session.
+    fn remember(&mut self, opened: &OpenedSite, now: Instant) {
+        let listed = self.sites.get(&opened.key).cloned();
+        self.add(&opened.key, opened.site.clone(), now);
+        if self.forgets != opened.forgets {
+            match listed {
+                Some(listed) => self.sites.insert(opened.key.clone(), listed),
+                None => self.sites.remove(&opened.key),
+            };
         }
     }
 
@@ -145,13 +158,13 @@ impl Sessions {
 
 static SESSIONS: Mutex<Option<Sessions>> = Mutex::new(None);
 
-/// Tells the lists when the user last forgot the history. The relay's decider calls this for each
+/// Tells the lists how often the user forgot the history. The relay's decider calls this for each
 /// call it decides, before a list can answer one.
-pub(crate) fn forgotten(forgotten_ms: Option<i64>) {
+pub(crate) fn forgotten(forgets: Option<i64>) {
     if let Ok(mut sessions) = SESSIONS.lock() {
         sessions
             .get_or_insert_with(Sessions::default)
-            .forget_since(forgotten_ms);
+            .forget_since(forgets);
     }
 }
 
@@ -160,6 +173,8 @@ pub(crate) fn forgotten(forgotten_ms: Option<i64>) {
 pub(crate) struct OpenedSite {
     key: Key,
     site: Site,
+    /// How many forgets the call was decided after.
+    forgets: Option<i64>,
 }
 
 impl OpenedSite {
@@ -173,17 +188,16 @@ impl OpenedSite {
         Some(Self {
             key: key(subject)?,
             site: Site::of(intent.target_url.as_deref()?)?,
+            forgets: SESSIONS.lock().ok()?.as_ref().and_then(|held| held.forgets),
         })
     }
 
     /// Adds the site, once the call is let through.
     pub(crate) fn remember(&self) {
         if let Ok(mut sessions) = SESSIONS.lock() {
-            sessions.get_or_insert_with(Sessions::default).add(
-                &self.key,
-                self.site.clone(),
-                Instant::now(),
-            );
+            sessions
+                .get_or_insert_with(Sessions::default)
+                .remember(self, Instant::now());
         }
     }
 }

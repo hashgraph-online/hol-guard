@@ -100,6 +100,22 @@ fn a_partial_forget_asks_to_run_it_again() {
 }
 
 #[test]
+fn a_partial_forget_answers_one_json_object() {
+    let mut daemon = FakeDaemon::with(vec![
+        json!({"grants": 1, "sessions": 0, "challenge": "proof-1"}),
+        json!({"grants_removed": 0, "grants_left": 1, "sessions_forgotten": 0,
+               "providers_forgotten": null, "forgotten": false}),
+    ]);
+    let words = ["forget-device", "--yes", "--json"];
+    let done = drive(&words, &mut daemon, &mut prompt(false, ""));
+    let told: Value = serde_json::from_str(&done.out).expect("one object");
+    assert_eq!(told["ok"], false);
+    assert_eq!(told["grants_left"], 1);
+    assert_eq!(told["error"]["code"], "browser_device_partly_forgotten");
+    assert_ne!(done.code, 0);
+}
+
+#[test]
 fn an_unused_grant_is_named_in_the_list() {
     let grants = json!({"grants": [
         {"decision_id": 1, "target": "always", "harness": "codex", "unused_days": 41, "unused": true},

@@ -33,6 +33,7 @@ use crate::local_store_read::STORE_FILE_NAME;
 
 pub(crate) mod call;
 pub(crate) mod control;
+pub(crate) mod ended;
 pub(crate) mod grant_uses;
 pub(crate) mod history;
 pub(crate) mod hook;

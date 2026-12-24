@@ -33,15 +33,24 @@ impl Session<'_> {
         self.confirm("Forget this device?")?;
         let proof = challenge(&preview)?;
         let answer = daemon.post(DEVICE_PATH, json!({ "proof": proof }))?;
-        self.emit(&answer, device_forgotten)?;
         if answer.get("forgotten") == Some(&json!(true)) {
-            return Ok(());
+            return self.emit(&answer, device_forgotten);
         }
-        Err(failure(
+        let refusal = failure(
             "browser_device_partly_forgotten",
             "Some of what Guard remembers on this device could not be removed. Run the command \
              again.",
-        ))
+        );
+        // With `--json` the counts and the refusal are one object.
+        let mut told = answer;
+        told.insert("ok".to_owned(), json!(false));
+        told.insert(
+            "error".to_owned(),
+            json!({"code": refusal.code, "message": refusal.message}),
+        );
+        self.emit(&told, device_forgotten)?;
+        self.answered = self.command.json;
+        Err(refusal)
     }
 }
 

@@ -3,8 +3,10 @@
 //! When a relay's driver has gone, Guard has closed the protocol relay and stopped the browser it
 //! started, whose throwaway profile and debugging port go with it (`mcp_relay_browser_managed.rs`).
 //! What is left in the store is what the user allowed for that session only, its row on the live
-//! strip, and its pairing with the harness session it served. The relay names its session to the
-//! daemon, which removes all three:
+//! strip, and its pairing with the harness session it served. That harness session has a name of its
+//! own, under which the hook lists it and saves a session-only answer, so what is left under that
+//! name goes too, unless another live relay still serves the same harness session. The relay names
+//! its session to the daemon, which removes all of it:
 //!
 //! | Route                       | Method | Body                   | Answer                 |
 //! | --------------------------- | ------ | ---------------------- | ---------------------- |
@@ -20,10 +22,12 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use crate::browser_grant_scope::session_ref_digest;
 use crate::browser_live::strip::{self, grants_session};
+use crate::browser_live::{ended as session_ended, now_ms};
 use crate::browser_routes::{
     error, every_live_grant, ok, read_body, BrowserContext, LiveGrant, RouteAnswer, INVALID_REQUEST,
 };
@@ -48,12 +52,16 @@ pub(crate) fn grants(
         .and_then(Value::as_str)
         .filter(|session| fields.len() == 1 && valid_session(session))
         .ok_or_else(|| error(400, INVALID_REQUEST))?;
-    let grants = of_session(context, session)?;
-    if let Some(key) = session_ref_digest(Some(session)) {
-        // A row that could not go ages out, as the row of a killed relay does.
-        let _ = strip::ended(context.connection, &key);
-        let _ = relay_session_handoff::unpair(context.connection, session);
+    let names = names(context.connection, session);
+    let grants = of_names(context, &names)?;
+    let now_ms = now_ms();
+    for name in &names {
+        // Noted first, so a call still waiting to be written cannot list the session again. A row
+        // that could not go ages out, as the row of a killed relay does.
+        let _ = session_ended::note(context.connection, name, now_ms);
+        let _ = strip::ended(context.connection, name);
     }
+    let _ = relay_session_handoff::unpair(context.connection, session);
     Ok(grants)
 }
 
@@ -66,10 +74,22 @@ pub(crate) fn ended(cleared: &[Option<i64>]) -> RouteAnswer {
     }))
 }
 
-fn of_session(context: &BrowserContext<'_>, session: &str) -> Result<Vec<LiveGrant>, RouteAnswer> {
-    let names: BTreeSet<String> = session_ref_digest(Some(session)).into_iter().collect();
+/// The names the relay's session is kept under: its own, and those of the harness sessions only it
+/// serves.
+fn names(connection: &Connection, session: &str) -> BTreeSet<String> {
+    let served = relay_session_handoff::served_alone(connection, session).unwrap_or_default();
+    session_ref_digest(Some(session))
+        .into_iter()
+        .chain(served)
+        .collect()
+}
+
+fn of_names(
+    context: &BrowserContext<'_>,
+    names: &BTreeSet<String>,
+) -> Result<Vec<LiveGrant>, RouteAnswer> {
     let mut grants = every_live_grant(context)?;
-    grants.retain(|grant| grants_session(&grant.artifact_id, &names));
+    grants.retain(|grant| grants_session(&grant.artifact_id, names));
     Ok(grants)
 }
 
@@ -114,7 +134,7 @@ fn left_something(guard_home: &Path, session: &str) -> bool {
         .is_some_and(|key| strip::is_listed(&connection, &key).unwrap_or(false));
     listed
         || relay_session_handoff::relay_paired(&connection, session)
-        || of_session(&context, session).is_ok_and(|grants| !grants.is_empty())
+        || of_names(&context, &names(&connection, session)).is_ok_and(|grants| !grants.is_empty())
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 //! | ------------------------- | ------------------------------------------------------------------- |
 //! | `browser_session_history` | one row per session: agent, browser kind, times and blocked steps    |
 //! | `browser_session_steps`   | how often the session took a step on a site, and when it last did    |
-//! | `browser_memory_reset`    | when the user last forgot the history                                |
+//! | `browser_memory_reset`    | when, and how often, the user forgot the history                    |
 //!
 //! A step is a fixed word and a site is an origin. No page text, typed text, path, file name or
 //! tool argument is stored. A row goes [`KEPT_SECONDS`] after the session's last browser call, or
@@ -52,7 +52,8 @@ create table if not exists browser_session_steps (
 );
 create table if not exists browser_memory_reset (
     id integer primary key check (id = 1),
-    at_ms integer not null
+    at_ms integer not null,
+    generation integer not null
 );";
 
 /// The last time the user forgot the history, in milliseconds. A call recorded before it is not
@@ -63,6 +64,18 @@ pub(crate) fn forgotten_ms(connection: &Connection) -> rusqlite::Result<Option<i
     }
     connection
         .query_row("select at_ms from browser_memory_reset", [], |row| {
+            row.get(0)
+        })
+        .optional()
+}
+
+/// How many times the user forgot the history. Two forgets in one millisecond still differ.
+pub(crate) fn forgets(connection: &Connection) -> rusqlite::Result<Option<i64>> {
+    if !super::has_table(connection, "browser_memory_reset")? {
+        return Ok(None);
+    }
+    connection
+        .query_row("select generation from browser_memory_reset", [], |row| {
             row.get(0)
         })
         .optional()
@@ -207,8 +220,9 @@ pub(crate) fn drop_expired(connection: &Connection, now_unix: i64) -> rusqlite::
 /// caller has put the tables in place and holds the write.
 pub(crate) fn forget(connection: &Connection, now_ms: i64) -> rusqlite::Result<usize> {
     connection.execute(
-        "insert into browser_memory_reset (id, at_ms) values (1, ?1) \
-         on conflict (id) do update set at_ms = max(at_ms, excluded.at_ms)",
+        "insert into browser_memory_reset (id, at_ms, generation) values (1, ?1, 1) \
+         on conflict (id) do update \
+         set at_ms = max(at_ms, excluded.at_ms), generation = generation + 1",
         params![now_ms],
     )?;
     let sessions = count(connection)?;

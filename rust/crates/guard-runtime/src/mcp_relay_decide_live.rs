@@ -42,7 +42,7 @@ pub(super) fn call(
 /// runs before the policy, which a list can answer.
 pub(super) fn forget_lists(connection: Option<&Connection>) -> Result<(), &'static str> {
     if let Some(connection) = connection {
-        let forgotten = crate::browser_live::history::forgotten_ms(connection);
+        let forgotten = crate::browser_live::history::forgets(connection);
         crate::browser_read_sites::forgotten(forgotten.map_err(|_| store::STORE_UNREADABLE)?);
     }
     Ok(())

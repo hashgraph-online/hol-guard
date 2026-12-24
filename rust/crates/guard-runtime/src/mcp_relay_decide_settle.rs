@@ -235,7 +235,7 @@ pub(super) fn settle(
                     acted.acted_soon();
                 }
                 if let Some(used) = used {
-                    used.soon();
+                    policy_store.mcp_relay_pending().note_use(&ticket, used.clone());
                 }
                 if let Some(filled) = filled {
                     filled.approved(Path::new(&request.guard_home));

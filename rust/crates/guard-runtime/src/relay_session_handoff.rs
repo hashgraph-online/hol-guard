@@ -396,6 +396,22 @@ pub(crate) fn unpair(connection: &Connection, relay: &str) -> rusqlite::Result<(
     Ok(())
 }
 
+/// The harness sessions `relay` serves that no other live relay serves, as their digests.
+pub(crate) fn served_alone(connection: &Connection, relay: &str) -> rusqlite::Result<Vec<String>> {
+    if !has_table(connection) {
+        return Ok(Vec::new());
+    }
+    let mut statement = connection.prepare(
+        "select distinct session_ref_digest from guard_relay_session_pairs as own \
+         where relay_session = ?1 and not exists \
+         (select 1 from guard_relay_session_pairs as other \
+          where other.session_ref_digest = own.session_ref_digest \
+          and other.relay_session <> ?1 and other.expires_unix > ?2)",
+    )?;
+    let rows = statement.query_map(params![relay, now_unix()], |row| row.get(0))?;
+    rows.collect()
+}
+
 /// Whether `need` is a handoff need, which only the resident answers.
 pub(crate) fn is_need(need: &Value) -> bool {
     need.get("kind").and_then(Value::as_str) == Some(NEED_KIND)

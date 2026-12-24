@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
-use super::Record;
+use rusqlite::Connection;
+
+use super::{Call, Record};
 
 type Observer = (PathBuf, Box<dyn FnOnce(bool)>);
 
@@ -60,4 +62,13 @@ pub(crate) fn observe_next<T>(
     let result = run();
     let observed = OBSERVER.with(|slot| slot.borrow().is_none());
     (result, observed)
+}
+
+impl Call {
+    /// Writes the call as the recorder does for one that happened at `at_ms`.
+    pub(crate) fn write_acted_for_test(self, connection: &Connection, at_ms: i64) {
+        Record::Acted(self)
+            .write_in(connection, at_ms)
+            .expect("written");
+    }
 }

@@ -122,3 +122,17 @@ fn typed_text_is_not_stored_when_nothing_says_what_the_field_is() {
     assert_eq!(input["element"], "field");
     assert_eq!(input["ref"], "e4");
 }
+
+/// The answer to a page's dialog is typed text, though the step is a click.
+#[test]
+fn the_answer_to_a_dialog_is_not_stored() {
+    let mut item = row(intent("browser_handle_dialog"));
+    name_call(
+        &mut item,
+        &arguments(json!({"accept": true, "promptText": "blue heron"})),
+        &Map::new(),
+    );
+    let input = &item["action_envelope_json"]["raw_payload_redacted"]["tool_input"];
+    assert_eq!(input["promptText"], REMOVED);
+    assert_eq!(input["accept"], true);
+}
