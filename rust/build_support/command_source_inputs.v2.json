@@ -539,6 +539,7 @@
       "src/pretool/chain_literals_start.rs",
       "src/pretool/chain_literals_temp_cd.rs",
       "src/pretool/chain_literals_timeout.rs",
+      "src/pretool/chain_literals_unrolled.rs",
       "src/pretool/chain_literals_unused.rs",
       "src/pretool/chain_literals_worktree.rs",
       "src/pretool/chain_temporary.rs",

@@ -12,6 +12,7 @@ from tests.native_gate_retry import (
     DAEMON_REVIEWED_REASONS,
     EXTENSION_TIMEOUT_REASON,
     GIT_CONTEXT_REASONS,
+    HINTED_DAEMON_BUDGET_SECONDS,
     REVIEW_DEADLINE_REASON,
     UNAVAILABLE_REASON,
     NativeUnavailableRetryWarning,
@@ -59,19 +60,30 @@ def test_a_git_context_hold_is_retried_once(reason: str) -> None:
     assert len(calls) == 2
 
 
+@pytest.mark.parametrize(
+    ("case_id", "budget"),
+    [
+        ("case", DAEMON_BUDGET_SECONDS),
+        ("case@cursor", DAEMON_BUDGET_SECONDS),
+        ("case@zcode#on", DAEMON_BUDGET_SECONDS),
+        ("case@omp", HINTED_DAEMON_BUDGET_SECONDS),
+        ("case@codex#on", HINTED_DAEMON_BUDGET_SECONDS),
+    ],
+)
 @pytest.mark.parametrize("reason", sorted(DAEMON_REVIEWED_REASONS))
-def test_a_hold_the_daemon_reviews_is_retried_at_its_budget(reason: str) -> None:
-    # The live hook hands this hold to the daemon with the bridge's longer budget, so
-    # retrying it at the hook budget a loaded runner just missed would fail it again.
+def test_a_hold_the_daemon_reviews_is_retried_at_its_budget(reason: str, case_id: str, budget: float) -> None:
+    # The live hook hands this hold to the daemon with a longer budget, so retrying it at the
+    # hook budget a loaded runner just missed would fail it again. A budget longer than the
+    # daemon gives that agent would pass a call the live hook still holds.
     deadlines: list[float | None] = []
     review, _ = _scripted({"decision": "deny", "reason_code": reason}, _ALLOW, deadlines=deadlines)
     started = time.monotonic()
     with pytest.warns(NativeUnavailableRetryWarning):
-        review_with_unavailable_retry("case", review)
+        review_with_unavailable_retry(case_id, review)
     first, retry = deadlines
     assert first is None
     assert retry is not None
-    assert retry - started >= DAEMON_BUDGET_SECONDS - 0.5
+    assert budget <= retry - started < budget + 0.5
 
 
 @pytest.mark.parametrize("missed", [_UNAVAILABLE, _DEADLINE])

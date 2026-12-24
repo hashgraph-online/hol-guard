@@ -110,21 +110,23 @@ pub(crate) fn route_name(payload: &Map<String, Value>) -> &'static str {
 /// failed, so only a probe answer counts.
 ///
 /// The allow for a probe the edge held only because a check ran out of time
-/// names that hold. It still allows nothing the plain allow does not, and it
-/// tells a caller with a longer budget that the call was never settled.
+/// names that hold, with one name for every check but a Git read. It still
+/// allows nothing the plain allow does not, and it tells a caller with a longer
+/// budget that the call was never settled.
 pub(crate) fn probe_response(edge: Option<&Value>) -> Value {
     let allow = json!({ "policy_action": "allow" });
     let Some(edge) = edge else {
         return allow;
     };
     if edge.get("containment_route").and_then(Value::as_str) != Some(SINK_ROUTE) {
-        if super::budget_bound_reason(edge).is_some() {
-            return json!({
-                "policy_action": "allow",
-                "reason_code": edge["result"]["reason_code"],
-            });
-        }
-        return allow;
+        let reason = match super::budget_bound_reason(edge) {
+            Some(super::HookDirectDefer::ExtensionTimedOut) => {
+                json!("native_command_extension_evaluation_timed_out")
+            }
+            Some(_) => edge["result"]["reason_code"].clone(),
+            None => return allow,
+        };
+        return json!({ "policy_action": "allow", "reason_code": reason });
     }
     let Some(response) = edge
         .get("harness_response")

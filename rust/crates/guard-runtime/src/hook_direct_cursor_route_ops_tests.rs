@@ -240,6 +240,31 @@ fn a_probe_that_ran_out_of_time_names_the_hold() {
             json!({"policy_action": "allow", "reason_code": reason})
         );
     }
+    // The other spellings of a check that ran out of time carry the one name.
+    for result in [
+        json!({
+            "decision": "deny",
+            "minimum_action": "review",
+            "reason_code": "native_command_extension_evaluation_failed",
+            "command_extensions": {"deadline_expired": true},
+        }),
+        json!({
+            "decision": "deny",
+            "minimum_action": "block",
+            "policy_action": "block",
+            "explicitly_benign": false,
+            "reason_code": "native_shell_deferred_text_containment_timed_out",
+        }),
+    ] {
+        let edge = json!({ "containment_route": "none", "result": result });
+        assert_eq!(
+            probe_response(Some(&edge)),
+            json!({
+                "policy_action": "allow",
+                "reason_code": "native_command_extension_evaluation_timed_out",
+            })
+        );
+    }
     // A review that is Guard's answer stays a plain allow.
     for reason in [
         "native_command_review_required",
