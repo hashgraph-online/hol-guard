@@ -2354,7 +2354,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current cloud connect retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2375,7 +2375,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_cloud_connect_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable cloud connect retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
