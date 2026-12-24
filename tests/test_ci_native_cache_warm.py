@@ -29,7 +29,13 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
     ):
         assert f".github/actions/{action}/**" in paths
     assert ".github/workflows/ci.yml" in paths
-    for script in ("fast_native_runtime.py", "compiler_state.py", "rust_test_state.py", "rust_test_compiler.sh"):
+    for script in (
+        "fast_native_runtime.py",
+        "compiler_state.py",
+        "rust_test_state.py",
+        "rust_test_selection.py",
+        "rust_test_compiler.sh",
+    ):
         assert f"scripts/ci/{script}" in paths
     assert warm["permissions"] == {"actions": "read", "contents": "read"}
     assert warm["concurrency"]["group"] != ci["concurrency"]["group"]

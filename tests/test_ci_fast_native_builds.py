@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FLAG = "HOL_GUARD_CI_FAST_NATIVE"
 PLATFORM_RUNTIMES = ("macos-native-runtime", "windows-native-runtime")
 FAST_JOBS = {
+    "native-workspace",
     "native-workspace-runtime",
     "windows-native-tests",
     "native-command-evaluators",

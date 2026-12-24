@@ -421,8 +421,8 @@ def review_posture(worker: HookWorker) -> Iterator[None]:
 
     The relay reads its posture from the published Guard home config. Its
     default of ``warn`` forwards a tool nobody decided on, and the cases check
-    the review route a reviewing install takes. Wait for the new policy digest
-    so no call races the old snapshot.
+    the review route a reviewing install takes. Wait for the new policy so no
+    call races the old snapshot.
     """
     config = worker.store.guard_home / "config.toml"
     previous = config.read_text(encoding="utf-8") if config.exists() else None
@@ -438,16 +438,17 @@ def review_posture(worker: HookWorker) -> Iterator[None]:
         _republish(worker)
 
 
-def _republish(worker: HookWorker, key: str = "policy_digest") -> None:
+def _republish(worker: HookWorker) -> None:
+    """Publish what the store and config hold now, and wait until the resident acknowledges it.
+
+    Waiting for a new generation or digest instead is wrong both ways. An unchanged policy keeps its
+    generation, so a row that only moved the saved decisions waited about thirty seconds for the
+    periodic renewal, and a change the publisher had already picked up never showed as a new digest.
+    The publisher accepts an acknowledgement only for its latest request, which this one is.
+    """
     publisher = worker.policy_snapshot_publisher
-    before = (publisher.current_snapshot_binding() or {}).get(key)
     publisher.request_publish()
-    deadline = time.monotonic() + _DRAIN_SECONDS
-    while time.monotonic() < deadline:
-        binding = publisher.current_snapshot_binding() or {}
-        if binding.get(key) not in (None, before):
-            return
-        time.sleep(0.05)
+    publisher.wait_until_ready(time.monotonic() + _DRAIN_SECONDS)
 
 
 def replay(
@@ -471,7 +472,7 @@ def replay(
             assert_ready_connection_grant(store, identity, existing_ready_connection)
     command = _relay_command(case, fixture)
     before = row_counts(store)
-    regenerate = partial(_republish, worker, "generation")
+    regenerate = partial(_republish, worker)
     with start_page(fixture.home, case.page), site_grant_cleared(case, store, regenerate), provider_seeded(case, store):
         seed, before = seed_call(
             case,

@@ -99,7 +99,7 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     assert "-p tests.native_gate_shard " in replay["run"]
     assert '"${gates[@]}"' in replay["run"]
     assert f"test -s {SHARD_LISTING}" in replay["run"]
-    assert "-n 4 --dist load --max-worker-restart 0" in replay["run"]
+    assert "-n 4 --dist worksteal --max-worker-restart 0" in replay["run"]
     assert "-p tests.native_gate_failure_reporter" in replay["run"]
     for gate_file in (
         "tests/test_guard_benign_false_positive_gate.py",

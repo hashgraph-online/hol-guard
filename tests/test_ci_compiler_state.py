@@ -147,7 +147,19 @@ def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
 
     assert commands(job["steps"], "CARGO_PROFILE_TEST") == commands(recipe, "CARGO_PROFILE_TEST")
     route = commands(job["steps"], "RUSTC_WORKSPACE_WRAPPER")
-    assert route[:3] == commands(recipe, "RUSTC_WORKSPACE_WRAPPER")[:3]
+    recipe_route = commands(recipe, "RUSTC_WORKSPACE_WRAPPER")
+    assert route[:3] == recipe_route[:3]
+    # The warmer's flags have to match, or rustc discards the saved state.
+    assert job["env"]["HOL_GUARD_CI_FAST_NATIVE"] == "true"
+    assert job["env"]["HOL_GUARD_CI_COMMAND_LIBRARY"] == (
+        "${{ matrix.partition == 'command' && 'optimized' || 'unoptimized' }}"
+    )
+    assert 'if [[ "$CARGO_CHECK" == test-command-programs-* ]]; then' in recipe_route
+    assert 'echo "HOL_GUARD_CI_COMMAND_LIBRARY=optimized" >> "$GITHUB_ENV"' in recipe_route
+    ordinary = "${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}"
+    jobs = load_ci_workflow()["jobs"]
+    for name in ("native-workspace", "native-workspace-runtime"):
+        assert jobs[name]["env"]["HOL_GUARD_CI_FAST_NATIVE"] == ordinary
     restore = next(step for step in recipe if step.get("uses") == "./.github/actions/restore-compiler-state")
     condition = " ".join(restore["if"].split())
     assert "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')" in condition
@@ -167,16 +179,46 @@ def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
 
 @pytest.mark.parametrize(
     ("check", "partition"),
-    [("test-core", "core"), ("test-command-3", "command"), ("test-runtime-1", "runtime"), ("test-runtime", "runtime")],
+    [
+        ("test-core", "core"),
+        ("test-command-2", "command"),
+        ("test-command-programs-1", "command"),
+        ("test-runtime-1", "runtime"),
+        ("test-runtime", "runtime"),
+    ],
 )
 def test_each_check_compiles_its_own_partition(check: str, partition: str) -> None:
-    assert rust_test_state.partition(check) == partition
-    assert set(rust_test_state.PACKAGES[partition]) <= set(rust_test_state.build_command(check))
+    commands = rust_test_state.build_commands(check)
+    assert commands
+    for command in commands:
+        assert "--no-run" in command
+        assert set(rust_test_state.PACKAGES[partition]) <= set(command)
+
+
+@pytest.mark.parametrize("check", ["test-runtime", "test-runtime-programs", "test-command"])
+def test_a_whole_package_builds_its_programs_before_its_unit_tests(check: str) -> None:
+    # The library and its unit tests must never be in the compiler together.
+    programs, everything = rust_test_state.build_commands(check)
+    assert "--test" in programs and not {"--lib", "--all-targets"} & set(programs)
+    assert "--all-targets" in everything
+
+
+def test_a_failed_build_stops_before_the_next_one(tmp_path: Path, monkeypatch) -> None:
+    built: list[Any] = []
+
+    def refuse(command, _root, environment) -> Outcome:
+        built.append(command)
+        assert environment["HOL_GUARD_CI_RUNTIME_THREADS"] == "true"
+        return Outcome(101, rejected=True)
+
+    monkeypatch.setattr(rust_test_state, "build_from_state", refuse)
+    assert rust_test_state.build("test-runtime", tmp_path, {}) == (101, {})
+    assert len(built) == 1
 
 
 def test_an_unknown_check_is_refused() -> None:
     with pytest.raises(ValueError, match="unsupported"):
-        rust_test_state.partition("clippy")
+        rust_test_state.build_commands("clippy")
 
 
 @pytest.mark.parametrize(
@@ -196,6 +238,9 @@ def test_later_steps_learn_how_the_tests_were_built(
     assert result == code
     assert settings.get("CARGO_INCREMENTAL") == incremental
     assert settings.get("HOL_GUARD_CI_TESTS_BUILT") == built
+    # A later build from nothing may compile the runtime's two largest crates
+    # side by side, where extra threads exhaust the runner's memory.
+    assert "HOL_GUARD_CI_RUNTIME_THREADS" not in settings
     assert (profile / "incremental").exists() is kept
 
 
