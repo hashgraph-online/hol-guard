@@ -215,3 +215,6 @@ fn too_many_package_names_are_hidden_as_their_folder() {
         vec![fixture.site.clone(), elsewhere]
     );
 }
+
+#[path = "venv_record_program_tests.rs"]
+mod programs;

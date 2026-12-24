@@ -74,6 +74,10 @@ impl Fixture {
     }
 
     fn glob(&self, harness: &str, pattern: &str, path: &Path) -> String {
+        self.glob_from(&self.workspace, harness, pattern, path)
+    }
+
+    fn glob_from(&self, cwd: &Path, harness: &str, pattern: &str, path: &Path) -> String {
         let env = GuardExecutionEnvironmentV1 {
             home: Some(self.home.to_string_lossy().into_owned()),
             path: UNIX_PATH.to_owned(),
@@ -89,13 +93,13 @@ impl Fixture {
                 "hook_event_name": "PreToolUse",
                 "tool_name": "Glob",
                 "tool_input": {"pattern": pattern, "path": path.to_string_lossy()},
-                "cwd": self.workspace.to_string_lossy(),
+                "cwd": cwd.to_string_lossy(),
             }),
             Some(&controls),
             None,
             crate::pretool::PathContext {
                 home_dir: self.home.to_str(),
-                cwd: self.workspace.to_str(),
+                cwd: cwd.to_str(),
                 ..Default::default()
             },
             Some(&env),
@@ -413,3 +417,6 @@ fn implicit_dependency_cache_defers_sensitive_links_to_the_glob_walk() {
     fs::write(modules.join("CACHEDIR.TAG"), spec_tag()).unwrap();
     assert!(tagged(&modules));
 }
+
+#[path = "search_scope_cache_tag_borrowed_tests.rs"]
+mod borrowed;
