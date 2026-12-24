@@ -80,7 +80,10 @@ fn serve_with_tool_updates(
     ask: &mut Ask<'_>,
     clusters_enabled: &dyn Fn() -> bool,
 ) -> i32 {
-    let mut session = Session::default();
+    let mut session = Session {
+        clusters_enabled: Some(clusters_enabled),
+        ..Session::default()
+    };
     loop {
         let mut line = Vec::new();
         let read = Read::take(&mut *input, MAX_LINE_BYTES + 1).read_until(b'\n', &mut line);
@@ -91,7 +94,7 @@ fn serve_with_tool_updates(
             Ok(_) => serde_json::from_slice::<Value>(&line).unwrap_or(Value::Null),
         };
         let reply = if request.get("op").and_then(Value::as_str) == Some("watch_tools") {
-            ready_tool_names(&session, ask, clusters_enabled)
+            ready_tool_names(&session, ask)
         } else {
             answer(&request, &mut session, ask)
         };
@@ -108,16 +111,25 @@ fn serve_with_tool_updates(
 
 /// The private pairing state of one MCP process.
 #[derive(Default)]
-struct Session {
+struct Session<'a> {
     credential: Option<String>,
     started: bool,
+    clusters_enabled: Option<&'a dyn Fn() -> bool>,
 }
 
-impl Session {
+impl Session<'_> {
+    fn clusters_enabled(&self) -> bool {
+        self.clusters_enabled.is_some_and(|enabled| enabled())
+    }
+
+    fn available(ask: &mut Ask<'_>) -> Result<bool, String> {
+        let discovery = ask(json!({"action": "discover"}))?;
+        Ok(discovery.get("available") == Some(&Value::Bool(true)))
+    }
+
     /// Pair once when context is available: discover, then begin at most once.
     fn ensure(&mut self, ask: &mut Ask<'_>) -> Result<(), String> {
-        let discovery = ask(json!({"action": "discover"}))?;
-        if discovery.get("available") != Some(&Value::Bool(true)) {
+        if !Self::available(ask)? {
             self.credential = None;
             return Ok(());
         }
@@ -134,8 +146,16 @@ impl Session {
         Ok(())
     }
 
-    /// The tool names this connection may use now; none when unpaired.
+    /// The tool names this connection may use now.
     fn allowed(&mut self, ask: &mut Ask<'_>) -> Result<Vec<String>, String> {
+        if self.credential.is_none() && self.clusters_enabled() {
+            // An app can list the check tool without starting a pairing.
+            return if !self.started && Self::available(ask)? {
+                Ok(vec![catalog::STATUS_TOOL.to_owned()])
+            } else {
+                Ok(Vec::new())
+            };
+        }
         self.ensure(ask)?;
         self.current_tools(ask)
     }
@@ -167,12 +187,8 @@ impl Session {
     }
 }
 
-fn ready_tool_names(
-    session: &Session,
-    ask: &mut Ask<'_>,
-    clusters_enabled: &dyn Fn() -> bool,
-) -> Value {
-    if session.credential.is_none() || !clusters_enabled() {
+fn ready_tool_names(session: &Session<'_>, ask: &mut Ask<'_>) -> Value {
+    if session.credential.is_none() || !session.clusters_enabled() {
         return json!({"tool_names": null});
     }
     // A revoked or expired connection exposes no project tools.
@@ -180,7 +196,7 @@ fn ready_tool_names(
 }
 
 /// The answer to one request.
-fn answer(request: &Value, session: &mut Session, ask: &mut Ask<'_>) -> Value {
+fn answer(request: &Value, session: &mut Session<'_>, ask: &mut Ask<'_>) -> Value {
     match request.get("op").and_then(Value::as_str) {
         Some("catalog") => json!({"tools": catalog::definitions()}),
         Some("tools") => {
@@ -200,6 +216,13 @@ fn answer(request: &Value, session: &mut Session, ask: &mut Ask<'_>) -> Value {
             let Some(action) = catalog::action(name) else {
                 return json!({"known": false});
             };
+            if name != catalog::STATUS_TOOL
+                && session.credential.is_none()
+                && session.clusters_enabled()
+            {
+                let refusal = Err("native_context_assistance_context_scope_denied".to_owned());
+                return json!({"known": true, "text": envelope(refusal)});
+            }
             let arguments = request
                 .get("arguments")
                 .cloned()
