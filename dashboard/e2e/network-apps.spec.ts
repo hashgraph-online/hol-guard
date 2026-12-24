@@ -106,7 +106,7 @@ for (const gated of [false, true]) test("a closed app can open a private project
     display_name: "This device", fingerprint_prefix: "" };
   let added = false;
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 1,
     local_networks: [{ network_id: "alpha", display_name: "Labs", can_invite: true, mls_epoch: 1, device_enrollment_ref: device }],
   } }));
   await page.route("**/v1/swarm", route => route.fulfill({ json: {

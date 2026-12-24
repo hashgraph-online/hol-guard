@@ -23,6 +23,9 @@ mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
 #[cfg(test)]
+#[path = "remote_login_connection_tests.rs"]
+mod remote_login_connection_tests;
+#[cfg(test)]
 #[path = "remote_login_tests.rs"]
 mod remote_login_tests;
 #[path = "windows_host_steps.rs"]
@@ -31,7 +34,7 @@ mod windows_host_steps;
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
 pub(crate) use env_prefix_projection::{
-    quiet_setting, shown_cleared_setting, shown_prefix_setting, shown_setting,
+    quiet_setting, shown_cleared_setting, shown_exported_setting, shown_prefix_setting,
 };
 pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
@@ -98,6 +101,8 @@ pub fn omp_bash_execution_directory(
 }
 #[path = "git_output_redirect.rs"]
 mod git_output_redirect;
+#[path = "looked_up_program.rs"]
+mod looked_up_program;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -572,7 +577,10 @@ fn judged_in_directory(
                 |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
             let closed =
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
-            restated_input::rejudge(closed(payload), payload, context, closed)
+            let restated = |payload: &Value| {
+                restated_input::rejudge(closed(payload), payload, context, closed)
+            };
+            looked_up_program::rejudge(restated(payload), payload, context, restated)
         })
     });
     // Every route into the box ends here, contained entry included. Each

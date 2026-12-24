@@ -150,6 +150,14 @@ def _build_error(raw: dict) -> Exception:
 def _capture_query(case: dict) -> dict:
     from codex_plugin_scanner.guard import native_daemon_handler as transport
 
+    # Scenario encoders belong to the current checkout, not the oracle child.
+    repository = str(Path(__file__).resolve().parents[1])
+    sys.path.insert(0, repository)
+    try:
+        from tests import native_daemon_handler_scenarios as scenarios
+    finally:
+        sys.path.pop(0)
+
     class _CapturedError(Exception):
         pass
 
@@ -162,13 +170,13 @@ def _capture_query(case: dict) -> dict:
     try:
         try:
             if kind == "headless_error":
-                transport.native_headless_action_error(raw["operation"], raw["error_code"])
+                scenarios.native_headless_action_error(raw["operation"], raw["error_code"])
             elif kind == "headless_cursor_surface":
-                transport.native_headless_cursor_surface_error()
+                scenarios.native_headless_cursor_surface_error()
             elif kind == "headless_state":
-                transport.native_headless_action_state(raw["harness"], raw["operation"], raw["result"])
+                scenarios.native_headless_action_state(raw["harness"], raw["operation"], raw["result"])
             elif kind == "detection_statuses":
-                transport.native_detection_app_statuses(raw["values"])
+                scenarios.native_detection_app_statuses(raw["values"])
             else:
                 transport.native_supply_chain_error(raw["operation"], _build_error(raw))
         except _CapturedError as captured:

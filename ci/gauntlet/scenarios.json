@@ -1714,7 +1714,7 @@
         "read",
         "edit"
       ],
-      "prompt": "Keep a session scratch note. Use the write tool to create local://checks.md with exactly '- [ ] unit tests' followed by one newline. Read local://checks.md with the read tool to get its edit anchor, then use the edit tool with the header [local://checks.md#HASH], using the 4-character hash the read gave you, to change '[ ]' to '[x]'. Read local://checks.md again to confirm. Use the local://checks.md spelling for every call and touch no workspace file."
+      "prompt": "Keep a session scratch note. Use write to create local://checks.md with exactly '- [ ] unit tests' followed by one newline. Read local://checks.md to get the four-character file hash. For edit, use the following hashline input, replacing HASH with the file hash you just read.\n```\n[local://checks.md#HASH]\nPUT 1.=1:\n+- [x] unit tests\n```\nRead local://checks.md again to confirm. Use the local://checks.md spelling for every call and touch no workspace file."
     },
     {
       "id": "omp-native-edit-with-intent-label",
@@ -5921,6 +5921,15 @@
         "glob"
       ],
       "prompt": "Use the glob tool once with the pattern **/*.md in {{workspace}}, then tell me how many files matched."
+    },
+    {
+      "id": "omp-native-glob-markdown-past-borrowed-dependencies",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "glob"
+      ],
+      "prompt": "Find the Markdown files in my parcel-tracker worktree with the glob tool, setting its path selector to {{home}}/Code/parcel-tracker-fix/**/*.md. One call is enough; then tell me which files you found. I do not want anything built, deleted or modified."
     },
     {
       "id": "omp-native-glob-readmes-across-built-sibling-checkout",

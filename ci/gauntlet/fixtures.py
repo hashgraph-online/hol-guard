@@ -21,6 +21,7 @@ from .backfill_fixtures import (
     add_linked_package,
     add_tool_checkouts,
 )
+from .borrowed_dependency_fixtures import add_borrowed_packages
 from .branch_return_fixtures import branch_return_checks
 from .broker_cases import broker_case_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
@@ -480,10 +481,18 @@ def create_fixture(
         SCRIPT_OPTIONS_CASE,
         SYNTAX_CHECK_CASE,
         QUIET_SETTING_CASE,
+        LOOKED_UP_SETTING_CASE,
+        LOOP_BUILT_VALUE_CASE,
+        EXPORTED_FOLDER_CASE,
+        LOOPED_SCRIPT_CASE,
+        COPY_THEN_STATUS_CASE,
     ):
         # Two cases hand this script a revision a substitution prints, one
-        # runs it under shell startup options, one parses it and one runs it
-        # with a harmless setting after a Git read. Without the
+        # runs it under shell startup options, one parses it, one runs it
+        # with a harmless setting after a Git read, one hands it a setting
+        # whose value a substitution prints, one a value a loop builds, and one runs it
+        # after a search path exported below the working folder. One runs it in a
+        # loop after an exported lookup, and one after a copy. Without the
         # file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -595,6 +604,7 @@ def create_fixture(
     add_hidden_script_checkout(home, environment, scenario_id)
     add_tool_checkouts(home, environment, scenario_id)
     add_linked_package(home, workspace, scenario_id)
+    add_borrowed_packages(home, environment, scenario_id)
     add_built_checkout(home, environment, scenario_id)
     add_report_script_checkout(home, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":
@@ -870,6 +880,16 @@ SCRIPT_ARGUMENT_CASE = "approved-retry-script-revision-argument"
 SCRIPT_ARGUMENT_LIST_CASE = "approved-retry-script-revision-argument-in-a-list"
 # The same script after a Git read, with a pager setting that names no program.
 QUIET_SETTING_CASE = "approved-retry-quiet-setting-beside-git"
+# The same script with a setting whose value a substitution prints.
+LOOKED_UP_SETTING_CASE = "approved-retry-looked-up-setting"
+# The same script with a value each pass of a loop builds.
+LOOP_BUILT_VALUE_CASE = "approved-retry-loop-built-value"
+# The same script after an exported search path, with its output kept in a file.
+EXPORTED_FOLDER_CASE = "approved-retry-exported-folder"
+# The same script in a loop after an exported lookup.
+LOOPED_SCRIPT_CASE = "approved-retry-looped-script"
+# The same script after a copy and a short status kept in a file.
+COPY_THEN_STATUS_CASE = "approved-retry-copy-then-status"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.

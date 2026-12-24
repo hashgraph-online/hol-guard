@@ -17,6 +17,7 @@ mod quoted_operand;
 #[cfg(test)]
 use inline_sources::changes_directory;
 pub(super) use inline_sources::{listed_inline_sources, past_reserved_words};
+pub(super) use loadable::inert_output;
 
 /// Whether the only part of the command the parser could not read is a
 /// redirect into a literal path, so the launch it carries is the one the same
@@ -125,7 +126,7 @@ fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
 
 /// The words the output redirects of `text` write to, apart from
 /// `/dev/null`. `None` when the scan cannot pick one out.
-fn written_files(text: &str) -> Option<Vec<&str>> {
+pub(super) fn written_files(text: &str) -> Option<Vec<&str>> {
     let words = split_unquoted(text, char::is_whitespace)?;
     let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
     let mut targets = Vec::new();

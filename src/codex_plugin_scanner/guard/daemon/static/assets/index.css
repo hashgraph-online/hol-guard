@@ -732,6 +732,10 @@
     z-index: 200;
   }
 
+  .order-last {
+    order: 9999;
+  }
+
   .col-span-2 {
     grid-column: span 2 / span 2;
   }
@@ -5121,6 +5125,10 @@
     padding-block: 1.125rem;
   }
 
+  .ps-5 {
+    padding-inline-start: calc(var(--spacing) * 5);
+  }
+
   .pt-0\.5 {
     padding-top: calc(var(--spacing) * .5);
   }
@@ -9387,8 +9395,8 @@
       padding-block: var(--spacing);
     }
 
-    .lg\:py-16 {
-      padding-block: calc(var(--spacing) * 16);
+    .lg\:py-10 {
+      padding-block: calc(var(--spacing) * 10);
     }
 
     .lg\:pt-3 {
