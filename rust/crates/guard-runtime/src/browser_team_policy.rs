@@ -159,15 +159,22 @@ const FIELD_KEYS: [&str; 8] = [
     "element", "selector", "label", "name", "type", "text", "value", "values",
 ];
 
-/// Whether `value` holds the name of a saved password as its whole text. Text that only mentions
-/// a placeholder is not one: Guard would swap nothing into it, so it is the agent's own.
-fn holds_placeholder(value: &Value) -> bool {
+/// Whether all the text `field` types is the names of saved passwords. Only the keys Guard swaps
+/// count: a placeholder in the field's name or selector is plain text, and so is text that only
+/// mentions one, so neither excuses a password typed beside it.
+fn types_only_saved(field: &Map<String, Value>) -> bool {
+    let mut typed = crate::browser_fill::TYPED_KEYS
+        .iter()
+        .filter_map(|key| field.get(*key))
+        .filter(|value| !value.is_null())
+        .peekable();
+    typed.peek().is_some() && typed.all(is_saved)
+}
+
+fn is_saved(value: &Value) -> bool {
     match value {
-        Value::Object(object) => FIELD_KEYS
-            .iter()
-            .any(|key| object.get(*key).is_some_and(holds_placeholder)),
         Value::String(text) => crate::browser_secrets::named_by(text).is_some(),
-        Value::Array(items) => items.iter().any(holds_placeholder),
+        Value::Array(items) => !items.is_empty() && items.iter().all(is_saved),
         _ => false,
     }
 }
@@ -186,9 +193,7 @@ pub(crate) fn types_password(fields: &Map<String, Value>, arguments: &Map<String
         return kind == "password";
     };
     let mut rest = arguments.clone();
-    let whole = FIELD_KEYS
-        .iter()
-        .any(|key| rest.get(*key).is_some_and(holds_placeholder));
+    let whole = types_only_saved(&rest);
     if whole {
         rest.retain(|key, _| !FIELD_KEYS.contains(&key.as_str()));
     }
@@ -196,7 +201,7 @@ pub(crate) fn types_password(fields: &Map<String, Value>, arguments: &Map<String
     for value in rest.values_mut() {
         if let Value::Array(items) = value {
             let typed = items.len();
-            items.retain(|item| !holds_placeholder(item));
+            items.retain(|item| !item.as_object().is_some_and(types_only_saved));
             saved |= items.len() < typed;
         }
     }

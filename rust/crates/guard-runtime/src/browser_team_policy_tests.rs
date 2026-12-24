@@ -227,6 +227,23 @@ fn only_a_password_guard_did_not_save_is_typed_by_the_agent() {
 
 /// A form is filed under its strongest secret, and a password beside a card number still counts.
 #[test]
+fn a_saved_password_named_beside_a_typed_one_excuses_nothing() {
+    let password = fields(json!({"secret_kind": "password"}));
+    let map = |value: Value| value.as_object().cloned().unwrap();
+    for typed in [
+        json!({"selector": "#password", "element": "{{guard:shop-login}}", "value": "example words"}),
+        json!({"selector": "{{guard:shop-login}}", "value": "example words"}),
+        json!({"element": "Password", "text": "{{guard:shop-login}}", "value": "example words"}),
+        json!({"element": "Password", "values": ["{{guard:shop-login}}", "example words"]}),
+        json!({"fields": [{"name": "{{guard:shop-login}}", "type": "password", "value": "example words"}]}),
+    ] {
+        assert!(types_password(&password, &map(typed.clone())), "{typed}");
+    }
+    let saved = map(json!({"selector": "#password", "value": "{{guard:shop-login}}"}));
+    assert!(!types_password(&password, &saved));
+}
+
+#[test]
 fn a_password_in_a_mixed_form_is_still_a_typed_password() {
     for (kind, other) in [
         ("payment", "Card number"),
