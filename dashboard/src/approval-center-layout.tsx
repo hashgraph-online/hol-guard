@@ -361,9 +361,14 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.workspace_id ?? null
             : null
         }
-        planId={
+        planName={
           props.runtime.kind === "ready"
-            ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
+            ? props.runtime.snapshot.cloud_pairing_state.plan_name ?? null
+            : null
+        }
+        planCredits={
+          props.runtime.kind === "ready"
+            ? props.runtime.snapshot.cloud_pairing_state.plan_credits ?? null
             : null
         }
         networkAvailable={props.networkAvailable}

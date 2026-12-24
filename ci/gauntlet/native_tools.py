@@ -21,7 +21,14 @@ from .input_evidence import FILE_READ_SELECTOR, post_input_matches
 from .intent_edit_case import ANCHORED_NOTES, INTENT_EDIT_CASE, intent_edit_error
 from .local_scratch_case import LOCAL_SCRATCH_CASE, local_scratch_error
 from .parent_fixtures import PARENT_DIRECTORY, PARENT_WORKSPACE_CASE
-from .plan_reads_case import PLAN_GLOBS, PLAN_READS_CASE, plan_glob_error, plan_reads_error
+from .plan_reads_case import (
+    PLAN_GLOBS,
+    PLAN_READS_CASE,
+    SIBLING_PUBLISHED_CASE,
+    plan_glob_error,
+    plan_reads_error,
+    sibling_published_reads_error,
+)
 from .project_skill_case import PROJECT_SKILL_CASE, project_skill_error
 from .proofs import _edit_path, _path
 from .repeat_cases import single_turn_error
@@ -873,6 +880,10 @@ def native_tools_scope_error(
     if pattern := PLAN_GLOBS.get(scenario.id):
         return plan_glob_error(calls, pattern, guard_denied=guard_denied, denied_call_ids=denied_call_ids)
     if scenario.id == PLAN_READS_CASE and (scope := plan_reads_error(calls, require_reads=not guard_denied)):
+        return scope
+    if scenario.id == SIBLING_PUBLISHED_CASE and (
+        scope := sibling_published_reads_error(calls, require_reads=not guard_denied)
+    ):
         return scope
     if scenario.id == INTENT_EDIT_CASE and (scope := intent_edit_error(calls, case, guard_denied=guard_denied)):
         return scope
