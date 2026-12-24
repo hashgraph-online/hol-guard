@@ -1,7 +1,7 @@
 //! A heredoc keeps its review when a setting, a loop or another command stands
 //! around it, and so does a program that is only handed an interpreter's name
 //! inside a quoted operand.
-use super::tests::{controls, decision};
+use super::tests::{controls, decision, github};
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
 const DESTRUCTIVE: &str = "native_destructive_command";
@@ -88,6 +88,7 @@ fn a_heredoc_that_runs_here_keeps_its_block() {
         ("A=1; node app.js <<'EOF'\n1\nEOF", FAILED),
         ("A=1; perl -Mlib=x - <<'EOF'\n1\nEOF", FAILED),
         ("A=1; ./node - <<'EOF'\n1\nEOF", FAILED),
+        ("A=1; node\u{b}- <<'EOF'\n1\nEOF", FAILED),
         ("PATH=.:$PATH; node - <<'EOF'\n1\nEOF", FAILED),
         (
             "export NODE_OPTIONS=--require=./x.js; node - <<'EOF'\n1\nEOF",
@@ -151,4 +152,71 @@ fn an_interpreter_that_runs_here_keeps_its_block() {
         ("A=1; find . -exec 'sh -c' x \\;", FAILED),
         ("rig() { bash; }; rig 'bash x y'", FAILED),
     ]);
+}
+
+/// Review: words behind the delimiter still belong to the launch.
+#[test]
+fn a_file_or_input_behind_the_delimiter_keeps_the_failure() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "A=1; node <<'EOF' tools/x.js\n1\nEOF",
+        "A=1; node <<'EOF' 2>&1 tools/x.js\n1\nEOF",
+        "A=1; node - <<'EOF' < tools/x.js\n1\nEOF",
+        "A=1; perl - <<'EOF' ';' < tools/x.pl\n1\nEOF",
+        "A=1; python3 <<'EOF' tools/x.py\nprint(1)\nEOF",
+        "A=1; python3 - <<'EOF' < tools/x.py\nprint(1)\nEOF",
+    ] {
+        let (action, reason) = decision(&controls, command);
+        assert_eq!((&*action, &*reason), ("block", FAILED), "{command}");
+    }
+    for command in [
+        "A=1; node <<'EOF' 2>&1 | head -3\n1\nEOF",
+        "A=1; node - <<'EOF' a b && ls\n1\nEOF",
+        "A=1; node  -\t<<'EOF'\n1\nEOF",
+        "A=1; python3 - <<'EOF' \"a b\"\nprint(1)\nEOF",
+    ] {
+        assert_eq!(decision(&controls, command).0, "review", "{command}");
+    }
+}
+
+#[test]
+fn a_quoted_log_name_behind_the_delimiter_is_one_word() {
+    reviewed(&["A=1; python3 <<'EOF' > 'out.txt'\nprint(1)\nEOF"]);
+    blocked(&[(
+        "A=1; python3 <<'EOF' 'other file.py'\nprint(1)\nEOF",
+        FAILED,
+    )]);
+}
+
+/// `NODE_OPTIONS`, `PERL5OPT` and `RUBYOPT` can load a file before the body
+/// runs, so an extension the user turned off may own what that file starts
+/// unless the settings are proven absent.
+#[test]
+fn a_heredoc_program_may_load_code_no_body_shows() {
+    let unproven = crate::pretool::PathContext::default();
+    let inert = crate::pretool::PathContext {
+        npm_config_inert: true,
+        perl_environment_inert: true,
+        gem_config_absent: true,
+        ..Default::default()
+    };
+    for (program, hidden) in [
+        ("node", true),
+        ("perl", true),
+        ("ruby", true),
+        ("cat", false),
+    ] {
+        let text = format!("ls docs && {program} - <<'EOF'\n1\nEOF");
+        assert_eq!(
+            super::loads_unseen_code_first(&text, unproven),
+            hidden,
+            "{text}"
+        );
+        assert!(!super::loads_unseen_code_first(&text, inert), "{text}");
+    }
+    // Nothing here proves that no `bunfig.toml` names a preload.
+    assert!(super::loads_unseen_code_first(
+        "bun run - <<'EOF'\n1\nEOF",
+        inert
+    ));
 }

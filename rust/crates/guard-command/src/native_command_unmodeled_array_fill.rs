@@ -15,11 +15,7 @@ const OPENING_WORDS: &[&str] = &["do", "then", "else"];
 /// is a name with `path` in it: zsh ties the arrays `path` and `fpath` to the
 /// places programs and functions are loaded from.
 pub(super) fn with_plain_array_fills(text: &str) -> String {
-    // The quotes of a comment open nothing; `${#files[@]}` holds no comment.
-    let comment = text
-        .match_indices('#')
-        .any(|(at, _)| !text[..at].ends_with("${"));
-    if !text.contains("=($(") || comment || text.contains('`') || text.contains("<<") {
+    if !text.contains("=($(") || text.contains('`') || text.contains("<<") {
         return text.to_owned();
     }
     let mut out = String::with_capacity(text.len());
@@ -35,6 +31,7 @@ pub(super) fn with_plain_array_fills(text: &str) -> String {
                 '\\' => escaped = true,
                 '\'' if !double => single = true,
                 '"' => double = !double,
+                '#' if !double && opens_a_comment(&text[..index]) => return text.to_owned(),
                 '=' if !double => {
                     if let Some((lookup, end)) = filled(text, index) {
                         if out.ends_with('+') {
@@ -60,8 +57,8 @@ pub(super) fn with_plain_array_fills(text: &str) -> String {
 fn filled(text: &str, at: usize) -> Option<(&str, usize)> {
     let before = text[..at].strip_suffix('+').unwrap_or(&text[..at]);
     let start = before
-        .rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-        .map_or(0, |found| found + 1);
+        .trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_')
+        .len();
     let name = &before[start..];
     if name.is_empty()
         || name.starts_with(|c: char| c.is_ascii_digit())
@@ -78,6 +75,15 @@ fn filled(text: &str, at: usize) -> Option<(&str, usize)> {
         .next()
         .is_none_or(|c| c.is_whitespace() || ";&|)".contains(c))
         .then_some((&text[open..=close], close + 2))
+}
+
+/// Whether a `#` behind `before` starts a comment, whose quotes open nothing.
+/// In `${#files[@]}` and `a#b` it is part of a word.
+fn opens_a_comment(before: &str) -> bool {
+    before
+        .chars()
+        .next_back()
+        .is_none_or(|c| c.is_whitespace() || ";&|()".contains(c))
 }
 
 /// Whether what follows `before` stands where the shell reads a command.
@@ -108,6 +114,7 @@ fn lookup_end(body: &str) -> Option<usize> {
             _ if single => {}
             '\\' => escaped = true,
             '"' => double = !double,
+            '#' if !double && opens_a_comment(&body[..at]) => return None,
             '$' if body[at + 1..].starts_with(['(', '\'']) => return None,
             '(' if !double => depth += 1,
             ')' if !double && depth > 0 => depth -= 1,
@@ -136,6 +143,10 @@ mod tests {
             ("F=($(ls src)); ls", "F=$(ls src); ls"),
             ("a; F+=($(rg -l 'a)b' src))", "a; F=$(rg -l 'a)b' src)"),
             (
+                "F=($(ls)); printf %s café=value '#'",
+                "F=$(ls); printf %s café=value '#'",
+            ),
+            (
                 "if a; then F=($(ls \")\")); fi",
                 "if a; then F=$(ls \")\"); fi",
             ),
@@ -151,6 +162,8 @@ mod tests {
             "F=($(ls $(cat a))); ls",
             "F=($(ls))x; ls",
             "ls # it's\nF=($(ls))",
+            "F=($(ls # it's)\n))",
+            "é=($(ls))",
         ] {
             assert_eq!(plain(text), text);
         }

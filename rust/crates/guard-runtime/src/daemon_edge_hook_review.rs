@@ -20,9 +20,9 @@ use super::{authorize_token, hook_scheduler, json_response, refusals, NativeRead
 use crate::claude_hook_bridge_render::py_strip;
 use crate::pyjson::PyVal;
 use admission::{
-    client_key, exec_workdir, expires_at, lane, missing_workdir, payload, payload_reference,
-    reply_event, runtime_event, take_hint, uses_hinted_tool_budget, Directories, Rejection,
-    LATE_ANSWER_GRACE, MAX_PAYLOAD_REFERENCE_BYTES, MISSING_WORKDIR_CODE,
+    app_carries_on, client_key, exec_workdir, expires_at, lane, missing_workdir, payload,
+    payload_reference, reply_event, runtime_event, take_hint, uses_hinted_tool_budget, Directories,
+    Rejection, LATE_ANSWER_GRACE, MAX_PAYLOAD_REFERENCE_BYTES, MISSING_WORKDIR_CODE,
 };
 
 #[path = "daemon_edge_hook_admission.rs"]
@@ -429,7 +429,7 @@ impl Hook<'_> {
             Ok((home_dir, guard_home, workspace)) => (home_dir, guard_home, workspace, None),
             Err(rejection) => {
                 let named = named.each_ref().map(Option::as_deref);
-                missing = missing_workdir(&event, &rejection, &named);
+                missing = missing_workdir(&event, &payload, &rejection, &named);
                 (
                     Some(self.home()),
                     Some(self.config.guard_home.clone()),
@@ -449,7 +449,7 @@ impl Hook<'_> {
         }
         // A command whose working directory does not exist cannot run; say so
         // now rather than send it for approval with no workspace.
-        if let Some(reason) = missing {
+        if let Some(reason) = missing.filter(|_| !app_carries_on(self.config, &reply_harness)) {
             return fail(&reason, MISSING_WORKDIR_CODE);
         }
         // A referenced payload is read only where Guard's own writer could

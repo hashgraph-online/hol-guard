@@ -92,6 +92,7 @@ mod contained_wrapper_plan;
 mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
+mod nested_project;
 mod readonly_sink_shape;
 #[cfg(target_os = "linux")]
 mod shared_packages;
@@ -146,7 +147,7 @@ pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
 mod which_on_path;
 mod windows_escaped_paths;
-mod workspace_contained;
+pub(crate) mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
@@ -1162,7 +1163,7 @@ fn pathspec_magic_path(value: &str) -> &str {
     path.strip_prefix(':').unwrap_or(path)
 }
 
-fn destructive_command(value: &str) -> bool {
+pub(crate) fn destructive_command(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     if root_removal::removes_a_root(&lowered) {
         return true;

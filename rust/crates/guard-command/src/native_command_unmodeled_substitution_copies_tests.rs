@@ -43,6 +43,8 @@ fn a_name_built_from_a_lookup_that_steers_keeps_the_failure() {
         "S=$(cat VERSION); B=x$S; echo $((B + 1))",
         "S=$(cat VERSION); B=x$S; export B; ls",
         "S=$(cat VERSION); B=x$S; declare -x B; ls",
+        "S=$(cat VERSION); B=x$S; declare -i B=0; ls",
+        "S=$(cat VERSION); B=x$S; declare -x \"B+=0\"; ls",
         "S=$(cat VERSION); B=x$S; eval \"ls $B\"",
         "S=$(cat VERSION); B=\"$(bash $S)\"; ls $B",
         "S=$(cat VERSION); B=`bash $S`; ls $B",
@@ -73,4 +75,24 @@ fn a_program_behind_a_second_name_is_a_receiver() {
     let off = controls(github("disabled", None), false);
     let command = "S=$(cat id); B=x$S; gh pr view $B";
     assert_eq!(decision(&off, command).0, "block");
+}
+
+/// Review: a brace group hid the `export` in front of the name, and a setting
+/// beside the copy was followed as though it held the value too.
+#[test]
+fn a_group_hides_no_export_and_a_neighbor_is_no_copy() {
+    let controls = controls(github("enabled", None), false);
+    for command in [
+        "S=$(cat VERSION); { export B=x$S; }; gh pr view 1",
+        "S=$(cat VERSION); { B=x$S; export B; }; ls",
+        "S=$(cat VERSION); { B=x$S; $B; }",
+        "S=$(cat VERSION); set -a; B=x$S; ls",
+        "S=$(cat VERSION); set -o allexport; B=x$S; ls",
+    ] {
+        assert_eq!(decision(&controls, command).0, "block", "{command}");
+    }
+    let followed = std::collections::BTreeSet::from(["S".to_owned()]);
+    let pieces = ["B=out/$S C=5".to_owned(), "{ D=x$B".to_owned()];
+    let names = super::with_copies(&pieces, &followed).expect("nothing is exported");
+    assert_eq!(names.iter().collect::<Vec<_>>(), ["B", "D", "S"]);
 }

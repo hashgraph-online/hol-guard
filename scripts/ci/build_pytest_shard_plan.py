@@ -19,9 +19,10 @@ from typing import Protocol, cast
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.ci.parallel_collection import collect_markers
 from scripts.ci.pytest_duration_manifest import load_latest_duration_manifest, node_id_digest
 from scripts.ci.pytest_shard_resources import deadline_counts, deadline_family, resource_metadata
-from scripts.ci.test_inventory import build_inventory, build_suite_metrics, collect_test_items
+from scripts.ci.test_inventory import build_inventory, build_suite_metrics
 
 PLAN_SCHEMA_VERSION = 1
 UNKNOWN_NODE_DURATION_SECONDS = 1.0
@@ -365,9 +366,8 @@ def main() -> int:
         args.max_manifest_age_days,
     )
     collection_started = time.monotonic()
-    items = collect_test_items(root, validate_invariants=True)
-    nodes = sorted(item.nodeid for item in items)
-    markers = {item.nodeid: tuple(marker.name for marker in item.iter_markers()) for item in items}
+    markers = collect_markers(root)
+    nodes = sorted(markers)
     inventory = build_inventory(nodes, markers)
     collection_seconds = time.monotonic() - collection_started
     shards, loads = build_coverage_node_shards(nodes, args.shard_count, durations)

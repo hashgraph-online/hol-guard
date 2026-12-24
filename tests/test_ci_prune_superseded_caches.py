@@ -38,6 +38,9 @@ def test_only_known_families_are_prunable() -> None:
     assert cache_family(f"macos-hol-guard-runtime-v2-ARM64-macos26-{'a' * 64}-lto-false-cgu-16-{'b' * 64}") == (
         f"macos-hol-guard-runtime-v2-ARM64-macos26-{'a' * 64}-lto-false-cgu-16"
     )
+    assert cache_family(f"macos-hol-guard-runtime-v3-arm64-{'a' * 64}-lto-false-cgu-16-{'b' * 64}") == (
+        f"macos-hol-guard-runtime-v3-arm64-{'a' * 64}-lto-false-cgu-16"
+    )
     assert cache_family(
         f"native-offline-previous-v1-X64-ubuntu24-{'a' * 64}-lto-false-cgu-16-{'c' * 40}-{'b' * 64}"
     ) == (f"native-offline-previous-v1-X64-ubuntu24-{'a' * 64}-lto-false-cgu-16")

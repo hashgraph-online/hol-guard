@@ -20,6 +20,7 @@ pub(crate) mod worktree_chain_fixture;
 #[path = "../../../test_support/unique_nanos.rs"]
 pub(crate) mod unique_nanos;
 
+pub mod browser_launch_gate_rows;
 pub mod business_command_properties;
 pub mod business_gmail_plain;
 pub mod business_gmail_transfer;

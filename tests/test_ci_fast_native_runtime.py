@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +18,8 @@ def _state(root: Path) -> Path:
     release = root / fast.RELEASE
     for name in STATE_DIRECTORIES:
         (release / name).mkdir(parents=True)
+    # The build compares the files of a checkout with those main built from.
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
     return release
 
 
@@ -50,6 +54,32 @@ def test_the_fast_settings_apply_to_the_build_alone() -> None:
     assert base == {"PATH": "/bin", "RUSTC_WRAPPER": "sccache"}
 
 
+def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = "aarch64-apple-darwin"
+    built = tmp_path / "rust/target" / target / "release/hol-guard-runtime"
+    built.parent.mkdir(parents=True)
+    built.write_bytes(b"program")
+    for profile in (built.parent, tmp_path / fast.RELEASE):
+        (profile / "deps").mkdir(parents=True)
+    calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
+    assert fast.build(tmp_path, {}, target=target) == 0
+    assert (tmp_path / fast.RELEASE / "hol-guard-runtime").read_bytes() == b"program"
+    # The ordinary build that follows a failed one compiles for the same target.
+    assert all(command[command.index("--target") + 1] == target for command, _ in calls)
+    assert calls[0][1]["CARGO_INCREMENTAL"] == "1"
+    assert calls[0][1]["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] == "1024"
+    # It keeps neither the program's saved state nor the build tools'.
+    assert not (built.parent / "deps").exists() and not (tmp_path / fast.RELEASE / "deps").exists()
+
+
+def test_a_failed_target_build_publishes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _record(monkeypatch, [fast.Outcome(101, rejected=True)])
+    assert fast.build(tmp_path, {}, target="aarch64-apple-darwin") == 101
+    assert not (tmp_path / fast.RELEASE).exists()
+
+
 def test_a_failed_fast_build_starts_over_without_the_saved_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -57,6 +87,15 @@ def test_a_failed_fast_build_starts_over_without_the_saved_state(
     calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
     assert fast.build(tmp_path, {"PATH": "/bin"}) == 0
     assert [environment.get("CARGO_INCREMENTAL") for _, environment in calls] == ["1", None]
+    assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+
+
+def test_a_state_is_not_used_when_the_files_cannot_be_compared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = _state(tmp_path)
+    shutil.rmtree(tmp_path / ".git")
+    calls = _record(monkeypatch, [fast.Outcome(0)])
+    assert fast.build(tmp_path, {}) == 0
+    assert len(calls) == 1
     assert not any((release / name).exists() for name in STATE_DIRECTORIES)
 
 

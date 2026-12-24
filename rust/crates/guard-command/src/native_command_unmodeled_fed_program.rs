@@ -39,6 +39,12 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
     let program = past_reserved_words(command)?;
     let reserved = &command[..command.len() - program.len()];
     let program = behind_launcher_prefix(program).unwrap_or(program);
+    // Outside quotes any run of blanks separates two words as one does. A
+    // shell counts only spaces and tabs as blanks.
+    let words = || program.split([' ', '\t']).filter(|word| !word.is_empty());
+    let spaced =
+        (!program.contains(['\'', '"', '\\'])).then(|| words().collect::<Vec<_>>().join(" "));
+    let program = spaced.as_deref().unwrap_or(program);
     if shell_pieces(program)?.iter().any(|(_, operator)| *operator) {
         return None;
     }
@@ -48,8 +54,32 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
     if let Some(operands) = script_operands(program) {
         return Some(Fed::Program(format!("{reserved}true{operands}")));
     }
-    let name = program.split_whitespace().next()?;
+    let name = program.split([' ', '\t']).find(|word| !word.is_empty())?;
     (FED_PROGRAMS.contains(&name) && !substitutes(program)).then_some(Fed::Data)
+}
+
+/// Whether an interpreter runs a heredoc of `text` after code an inherited
+/// setting can make it load first, which no body shows: `NODE_OPTIONS`,
+/// `PERL5OPT` or `RUBYOPT`. Bun also preloads what a project's `bunfig.toml`
+/// names, which no setting here proves absent.
+pub(in super::super) fn loads_unseen_code_first(
+    text: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    (!context.npm_config_inert && feeds(text, "node"))
+        || (!context.perl_environment_inert && feeds(text, "perl"))
+        || (!context.gem_config_absent && feeds(text, "ruby"))
+        || feeds(text, "bun")
+}
+
+fn feeds(text: &str, program: &str) -> bool {
+    text.lines()
+        .filter_map(|line| line.split_once("<<"))
+        .any(|(before, _)| {
+            before
+                .split([' ', '\t', ';', '&', '|', '('])
+                .any(|word| word == program)
+        })
 }
 
 /// Whether the shell runs a substitution while it builds the words of

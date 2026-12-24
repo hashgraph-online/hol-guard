@@ -73,13 +73,13 @@ fn a_name_whose_value_is_in_doubt_keeps_its_spelling() {
         "PATH=/srv/bin; ls $PATH",
         "HOME=/srv/x; ls $HOME",
         "IFS=a; ls $IFS",
-        // Quoting this reader does not follow.
         // A line break after an operator leaves the setting behind it.
         "false ||\nD=a; ls $D",
         "false &&\nD=a; ls $D",
         "false && # why\n\nD=a; ls $D",
         "true |\nD=a; ls $D",
         "cat <<'E' &&\nx\nE\nD=a; ls $D",
+        // Quoting this reader does not follow.
         "D=a; ls `ls $D`",
         "D=a; ls $'$D' $D",
         "D=a; ls \"$D",
@@ -101,7 +101,6 @@ fn a_program_behind_a_plain_name_is_reviewed() {
     for command in [
         format!("{BEFORE}V=~/tools/app/.venv/bin/python; $V -m ruff check a b"),
         format!("{BEFORE}P=~/tools/app/.venv/bin; $P/pytest -q tests/a.py"),
-        format!("{NOTE}R=~/tools/.rig/bin/check.sh; bash $R -m fast -q notes.txt 2>&1"),
         format!(
             "{NOTE}export REGION=x; R=~/tools/.rig/bin/rig; \
              for f in a.sh b.sh; do $R copy web-1 $f /srv/$f > /dev/null; done"

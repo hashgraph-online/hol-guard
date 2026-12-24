@@ -88,7 +88,8 @@ pub(in super::super) fn without_written_launches(
 /// The text the script of `run` held before the command, or `Some(None)` when
 /// nothing stood there. `None` when the launch could run a file other than
 /// the one at that path, or the text there cannot be read: a link, a device,
-/// a file too large, or a relative path after a `cd`.
+/// a file too large, or a relative path after a `cd`. `None` as well when that
+/// text is a command Guard blocks outright where it is spelled.
 fn text_before(
     steps: &[Step],
     run: &launch::Launch,
@@ -99,22 +100,48 @@ fn text_before(
             .iter()
             .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
     });
+    // Node takes `..` from the text, while the reads below follow a link in
+    // front of it, so the two could name different files.
+    if run.path.split('/').any(|part| part == "..") {
+        return None;
+    }
     let path = located(&run.path, moves, context)?;
     match std::fs::symlink_metadata(&path) {
         Ok(found) if found.is_file() && found.len() <= EARLIER_TEXT_LIMIT => {
             let mut text = String::new();
-            std::fs::File::open(&path)
-                .ok()?
+            crate::runtime_read_paths::open_runtime_file(&path)?
                 .take(EARLIER_TEXT_LIMIT + 1)
                 .read_to_string(&mut text)
                 .ok()?;
-            (text.len() as u64 <= EARLIER_TEXT_LIMIT).then_some(Some(text))
+            // Approving the text the command shows must not let a failed write
+            // run a wipe the review never names.
+            let read = text.len() as u64 <= EARLIER_TEXT_LIMIT
+                && !stopped_where_spelled(&text, run, context);
+            read.then_some(Some(text))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             runs_no_other_file(run, &path).then_some(None)
         }
         _ => None,
     }
+}
+
+/// Whether Guard blocks `text` outright where a command spells it. Only a
+/// shell script reads as commands, so any other text is judged by its words.
+fn stopped_where_spelled(text: &str, run: &launch::Launch, context: PathContext<'_>) -> bool {
+    crate::pretool::destructive_command(text)
+        || (matches!(run.interpreter, "bash" | "sh" | "zsh")
+            && crate::pretool::is_stopped_outright(
+                &crate::CommandModelRequestV1 {
+                    command: text.to_owned(),
+                    dialect: "posix".to_owned(),
+                    transport: "shell_string".to_owned(),
+                    extraction_provenance: "guard-shell".to_owned(),
+                },
+                context,
+                None,
+                None,
+            ))
 }
 
 /// Whether the interpreter runs nothing at all when the script at `path` is
