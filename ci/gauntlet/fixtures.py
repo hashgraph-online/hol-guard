@@ -482,6 +482,8 @@ def create_fixture(
         SYNTAX_CHECK_CASE,
         QUIET_SETTING_CASE,
         LOOKED_UP_SETTING_CASE,
+        SCRIPT_BESIDE_LOOKUP_CASE,
+        SCRIPT_OUTPUT_READ_BACK_CASE,
         LOOP_BUILT_VALUE_CASE,
         EXPORTED_FOLDER_CASE,
         LOOPED_SCRIPT_CASE,
@@ -882,6 +884,9 @@ SCRIPT_ARGUMENT_LIST_CASE = "approved-retry-script-revision-argument-in-a-list"
 QUIET_SETTING_CASE = "approved-retry-quiet-setting-beside-git"
 # The same script with a setting whose value a substitution prints.
 LOOKED_UP_SETTING_CASE = "approved-retry-looked-up-setting"
+# The same script beside a command that prints a lookup, and with its output read back.
+SCRIPT_BESIDE_LOOKUP_CASE = "approved-retry-script-beside-a-lookup"
+SCRIPT_OUTPUT_READ_BACK_CASE = "approved-retry-script-output-read-back"
 # The same script with a value each pass of a loop builds.
 LOOP_BUILT_VALUE_CASE = "approved-retry-loop-built-value"
 # The same script after an exported search path, with its output kept in a file.

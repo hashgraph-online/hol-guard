@@ -20,6 +20,8 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
     for action in (
         "setup-rust",
         "fast-native-runtime",
+        "restore-compiler-state",
+        "save-compiler-state",
         "ci-job-native-command-build",
         "ci-job-macos-native-runtime",
         "ci-job-windows-native-runtime",
@@ -27,11 +29,13 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
     ):
         assert f".github/actions/{action}/**" in paths
     assert ".github/workflows/ci.yml" in paths
-    assert "scripts/ci/fast_native_runtime.py" in paths
-    assert warm["permissions"] == {"contents": "read"}
+    for script in ("fast_native_runtime.py", "compiler_state.py", "rust_test_state.py", "rust_test_compiler.sh"):
+        assert f"scripts/ci/{script}" in paths
+    assert warm["permissions"] == {"actions": "read", "contents": "read"}
     assert warm["concurrency"]["group"] != ci["concurrency"]["group"]
     assert warm["concurrency"]["cancel-in-progress"] is False
-    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests", "pull-request-state"}
+    states = {"pull-request-state", "pull-request-rust-test-state", "pull-request-windows-test-state"}
+    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests", *states}
     assert all("needs" not in job and "secrets" not in job for job in warm["jobs"].values())
 
 
@@ -43,6 +47,11 @@ def test_only_the_warmer_saves_compiler_state_for_pull_requests() -> None:
     assert state["with"]["save-state"] == "true"
     assert state["with"]["evaluators"] == "${{ matrix.runner == 'ubuntu-24.04' }}"
     assert "save-state" not in str(load_ci_workflow())
+    for name in ("pull-request-state", "pull-request-rust-test-state", "pull-request-windows-test-state"):
+        steps = warm["jobs"][name]["steps"]
+        found = next(index for index, step in enumerate(steps) if step.get("id") == "state")
+        assert steps[found + 1 :]
+        assert all(step["if"] == "steps.state.outputs.fresh != 'true'" for step in steps[found + 1 :])
 
 
 def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> None:
@@ -58,12 +67,7 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
     ):
         job, required = warm["jobs"][platform], raw_ci["jobs"][producer]
         assert job["runs-on"] == required["runs-on"]
-        if platform == "linux":
-            planning = next(step for step in required["steps"] if step.get("uses") == "./.github/actions/plan-pytest")
-            assert planning["timeout-minutes"] == 5
-            assert required["timeout-minutes"] == job["timeout-minutes"] + planning["timeout-minutes"]
-        else:
-            assert job["timeout-minutes"] == required["timeout-minutes"]
+        assert job["timeout-minutes"] == required["timeout-minutes"]
         assert job["concurrency"] == {
             "group": f"native-ci-build-${{{{ github.sha }}}}-{platform}",
             "queue": "max",
