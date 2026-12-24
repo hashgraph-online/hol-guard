@@ -1,4 +1,3 @@
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 /// The file or folder a write to `target` lands on, through every link, or
@@ -28,7 +27,7 @@ pub(super) fn canonical_write_target(target: &Path) -> Option<PathBuf> {
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let name = existing.file_name()?;
-                if cfg!(windows) && !windows_keeps(name) {
+                if cfg!(windows) && !name.to_str().is_some_and(windows_keeps) {
                     return None;
                 }
                 missing.push(name.to_os_string());
@@ -42,9 +41,8 @@ pub(super) fn canonical_write_target(target: &Path) -> Option<PathBuf> {
 /// Whether Windows creates a file under this name as it is written. It drops a
 /// dot or a space at the end and takes a colon for a data stream, so a write to
 /// `AGENTS.md.` lands on `AGENTS.md`.
-fn windows_keeps(name: &OsStr) -> bool {
-    name.to_str()
-        .is_some_and(|name| !name.ends_with(['.', ' ']) && !name.contains(':'))
+pub(super) fn windows_keeps(name: &str) -> bool {
+    !name.ends_with(['.', ' ']) && !name.contains(':')
 }
 
 // A matching repository name is not proof. Git's common directory and the

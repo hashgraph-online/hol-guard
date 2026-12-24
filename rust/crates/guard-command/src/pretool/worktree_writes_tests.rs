@@ -1,6 +1,9 @@
 #[cfg(windows)]
-use super::super::safe_writes::bounded_native_file_write_target;
+use super::super::safe_writes::{
+    bounded_native_file_write_target, bounded_native_temporary_write_target,
+};
 use super::{canonical_write_target, windows_keeps};
+use crate::runtime_read_paths::strip_verbatim_prefix;
 use std::path::PathBuf;
 
 /// A project folder that is removed when the test ends.
@@ -18,10 +21,7 @@ fn project(name: &str) -> Project {
         .join(format!("guard-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
-    let root = std::fs::canonicalize(root).unwrap();
-    Project(PathBuf::from(
-        root.to_str().unwrap().trim_start_matches(r"\\?\"),
-    ))
+    Project(strip_verbatim_prefix(std::fs::canonicalize(root).unwrap()))
 }
 
 /// Names a write to a new file may use, and whether Windows keeps them.
@@ -42,7 +42,7 @@ const NAMES: &[(&str, bool)] = &[
 #[test]
 fn a_name_windows_would_change_is_recognized() {
     for (name, kept) in NAMES {
-        let all = name.split('/').all(|part| windows_keeps(part.as_ref()));
+        let all = name.split('/').all(windows_keeps);
         assert_eq!(all, *kept, "{name:?}");
     }
 }
@@ -71,5 +71,32 @@ fn a_write_under_a_name_windows_changes_is_not_proven() {
                 "{spelled:?}"
             );
         }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn a_temporary_file_under_a_name_windows_changes_is_not_proven() {
+    let project = project("write-temporary");
+    let home = project.0.join("home");
+    let temporary = home.join("AppData").join("Local").join("Temp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    std::fs::write(temporary.join("kept.txt"), "kept").unwrap();
+    let workspace = project.0.join("src-project");
+    std::fs::create_dir_all(&workspace).unwrap();
+    for (name, allowed) in [
+        ("new.txt", true),
+        ("kept.txt", true),
+        ("new.txt.", false),
+        ("kept.txt.", false),
+        ("kept.txt ", false),
+        ("kept.txt:note", false),
+    ] {
+        let target = format!("{}\\{name}", temporary.display());
+        assert_eq!(
+            bounded_native_temporary_write_target(&target, home.to_str(), workspace.to_str()),
+            allowed,
+            "{target:?}"
+        );
     }
 }
