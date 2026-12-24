@@ -20,6 +20,10 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TypedDict
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.source_dates import dating_supported, descriptor_walk_supported, open_for_date, set_date
+
 RECORD = "source-ids.json"
 RECORD_VERSION = 2
 MAX_RECORD_BYTES = 32 * 1024 * 1024
@@ -93,6 +97,7 @@ def _anchor_identity(info: os.stat_result) -> tuple[int, int, int]:
 
 
 Observation = tuple[os.stat_result, tuple[tuple[int, int, int], ...]]
+Opened = tuple[int, os.stat_result]
 
 
 def _observe_path(root: Path, name: str) -> Observation:
@@ -126,12 +131,8 @@ def _identity(info: os.stat_result, *, across_open: bool = False) -> tuple[int, 
     return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, stamp)
 
 
-def _descriptor_walk_supported() -> bool:
-    return os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
-
-
 @contextmanager
-def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[tuple[int, os.stat_result]]:
+def _opened_source(root: Path, name: str, observed: Observation, dating: bool = False) -> Iterator[Opened]:
     """Bind physical reads and dates to the observed checkout and ancestor identities."""
     info, ancestors = observed
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -142,7 +143,7 @@ def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[tup
             stack.callback(os.close, fd)
             return fd
 
-        if _descriptor_walk_supported():
+        if descriptor_walk_supported():
             directory = flags | os.O_DIRECTORY
             parent = opened(root.anchor, directory)
             for part in root.parts[1:]:
@@ -155,6 +156,9 @@ def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[tup
                 if _anchor_identity(os.fstat(parent)) != expected:
                     raise SourceIdentityError("source ancestor identity changed")
             fd = opened(parts[-1], directory if stat.S_ISDIR(info.st_mode) else flags, parent)
+        elif dating:
+            fd = open_for_date(root / name)
+            stack.callback(os.close, fd)
         else:
             fd = opened(str(root / name), flags)
         opened_info = os.fstat(fd)
@@ -386,15 +390,11 @@ def _attributes(ids: Mapping[str, str]) -> dict[str, str]:
     return {name: content for name, content in ids.items() if name.rpartition("/")[2] == ATTRIBUTES}
 
 
-def dating_supported() -> bool:
-    return _descriptor_walk_supported() and os.utime in os.supports_fd
-
-
 def _touch_source(root: Path, name: str, observed: Observation, date: float) -> None:
     if not dating_supported() or not _relative(name):
         raise SourceIdentityError("descriptor-bound source timestamps unavailable")
-    with _opened_source(root, name, observed) as (fd, _opened_info):
-        os.utime(fd, (date, date))
+    with _opened_source(root, name, observed, dating=True) as (fd, _opened_info):
+        set_date(fd, date)
 
 
 def date_sources(root: Path, profiles: Iterable[Path], *, expected: Mapping[str, str] | None = None) -> int:

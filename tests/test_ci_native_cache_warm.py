@@ -35,6 +35,7 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         "artifact_download.py",
         "compiler_state.py",
         "source_ids.py",
+        "source_dates.py",
         "darwin_cross.py",
         "early_catalog_check.py",
         "zig-requirements.txt",

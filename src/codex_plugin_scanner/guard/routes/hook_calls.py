@@ -108,7 +108,7 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
         # empty success. A valid step may report observed ACKs within grace.
         proof_version = args.get("readiness_proof_version")
         supports_proof = type(proof_version) is int and proof_version == 1
-        return workspace_readiness_step(
+        observed = workspace_readiness_step(
             worker,
             workspace,
             step,
@@ -117,9 +117,19 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
             allow_late_ready=True,
             registration_probe=args.get("workspace_registration_probe"),
             registration=args.get("workspace_registration"),
-        ) or {"workspace_convergence": None}
+        )
+        return _with_failing_time(worker, observed) or {"workspace_convergence": None}
     prepared = worker.prepare_workspace_policy(workspace, deadline=deadline)
     return _hook_prepare_refusal(worker) if prepared is None else {}
+
+
+def _with_failing_time(worker: HookWorker, observed: dict[str, object]) -> dict[str, object]:
+    """Tell the daemon when the publisher's latest fault began, so it can tell
+    one lasting fault from short ones that recovered in between."""
+
+    read = getattr(getattr(worker, "policy_snapshot_publisher", None), "failing_ms", None)
+    failing_ms = read() if observed and callable(read) else None
+    return observed if type(failing_ms) is not int else {**observed, "policy_failing_ms": failing_ms}
 
 
 def _hook_prepare_refusal(worker: HookWorker) -> dict[str, object]:
@@ -162,7 +172,7 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
         if type(preparation_version) is int and preparation_version == 2:
             from ..hook_review.hook_worker_readiness import workspace_readiness_step
 
-            return workspace_readiness_step(
+            observed = workspace_readiness_step(
                 server.hook_worker,
                 Path(workspace),
                 args.get("workspace_convergence"),
@@ -171,6 +181,7 @@ def hook_ready(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object]:
                 registration_probe=args.get("workspace_registration_probe"),
                 registration=args.get("workspace_registration"),
             )
+            return _with_failing_time(server.hook_worker, observed)
         if native_preparation:
             return server.hook_worker.workspace_readiness_facts(
                 Path(workspace), deadline=deadline, include_proof=supports_proof
