@@ -16,6 +16,9 @@ lost anyway, only that crate is repeated.
 from __future__ import annotations
 
 import contextlib
+import fcntl
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -40,16 +43,24 @@ def session_locks(command: Sequence[str]) -> set[Path]:
 
 
 def set_mode(locks: set[Path], mode: int) -> None:
+    """Change the lock files themselves; a link or a file that is gone is left alone."""
     for lock in locks:
-        with contextlib.suppress(FileNotFoundError):
-            lock.chmod(mode)
+        with contextlib.suppress(OSError):
+            opened = os.open(lock, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                if mode == WRITABLE:
+                    # This fails while another compiler holds the session.
+                    fcntl.lockf(opened, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                os.fchmod(opened, mode)
+            finally:
+                os.close(opened)
 
 
 def protect_new_sessions(command: Sequence[str], known: set[Path], ended: threading.Event) -> None:
     """Keep each lock file that appears read-only until rustc ends; rustc keeps the file it has open.
 
-    A crate and its tests share a name and compile at the same time. The one that
-    ends first makes both files writable, so the other one protects its own again.
+    A crate and its tests share a name and can compile at the same time. The one
+    that ends first leaves the file that the other one still holds as it is.
     """
     try:
         while not ended.wait(LOOK_EVERY_SECONDS):
@@ -77,6 +88,10 @@ def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
             sys.stderr.buffer.flush()
         code = process.wait()
     finally:
+        # After an error rustc may still run, and its session stays protected until it stops.
+        if process.poll() is None:
+            process.kill()
+            process.wait()
         ended.set()
         guard.join()
     return (code if code >= 0 else 128 - code), held
@@ -93,5 +108,10 @@ def main(command: Sequence[str]) -> int:
     return code
 
 
+def stop(number: int, _frame: object) -> None:
+    sys.exit(128 + number)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, stop)
     sys.exit(main(sys.argv[1:]))

@@ -8,12 +8,11 @@ against the current source. Missing or stale state only makes the build slower.
 
 On macOS and Windows the two largest crates are not optimized. The Linux
 evaluators keep the optimization level, because the gates review real commands
-against the hook's time limit. They are compiled in more, smaller units without
+against the hook's time limit. Every build is compiled in small units without
 optimizing across them, so a change recompiles only the units it touches.
 
 macOS builds the Apple silicon runtime on an Intel machine, because the hosted
-Apple silicon ones have less memory than the largest crate needs. The Intel
-machine is slow, so this build also splits those crates into more units.
+Apple silicon ones have less memory than the largest crate needs.
 
 Nothing here builds a shipped file. Main, the release pull request and every
 release build use the ordinary release profile.
@@ -40,6 +39,10 @@ MANIFEST = "rust/Cargo.toml"
 TARGET_DIRECTORY = Path("rust/target")
 RELEASE = TARGET_DIRECTORY / "release"
 RUNTIME = "hol-guard-runtime"
+# The compiler makes up to two units for each module. Above this limit it merges
+# the smallest ones, and then adding one module changes which units are merged,
+# so nearly all of them compile again. The limit has to exceed any crate's count.
+CODEGEN_UNITS = "100000"
 LOST_SESSION = "failed to create dependency graph"
 RETRY = Path(__file__).resolve().with_name("rustc_retry.py")
 
@@ -56,15 +59,12 @@ def build_command(evaluators: bool = False, target: str = "") -> list[str]:
     return command
 
 
-def build_environment(base: Mapping[str, str], evaluators: bool = False, target: str = "") -> dict[str, str]:
+def build_environment(base: Mapping[str, str], target: str = "") -> dict[str, str]:
     """Turn on incremental, multi-threaded compilation."""
     environment = dict(base)
     environment.pop("RUSTC_WRAPPER", None)
     environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
-    if evaluators or target:
-        # Smaller pieces mean a change recompiles less code. The programs run as
-        # fast as with 256 pieces, which matters to checks that have time limits.
-        environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1024", CARGO_PROFILE_RELEASE_LTO="off")
+    environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS=CODEGEN_UNITS, CARGO_PROFILE_RELEASE_LTO="off")
     if target:
         # Only macOS builds for another platform, and only there can the compiler
         # lose its session.
@@ -137,7 +137,7 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
         print(f"::warning::Comparing files with the saved state failed ({type(error).__name__}).", flush=True)
         for profile in profiles:
             remove_state(profile)
-    outcome = build_from_state(command, root, build_environment(environment, evaluators, target))
+    outcome = build_from_state(command, root, build_environment(environment, target))
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)
         for profile in profiles:
