@@ -3,6 +3,40 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
+
+from ..models import Finding, FindingReviewGap
+
+_GIT_REVIEW_GUIDANCE = {
+    FindingReviewGap.GIT_CALLERS: (
+        "Check who supplies Git arguments",
+        "The scanner could not verify every caller that can supply additional arguments.",
+        "Trace calls and imports of this helper across the package. Limit the Git subcommands and options it accepts.",
+    ),
+    FindingReviewGap.GIT_BINDINGS: (
+        "Check bindings around the Git launch",
+        "The scanner could not verify the surrounding Python bindings.",
+        "Review imports, assignments and calls that can change the launch or its arguments.",
+    ),
+    FindingReviewGap.GIT_ENVIRONMENT: (
+        "Check the Git child environment",
+        "The scanner could not verify the environment passed to this Git process.",
+        "Trace the values supplied to env, including executable lookup and Git configuration variables.",
+    ),
+}
+
+
+def annotate_git_review_gap(finding: Finding, gap: FindingReviewGap) -> Finding:
+    title, explanation, remediation = _GIT_REVIEW_GUIDANCE[gap]
+    return replace(
+        finding,
+        title=title,
+        description="This Git launch pattern uses a list of arguments and does not request a shell. "
+        f"{explanation} Review the launch for possible argument injection.",
+        remediation=remediation,
+        review_gap=gap,
+    )
+
 
 _MODULES = {
     "os",
