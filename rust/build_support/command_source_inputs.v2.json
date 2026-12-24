@@ -522,6 +522,7 @@
       "src/pretool/chain_literals_listed_names.rs",
       "src/pretool/chain_literals_listed_words.rs",
       "src/pretool/chain_literals_listed_xargs.rs",
+      "src/pretool/chain_literals_plain_checks.rs",
       "src/pretool/chain_literals_plain_names.rs",
       "src/pretool/chain_literals_plain_steps.rs",
       "src/pretool/chain_literals_process_id.rs",

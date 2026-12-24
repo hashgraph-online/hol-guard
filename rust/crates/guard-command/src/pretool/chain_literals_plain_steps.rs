@@ -5,7 +5,7 @@
 //! `fixed_scan::statement_rebinds` knows those builtins; this collects the
 //! words it reads while the plain-name reader walks the text, since the scan
 //! that belongs to it stops at constructs this reader goes on past.
-use super::scan::{leads_redirect, statement_rebinds};
+use super::scan::{binds, leads_redirect, statement_rebinds};
 
 /// The words of each statement still open, one level for each group or
 /// substitution, written with their quotes.
@@ -27,6 +27,10 @@ impl Steps {
     /// Takes the next stretch of text as the reader took it. `quoted` is true
     /// inside double quotes, `ended` when a command may start after it.
     pub(super) fn take(&mut self, taken: &str, quoted: bool, ended: bool) {
+        // The shell drops a joined line break before it reads words.
+        if taken == "\\\n" {
+            return;
+        }
         let first = taken.chars().next();
         if quoted || matches!(first, Some('\\' | '"' | '\'')) {
             return self.push(taken);
@@ -63,7 +67,7 @@ impl Steps {
 
     /// Whether any statement may set a name the text does not spell.
     pub(super) fn rebinds(&self) -> bool {
-        self.rebinds || self.open.iter().any(|words| statement_rebinds(words))
+        self.rebinds || self.open.iter().any(|words| rebinds(words))
     }
 
     /// Whether the text leaves open which program a statement starts while it
@@ -94,7 +98,7 @@ impl Steps {
     fn end(&mut self) {
         if let Some(words) = self.open.last_mut() {
             let ended = std::mem::replace(words, vec![String::new()]);
-            self.rebinds |= statement_rebinds(&ended);
+            self.rebinds |= rebinds(&ended);
             self.unspelled |= starts_unspelled(&ended);
         }
     }
@@ -105,6 +109,20 @@ impl Steps {
             self.open.pop();
         }
     }
+}
+
+/// `read D{IR,X}` spells its names only once the braces are read.
+fn rebinds(words: &[String]) -> bool {
+    let spelled = |word: &str| word.replace(['\'', '"', '\\'], "");
+    let sets = words.iter().any(|word| {
+        let word = spelled(word);
+        binds(&word) && !matches!(word.as_str(), "print" | "printf" | "wait")
+    });
+    statement_rebinds(words)
+        || (sets
+            && words
+                .iter()
+                .any(|word| word.contains('{') && (word.contains(',') || word.contains(".."))))
 }
 
 fn starts_unspelled(words: &[String]) -> bool {

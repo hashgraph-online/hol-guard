@@ -16,6 +16,9 @@
 //! a statement of its own that always runs, to a literal without a character
 //! the shell expands, and no other word of the text mentions it.
 use super::super::shell_variable::ordinary_shell_variable;
+use super::plain_checks::{
+    changes_splitting, home_is_unchanged, only_read, plain, reads_as_written,
+};
 use super::plain_steps::Steps;
 use regex::Regex;
 use std::collections::BTreeMap;
@@ -24,6 +27,10 @@ use std::sync::OnceLock;
 /// Longer texts keep their answer, and so does one that sets more names.
 const MAX_TEXT_BYTES: usize = 64 * 1024;
 const MAX_NAMES: usize = 32;
+/// A value can hold others twice over, so both it and the text written with
+/// it are bounded as they grow.
+const MAX_VALUE_BYTES: usize = 4096;
+const MAX_WRITTEN_BYTES: usize = 4 * MAX_TEXT_BYTES;
 
 /// Words that open a compound command where a command may start, and those
 /// that close one. A name set inside one may stay unset.
@@ -32,17 +39,18 @@ const OPENERS: &[&str] = &[
     "always",
 ];
 const CLOSERS: &[&str] = &["fi", "done", "esac", "end"];
+/// The other words that mean something only where the text spells them.
+const WORDS: &[&str] = &["do", "then", "else", "elif", "in", "time"];
 
 /// `text` with its plain names written out, or `None` when it holds none.
 pub(super) fn written_out(text: &str, home: Option<&str>) -> Option<String> {
-    if text.len() > MAX_TEXT_BYTES || !text.contains('$') || sets_names_unseen(text) {
+    if text.len() > MAX_TEXT_BYTES || !text.contains('$') || changes_splitting(text) {
         return None;
     }
     let written = read(text, home).filter(|reader| reader.changed)?.out;
     // A value may itself name a builtin that sets others.
     let again = read(&written, home)?;
-    let spelled = !again.steps.unspelled() && !sets_names_unseen(&written);
-    spelled.then_some(written)
+    (!again.steps.unspelled()).then_some(written)
 }
 
 /// The text read to its end, or `None` when a construct is not followed or a
@@ -50,10 +58,11 @@ pub(super) fn written_out(text: &str, home: Option<&str>) -> Option<String> {
 fn read<'a>(text: &'a str, home: Option<&'a str>) -> Option<Reader<'a>> {
     let mut reader = Reader {
         text,
-        home,
+        home: home.filter(|_| home_is_unchanged(text)),
         at: 0,
         out: String::with_capacity(text.len()),
         values: BTreeMap::new(),
+        listed: Vec::new(),
         depth: 0,
         starts: true,
         certain: true,
@@ -66,19 +75,6 @@ fn read<'a>(text: &'a str, home: Option<&'a str>) -> Option<Reader<'a>> {
     (!reader.steps.rebinds()).then_some(reader)
 }
 
-/// Whether a builtin that takes text or a file as commands may set any name.
-fn sets_names_unseen(text: &str) -> bool {
-    static UNSEEN: OnceLock<Regex> = OnceLock::new();
-    UNSEEN
-        .get_or_init(|| {
-            Regex::new(
-                r"(?:^|[\n;&|({!]|\b(?:then|do|else|command|builtin))[ \t]*(?:eval|source|\.|alias|trap|emulate|setopt|unsetopt)\s",
-            )
-            .expect("static regex")
-        })
-        .is_match(text)
-}
-
 struct Reader<'a> {
     text: &'a str,
     home: Option<&'a str>,
@@ -87,6 +83,8 @@ struct Reader<'a> {
     /// Each name followed, with its value and whether only an `&&` list
     /// behind the setting is sure to see it.
     values: BTreeMap<&'a str, (String, bool)>,
+    /// The names set by the `&&` list being read.
+    listed: Vec<&'a str>,
     /// Compound commands, groups and substitutions open at this point.
     depth: usize,
     /// Whether a command may start here.
@@ -96,10 +94,18 @@ struct Reader<'a> {
     /// Whether the command that starts here runs in this shell and is not an
     /// alternative to another.
     sure: bool,
-    /// Heredocs opened on this line: the delimiter and whether tabs go.
-    heredocs: Vec<(String, bool)>,
+    /// Heredocs opened on this line.
+    heredocs: Vec<Heredoc>,
     changed: bool,
     steps: Steps,
+}
+
+struct Heredoc {
+    delimiter: String,
+    /// Opened with `<<-`, so leading tabs go.
+    tabs: bool,
+    /// The delimiter was quoted, so a backslash joins no lines.
+    literal: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -117,6 +123,10 @@ impl<'a> Reader<'a> {
         while let Some(character) = self.rest().chars().next() {
             let size = character.len_utf8();
             let (from, quoted) = (self.at, double);
+            if self.rest().starts_with("\\\n") {
+                self.joined_line(double)?;
+                continue;
+            }
             if self.starts && matches!(character, '\\' | '$' | '"' | '\'' | '(' | '{') {
                 self.certain = false;
             }
@@ -175,6 +185,18 @@ impl<'a> Reader<'a> {
         (!double && self.depth == 0 && self.heredocs.is_empty()).then_some(())
     }
 
+    /// A backslash and the line break it removes. A word or an operator
+    /// spelled across one is not followed.
+    fn joined_line(&mut self, double: bool) -> Option<()> {
+        let before = &self.text[..self.at];
+        let apart = before.is_empty()
+            || before.ends_with(char::is_whitespace)
+            || before.ends_with("&&")
+            || before.ends_with("||")
+            || self.rest()[2..].starts_with(char::is_whitespace);
+        (double || apart).then(|| self.copy(2))
+    }
+
     /// Whether an unquoted character here stands at the start of a word.
     fn opens_a_word(&self) -> bool {
         self.text[..self.at]
@@ -203,10 +225,19 @@ impl<'a> Reader<'a> {
         } else {
             // What follows runs whether or not the settings before did.
             self.values.retain(|_, (_, listed)| !*listed);
+            let piped = rest.starts_with("|&");
+            // `A=1 && b & c`: the whole list ran in a shell of its own.
+            if character == '&' {
+                for name in std::mem::take(&mut self.listed) {
+                    self.values.remove(name);
+                }
+            } else if self.depth == 0 && matches!(character, '\n' | ';') {
+                self.listed.clear();
+            }
             let either = rest.starts_with("||") || rest.starts_with(";;");
             self.certain = matches!(character, '\n' | ';') && !either;
             self.sure = character != '|' && !either;
-            self.copy(if either { 2 } else { 1 });
+            self.copy(if either || piped { 2 } else { 1 });
             // `a & B=1` and `a | B=1`: the first sets the name, the second
             // sets it in a shell of its own.
             if character == '&' {
@@ -240,7 +271,11 @@ impl<'a> Reader<'a> {
                 {
                     if let Some(value) = self.literal(value.as_str()) {
                         self.values.insert(name.as_str(), (value, !self.certain));
+                        self.listed.push(name.as_str());
                     }
+                } else {
+                    // `readonly A; A=1 && B=2`: the first setting fails.
+                    self.certain = false;
                 }
                 self.copy(name.end());
                 self.starts = false;
@@ -250,16 +285,20 @@ impl<'a> Reader<'a> {
         let word = rest
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .map_or(rest, |end| &rest[..end]);
-        if OPENERS.contains(&word) {
+        // `if-check` is a program of its own.
+        let whole = !rest[word.len()..]
+            .starts_with(|c: char| !(c.is_whitespace() || ";&|()<>".contains(c)));
+        if whole && OPENERS.contains(&word) {
             self.depth += 1;
-        } else if CLOSERS.contains(&word) {
+        } else if whole && CLOSERS.contains(&word) {
             self.depth = self.depth.checked_sub(1)?;
         }
         self.certain = false;
-        self.starts = matches!(
-            word,
-            "do" | "then" | "else" | "elif" | "while" | "until" | "if"
-        );
+        self.starts = whole
+            && matches!(
+                word,
+                "do" | "then" | "else" | "elif" | "while" | "until" | "if"
+            );
         self.copy(word.len().max(rest.chars().next()?.len_utf8()));
         Some(())
     }
@@ -288,7 +327,12 @@ impl<'a> Reader<'a> {
                 left = &left[character.len_utf8()..];
             }
         }
-        (!value.is_empty()).then_some(value)
+        let kept = !value.is_empty()
+            && value.len() <= MAX_VALUE_BYTES
+            && ![OPENERS, CLOSERS, WORDS]
+                .iter()
+                .any(|words| words.contains(&value.as_str()));
+        kept.then_some(value)
     }
 
     /// `$name` or `${name}` of a followed name is written out; any other
@@ -331,6 +375,12 @@ impl<'a> Reader<'a> {
         };
         match self.values.get(name) {
             Some((value, _)) => {
+                let after = &rest[length..];
+                if self.out.len() + value.len() > MAX_WRITTEN_BYTES
+                    || !(double || reads_as_written(self.text, &self.out, value, after))
+                {
+                    return None;
+                }
                 self.out.push_str(value);
                 self.at += length;
                 self.changed = true;
@@ -348,8 +398,11 @@ impl<'a> Reader<'a> {
         });
         let found = opening.captures(self.rest())?;
         let delimiter = found.get(2).or(found.get(3)).or(found.get(4))?;
-        self.heredocs
-            .push((delimiter.as_str().to_owned(), !found[1].is_empty()));
+        self.heredocs.push(Heredoc {
+            delimiter: delimiter.as_str().to_owned(),
+            tabs: !found[1].is_empty(),
+            literal: found.get(4).is_none(),
+        });
         self.copy(found.get(0)?.end());
         // `<<E'O'F` goes on, so the delimiter is not the word read here.
         self.rest()
@@ -362,7 +415,7 @@ impl<'a> Reader<'a> {
     /// Copies the bodies of the heredocs the line behind opened. A name in
     /// one stays as it is written.
     fn bodies(&mut self) -> Option<()> {
-        for (delimiter, tabs) in std::mem::take(&mut self.heredocs) {
+        for heredoc in std::mem::take(&mut self.heredocs) {
             loop {
                 let rest = self.rest();
                 if rest.is_empty() {
@@ -370,12 +423,17 @@ impl<'a> Reader<'a> {
                 }
                 let end = rest.find('\n').map_or(rest.len(), |found| found + 1);
                 let line = rest[..end].trim_end_matches('\n');
-                let line = if tabs {
+                // The next line belongs to this one, the delimiter included.
+                let slashes = line.len() - line.trim_end_matches('\\').len();
+                if !heredoc.literal && slashes % 2 == 1 {
+                    return None;
+                }
+                let line = if heredoc.tabs {
                     line.trim_start_matches('\t')
                 } else {
                     line
                 };
-                let last = line == delimiter;
+                let last = line == heredoc.delimiter;
                 self.copy(end);
                 if last {
                     break;
@@ -384,11 +442,6 @@ impl<'a> Reader<'a> {
         }
         Some(())
     }
-}
-
-/// A character that means itself everywhere outside single quotes.
-fn plain(character: char) -> bool {
-    character.is_ascii_alphanumeric() || "/._,@+:-".contains(character)
 }
 
 /// The name `$name` or `${name}` at the start of `text` reads, and its length.
@@ -410,35 +463,6 @@ fn reference(text: &str) -> Option<(&str, usize)> {
     } else {
         Some((name, end + 1))
     }
-}
-
-/// Whether the text sets `name` once and otherwise only reads it, as `$name`
-/// or `${name}`. A word that merely spells the name may be a `read`, an
-/// `unset` or arithmetic; zsh reads `$name:h` and `$name[1]` as something
-/// other than the value.
-fn only_read(text: &str, name: &str) -> bool {
-    let word = |character: char| character.is_ascii_alphanumeric() || character == '_';
-    let mut set = 0;
-    for (at, _) in text.match_indices(name) {
-        let (before, after) = (&text[..at], &text[at + name.len()..]);
-        if before.ends_with(word) || after.starts_with(word) {
-            continue;
-        }
-        if before.ends_with("${") {
-            if !after.starts_with('}') {
-                return false;
-            }
-        } else if before.ends_with('$') {
-            if before.ends_with("$$") || after.starts_with([':', '[']) {
-                return false;
-            }
-        } else if after.starts_with('=') && !before.ends_with(['-', '/', '.']) {
-            set += 1;
-        } else if !before.ends_with(['-', '/', '.', '@']) {
-            return false;
-        }
-    }
-    set == 1
 }
 
 #[cfg(test)]

@@ -1,8 +1,46 @@
 //! A name the text itself gives a plain value is judged as that value.
-use super::super::tests::{verdict, verdict_for_home};
+use super::super::tests::controls;
 use super::written_out;
+use serde_json::json;
 
 const HOME: Option<&str> = Some("/srv/home");
+
+/// The answer where the shell's own home folder is the one the hook declares.
+fn verdict(command: &str) -> (String, String) {
+    let home = tempfile::tempdir().unwrap();
+    verdict_in_shell(home.path(), Some(home.path()), command)
+}
+
+/// The answer when the hook declares `home` and the shell's own is `shell`.
+fn verdict_in_shell(
+    home: &std::path::Path,
+    shell: Option<&std::path::Path>,
+    command: &str,
+) -> (String, String) {
+    let controls = controls();
+    let folder = tempfile::tempdir().unwrap();
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path: std::env::var("PATH").unwrap_or_default(),
+        environment_names: vec!["HOME".to_owned(), "PATH".to_owned()],
+        environment_digest: "0".repeat(64),
+        home: shell.and_then(std::path::Path::to_str).map(str::to_owned),
+        ..Default::default()
+    };
+    let result = crate::pretool::generic::evaluate_pre_tool_envelope_with_execution_context(
+        "omp",
+        "PreToolUse",
+        &json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls),
+        None,
+        crate::pretool::PathContext {
+            home_dir: home.to_str(),
+            cwd: folder.path().to_str(),
+            ..Default::default()
+        },
+        Some(&environment),
+    );
+    (result.minimum_action, result.reason_code)
+}
 
 #[test]
 fn a_name_set_once_is_written_out_wherever_it_is_read() {
@@ -29,6 +67,15 @@ fn a_name_set_once_is_written_out_wherever_it_is_read() {
             "D=a; printf '%s\\n' a \"$x\"; export E=$(ls)",
         ),
         ("D=a; ls -D x $D # it's", "D=a; ls -D x a # it's"),
+        ("D=a && ls |& cat; ls $D", "D=a && ls |& cat; ls a"),
+        ("D=a; ls & ls $D", "D=a; ls & ls a"),
+        ("if-check; D=a; ls $D", "if-check; D=a; ls a"),
+        ("D=a; ls x \\\n  $D", "D=a; ls x \\\n  a"),
+        ("D=a,b; ls \"$D\"", "D=a,b; ls \"a,b\""),
+        (
+            "D=a; while IFS=, read -r l; do ls $D; done",
+            "D=a; while IFS=, read -r l; do ls a; done",
+        ),
         ("D=é; E=b; ls é $E", "D=é; E=b; ls é b"),
         (
             "D=a; cat <<'E' > $D/b\nx $D it's\nE\nls $D",
@@ -93,6 +140,33 @@ fn a_name_whose_value_is_in_doubt_keeps_its_spelling() {
         "PATH=/srv/bin; ls $PATH",
         "HOME=/srv/x; ls $HOME",
         "IFS=a; ls $IFS",
+        "D=/srv/a; IFS=/; ls $D",
+        "D=~/a; HOME=/srv/x; ls $D",
+        "HOME=/srv/x; D=~/a; ls $D",
+        // The list behind it ran in a shell of its own.
+        "D=ls && true & wait; $D x",
+        "D=a && ls |& cat & wait; ls $D",
+        // Set again by a name spelled in pieces.
+        "DIR=a; read DI\"R\" <<< b; ls $DIR",
+        "DIR=a; unset DI\\R; ls $DIR",
+        "DIR=a; read D{IR,X} <<< b; ls $DIR",
+        "DIR=a; \"un\"set 'DI'R; ls $DIR",
+        "D=a; ev\"al\" \"$X\"; ls $D",
+        "D=a; pri\\\nntf -v \"$N\" b; ls $D",
+        "D=a; printf \\\n-v \"$N\" b; ls $D",
+        // The setting before it fails, so this one never runs.
+        "readonly A=x; A=y && D=a; ls $D",
+        // A value the shell would not read as part of the text.
+        "D=a,b; ls {$D,c}",
+        "D=1..3; ls x{$D}",
+        "D=bob; ls ~$D",
+        "D=2; ls $D>x",
+        "D=X; $D=1 ls",
+        "D=if; $D ls",
+        // A joined line, or a delimiter, spelled across a line break.
+        "D=a &\\\n& ls $D",
+        "false &&\\\n\nD=a; ls $D",
+        "cat <<E\nx\\\nE\nD=a\nE\nls $D",
         // A line break after an operator leaves the setting behind it.
         "false ||\nD=a; ls $D",
         "false &&\nD=a; ls $D",
@@ -108,6 +182,20 @@ fn a_name_whose_value_is_in_doubt_keeps_its_spelling() {
         assert_eq!(written_out(text, HOME), None, "{text}");
     }
     assert_eq!(written_out("D=~/a; ls $D", None), None);
+}
+
+/// Thirty-two short settings that each double the one before.
+#[test]
+fn a_value_that_keeps_doubling_is_not_followed() {
+    let mut text = format!("V00={}", "a".repeat(64));
+    for next in 1..32 {
+        let before = next - 1;
+        text.push_str(&format!("; V{next:02}=$V{before:02}$V{before:02}"));
+    }
+    text.push_str("; ls $V31");
+    let written = written_out(&text, HOME).unwrap_or_default();
+    assert!(written.len() < 64 * 1024, "{}", written.len());
+    assert!(!written.contains("ls a"));
 }
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
@@ -134,13 +222,12 @@ fn a_program_behind_a_plain_name_is_reviewed() {
 }
 
 /// A script beside a redirect is reviewed as a launch only for a home folder
-/// that exists, so this one names a real folder.
+/// that exists, as the one here does.
 #[test]
 fn a_script_behind_a_plain_name_in_a_read_loop_is_reviewed() {
-    let home = std::env::temp_dir();
     let command = "S=tools/report.py; while IFS= read -r l; do printf '%s\\n' \"$l\" | \
                    python3 $S > /dev/null 2>&1 || echo \"$l\"; done < notes.txt";
-    let (action, reason) = verdict_for_home(home.to_str().unwrap(), command);
+    let (action, reason) = verdict(command);
     assert_eq!(action, "review", "{command}: {reason}");
 }
 
@@ -154,6 +241,34 @@ fn a_protected_path_behind_a_plain_name_keeps_its_stop() {
     ] {
         let (action, reason) = verdict(command);
         assert_eq!(action, "block", "{command}: {reason}");
+    }
+}
+
+/// A path the text spells once already does not hide the one a name spells.
+#[test]
+fn a_protected_path_spelled_elsewhere_does_not_hide_a_second_one() {
+    let text = "M=/srv/.hol-guard; ls $M/config # /srv/.hol-guard/config";
+    let written = written_out(text, HOME).unwrap();
+    let hidden = |text: &str, written: &str| {
+        crate::native_command_controls::writes_out_a_protected_path(text, written)
+    };
+    assert!(hidden(text, &written), "{written}");
+    assert!(!hidden(&written, &written));
+}
+
+/// `~` is written out only where the shell is known to read it the same way.
+#[test]
+fn a_home_folder_the_hook_cannot_confirm_is_not_written_out() {
+    let command = format!("{BEFORE}V=~/tools/app/.venv/bin/python; $V -m ruff check a b");
+    let home = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    for (shell, expected) in [
+        (Some(home.path()), "review"),
+        (Some(other.path()), "block"),
+        (None, "block"),
+    ] {
+        let (action, reason) = verdict_in_shell(home.path(), shell, &command);
+        assert_eq!(action, expected, "{shell:?}: {reason}");
     }
 }
 

@@ -28,6 +28,8 @@ use serde_json::Value;
 #[path = "chain_literals_fixed_scan.rs"]
 mod scan;
 use scan::{binds, ends_statement, name_char, Kind, Scan};
+#[path = "chain_literals_plain_checks.rs"]
+mod plain_checks;
 #[path = "chain_literals_plain_names.rs"]
 mod plain_names;
 #[path = "chain_literals_plain_steps.rs"]
