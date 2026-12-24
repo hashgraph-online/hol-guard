@@ -85,6 +85,10 @@ fn a_literal_no_other_word_names_only_binds() {
         "A=1 B='two words'; python3 src/a.py",
         "F=src/a.py; python3 src/a.py",
         "rc=$?; python3 src/a.py",
+        "LABEL='a>b'; python3 src/a.py",
+        "LABEL=\"a > \\\"b\\\" | c\"; python3 src/a.py",
+        "LABEL=a\\>b; python3 src/a.py",
+        "SEP=$'\\''; python3 src/a.py",
     ] {
         assert!(first_step_only_binds(command), "{command}");
     }
@@ -125,6 +129,32 @@ fn a_step_that_does_more_than_bind_a_literal_is_not_one() {
         "BASH_ENV=x; python3 src/a.py",
         "GH_TOKEN=x; python3 src/a.py",
         "A=1 python3 src/a.py",
+    ] {
+        assert!(!first_step_only_binds(command), "{command}");
+    }
+}
+
+#[test]
+fn a_quoted_name_starts_a_program_instead_of_binding() {
+    for command in [
+        "'A=1' && python3 src/a.py",
+        "\"A=1\"; python3 src/a.py",
+        "\"A\"=1; python3 src/a.py",
+        "A\\=1; python3 src/a.py",
+        "A=1 'B=2'; python3 src/a.py",
+        "A=1 B\\=2; python3 src/a.py",
+    ] {
+        assert!(!first_step_only_binds(command), "{command}");
+    }
+}
+
+#[test]
+fn a_redirect_joined_to_the_value_is_seen() {
+    for command in [
+        "A=1>notes.txt; python3 src/a.py",
+        "A='1'>notes.txt; python3 src/a.py",
+        "A=\"1\" 2>notes.txt; python3 src/a.py",
+        "A=1 <notes.txt; python3 src/a.py",
     ] {
         assert!(!first_step_only_binds(command), "{command}");
     }

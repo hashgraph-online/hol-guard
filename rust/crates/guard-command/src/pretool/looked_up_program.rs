@@ -101,16 +101,23 @@ pub(super) fn rejudge(
         "review" | "require-reapproval" => judged,
         "allow" | "warn" => super::chain_literals::launch::reviewed(judged),
         // The launcher rebuilds its shape from the raw text. A command it
-        // cannot contain gets the review the lookup gets without quotes, or
-        // keeps its refusal.
+        // cannot contain gets the review the lookup gets without quotes. So
+        // does one that keeps the program in a name, `N=$(which node); $N a.js`,
+        // where no spelling of the lookup has a review of its own. Any other
+        // stop on the unquoted text keeps the refusal.
         "sandbox-required"
             if super::chain_literals::launch::launches_as_judged(&judged, &command, context) =>
         {
             judged
         }
-        _ => read(Read::Unquoted)
-            .filter(|judged| judged.minimum_action == "review")
-            .unwrap_or(raw),
+        _ => match read(Read::Unquoted) {
+            Some(unquoted) if unquoted.minimum_action == "review" => unquoted,
+            Some(unquoted) if unquoted.reason_code != EVALUATION_FAILED => raw,
+            _ if judged.reason_code == crate::pretool::workspace_contained::REASON => {
+                super::chain_literals::launch::reviewed(judged)
+            }
+            _ => raw,
+        },
     }
 }
 

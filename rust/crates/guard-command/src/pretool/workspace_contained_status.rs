@@ -29,14 +29,19 @@ pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
 /// values and nothing else in the command names them, as in
 /// `F=src/check.py; python3 src/check.py` once a use of `$F` is written out.
 /// A name something still expands, sets or unsets is refused, so a step whose
-/// words the shape cannot read never passes for one it can.
+/// words the shape cannot read never passes for one it can. So is a value
+/// written as an option: in `x=-f; awk $x report.awk` it decides what the
+/// program does with the words after it, and that keeps its question.
 pub(super) fn only_binds(model: &CanonicalCommandV1, segment: &CommandSegmentV1) -> bool {
     let text = segment.text.trim();
     kept(segment).is_some()
         || (segment.executable.is_none()
-            // A redirect writes a file instead of binding a name.
-            && !text.contains(['<', '>'])
+            && binds_as_written(text)
             && crate::command_compatibility::sets_ordinary_variables(segment)
+            && !segment.tokens.iter().any(|word| {
+                word.split_once('=')
+                    .is_some_and(|(_, v)| v.starts_with('-'))
+            })
             && {
                 // Were another spelling of the text removed, the assignment
                 // itself would stay and count as a mention.
@@ -45,6 +50,55 @@ pub(super) fn only_binds(model: &CanonicalCommandV1, segment: &CommandSegmentV1)
                     !crate::pretool::generic::chain_literals::unused::mentions(&rest, name)
                 })
             })
+}
+
+/// Whether the shell reads every word of `text` as `NAME=value` and nothing
+/// around them. The parsed words have lost their quotes, but the shell looks
+/// for the name before it removes any: `'A=1'` and `"A"=1` start a program of
+/// that name. An operator outside quotes, such as the redirect in `A=1 >f`,
+/// does more than bind a name.
+fn binds_as_written(text: &str) -> bool {
+    let mut rest = text.chars().peekable();
+    loop {
+        while rest.next_if(|c| matches!(c, ' ' | '\t')).is_some() {}
+        if rest.peek().is_none() {
+            return true;
+        }
+        let mut name = String::new();
+        while let Some(c) = rest.next_if(|c| *c == '_' || c.is_ascii_alphanumeric()) {
+            name.push(c);
+        }
+        if name.is_empty()
+            || name.starts_with(|c: char| c.is_ascii_digit())
+            || rest.next() != Some('=')
+        {
+            return false;
+        }
+        let mut before = '=';
+        while let Some(c) = rest.next_if(|c| !matches!(c, ' ' | '\t')) {
+            let closed = match c {
+                '\\' => rest.next().is_some(),
+                // `$'…'` takes escapes, `'…'` none, and `"…"` its own.
+                '\'' if before != '$' => rest.any(|c| c == '\''),
+                '\'' | '"' => loop {
+                    match rest.next() {
+                        None => break false,
+                        Some('\\') => {
+                            rest.next();
+                        }
+                        Some(end) if end == c => break true,
+                        Some(_) => {}
+                    }
+                },
+                '<' | '>' | '|' | '&' | ';' | '(' | ')' | '\n' => false,
+                _ => true,
+            };
+            if !closed {
+                return false;
+            }
+            before = c;
+        }
+    }
 }
 
 /// The segment at `index`, with each variable an earlier one keeps a status

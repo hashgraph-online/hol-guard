@@ -320,6 +320,11 @@ fn a_program_after_a_plain_setting_plans_as_the_program_alone() {
             "pytest -q > out.txt; tail -3 out.txt",
         ),
         ("cd src && F=a.py && python3 $F", "cd src && python3 a.py"),
+        // An empty redirect in the project is the write `true` makes.
+        (
+            "A=1 > out.txt; python3 src/a.py",
+            "true > out.txt; python3 src/a.py",
+        ),
     ] {
         assert!(shaped(alone, &ws), "{alone}");
         assert!(shaped(command, &ws), "{command}");
@@ -343,6 +348,8 @@ fn a_program_after_a_plain_setting_plans_as_the_program_alone() {
         "LD_PRELOAD=./x.so; python3 src/a.py",
         "BASH_ENV=./x.sh; bash src/a.sh",
         "GIT_DIR=/srv/r; git status",
+        "O=-c; python3 $O src/a.py",
+        "O='-c'; python3 \"$O\" src/a.py",
     ] {
         assert!(!shaped(command, &ws), "{command}");
     }

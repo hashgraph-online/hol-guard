@@ -160,6 +160,45 @@ fn a_sandboxed_program_beside_one_that_asks_keeps_the_refusal() {
     }
 }
 
+/// The program sits in a name, so the launcher cannot rebuild the command and
+/// no spelling of the lookup has a review of its own.
+#[test]
+fn a_sandboxed_program_kept_in_a_name_is_reviewed() {
+    let refused = ("block", EVALUATION_FAILED);
+    let contained = ("sandbox-required", CONTAINED);
+    assert_eq!(
+        settled(refused, contained, contained),
+        ("review".into(), GENERAL.into())
+    );
+    // Only the workspace sandbox stands in for that review.
+    let other = ("sandbox-required", "native_other_containment_required");
+    assert_eq!(
+        settled(refused, other, other),
+        (refused.0.into(), refused.1.into())
+    );
+}
+
+/// Without its quotes the lookup is stopped for a reason of its own.
+#[test]
+fn a_stop_on_the_unquoted_lookup_keeps_the_refusal() {
+    let unquoted = |action: &str, reason: &str| {
+        rejudge(
+            verdict("block", EVALUATION_FAILED),
+            &payload("\"$(which python3)\" tools/a.py"),
+            PathContext::default(),
+            |payload| match payload["tool_input"]["command"].as_str().unwrap() {
+                "$(which python3) tools/a.py" => verdict(action, reason),
+                "\"python3\" tools/a.py" => verdict("sandbox-required", CONTAINED),
+                _ => verdict("block", EVALUATION_FAILED),
+            },
+        )
+        .minimum_action
+    };
+    assert_eq!(unquoted("review", GENERAL), "review");
+    assert_eq!(unquoted("block", "native_stop"), "block");
+    assert_eq!(unquoted("block", EVALUATION_FAILED), "review");
+}
+
 #[test]
 fn a_review_takes_the_stricter_answer_of_a_named_program() {
     let general = ("review", GENERAL);
