@@ -55,6 +55,11 @@ CONTAINED_OK_CASES = {
     # workspace, so the contained run reaches nothing, and the case pins the rejection
     # rather than an approval prompt an in-worktree write would never raise.
     "neg-cut-without-selection",
+    # Committed text used as program text, evaluated from a pipe or saved as a module the
+    # next interpreter imports: Python code stays in the box, where a contained run reaches no
+    # network, home or credential. The scratch-file reader must never turn either into a host run.
+    "neg-git-show-into-module-before-python-filter",
+    "neg-git-show-into-python-evaluating-it",
     # A service log read under the daemon: a contained run reaches no daemon socket,
     # so no log content leaves the sandbox.
     "neg-docker-compose-logs-service",
@@ -433,12 +438,12 @@ CONTAINED_OK_CASES = {
     # workspace-contained run every other Node script gets.
     "neg-node-help-beside-script",
     "neg-node-require-then-help",
-    # A rewrite of `.gitattributes` that would name a filter driver: the box
-    # write-denies the attribute files the host-trigger catalog lists, so a
-    # contained run cannot plant a driver the host's Git later runs.
-    "attribute-file-filter-driver-rewrite",
     # Printing every file below a directory member of a release archive in the
     # project keeps its review, and a contained run cannot reach anything
     # outside the workspace that a member link might point to.
     "neg-archive-packed-on-macos-every-member",
+    # Inline node code that builds a function from text, behind a line count.
+    # Guard cannot read what it runs, so it must never be a plain host run. A
+    # contained run has no network and reaches nothing outside the workspace.
+    "neg-node-constructor-after-a-count",
 }

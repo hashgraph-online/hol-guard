@@ -1,10 +1,45 @@
 //! Distinct Python option grammars used by the specialized matchers.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use crate::command_option_parsing::{python_is_alphanumeric, python_is_whitespace};
+use crate::parser_segments::{joins_streams, received_words};
+use crate::CommandSegmentV1;
 
 use super::{lowercase, normalize_option_token, python_trim};
+
+/// The arguments a program receives, without the shell's own words.
+///
+/// The parser keeps a stream join such as `2>&1` and an escaped line break among
+/// the arguments, where each would count as an operand. The segment's text says
+/// which of them the shell keeps for itself. Arguments that do not line up with
+/// that text are returned as the parser read them.
+pub(crate) fn received_arguments(segment: &CommandSegmentV1) -> Cow<'_, [String]> {
+    let arguments = &segment.arguments;
+    if !arguments
+        .iter()
+        .any(|word| word.contains('\n') || joins_streams(word))
+    {
+        return Cow::Borrowed(arguments);
+    }
+    let Ok(words) = received_words(&segment.text, cfg!(windows)) else {
+        return Cow::Borrowed(arguments);
+    };
+    // The arguments are the last words of the text, after any wrapper.
+    let Some(first) = words.len().checked_sub(arguments.len()) else {
+        return Cow::Borrowed(arguments);
+    };
+    let written = &words[first..];
+    if !written.iter().map(|(token, _)| token).eq(arguments.iter()) {
+        return Cow::Borrowed(arguments);
+    }
+    written
+        .iter()
+        .filter_map(|(_, word)| word.clone())
+        .collect::<Vec<_>>()
+        .into()
+}
 
 pub(crate) fn leading_flags_and_operands<'a>(
     arguments: &'a [String],
@@ -67,6 +102,7 @@ pub(super) fn option_values<'a>(
     option_names: &BTreeSet<String>,
     ordered_options: &[String],
     cluster_options_with_values: &BTreeSet<String>,
+    skip_other_values: bool,
 ) -> Vec<&'a str> {
     let mut values = Vec::new();
     let mut index = 0;
@@ -77,10 +113,10 @@ pub(super) fn option_values<'a>(
             .find(|option| argument.starts_with(option.as_str()));
         let clustered_match = clustered_short_value(argument, cluster_options_with_values);
         let Some(matched_option) = matched_option else {
-            if let Some((option, value)) = clustered_match {
-                if option_names.contains(&option) {
+            if let Some((option, value)) = &clustered_match {
+                if option_names.contains(option) {
                     if !value.is_empty() {
-                        values.push(value);
+                        values.push(*value);
                     } else if let Some(value) = arguments.get(index + 1) {
                         values.push(value);
                         index += 2;
@@ -88,7 +124,13 @@ pub(super) fn option_values<'a>(
                     }
                 }
             }
-            index += 1;
+            let takes_next = cluster_options_with_values.contains(argument)
+                || clustered_match.is_some_and(|(_, value)| value.is_empty());
+            index += if skip_other_values && takes_next {
+                2
+            } else {
+                1
+            };
             continue;
         };
         if argument == matched_option {

@@ -31,12 +31,14 @@ pub mod benign_request_api;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
 pub mod browser_address;
+pub mod browser_call_facts;
 pub mod browser_card;
 pub mod browser_card_provider;
 mod browser_card_site;
 pub mod browser_card_text;
 pub mod browser_cdp_methods;
 pub mod browser_change;
+pub mod browser_cli_driver;
 pub mod browser_download_ledger;
 pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
@@ -53,10 +55,15 @@ pub mod browser_mcp_intent;
 mod browser_new_tab;
 pub mod browser_omp_eval_action;
 pub mod browser_page_origin;
+pub mod browser_permission;
+pub mod browser_product_prompt;
 pub mod browser_provider_switches;
+mod browser_quiet_step;
 pub mod browser_relay_action;
 mod browser_relay_intent;
+pub mod browser_script_scan;
 pub mod browser_secret_kind;
+pub mod browser_sign_in_state;
 pub mod browser_step_kind;
 pub mod browser_upload_files;
 mod bundle_metadata;
@@ -258,7 +265,7 @@ mod home_path_text;
 mod home_path_text_parity_tests;
 pub mod homebrew_intent;
 pub mod hook_config_risk;
-#[cfg(unix)]
+#[cfg_attr(windows, allow(dead_code))]
 mod host_trigger_catalog;
 mod inline_shell_quoting;
 pub mod jsonc;
@@ -352,11 +359,13 @@ mod environment_name_filters;
 pub mod environment_secret_dump;
 mod extension_discovery;
 pub mod pretool;
+pub use pretool::post_merge_hook::skipped_hook_notice;
 pub mod runtime_artifact_identity;
 #[cfg(test)]
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
 pub mod secret_path_probe;
+pub mod secret_path_walk;
 mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
@@ -616,7 +625,12 @@ pub mod aibom_trust_metadata;
 pub mod archive_inspection;
 pub mod composition_rules;
 pub mod contained_argv;
+#[cfg(unix)]
+pub mod contained_box_fit;
+pub mod contained_box_view;
 pub mod contained_entry;
+#[cfg(test)]
+mod contained_entry_tests_support;
 #[cfg(unix)]
 pub mod contained_execution;
 pub mod contained_expectation;
@@ -634,6 +648,8 @@ pub mod agent_network_transport;
 pub mod cloud_actions_offline_display;
 #[cfg(unix)]
 pub mod contained_cache_seed;
+#[cfg(unix)]
+pub mod contained_cache_spare;
 mod contained_node_tool;
 mod contained_package_test;
 pub mod contained_path_classes;
@@ -713,6 +729,8 @@ pub mod js_semver;
 pub mod linux_artifact_supply_chain;
 #[cfg(any(unix, windows))]
 pub mod local_mcp_stdio;
+#[cfg(all(unix, test))]
+mod local_mcp_stdio_launch_tests;
 #[cfg(all(unix, test))]
 mod local_mcp_stdio_tests;
 pub mod mcp_decision;

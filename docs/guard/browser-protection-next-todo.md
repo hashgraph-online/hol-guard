@@ -318,30 +318,43 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 22: Scripts, saved sign-in state, permissions, interception
 
-- [ ] **BPN-T083** Tiny read-only scripts quiet on a throwaway browser and an allowed site; every other script card gains the "This script touches" line from a token-level scan that only tightens. Evidence: quiet-shape table with dangerous twins.
-- [ ] **BPN-T084** Save and load of sign-in state files as their own cards. Evidence: cases.
-- [ ] **BPN-T085** Plain names and classes for each permission; clipboard read always a card. Evidence: rows on both routes.
-- [ ] **BPN-T086** Request interception: quiet on a throwaway browser against loopback, a card elsewhere, never quiet in your own browser. Evidence: pair.
+- [x] **BPN-T083** Tiny read-only scripts quiet on a throwaway browser and an allowed site; every other script card gains the "This script touches" line from a token-level scan that only tightens. Evidence: quiet-shape table with dangerous twins.
+  Landed: a script that only reads the page address counts as a read when Guard started the browser as a throwaway one, so an allowed site covers it. The page title stays a card, because a page can put private text there. Other script cards say what the script touches (`browser_script_scan.rs`, `browser_call_facts.rs`). Quiet shapes and their twins: `browser_quiet_step_tests.rs`, `browser_quiet_decision_tests.rs` and the address-script gate rows. No live case: the live site-grant lane does not start its browser as a throwaway one.
+- [x] **BPN-T084** Save and load of sign-in state files as their own cards. Evidence: cases.
+  Landed: saving or loading a sign-in state file carries its own category, `browser_sign_in_state`, which no site, category or server grant covers, and its card names the file (`browser_sign_in_state.rs`). Cases: two gate rows under a site grant and `browser-blocked-sign-in-file-under-grant`.
+- [x] **BPN-T085** Plain names and classes for each permission; clipboard read always a card. Evidence: rows on both routes.
+  Landed: `browser_permission.rs` names each permission. Camera, microphone, screen capture, device access and any unknown name carry `browser_device_permission`, which no grant covers; location, notifications and clipboard ask as a privileged step. The tool route has a clipboard read row under a site grant; no recognized browser tool grants the other permissions, so their rows are on the protocol route, in `browser_permission.rs`, `browser_quiet_decision_tests.rs` and `browser_relay_call_rules_tests.rs`.
+- [x] **BPN-T086** Request interception: quiet on a throwaway browser against loopback, a card elsewhere, never quiet in your own browser. Evidence: pair.
+  Landed: a mock for a loopback development server is quiet in a throwaway browser on a loopback page when its reply is empty or plain JSON. A reply that is a script or a page, a remote page, a page Guard cannot read, a pattern that can match another host, Guard's own local page, a shared browser and one Guard did not see start still ask. Pair: `browser-playwright-mock-dev-server` and its three twins in the gate.
 
 ## Phase 5: coverage
 
 ### PR 23: Shell-command browser drivers
 
-- [ ] **BPN-T087** Command sources for the command-line browser drivers that map each subcommand to a browser verb; the tool's own session name keys the Guard session; site grants shared with the MCP route. Follow the command-extension contribution guide. Evidence: `hol-guard command explain` shows a browser action for a destructive case and a safe one per tool.
-- [ ] **BPN-T088** Gate rows and a Gauntlet pair per tool; the Installed Guard check section of the pull-request template filled in. Evidence: case ids.
+- [x] **BPN-T087** Command sources for the command-line browser drivers that map each subcommand to a browser verb; the tool's own session name keys the Guard session; site grants shared with the MCP route. Follow the command-extension contribution guide. Evidence: `hol-guard command explain` shows a browser action for a destructive case and a safe one per tool.
+  Landed: `playwright-cli` and `agent-browser` commands get the decision of the Playwright MCP call that does the same, joined with the shell review. The tool's own session name keys which browser Guard saw start. Site grants use the same store and rules as the MCP route, but an allow names the tool and the kind of browser, so one route's allow never answers for the other. `command.browser-drivers` names the step in `command explain`. A chain of commands keeps the shell review.
+- [x] **BPN-T088** Gate rows and a Gauntlet pair per tool; the Installed Guard check section of the pull-request template filled in. Evidence: case ids.
+  Landed: gate rows `shell-browser-*` and `neg-shell-browser-*`. Pairs: `shell-playwright-cli-local-preview` with `shell-playwright-cli-saves-sign-in`, and `shell-agent-browser-local-preview` with `shell-agent-browser-attaches-to-running-browser`.
 
 ### PR 24: Built-in browsers, cloud place, no-site drivers, other engines
 
 - [ ] **BPN-T089** Profiles for product browsers whose tool names are public and whose calls reach Guard's hooks (per BPN-T010). No second ask for site access where the product has its own prompt. Evidence: profiles validate; gate rows.
-- [ ] **BPN-T090** Cloud browsers: place value set, card and Browser area line "This browser runs at <provider>", secrets strict unless site-bound. Evidence: case.
-- [ ] **BPN-T091** Screenshot-and-mouse drivers: use the relay's front-tab site when known; otherwise the honest card and a gate. Evidence: tests; no invented site.
-- [ ] **BPN-T092** Other engines: Browser area and docs say protocol protection is not available. Evidence: dashboard test.
+  Profiles landed: `browser.claude-in-chrome` and `browser.claude-browser-pane`, with gate rows for every tool. Guard retains review even for an explicit HTTP(S) destination until the product route can verify Guard's saved site decisions before lifting the duplicate prompt. Reads and other page operations also retain review because the hook cannot authenticate the current page. Cursor's built-in browser remains out of scope until BPN-T010 establishes hook coverage.
+- [x] **BPN-T090** Cloud browsers: place value set, card and Browser area line "This browser runs at <provider>", secrets strict unless site-bound. Evidence: case.
+  Landed: `cloudProvider` in a first-party profile sets the place, the card line and the Browser area line. Case: `neg-browser-browserbase-act-types-secret-site-grant`.
+- [x] **BPN-T091** Screenshot-and-mouse drivers: use the relay's front-tab site when known; otherwise the honest card and a gate. Evidence: tests; no invented site.
+  Landed: the card says what Guard cannot see, and names no site. Each such step asks on its own unless an exact saved approval covers it; no site grant covers it. Drivers with a page probe still name the page. The relay knows only the tab its own driver opened, not the window in front, so a screen-wide click never takes a site from it.
+- [x] **BPN-T092** Other engines: Browser area and docs say protocol protection is not available. Evidence: dashboard test.
+  Landed: "Protocol protection: not available for this browser" in the Browser area, and the same in the docs. Test: `browser-area-connections.test.tsx`.
 
 ### PR 25: Drift watch, profile drafting, platform parity
 
-- [ ] **BPN-T093** A scheduled job under `ci/` that compares each first-party driver's tool list (pinned and newest) with its profile and opens an issue on drift. Evidence: job run on a doctored fixture.
-- [ ] **BPN-T094** `hol-guard extensions generate --browser --from-tools` drafts a profile from a live tool list. Evidence: CLI test.
-- [ ] **BPN-T095** Windows and Linux: launch-switch rows for the common Chromium-family browsers, keychain storage, download marks. Evidence: gate rows on three systems in CI.
+- [x] **BPN-T093** A scheduled job under `ci/` that compares each first-party driver's tool list (pinned and newest) with its profile and opens an issue on drift. Evidence: job run on a doctored fixture.
+  Landed: `.github/workflows/browser-driver-drift.yml` runs `scripts/browser_tool_drift.py --fail-on-drift` each day and turns red on drift. The two releases are checked apart, so one that does not start cannot hide the other's changes. A new tool whose name a profile cannot hold is counted, not named. The job that opens the issue stays separate, so the job that starts upstream packages has no write access. The check fails on incomplete coverage, including unsupported or ambiguous names (counts only). The Browser area lists recent stored approval identities matched to built-in profile aliases, not verified connected drivers; partial or unavailable samples are labeled. Local report copying defaults to counts; users explicitly choose whether to include potentially identifying tool names. Tests: `tests/test_browser_tool_drift.py` (doctored fixture), `browser_unlisted_tools_tests.rs`, `browser-area-unlisted.test.tsx`.
+- [x] **BPN-T094** `hol-guard extensions generate --browser --from-tools` drafts a profile from a live tool list. Evidence: CLI test.
+  Landed: the native runtime starts the driver, reads its tool list and asks the contributor to confirm each verb. A list that could not be read to its end is refused, and no credential from the shell reaches the driver. Ctrl-C while the driver is listing stops it too. Tests: `browser_driver_live_draft_tests.rs` and `tests/test_guard_extension_builder_browser.py`.
+- [x] **BPN-T095** Windows and Linux: launch-switch rows for the common Chromium-family browsers, keychain storage, download marks. Evidence: gate rows on three systems in CI.
+  Landed: launch switches and own-profile folders for Vivaldi, Opera, Arc and Edge Canary next to the browsers already covered. Nine `neg-browser-launch-*` gate rows use Linux, macOS and Windows paths. The benign gate runs them on Linux and macOS, and `browser_launch_gate_rows.rs` replays the same rows on Windows. Keychain storage already had a backend for each system; its tests now also run on Windows. Download marks have a test on each system.
 
 ## Phase 6: aging, teams, providers
 

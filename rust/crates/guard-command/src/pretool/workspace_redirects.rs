@@ -18,14 +18,30 @@ use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::Value;
 
 use super::redirect_projection::{
-    boundary, heredoc_records_commit_message, heredoc_segment, remove_quoted_heredoc, skip_bodies,
-    trailing_word,
+    boundary, heredoc_segment, remove_quoted_heredoc, skip_bodies, trailing_word,
 };
 use crate::native_command_controls::{
     python_stdin, without_local_pythonpath, CompiledNativeCommandControls,
 };
 use crate::pretool::workspace_contained::Shape;
 use crate::CommandModelRequestV1;
+
+/// What the removed redirects name.
+#[derive(Default)]
+struct Named {
+    /// Any file other than `/dev/null`, read or written.
+    files: bool,
+    /// Those the command writes.
+    written: Vec<String>,
+}
+
+impl Named {
+    /// Whether the command writes a file host tools act on.
+    fn writes_a_host_trigger(&self) -> bool {
+        use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
+        self.written.iter().any(|target| is_host_trigger(target))
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quote {
@@ -39,16 +55,15 @@ enum Quote {
 /// quoted heredoc may also carry the message of a `git commit -F -`, or feed
 /// `python3` or `python3 -` a program that meets the bar a script file in the
 /// workspace meets (`redirect_stdin`); the projection keeps the interpreter,
-/// so every control still sees it. `None` when nothing was removed or any
+/// so every control still sees it. A program the workspace holds as a file
+/// may be fed its data the same way (`input::takes_data`). `None` when nothing was removed or any
 /// redirect has another form: process substitution, a computed or
 /// home-relative target, a descriptor above 2, a herestring, or a heredoc fed
 /// to anything else.
 ///
 /// A program fed to Python after plain readers or a `cd` is projected only
 /// where `contained`, which routes it to the sandbox, took its lead: readers
-/// exactly as `raw` runs them, or a `cd` to the absolute path of `workspace`,
-/// where the sandbox runs. Without that the sandbox refused a run the
-/// decision sent it.
+/// exactly as `raw` runs them, or a `cd` to `workspace` or a folder in it.
 pub(crate) fn project_for_workspace(raw: &str, workspace: &Path) -> Option<String> {
     let (projected, _, _, entered) = project_scan(raw, Some(workspace))?;
     (!entered || readers::lead_runs_in(&projected, raw, workspace)).then_some(projected)
@@ -65,9 +80,8 @@ pub(crate) fn project(raw: &str) -> Option<String> {
 /// any removed redirect names a file other than `/dev/null`, which no link in
 /// the workspace can retarget.
 pub(crate) fn project_naming_files(raw: &str) -> Option<(String, bool)> {
-    project_scan(raw, None).and_then(|(projected, _, names_files, entered)| {
-        (!entered).then_some((projected, names_files))
-    })
+    project_scan(raw, None)
+        .and_then(|(projected, _, named, entered)| (!entered).then_some((projected, named.files)))
 }
 
 /// The projection of `raw` with, for each byte of the projection, the index of the raw
@@ -78,7 +92,7 @@ pub(crate) fn project_mapped(raw: &str) -> Option<(String, Vec<usize>)> {
 }
 
 /// The last field: Python after a leading `cd` or readers, which only `contained` takes.
-fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usize>, bool, bool)> {
+fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usize>, Named, bool)> {
     let chars: Vec<char> = raw.chars().collect();
     let mut out = String::with_capacity(raw.len());
     let mut map: Vec<usize> = Vec::with_capacity(raw.len());
@@ -88,7 +102,7 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
     // Whether a program fed to Python needs the script-file bar.
     let mut wide = false;
     let (mut quote, mut escaped, mut removed) = (Quote::None, false, false);
-    let mut names_files = false;
+    let mut named = Named::default();
     let mut index = 0usize;
     let mut origin = 0usize;
     while index < chars.len() {
@@ -149,7 +163,7 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
                 // the workspace, as the `-c` spelling with it already runs.
                 let program = python_stdin(without_local_pythonpath(segment, workspace));
                 wide |= program && !segment.ends_with(" -");
-                if segment != "cat" && !program && !heredoc_records_commit_message(segment) {
+                if segment != "cat" && !program && !input::takes_data(segment, workspace) {
                     return None;
                 }
                 index = remove_quoted_heredoc(&chars, index, &mut out, &mut heredocs)?;
@@ -159,7 +173,7 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
                 continue;
             }
             '<' | '>' => {
-                index = remove_redirect(&chars, index, &mut out, &mut names_files)?;
+                index = remove_redirect(&chars, index, &mut out, &mut named)?;
                 index = rejoin(&chars, index, &mut out);
                 removed = true;
                 continue;
@@ -178,17 +192,15 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
     let projected = out.trim();
     // The `&` that backgrounds the whole command is read off here too.
     // Backgrounding starts exactly the programs the foreground text names, and
-    // the sandbox runs the raw bytes either way, so the text this projection
-    // hands the classifier is the foreground one. Keeping the `&` left the
-    // projection unmodelled, which cost a redirect beside it the workspace
-    // route the same command keeps without the redirect.
+    // the sandbox runs the raw bytes either way. Keeping the `&` left the
+    // projection unmodelled, which cost a redirect beside it this route.
     let projected = crate::pretool::script_content::foreground_job(projected).unwrap_or(projected);
     let entered = wide && !crate::pretool::script_content::fed::python_alone(projected, workspace);
     if entered && !readers::python_after_lead(projected, workspace) {
         return None;
     }
     let map = map[lead..lead + projected.len()].to_vec();
-    Some((projected.to_owned(), map, names_files, entered))
+    Some((projected.to_owned(), map, named, entered))
 }
 
 /// The shape the projected command earns, with a bootstrapped `git init`
@@ -197,8 +209,9 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
 pub(crate) fn contained_shape(raw: &str, projected: &str, workspace: &Path) -> Option<Shape> {
     // Projected the way `contained` projected it, so a fed program that
     // names the workspace by its absolute path projects the same here.
-    let (mapped, map, _, _) = project_scan(raw, Some(workspace))?;
-    if mapped != projected {
+    let (mapped, map, named, _) = project_scan(raw, Some(workspace))?;
+    // The projection no longer names the files the command writes.
+    if mapped != projected || named.writes_a_host_trigger() {
         return None;
     }
     let model = crate::parse_command(&CommandModelRequestV1 {
@@ -262,8 +275,9 @@ fn rejoin(chars: &[char], mut index: usize, out: &mut String) -> usize {
 /// workspace sandbox when the command without them earns that profile and
 /// the raw text targets nothing sensitive. The sandbox confines the files the
 /// redirects open, which the single-segment projection cannot prove.
+/// [`contained`] adds the folder a leading `cd` enters.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn contained(
+fn contained_here(
     harness: &str,
     event: &str,
     payload: &Value,
@@ -283,7 +297,12 @@ pub(super) fn contained(
     // The sandbox runs in the admitted workspace, so a fed program may name it
     // by its absolute path as well as by a relative one.
     let admitted = crate::pretool::workspace_contained::sandbox_directory(context);
-    let (stripped, _, names_files, entered) = project_scan(command, admitted.as_deref())?;
+    let (stripped, _, named, entered) = project_scan(command, admitted.as_deref())?;
+    // The sandbox would only deny a write to a file host tools act on, so it
+    // keeps a review a person can approve.
+    if named.writes_a_host_trigger() {
+        return None;
+    }
     if entered && !readers::lead_admitted(&stripped, command, context) {
         return None;
     }
@@ -329,17 +348,31 @@ pub(super) fn contained(
     };
     let projected_payload =
         super::command_rewrite::payload_with_command(payload, command, &projected_text);
-    let projected = super::evaluate_envelope(
-        harness,
-        event,
-        &projected_payload,
-        controls,
-        deadline,
-        context,
-        execution_environment,
-        false,
-    );
+    let projected = {
+        // The projected text names no file it writes, and the checks ahead of
+        // the sandbox judge those as well.
+        let _written =
+            crate::pretool::workspace_contained::entry::judge_as_written(command, &named.written);
+        super::evaluate_envelope(
+            harness,
+            event,
+            &projected_payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+            false,
+        )
+    };
     let workspace = admitted?;
+    // The projected text no longer shows a second input.
+    if crate::pretool::workspace_contained::entry::piped_and_redirected_names_keep_review(
+        command,
+        &workspace,
+        context.home_dir.map(Path::new),
+    ) {
+        return None;
+    }
     // A redirect aimed outside the workspace is not workspace work: the
     // sandbox would only refuse the write, so it keeps its review.
     // A file fed to an outside script is read-granted by its shape, and a
@@ -359,7 +392,7 @@ pub(super) fn contained(
     let allowed = projected.minimum_action == "allow"
         && !projected.action.sensitive_target
         && !runs_directly
-        && names_files
+        && named.files
         && stays_offline(&projected_text, single);
     // The workspace route handles redirects that disqualify narrower profiles.
     // Bounded output filters peel `2>&1` themselves and retain their profile.
@@ -378,7 +411,12 @@ pub(super) fn contained(
                 )
             })
             .is_some();
-    if projected.reason_code != crate::pretool::workspace_contained::REASON && !allowed && !narrower
+    // The user may still approve a run only a file it writes over holds back.
+    let asks = crate::pretool::workspace_contained::entry::written_over::asks(&projected);
+    if projected.reason_code != crate::pretool::workspace_contained::REASON
+        && !allowed
+        && !narrower
+        && !asks
     {
         return None;
     }
@@ -396,7 +434,7 @@ pub(super) fn contained(
         false,
     );
     // On macOS the raw text can earn the same narrower profile on its own.
-    let raw_reviewed = raw.reason_code == "native_command_review_required"
+    let raw_reviewed = readers::reviewed_alone(&raw.reason_code, entered)
         || (narrower && raw.reason_code == projected.reason_code);
     let environment_only = environment_reads::reviewed_read(&raw, command);
     // A program whose only sensitive mark is a protected word in its text,
@@ -493,7 +531,7 @@ fn remove_redirect(
     chars: &[char],
     start: usize,
     out: &mut String,
-    names_files: &mut bool,
+    named: &mut Named,
 ) -> Option<usize> {
     let input = chars[start] == '<';
     let mut index = start + 1;
@@ -561,7 +599,12 @@ fn remove_redirect(
             return None;
         }
     }
-    *names_files |= target != "/dev/null";
+    if target != "/dev/null" {
+        named.files = true;
+        if !input {
+            named.written.push(target);
+        }
+    }
     out.push(' ');
     Some(index)
 }
@@ -583,6 +626,9 @@ mod cd;
 mod input;
 #[path = "workspace_redirects_readers.rs"]
 mod readers;
+#[path = "workspace_redirects_subfolder.rs"]
+mod subfolder;
+pub(super) use subfolder::contained;
 #[cfg(test)]
 #[path = "workspace_redirects_tests.rs"]
 mod tests;

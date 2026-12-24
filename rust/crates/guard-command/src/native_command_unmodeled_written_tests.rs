@@ -125,9 +125,9 @@ fn only_a_sequential_step_joins_the_write_to_the_launch() {
         "cat > n.py <<'PY'\nprint(1)\nPY",
         context
     ));
-    // An option before the file is a launch this reader does not pick apart.
+    // `-c` runs its argument, not the file after it.
     assert!(!runs_only_scripts_it_wrote(
-        "cat > n.py <<'PY'\nprint(1)\nPY\npython3 -u n.py",
+        "cat > n.py <<'PY'\nprint(1)\nPY\npython3 -c n.py",
         context
     ));
 }
@@ -292,8 +292,10 @@ fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
         format!("cd $(install -m 444 old.py {DIR}/g.py)\ncat > {DIR}/g.py <<'PY'\nprint(1)\nPY\npython3 {DIR}/g.py"),
         // A relative script after a `cd` is looked up where the shell went.
         "cd sub && cat > g.py <<'PY'\nprint(1)\nPY\npython3 g.py".to_owned(),
-        // A `cd` between the write and the launch is still a step in between.
-        format!("cat > {DIR}/g.py <<'PY'\nprint(1)\nPY\ncd sub\npython3 {DIR}/g.py"),
+        // A `cd` between the write and the launch moves a relative path.
+        "cat > g.py <<'PY'\nprint(1)\nPY\ncd sub\npython3 g.py".to_owned(),
+        "cat > /proc/self/cwd/g.py <<'PY' && cd sub && python3 /proc/self/cwd/g.py\nprint(1)\nPY"
+            .to_owned(),
         // A process-relative path names another file once the `cd` has run.
         "cd sub && cat > /proc/self/cwd/g.py <<'PY'\nprint(1)\nPY\npython3 /proc/self/cwd/g.py"
             .to_owned(),
@@ -333,3 +335,6 @@ fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
         context
     ));
 }
+
+#[path = "native_command_unmodeled_written_launch_tests.rs"]
+mod launch_tests;

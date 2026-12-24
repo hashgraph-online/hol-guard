@@ -20,7 +20,7 @@ pub(super) fn rung(
     if label.is_some_and(|label| label.mode == guard_contracts::EnforcementMode::Enforced) {
         return 4;
     }
-    if entry && contained_entry::on_by_default(harness) {
+    if entry && host.box_available && contained_entry::on_by_default(harness) {
         return 3;
     }
     u8::from(entry && broker_on && host.box_available && self_check == SelfCheck::Passed)
@@ -36,7 +36,15 @@ pub(super) fn next_step(
     rung: u8,
 ) -> String {
     if !host.box_available {
-        return "the workspace sandbox does not run on this host; nothing here turns it on".into();
+        return match host.outage {
+            Some(outage) => format!(
+                "the workspace sandbox does not run on this host: {}",
+                outage.sentence
+            ),
+            None => {
+                "the workspace sandbox does not run on this host; nothing here turns it on".into()
+            }
+        };
     }
     if !entry || !broker_on {
         return format!("run: hol-guard sandbox on --harness {harness}");

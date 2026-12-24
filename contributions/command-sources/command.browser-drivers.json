@@ -1,0 +1,3827 @@
+{
+  "extension": {
+    "action_classes": [
+      "browser sign-in data access",
+      "browser page script",
+      "browser attach to a running browser",
+      "browser file upload",
+      "browser page action"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "delegated_protection": null,
+    "dependencies": [],
+    "description": "Names what playwright-cli and agent-browser commands do in the browser: sign-in data, page scripts, attaching to a running browser, file uploads and ordinary page actions.",
+    "ecosystem_ids": [],
+    "executables": [],
+    "extension_id": "command.browser-drivers",
+    "homepage": null,
+    "icon": {
+      "kind": "none"
+    },
+    "license": null,
+    "name": "Browser driver command protection",
+    "permissions": [
+      {
+        "action_classes": [
+          "browser sign-in data access"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies playwright-cli and agent-browser commands that read, change, save or load the cookies and stored site data of the browser they drive. That data can sign someone in as the user.",
+        "example_command": "playwright-cli state-save auth.json",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.63.0",
+        "label": "Browser sign-in data access",
+        "permission_id": "command.browser-drivers.permission.sign-in-data",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Use a browser with no signed-in session, and sign in to a test account there."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "browser page script"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies playwright-cli and agent-browser commands that run a script in the open page. The script can read and change everything the page shows.",
+        "example_command": "agent-browser eval document.title",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.63.0",
+        "label": "Script run in a page",
+        "permission_id": "command.browser-drivers.permission.page-script",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Use a snapshot, click or fill command, which does one named thing."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "browser attach to a running browser"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies playwright-cli and agent-browser commands that drive a browser that is already running or a profile the user picked. That browser can hold the user's signed-in sessions.",
+        "example_command": "agent-browser connect 9222",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.63.0",
+        "label": "Attach to a running browser",
+        "permission_id": "command.browser-drivers.permission.own-browser",
+        "replacement_permission_id": null,
+        "risk_tier": "critical",
+        "safer_guidance": [
+          "Let the driver start its own browser with a fresh profile."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "browser file upload"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies playwright-cli and agent-browser commands that hand a local file to the open page.",
+        "example_command": "playwright-cli upload report.pdf",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.63.0",
+        "label": "Browser file upload",
+        "permission_id": "command.browser-drivers.permission.file-upload",
+        "replacement_permission_id": null,
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Upload a file made for the test instead of one from the home folder."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "browser page action"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Identifies playwright-cli and agent-browser commands that open, read, click or type in a page. Guard asks the browser rules about each one, as it does for a browser MCP call.",
+        "example_command": "playwright-cli open http://127.0.0.1:3000",
+        "family": null,
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "3.63.0",
+        "label": "Browser page action",
+        "permission_id": "command.browser-drivers.permission.page-action",
+        "replacement_permission_id": null,
+        "risk_tier": "low",
+        "safer_guidance": [
+          "Test against a local development server."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": null,
+    "reference_urls": [
+      "https://github.com/microsoft/playwright-cli",
+      "https://github.com/vercel-labs/agent-browser"
+    ],
+    "required": false,
+    "risk_classes": [
+      "browser_control",
+      "credential_access",
+      "network_exposure"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "browser sign-in data access"
+        ],
+        "default_mode": "review",
+        "description": "Identifies playwright-cli and agent-browser commands that read, change, save or load the cookies and stored site data of the browser they drive. That data can sign someone in as the user.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "cookie-clear"
+                  ],
+                  [
+                    "cookie-delete"
+                  ],
+                  [
+                    "cookie-get"
+                  ],
+                  [
+                    "cookie-list"
+                  ],
+                  [
+                    "cookie-set"
+                  ],
+                  [
+                    "localstorage-clear"
+                  ],
+                  [
+                    "localstorage-delete"
+                  ],
+                  [
+                    "localstorage-get"
+                  ],
+                  [
+                    "localstorage-list"
+                  ],
+                  [
+                    "localstorage-set"
+                  ],
+                  [
+                    "sessionstorage-clear"
+                  ],
+                  [
+                    "sessionstorage-delete"
+                  ],
+                  [
+                    "sessionstorage-get"
+                  ],
+                  [
+                    "sessionstorage-list"
+                  ],
+                  [
+                    "sessionstorage-set"
+                  ],
+                  [
+                    "state-load"
+                  ],
+                  [
+                    "state-save"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "cookie-clear"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "cookie-delete"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "cookie-get"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "cookie-list"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "cookie-set"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "localstorage-clear"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "localstorage-delete"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "localstorage-get"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "localstorage-list"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "localstorage-set"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "sessionstorage-clear"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "sessionstorage-delete"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "sessionstorage-get"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "sessionstorage-list"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "sessionstorage-set"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "state-load"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "state-save"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "cookie-clear"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "cookie-delete"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "cookie-get"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "cookie-list"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "cookie-set"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "localstorage-clear"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "localstorage-delete"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "localstorage-get"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "localstorage-list"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "localstorage-set"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "sessionstorage-clear"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "sessionstorage-delete"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "sessionstorage-get"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "sessionstorage-list"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "sessionstorage-set"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "state-load"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "state-save"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "cookie-clear"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "cookie-delete"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "cookie-get"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "cookie-list"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "cookie-set"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "localstorage-clear"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "localstorage-delete"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "localstorage-get"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "localstorage-list"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "localstorage-set"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "sessionstorage-clear"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "sessionstorage-delete"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "sessionstorage-get"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "sessionstorage-list"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "sessionstorage-set"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "state-load"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "state-save"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "cookie-clear"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "cookie-delete"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "cookie-get"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "cookie-list"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "cookie-set"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "localstorage-clear"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "localstorage-delete"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "localstorage-get"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "localstorage-list"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "localstorage-set"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "sessionstorage-clear"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "sessionstorage-delete"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "sessionstorage-get"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "sessionstorage-list"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "sessionstorage-set"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "state-load"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "state-save"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "cookies"
+                  ],
+                  [
+                    "state"
+                  ],
+                  [
+                    "storage"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser",
+                    "cookies"
+                  ],
+                  [
+                    "agent-browser",
+                    "state"
+                  ],
+                  [
+                    "agent-browser",
+                    "storage"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "cookies"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "state"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "storage"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.browser-drivers.permission.sign-in-data",
+        "risk_classes": [
+          "browser_control",
+          "credential_access"
+        ],
+        "rule_id": "command.browser-drivers.sign-in-data",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Use a browser with no signed-in session, and sign in to a test account there."
+        ],
+        "severity": "high",
+        "title": "Browser sign-in data access"
+      },
+      {
+        "action_classes": [
+          "browser page script"
+        ],
+        "default_mode": "review",
+        "description": "Identifies playwright-cli and agent-browser commands that run a script in the open page. The script can read and change everything the page shows.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "eval"
+                  ],
+                  [
+                    "run-code"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "eval"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "run-code"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "eval"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "run-code"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "eval"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "run-code"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "eval"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "run-code"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "eval"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser",
+                    "eval"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "eval"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--fn"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "wait"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--fn"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser",
+                    "wait"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "wait"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.browser-drivers.permission.page-script",
+        "risk_classes": [
+          "browser_control",
+          "credential_access"
+        ],
+        "rule_id": "command.browser-drivers.page-script",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Use a snapshot, click or fill command, which does one named thing."
+        ],
+        "severity": "high",
+        "title": "Script run in a page"
+      },
+      {
+        "action_classes": [
+          "browser attach to a running browser"
+        ],
+        "default_mode": "review",
+        "description": "Identifies playwright-cli and agent-browser commands that drive a browser that is already running or a profile the user picked. That browser can hold the user's signed-in sessions.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "attach"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "attach"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "attach"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "attach"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "attach"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [
+                  "--extension"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "open"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [
+                  "--extension"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "open"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "open"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "open"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "open"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [
+                  "--profile"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "open"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [
+                  "--profile"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "open"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "open"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "open"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "open"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [
+                  "--cdp"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "open"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [
+                  "--cdp"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "open"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "open"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "open"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "open"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "connect"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser",
+                    "connect"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "connect"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--auto-connect"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": []
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--auto-connect"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser"
+                  ],
+                  [
+                    "agent-browser@latest"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--cdp"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": []
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--cdp"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser"
+                  ],
+                  [
+                    "agent-browser@latest"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--profile"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": []
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--profile"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser"
+                  ],
+                  [
+                    "agent-browser@latest"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--state"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "subcommands": []
+              },
+              "op": "executable.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [
+                  "--state"
+                ],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser"
+                  ],
+                  [
+                    "agent-browser@latest"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.browser-drivers.permission.own-browser",
+        "risk_classes": [
+          "browser_control",
+          "credential_access"
+        ],
+        "rule_id": "command.browser-drivers.own-browser",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Let the driver start its own browser with a fresh profile."
+        ],
+        "severity": "critical",
+        "title": "Attach to a running browser"
+      },
+      {
+        "action_classes": [
+          "browser file upload"
+        ],
+        "default_mode": "review",
+        "description": "Identifies playwright-cli and agent-browser commands that hand a local file to the open page.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "drop"
+                  ],
+                  [
+                    "upload"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "drop"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "upload"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "drop"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "upload"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "drop"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "upload"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "drop"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "upload"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "upload"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser",
+                    "upload"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "upload"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.browser-drivers.permission.file-upload",
+        "risk_classes": [
+          "browser_control",
+          "network_exposure"
+        ],
+        "rule_id": "command.browser-drivers.file-upload",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Upload a file made for the test instead of one from the home folder."
+        ],
+        "severity": "high",
+        "title": "Browser file upload"
+      },
+      {
+        "action_classes": [
+          "browser page action"
+        ],
+        "default_mode": "review",
+        "description": "Identifies playwright-cli and agent-browser commands that open, read, click or type in a page. Guard asks the browser rules about each one, as it does for a browser MCP call.",
+        "family": null,
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "playwright-cli",
+                  "playwright-cli.cmd",
+                  "playwright-cli.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "check"
+                  ],
+                  [
+                    "click"
+                  ],
+                  [
+                    "close"
+                  ],
+                  [
+                    "console"
+                  ],
+                  [
+                    "dblclick"
+                  ],
+                  [
+                    "drag"
+                  ],
+                  [
+                    "fill"
+                  ],
+                  [
+                    "go-back"
+                  ],
+                  [
+                    "go-forward"
+                  ],
+                  [
+                    "goto"
+                  ],
+                  [
+                    "hover"
+                  ],
+                  [
+                    "open"
+                  ],
+                  [
+                    "pdf"
+                  ],
+                  [
+                    "press"
+                  ],
+                  [
+                    "reload"
+                  ],
+                  [
+                    "requests"
+                  ],
+                  [
+                    "screenshot"
+                  ],
+                  [
+                    "select"
+                  ],
+                  [
+                    "snapshot"
+                  ],
+                  [
+                    "tab-close"
+                  ],
+                  [
+                    "tab-list"
+                  ],
+                  [
+                    "tab-new"
+                  ],
+                  [
+                    "tab-select"
+                  ],
+                  [
+                    "type"
+                  ],
+                  [
+                    "uncheck"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "options_with_values": [
+                  "--browser",
+                  "--config",
+                  "--device",
+                  "--profile",
+                  "--session",
+                  "-s"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "@playwright/cli",
+                    "check"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "click"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "close"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "console"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "dblclick"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "drag"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "fill"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "go-back"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "go-forward"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "goto"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "hover"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "open"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "pdf"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "press"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "reload"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "requests"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "screenshot"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "select"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "snapshot"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "tab-close"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "tab-list"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "tab-new"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "tab-select"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "type"
+                  ],
+                  [
+                    "@playwright/cli",
+                    "uncheck"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "check"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "click"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "close"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "console"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "dblclick"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "drag"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "fill"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "go-back"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "go-forward"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "goto"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "hover"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "open"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "pdf"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "press"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "reload"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "requests"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "screenshot"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "select"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "snapshot"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "tab-close"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "tab-list"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "tab-new"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "tab-select"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "type"
+                  ],
+                  [
+                    "@playwright/cli@latest",
+                    "uncheck"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "check"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "click"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "close"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "console"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "dblclick"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "drag"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "fill"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "go-back"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "go-forward"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "goto"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "hover"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "open"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "pdf"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "press"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "reload"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "requests"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "screenshot"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "select"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "snapshot"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "tab-close"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "tab-list"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "tab-new"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "tab-select"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "type"
+                  ],
+                  [
+                    "playwright",
+                    "cli",
+                    "uncheck"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "check"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "click"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "close"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "console"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "dblclick"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "drag"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "fill"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "go-back"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "go-forward"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "goto"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "hover"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "open"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "pdf"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "press"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "reload"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "requests"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "screenshot"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "select"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "snapshot"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "tab-close"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "tab-list"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "tab-new"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "tab-select"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "type"
+                  ],
+                  [
+                    "playwright@latest",
+                    "cli",
+                    "uncheck"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "agent-browser",
+                  "agent-browser.cmd",
+                  "agent-browser.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "back"
+                  ],
+                  [
+                    "check"
+                  ],
+                  [
+                    "click"
+                  ],
+                  [
+                    "close"
+                  ],
+                  [
+                    "console"
+                  ],
+                  [
+                    "dblclick"
+                  ],
+                  [
+                    "drag"
+                  ],
+                  [
+                    "errors"
+                  ],
+                  [
+                    "fill"
+                  ],
+                  [
+                    "find"
+                  ],
+                  [
+                    "forward"
+                  ],
+                  [
+                    "get"
+                  ],
+                  [
+                    "goto"
+                  ],
+                  [
+                    "hover"
+                  ],
+                  [
+                    "is"
+                  ],
+                  [
+                    "navigate"
+                  ],
+                  [
+                    "open"
+                  ],
+                  [
+                    "pdf"
+                  ],
+                  [
+                    "press"
+                  ],
+                  [
+                    "reload"
+                  ],
+                  [
+                    "screenshot"
+                  ],
+                  [
+                    "scroll"
+                  ],
+                  [
+                    "select"
+                  ],
+                  [
+                    "snapshot"
+                  ],
+                  [
+                    "tab"
+                  ],
+                  [
+                    "type"
+                  ],
+                  [
+                    "uncheck"
+                  ],
+                  [
+                    "wait"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            },
+            {
+              "config": {
+                "allow_leading_options": true,
+                "executables": [
+                  "bunx",
+                  "bunx.cmd",
+                  "bunx.exe",
+                  "npx",
+                  "npx.cmd",
+                  "npx.exe",
+                  "pnpx",
+                  "pnpx.cmd",
+                  "pnpx.exe"
+                ],
+                "fail_secure_unknown_options": false,
+                "forbidden_flags": [
+                  "--help",
+                  "-h"
+                ],
+                "interspersed_flags": [
+                  "--no-install",
+                  "--quiet",
+                  "--yes",
+                  "-q",
+                  "-y"
+                ],
+                "interspersed_options_with_values": [],
+                "inverse_flag_pairs": [],
+                "leading_options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "options_with_values": [
+                  "--allowed-domains",
+                  "--args",
+                  "--cdp",
+                  "--config",
+                  "--engine",
+                  "--executable-path",
+                  "--extension",
+                  "--headers",
+                  "--profile",
+                  "--provider",
+                  "--proxy",
+                  "--restore",
+                  "--session",
+                  "--session-name",
+                  "--state",
+                  "--user-agent",
+                  "-p"
+                ],
+                "required_flags": [],
+                "required_flags_in_all_arguments": true,
+                "required_option_values": [],
+                "paths": [
+                  [
+                    "agent-browser",
+                    "back"
+                  ],
+                  [
+                    "agent-browser",
+                    "check"
+                  ],
+                  [
+                    "agent-browser",
+                    "click"
+                  ],
+                  [
+                    "agent-browser",
+                    "close"
+                  ],
+                  [
+                    "agent-browser",
+                    "console"
+                  ],
+                  [
+                    "agent-browser",
+                    "dblclick"
+                  ],
+                  [
+                    "agent-browser",
+                    "drag"
+                  ],
+                  [
+                    "agent-browser",
+                    "errors"
+                  ],
+                  [
+                    "agent-browser",
+                    "fill"
+                  ],
+                  [
+                    "agent-browser",
+                    "find"
+                  ],
+                  [
+                    "agent-browser",
+                    "forward"
+                  ],
+                  [
+                    "agent-browser",
+                    "get"
+                  ],
+                  [
+                    "agent-browser",
+                    "goto"
+                  ],
+                  [
+                    "agent-browser",
+                    "hover"
+                  ],
+                  [
+                    "agent-browser",
+                    "is"
+                  ],
+                  [
+                    "agent-browser",
+                    "navigate"
+                  ],
+                  [
+                    "agent-browser",
+                    "open"
+                  ],
+                  [
+                    "agent-browser",
+                    "pdf"
+                  ],
+                  [
+                    "agent-browser",
+                    "press"
+                  ],
+                  [
+                    "agent-browser",
+                    "reload"
+                  ],
+                  [
+                    "agent-browser",
+                    "screenshot"
+                  ],
+                  [
+                    "agent-browser",
+                    "scroll"
+                  ],
+                  [
+                    "agent-browser",
+                    "select"
+                  ],
+                  [
+                    "agent-browser",
+                    "snapshot"
+                  ],
+                  [
+                    "agent-browser",
+                    "tab"
+                  ],
+                  [
+                    "agent-browser",
+                    "type"
+                  ],
+                  [
+                    "agent-browser",
+                    "uncheck"
+                  ],
+                  [
+                    "agent-browser",
+                    "wait"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "back"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "check"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "click"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "close"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "console"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "dblclick"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "drag"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "errors"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "fill"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "find"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "forward"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "get"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "goto"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "hover"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "is"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "navigate"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "open"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "pdf"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "press"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "reload"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "screenshot"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "scroll"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "select"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "snapshot"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "tab"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "type"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "uncheck"
+                  ],
+                  [
+                    "agent-browser@latest",
+                    "wait"
+                  ]
+                ]
+              },
+              "op": "executable-path-set.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "native_capability": null,
+        "permission_id": "command.browser-drivers.permission.page-action",
+        "risk_classes": [
+          "browser_control"
+        ],
+        "rule_id": "command.browser-drivers.page-action",
+        "rule_version": "1.0.0",
+        "safe_variants": [],
+        "safer_alternatives": [
+          "Test against a local development server."
+        ],
+        "severity": "low",
+        "title": "Browser page action"
+      }
+    ],
+    "safer_alternatives": [
+      "Let the driver start its own browser with a fresh profile and use snapshot, click and fill commands."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}

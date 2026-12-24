@@ -4,7 +4,7 @@
 use super::tests::{controls, decision, github};
 
 /// A line number a bounded substitution kept, read back through two or more
-/// arithmetic expansions, reaches review like the same read with one.
+/// arithmetic expansions, is allowed or reaches review, never a block.
 #[test]
 fn lines_read_around_a_located_line_reach_review() {
     let controls = controls(github("enabled", None), false);
@@ -21,8 +21,10 @@ fn lines_read_around_a_located_line_reach_review() {
         "n=$(git rev-list --count HEAD); echo $((n+1))",
         "n=$(git rev-list --count main..HEAD); echo \"$((n)) ahead\"",
         "n=\"$(nproc)\"; echo $((n+1))",
+        "n=$(cat src/main.rs | wc -l); echo $((n)) $(($(id -u)+1))",
     ] {
-        assert_eq!(decision(&controls, command).0, "review", "{command:?}");
+        let action = decision(&controls, command).0;
+        assert!(matches!(action.as_str(), "allow" | "review"), "{command:?}: {action}");
     }
 }
 
@@ -36,7 +38,7 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
     for command in [
         "n=$(cat src/main.rs | wc -l); $((n)) x",
         "n=$(cat src/main.rs | wc -l); python$((n)) -c 1",
-        "n=$(cat src/main.rs | wc -l); echo $((n)) $(($(id -u)+1))",
+        "n=$(cat src/main.rs | wc -l); kill $((n)) $(($(id -u)+1))",
         "n=$(cat a.txt); echo $((n)) $((n+1)); $n",
         "n=$(cat src/main.rs | wc -l); echo $((n)) $((n)) | sh",
         "n=$(cat src/main.rs | wc -l); sed -n \"$((n)),$((n+1))p\" src/main.rs | bash",
@@ -56,7 +58,7 @@ fn arithmetic_that_could_name_or_feed_a_program_keeps_its_block() {
         "n=$(grep -n -A2 main src/main.rs | cut -d: -f1); echo $((n))",
         "n=$(grep -n main src/*.rs | cut -d: -f1); echo $((n))",
         "n=$(rg -n main src | cut -d: -f1); echo $((n))",
-        "f=src/main.rs; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
+        "f=$1; n=$(grep -n main $f | cut -d: -f1); echo $((n))",
         "n=$(grep -n main src/main.rs | cut -d: -f2); echo $((n))",
         // `wc` reads a word starting with `+` as a file name, and its output
         // then carries that name.

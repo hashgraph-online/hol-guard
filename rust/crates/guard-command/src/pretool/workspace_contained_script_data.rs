@@ -24,7 +24,7 @@ pub(super) fn data_files(
     workspace: &Path,
 ) -> Vec<(String, PathBuf)> {
     let executable = segment.executable.as_deref().unwrap_or_default();
-    if super::super::executable_basename(executable) == "git" {
+    if super::super::executable_basename(executable) == "git" || super::script::runtime_sink_off() {
         return Vec::new();
     }
     // The script is the word the launcher chose, found by identity: a value
@@ -98,7 +98,7 @@ pub(crate) fn script_inputs(
         .filter_map(|segment| super::script::outside_script(segment, workspace))
         .map(|(operand, _)| operand)
         .collect();
-    if scripts.is_empty() {
+    if scripts.is_empty() || super::script::runtime_sink_off() {
         return Vec::new();
     }
     let sources = input_sources(raw);

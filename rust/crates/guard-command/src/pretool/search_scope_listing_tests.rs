@@ -26,7 +26,7 @@ fn scratch(name: &str) -> Scratch {
 }
 
 fn listing(directory: &Path) -> Rc<[Listed]> {
-    read_listing(directory, usize::MAX).unwrap()
+    read_listing(directory, usize::MAX, None).unwrap()
 }
 
 fn rules(
@@ -154,11 +154,26 @@ fn a_read_past_an_earlier_limit_lists_the_directory_again() {
     }
     with_listings(|| {
         // A walk with one entry of budget left reads no further than that.
-        assert_eq!(read_listing(&scratch.0, 1).unwrap().len(), 1);
+        assert_eq!(read_listing(&scratch.0, 1, None).unwrap().len(), 1);
         // A later walk with room for every entry must see all of them, not
         // the shorter listing the first walk stopped at.
-        assert_eq!(read_listing(&scratch.0, 10).unwrap().len(), 3);
+        assert_eq!(read_listing(&scratch.0, 10, None).unwrap().len(), 3);
         // A whole listing serves any limit after it.
-        assert_eq!(read_listing(&scratch.0, 2).unwrap().len(), 3);
+        assert_eq!(read_listing(&scratch.0, 2, None).unwrap().len(), 3);
+    });
+}
+
+#[test]
+fn a_read_out_of_time_lists_nothing_and_is_not_kept() {
+    let scratch = scratch("late");
+    for name in ["a.ts", "b.ts"] {
+        std::fs::write(scratch.0.join(name), "").unwrap();
+    }
+    let now = std::time::Instant::now();
+    let later = now + std::time::Duration::from_secs(600);
+    with_listings(|| {
+        assert!(read_listing(&scratch.0, 10, Some(now)).is_none());
+        // The unfinished read must not stand in for the whole folder.
+        assert_eq!(read_listing(&scratch.0, 10, Some(later)).unwrap().len(), 2);
     });
 }

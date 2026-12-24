@@ -616,7 +616,7 @@ def build_comment(items: list[NoticeItem], studio_url: str) -> str:
             (
                 "Contributor perk: verified extension publishers who connect an installed HOL Guard "
                 "(`pipx install hol-guard`, see the [HOL Guard setup guide](https://hol.org/guard/install)) "
-                "unlock a 7-day free HOL Guard Pro contributor trial after their first local check, "
+                "unlock a 7-day free HOL Gold contributor trial after their first local check, "
                 "alongside their free verified publisher profile and README badge."
             ),
         ]

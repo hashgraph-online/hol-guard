@@ -1,5 +1,7 @@
 //! Descriptor-rooted discovery without file reads, symlinks or hardlink aliases.
 use super::BoundaryResult as Result;
+use guard_command::restricted_pytest::venv_record::VenvRecords;
+use guard_command::secret_path_walk::SecretPathWalk;
 use nix::dir::Dir;
 use nix::fcntl::{open, openat, AtFlags, OFlag};
 use nix::sys::stat::{fstatat, Mode};
@@ -10,6 +12,7 @@ use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Instant;
 
 const MAX_ENTRIES: usize = 240_000;
@@ -64,13 +67,13 @@ impl Frame {
     }
 }
 
-fn protected(path: &Path, root: &Path) -> Result<bool> {
+fn protected(path: &Path, name: &str, secrets: &SecretPathWalk) -> Result<bool> {
     let text = path.to_str().ok_or(MESSAGE)?;
-    Ok(path
-        .file_name()
-        .and_then(|v| v.to_str())
-        .is_some_and(|v| PROTECTED.contains(&v.to_lowercase().as_str()))
-        || guard_command::secret_path_probe::is_request_secret_path(text, Some(root), Some(root)))
+    // Every name on the list starts with a dot in any spelling of its case.
+    Ok(
+        (name.starts_with('.') && PROTECTED.contains(&name.to_lowercase().as_str()))
+            || secrets.is_secret(text, name),
+    )
 }
 
 pub(super) fn child(parent: &File, name: &std::ffi::CStr, device: u64, inode: u64) -> Result<File> {
@@ -140,7 +143,8 @@ pub(super) fn collect_with_candidates(
     limit: usize,
     deadline: Instant,
 ) -> Result<(Vec<Grant>, Candidates)> {
-    walk(root, limit, deadline, 0, limit, &[])
+    let records = Mutex::default();
+    walk(root, limit, deadline, 0, limit, &[], &records)
 }
 
 /// Discovery for a system library folder. A subtree that would push the walk past `limit` is
@@ -152,6 +156,7 @@ pub(super) fn collect_with_candidates(
 /// program loads from the plan's overall budget. Granting less never widens what the box can read. The workspace and
 /// the runtime folders a program needs still use `collect_with_candidates`, which fails when it
 /// cannot grant everything. A subtree holding a `required` path is never dropped.
+#[cfg(test)]
 pub(super) fn collect_system_with_candidates(
     root: &Path,
     limit: usize,
@@ -163,7 +168,8 @@ pub(super) fn collect_system_with_candidates(
     if depth == 0 || unit_limit == 0 {
         return Err("Invalid Linux workspace discovery boundary.");
     }
-    walk(root, limit, deadline, depth, unit_limit, required)
+    let records = Mutex::default();
+    walk(root, limit, deadline, depth, unit_limit, required, &records)
 }
 
 /// A subtree that holds, or is, a path the run cannot start without (an executable image, its
@@ -172,14 +178,17 @@ fn needed(unit: &Path, required: &[PathBuf]) -> bool {
     required.iter().any(|path| path.starts_with(unit))
 }
 
+/// The walk behind the collectors. `records` holds the package files this
+/// launch has verified: walks that run side by side share it and its bounds.
 #[allow(clippy::unnecessary_cast)]
-fn walk(
+pub(super) fn walk(
     root: &Path,
     limit: usize,
     deadline: Instant,
     lenient_depth: usize,
     unit_limit: usize,
     required: &[PathBuf],
+    records: &Mutex<VenvRecords>,
 ) -> Result<(Vec<Grant>, Candidates)> {
     if !root.is_absolute() || limit == 0 || limit > MAX_ENTRIES {
         return Err("Invalid Linux workspace discovery boundary.");
@@ -211,6 +220,7 @@ fn walk(
     let mut candidates = Candidates::new();
     let mut inserted: Vec<(String, PathBuf)> = Vec::new();
     let mut checkpoint: Option<Checkpoint> = None;
+    let secrets = SecretPathWalk::new(root);
     loop {
         let unit_parent = lenient_depth > 0 && stack.len() == lenient_depth;
         let Some(frame) = stack.last_mut() else {
@@ -262,10 +272,17 @@ fn walk(
         let Ok(text) = name.to_str() else {
             continue;
         };
-        if protected(&path, root)? {
+        if protected(&path, text, &secrets)? {
             continue;
         }
-        if kind == libc::S_IFLNK || (kind == libc::S_IFREG && metadata.st_nlink == 1) {
+        // Asked once: an environment's files are hashed against a bound.
+        #[allow(clippy::unnecessary_cast)]
+        let readable = kind == libc::S_IFREG
+            && (super::system_links::grantable(&path, metadata.st_nlink)
+                || records.lock().is_ok_and(|mut records| {
+                    records.verifies(&path, metadata.st_dev as u64, metadata.st_ino as u64)
+                }));
+        if kind == libc::S_IFLNK || readable {
             candidates
                 .entry(text.to_owned())
                 .or_default()
@@ -282,6 +299,17 @@ fn walk(
                 metadata.st_dev as u64,
                 metadata.st_ino as u64,
             )?;
+            // Counting names is far cheaper than reading each file's identity,
+            // which a subtree that is dropped in the end would waste.
+            let skipped = |path: &Path, name: &str| protected(path, name, &secrets).unwrap_or(true);
+            if unit_parent
+                && super::subtree_size::exceeds(&file, &path, unit_limit, deadline, skipped)?
+            {
+                if needed(&path, required) {
+                    return Err(ENTRY_BUDGET);
+                }
+                continue;
+            }
             let mark = Checkpoint {
                 path: if unit_parent {
                     path.clone()
@@ -326,7 +354,7 @@ fn walk(
                 checkpoint = Some(mark);
             }
             stack.push(child_frame);
-        } else if kind == libc::S_IFREG && metadata.st_nlink == 1 {
+        } else if readable {
             grants.push((path, metadata.st_dev as u64, metadata.st_ino as u64));
         }
     }

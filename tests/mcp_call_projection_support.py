@@ -14,13 +14,34 @@ from pathlib import Path
 from typing import Any, cast
 
 from codex_plugin_scanner.guard.models import GuardArtifact
-from codex_plugin_scanner.guard.native_context import _MCP_RISK_CATEGORIES
 from codex_plugin_scanner.guard.native_mcp_proxy_decision import NativeMcpProxyDecisionError
-from codex_plugin_scanner.guard.native_mcp_tool_evidence import risk_input
+from tests.legacy_mcp_driver.native_mcp_tool_evidence import risk_input
 from tests.legacy_mcp_proxy_decision_driver import native_mcp_proxy_decide
 
 _UNAVAILABLE = "native_mcp_arguments_projection_unavailable"
 _MEMO_SIZE = 8
+_MCP_RISK_CATEGORIES = frozenset(
+    {
+        "filesystem_access",
+        "command_execution",
+        "destructive_mutation",
+        "outbound_network",
+        "privileged_system_mutation",
+        "secret_access",
+        "tool_schema_mismatch",
+        "browser_navigation",
+        "browser_inspection",
+        "browser_interaction",
+        "browser_transfer",
+        "browser_privileged",
+        "browser_external_domain",
+        "browser_shared_profile",
+        "browser_sensitive_surface",
+        "browser_guard_origin",
+        "browser_lookalike_site",
+        "browser_special_address",
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)

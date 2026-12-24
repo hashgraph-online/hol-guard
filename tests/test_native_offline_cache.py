@@ -31,6 +31,7 @@ from codex_plugin_scanner.guard.catalog_delivery.metadata_objects import encoded
 from codex_plugin_scanner.guard.extension_builder import native_source_compiler as bridge
 from tests.extension_builder_support import use_installed_native_source_compiler
 from tests.native_activation_support import activation_slot_call
+from tests.offline_data_fixture import build_scratch
 from tests.offline_data_fixture import offline_data_owner as offline_data_owner
 from tests.offline_data_fixture import offline_data_path as offline_data_path
 
@@ -102,7 +103,8 @@ def packaged(tmp_path_factory):
         bundle = package / "guard/contracts/data/extensions/command-pack-bundle"
         bundle.parent.mkdir(parents=True)
         published = base / "published"
-        report = builder.build(BINARY, bundle, "a" * 40, source_root=source, assets_output=published)
+        with build_scratch(base):
+            report = builder.build(BINARY, bundle, "a" * 40, source_root=source, assets_output=published)
         assert report["extensions"] > 512
         assert report["installed_asset_bytes"] < report["asset_bytes"]
 
@@ -172,7 +174,7 @@ def packaged(tmp_path_factory):
 def complete(packaged, offline_data_owner):
     authority, _base, report = packaged
     directory = offline_data_owner / "cache"
-    batch_sizes = []
+    batch_sizes, pack_checks = [], []
     run_bounded = bridge._run_bounded
 
     def count_batches(arguments, payload, **kwargs):
@@ -181,6 +183,8 @@ def complete(packaged, offline_data_owner):
             request = json.loads(payload)
             if request.get("kind") == "object" and request.get("operation") == "installed-batch":
                 batch_sizes.append(len(request["items"]))
+            assert request.get("kind") != "installed-asset", "packs must share one release check per batch"
+            pack_checks.extend(["items" in request] if request.get("kind") == "installed-assets" else [])
         return result
 
     with pytest.MonkeyPatch.context() as patch:
@@ -189,6 +193,7 @@ def complete(packaged, offline_data_owner):
     assert plan["complete"] and plan["extensions"] == report["extensions"]
     assert len(plan["archives"]) > 512
     assert batch_sizes and len(batch_sizes) < sum(batch_sizes)
+    assert pack_checks and len(pack_checks) < 64
     print(json.dumps({"native_object_batches": len(batch_sizes), "native_object_reads": sum(batch_sizes)}))
     print(json.dumps({"offline_plan": {k: v if k not in {"objects", "archives"} else len(v) for k, v in plan.items()}}))
     return authority, directory, plan

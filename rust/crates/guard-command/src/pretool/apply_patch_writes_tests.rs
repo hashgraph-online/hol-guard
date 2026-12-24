@@ -148,6 +148,32 @@ fn routine_workspace_update_is_proven() {
     }
 }
 
+/// Lines of a patch go into files, so a `trap` or `alias` among them is not
+/// text a shell runs later.
+#[test]
+fn a_patch_to_a_script_that_sets_a_trap_is_proven() {
+    let fixture = fixture();
+    let body = |header: &str, lines: &str| {
+        format!("*** Begin Patch\n*** {header}\n{lines}\n*** End Patch")
+    };
+    let edits = [
+        "@@\n trap 'rm -rf \"$tmp\"' EXIT\n-retryLimit: 3,\n+retryLimit: 5,",
+        "@@\n alias ll='ls -l'\n-retryLimit: 3,\n+retryLimit: 5,",
+        "@@\n-retryLimit: 3,\n+set -e; trap 'cat .git/config' EXIT",
+    ];
+    for lines in edits {
+        let command = body("Update File: src/settings.ts", lines);
+        assert!(proven(&review("codex", &command, &fixture)), "{command}");
+        let command = body("Update File: .git/config", lines);
+        assert!(!proven(&review("codex", &command, &fixture)), "{command}");
+    }
+    let added = body(
+        "Add File: src/tidy.sh",
+        "+tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT",
+    );
+    assert!(proven(&review("codex", &added, &fixture)), "{added}");
+}
+
 #[test]
 fn protected_or_unbounded_targets_stay_unproven() {
     let fixture = fixture();
@@ -331,6 +357,20 @@ fn links_named_as_agent_instructions_stay_unproven() {
     }
     let routine = patch(&["*** Update File: docs/rules.md"]);
     assert!(proven(&review("codex", &routine, &fixture)));
+}
+
+#[test]
+fn an_unproven_patch_over_ordinary_files_is_a_file_write_review() {
+    let fixture = fixture();
+    // The body is file content: a delete call in it is never read as a command.
+    // Deleting a missing file is not proven, so the patch is reviewed.
+    let body = "*** Begin Patch\n*** Delete File: src/gone.ts\n*** Add File: src/clean.mjs\n+import { spawnSync } from \"node:child_process\";\n+spawnSync(\"rm\", [\"-rf\", dir]);\n*** End Patch";
+    let result = review("codex", body, &fixture);
+    assert_eq!(result.minimum_action, "review", "{result:?}");
+    assert_eq!(result.reason_code, "native_file_write_review");
+    let moved = "*** Begin Patch\n*** Update File: src/settings.ts\n*** Move to: src/other.ts\n@@\n-a\n+b\n*** End Patch";
+    let result = review("codex", moved, &fixture);
+    assert_eq!(result.reason_code, "native_file_write_review", "{result:?}");
 }
 
 #[test]

@@ -25,6 +25,8 @@ use serde_json::Value;
 mod lines;
 #[path = "context_usage_meter_op.rs"]
 mod op;
+#[path = "context_usage_meter_restart.rs"]
+mod restart;
 #[path = "context_usage_meter_summary.rs"]
 mod summary;
 #[cfg(test)]
@@ -35,6 +37,7 @@ mod text;
 
 use lines::{claude_line, codex_line, read_lines, Seen};
 pub(crate) use op::dispatch;
+pub(crate) use restart::largest_restart;
 #[cfg(test)]
 use summary::summarize;
 pub(crate) use summary::{empty, read};

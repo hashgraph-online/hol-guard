@@ -2,12 +2,15 @@
 //! owner: heredocs that only feed data, plain `awk` filters and lookups that
 //! print where a program is without running it.
 
+#[path = "native_command_unmodeled_awk_operands.rs"]
+mod awk_operands;
 #[path = "native_command_unmodeled_data_heredocs.rs"]
 mod data_heredocs;
 #[path = "native_command_unmodeled_fed_program.rs"]
 mod fed_program;
 use super::SHELL_PREFIXES;
 pub(super) use data_heredocs::data_heredocs;
+pub(super) use fed_program::loads_unseen_code_first;
 #[cfg(test)]
 #[path = "native_command_unmodeled_shapes_spelled_tests.rs"]
 mod spelled_tests;
@@ -50,7 +53,7 @@ const PYTHON_UNBOUNDED: &[&str] = &[
 /// Python skips one at the start of the source, so it could hide the
 /// declaration or a statement from the checks here, and it is never printed
 /// text.
-fn python_reads_as_spelled(body: &[&str]) -> bool {
+pub(super) fn python_reads_as_spelled(body: &[&str]) -> bool {
     let cookie = body
         .iter()
         .flat_map(|row| row.split('\r'))
@@ -186,6 +189,16 @@ fn expands(word: &str) -> bool {
 /// program file or extension, and takes only `-F` and `-v` options. Such a
 /// command becomes `true`, so the interpreter check ignores it.
 pub(super) fn without_plain_awk(shell: &str) -> String {
+    plain_awk_dropped(shell, false)
+}
+
+/// [`without_plain_awk`], where a word after the program may also hold a
+/// variable (see [`awk_operands`]). Only a read that never allows uses it.
+pub(super) fn without_awk_filters(shell: &str) -> String {
+    plain_awk_dropped(shell, true)
+}
+
+fn plain_awk_dropped(shell: &str, variable_data: bool) -> String {
     let Some(pieces) = shell_pieces(shell) else {
         return shell.to_owned();
     };
@@ -241,8 +254,9 @@ pub(super) fn without_plain_awk(shell: &str) -> String {
                         .contains([';', '|', '&', '(', ')', '\n'])
             })
             .map_or(pieces.len(), |at| index + at);
-        let plain = pieces[index + 1..end].iter().all(|(word, operator)| {
-            if *operator {
+        let words = &pieces[index + 1..end];
+        let plain = words.iter().enumerate().all(|(at, (word, operator))| {
+            if *operator || variable_data && awk_operands::names_data(words, at) {
                 return true;
             }
             // `$'\x2df'`, `$"-f"`, `$opt` and `"$prog"` all hand awk text

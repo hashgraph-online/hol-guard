@@ -34,17 +34,29 @@ fn stale() -> Failure {
 }
 
 fn target(home: &Path, network: &str, reference: &str) -> Result<Option<String>, Failure> {
-    if reference.starts_with("device:") {
-        gate(home)?;
-        let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
-        let state = core::load(home);
-        if network_status::device_reference(&state, network).as_deref() != Some(reference)
-            || mls_lifecycle::restore_group(&state, network).is_err()
-        {
-            return Err(stale());
-        }
-        return Ok(Some(reference.to_owned()));
+    gate(home)?;
+    let device = reference.starts_with("device:");
+    // Resolve the run outside the lock, then check membership before using it.
+    let run = if device {
+        None
+    } else {
+        run_target(home, reference)?
+    };
+    let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
+    let state = core::load(home);
+    if !mls_lifecycle::active_member(&state, network) {
+        return Err(stale());
     }
+    if device {
+        return network_status::device_reference(&state, network)
+            .filter(|value| value == reference)
+            .map(Some)
+            .ok_or_else(stale);
+    }
+    Ok(run)
+}
+
+fn run_target(home: &Path, reference: &str) -> Result<Option<String>, Failure> {
     if reference.len() != 71 || !reference.starts_with("sha256:") {
         return Err(stale());
     }
@@ -80,7 +92,7 @@ fn journal<T>(
     gate(home)?;
     let mut state = core::load(home);
     if state.recovery.required
-        || network.is_some_and(|id| !state.networks.iter().any(|n| n.network_id == id))
+        || network.is_some_and(|id| !mls_lifecycle::active_member(&state, id))
     {
         return Err(stale());
     }
@@ -101,16 +113,6 @@ impl Intent {
         let network_id = bounded_ascii(body.get("network_id"), 128).ok_or_else(stale)?;
         let agent_ref = bounded_ascii(body.get("agent_ref"), 71).ok_or_else(stale)?;
         let agent = target(home, &network_id, &agent_ref)?.ok_or_else(stale)?;
-        {
-            let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
-            if !core::load(home)
-                .networks
-                .iter()
-                .any(|n| n.network_id == network_id)
-            {
-                return Err(stale());
-            }
-        }
         Ok(Self {
             id: hex::encode(crate::encrypted_secret_store::random_bytes(32)),
             owner: owner.binding(),
@@ -211,7 +213,7 @@ impl Intent {
         fee: u64,
         name: &str,
         provider: &str,
-    ) -> Result<(), Failure> {
+    ) -> Result<Self, Failure> {
         let digest =
             request_digest_with_limit(&(quote, fee, name, provider), 2048).map_err(|_| stale())?;
         self.live(home)?;
@@ -220,7 +222,8 @@ impl Intent {
                 .iter_mut()
                 .find(|i| i.id == self.id && i.owner == self.owner)
                 .ok_or_else(stale)?;
-            item.accept(quote, fee, digest)
+            item.accept(quote, fee, digest)?;
+            Ok(item.clone())
         })
     }
 
@@ -258,14 +261,6 @@ impl Intent {
 
     pub(super) fn live(&self, home: &Path) -> Result<(), Failure> {
         if target(home, &self.network_id, &self.agent_ref)?.as_ref() != Some(&self.agent) {
-            return Err(stale());
-        }
-        let _lock = NETWORK_STATE_LOCK.lock().map_err(|_| stale())?;
-        if !core::load(home)
-            .networks
-            .iter()
-            .any(|n| n.network_id == self.network_id)
-        {
             return Err(stale());
         }
         Ok(())
@@ -338,10 +333,7 @@ impl Intent {
                 && i.owner == self.owner
                 && i.agent == self.agent
                 && i.runtime_id.as_deref() == Some(id)
-        }) && state
-            .networks
-            .iter()
-            .any(|n| n.network_id == self.network_id)
+        }) && mls_lifecycle::active_member(&state, &self.network_id)
         {
             return Ok(());
         }

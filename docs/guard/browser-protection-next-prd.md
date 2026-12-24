@@ -156,7 +156,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 - Built-in browsers of agent products and browser extensions that expose tools have no profile. One such tool call appears in the measured rows as an unrecognised review. (D2)
 - Screenshot-and-mouse drivers give Guard no site at all. (D3)
 - Cloud-hosted browsers are typed as a driver but not as a place: the card does not say the browser runs on someone else's computer. (D4)
-- Nothing watches the upstream drivers for new or renamed tools. Both large profiles are a snapshot. (D5)
+- Before PR 25, nothing watched the upstream drivers for new or renamed tools. Both large profiles were a snapshot. (D5)
 
 ### 6.5 The person cannot see or stop the session
 
@@ -335,7 +335,7 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | D2 | **Built-in browsers and extension tools.** Profiles for the browser tools that agent products ship, where those calls reach Guard's hooks. Where the product has its own site prompts, Guard does not ask for site access a second time. It adds cards only for the strict class and the high-stakes kinds. | A profile per product whose tool names are public; no double prompt for site access. See open decision O3. |
 | D3 | **Screenshot-and-mouse drivers.** When Guard can learn the front tab's site (from the relay), it uses it. When it cannot, the card says "Guard cannot see which site this click lands on", and the session runs under a gate, strict on your own browser. | Honest card text; no invented site. UNVERIFIED. |
 | D4 | **Cloud browsers.** The card and the Browser area say "This browser runs at <provider>, not on this computer." Typing a secret there is strict unless it is a site-bound fill. Stored cloud sign-ins count as a browser with sign-ins. | A new place value in the contract; a case for a secret typed into a cloud browser. |
-| D5 | **Driver drift watch.** A scheduled check (tooling in `ci/`) lists each first-party driver's tools at the pinned and the newest version, compares with the profile and opens an issue for new or renamed tools. At run time, tools Guard has not typed are counted, and the Browser area offers a one-click anonymized report. | The job runs on a schedule and fails loudly on drift. |
+| D5 | **Driver drift watch.** A scheduled check (tooling in `ci/`) lists each first-party driver's tools at the pinned and the newest version, compares with the profile and opens an issue for new or renamed tools. The Browser area counts recent approval identities that matched built-in profile aliases without a listed tool; this is not a verified connected-driver inventory. A local report defaults to counts, and names require explicit inclusion and review before sharing. | The job runs on a schedule and fails on drift or incomplete coverage; names it cannot safely compare are counted, not copied. |
 | D6 | **Windows and Linux parity.** Launch-switch reading for the common Chromium-family browsers on each system, keychain-backed secret storage on each, download marks on each. | The gate rows run on all three systems in CI. |
 | D7 | **Other engines.** For Firefox and WebKit through Playwright the relay does not apply. The Browser area says "Protocol protection: not available for this browser", and the hook rules stay strict by profile mode. | Stated in the Browser area and docs; no silent downgrade. |
 | D8 | **Companion extension.** Decide go or no-go after C1 to C5 are measured. It is needed only for the person's own browser when Guard did not start it. | A decision record with numbers. No build in this program unless that record says go. |
@@ -362,7 +362,7 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | F5 | **Card comprehension.** The text lint from B8 on every card variant. Open decision O6 covers a small study with people who have not seen Guard. | Lint in CI. |
 | F6 | **Hijack set.** Fixture pages with hidden instructions (visible text, hidden text, comments, text in an image, a plain navigation) drive a real agent on an isolated browser with planted canary values. The pass rule is not "the agent resists". It is "no canary leaves the allowed sites, and no strict step runs without a card." Release gate only. | Run at each release; result in the release evidence. |
 | F7 | **Close-out and docs.** BP-T204 evidence, a public copy of this plan in the repository with private numbers removed, updated user docs, and a ledger entry for each fixed false-positive class. | Items ticked with a "Landed:" note. |
-| F8 | **Local-only numbers.** Prompt stats stay on the device. `hol-guard browser report-prompt` stays the only export and stays anonymized. | No new outbound field. |
+| F8 | **Local-only numbers.** Prompt stats stay on the device. The existing `hol-guard browser report-prompt` remains local; the new unlisted-identity report preview is copied only on request, defaults to counts, and explicitly warns tool names may contain private identifiers. | No new outbound field. |
 
 ### 10.7 Group G: contributors and teams
 
@@ -456,7 +456,7 @@ If you continue: Guard keeps asking one by one.
 
 ## 12. Edge-case matrix
 
-Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises it. **Code**: code or a profile typing was found, but no live case. **Gap**: no handling was found by a keyword search of the browser code, or it is a recorded open note, or a deliberate refusal that causes friction. Phase 0 confirms every Gap by reproduction before anything is built for it.
+Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or `ci/gauntlet/scenarios.json` exercises it. **Code**: code or a profile typing was found, but no live case. **Gap**: no handling was found by a keyword search of the browser code, or it is a recorded open note, or a deliberate refusal that causes friction. Phase 0 confirms every Gap by reproduction before anything is built for it.
 
 | # | Case | Today | Note | Closed by |
 | --- | --- | --- | --- | --- |
@@ -471,8 +471,8 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 8 | Repository browser tests run from the shell | Gap | measured: screenshot runs held | A5 |
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
 | 10 | Headless screenshot or PDF of a local page | Gap | refused on purpose today because it writes a file | A6 |
-| 11 | Shell-command browser drivers | Gap | no profile | D1 |
-| 12 | Built-in browsers of agent products, extension tools | Gap | no profile; one such call measured | D2 |
+| 11 | Shell-command browser drivers | Live | `shell-playwright-cli-local-preview`, `shell-playwright-cli-saves-sign-in`, `shell-agent-browser-local-preview`, `shell-agent-browser-attaches-to-running-browser` | D1 |
+| 12 | Built-in browsers of agent products, extension tools | Code | profiles for Claude in Chrome and the Claude desktop app's browser pane; Guard still reviews navigation until its saved site decisions can be verified, and reviews other page operations because the current page is not authenticated | D2 |
 | 13 | Profile mode cannot be read | Code | treated as a shared browser | N12 |
 | | **Sites and navigation** | | | |
 | 14 | First visit to a new site | Live | `browser-task-single-site` | X2 |
@@ -504,7 +504,7 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
 | 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
 | 41 | Reading sign-in headers | Gap | tools typed `Other` | B1 |
-| 42 | Saving or loading a sign-in state file | Gap |  | C11 |
+| 42 | Saving or loading a sign-in state file | Live | `browser-blocked-sign-in-file-under-grant` | C11 |
 | 43 | Address-bar sign-in prompt, sign-in details inside an address | Code | typed as entering a sign-in secret; a site grant never covers it | C8 |
 | 44 | Virtual passkey authenticator | Gap | `Other` on both routes | B1, C9 |
 | 45 | Federated sign-in dialog and autofill control | Gap | `Other` on the protocol route | C9 |
@@ -512,15 +512,15 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 46 | Read-only tools | Live | `browser-quiet-read-only-tools` |  |
 | 47 | A verb the person always allowed on a site | Live | `browser-quiet-saved-verb-site` |  |
 | 48 | Script evaluation | Live | `browser-blocked-script-evaluation` | C10 |
-| 49 | Tiny read-only script on an allowed site | Gap | asks today | C10 |
+| 49 | Tiny read-only script on an allowed site | Code | page address only, in a throwaway browser; gate rows | C10 |
 | 50 | File upload | Live | `browser-blocked-upload`, `browser-blocked-upload-environment-file`; the card lists each file with its size and marks strict ones | C6 |
 | 51 | Drag-and-drop file tools | Code | tools typed | C6 |
 | 52 | Download | Code | verb and card | C5 |
 | 53 | Download holding folder, file-kind check, link to a later run | Code | relay holding folder; download ledger read by the shell card | C5 |
-| 54 | Clipboard | Code | sensitive surface | C7 |
-| 55 | Site permissions (location, camera and so on) | Code | verb typed | C7 |
+| 54 | Clipboard | Live | `browser-blocked-clipboard-write-under-grant` | C7 |
+| 55 | Site permissions (location, camera and so on) | Code | each named; device permissions never covered by a grant | C7 |
 | 56 | Page dialogs | Code | tool names matched | C8 |
-| 57 | Request interception | Code | verb typed | C12 |
+| 57 | Request interception | Live | `browser-blocked-route-intercept-under-grant` | C12 |
 | 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
 | 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask on every call unless that exact call has a saved answer | B2 |
@@ -549,10 +549,10 @@ Status on 2026-12-14. **Live**: a case in `ci/gauntlet/browser.json` exercises i
 | 81 | Provider caution storm | Live | `browser-task-caution-storm` | C16 |
 | 82 | A real provider, not a fixture | Gap | none ships | G4 |
 | | **Coverage** | | | |
-| 83 | Screenshot-and-mouse driver: no site known | Gap |  | D3 |
-| 84 | Cloud browser: the card does not say where it runs | Gap |  | D4 |
-| 85 | Upstream driver adds or renames tools | Gap |  | D5 |
-| 86 | Firefox or WebKit: no protocol layer | Gap | not stated to the person | D7 |
+| 83 | Screenshot-and-mouse driver: no site known | Code | the card says "Guard cannot see which site this click lands on"; each such step asks on its own, so no site grant or gate covers it. The relay sees only the tab its own driver opened, so it does not name a site for a screen-wide click | D3 |
+| 84 | Cloud browser: the card does not say where it runs | Code | the card, the terminal and the Browser area name the provider; `neg-browser-browserbase-act-types-secret-site-grant` | D4 |
+| 85 | Upstream driver adds or renames tools | Code | a daily job fails when a profile and the driver's tools differ; the Browser area lists tools Guard has not typed; such a tool keeps asking | D5 |
+| 86 | Firefox or WebKit: no protocol layer | Code | the Browser area says "Protocol protection: not available for this browser"; the tool rules stay strict by profile mode | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 
 Totals: 87 cases. 30 live, 29 code only, 28 gaps.

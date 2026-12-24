@@ -15,7 +15,9 @@ import time
 from pathlib import Path
 
 DISCOVERY_SHARDS = {
-    "cli-help": ("cli", "help", "cli-schema"),
+    "cli": ("cli",),
+    "help": ("help",),
+    "cli-schema": ("cli-schema",),
     "cli-reviewed": ("cli-reviewed",),
     "click": ("click", "click-shape"),
     "oclif-colon": ("oclif-colon",),
@@ -37,25 +39,110 @@ def _environment(home: Path) -> dict[str, str]:
     return environment
 
 
+_REVIEWED_FAILURE_PREFIX = "discovery probe: reviewed-failure "
+_REVIEWED_FAILURE_KEYS = frozenset({"exit", "projections", "cli_code", "resident_code", "stderr_present"})
+
+
+def _reviewed_failure(line: str) -> str | None:
+    """Keep the probe's allowlisted reviewed-failure reason, and nothing else."""
+
+    if not line.startswith(_REVIEWED_FAILURE_PREFIX):
+        return None
+    fields = set()
+    for field in line[len(_REVIEWED_FAILURE_PREFIX) :].split(" "):
+        key, separator, value = field.partition("=")
+        if not separator or key not in _REVIEWED_FAILURE_KEYS or key in fields:
+            return None
+        if re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", value) is None:
+            return None
+        fields.add(key)
+    return line if fields == _REVIEWED_FAILURE_KEYS else None
+
+
+def _timeout_progress(stderr: str | bytes | None) -> str:
+    """Retain bounded, privacy-safe milestones and watchdog stack frames."""
+
+    if isinstance(stderr, bytes):
+        stderr = stderr.decode("ascii", errors="replace")
+    progress = []
+    failures = []
+    frames = []
+    for line in (stderr or "").splitlines():
+        if re.fullmatch(r"discovery probe: [a-z0-9-]{1,32} (start|done)", line):
+            progress.append(line)
+            continue
+        failure = _reviewed_failure(line)
+        if failure is not None:
+            failures.append(failure)
+            continue
+        frame = re.fullmatch(
+            r'\s*File "([^"\r\n]+)", line ([0-9]{1,7}) in ([a-zA-Z_][a-zA-Z_0-9]{0,79}|<module>)', line
+        )
+        if frame is None:
+            continue
+        # Never print the absolute filename or arbitrary CLI/stderr values.
+        filename = re.split(r"[/\\]", frame[1])[-1]
+        if filename in _WATCHDOG_MODULES:
+            frames.append(f"discovery stack: {filename}:{frame[2]} {frame[3]}")
+    return "\n".join([*progress[-12:], *failures[-4:], *frames[-48:]])
+
+
+_WATCHDOG_MODULES = frozenset(
+    {
+        "<string>",
+        "threading.py",
+        "subprocess.py",
+        "contextlib.py",
+        "native_source_compiler.py",
+        "native_reviewed_invocation_bindings.py",
+        "native_resident_client.py",
+        "native_resident_client_pool.py",
+        "native_resident_stream.py",
+        "native_context.py",
+        "native_execution.py",
+        "hook_launcher_transport.py",
+        "native_resident_client_windows.py",
+        "native_resident_windows.py",
+        "native_process_stop_scope.py",
+        "native_runtime.py",
+        "native_binary_identity.py",
+        "native_executable_root.py",
+        "lifecycle.py",
+        "bundle_baseline.py",
+        "kit.py",
+        "review.py",
+        "review_invocations.py",
+        "cli.py",
+        "generate.py",
+        "win32.py",
+    }
+)
+
+
 def _run(
-    command: list[str], root: Path, environment: dict[str, str], expected: int = 0, *, timeout: int = 120
+    command: list[str],
+    root: Path,
+    environment: dict[str, str],
+    expected: int = 0,
+    *,
+    timeout: int = 120,
+    discovery_probe: bool = False,
 ) -> dict[str, object]:
     try:
         completed = subprocess.run(
             command, cwd=root, env=environment, capture_output=True, text=True, timeout=timeout, check=False
         )
     except subprocess.TimeoutExpired as error:
-        # TimeoutExpired can carry bytes even with text=True. Include only
-        # probe milestones rather than the invocation or captured CLI data.
-        stderr = error.stderr or b""
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode("ascii", errors="replace")
-        progress = [
-            line for line in stderr.splitlines() if re.fullmatch(r"discovery probe: [a-z0-9-]{1,32} (start|done)", line)
-        ][-8:]
-        detail = "\n" + "\n".join(progress) if progress else ""
+        progress = _timeout_progress(error.stderr)
+        detail = "\n" + progress if progress else ""
         raise RuntimeError(f"Installed authoring check exceeded {timeout} seconds.{detail}") from None
     if completed.returncode != expected:
+        if discovery_probe:
+            # A completed watchdog dump can contain the same absolute paths
+            # and private child output as a timed-out one.
+            progress = _timeout_progress(completed.stderr)
+            detail = "\n" + progress if progress else ""
+            raise RuntimeError(f"Installed authoring check exited {completed.returncode}, expected {expected}.{detail}")
         raise RuntimeError(
             f"Installed authoring check exited {completed.returncode}, expected {expected}.\n"
             f"{completed.stdout[-4000:]}\n{completed.stderr[-4000:]}"
@@ -323,6 +410,7 @@ def verify(
                 root,
                 environment,
                 timeout=300,
+                discovery_probe=True,
             )
             if list((root / "home").glob(".hol-guard*")):
                 raise AssertionError("Offline discovery initialized Guard state")

@@ -109,10 +109,10 @@ const FIRST_STAGE_STATUS: &str = "{PIPESTATUS[0]}";
 /// when it is `${PIPESTATUS[0]}` and the shell the sink runs the text through
 /// reads it. bash sets that array to the exit status of each stage of the last
 /// pipeline, so the first entry is a decimal number that names no path, the
-/// way `$?` does. The sink runs `/bin/sh -c`: macOS's is bash in POSIX mode,
-/// which has the array, as does a Linux `/bin/sh` that is bash. dash reports
-/// "Bad substitution" and ends the run, so there the expansion keeps its
-/// review rather than run a report the shell cannot print.
+/// way `$?` does. The sink runs bash in POSIX mode on macOS and on Linux, and
+/// that has the array. Where the shell is another one, dash for example, it
+/// reports "Bad substitution" and ends the run, so there the expansion keeps
+/// its review rather than run a report the shell cannot print.
 pub(in crate::pretool) fn pipestatus_first_stage(rest: &[char]) -> Option<usize> {
     let spelled = rest.len() >= FIRST_STAGE_STATUS.len()
         && rest
@@ -122,20 +122,21 @@ pub(in crate::pretool) fn pipestatus_first_stage(rest: &[char]) -> Option<usize>
     (spelled && sh_reads_pipestatus()).then_some(FIRST_STAGE_STATUS.len())
 }
 
-/// Whether the `/bin/sh` the sink launches reads bash's `PIPESTATUS` array.
+/// Whether the shell the sink launches reads bash's `PIPESTATUS` array.
 ///
 /// The answer comes from running that shell once on fixed text with an empty
-/// environment, not from the operating system or the name `/bin/sh` points at:
-/// macOS can dispatch `/bin/sh` to dash, and a Linux `/bin/sh` may be any
-/// shell. Only the exact numeric answer counts: a failure to start, a nonzero
-/// exit or any other output keeps the review. The result is kept for the life
-/// of the process.
+/// environment, not from the operating system or the shell's name: macOS can
+/// dispatch `/bin/sh` to dash. Only the exact numeric answer counts: no such
+/// shell, a failure to start, a nonzero exit or any other output keeps the
+/// review. The result is kept for the life of the process.
 fn sh_reads_pipestatus() -> bool {
     static READS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *READS.get_or_init(|| {
-        std::process::Command::new("/bin/sh")
-            .arg("-c")
-            .arg("false | true; printf %s \"${PIPESTATUS[0]}\"")
+        let Some(argv) = box_shell("false | true; printf %s \"${PIPESTATUS[0]}\"") else {
+            return false;
+        };
+        std::process::Command::new(&argv[0])
+            .args(&argv[1..])
             .env_clear()
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -143,6 +144,17 @@ fn sh_reads_pipestatus() -> bool {
             .map(|run| run.status.success() && run.stdout == b"1")
             .unwrap_or(false)
     })
+}
+
+#[cfg(unix)]
+fn box_shell(text: &str) -> Option<Vec<String>> {
+    crate::restricted_pytest::workspace_shell_argv(text)
+}
+
+/// No sink runs a shell here.
+#[cfg(not(unix))]
+fn box_shell(_text: &str) -> Option<Vec<String>> {
+    None
 }
 
 #[cfg(test)]

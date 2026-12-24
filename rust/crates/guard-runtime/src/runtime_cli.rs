@@ -96,6 +96,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
         }
+        [command, op, rest @ ..]
+            if command == browser_driver_builder_command::COMMAND
+                && op == browser_driver_live_draft::DRAFT =>
+        {
+            std::process::exit(browser_driver_live_draft::run(rest))
+        }
         [command, rest @ ..] if command == browser_cli::COMMAND => {
             std::process::exit(browser_cli::run(rest))
         }
@@ -122,6 +128,12 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
             std::process::exit(contained_entry_cli::run(rest))
+        }
+        #[cfg(unix)]
+        [command, guard_home, home]
+            if command == guard_command::contained_cache_spare::COMMAND =>
+        {
+            std::process::exit(contained_cache_refill(guard_home.as_ref(), home.as_ref()))
         }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
@@ -1127,4 +1139,16 @@ pub(super) fn run() -> Result<(), String> {
                 .into(),
         ),
     }
+}
+
+/// Refill the spare package caches, giving up after the refill's time limit so
+/// a stuck filesystem cannot leave the process running.
+#[cfg(unix)]
+fn contained_cache_refill(guard_home: &std::path::Path, home: &std::path::Path) -> i32 {
+    std::thread::spawn(|| {
+        std::thread::sleep(guard_command::contained_cache_spare::REFILL_LIMIT);
+        std::process::exit(1);
+    });
+    guard_command::contained_cache_spare::refill(guard_home, home);
+    0
 }

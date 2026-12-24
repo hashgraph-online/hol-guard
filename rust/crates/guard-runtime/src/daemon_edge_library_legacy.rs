@@ -1,6 +1,6 @@
 //! Relay an older daemon's library calls while draining evidence in Rust.
 
-use std::io;
+use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::sync::Condvar;
 

@@ -26,7 +26,7 @@ const PREFIX: &str = "HOL Guard could not prepare the native policy safely.";
 
 // Keep the publication retry posture beside the daemon's policy-admission
 // explanation. The Python worker only transports the publisher state here.
-pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
+pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 12] = [
     "native_policy_snapshot_resident_changed",
     "native_approval_authority_busy",
     "native_resident_restart_budget_busy",
@@ -38,6 +38,9 @@ pub(crate) const TRANSIENT_PUBLICATION_ERRORS: [&str; 11] = [
     "native_business_source_binding_changed",
     "native_local_cli_revision_changed",
     "native_provider_catalog_changed",
+    // Another publisher of this home holds the generation lock. The publisher
+    // retries; a hook that runs out of time first still stops the call.
+    "native_policy_snapshot_generation_lock_timeout",
 ];
 const SNAPSHOT_EXPIRY_ERROR: &str = "native_policy_snapshot_expired";
 
@@ -97,6 +100,10 @@ pub(crate) fn waits_for_ack(last_error: Option<&str>, resident_failure_streak: u
 /// evaluator resident to report that it is unreachable can spend the
 /// remainder of this hook's budget.
 pub(crate) fn daemon_reason(state: &Map<String, Value>) -> String {
+    if state.get("repairing") == Some(&Value::Bool(true)) {
+        return "Guard is repairing itself; this action was not run. Retry after 20 seconds."
+            .to_owned();
+    }
     let last_error = state
         .get("last_error")
         .and_then(Value::as_str)

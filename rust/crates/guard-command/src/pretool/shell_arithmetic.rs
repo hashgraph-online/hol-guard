@@ -14,18 +14,24 @@ fn runs_arithmetic(text: &str) -> bool {
 
 /// Whether arithmetic in `text` can assign (`$((PATH=10))`, `$((i++))`), so
 /// a later step sees it. A plain expansion such as `$(( (1 + 1) * 2 ))` only
-/// computes.
+/// computes. A prompt expansion counts too: `${x@P}` runs every substitution
+/// the value holds, `x='$(make)'` included, which no reader of the step sees.
 pub(super) fn arithmetic_assigns(text: &str) -> bool {
     any_arithmetic_body(text, body_assigns)
 }
 
+/// The close of an expansion that reads its value as a prompt.
+const PROMPT: &[u8] = b"@P}";
+
 /// Whether `reads` accepts the body of any arithmetic expansion the shell
-/// runs in `text`. Each expansion is read only to its own close, so text
-/// after it -- a later `git log --oneline`, a `--format=%H` -- is left to
-/// the step that owns it.
+/// runs in `text`, or `text` expands a value as a prompt. Each expansion is
+/// read only to its own close, so text after it -- a later `git log
+/// --oneline`, a `--format=%H` -- is left to the step that owns it.
 fn any_arithmetic_body(text: &str, reads: impl Fn(&str) -> bool) -> bool {
     let bytes = text.as_bytes();
     let (mut single, mut double, mut index) = (false, false, 0);
+    // Parameter expansions open at `index`.
+    let mut open_expansions = 0usize;
     while index < bytes.len() {
         match bytes[index] {
             b'$' if !single && bytes.get(index + 1) == Some(&b'$') => index += 1,
@@ -35,9 +41,12 @@ fn any_arithmetic_body(text: &str, reads: impl Fn(&str) -> bool) -> bool {
             b'\'' if !double => single = !single,
             b'"' if !single => double = !double,
             b'\\' if !single => index += 1,
+            b'@' if open_expansions > 0 && bytes[index..].starts_with(PROMPT) => return true,
+            b'}' if !single => open_expansions = open_expansions.saturating_sub(1),
+            b'$' if !single && bytes.get(index + 1) == Some(&b'{') => open_expansions += 1,
             b'$' if !single => {
                 if let Some((open, body)) = arithmetic_body(&text[index..]) {
-                    if reads(body) {
+                    if reads(body) || body.as_bytes().windows(3).any(|at| at == PROMPT) {
                         return true;
                     }
                     index += open + body.len();
@@ -144,6 +153,31 @@ mod tests {
             "echo $'\\'$((PATH=1))'",
         ] {
             assert!(!super::runs_arithmetic(text), "{text}");
+        }
+    }
+
+    /// `${x@P}` runs what the value of `x` holds, wherever the shell expands it.
+    #[test]
+    fn a_prompt_expansion_runs_the_value() {
+        for text in [
+            r#"echo "${x@P}""#,
+            "echo ${x@P}",
+            r#"echo "${list[@]@P}""#,
+            r#"echo "${y:-${x@P}}""#,
+            r#"git log "${1@P}""#,
+            "echo $(( ${x@P} ))",
+        ] {
+            assert!(super::arithmetic_assigns(text), "{text}");
+        }
+        for text in [
+            "echo '${x@P}'",
+            r"echo \${x} user@Portal",
+            r#"echo "${x@Q}" "${x}@P""#,
+            "echo me@P}",
+            r"echo \${x@P}",
+            r#"echo "${x}@P}""#,
+        ] {
+            assert!(!super::arithmetic_assigns(text), "{text}");
         }
     }
 

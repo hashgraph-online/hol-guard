@@ -1,6 +1,4 @@
-use super::{
-    program_after_readers, readers_after_program, readers_text, runs_configured_ripgrep, Readers,
-};
+use super::{python_beside_readers, runs_configured_ripgrep, Readers};
 
 #[test]
 fn readers_before_the_program_are_taken() {
@@ -20,7 +18,7 @@ fn readers_before_the_program_are_taken() {
         "sed -n '400,470p' tests/a.py; python -",
         "git status --short; sed -n 1,20p a.py && python3 -",
     ] {
-        assert!(program_after_readers(projected).is_some(), "{projected}");
+        assert!(python_beside_readers(projected), "{projected}");
     }
 }
 
@@ -28,8 +26,6 @@ fn readers_before_the_program_are_taken() {
 fn anything_that_writes_starts_programs_or_follows_keeps_the_chain_bar() {
     for projected in [
         "python3 -",
-        "python3 - && ls",
-        "python3 -\nls",
         "ls; python3 - | tee out.txt",
         "ls | python3 -",
         "cd pkg && python3 -",
@@ -73,7 +69,7 @@ fn anything_that_writes_starts_programs_or_follows_keeps_the_chain_bar() {
         "sed -n '/\"x/p'\"\nw pkg/x.py\n# \"'\"' a.py; python3 -",
         "sed -n '/x\"/p'\"w pkg/x.py/y\"'\"'/p' a.py; python3 -",
     ] {
-        assert_eq!(program_after_readers(projected), None, "{projected}");
+        assert!(!python_beside_readers(projected), "{projected}");
     }
 }
 
@@ -100,8 +96,13 @@ fn readers_after_the_program_are_taken() {
         "python3 -\ngit status --short # what changed",
         "python3 -\nrg -n 'issue #12' pkg/a.py",
         "python3 -\ngit show HEAD#'x'",
+        "test -f pkg/a.py && python3 -",
+        "[ -d pkg ] && python3 -",
+        "python3 -\ntest -s out.txt",
+        "PYTHONPATH=src python3 -\ngit diff --check",
+        "ls pkg && PYTHONPATH=. python -O -",
     ] {
-        assert!(readers_after_program(projected).is_some(), "{projected}");
+        assert!(python_beside_readers(projected), "{projected}");
     }
 }
 
@@ -142,6 +143,10 @@ fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
         "python3 -\ncurl -s example.com",
         "python3 - & ls",
         "ls; python3 -; ls",
+        "ls; python3 -; rm -rf pkg",
+        "git add -A; python3 -; ls",
+        "ls; python3 -; ls; python3 -",
+        "ls | python3 -; ls",
         "python3 -c 'import os'; ls",
         "sh -; ls",
         "python3 -\nrg \"x\\$HOME\" .",
@@ -151,20 +156,16 @@ fn a_tail_that_runs_git_writes_or_starts_programs_keeps_the_chain_bar() {
         "python3 -\nrg \"x\\\n\" .",
         "python3 -\nrg \"x\\",
     ] {
-        assert_eq!(readers_after_program(projected), None, "{projected}");
+        assert!(!python_beside_readers(projected), "{projected}");
     }
 }
 
 #[test]
 fn the_readers_after_the_program_are_its_tail() {
     let projected = "python3 -\nls pkg";
-    assert_eq!(readers_after_program(projected), Some("python3 -".len()));
-    let Some(Readers::Tail(tail)) = readers_text(projected) else {
-        panic!("a tail");
-    };
-    assert_eq!(tail, "\nls pkg");
-    assert!(Readers::Tail(tail).spelled_in("python3 - <<'PY'\nprint(1)\nPY\nls pkg"));
-    assert!(!Readers::Tail(tail).spelled_in("python3 - <<'PY'\nprint(1)\nPY\nls pkg2"));
+    let tail = Readers::of(projected).expect("a tail");
+    assert!(tail.spelled_in("python3 - <<'PY'\nprint(1)\nPY\nls pkg"));
+    assert!(!tail.spelled_in("python3 - <<'PY'\nprint(1)\nPY\nls pkg2"));
 }
 
 /// Readers piped from the program on the heredoc's own first line run after
@@ -173,29 +174,21 @@ fn the_readers_after_the_program_are_its_tail() {
 #[test]
 fn readers_on_the_heredoc_line_are_its_tail() {
     let projected = "python3 | grep -v DeprecationWarning";
-    let Some(Readers::Tail(tail)) = readers_text(projected) else {
-        panic!("a tail");
-    };
+    let tail = Readers::of(projected).expect("a tail");
     for command in [
         "python3 <<'EOF' | grep -v DeprecationWarning\nprint(1)\nEOF",
         "python3 <<'EOF' 2>&1 | grep -v DeprecationWarning\nprint(1)\nEOF\n",
         "python3 <<-'EOF' | grep -v DeprecationWarning\n\tprint(1)\n\tEOF\n",
     ] {
-        assert!(Readers::Tail(tail).spelled_in(command), "{command:?}");
+        assert!(tail.spelled_in(command), "{command:?}");
     }
     for command in [
         "python3 <<'EOF' | grep -v DeprecationWarning > out.txt\nprint(1)\nEOF",
         "python3 | grep -v DeprecationWarning <<'EOF'\nprint(1)\nEOF",
         "python3 <<'EOF' | grep -v DeprecationWarning\nprint(1)\nEOF\nrm -rf pkg",
     ] {
-        assert!(!Readers::Tail(tail).spelled_in(command), "{command:?}");
+        assert!(!tail.spelled_in(command), "{command:?}");
     }
-}
-
-#[test]
-fn the_program_starts_after_the_last_separator() {
-    let projected = "ls pkg; python3 -";
-    assert_eq!(program_after_readers(projected), Some("ls pkg;".len()));
 }
 
 #[test]

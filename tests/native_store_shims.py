@@ -18,7 +18,16 @@ from uuid import uuid4
 
 from ci.command_activity_wire import activity_wire, evidence_wire, handle_wire, shadow_wire
 from codex_plugin_scanner.guard.models import GuardAction
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
+from codex_plugin_scanner.guard.runtime.effect_contract import UncertaintyKind
+from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
+from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool
+from codex_plugin_scanner.guard.store import GuardStore
+from codex_plugin_scanner.guard.store_command_activity_display_schema import INVOCATION_PREVIEW_MAX_CHARS
+from codex_plugin_scanner.guard.store_command_activity_lifecycle import _require_utc_datetime
+from codex_plugin_scanner.guard.store_local_cli_retention import utc_now_iso
+from codex_plugin_scanner.guard.store_local_mcp import _notify_legacy_mcp_denial
+from codex_plugin_scanner.guard.store_sessions import _guard_attachment_row, _guard_item_row
+from scripts.ci.command_activity_oracle import (
     ActivityApprovalReuseStatus,
     ActivityDecisionReason,
     ActivityLatencyBucket,
@@ -32,21 +41,12 @@ from codex_plugin_scanner.guard.runtime.command_activity_contract import (
     CorrelationKind,
     ReceiptLinkStatus,
 )
-from codex_plugin_scanner.guard.runtime.composio_contract import composio_tool_role
-from codex_plugin_scanner.guard.runtime.effect_contract import UncertaintyKind
-from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
-from codex_plugin_scanner.guard.runtime.observed_mcp_tools import ObservedMcpTool
-from codex_plugin_scanner.guard.store import GuardStore
-from codex_plugin_scanner.guard.store_command_activity_display_schema import INVOCATION_PREVIEW_MAX_CHARS
-from codex_plugin_scanner.guard.store_command_activity_lifecycle import _require_utc_datetime
-from codex_plugin_scanner.guard.store_local_cli_retention import utc_now_iso
-from codex_plugin_scanner.guard.store_local_mcp import _notify_legacy_mcp_denial
-from codex_plugin_scanner.guard.store_sessions import _guard_attachment_row, _guard_item_row
 from scripts.ci.command_shadow_oracle import (
     CommandShadowCohort,
     CommandShadowComparison,
     CommandShadowObservation,
 )
+from tests.legacy_mcp_driver.composio_contract import composio_tool_role
 from tests.python_oracles.composio_discovery import ComposioActionSchema
 from tests.python_oracles.composio_workflows import ComposioWorkflowProposal
 from tests.python_oracles.observed_mcp_tools import observed_mcp_tool

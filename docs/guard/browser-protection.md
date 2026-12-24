@@ -114,6 +114,22 @@ Some setups carry a token that skips the browser's own permission prompt. The ca
 setup skips the browser's own permission prompt". Guard tells this from the name of the setting. It
 never reads or keeps the token.
 
+### Browsers Guard sees less of
+
+- **A browser in the cloud.** The card, the terminal and the Browser area say "This browser runs at
+  Browserbase, not on this computer." It counts as a browser with sign-ins, and an approval for a
+  site does not cover typing a secret there.
+- **Tools that click on a picture of the screen.** The card says "Guard cannot see which site this
+  click lands on" and names no site. Each click asks on its own unless an exact saved approval
+  already covers that step.
+- **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
+  desktop app's browser pane. Guard retains its own review even when the product asks about the
+  destination. The product's prompt does not establish Guard's saved site decisions, and the hook
+  cannot authenticate the current page for reads, screenshots, scrolling, history navigation,
+  clicks or typing.
+- **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
+  browser." Guard checks the tool calls only.
+
 ### What you asked for
 
 Where the AI tool tells Guard about your last request, the card shows one line of it after "You
@@ -136,6 +152,11 @@ one is a click from the other. The page uses the same full-width layout as the E
 - **Grants.** Live grants with their remaining time. You can revoke any of them.
 - **Connected drivers.** Each browser driver an AI tool starts, with **Protocol protection: on**,
   **off** or **not available** and the reason. See [Protocol protection](#protocol-protection).
+- **Tools Guard does not know yet.** Tools a connected driver has that its Guard profile does not
+  list, and how often each one asked. Guard asks about every such tool because it cannot tell what
+  the tool does. **Anonymized report** holds driver names, tool names and counts, with no sites and
+  no arguments. Guard sends nothing; copy the report into a public issue if you want the tools added.
+  The section is hidden when there is nothing to list.
 - **Expired asks.** Browser cards that expired before anyone answered. **Ask again** puts a card
   back in the approval queue as pending. Guard does this once per card; it never allows the action.
   A card that a newer card for the same action replaced is not listed, and the list shows the newest
@@ -475,6 +496,11 @@ site in one task:
 2. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.
 3. Open an issue with that case and the explain output. Check that no real site name, account or
    path is left; use synthetic ones such as `example.test`.
+
+A scheduled job in the public repository also compares each built-in driver profile with the tools of
+the driver's reviewed release and its newest release. The job fails when a tool was added, renamed or
+removed, so a profile does not go out of date unnoticed. A new tool keeps asking until a reviewed
+profile lists it.
 
 Do not quiet it with a broad allow rule. A site grant or "Always allow this action on this site"
 covers the task without opening sensitive surfaces.

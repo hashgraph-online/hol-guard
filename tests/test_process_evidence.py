@@ -189,6 +189,53 @@ def test_wrapper_requires_complete_package_scope(tmp_path, name, caller):
     assert not process_evidence(GIT, ".py", root=tmp_path, path=path).lines
 
 
+@pytest.mark.parametrize(
+    ("command", "severity"),
+    [
+        ("python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' wrap.py", Severity.MEDIUM),
+        ("python3 -c 'import sys; import wrap'", Severity.CRITICAL),
+        ("python3 -c 'import sys; from wrap import check'", Severity.CRITICAL),
+        ('python3 -c "import $(true; printf wrap)"', Severity.CRITICAL),
+        ("python3 -c 'import ast, wrap; ast.parse(source)' wrap.py", Severity.CRITICAL),
+        (
+            "custom-launcher python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' wrap.py",
+            Severity.CRITICAL,
+        ),
+        (
+            "python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read()); callback(sys.argv[1])' wrap.py",
+            Severity.CRITICAL,
+        ),
+        ("python3 -c 'import ast, sys, helper; ast.parse(open(sys.argv[1]).read())' wrap.py", Severity.CRITICAL),
+        (
+            'python3() { custom_runner "$@"; }\n'
+            "python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' wrap.py",
+            Severity.CRITICAL,
+        ),
+    ],
+)
+def test_import_scope_across_statements(tmp_path, command, severity):
+    (tmp_path / "wrap.py").write_text(GIT)
+    (tmp_path / "check.sh").write_text(command)
+    finding = Finding(
+        "COMMAND_INJECTION_OS_SYSTEM",
+        Severity.CRITICAL,
+        "security",
+        "match",
+        "review",
+        file_path="wrap.py",
+        line_number=3,
+    )
+    assert review_processes(tmp_path, [finding])[0].severity == severity
+
+
+def test_sibling_launcher_keeps_syntax_check_ambiguous(tmp_path):
+    path = tmp_path / "wrap.py"
+    path.write_text(GIT)
+    (tmp_path / "check.sh").write_text("python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' wrap.py")
+    (tmp_path / "start.sh").write_text('python3() { custom_runner "$@"; }\n. ./check.sh\n')
+    assert not process_evidence(GIT, ".py", root=tmp_path, path=path).lines
+
+
 def test_python_dynamic_module_scope_keeps_finding_visible(tmp_path):
     path = tmp_path / "unproved.py"
     path.write_text(GIT.replace("def check", "register_observer()\ndef check"))

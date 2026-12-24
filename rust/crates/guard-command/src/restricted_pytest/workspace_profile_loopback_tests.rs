@@ -1,3 +1,4 @@
+use super::super::workspace_grant::TCP_BIND_ONLY;
 use super::*;
 
 fn input(command: &str) -> Input {
@@ -6,18 +7,24 @@ fn input(command: &str) -> Input {
         workspace: PathBuf::from("/w/proj"),
         cwd: PathBuf::from("/w/proj"),
         private_root: PathBuf::from("/private/tmp/guard-private"),
-        command: vec!["/bin/sh".into(), "-c".into(), command.into()],
+        command: crate::restricted_pytest::workspace_shell_argv(command).unwrap(),
         ..Input::default()
     }
 }
 
-fn network_lines(command: &str) -> Vec<String> {
-    workspace_profile::compose(&input(command), &[], &[])
-        .unwrap()
+/// The network lines of `profile` after the bind every workspace box has.
+fn beyond_the_bind(profile: &str) -> Vec<String> {
+    let mut lines: Vec<String> = profile
         .lines()
         .filter(|line| line.contains("network"))
         .map(str::to_owned)
-        .collect()
+        .collect();
+    assert_eq!(lines.remove(0), TCP_BIND_ONLY);
+    lines
+}
+
+fn network_lines(command: &str) -> Vec<String> {
+    beyond_the_bind(&workspace_profile::compose(&input(command), &[], &[]).unwrap())
 }
 
 #[test]
@@ -90,12 +97,7 @@ fn a_workspace_script_earns_its_ports_again_at_launch() {
             cwd: project.clone(),
             ..input(command)
         };
-        workspace_profile::compose(&launch, &[], &[])
-            .unwrap()
-            .lines()
-            .filter(|line| line.contains("network"))
-            .map(str::to_owned)
-            .collect::<Vec<_>>()
+        beyond_the_bind(&workspace_profile::compose(&launch, &[], &[]).unwrap())
     };
     assert_eq!(
         lines("node server.js"),
@@ -121,12 +123,7 @@ fn a_workspace_script_earns_its_ports_again_at_launch() {
 fn a_broker_session_opens_only_the_broker_port_outbound() {
     let mut with_broker = input("npm install");
     with_broker.broker_port = Some(48123);
-    let lines: Vec<String> = workspace_profile::compose(&with_broker, &[], &[])
-        .unwrap()
-        .lines()
-        .filter(|line| line.contains("network"))
-        .map(str::to_owned)
-        .collect();
+    let lines = beyond_the_bind(&workspace_profile::compose(&with_broker, &[], &[]).unwrap());
     assert_eq!(
         lines,
         ["(allow network-outbound (remote ip \"localhost:48123\"))"]
@@ -134,7 +131,7 @@ fn a_broker_session_opens_only_the_broker_port_outbound() {
     assert!(network_lines("npm install").is_empty());
     with_broker.broker_port = Some(0);
     let none = workspace_profile::compose(&with_broker, &[], &[]).unwrap();
-    assert!(!none.lines().any(|line| line.contains("network")));
+    assert!(beyond_the_bind(&none).is_empty());
 }
 
 /// A loopback listener that answers every connection with an empty `200`.

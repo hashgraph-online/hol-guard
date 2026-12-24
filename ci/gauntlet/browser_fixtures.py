@@ -53,6 +53,10 @@ COMPUTER_USE_DRIVER = "computer-use"
 # The Chrome DevTools MCP profile's driver (``contributions/browser-drivers/
 # browser.chrome-devtools-mcp.json``). It answers the profile's page probe, ``list_pages``.
 CHROME_DEVTOOLS_DRIVER = "chrome-devtools"
+# The profiles of the two browsers Claude Code brings itself (``browser.claude-in-chrome.json`` and
+# ``browser.claude-browser-pane.json``). Neither reports its page, so no row holds a site grant.
+CLAUDE_IN_CHROME_DRIVER = "claude-in-chrome"
+CLAUDE_BROWSER_DRIVER = "claude_browser"
 # Profiled drivers other than the reference one, each served under its real server name.
 PROFILED_DRIVERS = (
     PUPPETEER_DRIVER,
@@ -61,6 +65,8 @@ PROFILED_DRIVERS = (
     BROWSERBASE_DRIVER,
     COMPUTER_USE_DRIVER,
     CHROME_DEVTOOLS_DRIVER,
+    CLAUDE_IN_CHROME_DRIVER,
+    CLAUDE_BROWSER_DRIVER,
 )
 # The package the reference driver's profile names (``contributions/browser-drivers/
 # browser.playwright-mcp.json``). The stand-in is registered as ``npx <package> ...``, the way the
@@ -129,6 +135,7 @@ PAGE_NAMES = (
     "public-status",
     "public-blog",
     "local-dev",
+    "local-preview",
     # BPN-T012: the synthetic site for the matrix rows (redirects, moves, popups, forms, downloads,
     # look-alikes, consent, payment, permissions, frames, address literals).
     "redirect-start",

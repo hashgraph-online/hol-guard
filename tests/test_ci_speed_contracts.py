@@ -131,7 +131,7 @@ def test_duration_telemetry_uses_complete_push_manifest_on_target_branch() -> No
     """Restore the newest complete push manifest, even when other main jobs failed."""
     workflow = _workflow("ci.yml")
     assert set(workflow[True]["pull_request"]["branches"]) <= set(workflow[True]["push"]["branches"])
-    job = workflow["jobs"]["native-command-evaluators"]
+    job = workflow["jobs"]["pytest-shard-plan"]
     plan = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/plan-pytest")
     assert plan["with"]["telemetry-branch"] == "${{ github.event.pull_request.base.ref || github.ref_name }}"
     action = expand_ci_job_actions(yaml.safe_load((ROOT / ".github/actions/plan-pytest/action.yml").read_text()))
@@ -274,10 +274,8 @@ def test_scripted_gauntlet_provisions_ripgrep_without_new_search_gap() -> None:
     job = _workflow("ci.yml")["jobs"]["gauntlet-scripted"]
     assert job["runs-on"] == "ubuntu-24.04"
     names = [step.get("name") for step in job["steps"]]
-    index = names.index("Install the search and package-manager tools the corpus runs")
+    index = names.index("Install the search tool the corpus runs")
     assert index < names.index("Scripted Gauntlet gate and box compatibility corpus")
-    provision = job["steps"][index]["run"]
-    assert "install -y -qq --no-install-recommends ripgrep" in provision
-    assert "rg --version" in provision
+    assert job["steps"][index]["uses"] == "./.github/actions/setup-ripgrep"
     gaps = json.loads((ROOT / "ci/gauntlet/scripted_known_gaps.json").read_text())
     assert "omp-native-shell-lists-web-project-past-installed-packages" not in gaps["linux"]
