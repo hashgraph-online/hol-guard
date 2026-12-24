@@ -109,6 +109,9 @@ fn a_name_whose_value_is_in_doubt_keeps_its_spelling() {
         "D=a; pri\\ntf -v $N b; ls $D",
         "D=a; P=printf; $P -v $N b; ls $D",
         "D=a; read -r -p 'a; b' \"$N\" <<< b; ls $D",
+        "D=a; read ? <<< b; ls $D",
+        "D=a; read -r [D] <<< b; ls $D",
+        "D=a; read * <<< b; ls $D",
         "D=a; declare x=$(ls) \"$N=b\"; ls $D",
         "D=a; { ls; unset \"$N\"; }; ls $D",
         "D=a; cat <<'E'\ndon't\nE\nread $N; ls $D",
@@ -167,6 +170,7 @@ fn a_name_whose_value_is_in_doubt_keeps_its_spelling() {
         "D=a &\\\n& ls $D",
         "false &&\\\n\nD=a; ls $D",
         "cat <<E\nx\\\nE\nD=a\nE\nls $D",
+        "cat <<E\r\nx\nE\nD=a\nE\r\nls $D",
         // A line break after an operator leaves the setting behind it.
         "false ||\nD=a; ls $D",
         "false &&\nD=a; ls $D",

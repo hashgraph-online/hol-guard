@@ -463,7 +463,8 @@ pub(super) fn statement_rebinds(words: &[String]) -> bool {
             let rest = &words[index + 1..];
             if listed(BINDERS, plain) {
                 rest.iter().any(|(word, plain)| {
-                    (word.contains('$') && !assigns(word))
+                    // `read ?` sets the name a file of one letter spells.
+                    (word.contains(['$', '?', '*', '[']) && !assigns(word))
                         || (plain.starts_with('-') && plain.contains('n'))
                 })
             } else if listed(OPTION_BINDERS, plain) {

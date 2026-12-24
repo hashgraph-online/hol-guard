@@ -404,11 +404,12 @@ impl<'a> Reader<'a> {
             literal: found.get(4).is_none(),
         });
         self.copy(found.get(0)?.end());
-        // `<<E'O'F` goes on, so the delimiter is not the word read here.
+        // `<<E'O'F` goes on, so the delimiter is not the word read here. A
+        // carriage return goes on as well: to the shell it is a letter.
         self.rest()
             .chars()
             .next()
-            .is_some_and(|c| c.is_whitespace() || ";&|)<>".contains(c))
+            .is_some_and(|c| " \t\n;&|()<>".contains(c))
             .then_some(())
     }
 
