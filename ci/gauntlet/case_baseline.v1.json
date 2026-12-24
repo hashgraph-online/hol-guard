@@ -4412,6 +4412,10 @@
     "sha256": "5018617243b1e705c53ebcfff46dd7026325f7a6c14296e50c47a35dfdf398a4",
     "original": true
    },
+   "omp-native-grep-escaped-bracket-pattern-clearance": {
+    "expectation": "allow",
+    "sha256": "1562a80bce35be512881645892626cb414ed8aa1e7445443dae784b10a123d53"
+   },
    "omp-native-grep-regex-pattern-clearance": {
     "expectation": "allow",
     "sha256": "89353f628adf1a3d4b8c20e7e4c738b8c08044c51ad824e39bc0e19df297aca8",
