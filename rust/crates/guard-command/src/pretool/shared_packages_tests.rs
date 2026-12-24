@@ -166,9 +166,14 @@ fn an_option_that_takes_a_name_names_a_folder_only_as_a_path() {
         "npx vitest run --reporter web",
         "npx vitest run --reporter=web",
         "npx vitest run --environment web",
+        "npx vitest run --environment web/lines.mjs",
         "npx vitest run --mode web",
+        "npx vitest run --mode web/lines.mjs",
+        "npx vitest run --mode=./web/lines.mjs",
         "node --test --test-reporter web",
         "node --test --test-reporter=web",
+        "node --test --test-reporter web/lines.mjs",
+        "node --test --test-reporter=web/lines.mjs",
     ] {
         assert!(!hidden(command, &root), "{command}");
     }
@@ -176,6 +181,7 @@ fn an_option_that_takes_a_name_names_a_folder_only_as_a_path() {
         "node --test --test-reporter=./web/lines.mjs",
         "node --test --test-reporter ./web/lines.mjs",
         "npx vitest run --reporter ./web/lines.mjs",
+        "npx mocha --reporter web/lines.mjs",
         // The word after an option that takes no value is a path of its own.
         "node --test web/lines.mjs",
         "npx vitest run --coverage web",

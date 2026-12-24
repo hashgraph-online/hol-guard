@@ -48,18 +48,15 @@ const NAMES_PATH: [&str; 9] = [
     "--require",
     "--root",
 ];
-/// Options that take a name, or a module's path. `--reporter web` asks for the
-/// reporter called that, `--reporter ./web/lines.mjs` loads a file.
-const NAMES_MODULE: [&str; 5] = [
-    "--environment",
-    "--mode",
-    "--pool",
-    "--reporter",
-    "--test-reporter",
-];
-/// Options that take text to find in a test's name, whatever folder has it.
-const MATCHES_NAME: [&str; 6] = [
+/// Options that take a name, or a module's path. `--test-reporter web/lines.mjs`
+/// asks for a file of the package `web`, `--test-reporter ./web/lines.mjs` for
+/// one of the project's.
+const NAMES_MODULE: [&str; 4] = ["--environment", "--pool", "--reporter", "--test-reporter"];
+/// Options whose value is no path, whatever folder has its name: a mode, or
+/// text to find in a test's name.
+const NAMES_NO_PATH: [&str; 7] = [
     "--grep",
+    "--mode",
     "--test-name-pattern",
     "--test-skip-pattern",
     "--testNamePattern",
@@ -120,8 +117,13 @@ fn path_in<'a>(before: Option<&str>, word: &'a str) -> Option<&'a str> {
         // After another option this may be a path: it may take no value at all.
         _ => (before.unwrap_or_default(), word),
     };
-    let named = NAMES_MODULE.contains(&option) && !path.contains('/');
-    (!named && !MATCHES_NAME.contains(&option)).then_some(path)
+    let is_path = match option {
+        // Mocha looks for a file of the project where no package has the name.
+        "--reporter" => path.contains('/'),
+        _ if NAMES_MODULE.contains(&option) => path.starts_with(['.', '/']),
+        _ => !NAMES_NO_PATH.contains(&option),
+    };
+    is_path.then_some(path)
 }
 
 /// The folder the literal part of a pattern ends in, since no file has the
