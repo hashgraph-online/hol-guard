@@ -200,6 +200,21 @@ fn a_fault_that_comes_and_goes_within_a_minute_is_still_one_fault() {
 }
 
 #[test]
+fn a_fault_back_within_a_minute_is_the_same_one_however_late_a_hook_sees_it() {
+    // The time spent in the second fault is not quiet time.
+    let watch = Watch::default();
+    let start = Instant::now();
+    assert!(refuse(&watch, POSTURE, start, 0..2).is_empty());
+    assert!(watch.observe(failing_since(3, 62), start + Duration::from_secs(62)));
+
+    // A reply that took a moment puts the start of one fault slightly late.
+    let watch = Watch::default();
+    assert!(!watch.observe(failing_since(0, 0), start));
+    assert!(!watch.observe(failing_since(1, 61), start + Duration::from_secs(61)));
+    assert!(watch.observe(failing_since(1, 121), start + Duration::from_secs(121)));
+}
+
+#[test]
 fn a_recovery_no_hook_saw_resets_the_backoff_once_it_was_stable() {
     for (gap, restarts) in [(599, 1), (600, 0)] {
         let watch = Watch::default();

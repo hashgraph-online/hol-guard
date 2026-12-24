@@ -28,13 +28,13 @@ const COOLDOWN_MAX: Duration = Duration::from_secs(1_800);
 const STABLE: Duration = Duration::from_secs(600);
 /// How long hooks are told that Guard is repairing itself.
 const REPAIRING: Duration = Duration::from_secs(60);
-/// With no refusal for this long, publishers may have recovered unseen.
+/// A fault that begins this long after the last refusal is a new one.
 const QUIET: Duration = Duration::from_secs(60);
 /// Installed files that disagree stay that way across a restart.
 const NEEDS_REINSTALL: &str = "native_command_program_binding_mismatch";
 
-/// How long the refusing publisher has gone without a successful publication.
-/// A publisher of a previous version does not say.
+/// How long ago the refusing publisher's latest fault began. One that never
+/// published, or is of a previous version, does not say.
 type Failing = Option<Duration>;
 
 /// What one hook learned about its policy.
@@ -115,7 +115,7 @@ impl State {
     ///
     /// Once the policy is published, most hooks are answered without coming
     /// here, so no ready hook ends the run, and short faults minutes apart
-    /// would add up to a stuck Guard. A publisher whose failures began after
+    /// would add up to a stuck Guard. A publisher whose fault began well after
     /// the last refusal has published in between. One that really is stuck
     /// reports a single unbroken failure, however rare the hooks are.
     fn end_recovered(&mut self, failing: Failing, now: Instant) {
@@ -125,8 +125,10 @@ impl State {
         else {
             return;
         };
-        let quiet = now.saturating_duration_since(troubled_at);
-        if quiet < QUIET || failing_since <= troubled_at {
+        // Up to the new fault, not up to now: neither the time spent in it nor
+        // a slow reply makes a lasting fault look like a new one.
+        let quiet = failing_since.saturating_duration_since(troubled_at);
+        if quiet < QUIET {
             return;
         }
         self.refused = Streak::default();

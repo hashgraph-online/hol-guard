@@ -124,7 +124,7 @@ def hook_prepare(store: GuardStore, args: Mapping[str, Any]) -> dict[str, object
 
 
 def _with_failing_time(worker: HookWorker, observed: dict[str, object]) -> dict[str, object]:
-    """Tell the daemon how long publication has been failing, so it can tell
+    """Tell the daemon when the publisher's latest fault began, so it can tell
     one lasting fault from short ones that recovered in between."""
 
     read = getattr(getattr(worker, "policy_snapshot_publisher", None), "failing_ms", None)
