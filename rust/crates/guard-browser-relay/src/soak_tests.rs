@@ -22,7 +22,7 @@ use crate::frame::{decode, encode, new_mask, Sender};
 use crate::handshake::{parse_request, upgrade_response, Request};
 use crate::http::read_head;
 use crate::message::{to_frame, Message, Reassembler};
-use crate::pump::{observe, Pending};
+use crate::pump::{observe, Pending, Writer};
 use crate::serve::{DeciderFactory, Relay, RelayConfig};
 use crate::serve_tests::{open, read_message, send};
 use crate::targets::Tracker;
@@ -78,6 +78,7 @@ fn serve_browser(mut stream: TcpStream, mode: Mode, received: &AtomicUsize) {
         return;
     };
     let _ = stream.write_all(&upgrade_response(&upgrade.key));
+    let _ = stream.set_nodelay(true);
     let mut buf = Vec::new();
     let mut context = 0_u64;
     while let Some(Message::Text(text)) = read_message(&mut stream, &mut buf, Sender::Client) {
@@ -199,6 +200,15 @@ fn a_long_session_under_a_grant_stays_correct_and_bounded() {
         "relay soak: {SOAK_COMMANDS} commands, round-trip p95 {:?} (driver, relay and fake browser together)",
         p95(&mut round_trips)
     );
+}
+
+#[test]
+fn a_message_never_waits_for_the_peer_to_acknowledge_the_last_one() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    assert!(!stream.nodelay().unwrap());
+    let _writer = Writer::new(stream.try_clone().unwrap(), false);
+    assert!(stream.nodelay().unwrap());
 }
 
 #[test]

@@ -3048,6 +3048,10 @@ def _build_cloud_summary_panel(payload: dict[str, object]) -> Panel:
     body = Table.grid(padding=(0, 1))
     body.add_row("State", f"[bold]{payload.get('cloud_state_label', 'Local only')}[/bold]")
     body.add_row("Summary", str(payload.get("cloud_state_detail") or "Guard is running on this machine."))
+    if payload.get("cloud_plan_name"):
+        body.add_row("Plan", str(payload.get("cloud_plan_name")))
+    if payload.get("cloud_plan_credits"):
+        body.add_row("Credits", str(payload.get("cloud_plan_credits")))
     body.add_row("Home", str(payload.get("dashboard_url") or "https://hol.org/guard"))
     if payload.get("inbox_url"):
         body.add_row("Inbox", str(payload.get("inbox_url")))

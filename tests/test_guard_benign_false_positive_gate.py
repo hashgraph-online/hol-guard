@@ -40,11 +40,11 @@ from tests.benign_fp_gate_launchers import host_tool_path
 from tests.benign_fp_gate_mcp import (
     McpCase,
     mcp_cases,
-    mcp_failure,
     replay,
     review_posture,
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
+from tests.benign_fp_gate_mcp_outcome import mcp_failure
 from tests.benign_fp_gate_payload_ref import encrypted_result
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
