@@ -87,6 +87,8 @@ Codex: 1 session
   Output                              16,800              16,800
   Model requests                          12                  12
   Chat summaries                           1                   1
+  After a summary, each request sent again what its chat went on with: about 32,000 tokens, at most 8% of all input.
+  That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary.
 
 Claude Code: no sessions in the last 7 days.
 
@@ -97,6 +99,8 @@ Each row comes from the app's own usage record, not from an estimate:
 
 - **Codex:** the `token_usage_record` entries in each session file under `~/.codex/sessions` (or `$CODEX_HOME/sessions`).
 - **Claude Code:** the usage on each reply in each session transcript under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). A reply Claude Code writes twice is counted once.
+
+The two lines under a table show up once a chat was summed up. They count, for each request after a summary, the size of the first request that followed that summary, or the whole request when it is smaller. The records do not say what a request was made of, so the share is an upper limit. The app sends that part with every request until the next summary. When it is a large share, shorter instruction files, fewer skills and tools, or a new chat for a new job bring it down. Summing up earlier does not, because the chat still goes on with that part. Helper agents that Claude Code writes into the same transcript are left out.
 
 | Row | Meaning |
 |---|---|
@@ -116,17 +120,21 @@ Guard does not read usage records from Copilot, Cursor, Gemini, OpenCode or Pi. 
 Below the usage numbers, `hol-guard context usage` and the **Usage** tab estimate how many tokens CIGAR saved over the last 7 days. The dashboard draws it as one bar: the solid part is what the helped sessions used, the striped part is the estimated saving.
 
 ```text
-CIGAR saved about 3,100,000 tokens in the last 7 days. This is an estimate.
+CIGAR saved about 1,900,000 tokens in the last 7 days. This is an estimate.
   It handed 18 prompts about 14,300 tokens of code.
-  It showed 31 files; the agent opened 6 of them anyway.
-  How: the tokens those sessions used, and the share CIGAR saved on Guard's benchmark (Claude Code 61%, Codex 52%).
+  Of 31 files it showed, the agent opened 6 again anyway.
+  How: the lowest saving Guard measured on ordinary work (Claude Code 21%, Codex 23%), counted for a few model requests per prompt at most.
 ```
 
 Guard cannot run the same work again without CIGAR, so the saving is an estimate, and every place that shows it says so. It is built from:
 
 - **Measured:** each session where CIGAR added project code to a Codex or Claude Code prompt, how many prompts it helped, how much code it added (counted as characters ÷ 4), which files that code came from, and which of those files a later tool call in the session named anyway. Tokens used come from the app's own session record, read the same way as the usage numbers above.
-- **Estimated:** saved = used × rate ÷ (1 − rate), where the rate is the share of tokens CIGAR saved on Guard's own benchmark for that app (Codex 52%, Claude Code 61%; other apps use the lower figure). Real savings vary with the task.
+- **Estimated:** for each session, the smaller of two numbers. Real savings vary with the task.
+  - **By share:** used × rate ÷ (1 − rate). The rate is the lowest share of tokens saved for that app in Guard's own tests of ordinary work: 23% for Codex, 21% for Claude Code.
+  - **By prompt:** helped prompts × 2 model requests for Codex or 4 for Claude Code, each at the session's average size. CIGAR saves the agent its first searches, so a prompt the agent works on for hours does not save more than a short one. Prompts that got a hint and no code do not count; a diff or a changed definition shown in the note is code.
 
-Only sessions where CIGAR showed at least one project file count. Pi and Oh My Pi are left out because they can drop added context before the agent reads it. When Guard cannot read a helped session's own record, the session still counts toward the measured facts but not toward the estimate, and the dashboard says how many sessions the estimate covers.
+An app Guard has not tested gets no estimate. Its sessions still count toward the measured facts.
+
+Only sessions where CIGAR showed at least one project file count. Pi and Oh My Pi are left out because they can drop added context before the agent reads it. When Guard cannot read a helped session's own record, the session still counts toward the measured facts but not toward the estimate. The dashboard and the command say how many sessions the estimate covers.
 
 Guard keeps this record as `context-savings.json` in the Guard home: for each helped session from the last 7 days (at most 256), the app, the session id, the path to the app's own session record, the time of the first and last helped prompt, the prompt count, how much code was added and up to 64 file paths relative to the project. It reads a session record only when the path is a `.jsonl` file under the app's usual session folder, after following links. Nothing in it leaves this computer.

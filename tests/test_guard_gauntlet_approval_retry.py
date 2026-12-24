@@ -71,6 +71,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-looped-script",
         "approved-retry-copy-then-status",
         "approved-retry-rewritten-script-run",
+        "approved-retry-named-script-in-read-loop",
         "approved-retry-wait-with-deadline",
         "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",

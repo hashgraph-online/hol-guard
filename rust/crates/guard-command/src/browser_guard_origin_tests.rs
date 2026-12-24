@@ -133,6 +133,29 @@ fn without_a_recorded_port_the_whole_candidate_window_counts() {
     );
 }
 
+/// `tests/gate_guard_home.py` works out the same window, so the native gates can keep their Guard
+/// home off the ports their own cases open. `tests/test_gate_guard_home.py` pins the same homes.
+#[test]
+fn the_candidate_window_is_the_one_the_gate_fixtures_avoid() {
+    for (home, start) in [
+        ("/synthetic/gate-14/guard-home", 5152),
+        ("/synthetic/gate-39/guard-home", 5776),
+        // How a network share reads once resolved.
+        (r"\\?\UNC\server\share\fixture-108\guard-home", 5172),
+    ] {
+        let expected: Vec<u16> = (0..25)
+            .map(|step| 4781 + (start - 4781 + step) % 1000)
+            .collect();
+        assert_eq!(candidate_window(Path::new(home)), expected);
+    }
+    let covered = Path::new("/synthetic/gate-14/guard-home");
+    assert!(is_guard_origin_in(
+        "http://localhost:5173/report",
+        Some(covered),
+        None
+    ));
+}
+
 fn artifact(tool: &str, page: Option<&str>) -> guard_contracts::BrowserMcpArtifactV1 {
     let mut metadata = serde_json::Map::new();
     metadata.insert("server_name".to_owned(), json!("playwright"));
