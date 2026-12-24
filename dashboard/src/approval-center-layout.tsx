@@ -143,15 +143,18 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       </div>
     );
   }
-  if (props.requests.kind === "error") {
-    return (
-      <QueueConnectionError
-        message={props.requests.message}
-        requestId={props.activeRequestId}
-        onRetry={props.onRetry}
-        onRepair={props.onRepair}
-      />
-    );
+  const connectionError = (message: string) => (
+    <QueueConnectionError
+      message={message}
+      requestId={props.activeRequestId}
+      onRetry={props.onRetry}
+      onRepair={props.onRepair}
+    />
+  );
+  if (props.requests.kind === "error") return connectionError(props.requests.message);
+  // An empty queue says nothing on its own while Guard's status cannot be read.
+  if (props.runtime.kind === "error" && props.requests.items.length === 0 && props.activeRequestId === null) {
+    return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
     return (

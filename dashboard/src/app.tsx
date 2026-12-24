@@ -730,8 +730,8 @@ export function App() {
       const runtimeIsNewest = isNewestRuntime();
       const queueIsNewest = isNewestQueue();
       if (inboxResult.status === "fulfilled") {
-        setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
-        setRequests({ kind: "ready", items: inboxResult.value.items });
+        if (runtimeIsNewest) setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
+        if (queueIsNewest) setRequests({ kind: "ready", items: inboxResult.value.items });
       } else if (!requireComplete) {
         const message =
           inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
@@ -1018,8 +1018,8 @@ export function App() {
   const handleRetry = useCallback(() => {
     const isNewestRuntime = runtimeOrder.begin();
     const isNewestQueue = queueOrder.begin();
-    setRuntime((current) => (current.kind === "error" ? current : { kind: "loading" }));
-    setRequests((current) => (current.kind === "error" ? current : { kind: "loading" }));
+    // What is on screen stays until there is an answer. A loading flash would
+    // take the recovery card away, and its count of failed tries with it.
     return fetchInboxState()
       .then(({ snapshot, items }) => {
         if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });

@@ -359,6 +359,45 @@ test("a full repair that fails still clears outdated approval links", async ({ p
   await expect(page.getByText("The full repair stopped early.")).toBeVisible();
 });
 
+test("a full repair that Guard refuses leaves approval links alone", async ({ page }) => {
+  await mountProtectionFixture(page, snapshotForState("protected"));
+  await page.route("**/v1/repair", (route) => route.fulfill({ status: 403, json: { error: "approval_required", message: "Guard needs your approval." } }));
+  let cleanups = 0;
+  page.on("request", (request) => {
+    if (request.url().endsWith("/daemon/repair")) cleanups += 1;
+  });
+  await page.goto(`/settings?${DAEMON}&section=maintenance`);
+  await page.getByRole("button", { name: "Repair Guard", exact: true }).click();
+  await expect(page.getByText("Guard needs your approval.")).toBeVisible();
+  expect(cleanups).toBe(0);
+});
+
+test("two open pages that lost the queue start one repair", async ({ context, page }) => {
+  const second = await context.newPage();
+  const repairs: string[] = [];
+  const reads = new Map<Page, number>();
+  for (const tab of [page, second]) {
+    await mountProtectionFixture(tab);
+    await tab.route("**/v1/runtime*", (route) => {
+      reads.set(tab, (reads.get(tab) ?? 0) + 1);
+      return route.fulfill({ status: 503, json: { error: "unavailable" } });
+    });
+    tab.on("request", (request) => {
+      if (request.url().endsWith("/daemon/repair")) repairs.push(request.method());
+    });
+  }
+  await Promise.all([page, second].map((tab) => tab.goto(`/inbox?${DAEMON}`)));
+
+  await expect.poll(() => repairs.length, { timeout: 25_000 }).toBeGreaterThan(0);
+  const readsBefore = [page, second].map((tab) => reads.get(tab) ?? 0);
+  // Both pages keep trying to reconnect, and neither repairs a second time.
+  await expect.poll(
+    () => [page, second].every((tab, index) => (reads.get(tab) ?? 0) > readsBefore[index] + 1),
+    { timeout: 25_000 },
+  ).toBe(true);
+  expect(repairs).toEqual(["POST"]);
+});
+
 for (const expected of [
   { state: "protected", heading: "All clear", badge: "Protected" },
   { state: "partial", heading: "Protection is partial", badge: "Partially protected" },

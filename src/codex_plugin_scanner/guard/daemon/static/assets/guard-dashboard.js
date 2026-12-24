@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BPeKRRK0.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BRJbEeaS.js","assets/chunks/connect-guard-cloud-button-H9-eR4ag.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-xB0zCJTf.js","assets/chunks/home-protection-module-DxLK09J3.js","assets/chunks/supply-chain-protection-stats-Z8hRW-mV.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DgRALPdC.js","assets/chunks/harness-version-label-CtTwvA_U.js","assets/chunks/settings-workspace-BR-SUktx.js","assets/chunks/integrations-workspace-BInfQyvv.js","assets/chunks/selection-settings-1Yye8apE.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BsiRnoCQ.js","assets/chunks/app-detail-workspace-spqkxlbS.js","assets/chunks/harness-action-errors-BA8xpy0u.js","assets/chunks/supply-chain-hub-workspace-A2Oe0TAp.js","assets/chunks/policy-workspace-page-BNdjhQb_.js","assets/chunks/about-workspace-Dd9btC3v.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BPeKRRK0.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BRJbEeaS.js","assets/chunks/connect-guard-cloud-button-H9-eR4ag.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-xB0zCJTf.js","assets/chunks/home-protection-module-DxLK09J3.js","assets/chunks/supply-chain-protection-stats-Z8hRW-mV.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DgRALPdC.js","assets/chunks/harness-version-label-CtTwvA_U.js","assets/chunks/settings-workspace-DRgJF-wP.js","assets/chunks/integrations-workspace-BInfQyvv.js","assets/chunks/selection-settings-1Yye8apE.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BsiRnoCQ.js","assets/chunks/app-detail-workspace-spqkxlbS.js","assets/chunks/harness-action-errors-BA8xpy0u.js","assets/chunks/supply-chain-hub-workspace-A2Oe0TAp.js","assets/chunks/policy-workspace-page-BNdjhQb_.js","assets/chunks/about-workspace-Dd9btC3v.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -25354,7 +25354,10 @@ async function repairApprovalCenter() {
   if (isGuardDemoMode()) {
     return { repaired: true, cleared: ["locator", "daemon_state"] };
   }
-  const response = await fetchWithGuardAuth("/v1/daemon/repair", { method: "POST" });
+  const response = await fetchWithGuardAuth("/v1/daemon/repair", {
+    method: "POST",
+    signal: AbortSignal.timeout(15e3)
+  });
   if (!response.ok) {
     throw new Error(`Repair failed with ${response.status}`);
   }
@@ -47261,6 +47264,7 @@ function ServiceRecoveryPanel(props) {
   );
 }
 const TRIES_BEFORE_REPAIR = 2;
+const QUEUE_REPAIR_SIGNATURE = "queue-connection";
 function QueueConnectionError(props) {
   if (queueErrorIsUnauthorizedSession(props.message)) return /* @__PURE__ */ jsxRuntimeExports.jsx(QueueSessionError, { ...props });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(QueueConnectionLost, { ...props });
@@ -47277,7 +47281,7 @@ function QueueConnectionLost({ message, onRetry, onRepair }) {
   const reconnect = reactExports.useCallback(async (failedTries) => {
     const mayRepair = failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== void 0 && await automaticRepairAllowed();
     if (!shownRef.current) return;
-    if (mayRepair) {
+    if (mayRepair && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false)) {
       repairedRef.current = true;
       try {
         await onRepair();
@@ -48444,16 +48448,18 @@ function renderInboxContent(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-48 w-full" })
     ] });
   }
-  if (props.requests.kind === "error") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(
-      QueueConnectionError,
-      {
-        message: props.requests.message,
-        requestId: props.activeRequestId,
-        onRetry: props.onRetry,
-        onRepair: props.onRepair
-      }
-    );
+  const connectionError = (message) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    QueueConnectionError,
+    {
+      message,
+      requestId: props.activeRequestId,
+      onRetry: props.onRetry,
+      onRepair: props.onRepair
+    }
+  );
+  if (props.requests.kind === "error") return connectionError(props.requests.message);
+  if (props.runtime.kind === "error" && props.requests.items.length === 0 && props.activeRequestId === null) {
+    return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -49658,7 +49664,7 @@ const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() =
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BRJbEeaS.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-xB0zCJTf.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DgRALPdC.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BR-SUktx.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DRgJF-wP.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
@@ -50210,8 +50216,8 @@ function App() {
       const runtimeIsNewest = isNewestRuntime();
       const queueIsNewest = isNewestQueue();
       if (inboxResult.status === "fulfilled") {
-        setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
-        setRequests({ kind: "ready", items: inboxResult.value.items });
+        if (runtimeIsNewest) setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
+        if (queueIsNewest) setRequests({ kind: "ready", items: inboxResult.value.items });
       } else if (!requireComplete) {
         const message = inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
         if (runtimeIsNewest) setRuntime({ kind: "error", message });
@@ -50457,8 +50463,6 @@ function App() {
   const handleRetry = reactExports.useCallback(() => {
     const isNewestRuntime = runtimeOrder.begin();
     const isNewestQueue = queueOrder.begin();
-    setRuntime((current) => current.kind === "error" ? current : { kind: "loading" });
-    setRequests((current) => current.kind === "error" ? current : { kind: "loading" });
     return fetchInboxState().then(({ snapshot, items }) => {
       if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
       if (isNewestQueue()) setRequests({ kind: "ready", items });

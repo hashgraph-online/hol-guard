@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { ActionButton, Surface } from "./approval-center-primitives";
-import { automaticRepairAllowed } from "./automatic-protection-repair";
+import { automaticRepairAllowed, claimAutomaticRepair } from "./automatic-protection-repair";
 import {
   QUEUE_CONNECTION_NOTE,
   QUEUE_DESKTOP_HANDOFF_DETAIL,
@@ -18,6 +18,7 @@ import { requestHandedOffToDesktop } from "./desktop-request-handoff";
 import { ServiceRecoveryPanel } from "./service-recovery-panel";
 
 const TRIES_BEFORE_REPAIR = 2;
+const QUEUE_REPAIR_SIGNATURE = "queue-connection";
 
 type QueueConnectionErrorProps = {
   message: string;
@@ -51,7 +52,8 @@ function QueueConnectionLost({ message, onRetry, onRepair }: QueueConnectionErro
       && await automaticRepairAllowed();
     // Guard may have come back during that check, and then nothing needs repair.
     if (!shownRef.current) return;
-    if (mayRepair) {
+    // Every open page sees the same outage, and one repair serves them all.
+    if (mayRepair && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false)) {
       repairedRef.current = true;
       try {
         await onRepair();

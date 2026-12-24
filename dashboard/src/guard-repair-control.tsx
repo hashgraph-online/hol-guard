@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { ActionButton, Tag } from "./approval-center-primitives";
 import { ApprovalProofModal } from "./approval-proof-modal";
+import { repairProofRejected } from "./automatic-protection-repair";
 import {
   GuardRepairRequestError,
   runGuardRepair,
@@ -171,8 +172,9 @@ export function GuardRepairControl({
         onFinished?.(report);
       } catch (error) {
         // Outdated approval links can be what stops the repair. Without a gate
-        // there is no proof to wait for, so clear them for the next try.
-        if (gate?.enabled === false) await repairApprovalCenter().catch(() => null);
+        // there is no proof to wait for, so clear them for the next try. A
+        // refusal can mean a gate was turned on since, and then they stay.
+        if (gate?.enabled === false && !repairProofRejected(error)) await repairApprovalCenter().catch(() => null);
         const message = error instanceof Error ? error.message : "Guard could not run repair.";
         if (error instanceof GuardRepairRequestError && gate?.enabled && error.status >= 400 && error.status < 500) {
           setPhase({ kind: "proof", gate, error: message });
