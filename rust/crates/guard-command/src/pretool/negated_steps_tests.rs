@@ -35,18 +35,6 @@ fn a_negated_step_reads_as_the_step_it_runs() {
         // What follows a negation is judged as a step that runs.
         ("! grep -q x a.md && echo ok", "grep -q x a.md; echo ok"),
         ("! grep -q x a.md || echo no", "grep -q x a.md; echo no"),
-        (
-            "! grep -q x a.md && touch b && cat b",
-            "grep -q x a.md; touch b && cat b",
-        ),
-        (
-            "! grep -q x a.md && ! rg y a.md && make",
-            "grep -q x a.md; rg y a.md; make",
-        ),
-        (
-            "! git diff --quiet && echo changed; make",
-            "git diff --quiet; echo changed; make",
-        ),
         // A line that ends in `&&` or `||` goes on in the next one.
         (
             "test -s a.md &&\n! grep -q x a.md",
@@ -99,6 +87,20 @@ fn a_step_that_work_depends_on_keeps_the_text_as_submitted() {
         "! grep -q x a.md && export F=a.md; sh s.sh",
         "! grep -q \"${f:=a.md}\" a.md && ls",
         "! test \"$(sh s.sh)\" = x && ls",
+        // A changed conditional separator may not invent an effectful prefix.
+        "! grep -q x a.md && touch b && cat b",
+        "false && touch b && ! grep -q x a.md || cat b",
+        "! grep -q x a.md && ! rg y a.md && make",
+        // A Git question can refresh state or run a configured helper.
+        "! git diff --quiet && echo changed; make",
+        "! git status --short && ls",
+        "! rg x a.md && ls",
+        // Expanded operands cannot attest to a state-free invocation.
+        "! test $op 'a[x=1]' && ls",
+        "! grep -q x * && ls",
+        "! grep -q x a?.md && ls",
+        "! grep -q x \"$file\" && ls",
+        "! test \"-s a.md\" && ls",
         // A program this reader does not know may leave something behind.
         "! make check && sh s.sh",
         "! git stash && sh s.sh",

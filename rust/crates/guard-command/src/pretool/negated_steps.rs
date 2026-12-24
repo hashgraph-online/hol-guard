@@ -13,8 +13,9 @@
 //! - A negated step that something follows has to be a question, a program that
 //!   only reads and answers. What comes next then finds the same files whether
 //!   the step failed or not.
-//! - A step that may be skipped while a later one still runs has to be a
-//!   question or a message too.
+//! - Changing a conditional separator requires every nonterminal step of
+//!   that chain (and its end if another chain follows) to leave no state.
+//!   A skipped prefix must not supply state to a newly reached successor.
 //!
 //! Every other step keeps its text, its order and the separator behind it.
 //! Text outside the plain list grammar gives `None` and keeps its review.
@@ -29,13 +30,10 @@ const MAX_COMMAND_BYTES: usize = 8192;
 
 /// Programs that read, answer with their output or their exit status, and
 /// leave nothing behind, and the two that print a message.
-const LEAVES_NOTHING: [&str; 18] = [
-    "[", "cat", "cmp", "cut", "diff", "echo", "egrep", "false", "fgrep", "grep", "head", "jq",
-    "ls", "rg", "tail", "test", "true", "wc",
+const LEAVES_NOTHING: [&str; 15] = [
+    "cat", "cmp", "cut", "diff", "echo", "egrep", "false", "fgrep", "grep", "head", "jq", "ls",
+    "tail", "true", "wc",
 ];
-
-/// The Git reads that answer a question about the repository.
-const GIT_QUESTIONS: [&str; 5] = ["diff", "grep", "ls-files", "rev-parse", "status"];
 
 /// The list `command` runs with each `!` taken off, or `None` when it negates
 /// no step, or when dropping the `!` could change what a later step finds. A
@@ -73,13 +71,7 @@ pub(super) fn unnegated(command: &str) -> Option<String> {
 /// nothing comes after it.
 fn push_chain(list: &mut String, chain: &[(String, &'static str)], is_last: bool) -> Option<()> {
     let end = chain.len() - 1;
-    let turned = chain[..end]
-        .iter()
-        .position(|(item, _)| negated(item).is_some());
-    // With only `&&` behind the negation and nothing behind the chain, a step
-    // that is skipped ends the list, so no later step can miss its work.
-    let settled = is_last
-        && turned.is_some_and(|at| chain[at..end].iter().all(|(_, after)| *after == " && "));
+    let turned = chain[..end].iter().any(|(item, _)| negated(item).is_some());
     for (index, (item, after)) in chain.iter().enumerate() {
         let negated = negated(item);
         let step = negated.unwrap_or(item);
@@ -89,11 +81,7 @@ fn push_chain(list: &mut String, chain: &[(String, &'static str)], is_last: bool
         if head.starts_with('!') || is_shell_control_keyword(head) {
             return None;
         }
-        let may_be_missed = !settled && turned.is_some_and(|at| index > at);
-        if (negated.is_some() || may_be_missed)
-            && !(is_last && index == end)
-            && !leaves_nothing(step)
-        {
+        if (negated.is_some() || turned) && !(is_last && index == end) && !leaves_nothing(step) {
             return None;
         }
         list.push_str(step);
@@ -111,9 +99,7 @@ fn negated(item: &str) -> Option<&str> {
 /// Whether later steps find the same files and the same shell whether this
 /// step ran or not.
 fn leaves_nothing(step: &str) -> bool {
-    // `$(…)` runs a program of its own, and `${x:=…}` and `$[x=…]` set a name.
-    !["$(", "${", "$["].iter().any(|open| step.contains(open))
-        && !changes_shell_state(step)
+    !changes_shell_state(step)
         && writes_no_file(step)
         && pipeline_stages(step).is_some_and(|stages| {
             stages.into_iter().all(|stage| {
@@ -121,55 +107,40 @@ fn leaves_nothing(step: &str) -> bool {
                 let Some(program) = words.next() else {
                     return false;
                 };
-                let asks = if program == "git" {
-                    words
-                        .next()
-                        .is_some_and(|verb| GIT_QUESTIONS.contains(&verb))
+                if program == "test" {
+                    // A finite unary test grammar, not arbitrary options.
+                    // Bash's variable-existence operators can evaluate an
+                    // array subscript as arithmetic in the caller's shell.
+                    let Some(operator) = words.next() else {
+                        return false;
+                    };
+                    matches!(operator, "-s" | "-f" | "-e" | "-d" | "-n" | "-z")
+                        && words.next().is_some()
+                        && words.next().is_none()
                 } else {
+                    // Git questions can refresh the index or invoke configured
+                    // programs. Ripgrep can prepend a configured preprocessor.
+                    // Their ordinary command proofs still run, but neither is
+                    // evidence that a skipped step leaves no state.
                     LEAVES_NOTHING.contains(&program)
-                };
-                asks && !does_more(program, words)
+                }
             })
         })
 }
 
-/// Whether an option among `words` has a reader write a file, run another
-/// program or set a name. The shell takes quotes and backslashes out, so
-/// `--outp\ut` is `--output`, and Git knows an option by the start of its name.
-/// What a `$name` stands for may be such an option.
-fn does_more<'a>(program: &str, mut words: impl Iterator<Item = &'a str>) -> bool {
-    words.any(|word| {
-        let word = word.replace(['\'', '"', '\\'], "");
-        let short = word.starts_with('-') && !word.starts_with("--");
-        match program {
-            "git" => {
-                let long = ["--ou", "--op", "$"].iter().any(|part| word.contains(part));
-                long || (short && word.contains('O'))
-            }
-            "rg" => ["--pre", "--hostname-bin", "$"]
-                .iter()
-                .any(|part| word.contains(part)),
-            // `test -v 'a[x=1]'` reads the subscript as arithmetic and sets `x`.
-            "[" | "test" => word == "-v" || word == "-R" || word.contains('['),
-            _ => false,
-        }
-    })
-}
-
-/// Whether every redirect the shell reads in this step discards or merges its
-/// output. A `>` inside quotes, as in `grep -q '<h1>' index.html`, is text.
+/// Whether the step has no argument expansions and every redirect only
+/// discards or merges output. A `>` inside quotes is literal text.
 fn writes_no_file(step: &str) -> bool {
     let mut bare = String::with_capacity(step.len());
     let mut chars = step.chars();
     while let Some(character) = chars.next() {
         match character {
             '\\' => {
-                chars.next();
+                if matches!(chars.next(), None | Some('\n')) {
+                    return false;
+                }
                 bare.push('_');
             }
-            // `$'…'` has escapes of its own, so its end is not looked for, and
-            // `$"…"` is a word without its `$`.
-            '\'' | '"' if bare.ends_with('$') => return false,
             '\'' => {
                 if !chars.any(|quoted| quoted == '\'') {
                     return false;
@@ -182,13 +153,19 @@ fn writes_no_file(step: &str) -> bool {
                         None => return false,
                         Some('"') => break,
                         Some('\\') => {
-                            chars.next();
+                            if matches!(chars.next(), None | Some('\n')) {
+                                return false;
+                            }
                         }
+                        Some('$' | '`') => return false,
                         Some(_) => {}
                     }
                 }
                 bare.push('_');
             }
+            // An expansion can supply an option or another word independently
+            // of what the source's whitespace-separated pieces say.
+            '$' | '`' | '*' | '?' | '[' | '{' | '}' | '~' => return false,
             other => bare.push(other),
         }
     }
