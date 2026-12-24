@@ -36,6 +36,7 @@ from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, w
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
+    PostureCommitBusyError,
     commit_native_harness_postures,
     posture_commit_runtime,
     sidecar_generation_to_retire,
@@ -232,6 +233,9 @@ class NativePolicySnapshotPublicationMixin:
                 return
             if renew_after_generation is None:
                 renew_after_generation = publisher._renewal_after_generation
+            refused_generation = publisher._refused_posture_generation
+            if refused_generation is not None:
+                renew_after_generation = max(renew_after_generation or 0, refused_generation)
             publish_epoch = publisher._epoch
         readiness_lease: WorkspaceReadinessLease | None = None
         failure_timing = None
@@ -496,6 +500,14 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._acked = False
                         if str(error) != "native_policy_snapshot_resident_changed":
                             publisher._close_direct_lane_ack()
+                            # An unchanged policy materializes to this same
+                            # generation, and the resident acknowledges it from
+                            # memory. If the record on disk differs, repeating
+                            # it would refuse this commit on every retry, so
+                            # the retry must publish a later generation. A
+                            # busy lock says nothing about that record.
+                            if not isinstance(error, PostureCommitBusyError):
+                                publisher._refused_posture_generation = generation
                         raise
                     # The first client request may create the resident generation
                     # state files. Treat those files as the state of this ACK,
@@ -547,6 +559,7 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._close_direct_lane_ack()
                     publisher._last_error = None
                     publisher._renewal_after_generation = None
+                    publisher._refused_posture_generation = None
                     publisher._failure_count = 0
                     publisher._note_resident_acknowledged_locked()
                     publisher._retry_not_before_monotonic = None
