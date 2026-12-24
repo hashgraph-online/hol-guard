@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ..native_hook_bridge import forced_runtime_passed_over, native_hook_bridge_executable
+from ..native_hook_bridge import native_hook_bridge_executable
 
 RELAY_FEATURE = "mcp-stdio-relay-no-python-handoff-v1"
 _LEGACY_RELAY_FEATURE = "mcp-stdio-relay-v1"
@@ -135,15 +135,13 @@ def _previous_stable_relay_executable(guard_home: Path) -> Path | None:
 def run_relay(argv: list[str], *, guard_home: Path) -> int:
     """Replace this process with the native relay, or refuse with the repair."""
 
-    runtime = native_hook_bridge_executable(RELAY_FEATURE, guard_home=guard_home)
+    runtime = native_hook_bridge_executable(RELAY_FEATURE, guard_home=guard_home, no_stand_in=True)
     if runtime is None:
         try:
             runtime = _previous_stable_relay_executable(guard_home)
         except _PreviousRelayProgramMismatchError:
             print(_PROGRAM_MISMATCH, file=sys.stderr)
             return 1
-    elif forced_runtime_passed_over():
-        runtime = None
     if runtime is None:
         print(UNAVAILABLE, file=sys.stderr)
         return 1

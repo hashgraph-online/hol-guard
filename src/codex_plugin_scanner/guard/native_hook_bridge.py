@@ -5,10 +5,18 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .native_runtime import NativeRuntimeIdentity
 
 
 def native_hook_bridge_executable(
-    feature: str, *, guard_home: Path | None = None, deadline_monotonic: float | None = None
+    feature: str,
+    *,
+    guard_home: Path | None = None,
+    deadline_monotonic: float | None = None,
+    no_stand_in: bool = False,
 ) -> Path | None:
     """The validated native runtime when it advertises ``feature``.
 
@@ -17,6 +25,9 @@ def native_hook_bridge_executable(
     runtime can live in a per-launch extraction directory, so a frozen build
     names the verified copy under ``guard_home`` instead, and keeps its own
     launcher when no Guard home is given or the copy cannot be published.
+
+    ``no_stand_in`` refuses another runtime in place of a forced one that is
+    there and cannot be used.
     """
 
     frozen = bool(getattr(sys, "frozen", False))
@@ -33,6 +44,8 @@ def native_hook_bridge_executable(
         or feature not in status.capabilities.features
     ):
         return None
+    if no_stand_in and status.mode == "force" and not _is_forced_runtime(status.identity):
+        return None
     if not frozen:
         return status.identity.path
     if guard_home is None:
@@ -42,18 +55,16 @@ def native_hook_bridge_executable(
     return durable_hook_runtime(status.identity, guard_home)
 
 
-def forced_runtime_passed_over() -> bool:
-    """Whether the runtime this process was told to use is there but another one was selected."""
+def _is_forced_runtime(identity: NativeRuntimeIdentity) -> bool:
+    """Whether ``identity`` is the runtime ``HOL_GUARD_NATIVE_BINARY`` names.
 
-    from .native_runtime import _NATIVE_BINARY_ENV, _resolved_candidate_path, native_runtime_status
+    A name that leads to no file, such as one an update removed, chooses nothing.
+    """
+
+    from .native_runtime import _NATIVE_BINARY_ENV, _resolved_candidate_path
 
     forced = Path(os.environ.get(_NATIVE_BINARY_ENV) or "").expanduser()
-    if not forced.is_absolute() or not forced.is_file():
-        return False
-    status = native_runtime_status()
-    if status.mode != "force" or status.identity is None:
-        return False
-    return _resolved_candidate_path(forced) != status.identity.path
+    return not forced.is_absolute() or not forced.is_file() or _resolved_candidate_path(forced) == identity.path
 
 
-__all__ = ["forced_runtime_passed_over", "native_hook_bridge_executable"]
+__all__ = ["native_hook_bridge_executable"]

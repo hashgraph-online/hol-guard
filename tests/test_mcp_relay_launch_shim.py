@@ -99,23 +99,46 @@ def test_without_a_relaying_runtime_the_command_refuses_and_names_the_repair(
     assert "hol-guard repair" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("usable", [False, True])
+@pytest.mark.parametrize(
+    ("mode", "override", "launches"),
+    [
+        ("force", "unusable-runtime", False),
+        ("force", "bundled-runtime", True),
+        # An update can remove the file an old setting names.
+        ("force", "removed-runtime", True),
+        ("auto", "unusable-runtime", True),
+        ("auto", "~no-such-account/runtime", True),
+    ],
+)
 def test_another_runtime_does_not_stand_in_for_the_forced_one(
-    usable: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    mode: str, override: str, launches: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    forced = tmp_path / "forced-runtime"
-    forced.touch()
-    selected = forced if usable else tmp_path / "bundled-runtime"
-    status = SimpleNamespace(mode="force", identity=SimpleNamespace(path=selected.resolve()))
-    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", str(forced))
-    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
-    monkeypatch.setattr(launch, "native_hook_bridge_executable", lambda *_args, **_kwargs: selected)
+    for name in ("unusable-runtime", "bundled-runtime"):
+        (tmp_path / name).touch()
+    selected = (tmp_path / "bundled-runtime").resolve()
+    status = SimpleNamespace(
+        mode=mode,
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(path=selected),
+        capabilities=SimpleNamespace(features=(launch.RELAY_FEATURE,), runtime_version="0.0.0"),
+    )
+    asked: list[object] = []
+
+    def selection(**_kwargs: object) -> SimpleNamespace:
+        asked.append(status)
+        return status
+
+    monkeypatch.setenv("HOL_GUARD_NATIVE_BINARY", override if override.startswith("~") else str(tmp_path / override))
+    monkeypatch.setattr(native_runtime, "native_runtime_status", selection)
+    monkeypatch.setattr(launch, "_previous_stable_relay_executable", lambda *_args: None)
     launched: list[list[str]] = []
     monkeypatch.setattr(launch, "os", SimpleNamespace(name="posix", execv=lambda _, argv: launched.append(argv)))
 
     assert launch.run_relay([], guard_home=Path("/synthetic/guard-home")) == 1
-    assert bool(launched) is usable
-    assert (launch.UNAVAILABLE in capsys.readouterr().err) is not usable
+    assert [argv[0] for argv in launched] == ([str(selected)] if launches else [])
+    # The runtime that is checked is the one that was selected.
+    assert len(asked) == 1
 
 
 @pytest.mark.parametrize("platform", ["posix", "nt"])
