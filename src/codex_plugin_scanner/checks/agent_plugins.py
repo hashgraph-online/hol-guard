@@ -11,6 +11,7 @@ _CHECK_NAME = "Agent Plugins 1.0 conformance"
 _ANALYZER = "agent-plugins-conformance"
 _DIAGNOSTIC_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}")
 _SPEC_SECTION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
+_UNSUPPORTED_VERSION = "spec_version_unsupported"
 
 
 def report_openai_settings_gaps(
@@ -82,6 +83,7 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
 
     findings: list[Finding] = []
     errors = 0
+    unsupported_version = False
     for diagnostic in diagnostics:
         if not isinstance(diagnostic, dict):
             continue
@@ -90,22 +92,24 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
         if not isinstance(code, str) or not _DIAGNOSTIC_CODE.fullmatch(code) or level not in ("error", "warning"):
             continue
         errors += int(level == "error")
+        unsupported_version |= code == _UNSUPPORTED_VERSION
         section = diagnostic.get("section")
         path = diagnostic.get("path")
+        description = "Review the matching requirement in the Agent Plugins specification."
+        remediation = "From the affected package directory, run hol-guard plugin check --spec agent-plugins-1.0."
+        if code == _UNSUPPORTED_VERSION:
+            description = "This scanner can validate Agent Plugins 1.0 only."
+            remediation = "Use a scanner that supports the specification declared in plugin.json."
+        elif isinstance(section, str) and _SPEC_SECTION.fullmatch(section):
+            description = f"Review section {section} of the Agent Plugins specification."
         findings.append(
             Finding(
                 rule_id=f"AGENT_PLUGINS_{code.upper()}",
                 severity=Severity.LOW if level == "error" else Severity.INFO,
                 category="compatibility",
                 title=f"Portable plugin: {code.replace('_', ' ')}",
-                description=(
-                    f"Review section {section} of the Agent Plugins specification."
-                    if isinstance(section, str) and _SPEC_SECTION.fullmatch(section)
-                    else "Review the matching requirement in the Agent Plugins specification."
-                ),
-                remediation=(
-                    "From the affected package directory, run hol-guard plugin check --spec agent-plugins-1.0."
-                ),
+                description=description,
+                remediation=remediation,
                 file_path=_diagnostic_location(path),
                 source=_ANALYZER,
             )
@@ -123,7 +127,10 @@ def check_agent_plugins(root: Path, package_index: int) -> tuple[CheckResult, In
             and summary["warnings"] == len(findings) - errors
         )
     metadata = {"spec": AGENT_PLUGINS_SPEC}
-    if complete:
+    if unsupported_version:
+        complete = False
+        message = "Portable plugin conformance is unchecked for the declared Agent Plugins version."
+    elif complete:
         metadata["conformant"] = str(passed).lower()
         message = (
             "Portable plugin conforms to Agent Plugins 1.0." if passed else "Portable plugin has conformance errors."
