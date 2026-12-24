@@ -11,6 +11,8 @@ type ViewProps = {
   stopping: boolean;
   error: boolean;
   stopAvailable?: boolean;
+  /** Turning CIGAR off was not confirmed. Stays until it is off or the person tries again. */
+  stopFailed?: boolean;
   onRefresh: () => void;
   onStop: () => void;
   onOpenSettings: () => void;
@@ -39,6 +41,7 @@ export function ContextHomeStatusView(props: ViewProps) {
       <span role="status" className="text-sm text-slate-600">{label}</span>
     </div>
     <p role={props.error ? "alert" : undefined} className="text-sm text-slate-600">{copy.detail}</p>
+    {props.stopFailed && !props.stopping ? <p role="alert" className="text-sm text-slate-600">Guard could not confirm that CIGAR is off. Try turning it off again.</p> : null}
     <div className="flex flex-wrap gap-2">
       <button className={button} type="button" onClick={props.onOpenSettings}>Open CIGAR</button>
       {props.error && !props.loading ? <button className={button} type="button" onClick={props.onRefresh}>Try again</button> : null}
@@ -54,6 +57,7 @@ export function ContextHomeStatus({ onOpenSettings }: { onOpenSettings: () => vo
   const [loading, setLoading] = useState(true);
   const [stopping, setStopping] = useState(false);
   const [error, setError] = useState(false);
+  const [stopFailed, setStopFailed] = useState(false);
   const [stopAvailable, setStopAvailable] = useState(false);
   const request = useRef<AbortController | null>(null);
   const revision = useRef(0);
@@ -68,8 +72,9 @@ export function ContextHomeStatus({ onOpenSettings }: { onOpenSettings: () => vo
     try {
       const result = await fetchContextAssistance(controller.signal);
       if (generation === revision.current) {
-        setStatus(result); setError(false);
-        setStopAvailable(Boolean(result.requested_enabled || result.effective_enabled || result.job));
+        const running = Boolean(result.requested_enabled || result.effective_enabled || result.job);
+        setStatus(result); setError(false); setStopAvailable(running);
+        if (!running) setStopFailed(false);
       }
     } catch {
       if (generation === revision.current) { setStatus(null); setError(true); }
@@ -110,7 +115,7 @@ export function ContextHomeStatus({ onOpenSettings }: { onOpenSettings: () => vo
     const generation = ++revision.current;
     request.current?.abort();
     const controller = new AbortController(); request.current = controller;
-    setStopping(true); setLoading(false); setError(false);
+    setStopping(true); setLoading(false); setError(false); setStopFailed(false);
     try {
       const result = await controlContextAssistance("stop", controller.signal);
       if (generation === revision.current) {
@@ -118,7 +123,7 @@ export function ContextHomeStatus({ onOpenSettings }: { onOpenSettings: () => vo
         setStopAvailable(Boolean(result.requested_enabled || result.effective_enabled || result.job));
       }
     } catch {
-      if (generation === revision.current) { setStatus(null); setError(true); }
+      if (generation === revision.current) { setStatus(null); setError(true); setStopFailed(true); }
     } finally {
       pendingStop.current = false;
       if (generation === revision.current) setStopping(false);
@@ -126,6 +131,6 @@ export function ContextHomeStatus({ onOpenSettings }: { onOpenSettings: () => vo
   }
 
   return <ContextHomeStatusView status={status} loading={loading} stopping={stopping} error={error}
-    stopAvailable={stopAvailable}
+    stopAvailable={stopAvailable} stopFailed={stopFailed}
     onRefresh={() => void refresh()} onStop={() => void stop()} onOpenSettings={onOpenSettings} />;
 }

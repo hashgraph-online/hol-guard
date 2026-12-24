@@ -153,3 +153,18 @@ test("Home clears every load error by itself once Guard is back", async ({ page 
   await expect(page.getByText(/Failed to fetch|could not be loaded/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0, { timeout: 20_000 });
 });
+
+test("Rules heals by itself when only its own list keeps failing", async ({ page }) => {
+  test.setTimeout(60_000);
+  await routeGuard(page, () => false);
+  let reads = 0;
+  await page.route(/\/v1\/policy(\?|$)/, async (route) => {
+    reads += 1;
+    if (reads <= 3) return route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ items: [] }) });
+  });
+  await page.goto(`/policy?${DAEMON}`);
+  await expect(page.getByText(/Request failed with 500/).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/Request failed with 500/)).toHaveCount(0, { timeout: 15_000 });
+  expect(reads).toBe(4);
+});

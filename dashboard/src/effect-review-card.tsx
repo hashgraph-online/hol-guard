@@ -7,6 +7,7 @@ import { EffectDecisionsPanel } from "./effect-decisions-panel";
 import type { PresenceSigner } from "./presence-bridge";
 import { presenceSigner } from "./presence-bridge";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { PanelTrouble } from "./panel-trouble";
 import { usePanelLoad } from "./use-panel-load";
 
 const DESKTOP_ONLY =
@@ -179,14 +180,14 @@ export function EffectReviewsPanel(props: {
     setNotice(message);
     setAnswers((value) => value + 1);
   }
-  const decisions = <EffectDecisionsPanel approvalGate={props.approvalGate} refreshKey={answers + refreshKey} />;
-  if (reviews.length === 0 && !failing && notice == null) return decisions;
+  const empty = reviews.length === 0 && failing == null && notice == null;
+  // The saved answers keep their place in the tree, so a half-filled removal form outlives a change above it.
   return (
     <>
-      <section className="space-y-3" aria-labelledby="effect-reviews-title">
+      {empty ? null : <section className="space-y-3" aria-labelledby="effect-reviews-title">
         <h2 id="effect-reviews-title" className="text-lg font-semibold text-brand-dark">Effects waiting for you</h2>
         {notice ? <p role="status" aria-live="polite" className="text-sm text-brand-dark">{notice}</p> : null}
-        {failing ? <p role="status" className="text-sm text-brand-dark">Waiting effects could not be loaded. Guard keeps trying.</p> : null}
+        {failing != null ? <PanelTrouble what="Waiting effects" reason={failing} /> : null}
         {reviews.map((review) => (
           <EffectReviewCard
             key={review.reviewId}
@@ -198,8 +199,8 @@ export function EffectReviewsPanel(props: {
             onAnswered={answered}
           />
         ))}
-      </section>
-      {decisions}
+      </section>}
+      <EffectDecisionsPanel approvalGate={props.approvalGate} refreshKey={answers + refreshKey} />
     </>
   );
 }

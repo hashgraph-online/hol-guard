@@ -4,6 +4,7 @@ import { ApprovalProofFieldInputs, buildApprovalProofCredentials, isApprovalProo
 import type { EffectDecision } from "./effect-review-api";
 import { fetchEffectDecisions, needsFreshCode, removeEffectDecision } from "./effect-review-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { PanelTrouble } from "./panel-trouble";
 import { usePanelLoad } from "./use-panel-load";
 
 const CHOICE_LABEL: Record<EffectDecision["choice"], string> = {
@@ -85,14 +86,14 @@ export function EffectDecisionsPanel(props: {
 }) {
   const [decisions, setDecisions] = useState<EffectDecision[]>(props.initial ?? []);
   const { failing, reload } = usePanelLoad(props.load ?? fetchEffectDecisions, setDecisions, { refreshKey: props.refreshKey });
-  if (decisions.length === 0 && !failing) return null;
+  if (decisions.length === 0 && failing == null) return null;
   return (
     <section className="space-y-3" aria-labelledby="effect-decisions-title">
       <h2 id="effect-decisions-title" className="text-lg font-semibold text-brand-dark">Saved effect answers</h2>
       <p className="max-w-prose text-sm leading-6 text-brand-dark/75">
         Guard lets these effects through without asking. Remove one and Guard asks again next time.
       </p>
-      {failing ? <p role="status" className="text-sm text-brand-dark">Your saved answers could not be loaded. Guard keeps trying.</p> : null}
+      {failing != null ? <PanelTrouble what="Your saved answers" reason={failing} /> : null}
       <ul className="space-y-2">
         {decisions.map((decision) => (
           <DecisionRow

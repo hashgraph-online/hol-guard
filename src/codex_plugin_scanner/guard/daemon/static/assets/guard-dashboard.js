@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-kfjEr9-b.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-ChJl5Ucg.js","assets/chunks/connect-guard-cloud-button-dSTkeTII.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-WeKyS5N7.js","assets/chunks/home-protection-module-D3nZptGy.js","assets/chunks/supply-chain-protection-stats-B_ICOpob.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DM0w-HNc.js","assets/chunks/harness-version-label-CXyWmQwA.js","assets/chunks/settings-workspace-CDKplF0H.js","assets/chunks/integrations-workspace-DCZLDLOS.js","assets/chunks/selection-settings-Bi9enOcx.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BuDp4_4a.js","assets/chunks/app-detail-workspace-D1mDo_Ru.js","assets/chunks/harness-action-errors-B0tCudIM.js","assets/chunks/supply-chain-hub-workspace-0GVNC3VX.js","assets/chunks/policy-workspace-page-DXAv0Yfw.js","assets/chunks/about-workspace-CmIvQ0_p.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-kfjEr9-b.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-ChJl5Ucg.js","assets/chunks/connect-guard-cloud-button-dSTkeTII.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-BDAT_tw4.js","assets/chunks/home-protection-module-D3nZptGy.js","assets/chunks/supply-chain-protection-stats-B_ICOpob.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DM0w-HNc.js","assets/chunks/harness-version-label-CXyWmQwA.js","assets/chunks/settings-workspace-CDKplF0H.js","assets/chunks/integrations-workspace-DCZLDLOS.js","assets/chunks/selection-settings-Bi9enOcx.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BuDp4_4a.js","assets/chunks/app-detail-workspace-D1mDo_Ru.js","assets/chunks/harness-action-errors-B0tCudIM.js","assets/chunks/supply-chain-hub-workspace-0GVNC3VX.js","assets/chunks/policy-workspace-page-DXAv0Yfw.js","assets/chunks/about-workspace-CmIvQ0_p.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -24365,11 +24365,11 @@ function buildDemoRuntimeSnapshot() {
     latest_receipts: demoReceipts.slice(0, 10)
   };
 }
-async function fetchInventory() {
+async function fetchInventory(signal) {
   if (isGuardDemoMode()) {
     return [];
   }
-  const payload = await readJson$1("/v1/inventory");
+  const payload = await readJson$1("/v1/inventory", { signal });
   return normalizeInventory(payload.items);
 }
 async function fetchSettings(init) {
@@ -24800,11 +24800,11 @@ function normalizeInventory(items) {
     };
   });
 }
-async function fetchReceipts() {
+async function fetchReceipts(signal) {
   if (isGuardDemoMode()) {
     return getDemoReceipts();
   }
-  const payload = await readJson$1("/v1/receipts");
+  const payload = await readJson$1("/v1/receipts", { signal });
   return normalizeReceipts(payload.items);
 }
 function normalizeReceiptAnalyticsBucket(raw) {
@@ -25053,11 +25053,11 @@ async function createCloudExceptionRequest(input) {
     body: JSON.stringify(input)
   });
 }
-async function fetchPolicies() {
+async function fetchPolicies(signal) {
   if (isGuardDemoMode()) {
     return getDemoPolicy("codex");
   }
-  const payload = await readJson$1("/v1/policy");
+  const payload = await readJson$1("/v1/policy", { signal });
   return payload.items;
 }
 async function clearPolicy(input) {
@@ -48737,8 +48737,8 @@ function readEffectReview(value) {
     migrated: value.migrated
   };
 }
-async function fetchEffectReviews() {
-  const response = await fetchGuardApi("/v1/effects/reviews");
+async function fetchEffectReviews(signal) {
+  const response = await fetchGuardApi("/v1/effects/reviews", { signal });
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
   if (!response.ok || !isRecord$2(payload) || !Array.isArray(payload.reviews)) {
@@ -48807,8 +48807,8 @@ function readEffectDecision(value) {
     createdAt: value.createdAt
   };
 }
-async function fetchEffectDecisions() {
-  const response = await fetchGuardApi("/v1/effects/decisions");
+async function fetchEffectDecisions(signal) {
+  const response = await fetchGuardApi("/v1/effects/decisions", { signal });
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
   if (!response.ok || !isRecord$2(payload) || !Array.isArray(payload.decisions)) {
@@ -48833,29 +48833,44 @@ async function removeEffectDecision(input) {
   }
   return payload.removed;
 }
+function PanelTrouble(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", className: "text-sm text-brand-dark", children: [
+    props.what,
+    " could not be loaded. Guard keeps trying. Reason: ",
+    props.reason
+  ] });
+}
 const READ_TIMEOUT_MS = 3e4;
 const timeouts = (task, ms) => {
   const id2 = setTimeout(task, ms);
   return () => clearTimeout(id2);
 };
+function failureReason(error) {
+  if (error instanceof Error && !(error instanceof TypeError) && error.message) return error.message;
+  return "Guard did not answer.";
+}
 function keepLoading(options) {
   const wait = options.wait ?? timeouts;
   let alive = true;
   let failed = 0;
   let cancel = () => {
   };
+  let request2 = new AbortController();
   const read = async () => {
+    const current = new AbortController();
+    request2 = current;
     try {
-      const value = await withDeadline(options.load(), READ_TIMEOUT_MS);
+      const value = await withDeadline(options.load(current.signal), READ_TIMEOUT_MS);
       if (!alive) return;
       failed = 0;
       options.onLoaded(value);
-      options.onFailing(false);
+      options.onFailing(null);
       if (options.everyMs !== void 0) cancel = wait(() => void read(), options.everyMs);
-    } catch {
+    } catch (error) {
+      current.abort();
       if (!alive) return;
       failed += 1;
-      if (failed >= RETRIES_BEFORE_HELP) options.onFailing(true);
+      if (failed >= RETRIES_BEFORE_HELP) options.onFailing(failureReason(error));
       cancel = wait(() => void read(), retryDelaySeconds(failed - 1) * 1e3);
     }
   };
@@ -48863,11 +48878,12 @@ function keepLoading(options) {
   return () => {
     alive = false;
     cancel();
+    request2.abort();
   };
 }
 function usePanelLoad(load, onLoaded, options = {}) {
   const { everyMs, refreshKey } = options;
-  const [failing, setFailing] = reactExports.useState(false);
+  const [failing, setFailing] = reactExports.useState(null);
   const [generation, setGeneration] = reactExports.useState(0);
   const onLoadedRef = reactExports.useRef(onLoaded);
   onLoadedRef.current = onLoaded;
@@ -48951,11 +48967,11 @@ function DecisionRow(props) {
 function EffectDecisionsPanel(props) {
   const [decisions, setDecisions] = reactExports.useState(props.initial ?? []);
   const { failing, reload } = usePanelLoad(props.load ?? fetchEffectDecisions, setDecisions, { refreshKey: props.refreshKey });
-  if (decisions.length === 0 && !failing) return null;
+  if (decisions.length === 0 && failing == null) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-decisions-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-decisions-title", className: "text-lg font-semibold text-brand-dark", children: "Saved effect answers" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: "Guard lets these effects through without asking. Remove one and Guard asks again next time." }),
-    failing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-brand-dark", children: "Your saved answers could not be loaded. Guard keeps trying." }) : null,
+    failing != null ? /* @__PURE__ */ jsxRuntimeExports.jsx(PanelTrouble, { what: "Your saved answers", reason: failing }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: decisions.map((decision) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       DecisionRow,
       {
@@ -49115,13 +49131,12 @@ function EffectReviewsPanel(props) {
     setNotice(message);
     setAnswers((value) => value + 1);
   }
-  const decisions = /* @__PURE__ */ jsxRuntimeExports.jsx(EffectDecisionsPanel, { approvalGate: props.approvalGate, refreshKey: answers + refreshKey });
-  if (reviews.length === 0 && !failing && notice == null) return decisions;
+  const empty = reviews.length === 0 && failing == null && notice == null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-reviews-title", children: [
+    empty ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-reviews-title", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-reviews-title", className: "text-lg font-semibold text-brand-dark", children: "Effects waiting for you" }),
       notice ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-sm text-brand-dark", children: notice }) : null,
-      failing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-brand-dark", children: "Waiting effects could not be loaded. Guard keeps trying." }) : null,
+      failing != null ? /* @__PURE__ */ jsxRuntimeExports.jsx(PanelTrouble, { what: "Waiting effects", reason: failing }) : null,
       reviews.map((review) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         EffectReviewCard,
         {
@@ -49135,7 +49150,7 @@ function EffectReviewsPanel(props) {
         review.reviewId
       ))
     ] }),
-    decisions
+    /* @__PURE__ */ jsxRuntimeExports.jsx(EffectDecisionsPanel, { approvalGate: props.approvalGate, refreshKey: answers + refreshKey })
   ] });
 }
 const OUTCOMES = ["silent", "notify", "held", "denied"];
@@ -49189,8 +49204,8 @@ function readEffectPolicy(value) {
     classes: classes.filter((item) => item != null)
   };
 }
-async function fetchEffectPolicy() {
-  const response = await fetchGuardApi("/v1/effects/policy");
+async function fetchEffectPolicy(signal) {
+  const response = await fetchGuardApi("/v1/effects/policy", { signal });
   const payload = await response.json().catch(() => null);
   const view = response.ok ? readEffectPolicy(payload) : null;
   if (view == null) throw new Error("The effect policy could not be loaded. Try again.");
@@ -49211,7 +49226,7 @@ function ruleSentence(rule2) {
 function EffectPolicyPanel(props) {
   const [view, setView] = reactExports.useState(props.initial ?? null);
   const { failing } = usePanelLoad(props.load ?? fetchEffectPolicy, setView, { refreshKey: props.refreshKey });
-  if (!failing && (view == null || view.state === "none")) return null;
+  if (failing == null && (view == null || view.state === "none")) return null;
   const changed = view?.classes.filter((item) => item.outcome != null && item.outcome !== item.default) ?? [];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-policy-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-policy-title", className: "text-lg font-semibold text-brand-dark", children: "Your effect rules" }),
@@ -49222,7 +49237,7 @@ function EffectPolicyPanel(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "hol-guard effects policy" }),
       " prints the same view."
     ] }),
-    failing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-brand-dark", children: "Your effect rules could not be loaded. Guard keeps trying." }) : null,
+    failing != null ? /* @__PURE__ */ jsxRuntimeExports.jsx(PanelTrouble, { what: "Your effect rules", reason: failing }) : null,
     view?.state === "invalid" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "max-w-prose text-sm leading-6 text-brand-dark", children: [
       "The policy file does not load (",
       view.error ?? "unknown error",
@@ -49677,7 +49692,7 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-kfjEr9-b.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-ChJl5Ucg.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-WeKyS5N7.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-BDAT_tw4.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DM0w-HNc.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CDKplF0H.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
@@ -50084,19 +50099,13 @@ function App() {
     if (!needsInventory) {
       return;
     }
-    let cancelled = false;
-    fetchInventory().then((items) => {
-      if (!cancelled) {
-        setInventory({ kind: "ready", items });
-      }
-    }).catch(() => {
-      if (!cancelled) {
-        setInventory({ kind: "ready", items: [] });
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => {
+        if (reason !== null) setInventory({ kind: "ready", items: [] });
       }
     });
-    return () => {
-      cancelled = true;
-    };
   }, [view, guardReturns]);
   reactExports.useEffect(() => {
     let cancelled = false;
@@ -50133,65 +50142,37 @@ function App() {
   reactExports.useEffect(() => {
     const needsReceipts = view === "home" || view === "evidence" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const needsPolicies = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health" || view === "policy";
-    if (!needsReceipts && !needsPolicies) {
-      return;
-    }
-    let cancelled = false;
-    Promise.allSettled([
-      needsReceipts ? fetchReceipts() : Promise.resolve(null),
-      needsPolicies ? fetchPolicies() : Promise.resolve(null)
-    ]).then(([receiptsResult, policiesResult]) => {
-      if (cancelled) {
-        return;
+    const stopReceipts = needsReceipts ? keepLoading({
+      load: fetchReceipts,
+      onLoaded: (items) => setReceipts({ kind: "ready", items }),
+      onFailing: (reason) => {
+        if (reason !== null) setReceipts({ kind: "error", message: reason });
       }
-      if (needsReceipts) {
-        if (receiptsResult.status === "fulfilled" && receiptsResult.value !== null) {
-          setReceipts({ kind: "ready", items: receiptsResult.value });
-        } else {
-          const reason = receiptsResult.status === "rejected" ? receiptsResult.reason : null;
-          setReceipts({
-            kind: "error",
-            message: reason instanceof Error ? reason.message : "Unable to load local approval history."
-          });
-        }
+    }) : void 0;
+    const stopPolicies = needsPolicies ? keepLoading({
+      load: fetchPolicies,
+      onLoaded: (items) => setPolicies({ kind: "ready", items }),
+      onFailing: (reason) => {
+        if (reason !== null) setPolicies({ kind: "error", message: reason });
       }
-      if (needsPolicies) {
-        if (policiesResult.status === "fulfilled" && policiesResult.value !== null) {
-          setPolicies({ kind: "ready", items: policiesResult.value });
-        } else {
-          const reason = policiesResult.status === "rejected" ? policiesResult.reason : null;
-          setPolicies({
-            kind: "error",
-            message: reason instanceof Error ? reason.message : "Unable to load saved approvals."
-          });
-        }
-      }
-    });
+    }) : void 0;
     return () => {
-      cancelled = true;
+      stopReceipts?.();
+      stopPolicies?.();
     };
   }, [view, guardReturns]);
   reactExports.useEffect(() => {
     if (view !== "fleet") {
       return;
     }
-    let cancelled = false;
     setInventory({ kind: "loading" });
-    fetchInventory().then((items) => {
-      if (!cancelled) {
-        setInventory({ kind: "ready", items });
-      }
-    }).catch((error) => {
-      if (!cancelled) {
-        setInventory({
-          kind: "error",
-          message: error instanceof Error ? error.message : "Unable to load watched app inventory."
-        });
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => {
+        if (reason !== null) setInventory({ kind: "error", message: reason });
       }
     });
-    return () => {
-      cancelled = true;
-    };
   }, [view, guardReturns]);
   const handleOpenInbox = reactExports.useCallback(() => navigate("/inbox"), []);
   const handleOpenFleet = reactExports.useCallback(() => navigate(PROTECT_ROUTE), []);

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { EffectOutcome, EffectPolicyRule, EffectPolicyView } from "./effect-policy-api";
 import { fetchEffectPolicy } from "./effect-policy-api";
+import { PanelTrouble } from "./panel-trouble";
 import { usePanelLoad } from "./use-panel-load";
 
 const SAID: Record<EffectOutcome, string> = {
@@ -26,7 +27,7 @@ export function ruleSentence(rule: EffectPolicyRule): string {
 export function EffectPolicyPanel(props: { load?: typeof fetchEffectPolicy; initial?: EffectPolicyView; refreshKey?: number }) {
   const [view, setView] = useState<EffectPolicyView | null>(props.initial ?? null);
   const { failing } = usePanelLoad(props.load ?? fetchEffectPolicy, setView, { refreshKey: props.refreshKey });
-  if (!failing && (view == null || view.state === "none")) return null;
+  if (failing == null && (view == null || view.state === "none")) return null;
   const changed = view?.classes.filter((item) => item.outcome != null && item.outcome !== item.default) ?? [];
   return (
     <section className="space-y-3" aria-labelledby="effect-policy-title">
@@ -35,7 +36,7 @@ export function EffectPolicyPanel(props: { load?: typeof fetchEffectPolicy; init
         Rules from <code className="font-mono text-xs">effect-policies-v1.json</code> in the Guard home. Edit that file to
         change them; <code className="font-mono text-xs">hol-guard effects policy</code> prints the same view.
       </p>
-      {failing ? <p role="status" className="text-sm text-brand-dark">Your effect rules could not be loaded. Guard keeps trying.</p> : null}
+      {failing != null ? <PanelTrouble what="Your effect rules" reason={failing} /> : null}
       {view?.state === "invalid" ? (
         <p role="alert" className="max-w-prose text-sm leading-6 text-brand-dark">
           The policy file does not load ({view.error ?? "unknown error"}). No new sandbox network session can open until you

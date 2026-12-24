@@ -44,6 +44,7 @@ import { browserConnectPath, parseBrowserConnectPath } from "./browser-connect/b
 import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
 import { useGuardReturns } from "./use-guard-returns";
+import { keepLoading } from "./use-panel-load";
 
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then((m) => ({ default: m.SwarmWorkspace })));
@@ -560,21 +561,11 @@ export function App() {
     if (!needsInventory) {
       return;
     }
-    let cancelled = false;
-    fetchInventory()
-      .then((items) => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items: [] });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setInventory({ kind: "ready", items: [] }); },
+    });
   }, [view, guardReturns]);
 
   useEffect(() => {
@@ -627,43 +618,20 @@ export function App() {
       view === "audit" ||
       view === "feed-health" ||
       view === "policy";
-    if (!needsReceipts && !needsPolicies) {
-      return;
-    }
-    let cancelled = false;
-    Promise.allSettled([
-      needsReceipts ? fetchReceipts() : Promise.resolve<GuardReceipt[] | null>(null),
-      needsPolicies ? fetchPolicies() : Promise.resolve<GuardPolicyDecision[] | null>(null),
-    ])
-      .then(([receiptsResult, policiesResult]) => {
-        if (cancelled) {
-          return;
-        }
-        if (needsReceipts) {
-          if (receiptsResult.status === "fulfilled" && receiptsResult.value !== null) {
-            setReceipts({ kind: "ready", items: receiptsResult.value });
-          } else {
-            const reason = receiptsResult.status === "rejected" ? receiptsResult.reason : null;
-            setReceipts({
-              kind: "error",
-              message: reason instanceof Error ? reason.message : "Unable to load local approval history."
-            });
-          }
-        }
-        if (needsPolicies) {
-          if (policiesResult.status === "fulfilled" && policiesResult.value !== null) {
-            setPolicies({ kind: "ready", items: policiesResult.value });
-          } else {
-            const reason = policiesResult.status === "rejected" ? policiesResult.reason : null;
-            setPolicies({
-              kind: "error",
-              message: reason instanceof Error ? reason.message : "Unable to load saved approvals."
-            });
-          }
-        }
-      });
+    // Each list has its own retries, so a slow or failing one never holds back the other.
+    const stopReceipts = needsReceipts ? keepLoading({
+      load: fetchReceipts,
+      onLoaded: (items) => setReceipts({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setReceipts({ kind: "error", message: reason }); },
+    }) : undefined;
+    const stopPolicies = needsPolicies ? keepLoading({
+      load: fetchPolicies,
+      onLoaded: (items) => setPolicies({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setPolicies({ kind: "error", message: reason }); },
+    }) : undefined;
     return () => {
-      cancelled = true;
+      stopReceipts?.();
+      stopPolicies?.();
     };
   }, [view, guardReturns]);
 
@@ -671,25 +639,12 @@ export function App() {
     if (view !== "fleet") {
       return;
     }
-    let cancelled = false;
     setInventory({ kind: "loading" });
-    fetchInventory()
-      .then((items) => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setInventory({
-            kind: "error",
-            message: error instanceof Error ? error.message : "Unable to load watched app inventory."
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setInventory({ kind: "error", message: reason }); },
+    });
   }, [view, guardReturns]);
 
   const handleOpenInbox = useCallback(() => navigate("/inbox"), []);
