@@ -40,6 +40,28 @@ fn invalid(message: &str) -> RestrictedPytestError {
     RestrictedPytestError::new(PYTEST_INVALID_COMMAND_REASON_CODE, message)
 }
 
+/// The backend the plan starts. On Linux it is the one the host was probed
+/// with: another release may not mount the overlay the way the probe found, so
+/// a caller that names one gets no plan, and the command keeps its review.
+pub(super) fn plan_backend(
+    platform: &str,
+    named: Option<&Path>,
+    search_path: &str,
+) -> Result<(super::RestrictedPytestBackend, PathBuf), RestrictedPytestError> {
+    if !platform.starts_with("linux") {
+        return select_backend(platform, named, search_path);
+    }
+    let probed = super::workspace_linux::backend();
+    let selected = select_backend(platform, named.or(probed.as_deref()), "")?;
+    if probed.as_ref() != Some(&selected.1) {
+        return Err(RestrictedPytestError::new(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+            "The backend is not the one this host's sandbox was checked with.",
+        ));
+    }
+    Ok(selected)
+}
+
 fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
     let host = if cfg!(target_os = "macos") {
         input.platform == "darwin"
@@ -52,7 +74,7 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
             "The workspace sandbox is not available on this host.",
         ));
     }
-    let (backend, backend_executable) = select_backend(
+    let (backend, backend_executable) = plan_backend(
         &input.platform,
         input.backend_executable.as_deref(),
         &input.search_path,
@@ -125,14 +147,20 @@ fn prepare(input: &Input) -> Result<Value, RestrictedPytestError> {
         linked => linked.map(|(common, admin)| json!({"common": common, "admin": admin})),
     };
     let whole = runs_whole(&shape);
+    let argv = super::workspace_shell_argv(&text).ok_or_else(|| {
+        RestrictedPytestError::new(
+            PYTEST_SANDBOX_UNAVAILABLE_REASON_CODE,
+            "No trusted shell is available for the workspace sandbox; execution was not started.",
+        )
+    })?;
     let mut plan = json!({
         "profile_version": WORKSPACE_PROFILE,
         "backend": backend,
         "backend_executable": backend_executable,
         "workspace": workspace,
         "cwd": workspace,
-        "executable": "/bin/sh",
-        "command": ["/bin/sh", "-c", text],
+        "executable": argv[0],
+        "command": argv,
         "command_sha256": hex::encode(Sha256::digest(text.as_bytes())),
         "allowed_executables": [],
         "read_only_roots": shape.read_files,
