@@ -64,6 +64,19 @@ pub(in crate::pretool) fn contained(
     {
         return here;
     }
+    #[cfg(unix)]
+    if let Some(entered) = super::project::contained(
+        harness,
+        event,
+        payload,
+        command,
+        controls,
+        deadline,
+        context,
+        execution_environment,
+    ) {
+        return Some(entered);
+    }
     let root = workspace_contained::sandbox_directory(context)?;
     let (projected, _, _, after_lead) = super::project_scan(command, Some(&root))?;
     if !after_lead || !program_after_cd(&projected, &root) {

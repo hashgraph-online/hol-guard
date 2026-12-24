@@ -19,7 +19,8 @@
 //! - a single file has one name and holds no credential, and in a temporary
 //!   folder nobody else may write to it;
 //! - a folder is small enough to look through, and nothing in it is named like
-//!   a credential, is a file with a second name, or is no file at all.
+//!   a credential, is a file with a second name, is a link that leads out of
+//!   the folder, or is no file at all.
 //!
 //! The answer comes from the command's text and the files as they are, because
 //! the hook and the launch ask at different times and must agree. The launch
@@ -196,11 +197,19 @@ fn lendable(
         return None;
     }
     let folder = path.is_dir();
+    // A home may itself lie in a temporary folder. What it holds is judged as
+    // a repository there too, on top of who can write to it.
+    let below_home = home
+        .and_then(|home| home.canonicalize().ok())
+        .is_some_and(|home| path.starts_with(home));
     let own = if scratch::in_temporary(&path) {
         let holder = if folder { &path } else { path.parent()? };
-        scratch::own_steps(holder)
-            && (folder || closed_to_others(&path))
-            && (!folder || scratch::granted(&path, workspace, home, guard_home))
+        let judged = if folder && below_home {
+            in_a_repository(&path, home?)
+        } else {
+            !folder || scratch::granted(&path, workspace, home, guard_home)
+        };
+        scratch::own_steps(holder) && (folder || closed_to_others(&path)) && judged
     } else {
         in_a_repository(&path, home?)
     };
@@ -225,7 +234,8 @@ const PLAIN_HIDDEN: [&str; 5] = [
 ];
 
 /// Whether everything in `folder` could be looked at and nothing there is
-/// hidden, named like a credential or could be one under a second name. A
+/// hidden, named like a credential, a link that leads out of the folder or
+/// could be a credential under a second name. A
 /// repository's own `.git` may hold a password inside an address. `left` is
 /// what may still be looked at.
 ///
@@ -233,6 +243,9 @@ const PLAIN_HIDDEN: [&str; 5] = [
 /// person is asked for when a command is pointed at a folder that holds one.
 fn holds_nothing_private(folder: &Path, left: &mut usize) -> bool {
     use std::os::unix::fs::MetadataExt;
+    let Ok(whole) = folder.canonicalize() else {
+        return false;
+    };
     let mut folders = vec![folder.to_path_buf()];
     while let Some(folder) = folders.pop() {
         let Ok(entries) = std::fs::read_dir(&folder) else {
@@ -263,7 +276,15 @@ fn holds_nothing_private(folder: &Path, left: &mut usize) -> bool {
             }
             if kind.is_dir() {
                 folders.push(path);
-            } else if !kind.is_file() && !kind.is_symlink() {
+            } else if kind.is_symlink() {
+                // A search or a wildcard opens what a link stands for.
+                if !path
+                    .canonicalize()
+                    .is_ok_and(|real| real.starts_with(&whole))
+                {
+                    return false;
+                }
+            } else if !kind.is_file() {
                 return false;
             }
         }
