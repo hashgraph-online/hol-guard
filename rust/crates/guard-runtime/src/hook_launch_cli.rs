@@ -15,7 +15,7 @@
 //!   `system_executable` names a Windows System32 program.
 //! - `run_presentation` projects an already-decided display without launching a child.
 //! - `check_survivors` confirms which previously reported POSIX processes have
-//!   exited, and stops the process groups a lost launcher left behind.
+//!   exited, and stops the process groups and sessions a lost launcher left.
 //!
 //! The answer is one JSON object on stdout, after the launch lines when the
 //! launcher's environment asks a `launch` for them (`hook_launch_groups`); a failure is `{"error": "..."}`.
@@ -31,6 +31,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::hook_launch_groups::LostGroup;
+use crate::hook_launch_sessions::LostSession;
 use crate::hook_process_spawn::{
     isolated_daemon_start_command, isolated_guard_cli_command, isolated_hook_environment,
     private_hook_runtime_cwd, quarantined_pids, run_isolated_hook_process_extended,
@@ -111,6 +112,8 @@ enum Request {
         pids: Vec<u32>,
         #[serde(default)]
         groups: Vec<LostGroup>,
+        #[serde(default)]
+        sessions: Vec<LostSession>,
     },
     /// Put a running process (the caller's own bootstrap) in a kill-on-close
     /// job this holder owns. The answer line is written once the process is
@@ -297,7 +300,13 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             Ok(path) => json!({ "path": path.to_string_lossy() }),
             Err(message) => json!({ "error": message }),
         },
-        Request::CheckSurvivors { pids, groups } => {
+        Request::CheckSurvivors {
+            pids,
+            groups,
+            sessions,
+        } => {
+            let (stopped_groups, ended_sessions) =
+                crate::hook_launch_groups::stop_lost(&groups, &sessions);
             let stopped: Vec<_> = pids
                 .into_iter()
                 .filter(|pid| survivor_stopped(*pid))
@@ -307,7 +316,8 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 // file that wrote none started nothing.
                 "announces": true,
                 "stopped": stopped,
-                "stopped_groups": crate::hook_launch_groups::stop_lost(&groups),
+                "stopped_groups": stopped_groups,
+                "ended_sessions": ended_sessions,
             })
         }
     }

@@ -22,7 +22,7 @@ fn survivor_check_confirms_only_reaped_processes() {
     );
     assert_eq!(
         result,
-        json!({"announces": true, "stopped": [stopped], "stopped_groups": []})
+        json!({"announces": true, "stopped": [stopped], "stopped_groups": [], "ended_sessions": []})
     );
 }
 
@@ -38,7 +38,7 @@ fn survivor_check_never_clears_the_non_unix_quarantine() {
     );
     assert_eq!(
         result,
-        json!({"announces": true, "stopped": [], "stopped_groups": []})
+        json!({"announces": true, "stopped": [], "stopped_groups": [], "ended_sessions": []})
     );
 }
 

@@ -459,7 +459,7 @@ def run_worker_host(guard_home: Path) -> int:
     # failed migration or publication left no line for support to read.
     writer = BackgroundLogWriter(store.guard_home)
     try:
-        install_sink(writer.error, notice=writer.notice)
+        install_sink(writer.error, notice=writer.notice, finish=writer.close)
         _report_phase("launched")
         host = WorkerHost(store, home_dir=Path.home().expanduser().resolve(strict=False))
         host.start(on_phase=_report_phase)
