@@ -392,14 +392,14 @@ fn proven(
     if branch_scoped
         || (committing && repository.contains_key("alias.commit"))
         || !config::inert_with(&effective, &repository, external_off, textconv_off)
-        || ((merging || rebasing) && !merge::inert(&effective, &repository, commits))
+        || ((merging || rebasing) && !merge::inert(&effective, &repository, &probe, commits))
         || !rebases
             .iter()
             .all(|index| rebase::proven(&probe, &model.segments[*index], &effective))
         || !hooks::inert(&probe, &writes, result)
         || !stashed.iter().all(|index| {
             forms::stash_free(
-                &effective,
+                (&effective, &probe),
                 model,
                 *index,
                 context,

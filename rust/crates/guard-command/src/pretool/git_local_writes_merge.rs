@@ -11,6 +11,7 @@
 //! keep the review.
 
 use super::super::git_remote_config::GitConfig;
+use super::super::git_session_probe::Probe;
 
 /// The hooks a merge or cherry-pick runs.
 pub(super) const HOOKS: &[&str] = super::super::git_remote_ops::pull::MERGE_HOOKS;
@@ -137,13 +138,19 @@ fn writes_no_commit(arguments: &[String]) -> bool {
 /// Whether the configuration lets a merge or cherry-pick start no program
 /// beyond what the local write proof already refuses. `commits` is false
 /// when every one of them stops before writing a commit, so none is signed.
-pub(super) fn inert(effective: &GitConfig, repository: &GitConfig, commits: bool) -> bool {
+pub(super) fn inert(
+    effective: &GitConfig,
+    repository: &GitConfig,
+    probe: &Probe,
+    commits: bool,
+) -> bool {
     use super::super::git_remote_ops::pull;
-    if commits {
-        pull::merge_inert(effective, repository)
-    } else {
-        pull::uncommitted_merge_inert(effective, repository)
-    }
+    probe.finds_the_system_true(effective)
+        && if commits {
+            pull::merge_inert(effective, repository)
+        } else {
+            pull::uncommitted_merge_inert(effective, repository)
+        }
 }
 
 #[cfg(test)]

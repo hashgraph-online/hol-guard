@@ -10,11 +10,11 @@
 use crate::pretool_git_session_ops::{executable_hook, git, session, Session};
 use std::path::PathBuf;
 
-const LOCAL_WRITE: &str = "native_exact_safe_git_local_write";
+pub(crate) const LOCAL_WRITE: &str = "native_exact_safe_git_local_write";
 const REFRESH: &str = "native_exact_safe_git_origin_refresh";
 
 /// The session plus `org/service-api`, a sibling repository of the cwd.
-fn sibling(label: &str) -> (Session, PathBuf) {
+pub(crate) fn sibling(label: &str) -> (Session, PathBuf) {
     let session = session(label);
     let service = session.org.join("service-api");
     std::fs::create_dir_all(&service).unwrap();
@@ -43,12 +43,17 @@ fn sibling(label: &str) -> (Session, PathBuf) {
     (session, service)
 }
 
-fn reason(session: &Session, command: &str, cwd: &std::path::Path) -> Option<String> {
+pub(crate) fn reason(session: &Session, command: &str, cwd: &std::path::Path) -> Option<String> {
     let result = session.evaluate_at(command, cwd);
     (result.minimum_action == "allow").then_some(result.reason_code)
 }
 
-fn assert_allowed(session: &Session, command: &str, cwd: &std::path::Path, expected: &str) {
+pub(crate) fn assert_allowed(
+    session: &Session,
+    command: &str,
+    cwd: &std::path::Path,
+    expected: &str,
+) {
     let result = session.evaluate_at(command, cwd);
     assert_eq!(
         (result.minimum_action == "allow").then_some(result.reason_code.as_str()),
@@ -59,11 +64,16 @@ fn assert_allowed(session: &Session, command: &str, cwd: &std::path::Path, expec
     );
 }
 
-fn assert_reviewed(session: &Session, command: &str, cwd: &std::path::Path) {
+pub(crate) fn assert_reviewed(session: &Session, command: &str, cwd: &std::path::Path) {
     assert_eq!(reason(session, command, cwd), None, "{command}");
 }
 
-fn configured(session: &Session, repository: &std::path::Path, key: &str, value: Option<&str>) {
+pub(crate) fn configured(
+    session: &Session,
+    repository: &std::path::Path,
+    key: &str,
+    value: Option<&str>,
+) {
     match value {
         Some(value) => git(&session.home, repository, &["config", key, value]),
         None => git(&session.home, repository, &["config", "--unset-all", key]),
@@ -158,62 +168,6 @@ fn merge_stays_reviewed_when_configuration_or_hooks_can_start_a_program() {
         assert_reviewed(&session, &pick, &cwd);
         std::fs::remove_file(path).unwrap();
     }
-}
-
-/// The driver that keeps the current side of a file starts nothing, and a
-/// merge that stops before its commit signs none.
-#[test]
-fn a_keep_this_side_driver_and_an_uncommitted_merge_stay_local_writes() {
-    let (session, service) = sibling("merge-keep-driver");
-    let cwd = session.primary.clone();
-    let sib = service.display();
-    let merge = format!("git -C {sib} merge origin/main --no-edit");
-    let pick = format!("git -C {sib} cherry-pick 36b51d1428");
-    let rebase = format!("git -C {sib} rebase origin/main");
-    let uncommitted = format!("git -C {sib} merge --no-commit --no-ff origin/main");
-    let fast_forward = format!("git -C {sib} merge --ff-only origin/main");
-    configured(&session, &service, "merge.ours.driver", Some("true"));
-    for command in [&merge, &pick, &rebase, &uncommitted] {
-        assert_allowed(&session, command, &cwd, LOCAL_WRITE);
-    }
-    assert!(reason(&session, &fast_forward, &cwd).is_some());
-    configured(&session, &service, "commit.gpgsign", Some("true"));
-    assert_allowed(&session, &uncommitted, &cwd, LOCAL_WRITE);
-    assert!(reason(&session, &fast_forward, &cwd).is_some());
-    for command in [
-        merge.clone(),
-        pick,
-        rebase,
-        format!("git -C {sib} merge --no-commit --commit origin/main"),
-        format!("{uncommitted} && {merge}"),
-        format!("git -C {sib} merge --ff-only --no-ff origin/main"),
-    ] {
-        assert_reviewed(&session, &command, &cwd);
-    }
-    configured(&session, &service, "commit.gpgsign", None);
-    for (key, value) in [
-        ("merge.ours.driver", "true; id"),
-        ("merge.verifySignatures", "true"),
-        ("filter.fixture.smudge", "id"),
-        ("gpg.program", "/tmp/gpg"),
-    ] {
-        configured(&session, &service, key, Some(value));
-        assert_reviewed(&session, &uncommitted, &cwd);
-        configured(&session, &service, key, None);
-    }
-    // A repository's copy of the user's own signing program chooses nothing.
-    let global = session.home.join(".gitconfig");
-    let own = std::fs::read_to_string(&global).unwrap_or_default();
-    std::fs::write(&global, format!("{own}\n[gpg]\n\tprogram = gpg\n")).unwrap();
-    configured(&session, &service, "gpg.program", Some("gpg"));
-    assert_allowed(&session, &uncommitted, &cwd, LOCAL_WRITE);
-    configured(&session, &service, "gpg.program", Some("./gpg"));
-    assert_reviewed(&session, &uncommitted, &cwd);
-    configured(&session, &service, "gpg.program", None);
-    let hook = service.join(".git/hooks/pre-merge-commit");
-    executable_hook(&hook);
-    assert_reviewed(&session, &uncommitted, &cwd);
-    std::fs::remove_file(hook).unwrap();
 }
 
 /// A start replays onto the upstream and checks it out first, so the hooks

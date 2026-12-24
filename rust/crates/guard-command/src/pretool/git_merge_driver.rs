@@ -4,9 +4,17 @@
 //! matches, and Git runs that command for each of them. The one value that
 //! starts nothing worth a review is `true`: Git's documentation gives it as
 //! the way to keep the current side of a file (`merge.ours.driver = true`).
-//! It exits without reading its input, and Git finds it on the search path
-//! that Git itself came from. Any other value, even `true %A` or a path that
-//! ends in `true`, still counts as a program.
+//! It exits without reading its input. Any other value, even `true %A` or a
+//! path that ends in `true`, still counts as a program.
+//!
+//! Git starts a command without shell characters itself, so this `true` is
+//! the first program of that name on the search path and not the shell's own.
+//! It has to come from a location the agent cannot plant a file in, the rule
+//! `git` itself is held to.
+
+use std::path::Path;
+
+use guard_contracts::GuardExecutionEnvironmentV1;
 
 use super::git_remote_config::GitConfig;
 
@@ -24,6 +32,33 @@ pub(in crate::pretool) fn starts_a_program(effective: &GitConfig) -> bool {
             && key.ends_with(".driver")
             && !values.iter().all(|value| keeps_the_current_side(value))
     })
+}
+
+/// Whether no driver is configured, or the `true` Git would start for one is
+/// the system's. [`starts_a_program`] refuses every other command.
+pub(in crate::pretool) fn finds_the_system_true(
+    effective: &GitConfig,
+    home: &Path,
+    cwd: &Path,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    let configured = effective.keys().any(|key| {
+        let key = key.to_ascii_lowercase();
+        key.starts_with("merge.") && key.ends_with(".driver")
+    });
+    !configured || system_true(home, cwd, execution_environment)
+}
+
+/// Whether the search path is one every directory reads alike and its first
+/// `true` is in a trusted location.
+pub(in crate::pretool) fn system_true(
+    home: &Path,
+    cwd: &Path,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    super::git_signature_helper::search_path(execution_environment).is_some()
+        && super::git_config_trust::trusted_command("true", home, cwd, execution_environment)
+            .is_some()
 }
 
 #[cfg(test)]

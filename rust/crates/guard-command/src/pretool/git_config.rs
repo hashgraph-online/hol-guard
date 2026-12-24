@@ -887,7 +887,8 @@ fn probe(
             key if key.starts_with("merge.") && key.ends_with(".driver") => {
                 operation == "merge-tree"
                     && !value.is_empty()
-                    && !super::git_merge_driver::keeps_the_current_side(value)
+                    && !(super::git_merge_driver::keeps_the_current_side(value)
+                        && super::git_merge_driver::system_true(&home, &cwd, execution_environment))
             }
             // A configured verification program (a very common developer
             // setting) runs only when signature verification is requested:

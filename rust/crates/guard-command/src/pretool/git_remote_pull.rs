@@ -233,6 +233,7 @@ pub(super) fn pull_inert(
         pager_enabled(effective, "merge") || (pull.fetches && pager_enabled(effective, "pull"));
     !routed
         && !paged
+        && probe.finds_the_system_true(effective)
         && !repository_lfs_program(repository)
         && !repository.contains_key("core.hookspath")
         && effective.get("core.hookspath").is_none_or(|values| {
