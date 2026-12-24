@@ -472,3 +472,7 @@ mod lent;
 #[cfg(target_os = "linux")]
 #[path = "contained_workspace_sink_entry_tmpdir_tests.rs"]
 mod tmpdir;
+
+#[cfg(target_os = "linux")]
+#[path = "contained_workspace_sink_entry_bash_tests.rs"]
+mod bash;

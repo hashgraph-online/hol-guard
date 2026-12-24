@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from ..native_contained_wrapper_plan import native_contained_wrapper_plan
+from ..native_restricted_pytest import restricted_native
 from .contained_authority import settled_authority
 from .contained_test_request import workspace_evidence
 from .host_steps import run_on_host
@@ -26,6 +27,13 @@ from .restricted_pytest_model import PYTEST_INVALID_COMMAND_REASON_CODE, Restric
 
 def _reject(message: str) -> RestrictedPytestError:
     return RestrictedPytestError(PYTEST_INVALID_COMMAND_REASON_CODE, message)
+
+
+def sandbox_shell() -> list[str]:
+    """The words the workspace sandbox puts before a text; on Linux Rust names a bash it trusts."""
+    if sys.platform != "linux":
+        return ["/bin/sh", "-c"]
+    return [str(word) for word in restricted_native("workspace_shell", {}, list)]
 
 
 def worktree_add_parts(command: str, *, workspace: Path, home: Path | None) -> tuple[str, str, Path | None] | None:
@@ -77,8 +85,10 @@ def run_worktree_add(
         != "allow"
     ):
         raise _reject("Guard could not prove the `git worktree add` again; nothing ran.")
+    shell = sandbox_shell()
     exit_code = run_on_host(
         add,
+        shell=shell,
         cwd=workspace,
         workspace=workspace,
         timeout_seconds=timeout_seconds,
@@ -93,6 +103,7 @@ def run_worktree_add(
         if workspace_evidence("host", settled_authority(authorize, rest)) == "allow":
             return run_on_host(
                 entered,
+                shell=shell,
                 cwd=workspace,
                 workspace=workspace,
                 timeout_seconds=timeout_seconds,

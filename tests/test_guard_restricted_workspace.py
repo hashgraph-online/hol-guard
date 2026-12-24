@@ -33,6 +33,14 @@ def receipt(**changes: object) -> dict[str, object]:
     return value | changes
 
 
+LINUX: dict[str, object] = {
+    "backend": "linux-bubblewrap",
+    "backend_executable": "/usr/bin/bwrap",
+    "executable": "/bin/bash",
+    "command": ["/bin/bash", "--posix", "-c", COMMAND],
+}
+
+
 def plan(workspace: Path, text: str = COMMAND, **changes: object) -> dict[str, object]:
     value: dict[str, object] = {
         "profile_version": "workspace-contained-v1",
@@ -354,7 +362,7 @@ def test_adapters_map_the_workspace_reason_to_its_profile(
 
 def test_linux_runs_in_an_overlay_and_applies_only_after_exit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    linux_plan = plan(tmp_path, backend="linux-bubblewrap", backend_executable="/usr/bin/bwrap")
+    linux_plan = plan(tmp_path, **LINUX)
     calls: list[tuple[str, dict[str, object]]] = []
     order: list[str] = []
 
@@ -391,9 +399,34 @@ def test_linux_runs_in_an_overlay_and_applies_only_after_exit(monkeypatch: pytes
     assert calls[2][1]["upper"] == argv_fields["upper"]
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["/bin/sh", "-c", COMMAND],
+        ["/bin/bash", "-c", COMMAND],
+        ["/bin/dash", "--posix", "-c", COMMAND],
+        ["/bin/bash", "--posix", "-c", COMMAND, "x"],
+        [COMMAND],
+        [],
+    ],
+)
+def test_a_linux_plan_with_another_shell_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
+    monkeypatch.setattr(workspace_sink, "grant_script_roots", lambda *args: [])
+    monkeypatch.setattr(workspace_sink, "read_grants_valid", lambda *args, **kwargs: True)
+    root = tmp_path.resolve()
+    for shell in ("/bin/bash", "/usr/bin/bash"):
+        good = plan(root, **{**LINUX, "command": [shell, "--posix", "-c", COMMAND]})
+        assert workspace_sink._validated_plan(good, COMMAND, root) is good
+    with pytest.raises(RestrictedPytestError):
+        workspace_sink._validated_plan(plan(root, **{**LINUX, "command": command}), COMMAND, root)
+
+
 def test_a_denied_overlay_change_fails_the_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    linux_plan = plan(tmp_path, backend="linux-bubblewrap", backend_executable="/usr/bin/bwrap")
+    linux_plan = plan(tmp_path, **LINUX)
     roots: list[Path] = []
 
     def fake_native(operation: str, fields: dict[str, object], expected: object) -> object:
@@ -424,7 +457,7 @@ LINKED = {"common": "/repo/.git", "admin": "/repo/.git/worktrees/report"}
 
 def test_a_linked_worktree_overlays_the_shared_git_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(workspace_sink, "_host_backend", lambda: "linux-bubblewrap")
-    linux_plan = plan(tmp_path, backend="linux-bubblewrap", backend_executable="/usr/bin/bwrap", linked_git=LINKED)
+    linux_plan = plan(tmp_path, **LINUX, linked_git=LINKED)
     calls: dict[str, dict[str, object]] = {}
 
     def fake_native(operation: str, fields: dict[str, object], expected: object) -> object:

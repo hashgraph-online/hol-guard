@@ -36,11 +36,22 @@ fn decision(root: &Path, harness: &str, command: &str) -> (String, String) {
     (result.minimum_action, result.reason_code)
 }
 
-/// Whether `/bin/sh` reads bash's `PIPESTATUS` array.
+/// Without a workspace sandbox no sink's shell reads the array.
+#[cfg(not(unix))]
 fn shell_reads_pipestatus() -> bool {
-    std::process::Command::new("/bin/sh")
-        .arg("-c")
-        .arg("false | true; printf %s \"${PIPESTATUS[0]}\"")
+    false
+}
+
+/// Whether the sink's shell reads bash's `PIPESTATUS` array.
+#[cfg(unix)]
+fn shell_reads_pipestatus() -> bool {
+    let Some(argv) = guard_command::restricted_pytest::workspace_shell_argv(
+        "false | true; printf %s \"${PIPESTATUS[0]}\"",
+    ) else {
+        return false;
+    };
+    std::process::Command::new(&argv[0])
+        .args(&argv[1..])
         .env_clear()
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -66,7 +77,7 @@ fn a_read_that_reports_its_status_is_allowed() {
     for harness in ["codex", "omp", "claude-code"] {
         for read in ["cat src/one.ts", "grep -n x src/one.ts", "ls src"] {
             for report in REPORTS {
-                // A stage's status is read only where `/bin/sh` has the array.
+                // A stage's status is read only where the sink's shell has the array.
                 if report.contains("PIPESTATUS") && !shell_reads_pipestatus() {
                     continue;
                 }
@@ -98,6 +109,35 @@ fn a_build_that_reports_its_status_runs_in_the_sandbox() {
         "make build; rc=$?; printf 'rc=%u\\n' \"$rc\"; echo \"$rc\"",
         "make build; rc=$?; echo \"rc=$rc\"; exit $rc",
         "make build; rc=$?; printf 'rc=%u\\n' \"${rc}\"; echo \"$rc\"",
+    ] {
+        assert_eq!(
+            decision(&root, "omp", command),
+            (
+                "sandbox-required".to_owned(),
+                "native_workspace_containment_required".to_owned()
+            ),
+            "{command}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// On Linux the sink's shell is bash even where `/bin/sh` is dash.
+#[test]
+fn a_build_that_reports_its_first_stage_runs_in_the_sandbox() {
+    if !guard_command::pretool::workspace_sandbox_available() {
+        return;
+    }
+    if cfg!(target_os = "linux") {
+        assert!(shell_reads_pipestatus());
+    }
+    if !shell_reads_pipestatus() {
+        return;
+    }
+    let root = fixture("first-stage");
+    for command in [
+        "make build 2>&1 | tail -5; echo \"${PIPESTATUS[0]}\"",
+        "./tool.sh | tail -5; echo \"${PIPESTATUS[0]}\"",
     ] {
         assert_eq!(
             decision(&root, "omp", command),
