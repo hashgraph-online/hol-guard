@@ -1,5 +1,9 @@
 name: Build verified Linux native command evaluators
 description: Share the exact native producer build with trusted cache warming.
+inputs:
+  prepare-directory:
+    description: Also write and check the public extension directory that the test jobs download.
+    default: "false"
 runs:
   using: composite
   steps:
@@ -70,17 +74,31 @@ runs:
       run: |
         test -x rust/target/release/guard-command-source
         test -x rust/target/release/hol-guard-runtime
+    - uses: ./.github/actions/setup-ci-python
+      if: inputs.prepare-directory == 'true'
+      with:
+        python-version: ${{ env.CI_PYTHON_VERSION }}
+        cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+        save-cache: "true"
     - name: Verify generated native command catalogs before pytest fan-out
       shell: bash
       env:
         EVENT_NAME: ${{ github.event_name }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        PREPARE_DIRECTORY: ${{ inputs.prepare-directory }}
       run: |
         arguments=(--compiler rust/target/release/guard-command-source)
         if [[ "$EVENT_NAME" == "pull_request" ]]; then
           arguments+=(--changed-from "$BASE_SHA")
         fi
-        python3 scripts/ci/verify_native_command_program.py "${arguments[@]}"
+        if [[ "$PREPARE_DIRECTORY" == "true" ]]; then
+          # One inventory serves both the catalog check and the directory.
+          HOL_GUARD_NATIVE=force \
+            HOL_GUARD_NATIVE_BINARY="$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" \
+            uv run --no-sync python scripts/ci/verify_native_command_program.py "${arguments[@]}" --prepare-directory
+        else
+          python3 scripts/ci/verify_native_command_program.py "${arguments[@]}"
+        fi
     - name: Save verified native command evaluators
       if: steps.evaluator-cache.outputs.cache-hit != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830

@@ -168,8 +168,8 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
             Ok(token) if store.decided(Some(token))? => {
                 let saved = saved_response(context, &store, &result, token)?;
                 if let Some(response) = saved {
-                    admit_if_accepted(context, &response);
-                    hand_approval_to_relay(context, &response);
+                    let handed = hand_approval_to_relay(context, &response);
+                    admit_if_accepted(context, &response, !handed);
                     parsed["harness_response"] = response;
                     return Ok(parsed);
                 }
@@ -183,7 +183,7 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
         // A site grant answers the review a saved exact decision left standing.
         if let Some(response) = site_grant::answer(context, &connection, &result, &site_selectors)?
         {
-            admit_if_accepted(context, &response);
+            admit_if_accepted(context, &response, !site_selectors.relay);
             parsed["harness_response"] = response;
             return Ok(parsed);
         }
@@ -198,15 +198,15 @@ pub(super) fn answer(edge: &[u8], context: &Context<'_>) -> Result<Value, HookDi
         }
         let response =
             render(context.harness, &allowed, "accepted").ok_or(HookDirectDefer::SavedDecision)?;
-        admit_if_accepted(context, &response);
+        admit_if_accepted(context, &response, true);
         parsed["harness_response"] = response;
         return Ok(parsed);
     }
     let (response, notice) = match consume::answer(context, &result, &exact, receipt, &artifact_id)?
     {
         Some(response) => {
-            admit_if_accepted(context, &response);
-            hand_approval_to_relay(context, &response);
+            let handed = hand_approval_to_relay(context, &response);
+            admit_if_accepted(context, &response, !handed);
             (response, None)
         }
         None => {
@@ -355,11 +355,12 @@ fn blocked_verdict(result: &Object, reason_code: &str, reason: &str) -> Object {
 /// (`native_admitted_call`).
 /// An answer that rests on an Allow once records it only once that approval
 /// is spent ([`consume::after_spend`]).
-fn admit_if_accepted(context: &Context<'_>, response: &Value) {
+/// Guard's relay records the step of a call left or handed to it, which is not `decided` here.
+fn admit_if_accepted(context: &Context<'_>, response: &Value, decided: bool) {
     if crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
         let (guard_home, harness) = (context.guard_home.to_owned(), context.harness.to_owned());
         let payload = context.payload.clone();
-        let live = live::call(context);
+        let live = decided.then(|| live::call(context)).flatten();
         consume::after_spend(move || {
             if let Some(call) = live {
                 call.acted_soon();
@@ -373,22 +374,17 @@ fn admit_if_accepted(context: &Context<'_>, response: &Value) {
 /// harness runs the server inside it (`relay_approved_call.rs`). Like the admission, a handoff
 /// resting on an Allow once waits for its spend, so a call the daemon answered first is never
 /// left claimable for the relay a second time.
-fn hand_approval_to_relay(context: &Context<'_>, response: &Value) {
+fn hand_approval_to_relay(context: &Context<'_>, response: &Value) -> bool {
     if !crate::native_admitted_call::accepted(response.get("approval_reuse_status")) {
-        return;
+        return false;
     }
     let launch = review_request::browser::HookLaunch {
         workspace: Some(context.workspace),
         home_dir: Some(context.home_dir),
     };
-    if let Some(approved) = site_grant::relay::approved_call(
-        context.harness,
-        context.payload,
-        context.guard_home,
-        launch,
-    ) {
-        consume::after_spend(move || approved.record());
-    }
+    site_grant::relay::approved_call(context.harness, context.payload, context.guard_home, launch)
+        .map(|approved| consume::after_spend(move || approved.record()))
+        .is_some()
 }
 
 pub(crate) fn render(harness: &str, verdict: &Object, status: &str) -> Option<Value> {

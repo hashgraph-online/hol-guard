@@ -7,7 +7,8 @@
 //! root test module, such as a folder that only holds several checkouts.
 //! Handing such a call to that planner ends in a refusal the user cannot
 //! approve, so the call keeps the review it had, which the general workspace
-//! sandbox then takes where it admits the directory.
+//! sandbox then takes where it admits the directory. Package hard links are
+//! not a reason to widen a mandatory read-only profile to workspace writes.
 use std::path::Path;
 
 /// Profiles the sink plans against the session directory itself.

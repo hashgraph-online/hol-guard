@@ -3,7 +3,7 @@
 //! A probe is the one fixed, read-only call a first-party profile declares (`pageProbe`), sent by
 //! the relay itself, never by the agent. Its answer is read the way any driver report is read
 //! first (`reported_page_url`). Drivers that have no `Page state` report answer their own
-//! read-only page call in one of three shapes, and only a probe's answer is read in these:
+//! read-only page call in one of four shapes, and only a probe's answer is read in these:
 //!
 //! - **Bare URL**: the whole answer is one text item holding one URL, as a "get URL" tool answers
 //!   (Browserbase's `browserbase_stagehand_get_url`).
@@ -15,6 +15,9 @@
 //!   anywhere in the text has to name that same URL, so page text that breaks out of the snapshot
 //!   fence to name another page leaves the page unknown. The text also has to pass the fence and
 //!   heading checks every report passes.
+//! - **Tab list**: a `### Result` heading and nothing but `- <n>: [<title>](<url>)` entries, one of
+//!   them marked `(current)` (Playwright MCP's `browser_tabs`). A page chooses its title and part
+//!   of its URL, so an entry that could be read two ways leaves the page unknown.
 //!
 //! An ordinary call's answer is never read in these shapes: a tool that prints page text (a
 //! console dump, an extraction) could answer with nothing but a URL the page chose.
@@ -54,6 +57,11 @@ pub(crate) fn probed_page_url(response: &Value) -> Option<String> {
         .or_else(|| json_state_url(text).filter(|url| is_page_url(url)))
         .or_else(|| {
             leading_list_url(text)
+                .filter(|url| is_page_url(url))
+                .map(str::to_owned)
+        })
+        .or_else(|| {
+            tab_list_url(text)
                 .filter(|url| is_page_url(url))
                 .map(str::to_owned)
         })
@@ -158,6 +166,43 @@ fn leading_list_url(text: &str) -> Option<&str> {
     let urls = unfenced_urls(text);
     let (lead, first) = *urls.first()?;
     (lead && urls.iter().all(|(_, url)| *url == first)).then_some(first)
+}
+
+/// The headings a tab list is answered under.
+const TAB_LIST_HEADINGS: [&str; 2] = ["Result", "Open tabs"];
+const CURRENT_TAB: &str = "(current) ";
+
+/// The URL of the one `(current)` entry of a tab list, when the whole text is that list.
+///
+/// A title can hold any text, `](https://other.example/)` included, so the current entry must hold
+/// the title's end and the URL's end exactly once. A line that is no entry, which a line break
+/// carried into a title would leave, rejects the list.
+fn tab_list_url(text: &str) -> Option<&str> {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    if !TAB_LIST_HEADINGS.contains(&heading_title(lines.next()?)?) {
+        return None;
+    }
+    let mut current = None;
+    for (position, line) in lines.enumerate() {
+        let (index, entry) = line.strip_prefix("- ")?.split_once(": ")?;
+        if index.parse::<usize>().ok()? != position {
+            return None;
+        }
+        let marked = entry.strip_prefix(CURRENT_TAB);
+        let (title, url) = marked
+            .unwrap_or(entry)
+            .strip_prefix('[')?
+            .strip_suffix(')')?
+            .split_once("](")?;
+        if marked.is_some() {
+            let plain = !title.contains("](") && !url.contains("](") && !url.contains(['(', ')']);
+            if current.is_some() || !plain {
+                return None;
+            }
+            current = Some(url);
+        }
+    }
+    current
 }
 
 #[cfg(test)]

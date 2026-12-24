@@ -221,7 +221,7 @@ const SETTINGS_SEARCH_INDEX: SettingSearchMatch[] = [
   { key: "clear_approvals", label: "Clear saved approvals", description: "Remove all stored allow or block decisions. Guard will ask again.", section: "maintenance" },
   { key: "clear_evidence", label: "Clear evidence log", description: "Permanently remove all recorded evidence. Cannot be undone.", section: "maintenance" },
   { key: "export_diagnostics", label: "Export diagnostics", description: "Download a JSON file with local Guard evidence for debugging.", section: "maintenance" },
-  { key: "repair_approval_center", label: "Repair approval center", description: "Reset the approval center locator when the link returns an error.", section: "maintenance" },
+  { key: "repair_guard", label: "Repair Guard", description: "Fix approval links that fail, hooks that time out, and apps that stay blocked.", section: "maintenance" },
 ];
 
 export function filterSettingsBySearch(query: string): SettingSearchMatch[] {

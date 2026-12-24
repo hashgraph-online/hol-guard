@@ -152,7 +152,9 @@ pub(crate) fn suggest_next_step(
             "Choose a narrower permitted read, such as a line range in one source file. \
              For a held write, check an independent task instead."
         }
-        "native_file_write_review" | "native_policy_reapproval_required" => {
+        "native_file_write_review"
+        | "native_policy_reapproval_required"
+        | "native_browser_reapproval_required" => {
             "Read a related test or draft the change in memory and check an independent task."
         }
         // Inventory overrides require review. Never suggest a custom store.

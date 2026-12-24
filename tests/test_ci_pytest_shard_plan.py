@@ -221,6 +221,14 @@ def test_full_corpus_process_timing_runs_serially_without_losing_other_report_ch
     assert nodes.count(timing_node) == 1
     # Use the existing short slice without shifting the other timing workloads.
     assert nodes.index(timing_node) % 4 == 1
+    # Both corpus runs take minutes, so one slice must never hold the two of them.
+    corpus_node = (
+        "tests/test_guard_command_corpus.py::"
+        "test_full_native_evaluation_matches_contract_and_reports_original_oracle_differences"
+    )
+    slices = len(jobs["scheduling-sensitive"]["strategy"]["matrix"]["slice"])
+    assert nodes.count(corpus_node) == 1
+    assert nodes.index(corpus_node) % slices != nodes.index(timing_node) % slices
     assert "-n" not in shlex.split(timing_step["run"])
     assert "scheduling-sensitive" in jobs["required"]["needs"]
 
@@ -405,9 +413,7 @@ def test_live_coverage_matrix_opens_every_generated_response_file(tmp_path: Path
         "jobs"
     ]
     planner = next(
-        step
-        for step in jobs["native-command-evaluators"]["steps"]
-        if step.get("uses") == "./.github/actions/plan-pytest"
+        step for step in jobs["pytest-shard-plan"]["steps"] if step.get("uses") == "./.github/actions/plan-pytest"
     )
     # shard-count is a `${{ env.NAME }}` expression referencing the workflow-level
     # env block; resolve it to the literal before int() so the placeholder is not
@@ -417,8 +423,8 @@ def test_live_coverage_matrix_opens_every_generated_response_file(tmp_path: Path
     env_match = re.fullmatch(r"\$\{\{\s*env\.([A-Z0-9_]+)\s*\}\}", raw_shard)
     count = int(workflow_env[env_match.group(1)]) if env_match else int(raw_shard)
     raw_indices = jobs["coverage"]["strategy"]["matrix"]["shard-index"]
-    assert raw_indices == "${{ fromJSON(needs.native-command-evaluators.outputs.shard-indices) }}"
-    assert jobs["native-command-evaluators"]["outputs"]["shard-count"] == "${{ steps.shard-indices.outputs.count }}"
+    assert raw_indices == "${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}"
+    assert jobs["pytest-shard-plan"]["outputs"]["shard-count"] == "${{ steps.shard-indices.outputs.count }}"
     assert planner["with"]["shard-count"] == "${{ env.CI_PYTEST_COVERAGE_SHARDS }}"
     indices = list(range(count))
     command = next(

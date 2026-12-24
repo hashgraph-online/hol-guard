@@ -24,8 +24,7 @@ const MAX_LOADED_ENTRIES: usize = 128;
 const MAX_EVENT_BYTES: u64 = 2048;
 const MAX_INCIDENT_SCAN: usize = MAX_LIFECYCLE_ENTRIES + MAX_RECOVERY_ENTRIES + 256;
 const MAX_INCIDENT_ENTRIES: usize = 20;
-/// How many recent lifecycle records a starting daemon reads to find the
-/// daemons before it that stopped without saying why.
+/// Recent records a starting daemon reads to find ones that stopped silently.
 const MAX_PREDECESSOR_SCAN: usize = 256;
 const MAX_LOCATION_BYTES: usize = 96;
 
@@ -51,7 +50,7 @@ const STARTED_EVENTS: [&str; 7] = [
     "reconcile_deferred",
 ];
 /// Records also written to `logs/daemon.log`, where people look first.
-const LOGGED_EVENTS: [&str; 10] = [
+const LOGGED_EVENTS: [&str; 11] = [
     "published",
     "ready",
     "reconcile_deferred",
@@ -61,6 +60,7 @@ const LOGGED_EVENTS: [&str; 10] = [
     "shutdown_requested",
     "unclean_exit_detected",
     "repair_requested",
+    "publishers_restarted",
     "leftover_left_alone",
 ];
 

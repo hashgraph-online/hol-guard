@@ -57,7 +57,7 @@ pub(super) use tree::{
 };
 #[cfg(test)]
 pub(super) use walk_memo::{count_walk, take_walks};
-pub(super) use walk_memo::{memoized_keyed, memoized_proof, with_walk_memo};
+pub(super) use walk_memo::{memoized_cleared, memoized_keyed, memoized_proof, with_walk_memo};
 
 /// Whether no step of `model` creates a filesystem entry.
 ///

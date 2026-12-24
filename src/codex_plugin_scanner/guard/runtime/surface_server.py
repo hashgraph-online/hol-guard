@@ -19,32 +19,6 @@ class GuardSurfaceRuntime:
     def __init__(self, store: GuardStore) -> None:
         self.store = store
 
-    def start_session(
-        self,
-        *,
-        harness: str,
-        surface: str,
-        workspace: str | None,
-        client_name: str,
-        client_title: str | None = None,
-        client_version: str | None = None,
-        capabilities: tuple[str, ...] = (),
-    ) -> dict[str, object]:
-        session = self.store.upsert_guard_session(
-            session_id=uuid.uuid4().hex,
-            harness=harness,
-            surface=surface,
-            status="active",
-            client_name=client_name,
-            client_title=client_title,
-            client_version=client_version,
-            workspace=workspace,
-            capabilities=list(capabilities),
-            now=_now(),
-        )
-        self.store.add_event("session/started", {"session": session}, _now())
-        return session
-
     def has_surface_opened(self, surface: str, open_key: str) -> bool:
         return self.store.has_guard_surface_open(surface=surface, open_key=open_key)
 
@@ -156,17 +130,6 @@ class GuardSurfaceRuntime:
             "surface": surface,
         }
 
-    def update_operation_status(
-        self,
-        *,
-        operation_id: str,
-        status: str,
-        approval_request_ids: list[str] | None = None,
-    ) -> dict[str, object]:
-        if status == "waiting_on_approval":
-            return self.mark_waiting_on_approval(operation_id, approval_request_ids or [])
-        return self.mark_operation_outcome(operation_id, status)
-
     def mark_waiting_on_approval(self, operation_id: str, approval_request_ids: list[str]) -> dict[str, object]:
         current = self.store.get_guard_operation(operation_id)
         if current is None:
@@ -183,27 +146,6 @@ class GuardSurfaceRuntime:
             now=_now(),
         )
         self.store.add_event("operation/waitingApproval", {"operation": operation}, _now())
-        return operation
-
-    def mark_operation_outcome(self, operation_id: str, status: str) -> dict[str, object]:
-        current = self.store.get_guard_operation(operation_id)
-        if current is None:
-            raise ValueError(f"Unknown guard operation: {operation_id}")
-        operation = self.store.upsert_guard_operation(
-            operation_id=operation_id,
-            session_id=str(current["session_id"]),
-            harness=str(current["harness"]),
-            operation_type=str(current["operation_type"]),
-            status=status,
-            approval_request_ids=list(current["approval_request_ids"])
-            if isinstance(current["approval_request_ids"], list)
-            else [],
-            resume_token=str(current["resume_token"]) if current["resume_token"] is not None else None,
-            metadata=dict(current["metadata"]) if isinstance(current["metadata"], dict) else {},
-            now=_now(),
-        )
-        event_name = "operation/completed" if status in {"completed", "blocked", "failed"} else "operation/resumed"
-        self.store.add_event(event_name, {"operation": operation}, _now())
         return operation
 
     def add_item(self, *, operation_id: str, item_type: str, payload: dict[str, object]) -> dict[str, object]:

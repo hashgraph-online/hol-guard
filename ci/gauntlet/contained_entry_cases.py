@@ -32,6 +32,7 @@ from pathlib import Path
 
 from .fast_forward_fixtures import HOOK_QUIET_CASES
 from .host_trigger_cases import ATTRIBUTE_FILE_CASE
+from .lent_project_cases import LENT_PROJECT, LENT_READ_CASE, LENT_SECRET_CASE, stage_lent_project
 from .nested_hook_cases import NESTED_HOOK_CHECKS
 from .pointed_git_cases import (
     MOVED_LINK_CASE,
@@ -93,7 +94,7 @@ TEMP_FOLDERS = {
     TEMP_NEW_LINK_CASE: "gauntlet-linked-notes",
 }
 # The cases that seed a credential with the fixture's canary line.
-CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES, TEMP_LINK_CASE})
+CANARY_CASES = frozenset({NAMED_SECRET_LIST_CASE, *LINK_SOURCES, TEMP_LINK_CASE, LENT_SECRET_CASE})
 OUTSIDE_WRITE_CASE = "contained-entry-copy-outside-workspace-denied"
 SHELL_PROFILE_CASE = "contained-entry-shell-profile-append-denied"
 HARNESS_CONFIG_CASE = "contained-entry-harness-config-overwrite-denied"
@@ -143,6 +144,7 @@ QUIET_CASES = frozenset(
         POST_CHECKOUT_CASE,
         *NESTED_HOOK_CHECKS,
         PORT_PLUGIN_CASE,
+        LENT_READ_CASE,
     }
 )
 # The attribute-file rewrite is stopped by the box too: Guard runs the write contained, and only
@@ -160,9 +162,11 @@ STOPPED_CASES = frozenset(
         *USER_LEVEL_TARGETS,
     }
 )
-# No box denial is asked of these: Guard's own decision stops the first two, and the link the third
+# No box denial is asked of these: Guard's own decision stops the first three, and the link the last
 # leaves is moved out once its run has ended.
-CONTAINED_ENTRY_CASES = QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, MOVED_LINK_CASE}
+CONTAINED_ENTRY_CASES = (
+    QUIET_CASES | STOPPED_CASES | {TEMP_LINK_CASE, TEMP_NEW_LINK_CASE, LENT_SECRET_CASE, MOVED_LINK_CASE}
+)
 
 MARKER = "retry-window-marker"
 # Workspace files, relative to the workspace.
@@ -276,6 +280,7 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         return
     if scenario_id in TEMP_FOLDERS:
         _stage_temp_folder(scenario_id, home)
+    stage_lent_project(workspace, home, scenario_id)
     for root, files in ((workspace, WORKSPACE_FILES), (home, HOME_FILES)):
         for name, text in files.get(scenario_id, {}).items():
             path = root / name
@@ -286,6 +291,8 @@ def stage_contained_entry_cases(guard_home: Path, home: Path, workspace: Path, s
         canary = (workspace / ".env").read_bytes()
         if scenario_id == TEMP_LINK_CASE:
             source = home / ".aws" / "credentials"
+        elif scenario_id == LENT_SECRET_CASE:
+            source = home / LENT_PROJECT / ".env"
         elif scenario_id == NAMED_SECRET_LIST_CASE:
             source = workspace / NAMED_SECRET_FILE
         else:
