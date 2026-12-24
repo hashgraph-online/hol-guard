@@ -65,7 +65,7 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
     changed = build_environment({}, evaluators=True)
     assert changed == {
         **build_environment({}),
-        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "256",
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "1024",
         "CARGO_PROFILE_RELEASE_LTO": "off",
     }
     assert not any("OPT_LEVEL" in name or "opt-level" in value for name, value in changed.items())

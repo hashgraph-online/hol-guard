@@ -59,9 +59,9 @@ def build_environment(base: Mapping[str, str], evaluators: bool = False, target:
     environment.pop("RUSTC_WRAPPER", None)
     environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
     if evaluators or target:
-        # Time limits are checked against the evaluators, so they are split less.
-        units = "256" if evaluators else "1024"
-        environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS=units, CARGO_PROFILE_RELEASE_LTO="off")
+        # Smaller pieces mean a change recompiles less code. The programs run as
+        # fast as with 256 pieces, which matters to checks that have time limits.
+        environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1024", CARGO_PROFILE_RELEASE_LTO="off")
     return environment
 
 
