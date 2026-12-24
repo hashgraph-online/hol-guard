@@ -210,8 +210,7 @@ mod tests {
     // original HardRequirement and /proc assertion below.
     fn test_abi3_available() -> bool {
         use super::{
-            Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreatedAttr,
-            RulesetStatus, ABI,
+            Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetStatus, ABI,
         };
         if !matches!(std::env::consts::ARCH, "x86_64" | "aarch64") {
             return false;
