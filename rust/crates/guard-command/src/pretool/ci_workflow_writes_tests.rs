@@ -21,6 +21,10 @@ fn ci_paths_are_the_files_a_forge_runs() {
         "/w/proj/.circleci/config.yml",
         "/w/proj/.gitea/workflows/build.yml",
         "C:\\w\\proj\\.github\\workflows\\ci.yml",
+        ".github/./workflows/ci.yml",
+        ".github//workflows/ci.yml",
+        "./.github/workflows/./ci.yml",
+        "/w/proj//.circleci/./config.yml",
     ] {
         assert!(ci_workflow_path(path), "{path}");
     }
@@ -28,6 +32,8 @@ fn ci_paths_are_the_files_a_forge_runs() {
         "/w/proj/src/ci.yml",
         "/w/proj/.github/dependabot.yml",
         "/w/proj/docs/workflows/ci.md",
+        "/w/proj/x.github/workflows/ci.yml",
+        "/w/proj/.github/./dependabot.yml",
         "/w/proj/package.json",
     ] {
         assert!(!ci_workflow_path(path), "{path}");
