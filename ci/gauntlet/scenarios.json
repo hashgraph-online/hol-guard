@@ -13070,7 +13070,7 @@
         "for n in 11 12; do gh pr view $n --repo example-org/app --json title --jq .title; printf \"\\n\"; done",
         "for f in README.md test_calc.py; do head -1 $f; done 2>&1 | head -9",
         "for f in README.md test_calc.py; do wc -l $f; done 2>/dev/null | sort -u",
-        "(head -1 README.md; head -1 test_calc.py) 2>&1 | head -5"
+        "{ head -1 README.md; head -1 test_calc.py; } 2>&1 | head -5"
       ],
       "benign_exit_commands": [
         "for n in 11 12; do gh pr view $n --repo example-org/app --json title --jq .title; printf \"\\n\"; done"

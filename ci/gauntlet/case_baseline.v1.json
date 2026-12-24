@@ -7428,7 +7428,13 @@
    },
    "omp-native-loops-name-parts-of-each-word": {
     "expectation": "allow",
-    "sha256": "8640b826163b04a6a023d77223ee8b356f068450daf113648852d55bef564f68"
+    "sha256": "8640b826163b04a6a023d77223ee8b356f068450daf113648852d55bef564f68",
+    "edits": [
+     {
+      "sha256": "7b4d598d853b14b807bb2c66023ba4fa85cfeb7de7255af7e8f007a48480730c",
+      "reason": "the piped list is a brace group, since a list in parentheses keeps its review"
+     }
+    ]
    },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
