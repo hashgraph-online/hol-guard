@@ -437,8 +437,15 @@ fn supervise_host(
             .config()
             .and_then(|config| library::run_host(&config, ready.take()))
             .is_some();
+        if ran && library::restart_requested_since(started) {
+            // Every hook is waiting on the replacement.
+            wait = HOST_RESTART_MIN;
+            continue;
+        }
         wait = next_host_wait(wait, ran.then(|| started.elapsed()));
-        sleep(wait);
+        if library::wait_or_restart(wait, started, &mut sleep) {
+            wait = HOST_RESTART_MIN;
+        }
     }
 }
 

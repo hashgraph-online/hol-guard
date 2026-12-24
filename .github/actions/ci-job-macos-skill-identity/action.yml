@@ -64,6 +64,17 @@ runs:
         tests/test_gemini_skill_directory_identity.py tests/test_antigravity_adapter.py tests/test_guard_aibom_detection.py
         tests/test_guard_aibom_content_upload_batches.py tests/test_guard_aibom_skill_directory_identity.py --tb=short
       shell: bash
+    - name: Install the search tool the gate cases run
+      # The runner image has no ripgrep, and a search is boxed only where its
+      # program is installed: without it every search case is reviewed.
+      if: inputs.suite == 'gates'
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+        HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      run: |
+        command -v rg >/dev/null || brew install ripgrep
+        rg --version | head -n 1
+      shell: bash
     - name: Benign false-positive and Gauntlet replay gates on macOS
       # Linux CI decides stale pending markers; this run catches cases that
       # are reviewed only on macOS, where the sandbox and paths differ.

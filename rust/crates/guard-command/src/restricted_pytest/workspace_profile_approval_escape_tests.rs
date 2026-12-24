@@ -106,7 +106,7 @@ fn the_runs_guard_home_keeps_its_daemon_port_out_of_the_profile() {
         cwd: workspace,
         private_root: root.join("private"),
         guard_home: Some(home),
-        command: vec!["/bin/sh".into(), "-c".into(), serving(port)],
+        command: crate::restricted_pytest::workspace_shell_argv(&serving(port)).unwrap(),
         ..Input::default()
     };
     let profile =
@@ -115,7 +115,7 @@ fn the_runs_guard_home_keeps_its_daemon_port_out_of_the_profile() {
     // The same launch with another port does reach the profile, so the
     // refusal above is the home's doing.
     let other = Input {
-        command: vec!["/bin/sh".into(), "-c".into(), serving(4173)],
+        command: crate::restricted_pytest::workspace_shell_argv(&serving(4173)).unwrap(),
         ..input
     };
     let profile =

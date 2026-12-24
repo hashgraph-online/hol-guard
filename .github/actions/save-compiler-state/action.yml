@@ -25,7 +25,7 @@ runs:
         mkdir -p "$RUNNER_TEMP/saved-compiler-state"
         if grep -q '^saved=true' "$GITHUB_OUTPUT"; then
           # Cargo compares file times, so keep them exact. One job may save two states.
-          tar --format=posix -cf - -C "$DIRECTORY" .fingerprint build deps incremental |
+          tar --format=posix -cf - -C "$DIRECTORY" .fingerprint build deps incremental source-ids.json |
             zstd -q -f -T0 -3 -o "$RUNNER_TEMP/saved-compiler-state/state.tar.zst"
           ls -l "$RUNNER_TEMP/saved-compiler-state"
         fi

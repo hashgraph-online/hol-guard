@@ -2,8 +2,9 @@
 
 The compiler can reuse the work of an earlier build when it still has that
 build's incremental state, so main saves the state of the same build and ordinary
-pull requests start from it. Cargo and rustc check every reused piece against the
-current source; missing or stale state only makes the build slower.
+pull requests start from it. Files are dated by content first, so Cargo rebuilds
+exactly the crates whose inputs differ, and rustc checks every piece it reuses
+against the current source. Missing or stale state only makes the build slower.
 
 On macOS and Windows the two largest crates are not optimized. The Linux
 evaluators keep the optimization level, because the gates review real commands
@@ -32,6 +33,7 @@ from typing import IO, NamedTuple
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.compiler_state import remove_state
+from scripts.ci.source_ids import date_sources
 
 LARGE_CRATES = ("guard-command", "hol-guard-runtime")
 MANIFEST = "rust/Cargo.toml"
@@ -39,6 +41,7 @@ TARGET_DIRECTORY = Path("rust/target")
 RELEASE = TARGET_DIRECTORY / "release"
 RUNTIME = "hol-guard-runtime"
 LOST_SESSION = "failed to create dependency graph"
+RETRY = Path(__file__).resolve().with_name("rustc_retry.py")
 
 
 def build_command(evaluators: bool = False, target: str = "") -> list[str]:
@@ -62,6 +65,10 @@ def build_environment(base: Mapping[str, str], evaluators: bool = False, target:
         # Smaller pieces mean a change recompiles less code. The programs run as
         # fast as with 256 pieces, which matters to checks that have time limits.
         environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1024", CARGO_PROFILE_RELEASE_LTO="off")
+    if target:
+        # Only macOS builds for another platform, and only there can the compiler
+        # lose its session.
+        environment["RUSTC_WORKSPACE_WRAPPER"] = str(RETRY)
     return environment
 
 
@@ -121,12 +128,20 @@ def build_from_state(
 def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, target: str = "") -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
     command = build_command(evaluators, target)
+    profiles = [root / RELEASE]
+    if target:
+        profiles.append(root / TARGET_DIRECTORY / target / "release")
+    try:
+        print(f"Files unchanged since main saved its state: {date_sources(root, profiles)}", flush=True)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"::warning::Comparing files with the saved state failed ({type(error).__name__}).", flush=True)
+        for profile in profiles:
+            remove_state(profile)
     outcome = build_from_state(command, root, build_environment(environment, evaluators, target))
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)
-        remove_state(root / RELEASE)
-        if target:
-            remove_state(root / TARGET_DIRECTORY / target / "release")
+        for profile in profiles:
+            remove_state(profile)
         outcome = run(command, root, environment)
     if outcome.code == 0 and target:
         # Callers expect the program where a build for the host leaves it.

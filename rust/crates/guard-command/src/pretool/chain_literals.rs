@@ -42,7 +42,7 @@ use shell_variable::{modifies_in_place, ordinary_shell_variable};
 #[path = "chain_literals_timeout.rs"]
 mod timeout;
 #[path = "chain_literals_unused.rs"]
-mod unused;
+pub(crate) mod unused;
 #[path = "chain_literals_worktree.rs"]
 mod worktree;
 
@@ -459,12 +459,13 @@ fn substitute_in(
                         rebinding_free(&chars, word, &stage[leading + 1..], seen, budget)?;
                     }
                 }
-                // `git` is a program, never a shell builtin, so none of its
+                // `git` and `gh` are programs, never shell builtins, so none of their
                 // words can name a shell variable for it to set: the
                 // `worktree` in `git worktree add` leaves a `worktree=` literal
-                // bound.
+                // bound, and `--json` in `gh pr view $n --json state` no `n=`.
                 let program = stage.get(leading).is_some_and(|&(start, end)| {
-                    chars[start..end].iter().collect::<String>() == "git"
+                    let name: String = chars[start..end].iter().collect();
+                    matches!(name.as_str(), "git" | "gh")
                 });
                 // Words expand before the prefix settings apply, so they see
                 // the bindings that came before this command.

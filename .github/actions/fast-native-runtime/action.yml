@@ -26,6 +26,16 @@ runs:
         python=$(command -v python || command -v python3)
         echo "python=$python" >> "$GITHUB_OUTPUT"
         "$python" scripts/refresh_extension_artifacts.py --trust-only
+    # Installing it takes a while on macOS, so do it while the state downloads.
+    - name: Start installing the pinned Rust toolchain on macOS
+      if: runner.os == 'macOS'
+      shell: bash
+      run: |
+        {
+          # A failure here is not final: the step below installs it again.
+          rustup toolchain install 1.89.0 --profile minimal --target aarch64-apple-darwin || true
+          echo done > "$RUNNER_TEMP/toolchain-status"
+        } < /dev/null > "$RUNNER_TEMP/toolchain.log" 2>&1 &
     # The compiler checks what it reuses, so older state is safe. Main builds its
     # state from nothing, so files for removed dependencies never pile up.
     # macOS compiles for another platform than its own, so Cargo keeps the build
@@ -36,15 +46,19 @@ runs:
       with:
         family: ${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
         directory: ${{ runner.os == 'macOS' && 'rust/target/aarch64-apple-darwin/release' || 'rust/target/release' }}
-    - name: Restore main's compiler state for the macOS build tools
-      if: inputs.save-state != 'true' && runner.os == 'macOS'
-      uses: ./.github/actions/restore-compiler-state
-      with:
-        family: runtime-build-tools
-        directory: rust/target/release
+        second-family: ${{ runner.os == 'macOS' && 'runtime-build-tools' || '' }}
+        second-directory: ${{ runner.os == 'macOS' && 'rust/target/release' || '' }}
     - name: Install pinned Rust toolchain
       shell: bash
       run: |
+        if [ "$RUNNER_OS" = macOS ]; then
+          for _ in $(seq 300); do
+            if [ -s "$RUNNER_TEMP/toolchain-status" ]; then break; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/toolchain.log"
+        fi
+        # Finishes at once when the step above installed everything.
         rustup toolchain install 1.89.0 --profile minimal
         rustup default 1.89.0
         if [ "$RUNNER_OS" = macOS ]; then rustup target add aarch64-apple-darwin; fi

@@ -59,6 +59,8 @@ GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
 GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
 # Loops over pull requests, among loops that name a part of each word.
 GITHUB_LOOP_NAMES_CASE = "omp-native-loops-name-parts-of-each-word"
+# Reads a pull request and runs behind settings the GitHub CLI never looks at.
+GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -86,6 +88,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_LOOKED_UP_ID_CASE,
         GITHUB_NARROWED_READ_CASE,
         GITHUB_LOOP_NAMES_CASE,
+        GITHUB_BEHIND_A_SETTING_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )

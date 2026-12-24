@@ -127,12 +127,19 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
     for required in (
         "CARGO_PROFILE_RELEASE_LTO",
         "CARGO_PROFILE_RELEASE_CODEGEN_UNITS",
+        "outputs.sources",
+    ):
+        assert required in key
+    assert "scripts.ci.source_ids " in identify["run"]
+    for source in (
+        "'rust/**'",
         "'.cargo/**'",
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
+        "'scripts/ci/source_ids.py'",
     ):
-        assert required in key
-    assert ".github/workflows/ci.yml" not in key
+        assert source in identify["run"]
+    assert ".github/workflows/ci.yml" not in key + identify["run"]
     assert "restore-keys" not in restore["with"]
 
     build = next(step for step in steps if step.get("name", "").startswith("Build the "))

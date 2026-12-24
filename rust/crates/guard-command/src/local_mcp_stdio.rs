@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
-use std::io::{Read, Write};
+use std::io::Read;
 #[cfg(unix)]
 use std::os::unix::process::CommandExt;
 #[cfg(windows)]
@@ -40,6 +40,10 @@ const _MAX_QUEUE: usize = 256;
 const _MAX_SKILL_METADATA: usize = 512_000;
 const _SKILL_EXTENSION: &str = "io.modelcontextprotocol/skills";
 const _MIN_SKILLS_VERSION: (i64, u32, u32) = (2026, 7, 28);
+
+#[path = "local_mcp_stdio_outbox.rs"]
+mod outbox;
+use outbox::{bounded_cursor, bounded_reply_id, ProbeOutbox};
 
 /// `is_strict_package_mcp_launcher` (`local_mcp_probe.py:100`) — restricted
 /// resolver surface that may invoke a shim package.
@@ -428,6 +432,10 @@ pub fn resolve_argv_from_tokens(tokens: &[String], cwd: &Path) -> Option<Vec<Str
         resolved = which(Path::new(first).file_name()?.to_str()?, &search_path)?;
     } else if Path::new(first).is_absolute() {
         resolved = first.clone();
+    } else if first.contains('/') || (cfg!(windows) && first.contains('\\')) {
+        // A path is read from `cwd`, never searched for. It is made absolute because the probe
+        // starts the server in a folder of its own.
+        resolved = launcher_at(&cwd.join(first))?;
     } else {
         match which(first, &search_path) {
             Some(found) => resolved = found,
@@ -436,15 +444,28 @@ pub fn resolve_argv_from_tokens(tokens: &[String], cwd: &Path) -> Option<Vec<Str
                 if !candidate.is_file() {
                     return None;
                 }
-                resolved = candidate.display().to_string();
+                resolved = candidate.to_str()?.to_owned();
             }
         }
     }
     let mut argv = vec![resolved];
     for token in &tokens[1..] {
-        argv.push(absolute_existing_path(token, cwd));
+        argv.push(absolute_existing_path(token, cwd)?);
     }
     Some(argv)
+}
+
+/// The launcher a path names. On Windows each `PATHEXT` extension is tried, so `.\server` finds
+/// `server.exe`. A path that is not valid Unicode is refused: the probe takes its command as text,
+/// and a replaced character would name another file.
+fn launcher_at(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    crate::mcp_decision::launcher_file_names(name)
+        .iter()
+        .map(|file| path.with_file_name(file))
+        .find(|candidate| candidate.is_file())?
+        .to_str()
+        .map(str::to_owned)
 }
 
 /// `shutil.which` equivalent over an explicit `search_path`: entries split
@@ -467,7 +488,7 @@ fn which(name: &str, search_path: &str) -> Option<String> {
         for file in &names {
             let candidate = dir.join(file);
             if candidate.is_file() {
-                return Some(candidate.display().to_string());
+                return candidate.to_str().map(str::to_owned);
             }
         }
     }
@@ -475,18 +496,20 @@ fn which(name: &str, search_path: &str) -> Option<String> {
 }
 
 /// `_absolute_existing_path` (`local_mcp_probe.py:216`).
-fn absolute_existing_path(token: &str, cwd: &Path) -> String {
+fn absolute_existing_path(token: &str, cwd: &Path) -> Option<String> {
     if token.starts_with('-') || token.starts_with('@') || token.contains("://") {
-        return token.to_owned();
+        return Some(token.to_owned());
     }
     let path = Path::new(token);
     if path.is_absolute() {
-        return token.to_owned();
+        return Some(token.to_owned());
     }
     let candidate = cwd.join(token);
     match candidate.canonicalize() {
-        Ok(resolved) if candidate.exists() => resolved.display().to_string(),
-        _ => token.to_owned(),
+        // The probe takes UTF-8 argv. Do not replace bytes in a file name
+        // or silently pass a relative argument from a different directory.
+        Ok(resolved) if candidate.exists() => resolved.to_str().map(str::to_owned),
+        _ => Some(token.to_owned()),
     }
 }
 
@@ -495,7 +518,9 @@ fn absolute_existing_path(token: &str, cwd: &Path) -> String {
 // ---------------------------------------------------------------------------
 
 struct RpcSession {
-    stdin: std::process::ChildStdin,
+    /// Messages for the server's input. A thread writes them, so a server that stops reading cannot
+    /// hold up a deadline or a cancellation. The controller never waits on the pipe writer.
+    outbox: ProbeOutbox,
     inbox: mpsc::Receiver<Value>,
     catalog_generation: u64,
     cancellation: Arc<AtomicBool>,
@@ -508,14 +533,15 @@ impl RpcSession {
     fn spawn(child: &mut Child, cancellation: Arc<AtomicBool>) -> Option<RpcSession> {
         let stdin = child.stdin.take()?;
         let stdout = child.stdout.take()?;
+        let outbox = ProbeOutbox::spawn(stdin)?;
         let (tx, rx) = mpsc::channel::<Value>();
         let output_ended = Arc::new(AtomicBool::new(false));
         let drain_ended = Arc::clone(&output_ended);
-        let drain = thread::spawn(move || {
-            drain_stream(stdout, tx, &drain_ended);
-        });
+        let drain = thread::Builder::new()
+            .spawn(move || drain_stream(stdout, tx, &drain_ended))
+            .ok()?;
         Some(RpcSession {
-            stdin,
+            outbox,
             inbox: rx,
             catalog_generation: 0,
             cancellation,
@@ -530,18 +556,14 @@ impl RpcSession {
     }
 
     fn write(&mut self, message: &Value) {
-        let payload = serde_json::to_vec(message).unwrap_or_default();
-        let mut framed = payload;
-        framed.push(b'\n');
-        let _ = self.stdin.write_all(&framed);
-        let _ = self.stdin.flush();
+        self.outbox.write(message);
     }
 
     /// Bounded read: block up to `timeout` for the next message.
     fn read(&mut self, timeout: Duration) -> Option<Value> {
         let deadline = Instant::now() + timeout;
         loop {
-            if self.cancellation.load(Ordering::Acquire) {
+            if self.cancellation.load(Ordering::Acquire) || self.outbox.failed() {
                 return None;
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -552,7 +574,12 @@ impl RpcSession {
                 .inbox
                 .recv_timeout(remaining.min(Duration::from_millis(50)))
             {
-                Ok(message) => return Some(message),
+                Ok(message) => {
+                    if self.cancellation.load(Ordering::Acquire) || self.outbox.failed() {
+                        return None;
+                    }
+                    return Some(message);
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return None,
             }
@@ -843,8 +870,8 @@ fn _await_result(session: &mut RpcSession, request_id: i64, deadline: Instant) -
 
 fn reply_server_request(session: &mut RpcSession, message: &Value) {
     let method = message.get("method").and_then(Value::as_str);
-    let req_id = message.get("id").cloned();
-    if method.is_none() || req_id.is_none() || req_id == Some(Value::Null) {
+    let req_id = bounded_reply_id(message.get("id"));
+    if method.is_none() || req_id.is_none() {
         return;
     }
     if message.get("result").is_some() || message.get("error").is_some() {
@@ -1076,16 +1103,19 @@ fn exchange_tools_list(
         let remaining = MAX_MCP_PROBE_TOOLS.saturating_sub(collected.len());
         collected.extend(page.iter().take(remaining).cloned());
         seen_names.extend(page_names);
-        let next_cursor = result.get("nextCursor");
-        let next_cursor = match next_cursor {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) => Some(s.clone()),
-            Some(_) => partial!("invalid_cursor"),
+        let next_cursor = match bounded_cursor(result.get("nextCursor")) {
+            Ok(cursor) => cursor,
+            Err(()) => partial!("invalid_cursor"),
         };
         if page.len() > remaining {
             partial!("tool_limit");
         }
         if next_cursor.is_none() {
+            // A peer can send a final response ahead of the pipe writer. Do
+            // not claim complete evidence on merely enqueued requests/replies.
+            if !session.outbox.finish(deadline, &session.cancellation) {
+                partial!("transport_failed");
+            }
             let mut complete = catalog.clone();
             complete.tools = collected;
             complete.complete = true;
@@ -1291,14 +1321,12 @@ fn append_skill_metadata(
         if !complete {
             break;
         }
-        let next = result.get("nextCursor");
-        let next = match next {
-            None | Some(Value::Null) => None,
-            Some(Value::String(s)) => Some(s.clone()),
-            Some(_) => {
+        let next = match bounded_cursor(result.get("nextCursor")) {
+            Ok(cursor) => cursor,
+            Err(()) => {
                 complete = false;
                 reason = Some("invalid_skills_result".to_owned());
-                None
+                break;
             }
         };
         match next {
@@ -1317,6 +1345,10 @@ fn append_skill_metadata(
     if cursor.is_some() && complete {
         complete = false;
         reason = Some("skill_page_limit".to_owned());
+    }
+    if complete && !session.outbox.finish(deadline, &session.cancellation) {
+        complete = false;
+        reason = Some("skill_discovery_failed".to_owned());
     }
     let mut public: Vec<Value> = Vec::new();
     let mut size = 0usize;
