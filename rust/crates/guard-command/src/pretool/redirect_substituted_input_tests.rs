@@ -159,6 +159,20 @@ fn a_name_in_the_command_words_is_kept() {
     }
 }
 
+/// The shell closes the first body at `EO\` and `F`, and runs what follows.
+#[test]
+fn a_heredoc_whose_end_the_shell_reads_elsewhere_is_not_rewritten() {
+    let lookup = "n=$(wc -l < out.log)";
+    for text in [
+        format!("{lookup}\ncat <<EOF\nhi\nEO\\\nF\n./rig apply\nEOF\n"),
+        format!("cat <<EOF\nhi\\\nEOF\n{lookup}\nEOF\n./rig apply\n"),
+    ] {
+        assert_eq!(rewrite(&text), None, "{text}");
+    }
+    let quoted = format!("{lookup}\ncat <<'EOF'\nhi\\\nthere\nEOF\n");
+    assert!(rewrite(&quoted).is_some());
+}
+
 #[test]
 fn a_project_folder_named_dev_is_no_device() {
     for path in [
@@ -176,6 +190,8 @@ fn a_project_folder_named_dev_is_no_device() {
         "//dev/./udp/example.com/53",
         "../../dev/tcp/example.com/80",
         "/srv/../dev/tcp/example.com/80",
+        "/dev/tcp/example.com/null",
+        "/dev/udp/null",
     ] {
         assert_eq!(rewrite(&format!("n=$(wc -l < {path})")), None, "{path}");
     }

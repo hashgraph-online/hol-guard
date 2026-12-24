@@ -109,6 +109,15 @@ pub(super) fn rewrite(raw: &str) -> Option<String> {
     } else {
         Vec::new()
     };
+    // The shell joins a line ending in a backslash with the next one before it
+    // looks for an unquoted delimiter, and the extractor does not, so such a
+    // body may end elsewhere and the lines behind it may be commands.
+    if heredocs
+        .iter()
+        .any(|found| !found.quoted && found.body.contains("\\\n"))
+    {
+        return None;
+    }
     let chars: Vec<char> = raw.chars().collect();
     let mut out = String::with_capacity(raw.len() + 16);
     let mut quote = Quote::None;
@@ -322,7 +331,7 @@ fn below_dev(target: &str) -> bool {
         true => parts.first() == Some(&"dev") || climbs && parts.contains(&"dev"),
         false => climbs && parts.contains(&"dev"),
     };
-    device && parts.last() != Some(&"null")
+    device && !(target.starts_with('/') && parts == ["dev", "null"])
 }
 
 /// Where the simple command at the start of `text` ends: at the first
