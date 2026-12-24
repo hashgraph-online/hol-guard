@@ -23295,6 +23295,108 @@
       "expect": "not_allow"
     },
     {
+      "id": "missing-python-env-sibling-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d ${HOME}/edge-clone/.venv 2>/dev/null || echo \"no environment\""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "missing-python-env-programs-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls ${HOME}/edge-clone/.venv/bin 2>/dev/null | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "missing-test-cache-sibling-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -la ${HOME}/edge-clone/.pytest_cache 2>&1 | tail -3"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-missing-unknown-tool-folder-sibling-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d ${HOME}/edge-clone/.toolstate/.venv"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-missing-login-folder-below-python-env-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d ${HOME}/edge-clone/.venv/.aws"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-missing-python-env-outside-a-project-listing",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "ls -d ${HOME}/.toolbox/.venv"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "absent-hidden-home-directory-listing",
       "fix_area": "shell",
       "harnesses": [

@@ -2782,6 +2782,10 @@
     "sha256": "0298c459aa8b1d3126d3aa32453b6a4656ffc1017eaed0ba9a4e82c2d71e8f82",
     "original": true
    },
+   "omp-native-shell-missing-python-env-listing": {
+    "expectation": "allow",
+    "sha256": "2501ee845fd9516105440cda87ef45651e52197f3190763a391483d868976294"
+   },
    "omp-native-shell-grep-clone-local-config": {
     "expectation": "allow",
     "sha256": "d637aed7cdf4598dfc37fd44e815c3728b41a38b69df8c22526502a41e8c5f20",
