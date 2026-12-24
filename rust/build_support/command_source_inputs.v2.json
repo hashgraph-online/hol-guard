@@ -869,6 +869,7 @@
       "src/pretool/listed_commits/commands.rs",
       "src/pretool/listed_name_words.rs",
       "src/pretool/listed_names.rs",
+      "src/pretool/negated_steps.rs",
       "src/pretool/listing_metadata.rs",
       "src/pretool/listing_glob_matches.rs",
       "src/pretool/listing_reads.rs",

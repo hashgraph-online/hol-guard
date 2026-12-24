@@ -7360,6 +7360,36 @@
     "expectation": "allow",
     "sha256": "d20632278b52a99c92eaa2ada2f502422a8fd571eea92560c44a7a70f73afba2"
    },
+   "shell-negated-step-directory-delete-twin-protected": {
+    "expectation": "block",
+    "sha256": "125dd65d314a64a4cc8b4fb64f8c8a1f8fafb9feed115ba898f4505ac3cdd19c",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "omp-native-shell-negated-search-after-size-check": {
+    "expectation": "allow",
+    "sha256": "517090923c86570c64e45354683b19e651b34eeabe7d1b097c954ec2cc23941c"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
