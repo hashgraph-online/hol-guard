@@ -67,7 +67,7 @@ pub(super) fn safe_stdin_arguments(arguments: &[String], literal_words: &[String
     arguments_pass(arguments, context, true, absent, false)
 }
 
-pub(in crate::pretool) use writes_nothing::creates_nothing;
+pub(in crate::pretool) use writes_nothing::{creates_nothing, redirects_to_no_file};
 
 mod exclusion;
 mod includes;
