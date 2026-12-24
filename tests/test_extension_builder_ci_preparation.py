@@ -363,13 +363,32 @@ def test_native_builds_stage_shared_trust_before_compilation(workflow_name, job_
     assert setup < build
     if "if" in steps[setup]:
         # Binary reuse may skip the toolchain, never fresh trust defaults.
-        assert steps[setup]["if"] == "steps.evaluator-cache.outputs.cache-hit != 'true'"
+        rebuild = "steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE"
+        assert steps[setup]["if"] == f"{rebuild} != 'true'"
+        ordinary = next(
+            i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/fast-native-runtime"
+        )
+        assert steps[ordinary]["if"] == f"{rebuild} == 'true'"
+        assert "continue-on-error" not in steps[ordinary]
         trust = next(i for i, step in enumerate(steps) if "--trust-only" in step.get("run", ""))
         restore = next(i for i, step in enumerate(steps) if step.get("id") == "evaluator-cache")
-        assert trust < restore < setup
+        assert trust < restore < min(setup, ordinary)
         assert "if" not in steps[trust]
         assert "continue-on-error" not in steps[trust]
     assert "continue-on-error" not in steps[setup]
+
+
+def test_installed_linux_retirement_proofs_each_run_on_one_machine():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    job = jobs["mcp-installed-retirement"]
+    assert job["strategy"]["matrix"]["runtime"] == ["current", "previous"]
+    proofs = {step["name"]: step.get("if") for step in job["steps"] if step.get("name", "").startswith("Prove ")}
+    assert proofs
+    for name, condition in proofs.items():
+        runtime = "previous" if "prior" in name or "previous stable" in name else "current"
+        assert condition == f"matrix.runtime == '{runtime}'", name
+    conditions = [*proofs.values()]
+    assert conditions.count("matrix.runtime == 'current'") == conditions.count("matrix.runtime == 'previous'")
 
 
 def test_installed_windows_discovery_shards_cover_each_fixture_once():
@@ -377,18 +396,35 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     shards = runpy.run_path(str(verifier))["DISCOVERY_SHARDS"]
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
     job = jobs["windows-installed-discovery"]
-    assert [*shards, "mcp-retirement"] == job["strategy"]["matrix"]["discovery-shard"]
+    lanes = ("mcp-retirement", "state-retirement-current", "state-retirement-prior")
+    assert [*shards, *lanes] == job["strategy"]["matrix"]["discovery-shard"]
     steps = {step.get("name"): step for step in job["steps"]}
     discovery = steps["Check installed Windows discovery and replay"]
     retirement = steps["Prove installed Windows current and prior stable MCP relays"]
-    assert discovery["if"] == "matrix.discovery-shard != 'mcp-retirement'"
+    assert discovery["if"] == " && ".join(f"matrix.discovery-shard != '{lane}'" for lane in lanes)
+    install = steps["Install the current and prior stable Windows packages"]
+    assert install["if"] == " || ".join(f"matrix.discovery-shard == '{lane}'" for lane in lanes)
+    assert install["run"].count("uv pip install --python") == 2
+    # Every lane uses the packages, and every retirement proof runs in one lane.
+    proofs = {name: step["if"] for name, step in steps.items() if (name or "").startswith("Prove installed Windows")}
+    assert len(proofs) == 15
+    for name, condition in proofs.items():
+        if "MCP relays" in name:
+            lane = lanes[0]
+        elif "prior stable" in name:
+            lane = lanes[2]
+        else:
+            lane = lanes[1]
+        assert condition == f"matrix.discovery-shard == '{lane}'", name
+    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[1]}'") == 7
+    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[2]}'") == 7
     assert retirement["if"] == "matrix.discovery-shard == 'mcp-retirement'"
     assert "continue-on-error" not in retirement
     assert "test_installed_mcp_relay_uses_real_native_decisions" in retirement["run"]
     assert "test_windows_installed_mcp_session_watchdog_retires_child" in retirement["run"]
-    assert job["needs"] == ["plan", "cross-platform"]
+    assert job["needs"] == ["plan", "windows-installed-wheel"]
     required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
-    assert "windows-installed-discovery" in required["needs"]
+    assert {"windows-installed-discovery", "windows-installed-wheel", "cross-platform"} <= set(required["needs"])
     labels = [label for members in shards.values() for label in members]
     assert len(labels) == len(set(labels))
     assert set(labels) == {

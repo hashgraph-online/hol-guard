@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from scripts.ci import source_ids
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,22 +22,29 @@ def _restore_step() -> dict:
 
 
 def _cache_key_globs() -> list[str]:
-    """Extract the hashFiles globs embedded in the runtime cache key."""
-    match = re.search(r"hashFiles\(([^)]*)\)", _restore_step()["with"]["key"])
+    """Extract the globs whose content the runtime cache key names."""
+    assert "steps.runtime-platform.outputs.sources" in _restore_step()["with"]["key"]
+    run = next(step["run"] for step in composite_action_steps(RUNTIME_ACTION) if step.get("id") == "runtime-platform")
+    match = re.search(r"scripts\.ci\.source_ids(.*?)>>", run, flags=re.DOTALL)
     assert match is not None
-    return re.findall(r"'([^']+)'", match.group(1))
+    # The script itself leaves build outputs out.
+    return [*re.findall(r"'([^']+)'", match.group(1)), "!rust/target/**"]
 
 
 def _covered(path: str, globs: list[str]) -> bool:
     """Match a repo-relative path against a hashFiles glob."""
+    covered = False
     for glob in globs:
-        if glob.endswith("/**"):
-            prefix = glob[: -len("/**")]
-            if path == prefix or path.startswith(prefix + "/"):
-                return True
-        elif path == glob:
-            return True
-    return False
+        excluded = glob.startswith("!")
+        pattern = glob[1:] if excluded else glob
+        if pattern.endswith("/**"):
+            prefix = pattern[: -len("/**")]
+            matches = path == prefix or path.startswith(prefix + "/")
+        else:
+            matches = path == pattern
+        if matches:
+            covered = not excluded
+    return covered
 
 
 def _embedded_inputs() -> list[str]:
@@ -77,6 +85,9 @@ def _build_script_inputs() -> list[str]:
 def test_runtime_cache_key_covers_every_build_input_outside_rust() -> None:
     """Assert the runtime cache key hashes every non-rust build input."""
     globs = _cache_key_globs()
+    assert ":(exclude,glob)rust/target/**" in source_ids.IGNORED
+    assert not _covered("rust/target/release/deps/example.rlib", globs)
+    assert _covered("rust/Cargo.toml", globs)
     embedded = _embedded_inputs()
     selected = _build_script_inputs()
     assert any(path.startswith("contributions/command-sources/") for path in selected)
@@ -94,16 +105,22 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
     save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert save["if"] == (
-        "steps.runtime-cache.outputs.cache-hit != 'true' && "
+        "steps.runtime-platform.outputs.sources-reusable == 'true' && "
+        "steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && "
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"
     )
     assert save["with"]["key"] == "${{ steps.runtime-cache.outputs.cache-primary-key }}"
-    cache_miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
+    optimized = "env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    cache_miss = f"steps.runtime-cache.outputs.cache-hit != 'true' && {optimized}"
     build = next(step for step in steps if "cargo build" in step.get("run", ""))
     assert build["if"] == cache_miss
     setup_rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
-    assert setup_rust["if"] == cache_miss
+    # Ordinary pull requests set up Rust inside the unoptimized build instead.
+    assert setup_rust["if"] == optimized
+    assert setup_rust["with"] == {"normalize-toolchains": "true"}
+    # Partial dependency-cache restoration can delete the top-level executable.
+    assert steps.index(setup_rust) < steps.index(_restore_step())
 
 
 def test_packaged_daemon_matrix_tracks_the_frozen_bootstrap_parametrization() -> None:

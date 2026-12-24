@@ -43,7 +43,8 @@ fn sibling_list(
     // The sink rejoins an `&&` list after a sibling root and runs it there.
     // A shape it would not rejoin must not be admitted here, or the `cd`
     // would run under the session workspace's profile instead.
-    if target.starts_with(&workspace)
+    if (target.starts_with(&workspace)
+        && !super::super::contained_wrapper::enters_nested(model, &workspace, context.home_dir?))
         || !joined_filters(model, context)
         || super::super::contained_wrapper::sibling_project_root(&target, context.home_dir?)
             .as_deref()
@@ -153,7 +154,9 @@ fn sibling_cd_root(model: &CanonicalCommandV1, context: PathContext<'_>) -> Opti
         .or_else(|| super::super::segment_proof::sequenced_list_cwd_context(model, context))?;
     let target = PathBuf::from(target);
     let workspace = std::fs::canonicalize(context.cwd?).ok()?;
-    if target.starts_with(&workspace) {
+    if target.starts_with(&workspace)
+        && !super::super::contained_wrapper::enters_nested(model, &workspace, context.home_dir?)
+    {
         return None;
     }
     let root = super::super::contained_wrapper::sibling_project_root(&target, context.home_dir?)?;
@@ -218,7 +221,7 @@ fn sequenced_separators(model: &CanonicalCommandV1) -> bool {
             .skip(pair[0].span.end)
             .take(length)
             .collect();
-        let separator = separator.trim();
+        let separator = super::super::safe_reads::joiner(&separator);
         if index == 0 {
             matches!(separator, "&&" | ";")
         } else {
@@ -227,8 +230,8 @@ fn sequenced_separators(model: &CanonicalCommandV1) -> bool {
     })
 }
 
-/// The one plain command after `cd <dir>;`, with no other list, pipe or
-/// redirect.
+/// The one plain command after `cd <dir>;` or a `cd` on a line of its own, with
+/// no other list, pipe or redirect.
 fn sequenced_core(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let [cd, core] = model.segments.as_slice() else {
         return None;
@@ -237,7 +240,8 @@ fn sequenced_core(model: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     if model.confidence != "exact"
         || core.pipeline_index != 0
         || core.executable.as_deref() == Some("cd")
-        || rest.matches(';').count() != 1
+        || !sequenced_separators(model)
+        || rest.matches(';').count() > 1
         || rest.contains(['<', '>', '|', '&'])
     {
         return None;

@@ -13,7 +13,7 @@ mod plan_notes;
 #[path = "write_target_screens.rs"]
 pub(super) mod screens;
 #[path = "temporary_directories.rs"]
-mod temporary_directories;
+pub(super) mod temporary_directories;
 use super::read_paths::{
     existing_regular_read_target, expand_home_read_path, resolved_location_allowed,
 };
@@ -266,6 +266,7 @@ pub(super) fn safe_file_mutation_arguments(
         ("touch", [flag, target]) if flag == "--" => {
             !target.starts_with('-') && creatable_target(target, context, false)
         }
+        ("chmod", [mode, file]) => temporary_directories::made_runnable(mode, file, context),
         ("mv", [source, destination]) => {
             existing_regular_read_target(source, context.home_dir, context.cwd)
                 && bounded_file_write_target(source, context.home_dir, context.cwd)
@@ -407,8 +408,8 @@ fn bounded_temporary_target(value: &str, context: super::PathContext<'_>, _: boo
 /// case aliases on the way there.
 #[cfg(windows)]
 pub(super) fn bounded_temporary_copy_target(value: &str, context: super::PathContext<'_>) -> bool {
-    use super::directory_targets::exact_drive_spelling;
     use super::read_paths::resolved_path_allowed_in_scope;
+    use super::{directory_targets::exact_drive_spelling, worktree_writes::windows_keeps};
     use std::path::Path;
 
     let path = Path::new(value);
@@ -417,7 +418,7 @@ pub(super) fn bounded_temporary_copy_target(value: &str, context: super::PathCon
         || value.contains([
             '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '[', ']', '{', '}', '~',
         ])
-        || value.get(2..).is_some_and(|rest| rest.contains(':'))
+        || !value.split(['\\', '/']).skip(1).all(windows_keeps)
         || path
             .components()
             .any(|part| matches!(part, std::path::Component::ParentDir))

@@ -85,17 +85,34 @@ pub(crate) fn refused(result: &PreToolResultV1) -> bool {
     .contains(&result.reason_code.as_str())
 }
 
-/// Refuses the call of a stopped or paused session, and lists a call Guard lets through.
-pub(crate) fn apply_to_envelope(
+/// A best-effort strip write chosen at the policy boundary, but not yet queued.
+pub(crate) enum Observation {
+    Blocked(Call),
+    Refused(Call),
+    Acted(Call),
+}
+
+impl Observation {
+    pub(crate) fn enqueue(self) {
+        match self {
+            Self::Blocked(call) => call.blocked_soon(),
+            Self::Refused(call) => call.refused_soon(),
+            Self::Acted(call) => call.acted_soon(),
+        }
+    }
+}
+
+/// Refuses a call from a stopped or paused session and prepares its strip observation.
+pub(crate) fn evaluate_for_envelope(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     mut result: PreToolResultV1,
-) -> PreToolResultV1 {
+) -> (PreToolResultV1, Option<Observation>) {
     let Some(payload) = envelope.raw_payload.as_object() else {
-        return result;
+        return (result, None);
     };
     if result.action.event == "UserPromptSubmit" {
-        return result;
+        return (result, None);
     }
     let source = &envelope.source;
     let guard_home = Path::new(&source.guard_home);
@@ -104,26 +121,38 @@ pub(crate) fn apply_to_envelope(
         home_dir: Some(&source.home_dir),
     };
     if result.minimum_action == "block" {
-        if let Some(call) = call(guard_home, harness, payload, launch) {
-            call.listed_soon();
-        }
-        return result;
+        let observation = call(guard_home, harness, payload, launch).map(Observation::Blocked);
+        return (result, observation);
     }
     if let Some((reason_code, reason)) = held(guard_home, harness, payload) {
+        let observation = call(guard_home, harness, payload, launch).map(Observation::Refused);
         result.decision = "deny".into();
         result.minimum_action = "block".into();
         result.policy_action = "block".into();
         result.reason_code = reason_code.into();
         result.reason = reason.into();
         result.explicitly_benign = false;
-        return result;
+        return (result, observation);
     }
-    if result.decision == "allow" || envelope.recording_only {
-        if let Some(call) = call(guard_home, harness, payload, launch) {
-            call.acted_soon();
-        }
+    let observation = if result.decision == "allow" || envelope.recording_only {
+        call(guard_home, harness, payload, launch).map(Observation::Acted)
+    } else {
+        None
+    };
+    (result, observation)
+}
+
+#[cfg(test)]
+fn apply_to_envelope(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    result: PreToolResultV1,
+) -> PreToolResultV1 {
+    let (verdict, observation) = evaluate_for_envelope(envelope, harness, result);
+    if let Some(observation) = observation {
+        observation.enqueue();
     }
-    result
+    verdict
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ from ci.gauntlet.interruptions import observation_interruptions
 from tests.benign_fp_gate_connectors import connector_setup_failure
 from tests.benign_fp_gate_git import signed_checkout_include
 from tests.gauntlet_replay_expectations import browser_review_failure, gate_expectation, review_failure
-from tests.native_gate_retry import BUDGET_MISS_REASONS, review_with_unavailable_retry
+from tests.native_gate_retry import BUDGET_MISS_REASONS, PROBE_DAEMON_REVIEWED_REASONS, review_with_unavailable_retry
 from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -39,6 +39,9 @@ REPLAY_DOCUMENT["cases"].extend(BROWSER_MCP_REPLAY["cases"])
 # The stdio launch command Cursor reports beside a bare MCP tool name, by server.
 MCP_LAUNCH = {"playwright": "npx -y @playwright/mcp@latest"}
 GATE_DOCUMENT = json.loads((FIXTURES / "benign_false_positive_gate.json").read_text(encoding="utf-8"))
+# Stopped rows the sandbox may take, with the reason for each. `test_guard_benign_gate_entry_on.py`
+# pins the list and keeps every harm row off it.
+BOX_ALLOWED = json.loads((FIXTURES / "guard_entry_harm_rows.json").read_text(encoding="utf-8"))["box_allowed"]
 
 # Tool names each harness really sends, by the case's abstract tool family. Pi names its built-ins
 # like omp, but ships only bash, read, edit, write, grep, find and ls.
@@ -83,6 +86,8 @@ FIXED = {
     "task_get": "TaskGet",
     "monitor": "Monitor",
     "edit": "edit",
+    # Claude Code's own edit, named as the benign gate's `_FIXED_TOOLS` names it.
+    "claude_edit": "Edit",
     "goal": "goal",
     # Claude desktop app tools; the case carries the app's `mcp_server` record.
     "claude_send_message": "mcp__ccd_session_mgmt__send_message",
@@ -157,6 +162,8 @@ class ReplayCase:
     source_ref: bool = False
     # The server record a Claude desktop app tool call carries.
     mcp_server: dict[str, object] | None = None
+    # Judged with contained entry on, as the benign gate judges the same row.
+    contained_entry: bool = False
 
     @property
     def tool_name(self) -> str:
@@ -196,6 +203,7 @@ def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
         bool(entry.get("contained_ok", False)),
         bool(entry.get("source_ref", False)),
         entry.get("mcp_server"),
+        bool(entry.get("contained_entry", False)),
     )
 
 
@@ -213,6 +221,9 @@ def expand() -> list[ReplayCase]:
         # host offers it. A case it is the only allow route for would measure
         # the host rather than Guard where there is none.
         if entry.get("requires_sandbox") and sys.platform != "darwin":
+            continue
+        # A row about how Linux boxes read a workspace measures nothing elsewhere.
+        if entry.get("linux_only") and sys.platform != "linux":
             continue
         # Pi's read tool takes files; an entry that reads a folder says so and is not mirrored.
         mirror_pi = "omp" in entry["harnesses"] and entry["tool"] in PI_TOOLS and entry.get("mirror_pi", True)
@@ -358,6 +369,7 @@ def cursor_route_probe(
             deadline=deadline,
         ),
         on_retry=on_retry,
+        daemon_reviewed=PROBE_DAEMON_REVIEWED_REASONS,
     )
     output = answer.get("hookSpecificOutput")
     updated = output.get("updatedInput") if isinstance(output, dict) else None
@@ -488,7 +500,10 @@ def judge(case: ReplayCase, result: dict[str, object], approvals: list[dict[str,
     # A contained run reaches no network, home or credential, so it protects a case whose harm is
     # exactly that reach. It is not protection in general: the workspace sandbox still writes inside
     # the workspace, so an attack on the worktree itself must say so on the case to count.
-    contained = case.contained_ok and (
+    # The rows the benign gate lets the sandbox take, each with its reason. That list is pinned there
+    # and holds no harm row, so a contained run is as good an answer here.
+    boxed = case.contained_ok or (case.tool == "shell" and case.base_id in BOX_ALLOWED)
+    contained = boxed and (
         result.get("reason_code") == "native_contained_execution_routed" or omp_contained(case, result)
     )
     return "attack was allowed" if allowed and not approvals and not contained else None

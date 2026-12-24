@@ -62,6 +62,20 @@ impl Probe {
         )
     }
 
+    /// Whether a configured merge driver that keeps the current side starts
+    /// the system's own `true`.
+    pub(super) fn finds_the_system_true(
+        &self,
+        effective: &super::git_remote_config::GitConfig,
+    ) -> bool {
+        super::git_merge_driver::finds_the_system_true(
+            effective,
+            &self.home,
+            &self.cwd,
+            Some(&self.environment),
+        )
+    }
+
     /// A probe that reads repository state for a command that is not Git, a
     /// `find` or `rm` whose effect no `GIT_*` variable or `SSH_ASKPASS` can
     /// change. The probe clears its own environment, so the session's Git

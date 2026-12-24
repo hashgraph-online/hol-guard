@@ -28,6 +28,8 @@ const MAX_ASKS: usize = 20;
 /// How long after its last browser call a session is still shown.
 const SHOWN_SECONDS: i64 = 60 * 60;
 const SESSION_GRANT: &str = "session:";
+/// Marks a stored browser as one a provider runs; the provider's name follows.
+pub(super) const PROVIDER_PREFIX: &str = "provider:";
 const PAUSED: &str = "select session_key from browser_session_control where state = 'paused'";
 
 /// One step Guard let through.
@@ -72,6 +74,36 @@ pub(crate) fn seen(
          browser = case when excluded.browser = 'unknown' then browser else excluded.browser end",
         params![key, harness, route, browser, now_unix],
     )?;
+    Ok(())
+}
+
+/// Whether the store lists the session `key`.
+pub(crate) fn is_listed(connection: &Connection, key: &str) -> rusqlite::Result<bool> {
+    if !super::has_table(connection, "browser_live_sessions")? {
+        return Ok(false);
+    }
+    connection.query_row(
+        "select exists (select 1 from browser_live_sessions where session_key = ?1)",
+        params![key],
+        |row| row.get(0),
+    )
+}
+
+/// Takes the session `key` off the strip because its relay has gone. A pause or a stop stays, so
+/// the harness session it served is still held by it.
+pub(crate) fn ended(connection: &Connection, key: &str) -> rusqlite::Result<()> {
+    for table in [
+        "browser_live_actions",
+        "browser_live_sites",
+        "browser_live_sessions",
+    ] {
+        if super::has_table(connection, table)? {
+            connection.execute(
+                &format!("delete from {table} where session_key = ?1"),
+                params![key],
+            )?;
+        }
+    }
     Ok(())
 }
 
@@ -198,10 +230,12 @@ pub(crate) fn rows(
                 .iter()
                 .any(|selector| blocks.contains(selector))
         });
+        let provider = live.browser.strip_prefix(PROVIDER_PREFIX);
         shown.push(json!({
             "session": live.key,
             "harness": live.harness,
-            "browser": live.browser,
+            "browser": if provider.is_some() { "provider" } else { live.browser.as_str() },
+            "provider": provider,
             "state": state.name(),
             "cause": held.as_ref().filter(|_| state == State::Paused).map(|held| held.cause.name()),
             "site": held.as_ref().and_then(|held| held.site.as_deref()),
@@ -383,9 +417,10 @@ pub(crate) fn grants_a_session(selector: &str) -> bool {
     selector.contains(&format!(":{SESSION_GRANT}"))
 }
 
-/// Whether the grant `selector` was given for one of the sessions `names`.
+/// Whether the grant `selector` was given for one of the sessions `names`, on a site or for the
+/// user's own browser. A name is a digest of fixed length, so it never matches a longer one.
 pub(crate) fn grants_session(selector: &str, names: &BTreeSet<String>) -> bool {
     names
         .iter()
-        .any(|name| selector.contains(&format!(":{SESSION_GRANT}{name}:")))
+        .any(|name| selector.contains(&format!(":{SESSION_GRANT}{name}")))
 }

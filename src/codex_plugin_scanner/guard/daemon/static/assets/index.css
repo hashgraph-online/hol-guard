@@ -1,6 +1,6 @@
-/*! tailwindcss v4.3.1 | MIT License | https://tailwindcss.com */
+/*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */
 @layer properties {
-  @supports (((-webkit-hyphens: none)) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
+  @supports (((-webkit-hyphens: none)) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color: rgb(from red r g b)))) {
     *, :before, :after, ::backdrop {
       --tw-translate-x: 0;
       --tw-translate-y: 0;
@@ -253,7 +253,7 @@
     -webkit-text-size-adjust: 100%;
     tab-size: 4;
     line-height: 1.5;
-    font-family: var(--default-font-family, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+    font-family: var(--default-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
     font-feature-settings: var(--default-font-feature-settings, normal);
     font-variation-settings: var(--default-font-variation-settings, normal);
     -webkit-tap-highlight-color: transparent;
@@ -319,7 +319,7 @@
     border-collapse: collapse;
   }
 
-  :-moz-focusring {
+  :-moz-focusring:where(:not(iframe)) {
     outline: auto;
   }
 
@@ -730,6 +730,10 @@
 
   .z-\[200\] {
     z-index: 200;
+  }
+
+  .order-last {
+    order: 9999;
   }
 
   .col-span-2 {
@@ -1921,7 +1925,7 @@
   }
 
   .translate-x-0 {
-    --tw-translate-x: 0;
+    --tw-translate-x: 0px;
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
 
@@ -1941,7 +1945,7 @@
   }
 
   .translate-y-0 {
-    --tw-translate-y: 0;
+    --tw-translate-y: 0px;
     translate: var(--tw-translate-x) var(--tw-translate-y);
   }
 
@@ -2494,7 +2498,7 @@
   }
 
   .rounded-full {
-    border-radius: 3.40282e38px;
+    border-radius: 2147483647px;
   }
 
   .rounded-lg {
@@ -5121,6 +5125,10 @@
     padding-block: 1.125rem;
   }
 
+  .ps-5 {
+    padding-inline-start: calc(var(--spacing) * 5);
+  }
+
   .pt-0\.5 {
     padding-top: calc(var(--spacing) * .5);
   }
@@ -5687,6 +5695,10 @@
 
   .text-blue-700 {
     color: var(--color-blue-700);
+  }
+
+  .text-blue-800 {
+    color: var(--color-blue-800);
   }
 
   .text-blue-900 {
@@ -6707,75 +6719,75 @@
     --tw-ring-inset: inset;
   }
 
-  .group-open\:rotate-90:is(:where(.group):is([open], :popover-open, :open) *) {
+  :is(:where(.group):is([open], :popover-open, :open) .group-open\:rotate-90) {
     rotate: 90deg;
   }
 
-  .group-open\:rotate-180:is(:where(.group):is([open], :popover-open, :open) *) {
+  :is(:where(.group):is([open], :popover-open, :open) .group-open\:rotate-180) {
     rotate: 180deg;
   }
 
-  .group-open\/prev\:rotate-90:is(:where(.group\/prev):is([open], :popover-open, :open) *) {
+  :is(:where(.group\/prev):is([open], :popover-open, :open) .group-open\/prev\:rotate-90) {
     rotate: 90deg;
   }
 
   @media (hover: hover) {
-    .group-hover\:translate-x-0\.5:is(:where(.group):hover *) {
+    :is(:where(.group):hover .group-hover\:translate-x-0\.5) {
       --tw-translate-x: calc(var(--spacing) * .5);
       translate: var(--tw-translate-x) var(--tw-translate-y);
     }
 
-    .group-hover\:scale-105:is(:where(.group):hover *) {
+    :is(:where(.group):hover .group-hover\:scale-105) {
       --tw-scale-x: 105%;
       --tw-scale-y: 105%;
       --tw-scale-z: 105%;
       scale: var(--tw-scale-x) var(--tw-scale-y);
     }
 
-    .group-hover\:bg-\[color-mix\(in_srgb\,var\(--brand-blue\)_85\%\,var\(--brand-dark\)\)\]:is(:where(.group):hover *) {
+    :is(:where(.group):hover .group-hover\:bg-\[color-mix\(in_srgb\,var\(--brand-blue\)_85\%\,var\(--brand-dark\)\)\]) {
       background-color: var(--brand-blue);
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .group-hover\:bg-\[color-mix\(in_srgb\,var\(--brand-blue\)_85\%\,var\(--brand-dark\)\)\]:is(:where(.group):hover *) {
+      :is(:where(.group):hover .group-hover\:bg-\[color-mix\(in_srgb\,var\(--brand-blue\)_85\%\,var\(--brand-dark\)\)\]) {
         background-color: color-mix(in srgb,var(--brand-blue) 85%,var(--brand-dark));
       }
     }
 
-    .group-hover\:bg-brand-dark\/45:is(:where(.group):hover *) {
+    :is(:where(.group):hover .group-hover\:bg-brand-dark\/45) {
       background-color: var(--brand-dark);
     }
 
     @supports (color: color-mix(in lab, red, red)) {
-      .group-hover\:bg-brand-dark\/45:is(:where(.group):hover *) {
+      :is(:where(.group):hover .group-hover\:bg-brand-dark\/45) {
         background-color: color-mix(in oklab, var(--brand-dark) 45%, transparent);
       }
     }
 
-    .group-hover\:text-brand-blue:is(:where(.group):hover *) {
+    :is(:where(.group):hover .group-hover\:text-brand-blue) {
       color: var(--brand-blue);
     }
 
-    .group-hover\:text-brand-dark:is(:where(.group):hover *) {
+    :is(:where(.group):hover .group-hover\:text-brand-dark) {
       color: var(--brand-dark);
     }
 
-    .group-hover\/code\:opacity-100:is(:where(.group\/code):hover *), .group-hover\/icon\:opacity-100:is(:where(.group\/icon):hover *) {
+    :is(:where(.group\/code):hover .group-hover\/code\:opacity-100), :is(:where(.group\/icon):hover .group-hover\/icon\:opacity-100) {
       opacity: 1;
     }
   }
 
-  .group-aria-pressed\:text-brand-dark\/65:is(:where(.group)[aria-pressed="true"] *) {
+  :is(:where(.group)[aria-pressed="true"] .group-aria-pressed\:text-brand-dark\/65) {
     color: var(--brand-dark);
   }
 
   @supports (color: color-mix(in lab, red, red)) {
-    .group-aria-pressed\:text-brand-dark\/65:is(:where(.group)[aria-pressed="true"] *) {
+    :is(:where(.group)[aria-pressed="true"] .group-aria-pressed\:text-brand-dark\/65) {
       color: color-mix(in oklab, var(--brand-dark) 65%, transparent);
     }
   }
 
-  .peer-checked\:opacity-100:is(:where(.peer):checked ~ *) {
+  :is(:where(.peer):checked ~ .peer-checked\:opacity-100) {
     opacity: 1;
   }
 
@@ -6833,35 +6845,6 @@
     .marker\:text-brand-blue\/45::-webkit-details-marker {
       color: color-mix(in oklab, var(--brand-blue) 45%, transparent);
     }
-  }
-
-  .file\:mr-3::file-selector-button {
-    margin-right: calc(var(--spacing) * 3);
-  }
-
-  .file\:rounded-lg::file-selector-button {
-    border-radius: var(--radius-lg);
-  }
-
-  .file\:bg-blue-50::file-selector-button {
-    background-color: var(--color-blue-50);
-  }
-
-  .file\:px-3::file-selector-button {
-    padding-inline: calc(var(--spacing) * 3);
-  }
-
-  .file\:py-2::file-selector-button {
-    padding-block: calc(var(--spacing) * 2);
-  }
-
-  .file\:font-semibold::file-selector-button {
-    --tw-font-weight: var(--font-weight-semibold);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .file\:text-blue-800::file-selector-button {
-    color: var(--color-blue-800);
   }
 
   .placeholder\:font-sans::placeholder {
@@ -8077,6 +8060,10 @@
     border-color: var(--brand-dark);
   }
 
+  .has-\[\:checked\]\:bg-blue-50:has(:checked) {
+    background-color: var(--color-blue-50);
+  }
+
   .has-\[\:checked\]\:bg-slate-50:has(:checked) {
     background-color: var(--color-slate-50);
   }
@@ -8962,7 +8949,7 @@
     }
 
     .md\:translate-y-0 {
-      --tw-translate-y: 0;
+      --tw-translate-y: 0px;
       translate: var(--tw-translate-x) var(--tw-translate-y);
     }
 
@@ -9408,8 +9395,8 @@
       padding-block: var(--spacing);
     }
 
-    .lg\:py-16 {
-      padding-block: calc(var(--spacing) * 16);
+    .lg\:py-10 {
+      padding-block: calc(var(--spacing) * 10);
     }
 
     .lg\:pt-3 {
@@ -13136,6 +13123,7 @@ input:focus-visible, button:focus-visible, a:focus-visible {
 .cigar-usage-recent li { display: grid; gap: .1rem; min-width: 0; }
 .cigar-usage-recent li strong { color: var(--brand-dark); font-weight: 600; overflow-wrap: anywhere; }
 .cigar-usage-foot { max-width: 52rem; font-size: .75rem; line-height: 1.75; color: #64748b; }
+.cigar-usage-card .cigar-usage-foot { margin-top: .9rem; }
 .cigar-savings { display: grid; gap: 1rem; padding: 1.5rem; border: 1px solid #e3e7f0; border-radius: .95rem; background: #fff; min-width: 0; }
 .cigar-savings h3 { max-width: 40rem; font-size: 1.35rem; line-height: 1.3; font-weight: 600; letter-spacing: -.01em; color: var(--brand-dark); text-wrap: balance; }
 .cigar-savings h3 strong { font-weight: 750; color: #2f6fd6; font-variant-numeric: tabular-nums; }

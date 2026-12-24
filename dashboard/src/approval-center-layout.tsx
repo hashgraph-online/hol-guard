@@ -94,7 +94,7 @@ type LayoutProps = {
   onGoHome: () => void;
   onNavigate: (pathname: string) => void;
   onOpenRequest: (requestId: string) => void;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
   onResolve: (payload: {
     requestId: string;
     action: "allow" | "block";
@@ -143,16 +143,18 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       </div>
     );
   }
-  if (props.requests.kind === "error") {
-    return (
-      <QueueConnectionError
-        message={props.requests.message}
-        approvalUrl={props.runtime.kind === "ready" ? props.runtime.snapshot.approval_center_url : null}
-        requestId={props.activeRequestId}
-        onRetry={props.onRetry}
-        onRepair={props.onRepair}
-      />
-    );
+  const connectionError = (message: string) => (
+    <QueueConnectionError
+      message={message}
+      requestId={props.activeRequestId}
+      onRetry={props.onRetry}
+      onRepair={props.onRepair}
+    />
+  );
+  if (props.requests.kind === "error") return connectionError(props.requests.message);
+  // An empty queue says nothing on its own while Guard's status cannot be read.
+  if (props.runtime.kind === "error" && props.requests.items.length === 0 && props.activeRequestId === null) {
+    return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
     return (
@@ -361,9 +363,14 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.workspace_id ?? null
             : null
         }
-        planId={
+        planName={
           props.runtime.kind === "ready"
-            ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
+            ? props.runtime.snapshot.cloud_pairing_state.plan_name ?? null
+            : null
+        }
+        planCredits={
+          props.runtime.kind === "ready"
+            ? props.runtime.snapshot.cloud_pairing_state.plan_credits ?? null
             : null
         }
         networkAvailable={props.networkAvailable}

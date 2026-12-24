@@ -20,6 +20,7 @@ pub(crate) mod worktree_chain_fixture;
 #[path = "../../../test_support/unique_nanos.rs"]
 pub(crate) mod unique_nanos;
 
+pub mod browser_launch_gate_rows;
 pub mod business_command_properties;
 pub mod business_gmail_plain;
 pub mod business_gmail_transfer;
@@ -171,6 +172,7 @@ pub mod pretool_for_loop_conditionals;
 pub mod pretool_for_loop_guarded_subshell;
 pub mod pretool_for_loop_home_words;
 pub mod pretool_for_loop_in_list;
+pub mod pretool_for_loop_kept_values;
 pub mod pretool_for_loop_long_body;
 pub mod pretool_for_loop_quoted_builtin;
 pub mod pretool_forged_worktree;
@@ -204,9 +206,14 @@ pub mod pretool_git_history_reads;
 pub mod pretool_git_init_chain;
 pub mod pretool_git_inline_config_reads;
 pub mod pretool_git_large_listing;
+#[cfg(unix)]
+pub mod pretool_git_library_path_session;
+#[cfg(unix)]
+pub mod pretool_git_library_path_session_calls;
 pub mod pretool_git_listing_reads;
 pub mod pretool_git_merge_file_reads;
 pub mod pretool_git_merge_integration;
+pub mod pretool_git_merge_kept_side;
 pub mod pretool_git_merge_tree_reads;
 pub mod pretool_git_mkdir_chain;
 pub mod pretool_git_nested_cd_split;

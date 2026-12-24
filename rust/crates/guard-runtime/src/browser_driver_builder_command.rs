@@ -187,8 +187,11 @@ fn is_tool_name(name: &str) -> bool {
         })
 }
 
-fn draft_tool(tool: &Map<String, Value>, name: &str) -> (Value, Value) {
-    let (verb, token) = proposed_verb(name);
+/// `confirmed` is the contributor's own answer for this tool, `{verb, otherReason?}`. It replaces the
+/// proposal; the compiler still checks both values.
+fn draft_tool(tool: &Map<String, Value>, name: &str, confirmed: &Value) -> (Value, Value) {
+    let (proposed, token) = proposed_verb(name);
+    let verb = confirmed["verb"].as_str().unwrap_or(proposed);
     let properties: Vec<String> = tool
         .get("inputSchema")
         .and_then(|schema| schema.get("properties"))
@@ -198,6 +201,9 @@ fn draft_tool(tool: &Map<String, Value>, name: &str) -> (Value, Value) {
     let mut row = Map::new();
     row.insert("name".to_owned(), json!(name));
     row.insert("verb".to_owned(), json!(verb));
+    if let Some(reason) = confirmed["otherReason"].as_str() {
+        row.insert("otherReason".to_owned(), json!(reason));
+    }
     let mut add = |key: &str, names: &[&str]| {
         let found = pointers(&properties, names);
         if !found.is_empty() {
@@ -241,6 +247,7 @@ fn generate(request: &Map<String, Value>) -> Value {
     let Some(listed) = tool_list(&document) else {
         return refusal("document_invalid", "The input has no tools array.");
     };
+    let confirmed = request.get("confirmed").unwrap_or(&Value::Null);
     let mut tools = Vec::new();
     let mut proposals = Vec::new();
     let mut notes = Vec::new();
@@ -261,7 +268,7 @@ fn generate(request: &Map<String, Value>) -> Value {
             notes.push(json!({"code": "tool_limit", "tool": name}));
             continue;
         }
-        let (row, proposal) = draft_tool(tool, name);
+        let (row, proposal) = draft_tool(tool, name, &confirmed[name]);
         if proposal["verb"] == "Other" {
             notes.push(json!({"code": "verb_unknown", "tool": name}));
         }

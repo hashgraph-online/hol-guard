@@ -86,15 +86,57 @@ fn the_recorder_writes_steps_in_the_order_they_were_let_through() {
             actions.iter().map(site).collect::<Vec<_>>()
         })
     };
-    let listed = (0..200)
-        .find_map(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-            sites()
-        })
-        .expect("every step is written");
+    super::super::call::flush_records_for_test();
+    let listed = sites().expect("every step is written before the barrier");
     let newest_first: Vec<_> = (0..12)
         .rev()
         .map(|number| format!("https://site-{number}.example.com"))
         .collect();
     assert_eq!(listed, newest_first);
+}
+
+fn step_of(home: &std::path::Path) -> super::super::call::Call {
+    let intent = serde_json::json!({
+        "intent": "browser.navigation",
+        "target_origin": "https://docs.example",
+        "profile_mode": "shared",
+        "mcp_tool_name": "browser_navigate",
+    });
+    super::super::call::Call::of(
+        home,
+        "late".to_owned(),
+        "codex",
+        super::super::call::MCP_ROUTE,
+        &intent,
+        &serde_json::Map::new(),
+        None,
+    )
+    .expect("a browser call")
+}
+
+/// A step still waiting to be written when its session ended is counted in the history under its
+/// own time, and does not put the session back on the strip. A later step does.
+#[test]
+fn a_step_written_after_its_session_ended_does_not_list_it_again() {
+    let home = tempfile::tempdir().unwrap();
+    let store = Connection::open(home.path().join(crate::local_store_read::STORE_FILE_NAME));
+    let store = store.unwrap();
+    prepare(&store).unwrap();
+    let ended = NOW * 1_000 + 500;
+    super::super::ended::note(&store, "late", ended).unwrap();
+    let count = |table: &str| -> i64 {
+        let query = format!("select count(*) from {table} where session_key = 'late'");
+        store.query_row(&query, [], |row| row.get(0)).unwrap()
+    };
+    step_of(home.path()).write_acted_for_test(&store, ended);
+    assert_eq!(count("browser_live_sessions"), 0);
+    assert_eq!(count("browser_live_actions"), 0);
+    let last: i64 = store
+        .query_row("select last_unix from browser_session_history", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(last, NOW);
+    step_of(home.path()).write_acted_for_test(&store, ended + 1);
+    assert_eq!(count("browser_live_sessions"), 1);
 }

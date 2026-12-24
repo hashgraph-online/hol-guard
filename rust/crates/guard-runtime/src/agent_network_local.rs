@@ -344,12 +344,46 @@ pub(crate) use agents::{
     context_action, list_agents, list_audit, recovery, register_agent, review_agent,
 };
 #[cfg(feature = "agent_network_mls")]
+pub(crate) fn local_app_ids(
+    home: &Path,
+    network: &str,
+    device: &str,
+    apps: &[&str],
+) -> Option<Vec<String>> {
+    core::gate(home).ok()?;
+    if apps.is_empty() || apps.contains(&"dashboard") {
+        return None;
+    }
+    let state = core::load(home);
+    if network_status::device_reference(&state, network).as_deref() != Some(device)
+        || !mls_lifecycle::active_member(&state, network)
+    {
+        return None;
+    }
+    apps.iter()
+        .map(|app| {
+            state
+                .agents
+                .iter()
+                .find(|a| a.network_id == network && a.state == "local" && a.provider == *app)
+                .map(|a| a.agent_id.clone())
+        })
+        .collect()
+}
+#[cfg(feature = "agent_network_mls")]
 pub(crate) use broker::context_dispatch::{approve_context_envelope, dispatch_context};
+#[cfg(feature = "agent_network_mls")]
+pub(crate) use broker::membership_outbox::setup_messaging;
+#[cfg(not(feature = "agent_network_mls"))]
+pub(crate) fn setup_messaging(_home: &Path, _body: &Value) -> (u16, Value) {
+    (404, json!({"error":"not_found"}))
+}
 #[cfg(feature = "agent_network_mls")]
 pub(crate) use broker::{
     broker_intent, broker_membership_configure, broker_membership_flush, broker_membership_poll,
     broker_membership_queue, broker_pair, broker_quote, broker_register,
-    broker_registration_status, clear_owner_access, kick_membership_relay, preview_invite,
+    broker_registration_status, clear_owner_access, kick_membership_relay, network_epoch,
+    preview_invite,
 };
 pub(crate) use context::{list_context, propose_context};
 #[cfg(feature = "agent_network_mls")]
@@ -422,7 +456,7 @@ pub(crate) fn remove_member(_home: &Path, _body: &Value) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]
-pub(crate) fn membership_updates(_home: &Path, _network_id: &str) -> (u16, Value) {
+pub(crate) fn membership_updates(_home: &Path, _network_id: &str, _devices: bool) -> (u16, Value) {
     (404, json!({"error":"not_found"}))
 }
 #[cfg(not(feature = "agent_network_mls"))]

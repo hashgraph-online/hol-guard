@@ -51,6 +51,7 @@ from tests.benign_fp_gate_layout import BenignFixture
 from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_linked_sources import build_linked_sources
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
+from tests.benign_fp_gate_named_reads import write_named_read_files
 from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
 from tests.benign_fp_gate_program_vectors_repo import write_program_vectors_repo
@@ -72,6 +73,7 @@ from tests.benign_fp_gate_projects import (
 from tests.benign_fp_gate_scratch_data import write_scratch_data
 from tests.benign_fp_gate_service_names import write_service_checkouts
 from tests.benign_fp_gate_tmp_scripts import write_tmp_scripts
+from tests.gate_guard_home import gate_guard_home
 
 # Mixed case and digits, joined so the source holds no single literal.
 _LIVE_LOOKING_VALUE = "".join(("Kq7v", "R2mX", "9pL4", "wT8z", "Q1sB", "6nYd"))
@@ -106,7 +108,7 @@ def build_fixture(root: Path) -> BenignFixture:
     nested = parent / "tools" / "nested-repo"
     worktree = projects / "parent-repo-feature"
     gitlink_repo = projects / "gitlink-repo"
-    guard_home = root / "guard-home"
+    guard_home = gate_guard_home(root)
     for directory in (home, guard_home):
         directory.mkdir(parents=True)
     write_home_tree(home)
@@ -151,9 +153,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(parent / ".gitignore", "node_modules/\ndashboard/node_modules\n")
     _git(parent, "add", "-A", home=home)
     _git(parent, "commit", "--quiet", "-m", "fixture base", home=home)
-    # Untracked on purpose: the credential-name screen these documents
-    # exercise is only reached for a file the walk cannot prove by its
-    # checkout.
+    # Untracked on purpose: the credential-name screen these documents exercise is only
+    # reached for a file the walk cannot prove by its checkout.
     write_parent_design_tokens(parent)
     _git(parent, "worktree", "add", "--quiet", "-b", "feature", str(worktree), home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
@@ -303,6 +304,7 @@ def build_fixture(root: Path) -> BenignFixture:
         postgres_run.mkdir(mode=0o700)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
             server.bind(str(postgres_run / ".s.PGSQL.5432"))
+    write_named_read_files(Path(f"{private_tmp}-named"))
     # Files a session preserved before resetting its checkout, copied back by glob.
     _write(private_tmp / "preserved" / "src" / "discovery" / "catalog.ts", "export const catalog = [];\n")
     _write(private_tmp / "preserved" / "src" / "discovery" / "rank.ts", "export const rank = 1;\n")

@@ -506,6 +506,8 @@ export type GuardCloudPairingState = {
   cloud_user_profile?: GuardCloudUserProfile | null;
   workspace_id?: string | null;
   plan_id: string | null;
+  plan_name?: string | null;
+  plan_credits?: string | null;
   dashboard_url: string;
   inbox_url: string;
   fleet_url: string;
@@ -1531,4 +1533,8 @@ export type GuardBrowserCardV1 = {
   user_request?: string | null;
   /** The setup carries a value that turns off the browser's own permission prompt. */
   skips_browser_prompt?: boolean;
+  /** Who runs the browser, when it does not run on this computer. */
+  runs_at?: string | null;
+  /** What Guard cannot see about a step that names no page, in Core's words. */
+  site_unseen?: string | null;
 };

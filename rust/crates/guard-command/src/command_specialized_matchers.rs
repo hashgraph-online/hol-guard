@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::command_database_matchers::check_command_bounds;
 use crate::command_option_parsing::{argument_semantics, known_option_advance};
 use crate::command_structured_matchers::{
-    check_deadline, leading_flags_and_operands, segment_matches_executable,
+    check_deadline, leading_flags_and_operands, received_arguments, segment_matches_executable,
 };
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
@@ -232,10 +232,9 @@ impl SpecializedMatcher {
                     if !segment_matches_executable(segment, &config.executables)? {
                         continue;
                     }
-                    let (flags, operands) = leading_flags_and_operands(
-                        &segment.arguments,
-                        &config.options_with_values,
-                    )?;
+                    let arguments = received_arguments(segment);
+                    let (flags, operands) =
+                        leading_flags_and_operands(&arguments, &config.options_with_values)?;
                     operands.is_empty() && config.required_flags.is_subset(&flags)
                 }
                 Self::CurlElasticsearch(config) => {

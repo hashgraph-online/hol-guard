@@ -31,6 +31,13 @@ pub(in crate::pretool) fn pattern(value: &str) -> bool {
     value.chars().any(|c| matches!(c, '*' | '?' | '['))
 }
 
+/// Whether the shell starts the program `name` as it is written, not one a
+/// pattern or a brace list names. A bracket or brace that stands alone opens a
+/// test or a group and expands nothing.
+pub(in crate::pretool) fn names_one_program(name: &str) -> bool {
+    matches!(name, "[" | "[[" | "{") || !(pattern(name) || name.contains('{'))
+}
+
 /// The arguments the command receives, with every pattern replaced by the
 /// entries it names. `None` when any argument names something this scan
 /// cannot resolve, which keeps the caller's refusal.
@@ -342,6 +349,16 @@ mod tests {
 
     fn arguments(values: &[&str]) -> Vec<String> {
         values.iter().copied().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_program_named_by_a_pattern_is_not_one_program() {
+        for name in ["tra[p]", "tr?p", "t*", "tr{a,}p", "./bin/*", "{ls,-l}"] {
+            assert!(!names_one_program(name), "{name}");
+        }
+        for name in ["ls", "./bin/check", "python3.12", "[", "[[", "{", "+x"] {
+            assert!(names_one_program(name), "{name}");
+        }
     }
 
     #[test]

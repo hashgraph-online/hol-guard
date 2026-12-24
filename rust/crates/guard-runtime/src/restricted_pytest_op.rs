@@ -17,6 +17,7 @@ pub(crate) fn evaluate(
             | "linux_elf_loader"
             | "linux_socket_filter"
             | "linux_mount_targets"
+            | "linux_node_option"
             | "linux_validate_records"
     ) {
         let result = crate::restricted_linux_launch::evaluate(operation, input, budget.deadline());
@@ -49,6 +50,11 @@ pub(crate) fn evaluate(
     // Unix only. Where there is no sink the operation falls through to the
     // platform's own answer below, which reports no enforceable backend
     // rather than a grant nothing can hold.
+    // The check of Git's data after a run, for the launcher outside this runtime.
+    #[cfg(unix)]
+    if let Some(result) = crate::git_data_links::evaluate(operation, input) {
+        return Ok(result);
+    }
     #[cfg(unix)]
     if operation == "workspace_grant_script_roots" {
         let result = crate::contained_workspace_grant_plan::evaluate(input);

@@ -37,8 +37,10 @@
 //!   heredoc, spans lines or holds an unquoted pattern with no `/` before it;
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
-//!   standalone assignment of a substitution, which ends it), modified,
-//!   sliced, escaped, inside another substitution or a heredoc body;
+//!   standalone assignment of a substitution, which ends it), modified or
+//!   sliced other than as printed text (see the `printed` module), escaped,
+//!   inside a heredoc body, or inside another substitution other than as
+//!   output handed to a filter (see the `filtered` module);
 //! - after `&&` ran it, the name is read past the end of that list by
 //!   anything but `echo`, as `cd src && P=$(ls); cat $P`;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
@@ -48,13 +50,19 @@ use super::{display, ShellCommandSubstitution};
 
 #[path = "chain_literals_assigned_exported.rs"]
 mod exported;
+#[path = "chain_literals_assigned_filtered.rs"]
+mod filtered;
 #[path = "chain_literals_assigned_number.rs"]
 pub(super) mod number;
+#[path = "chain_literals_assigned_printed.rs"]
+mod printed;
+pub(in crate::pretool) use printed::names_a_part;
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
 #[path = "chain_literals_assigned_word.rs"]
 mod word;
 use exported::exported_name_unread;
+pub(super) use scan::globs::only_files;
 use scan::{
     assignment_name, command_begins, commented_or_dollar_quoted, echoed, expands, expansion,
     list_end, listed, occurrences, one_pipeline, operator_after, operator_before, plain_ahead,
@@ -65,10 +73,26 @@ use word::own_word;
 /// Parts of a name a program reads from its environment to choose another
 /// program, a file, a directory, a library or the options it runs with:
 /// `LESS`, `MANPAGER`, `PERL5OPT`, `FZF_DEFAULT_COMMAND`, `SSL_CERT_FILE`,
-/// `MALLOC_CONF`, Windows' `USERPROFILE` and `COMSPEC`.
+/// `MALLOC_CONF`, Windows' `USERPROFILE` and `COMSPEC`. Also the names the C
+/// library, Kerberos and `curl` read to choose which host answers or whose
+/// login is sent: `HOSTALIASES`, `LOCALDOMAIN`, `KRB5CCNAME`, `NETRC`,
+/// `IPFS_GATEWAY`.
 const STEERING_MARKERS: &str =
-    "APPDATA ASKPASS COMMAND COMSPEC CONFIG CURL DIR EDITOR EXEC FILE GCM GPG HOME HOOK INIT LESS \
-    LIB LV MALLOC MORE OPT PAGER PATH PRELOAD PROFILE PROG SHELL SOCK SSL STARTUP SYSTEMROOT";
+    "APPDATA ASKPASS COMMAND COMSPEC CONFIG CURL DIR EDITOR EXEC FILE GCM GLIBC GPG HOME HOOK \
+    HOSTALIASES INIT IPFS KRB5 LESS LIB LOCALDOMAIN LV MALLOC MORE NETRC OPT PAGER PATH PRELOAD \
+    PROFILE PROG RESOLV_ SHELL SOCK SSL STARTUP SYSTEMROOT";
+
+/// Whole names that steer a program the same way and are too short, or too
+/// close to ordinary words, to match as a part: the time zone file, the
+/// message catalog, the login `curl` sends, the editor of `fc`, the settings
+/// zsh hands to `stty`, and where `gh` believes it runs and what it logs.
+const STEERING_NAMES: &str = "CODESPACES DEBUG DISPLAY FCEDIT LANGUAGE NTLMUSER STTY TEXTDOMAIN \
+    TZ WAYLAND_DISPLAY ZONEINFO";
+
+/// Families of names that steer a system library: the login store and its
+/// message bus, directory lookups, frameworks, tracing output and styles.
+const STEERING_PREFIXES: &str = "APPLE_ CFNETWORK_ DBUS_ FAKECHROOT_ GLAMOUR_ GMON_ ICU_ LDAP \
+    LSOF MEMUSAGE NIS_ NSS_ P11_";
 
 /// A name a chain may set for its own later words. A lowercase name is one
 /// no program reads from its environment, so [`super::super::ordinary_name`]
@@ -79,9 +103,13 @@ pub(crate) fn plain_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     super::super::shell_variable::ordinary_shell_variable(name)
         && (!name.bytes().any(|byte| byte.is_ascii_uppercase())
-            || !STEERING_MARKERS
-                .split_ascii_whitespace()
-                .any(|marker| upper.contains(marker)))
+            || !(listed(STEERING_NAMES, &upper)
+                || STEERING_PREFIXES
+                    .split_ascii_whitespace()
+                    .any(|prefix| upper.starts_with(prefix))
+                || STEERING_MARKERS
+                    .split_ascii_whitespace()
+                    .any(|marker| upper.contains(marker))))
 }
 
 /// The longest substitution read as an assigned value. The body is still
@@ -181,13 +209,29 @@ fn inline_span(
         {
             continue;
         }
-        if at <= assignment.value_end
-            || spans.iter().any(|span| span.start <= at && at < span.end)
-            || literal[at]
+        // `n=$(echo "$o" | grep -c ok)` filters the kept output, so there the
+        // command it came from is written ahead of the filter.
+        if let Some(source) = spans
+            .iter()
+            .find(|span| span.start <= at && at < span.end && span.start > assignment.value_end)
         {
+            let (start, end) = filtered::printed_source(chars, source, &assignment.name)?;
+            if source.end > scope_end {
+                return None;
+            }
+            // The printer's own text can spell the name again, as the `s` of
+            // `printf '%s' "$s"`; the printer is still replaced once.
+            if (start..end).contains(&at) && edits.last().is_none_or(|edit| edit.0 != start) {
+                edits.push((start, end, format!("{} ", assignment.body)));
+                last_inlined = last_inlined.max(source.end);
+            }
+            continue;
+        }
+        if at <= assignment.value_end || literal[at] {
             return None;
         }
-        let (start, end) = expansion(chars, at, assignment.name.len())?;
+        let whole = expansion(chars, at, assignment.name.len());
+        let (start, end) = whole.or_else(|| printed::part(chars, at, assignment.name.len()))?;
         // Past the `&&` list the assignment may not have run, so the name
         // may still hold the value it came in with. Printed by `echo`, that
         // value is shown and never read as a program, an operand or a
@@ -197,7 +241,7 @@ fn inline_span(
         if echoed(masked, spans, begins[start], start) {
             edits.push((start, end, display::DISPLAY_VALUE.to_owned()));
             last_inlined = last_inlined.max(end);
-        } else if at >= scope_end {
+        } else if whole.is_none() || at >= scope_end {
             return None;
         } else {
             edits.push((start, end, substitution.clone()));

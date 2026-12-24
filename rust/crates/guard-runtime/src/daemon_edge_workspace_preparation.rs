@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
+use super::publication_watch;
 pub(super) use crate::hook_workspace_convergence::RegistrationReceipt;
 use crate::hook_workspace_convergence::{
     self, registration_step, Convergence, Preparation, Registration, RegistrationStep, Step,
@@ -21,23 +22,34 @@ pub(super) fn ready(reply: &Map<String, Value>) -> bool {
     Preparation::deserialize(facts).is_ok_and(|facts| facts.ready())
 }
 
+/// Why a readiness check did not find the workspace prepared.
+#[derive(Debug, PartialEq)]
+pub(super) enum Unready {
+    /// The publisher answered: the last error it reported, and how long it
+    /// has been failing.
+    Refused(Option<String>, Option<Duration>),
+    Unanswered,
+}
+
 /// Drive a cold workspace publication using small observations from the
 /// worker. A previous worker handles the whole wait in its first reply.
 pub(super) fn converge(
     deadline: Instant,
     mut call: impl FnMut(Value, Duration, Option<&RegistrationReceipt>) -> Option<Map<String, Value>>,
-) -> bool {
+) -> Result<(), Unready> {
     let first_budget = deadline.saturating_duration_since(Instant::now());
     if first_budget.is_zero() {
-        return false;
+        return Err(Unready::Unanswered);
     }
     let Some(reply) = call(json!({"action": "begin"}), first_budget, None) else {
-        return false;
+        return Err(Unready::Unanswered);
     };
     match drive(deadline, reply, false, call) {
-        Outcome::Ready => true,
-        Outcome::Legacy(reply) => Instant::now() < deadline && ready(&reply),
-        Outcome::Refused(_) | Outcome::Unanswered => false,
+        Outcome::Ready => Ok(()),
+        Outcome::Legacy(reply) if Instant::now() < deadline && ready(&reply) => Ok(()),
+        Outcome::Refused(progress, failing) => Err(Unready::Refused(progress.last_error, failing)),
+        // A previous worker does not say why it is not ready.
+        Outcome::Legacy(_) | Outcome::Unanswered => Err(Unready::Unanswered),
     }
 }
 
@@ -54,8 +66,9 @@ pub(super) fn prepare_hook(
         Outcome::Legacy(reply) => Some(HookPreparation {
             reply,
             observed_workspace_policy: false,
+            failing: None,
         }),
-        Outcome::Refused(progress) => Some(HookPreparation::refused(progress)),
+        Outcome::Refused(progress, failing) => Some(HookPreparation::refused(progress, failing)),
         Outcome::Unanswered => None,
     }
 }
@@ -63,6 +76,7 @@ pub(super) fn prepare_hook(
 pub(super) struct HookPreparation {
     pub(super) reply: Map<String, Value>,
     pub(super) observed_workspace_policy: bool,
+    pub(super) failing: Option<Duration>,
 }
 
 impl HookPreparation {
@@ -70,10 +84,11 @@ impl HookPreparation {
         Self {
             reply: Map::new(),
             observed_workspace_policy: true,
+            failing: None,
         }
     }
 
-    fn refused(progress: Convergence) -> Self {
+    fn refused(progress: Convergence, failing: Option<Duration>) -> Self {
         let last_error = progress
             .last_error
             .filter(|error| error.chars().take(129).count() <= 128);
@@ -90,6 +105,7 @@ impl HookPreparation {
                 }),
             )]),
             observed_workspace_policy: false,
+            failing,
         }
     }
 }
@@ -97,7 +113,7 @@ impl HookPreparation {
 enum Outcome {
     Ready,
     Legacy(Map<String, Value>),
-    Refused(Convergence),
+    Refused(Convergence, Option<Duration>),
     Unanswered,
 }
 
@@ -127,7 +143,7 @@ fn drive(
             return Outcome::Unanswered;
         };
         if progress.closed {
-            return Outcome::Refused(progress);
+            return Outcome::Refused(progress, publication_watch::failing(&reply));
         }
         let Ok(observed) = reply
             .get("workspace_registration")
@@ -138,7 +154,9 @@ fn drive(
         };
         let step = match registration_step(observed, expected.as_ref(), after_begin, remaining) {
             Err(_) => return Outcome::Unanswered,
-            Ok(RegistrationStep::Refuse) => return Outcome::Refused(progress),
+            Ok(RegistrationStep::Refuse) => {
+                return Outcome::Refused(progress, publication_watch::failing(&reply))
+            }
             Ok(RegistrationStep::Begin) => {
                 expected = None;
                 after_begin = true;
@@ -155,7 +173,9 @@ fn drive(
                 );
                 match step {
                     Step::Ready => return Outcome::Ready,
-                    Step::Refuse => return Outcome::Refused(progress),
+                    Step::Refuse => {
+                        return Outcome::Refused(progress, publication_watch::failing(&reply))
+                    }
                     Step::Wait { .. } | Step::Retry { .. } => {
                         after_begin = false;
                         json!(step)
@@ -178,9 +198,20 @@ fn drive(
 }
 
 #[cfg(test)]
+#[path = "daemon_edge_workspace_preparation_lock_tests.rs"]
+mod lock_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn converge(
+        deadline: Instant,
+        call: impl FnMut(Value, Duration, Option<&RegistrationReceipt>) -> Option<Map<String, Value>>,
+    ) -> bool {
+        super::converge(deadline, call).is_ok()
+    }
 
     #[test]
     fn a_snapshot_covers_only_settled_workspaces_and_proven_fileless_overlays() {

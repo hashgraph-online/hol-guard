@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.daemon_control_patching import patch_daemon_global
+from tests.disk_sync import skip_disk_flushes
 from tests.durable_fixture_root import durable_tmp_path  # noqa: F401
 from tests.guard_test_invariants import TEST_INVARIANTS, invariant_markers_for_nodeid
 from tests.home_isolation import isolate_user_home
@@ -20,6 +21,7 @@ from tests.outbound_network_guard import outbound_network_attempts
 
 # Before any Guard module computes a default home or a test spawns a helper.
 isolate_user_home()
+skip_disk_flushes()
 
 pytest_plugins = [
     "tests.bundle_first_cloud",
@@ -396,6 +398,16 @@ def _isolate_native_resident_launch(request: pytest.FixtureRequest, monkeypatch:
     from codex_plugin_scanner.guard import native_resident_stream
 
     monkeypatch.setattr(native_resident_stream, "subprocess", types.SimpleNamespace(**vars(subprocess)))
+
+
+@pytest.fixture(autouse=True)
+def _scoped_guard_cli_facade_test_overrides(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    from tests.guard_cli_facade_isolation import scoped_guard_cli_overrides
+
+    with scoped_guard_cli_overrides(monkeypatch, request.module):
+        yield
 
 
 class _GuardCommandsProxy:

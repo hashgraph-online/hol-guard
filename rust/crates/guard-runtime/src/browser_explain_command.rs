@@ -109,7 +109,7 @@ fn explain(drivers: &[CompiledBrowserDriverV1], request: &Request) -> Value {
             workspace: None,
             home: None,
             secret: &|_| false,
-            open_files: false,
+            inspect_file_metadata: false,
         },
     );
     let mut metadata = Map::new();

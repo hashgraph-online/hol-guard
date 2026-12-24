@@ -1,5 +1,6 @@
 //! Native discovery and one owner-only fixed-plan snapshot for bubblewrap.
 use super::plan::{Result, DIRECTORY, FILENAME};
+use guard_command::restricted_pytest::venv_record::VenvRecords;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -9,6 +10,7 @@ use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 /// How far the last launch preparation got, so a run that spends its whole budget names the step
@@ -96,17 +98,21 @@ fn native(operation: &str, input: &Value, deadline: Instant) -> Result<Value> {
         .ok_or("Linux runtime evidence could not be admitted.")
 }
 
+type Indexed = Vec<(PathBuf, (u64, u64))>;
+
 fn admit(
     (grants, discovered): (Vec<super::paths::Grant>, super::paths::Candidates),
-    indexed: &mut BTreeMap<PathBuf, (u64, u64)>,
+    indexed: &mut Indexed,
     candidates: &mut super::paths::Candidates,
 ) {
     for (name, parents) in discovered {
         candidates.entry(name).or_default().extend(parents);
     }
-    for (path, device, inode) in grants {
-        indexed.insert(path, (device, inode));
-    }
+    indexed.extend(
+        grants
+            .into_iter()
+            .map(|(path, device, inode)| (path, (device, inode))),
+    );
 }
 
 pub(super) fn argv(value: &Value, deadline: Instant) -> Result<Value> {
@@ -143,11 +149,7 @@ pub(super) fn argv_with_system(
     let helper = canonical(
         &std::env::current_exe().map_err(|_| "The packaged Linux boundary is unavailable.")?,
     )?;
-    let mut images: BTreeSet<_> = input
-        .allowed_executables
-        .iter()
-        .map(|p| canonical(p))
-        .collect::<Result<_>>()?;
+    let mut images = super::approved_images::resolve(&input.allowed_executables, canonical)?;
     let mut loaders = Vec::new();
     for image in &images {
         let mut prefix = [0u8; 4];
@@ -193,12 +195,17 @@ pub(super) fn argv_with_system(
         .chain(runtime_roots.iter().cloned())
         .chain([helper.clone()])
         .collect();
-    let mut indexed = BTreeMap::new();
+    let mut indexed = Indexed::new();
     let mut candidates = super::paths::Candidates::new();
-    let workspace_files = super::paths::collect_with_candidates(
+    let records_read = Mutex::new(VenvRecords::default());
+    let workspace_files = super::paths::walk(
         &input.workspace,
         super::discovery::ENTRY_LIMIT,
         deadline,
+        0,
+        super::discovery::ENTRY_LIMIT,
+        &[],
+        &records_read,
     )?;
     admit(workspace_files, &mut indexed, &mut candidates);
     phase(3);
@@ -219,7 +226,7 @@ pub(super) fn argv_with_system(
         .into_iter()
         .collect();
     let walks = super::discovery::walks(roots, &input.workspace, &system_roots);
-    for found in super::discovery::collect(&walks, &required, deadline)? {
+    for found in super::discovery::collect(&walks, &required, &records_read, deadline)? {
         admit(found, &mut indexed, &mut candidates);
     }
     for walk in walks {
@@ -246,12 +253,15 @@ pub(super) fn argv_with_system(
     }
     for path in files {
         let metadata = fs::metadata(&path).map_err(|_| "Ambiguous Linux runtime read target.")?;
-        if metadata.nlink() != 1 {
+        if !super::system_links::grantable(&path, metadata.nlink()) {
             return Err("Ambiguous Linux runtime read target.");
         }
-        indexed.insert(path.clone(), (metadata.dev(), metadata.ino()));
+        indexed.push((path.clone(), (metadata.dev(), metadata.ino())));
         mounts.push(path);
     }
+    // Each walk lists its files in path order, so one build of the map compares
+    // neighbors only. For a path found twice the later identity counts.
+    let indexed: BTreeMap<_, _> = indexed.into_iter().collect();
     for path in &input.output_roots {
         use std::os::unix::fs::DirBuilderExt;
         if !path.exists() {
@@ -264,6 +274,8 @@ pub(super) fn argv_with_system(
     let write_roots: Vec<_> = std::iter::once(input.private_root.clone())
         .chain(input.output_roots.iter().cloned())
         .collect();
+    // What the workspace bind buries is not bound, so it names no alias either.
+    mounts.retain(|path| !path.starts_with(&input.workspace));
     // In process and typed: the system index can hold hundreds of thousands
     // of paths, and a JSON round trip of it would spend the launch deadline.
     let spelled = spelled_aliases(
@@ -323,10 +335,19 @@ pub(super) fn argv_with_system(
             Ok(json!([p, m.dev(), m.ino()]))
         })
         .collect::<Result<Vec<_>>>()?;
+    // The package files read under a second name, for the box to admit.
+    let records_read = records_read
+        .into_inner()
+        .map_err(|_| "Linux workspace could not be indexed safely.")?;
+    let linked: Vec<_> = indexed
+        .iter()
+        .filter(|(path, (device, inode))| records_read.verified(path, *device, *inode))
+        .map(|(path, _)| path)
+        .collect();
     let payload = json!({"schema":"guard-linux-readonly-plan.v2","mapping_records":records,"command":input.command,
         "read_roots":[],"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
         "executables":images,"read_identities":indexed.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),
-        "write_identities":writes,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
+        "write_identities":writes,"linked_files":linked,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
     let raw =
         serde_json::to_vec(&payload).map_err(|_| "Linux execution plan could not be encoded.")?;
     let _validated = super::plan::parse(payload)?;
@@ -367,7 +388,7 @@ pub(super) fn argv_with_system(
 /// sandbox. The sandbox binds an approved program at its resolved path, so a
 /// test that starts `/bin/sh` would otherwise find no such file even though
 /// the plan approved it. The spelled path gets the same sealed image; no new
-/// program becomes reachable.
+/// program becomes reachable. Links between the two are covered the same way.
 pub(super) fn spelled_aliases(
     allowed: &[PathBuf],
     workspace: &Path,
@@ -376,7 +397,7 @@ pub(super) fn spelled_aliases(
 ) -> Result<BTreeMap<PathBuf, PathBuf>> {
     use std::path::Component;
     let mut spelled = BTreeMap::new();
-    for path in allowed {
+    for path in allowed.iter().flat_map(|p| super::approved_images::hops(p)) {
         let plain = path.is_absolute()
             && path
                 .components()
@@ -388,9 +409,12 @@ pub(super) fn spelled_aliases(
         {
             continue;
         }
-        let image = canonical(path)?;
-        if image != *path {
-            spelled.insert(path.clone(), image);
+        // `..` behind a linked folder can name nothing; that hop needs no bind.
+        let Ok(image) = canonical(&path) else {
+            continue;
+        };
+        if image != path {
+            spelled.insert(path, image);
         }
     }
     Ok(spelled)

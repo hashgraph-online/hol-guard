@@ -32,6 +32,7 @@ mod text;
 pub use error::BrowserDriverCompileError;
 pub use probe::CompiledBrowserPageProbeV1;
 use raw::{RawDriver, RawOperation, RawTool};
+pub use text::manifest_verb_names;
 
 /// The only accepted `schemaVersion`.
 pub const BROWSER_DRIVER_SCHEMA_VERSION: &str = "guard.browser-driver.v1";
@@ -169,6 +170,8 @@ pub struct CompiledBrowserDriverV1 {
     pub volatile_fields: Vec<String>,
     /// The read-only call that reports the current page. First-party profiles only.
     pub page_probe: Option<CompiledBrowserPageProbeV1>,
+    /// Who runs the browser, when it does not run on this computer. First-party profiles only.
+    pub cloud_provider: Option<String>,
 }
 
 /// Compile one profile.
@@ -290,6 +293,11 @@ fn compile_raw(
         return Err(E::IconInvalid);
     }
     let page_probe = probe::compile_page_probe(driver.page_probe, origin, &tools)?;
+    text::check_cloud_provider(
+        driver.cloud_provider.as_deref(),
+        origin,
+        profile_mode_default,
+    )?;
     Ok(CompiledBrowserDriverV1 {
         id: driver.id,
         name: driver.name,
@@ -305,6 +313,7 @@ fn compile_raw(
         tools,
         volatile_fields: driver.volatile_fields,
         page_probe,
+        cloud_provider: driver.cloud_provider,
     })
 }
 

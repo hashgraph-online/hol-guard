@@ -96,4 +96,41 @@ assert.equal(contradictory.decision_contract_error, "authoritative_decision_inco
 assert.equal(contradictory.action_envelope_json, null);
 assert.match(requestResolutionBlockReason(contradictory) ?? "", /inconsistent stored decision data/);
 
+const relayEnvelope = {
+  exact_context_token: "guard-approval-context:v1:fixture",
+  exact_identity_kind: "tool-target",
+  tool_name: "browser_click",
+  mcp_server: "playwright",
+  mcp_tool: "browser_click",
+  raw_payload_redacted: { tool_input: { element: "Add to cart" } },
+};
+const relayed = normalizeApprovalRequest({
+  ...request,
+  action_envelope_json: relayEnvelope,
+  decision_v2_json: null,
+});
+assert.equal(relayed.decision_contract_error, undefined);
+assert.equal(relayed.policy_action, "review");
+assert.equal(requestResolutionBlockReason(relayed), null);
+assert.equal(relayed.action_envelope_json?.action_type, "mcp_tool");
+assert.equal(relayed.action_envelope_json?.mcp_server, "playwright");
+assert.deepEqual(relayed.action_envelope_json?.raw_payload_redacted, relayEnvelope.raw_payload_redacted);
+
+const versionOnly = normalizeApprovalRequest({
+  ...request,
+  action_envelope_json: { exact_context_token: relayEnvelope.exact_context_token, exact_identity_kind: "tool-target" },
+  decision_v2_json: null,
+});
+assert.equal(versionOnly.decision_contract_error, undefined);
+assert.equal(versionOnly.action_envelope_json, null);
+
+for (const extra of [{ policy_action: "allow" }, { action_type: "mcp_tool" }, { schema_version: 1 }, { exact_context_token: 7 }]) {
+  const refused = normalizeApprovalRequest({
+    ...request,
+    action_envelope_json: { ...relayEnvelope, ...extra },
+    decision_v2_json: null,
+  });
+  assert.equal(refused.decision_contract_error, "authoritative_decision_inconsistent");
+}
+
 console.log("historical native review envelope contract passed");

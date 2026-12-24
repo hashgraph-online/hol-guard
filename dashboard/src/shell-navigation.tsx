@@ -190,7 +190,8 @@ function PersistentSidebar(
                 <CloudUserMenu
                   userProfile={props.cloudUserProfile}
                   workspaceId={props.workspaceId}
-                  planId={props.planId}
+                  planName={props.planName}
+                  planCredits={props.planCredits}
                   collapsed={false}
                 />
               </div>
@@ -198,7 +199,8 @@ function PersistentSidebar(
                 <CloudUserMenu
                   userProfile={props.cloudUserProfile}
                   workspaceId={props.workspaceId}
-                  planId={props.planId}
+                  planName={props.planName}
+                  planCredits={props.planCredits}
                   collapsed
                 />
               </div>

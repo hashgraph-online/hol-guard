@@ -153,15 +153,12 @@ fn body_items_at<'a>(
                     return None;
                 }
                 if trimmed.is_empty() {
-                    // Blank separators (after `do`, doubled newlines) are fine;
-                    // an empty slot around && or || is not.
-                    if separator != "; " {
+                    // Blank separators (after `do`, doubled newlines) are fine,
+                    // and the line after one that ends in && or || continues it.
+                    // Any other empty slot around those two is not.
+                    let joined = items.last().is_some_and(|last| last.1 != "; ");
+                    if separator != "; " || (joined && c != '\n') {
                         return None;
-                    }
-                    if let Some(last) = items.last() {
-                        if last.1 != "; " {
-                            return None;
-                        }
                     }
                 } else {
                     if terminators.contains(&"done")
@@ -180,13 +177,14 @@ fn body_items_at<'a>(
                 if separator == "; " {
                     let after = &text[chars.get(i).map_or(text.len(), |(b, _)| *b)..];
                     let lead = after.trim_start_matches([' ', '\t', '\n', ';']);
-                    if open_loops > 0 && starts_with_keyword(lead, "done") {
+                    let ended = items.last().is_some_and(|last| last.1 == "; ");
+                    if open_loops > 0 && ended && starts_with_keyword(lead, "done") {
                         open_loops -= 1;
                     } else if let Some(&closer) = terminators
                         .iter()
                         .find(|keyword| starts_with_keyword(lead, keyword))
                     {
-                        if items.last().is_none_or(|last| last.1 != "; ") {
+                        if !ended {
                             return None;
                         }
                         return Some((items, closer, &lead[closer.len()..]));
@@ -573,7 +571,9 @@ fn reference(
     }
     if braced {
         if chars.get(*i)?.1 != '}' {
-            return None;
+            return (position == Position::Argument && ident != name)
+                .then(|| capture::read_part(chars, i, &ident, captured))
+                .flatten();
         }
         *i += 1;
     }

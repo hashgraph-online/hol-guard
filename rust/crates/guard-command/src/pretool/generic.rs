@@ -9,19 +9,24 @@ pub(crate) mod chain_literals;
 #[path = "closed_input.rs"]
 pub(in crate::pretool) mod closed_input;
 #[path = "generic_command_rewrite.rs"]
-mod command_rewrite;
+pub(in crate::pretool) mod command_rewrite;
 #[path = "contained_publish.rs"]
 pub(crate) mod contained_publish;
 #[path = "generic_cursor_compaction_writes.rs"]
 mod cursor_compaction_writes;
 #[path = "generic_cursor_project_reads.rs"]
 pub(in crate::pretool) mod cursor_project_reads;
+#[path = "deferred_text.rs"]
+mod deferred_text;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
 #[path = "heredoc_inline_route.rs"]
 mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
+#[cfg(test)]
+#[path = "remote_login_connection_tests.rs"]
+mod remote_login_connection_tests;
 #[cfg(test)]
 #[path = "remote_login_tests.rs"]
 mod remote_login_tests;
@@ -31,7 +36,7 @@ mod windows_host_steps;
 pub(super) use env_prefix_projection::project_heredoc_script;
 pub use env_prefix_projection::{bindable_setting, reviewable_setting_name};
 pub(crate) use env_prefix_projection::{
-    shown_cleared_setting, shown_prefix_setting, shown_setting,
+    quiet_setting, shown_cleared_setting, shown_exported_setting, shown_prefix_setting,
 };
 pub(in crate::pretool) use omp::local_scratch_file;
 #[cfg(test)]
@@ -42,6 +47,8 @@ pub(crate) use omp::{
 };
 #[path = "generic_browser_mcp.rs"]
 mod browser_mcp;
+#[path = "generic_call_directory.rs"]
+pub mod call_directory;
 #[path = "generic_claude_host_tools.rs"]
 mod claude_host_tools;
 #[path = "generic_cline_view.rs"]
@@ -62,6 +69,9 @@ mod omp_bash_cwd;
 mod omp_bash_session_run;
 #[path = "generic_read_decisions.rs"]
 mod read_decisions;
+#[path = "redirect_free.rs"]
+mod redirect_free;
+pub(super) use redirect_free::ungroup;
 
 /// Whether a tool input reads as sensitive only because its command text names
 /// a protected word: no sensitive path, URL, text or prompt value, and no
@@ -93,6 +103,10 @@ pub fn omp_bash_execution_directory(
 }
 #[path = "git_output_redirect.rs"]
 mod git_output_redirect;
+#[path = "looked_up_program.rs"]
+mod looked_up_program;
+#[path = "generic_nested_spelling.rs"]
+mod nested_spelling;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -156,9 +170,9 @@ pub fn contained_target(command: &str, context: super::PathContext<'_>) -> Optio
 }
 
 /// Each text [`contained_target`] passes through on the way to its answer:
-/// the ungrouped list, the activation's command, then the home-resolved
-/// spelling, for whichever of those steps apply. Empty when the call is its
-/// own answer.
+/// the ungrouped list, the activation's command, the home-resolved spelling,
+/// then a project spelled in full, for whichever of those steps apply. Empty
+/// when the call is its own answer.
 pub(super) fn contained_target_steps(
     command: &str,
     context: super::PathContext<'_>,
@@ -174,6 +188,10 @@ pub(super) fn contained_target_steps(
     let text = steps.last().map_or(command, String::as_str);
     if let Some(resolved) = super::workspace_contained::home_cd::sink_target(text, context) {
         steps.push(resolved);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(full) = nested_spelling::in_full(text, context) {
+        steps.push(full);
     }
     steps
 }
@@ -385,6 +403,34 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
     context: super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
+    let evaluate = |payload: &Value| {
+        evaluate_as_written(
+            harness,
+            event,
+            payload,
+            controls,
+            deadline,
+            context,
+            execution_environment,
+        )
+    };
+    let _entry = super::workspace_contained::entry::budget::open_call();
+    let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
+    redirect_free::keep_blocks(evaluate(payload), payload, expired, |payload| {
+        let _block = super::workspace_contained::entry::budget::read_for_block();
+        evaluate(payload)
+    })
+}
+
+fn evaluate_as_written(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
     let _claude = super::claude_session_outputs::scope(harness, payload);
     // Every reading below, and the containment that follows, screens the
@@ -401,6 +447,7 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
         guard_home: context.guard_home,
         ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)
     };
+    let _climb = super::git_session_directory::scope(payload, &context);
     let (projected_payload, cline_payload);
     let mut payload = payload;
     let within;
@@ -507,7 +554,7 @@ fn judged_in_directory(
     context: super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
 ) -> PreToolResultV1 {
-    super::git_probe::with_memo(|| {
+    let mut result = super::git_probe::with_memo(|| {
         super::search::with_walk_memo(|| {
             let evaluate = |payload: &Value| {
                 evaluate_envelope(
@@ -523,7 +570,8 @@ fn judged_in_directory(
             };
             let judge = |payload: &Value| {
                 let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                let call = (harness, event);
+                let judged = contained_publish::rejudge(judged, payload, context, call, evaluate);
                 windows_host_steps::rejudge(judged, payload, context, evaluate)
             };
             let settle = |payload: &Value| {
@@ -534,13 +582,34 @@ fn judged_in_directory(
             };
             // A setting fixed above a loop, a heredoc or a substitution is
             // read as the text it holds, by the same judges.
-            let fixed =
-                |payload: &Value| chain_literals::fixed::rejudge(quoted(payload), payload, quoted);
+            let fixed = |payload: &Value| {
+                let home = context.home_dir.filter(|_| context.shell_home_matches);
+                chain_literals::fixed::rejudge(quoted(payload), payload, home, quoted)
+            };
             let closed =
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
-            restated_input::rejudge(closed(payload), payload, context, closed)
+            let restated = |payload: &Value| {
+                restated_input::rejudge(closed(payload), payload, context, closed)
+            };
+            let named = |payload: &Value| {
+                looked_up_program::rejudge(restated(payload), payload, context, deadline, restated)
+            };
+            // Last, so that no other reading relaxes what it holds.
+            deferred_text::rejudge(named(payload), payload, context, named)
         })
-    })
+    });
+    // Every route into the box ends here, contained entry included. Each
+    // directory a call is judged in is checked with its own links, and one
+    // inside Git's own data gets no box for a command that may write there.
+    if result.minimum_action == "sandbox-required" {
+        let command = extract_generic_signals(payload)
+            .ok()
+            .and_then(|signals| signals.command);
+        #[cfg(target_os = "linux")]
+        super::venv_links::review_result(&mut result, command.as_deref(), context);
+        super::git_data_folder::review_result(&mut result, command.as_deref(), context);
+    }
+    result
 }
 
 fn named_evaluation_failure(mut result: PreToolResultV1, payload: &Value) -> PreToolResultV1 {
@@ -744,8 +813,7 @@ fn evaluate_envelope(
         && event == "PreToolUse"
         && omp::strict_tool_input(payload)
             .is_some_and(|input| github::read_only_call(input, signals.tool_name.as_deref()));
-    // A search pattern is data, not a command: a proven search scope skips the
-    // command authority but still passes the command controls below.
+    // A pattern is data: a proven scope skips command authority, not the controls below.
     let search_scope_proven = event == "PreToolUse"
         && signals.url_values.is_empty()
         && super::search_scope::harness_search_scope_proven(
@@ -754,6 +822,7 @@ fn evaluate_envelope(
             payload,
             home_dir,
             cwd,
+            deadline,
         );
     // Codex sends an edit as `apply_patch` with the patch body in `command`.
     // That body is an edit description, not shell, so it has its own proof.
@@ -766,6 +835,20 @@ fn evaluate_envelope(
         && signals.command.as_deref().is_some_and(|patch| {
             super::apply_patch_writes::routine_apply_patch(patch, home_dir, cwd)
         });
+    // An unproven patch over ordinary files is reviewed as a file write. Its
+    // body is content, so no command reading may see it.
+    let apply_patch_ordinary = !apply_patch_proven
+        && event == "PreToolUse"
+        && harness == "codex"
+        && signals.tool_name.as_deref() == Some("apply_patch")
+        && signals.url_values.is_empty()
+        && signals.path_values.is_empty()
+        && !signals.independent_sensitive_target
+        && signals
+            .command
+            .as_deref()
+            .is_some_and(|patch| super::apply_patch_writes::ordinary_patch(patch, home_dir, cwd));
+    let patch_is_data = apply_patch_proven || apply_patch_ordinary;
     // Oh My Pi sends an edit as `edit` with a hashline patch in `input`. Its
     // `+` rows are file content, so the patch has its own proof too.
     // Oh My Pi 18.8 copies the headers into `path`/`paths`; the proof reads
@@ -798,7 +881,7 @@ fn evaluate_envelope(
     if let Some(projected) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(env_prefix_projection::project_git_config_isolation)
     {
         let projected_payload = payload_with_command(
@@ -826,7 +909,7 @@ fn evaluate_envelope(
     if let Some(contained) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             heredoc_inline_route::contained(command, payload, context, |inline| {
                 evaluate_envelope(
@@ -849,7 +932,7 @@ fn evaluate_envelope(
     if let Some(split) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| super::heredoc_page_dump::split(command, context.cwd))
     {
         let raw_text = signals.command.as_deref().unwrap_or_default();
@@ -896,7 +979,7 @@ fn evaluate_envelope(
     if let Some(contained) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             workspace_redirects::contained(
                 harness,
@@ -919,7 +1002,7 @@ fn evaluate_envelope(
     if let Some(projected) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(|command| venv_activation_projection::verdict_target(command, context))
     {
         let projected_payload = payload_with_command(
@@ -976,7 +1059,7 @@ fn evaluate_envelope(
     if let Some(projected) = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(|command| env_prefix_projection::project(command, context))
     {
         let projected_payload = payload_with_command(
@@ -1018,7 +1101,7 @@ fn evaluate_envelope(
     if let Some(reviewed) = signals
         .command
         .as_deref()
-        .filter(|_| controls.is_some() && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| controls.is_some() && !search_scope_proven && !patch_is_data)
         .and_then(|command| env_prefix_projection::project_reviewed(command, context))
     {
         let projected_payload = payload_with_command(
@@ -1082,7 +1165,7 @@ fn evaluate_envelope(
     if let Some(proven) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             process_substitution::proven(command, payload, context, |payload| {
                 evaluate_envelope(
@@ -1117,7 +1200,7 @@ fn evaluate_envelope(
     if let Some(rewritten) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             let git = git_output_redirect::as_redirects(command);
             redirect_tee::as_redirects(git.as_deref().unwrap_or(command)).or(git)
@@ -1153,7 +1236,7 @@ fn evaluate_envelope(
     if let Some(mut projection) = signals
         .command
         .as_deref()
-        .filter(|_| project_redirects && !search_scope_proven && !apply_patch_proven)
+        .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| redirect_projection::project(command, context))
     {
         projection.sink_log = signals.command.as_deref().is_some_and(|command| {
@@ -1168,16 +1251,24 @@ fn evaluate_envelope(
             signals.command.as_deref().unwrap_or_default(),
             &projection.command,
         );
-        let projected = evaluate_envelope(
-            harness,
-            event,
-            &projected_payload,
-            controls,
-            deadline,
-            context,
-            execution_environment,
-            false,
-        );
+        let projected = {
+            // The projection names no file it writes, so the checks that
+            // send a review into the sandbox are shown those as well.
+            let _written = super::workspace_contained::entry::judge_as_written(
+                signals.command.as_deref().unwrap_or_default(),
+                &projection.written,
+            );
+            evaluate_envelope(
+                harness,
+                event,
+                &projected_payload,
+                controls,
+                deadline,
+                context,
+                execution_environment,
+                false,
+            )
+        };
         // A chain that writes a workspace file beside local Git writes keeps
         // the review unless the Git proof and the written paths both hold.
         if projection.git_chain.as_deref().is_none_or(|targets| {
@@ -1239,7 +1330,7 @@ fn evaluate_envelope(
     let command_decision = signals
         .command
         .as_deref()
-        .filter(|_| !search_scope_proven && !apply_patch_proven)
+        .filter(|_| !search_scope_proven && !patch_is_data)
         .map(|command| {
             super::evaluate_pre_tool_with_reported_guard_home(
                 &CommandModelRequestV1 {
@@ -1294,6 +1385,21 @@ fn evaluate_envelope(
             "allow",
             "native_exact_safe_file_write",
             "The Rust authority proved every file this patch adds or updates is an ordinary file in the verified workspace, a registered worktree, the verified user home, or a private user-owned temporary directory and clears sensitive-path checks.",
+        )
+    } else if apply_patch_ordinary {
+        let (reason_code, reason) = result::review_reason(PreToolActionTypeV1::FileWrite);
+        generic_result(
+            generic_action(
+                harness,
+                event,
+                PreToolActionTypeV1::FileWrite,
+                PreToolOperationV1::Write,
+                true,
+                false,
+            ),
+            "review",
+            reason_code,
+            reason,
         )
     } else if let Some(edit) = omp_hashline_edit {
         let action = generic_action(
@@ -1760,6 +1866,19 @@ fn evaluate_envelope(
                 },
             )
         })
+        // A program that adds a worktree starts the hook a typed add is held
+        // for.
+        && !command_model.is_some_and(|model| {
+            super::workspace_contained::entry::program_adds_hooked_worktree(
+                model,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+            )
+        })
         // The sandbox neither hides system files nor protects uncommitted
         // work, so a program that names one or discards the other keeps its
         // review. Last, so the reason only changes on a review this route
@@ -1830,29 +1949,82 @@ fn evaluate_envelope(
         payload,
         execution_environment,
     );
+    // A project named from the session folder: the launch runs the command
+    // with that folder spelled in full, so that spelling decides whether the
+    // sandbox takes it.
+    let spelled = nested_spelling::settle(
+        &mut result,
+        signals.command.as_deref(),
+        payload,
+        super::PathContext {
+            home_dir,
+            cwd,
+            ..context
+        },
+        controls,
+        |payload| {
+            evaluate_envelope(
+                harness,
+                event,
+                payload,
+                controls,
+                deadline,
+                caller_context,
+                execution_environment,
+                project_redirects,
+            )
+        },
+    );
     // The reading that decided the command has closed its submission, so
     // the walks containment asks for, such as whether a search glob brings
     // back what ignore rules hide, would run with no clock and could outlive
     // the hook. They answer inside the same deadline instead; a walk the
     // clock stops keeps the review.
-    {
+    if !spelled {
         let _containment_budget = super::search_scope_budget::begin_submission_budget(deadline);
-        super::workspace_contained::convert(
-            &mut result,
-            &pre_floor,
-            command_model,
-            controls,
-            super::PathContext {
-                home_dir,
-                cwd,
-                ..context
-            },
-            execution_environment,
-            harness,
-            event,
-            payload,
-            signals.command.as_deref(),
-        );
+        // A launch that refused this folder left a note: review, do not box.
+        #[cfg(unix)]
+        let refused = cwd.is_some_and(|cwd| {
+            let cwd = std::path::Path::new(cwd);
+            let command = payload
+                .pointer("/tool_input/command")
+                .and_then(serde_json::Value::as_str);
+            let root = match (command, context.home_dir) {
+                (Some(command), Some(home)) => {
+                    crate::contained_box_fit::launch_root(command, cwd, std::path::Path::new(home))
+                        .unwrap_or_else(|| cwd.to_path_buf())
+                }
+                _ => cwd.to_path_buf(),
+            };
+            let guard_home = context.guard_home.map(std::path::Path::new);
+            let refused = crate::contained_box_fit::refused(guard_home, &root);
+            // A command that needs no box is not worth another search.
+            if refused && result.minimum_action != "allow" {
+                let home = context.home_dir.map(std::path::Path::new);
+                crate::contained_box_fit::recheck(guard_home, &root, home);
+            }
+            refused
+        });
+        #[cfg(not(unix))]
+        let refused = false;
+        if !refused {
+            super::workspace_contained::convert(
+                &mut result,
+                &pre_floor,
+                command_model,
+                controls,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+                execution_environment,
+                harness,
+                event,
+                payload,
+                signals.command.as_deref(),
+            );
+        }
     }
     super::git_local_writes::settle(
         &mut result,
@@ -1883,7 +2055,7 @@ fn evaluate_envelope(
     // Last of the settles, so every proof that can allow a command has had
     // its turn; what is still a generic review runs in the sandbox as issued
     // when the user turned contained entry on for this harness.
-    {
+    if !spelled && super::workspace_contained::entry::budget::screens_answer() {
         let _entry_budget = super::search_scope_budget::begin_submission_budget(
             super::workspace_contained::entry::screen_deadline(&result, deadline),
         );
@@ -1902,6 +2074,7 @@ fn evaluate_envelope(
                 event,
                 payload,
                 command_text: signals.command.as_deref(),
+                deadline,
             },
         );
     }

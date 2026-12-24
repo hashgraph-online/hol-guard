@@ -8,10 +8,12 @@ execution and intentionally has no unsandboxed fallback.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import sys
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 
 from ..native_restricted_pytest import decode_native_plan, restricted_native
@@ -38,10 +40,22 @@ from .restricted_pytest_sandbox import (
 from .restricted_pytest_sandbox import (
     _macos_profile as _build_macos_profile,
 )
+from .restricted_workspace_git_links import GitDataWatch, watched_git_data
+from .restricted_workspace_grant_lookup import contained_guard_home
 
 # Copying the workspace and the virtual environment into the snapshot happens
 # before the contained deadline starts, so the outer wait allows for it.
 _WINDOWS_STAGING_GRACE_SECONDS = 120
+
+# One output line that names a Git folder and says a write to it was refused.
+_GIT_WRITE_REFUSED = re.compile(
+    rb"(?=.*\.git(?![\w-]))(?=.*(?:Operation not permitted|Read-only file system))", re.IGNORECASE
+)
+_GIT_WRITE_NOTE = (
+    "A test tried to change this workspace's Git data. HOL Guard keeps hooks, settings and, on Linux, all of "
+    "Git's data in the workspace unchanged while tests run, because Git would later run them outside the sandbox. "
+    "Create the repository in pytest's tmp_path instead; that folder is not restricted."
+)
 
 
 def prepare_restricted_pytest(
@@ -124,14 +138,44 @@ def run_restricted_pytest(
             # Normal pytest caches belong to this run, not the protected source tree.
             launch_env["PYTHONDONTWRITEBYTECODE"] = "1"
             launch_env["PYTEST_ADDOPTS"] = f"-o cache_dir={shlex.quote(str(private_tmp / 'pytest-cache'))}"
-        backend_argv = _backend_argv(plan, private_root=private_root, user_site_root=user_site_root)
-        return _run_backend_process(
-            backend_argv,
-            env=launch_env,
-            timeout_seconds=timeout_seconds,
-            cwd=plan.cwd,
-            merge_stderr=merge_stderr,
-        )
+        with _git_data_checked(plan, read_only_workspace=read_only_workspace) as marks:
+            box_marks = dict(marks)
+            if box_marks:
+                # The marks lie in `<guard home>/contained-runs/`.
+                box_marks["guard_home"] = Path(str(box_marks["box_marker"])).parents[1]
+            return _run_backend_process(
+                _backend_argv(plan, private_root=private_root, user_site_root=user_site_root, box_marks=box_marks),
+                env=launch_env,
+                timeout_seconds=timeout_seconds,
+                cwd=plan.cwd,
+                merge_stderr=merge_stderr,
+                write_denial_note=None if read_only_workspace else _git_write_note,
+            )
+
+
+def _git_data_checked(
+    plan: RestrictedPytestPlan, *, read_only_workspace: bool
+) -> AbstractContextManager[dict[str, object]]:
+    """Check what a run that may write the workspace left there for Git."""
+    if read_only_workspace:
+        return nullcontext({})
+    from ..config import resolve_guard_home
+
+    # The home the active store answers from is where Guard later settles the record.
+    home = contained_guard_home() or resolve_guard_home()
+    return watched_git_data(
+        GitDataWatch(),
+        {"linked_git": None},
+        workspace=plan.workspace,
+        guard_home=home if home.is_dir() else None,
+        new_repositories=True,
+    )
+
+
+def _git_write_note(outputs: Iterable[bytes]) -> str | None:
+    """Say why a write to Git's data failed, when the output shows one did."""
+    refused = any(_GIT_WRITE_REFUSED.match(line) for output in outputs for line in bytes(output).splitlines())
+    return _GIT_WRITE_NOTE if refused else None
 
 
 def _run_windows_pytest(plan: RestrictedPytestPlan, *, timeout_seconds: int, merge_stderr: bool) -> int:
@@ -172,10 +216,16 @@ def _run_windows_pytest(plan: RestrictedPytestPlan, *, timeout_seconds: int, mer
     )
 
 
-def _backend_argv(plan: RestrictedPytestPlan, *, private_root: Path, user_site_root: Path | None = None) -> list[str]:
+def _backend_argv(
+    plan: RestrictedPytestPlan,
+    *,
+    private_root: Path,
+    user_site_root: Path | None = None,
+    box_marks: Mapping[str, object] | None = None,
+) -> list[str]:
     """Compatibility wrapper for focused profile tests."""
 
-    return _build_backend_argv(plan, private_root=private_root, user_site_root=user_site_root)
+    return _build_backend_argv(plan, private_root=private_root, user_site_root=user_site_root, box_marks=box_marks)
 
 
 def _macos_profile(plan: RestrictedPytestPlan, *, private_root: Path) -> str:

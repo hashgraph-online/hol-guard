@@ -5,11 +5,16 @@ use crate::policy_integrity_resolver::key_mint;
 pub(crate) mod claude_question_save_command;
 #[path = "runtime_cli_hook_commands.rs"]
 mod hook_commands;
+#[path = "plugin_release_evidence.rs"]
+pub(crate) mod plugin_release_evidence;
+#[path = "runtime_cli_release_commands.rs"]
+mod release_commands;
 
 pub(super) fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    if let Some(result) =
-        hook_commands::route(&args).or_else(|| claude_question_save_command::route(&args))
+    if let Some(result) = hook_commands::route(&args)
+        .or_else(|| claude_question_save_command::route(&args))
+        .or_else(|| release_commands::route(&args))
     {
         return result;
     }
@@ -96,6 +101,12 @@ pub(super) fn run() -> Result<(), String> {
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
         }
+        [command, op, rest @ ..]
+            if command == browser_driver_builder_command::COMMAND
+                && op == browser_driver_live_draft::DRAFT =>
+        {
+            std::process::exit(browser_driver_live_draft::run(rest))
+        }
         [command, rest @ ..] if command == browser_cli::COMMAND => {
             std::process::exit(browser_cli::run(rest))
         }
@@ -122,6 +133,12 @@ pub(super) fn run() -> Result<(), String> {
         }
         [command, rest @ ..] if command == contained_entry_cli::COMMAND => {
             std::process::exit(contained_entry_cli::run(rest))
+        }
+        #[cfg(unix)]
+        [command, guard_home, home]
+            if command == guard_command::contained_cache_spare::COMMAND =>
+        {
+            std::process::exit(contained_cache_refill(guard_home.as_ref(), home.as_ref()))
         }
         [command, rest @ ..] if command == context_mcp::COMMAND => {
             std::process::exit(context_mcp::run(rest))
@@ -984,30 +1001,6 @@ pub(super) fn run() -> Result<(), String> {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
         }
-        [command, flag] if command == crate::scanner_release_scans::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_scans::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_history::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_history::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_binding::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_runtime_comparison::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_runtime_comparison::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_analyzer_availability::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_score_dimensions::project(&bytes)?)
-        }
         [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::submit_quality_verification::project(&bytes)?)
@@ -1127,4 +1120,16 @@ pub(super) fn run() -> Result<(), String> {
                 .into(),
         ),
     }
+}
+
+/// Refill the spare package caches, giving up after the refill's time limit so
+/// a stuck filesystem cannot leave the process running.
+#[cfg(unix)]
+fn contained_cache_refill(guard_home: &std::path::Path, home: &std::path::Path) -> i32 {
+    std::thread::spawn(|| {
+        std::thread::sleep(guard_command::contained_cache_spare::REFILL_LIMIT);
+        std::process::exit(1);
+    });
+    guard_command::contained_cache_spare::refill(guard_home, home);
+    0
 }

@@ -16,6 +16,7 @@ use source_lines::{code_line_views, code_lines};
 
 mod argv;
 mod brokered;
+mod entry_harm;
 pub(in crate::pretool) use brokered::carries_network;
 pub use brokered::{register_network_broker_probe, NetworkBrokerProbe};
 mod constant_import;
@@ -40,11 +41,16 @@ mod source_lines;
 mod system_files;
 
 pub(in crate::pretool) use destructive_git::{
-    keeps_destructive_git_review, text_spells_destructive_git,
+    discards_work, keeps_destructive_git_review, programs_add_a_worktree,
+    shell_text_spells_destructive_git, text_spells_destructive_git,
 };
 pub(in crate::pretool) use system_files::{keeps_system_file_review, text_names_system_file};
 
 pub(crate) use argv::{argv_script, ArgvScript};
+
+pub(in crate::pretool) use entry_harm::{
+    is_interpreter, keeps_unsafe_inline_code, reads_fed_code_in_full, runs_standard_input,
+};
 
 use super::{read_paths, PathContext};
 use crate::CanonicalCommandV1;

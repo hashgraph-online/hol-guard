@@ -12,6 +12,9 @@
 #[path = "chain_directory_copies.rs"]
 mod directory_copies;
 pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
+#[path = "chain_temporary_readers.rs"]
+mod readers;
+pub(super) use readers::{gh_read, git_read, temporary_peers};
 
 use crate::CanonicalCommandV1;
 use std::path::{Component, Path, PathBuf};
@@ -39,84 +42,19 @@ pub(super) fn peers_only(model: &CanonicalCommandV1) -> bool {
     plain_chain(model, EDIT_PEERS)
 }
 
-/// Git subcommands that only read objects and history. None writes a file
-/// outside the repository, changes directory, renames a file or creates a
-/// link, so one may share a chain with a temporary file it fills or reads:
-/// `git -C ../app show <rev>:src/a.ts > /tmp/a.ts && wc -l /tmp/a.ts`. A
-/// working-tree command (`status`, `checkout`, `pull`) or a `--output` flag
-/// stays out, and each Git segment still needs its own proof.
-const GIT_OBJECT_READERS: &[&str] = &[
-    "cat-file",
-    "diff",
-    "log",
-    "ls-files",
-    "ls-tree",
-    "merge-base",
-    "rev-list",
-    "rev-parse",
-    "show",
-    "show-ref",
-];
-
-/// GitHub CLI reads that only print what they fetch: `gh pr view 7 --json
-/// files > /tmp/pr7.json; jq -c . /tmp/pr7.json`. None writes a file, changes
-/// directory, renames a file or creates a link, so one may fill or sit beside
-/// a temporary file the way a Git object read does. A command that checks
-/// out, clones or downloads stays out, and each `gh` segment still needs its
-/// own proof.
-const GH_READERS: &[(&str, &[&str])] = &[
-    ("issue", &["list", "view"]),
-    ("pr", &["checks", "diff", "list", "view"]),
-    ("release", &["list", "view"]),
-    ("repo", &["view"]),
-    ("run", &["list", "view"]),
-];
-
-/// `gh api ...` or one of [`GH_READERS`]. `gh` takes no global option before
-/// its command, so the first two words name it.
-pub(in crate::pretool) fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
-    match segment.arguments.as_slice() {
-        [command, ..] if command == "api" => true,
-        [command, subcommand, ..] => GH_READERS
-            .iter()
-            .any(|(name, reads)| command == name && reads.contains(&subcommand.as_str())),
-        _ => false,
-    }
-}
-
-/// Plain peers beside Git object reads, GitHub CLI reads, a `tar` listing or
-/// a `base64` decode. This is the guard for a temporary file a chain writes or
-/// reads; [`peers_only`] stays the guard for copies and workspace writes, so
-/// `cat a | base64 -d > run.sh` keeps its review. `base64` is held to
-/// `base64_reads.rs`, which never admits its output-file option.
-pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
-    peers_only(model)
-        || plain_chain(model, &["base64"])
-        || (plain_chain(model, super::archive_listing::tar_listing::NAMES)
-            && super::archive_listing::tar_listing::only_lists(model))
-        || (plain_chain(model, &["git"])
-            && model.segments.iter().all(|segment| {
-                segment.executable.as_deref() != Some("git")
-                    || (directory_copies::git_subcommand(segment)
-                        .is_some_and(|name| GIT_OBJECT_READERS.contains(&name))
-                        && !segment
-                            .arguments
-                            .iter()
-                            .any(|argument| argument.starts_with("--output")))
-            }))
-        || (plain_chain(model, &["gh", "sed"])
-            && model
-                .segments
-                .iter()
-                .all(|segment| match segment.executable.as_deref() {
-                    Some("gh") => gh_read(segment),
-                    Some("sed") => super::segment_proof::stdin_filter_segment(segment),
-                    _ => true,
-                }))
-}
-
 /// Like [`peers_only`], but `extra` names may also appear in the chain.
 pub(super) fn plain_chain(model: &CanonicalCommandV1, extra: &[&str]) -> bool {
+    plain_segments(model, |_, executable| {
+        CHAIN_PEERS.contains(&executable) || extra.contains(&executable)
+    })
+}
+
+/// Every segment is spelled by name, with no wrapper, no environment
+/// assignment and no path override, and `peer` admits it.
+fn plain_segments(
+    model: &CanonicalCommandV1,
+    peer: impl Fn(&crate::CommandSegmentV1, &str) -> bool,
+) -> bool {
     model.confidence == "exact"
         && model.uncertainty_reason.is_none()
         && !model.path_overridden
@@ -125,9 +63,10 @@ pub(super) fn plain_chain(model: &CanonicalCommandV1, extra: &[&str]) -> bool {
             segment.wrapper_chain.is_empty()
                 && segment.environment_names.is_empty()
                 && !segment.path_overridden
-                && segment.executable.as_deref().is_some_and(|executable| {
-                    CHAIN_PEERS.contains(&executable) || extra.contains(&executable)
-                })
+                && segment
+                    .executable
+                    .as_deref()
+                    .is_some_and(|executable| peer(segment, executable))
         })
 }
 
@@ -364,7 +303,9 @@ fn directory_hops_bounded(model: &CanonicalCommandV1, context: super::PathContex
     }
     let mut rest = model.clone();
     rest.segments.retain(|segment| !hop(segment));
-    !rest.segments.is_empty() && absent_reads_bounded(&rest, context)
+    !rest.segments.is_empty()
+        && !readers::reads_work_tree(&rest)
+        && absent_reads_bounded(&rest, context)
 }
 
 /// `gh api repos/o/r/contents/a.json --jq .content > /tmp/a.b64 && base64 -D -i

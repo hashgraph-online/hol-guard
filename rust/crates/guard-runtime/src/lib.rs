@@ -131,6 +131,7 @@ mod browser_driver_connect_receipt;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
+mod browser_driver_live_draft;
 mod browser_driver_other_reason;
 mod browser_driver_page_load;
 mod browser_driver_pin;
@@ -147,6 +148,7 @@ mod browser_grant_shape;
 mod browser_hold_text;
 mod browser_live;
 mod browser_live_routes;
+mod browser_memory_routes;
 mod browser_open;
 mod browser_own_gate;
 mod browser_page_scope;
@@ -163,6 +165,7 @@ mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_secrets;
 mod browser_secrets_cli;
+mod browser_session_end;
 mod browser_session_schema;
 pub mod browser_session_store;
 mod browser_site_block_routes;
@@ -170,6 +173,7 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_unlisted_tools;
 mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
@@ -216,6 +220,7 @@ mod claude_hook_bridge_http_text;
 mod claude_hook_bridge_input;
 mod claude_hook_bridge_recovery;
 mod claude_hook_bridge_render;
+mod claude_hook_bridge_supervisor;
 mod claude_hook_bridge_transport;
 mod claude_hook_bridge_url;
 #[path = "adapters/claude_hook_config.rs"]
@@ -223,6 +228,7 @@ mod claude_hook_config;
 #[cfg(test)]
 #[path = "adapters/claude_hook_config_tests.rs"]
 mod claude_hook_config_tests;
+mod claude_hook_fail_closed;
 #[path = "adapters/claude_hook_plan.rs"]
 mod claude_hook_plan;
 mod claude_session_start;
@@ -288,6 +294,7 @@ mod codex_hook_bridge_direct;
 mod codex_hook_bridge_direct_resident;
 mod codex_hook_bridge_transport;
 mod codex_hook_bridge_trust_files;
+mod codex_hook_fail_closed;
 mod codex_hook_file_identity_op;
 mod codex_hook_file_integrity_op;
 mod codex_hook_identity;
@@ -400,6 +407,11 @@ mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
 #[cfg(unix)]
+mod contained_overlay_box;
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod contained_pin_check;
+#[cfg(unix)]
 mod contained_prompt_grants;
 mod contained_quiet_pytest;
 #[cfg(unix)]
@@ -508,6 +520,7 @@ mod custom_extension_suggestion;
 mod daemon_cli_reply;
 mod daemon_client;
 mod daemon_edge;
+mod daemon_edge_request_offers;
 mod daemon_handler_digits;
 mod daemon_handler_fields;
 mod daemon_handler_headless;
@@ -612,6 +625,8 @@ mod friction_metrics_cli;
 pub mod fuzz_entry;
 #[path = "adapters/detection/gemini_detect.rs"]
 mod gemini_detect;
+#[cfg(unix)]
+mod git_data_links;
 mod git_execution_safety_binary;
 mod git_execution_safety_checks;
 mod git_execution_safety_config;
@@ -718,6 +733,7 @@ mod guard_store_connect_effective;
 #[cfg(test)]
 mod guard_store_connect_vectors_tests;
 mod guard_store_connector_context;
+mod guard_store_consumer_history;
 #[cfg(unix)]
 mod guard_store_contained_root;
 mod guard_store_continuity_write;
@@ -759,6 +775,7 @@ mod guard_store_local_cli_catalog;
 #[cfg(test)]
 mod guard_store_local_cli_grant_vectors_tests;
 mod guard_store_local_cli_grants;
+mod guard_store_local_cli_history_replay;
 mod guard_store_local_cli_inventory;
 mod guard_store_local_cli_inventory_capabilities;
 mod guard_store_local_cli_inventory_item;
@@ -809,6 +826,7 @@ mod guard_store_outbox_recover;
 mod guard_store_outbox_requeue;
 mod guard_store_policy_clear;
 mod guard_store_policy_import;
+mod guard_store_policy_projection;
 mod guard_store_policy_source_context;
 #[cfg(test)]
 mod guard_store_policy_source_context_vectors_tests;
@@ -988,6 +1006,7 @@ mod hook_python_identity;
 mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
+mod hook_supervisor;
 mod hook_watch_posture;
 mod html_unescape;
 #[cfg(all(test, unix))]
@@ -1084,6 +1103,7 @@ mod hook_evidence_store_wire;
 mod hook_evidence_writer_op;
 mod hook_launch_approval;
 mod hook_launch_cli;
+mod hook_launch_groups;
 mod hook_package_review_settlement;
 mod hook_path_rules;
 mod hook_payload_facts_op;
@@ -1123,6 +1143,7 @@ mod kimi_hook_config;
 #[path = "adapters/detection/kimi_hook_config_tests.rs"]
 mod kimi_hook_config_tests;
 mod local_authority_integrity_op;
+mod local_cli_catalog_presentation;
 mod local_cli_change_request;
 mod local_cli_discover;
 mod local_cli_grant_op;
@@ -1347,6 +1368,7 @@ mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
 mod relay_approved_call;
+mod relay_row_browser_call;
 mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
@@ -1803,6 +1825,17 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // So does the check of what a Linux box was granted, before its command.
+    #[cfg(unix)]
+    if contained_pin_check::is_command(&arguments) {
+        std::process::exit(contained_pin_check::main(&arguments));
+    }
+    // So does the step that mounts a run's overlays for an older bubblewrap,
+    // while this process still has one thread, as a new namespace needs.
+    #[cfg(unix)]
+    if contained_overlay_box::is_command(&arguments) {
+        std::process::exit(contained_overlay_box::main(&arguments));
     }
     // The session envelope's conformance probe runs the same way, as the
     // harness of the envelope it checks.

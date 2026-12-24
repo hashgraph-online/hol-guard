@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
 from .native_policy_snapshot_codec import _canonical_json_bytes_v3, _strict_json_loads_v3
+from .runtime_health.reason_codes import record_reason
 
 if TYPE_CHECKING:
     from .native_policy_snapshot_publisher import NativePolicySnapshotPublisher
@@ -126,6 +127,8 @@ class NativePolicySnapshotResidentRecoveryMixin:
     """Publisher state and actions for resident recovery."""
 
     _resident_failure_streak: int = 0
+    _fault_began_monotonic: float | None = None
+    _published_since_fault: bool = False
     _last_attempt_monotonic: float | None = None
     _last_revive_monotonic: float | None = None
     _resident_revive_attempts: int = 0
@@ -134,6 +137,8 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
     def _init_resident_recovery(self, reviver: Callable[[Path], bool] | None = None) -> None:
         self._resident_failure_streak = 0
+        self._fault_began_monotonic = None
+        self._published_since_fault = False
         self._last_attempt_monotonic = None
         self._last_revive_monotonic = None
         self._resident_revive_attempts = 0
@@ -146,6 +151,19 @@ class NativePolicySnapshotResidentRecoveryMixin:
         publisher = cast("NativePolicySnapshotPublisher", self)
         with publisher._condition:
             return publisher._resident_failure_streak
+
+    def failing_ms(self) -> int | None:
+        """How long ago the latest fault began, or None without a published policy before it.
+
+        A queued republish clears the last error but starts no new fault: only a
+        published policy ends one. It is still reported after that, for a hook
+        that was refused just before. A new publisher cannot say when it began.
+        """
+
+        publisher = cast("NativePolicySnapshotPublisher", self)
+        with publisher._condition:
+            began = publisher._fault_began_monotonic
+            return None if began is None else max(0, int((publisher._monotonic_clock() - began) * 1_000))
 
     def nudge_retry(self, *, force: bool = False) -> bool:
         """Pull the next publish attempt forward for a caller that is waiting.
@@ -248,8 +266,16 @@ class NativePolicySnapshotResidentRecoveryMixin:
             if receipt is not None and receipt.timing[0] == expected_failure:
                 timing = timing or receipt.timing
                 recovery = recovery or receipt.recovery
+        record_reason("native_policy_publication_failed", f"code={safe}")
         with publisher._condition:
-            if publisher._closed or publisher._epoch != publish_epoch:
+            if publisher._closed:
+                return
+            # Before the epoch check: an attempt that newer policy replaced has
+            # failed all the same, and nothing has been published since.
+            if publisher._published_since_fault:
+                publisher._published_since_fault = False
+                publisher._fault_began_monotonic = publisher._monotonic_clock()
+            if publisher._epoch != publish_epoch:
                 return
             publisher._last_error = safe
             expires = publisher._snapshot.get("expires_at_ms") if publisher._snapshot else None
@@ -296,6 +322,7 @@ class NativePolicySnapshotResidentRecoveryMixin:
 
         publisher = cast("NativePolicySnapshotPublisher", self)
         publisher._resident_failure_streak = 0
+        publisher._published_since_fault = True
         publisher._resident_revive_attempts = 0
 
     def _start_resident_revival(self) -> threading.Thread | None:

@@ -20,6 +20,16 @@ SCOPED_REVIEW_CASES = frozenset(
         "shell-checks-a-shared-login",
         "shell-login-kept-awake",
         "shell-login-with-gnu-timeout",
+        "shell-creates-a-login-key",
+        "shell-prints-a-public-key",
+        "shell-loads-a-login-key",
+        "shell-mounts-a-remote-folder",
+        "shell-runs-on-many-hosts",
+        "shell-login-in-its-own-session",
+        "shell-login-repeated-by-watch",
+        "shell-login-with-its-own-settings-file",
+        "shell-login-without-a-remote-session",
+        "shell-lists-login-keys-with-both-streams",
     }
 )
 

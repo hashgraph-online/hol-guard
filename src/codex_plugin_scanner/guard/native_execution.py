@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import threading
 import time
 import uuid
@@ -38,10 +37,6 @@ _MAX_REQUEST_BYTES = 256 * 1024
 _RESIDENT_PROTOCOL_FEATURE = "resident-protocol-v2"
 _CONTAINED_EXECUTION_FEATURE = "contained-execution-v1"
 _MCP_STDIO_PROBE_FEATURE = "mcp-stdio-probe-v1"
-_MCP_STDIO_SESSION_FEATURE = "mcp-stdio-session-v1"
-_MCP_STDIO_SESSION_OPEN_SCHEMA = "guard-mcp-stdio-session-open-request.v1"
-_MCP_STDIO_SESSION_IO_SCHEMA = "guard-mcp-stdio-session-io-request.v1"
-_MCP_STDIO_SESSION_RESULT_SCHEMA = "guard-mcp-stdio-session-result.v1"
 # Result envelopes that carry more than ``schema`` and ``result``.
 _RESULT_KEYS = {
     "contained_node_execute": frozenset({"schema", "result", "refusal"}),
@@ -65,16 +60,6 @@ def _valid_secret_execute_result(decoded: dict[str, object]) -> bool:
     )
 
 
-# Terminal/vocab statuses each session op may legitimately return. A reported
-# "error"/"exited"/"eof" is a terminal native answer — the caller must see it
-# rather than get None and silently fall back to a Python subprocess.
-_MCP_SESSION_ACCEPTED_STATUS = {
-    "mcp_stdio_session_open": frozenset({"opened", "exited", "error"}),
-    "mcp_stdio_session_send": frozenset({"sent", "error"}),
-    "mcp_stdio_session_recv": frozenset({"event", "running", "timeout", "eof", "exited", "error"}),
-    "mcp_stdio_session_close": frozenset({"closed", "error"}),
-    "mcp_stdio_session_cancel": frozenset({"cancelled", "error"}),
-}
 _PROMPT_ANALYZE_FEATURE = "prompt-analyze-v2"
 
 
@@ -240,11 +225,7 @@ def _resident_request(
                 )
             return None
     else:
-        # Session/terminal ops report success under their own status, not
-        # "ok". Requiring "ok" dropped every successful mcp_stdio_session_open
-        # ("opened") / recv ("event") / close ("closed") and forced a silent
-        # Python fallback the resident should own.
-        accepted = _MCP_SESSION_ACCEPTED_STATUS.get(operation)
+        accepted = frozenset({"ok"})
         if operation in {
             "mcp_proxy_decide",
             "policy_decision_lookup",
@@ -300,8 +281,7 @@ def _resident_request(
             accepted = frozenset({"ok", "need", "error"})
         elif operation == "native_bash_prepare":
             accepted = frozenset({"ok", "error", "denied", "unavailable"})
-        accepted_statuses = accepted if accepted is not None else frozenset({"ok"})
-        if decoded.get("status") not in accepted_statuses:
+        if decoded.get("status") not in accepted:
             if record_resilience and not record_success:
                 native_record_resident_failure(status.identity.sha256, guard_home, reason=f"native_{operation}_status")
             return None
@@ -830,99 +810,3 @@ def prompt_analyze_native(
     if decoded is None:
         return None
     return decoded.get("result")
-
-
-def mcp_stdio_session_open_native(
-    argv: Sequence[str],
-    *,
-    session_id: str,
-    home_dir: Path | None = None,
-    cwd: Path | None = None,
-    extra_env: Mapping[str, str] | None = None,
-    guard_home: Path,
-    timeout_seconds: float = 10.0,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_OPEN_SCHEMA,
-        "session_id": session_id,
-        "owner_pid": os.getpid(),
-        "argv": list(argv),
-        "extra_env": dict(extra_env) if extra_env else None,
-        "home_dir": str(home_dir) if home_dir else None,
-        "cwd": str(cwd) if cwd else None,
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_open",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )
-
-
-def mcp_stdio_session_send_native(
-    session_id: str,
-    message: Mapping[str, object],
-    *,
-    guard_home: Path,
-    timeout_seconds: float = 10.0,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_IO_SCHEMA,
-        "session_id": session_id,
-        "message": dict(message),
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_send",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )
-
-
-def mcp_stdio_session_recv_native(
-    session_id: str,
-    *,
-    guard_home: Path,
-    timeout_seconds: float = 30.0,
-    await_request_id: object = None,
-    poll_only: bool = False,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_IO_SCHEMA,
-        "session_id": session_id,
-        "timeout_ms": int(timeout_seconds * 1000),
-        "await_request_id": await_request_id,
-        "poll_only": poll_only,
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_recv",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds if poll_only else timeout_seconds + 2.0,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )
-
-
-def mcp_stdio_session_close_native(
-    session_id: str,
-    *,
-    guard_home: Path,
-    timeout_seconds: float = 5.0,
-) -> dict[str, object] | None:
-    request: dict[str, object] = {
-        "schema": _MCP_STDIO_SESSION_IO_SCHEMA,
-        "session_id": session_id,
-    }
-    return _resident_request(
-        operation="mcp_stdio_session_close",
-        request=request,
-        guard_home=guard_home,
-        timeout_seconds=timeout_seconds,
-        required_feature=_MCP_STDIO_SESSION_FEATURE,
-        response_schema=_MCP_STDIO_SESSION_RESULT_SCHEMA,
-    )
