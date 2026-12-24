@@ -7,6 +7,7 @@ import yaml
 from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
+SAVER = ROOT / ".github/workflows/pull-request-compiler-state.yml"
 
 
 def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> None:
@@ -40,27 +41,47 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         "rust_test_compiler.sh",
     ):
         assert f"scripts/ci/{script}" in paths
-    assert warm["permissions"] == {"actions": "read", "contents": "read"}
+    assert warm["permissions"] == {"contents": "read"}
     assert warm["concurrency"]["group"] != ci["concurrency"]["group"]
     assert warm["concurrency"]["cancel-in-progress"] is False
-    states = {"pull-request-state", "pull-request-rust-test-state", "pull-request-windows-test-state"}
-    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests", *states}
+    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests"}
     assert all("needs" not in job and "secrets" not in job for job in warm["jobs"].values())
 
 
-def test_only_the_warmer_saves_compiler_state_for_pull_requests() -> None:
+def test_every_relevant_push_to_main_saves_compiler_state_for_pull_requests() -> None:
+    saver = yaml.safe_load(SAVER.read_text())
+    assert set(saver[True]) == {"push"}
+    assert saver[True]["push"]["branches"] == ["main"]
+    assert saver["permissions"] == {"contents": "read"}
     warm = yaml.safe_load((ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text())
-    job = warm["jobs"]["pull-request-state"]
+    assert saver["env"] == warm["env"]
+    for source in ("rust/**", "contributions/**", "contracts/**", "spec/**", "tests/fixtures/**"):
+        assert source in saver[True]["push"]["paths"]
+    # A slow build must not hold back the next state of a quick one, and a build
+    # that has started always finishes, so main keeps saving while pushes arrive.
+    assert "concurrency" not in saver
+    keys = {
+        "pull-request-state": "runner",
+        "pull-request-rust-test-state": "partition",
+        "pull-request-windows-test-state": "suite",
+    }
+    assert set(saver["jobs"]) == set(keys)
+    for name, key in keys.items():
+        job = saver["jobs"][name]
+        assert list(job["strategy"]["matrix"]) == [key]
+        assert job["concurrency"] == {
+            "group": f"{name}-${{{{ github.ref }}}}-${{{{ matrix.{key} }}}}",
+            "cancel-in-progress": False,
+        }
+        assert "needs" not in job and "secrets" not in job and "if" not in job
+        assert not any("if" in step for step in job["steps"])
+    job = saver["jobs"]["pull-request-state"]
+    # The machines are the ones that ordinary pull requests build on.
     assert set(job["strategy"]["matrix"]["runner"]) == {"ubuntu-24.04", "windows-latest", "macos-15-intel"}
     state = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/fast-native-runtime")
     assert state["with"]["save-state"] == "true"
     assert state["with"]["evaluators"] == "${{ matrix.runner == 'ubuntu-24.04' }}"
     assert "save-state" not in str(load_ci_workflow())
-    for name in ("pull-request-state", "pull-request-rust-test-state", "pull-request-windows-test-state"):
-        steps = warm["jobs"][name]["steps"]
-        found = next(index for index, step in enumerate(steps) if step.get("id") == "state")
-        assert steps[found + 1 :]
-        assert all(step["if"] == "steps.state.outputs.fresh != 'true'" for step in steps[found + 1 :])
 
 
 def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> None:

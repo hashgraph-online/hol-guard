@@ -13,6 +13,8 @@ import pytest
 from scripts.ci import fast_native_runtime as fast
 from scripts.ci.compiler_state import STATE_DIRECTORIES
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 def _state(root: Path) -> Path:
     release = root / fast.RELEASE
@@ -50,8 +52,19 @@ def test_the_fast_settings_apply_to_the_build_alone() -> None:
         "CARGO_INCREMENTAL": "1",
         "RUSTC_BOOTSTRAP": "1",
         "RUSTFLAGS": "-Z threads=4",
+        "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": fast.CODEGEN_UNITS,
+        "CARGO_PROFILE_RELEASE_LTO": "off",
     }
     assert base == {"PATH": "/bin", "RUSTC_WRAPPER": "sccache"}
+
+
+def test_the_compiler_never_has_to_merge_units() -> None:
+    # Merging starts above the limit and moves code between units whenever a
+    # module is added. A crate has at most two units for each of its modules.
+    crates = [path for path in (ROOT / "rust/crates").iterdir() if path.is_dir()]
+    largest = max(sum(1 for _ in crate.rglob("*.rs")) for crate in crates)
+    assert largest > 1000
+    assert int(fast.CODEGEN_UNITS) > 10 * largest
 
 
 def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
@@ -69,7 +82,6 @@ def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
     # The ordinary build that follows a failed one compiles for the same target.
     assert all(command[command.index("--target") + 1] == target for command, _ in calls)
     assert calls[0][1]["CARGO_INCREMENTAL"] == "1"
-    assert calls[0][1]["CARGO_PROFILE_RELEASE_CODEGEN_UNITS"] == "1024"
     # It keeps neither the program's saved state nor the build tools'.
     assert not (built.parent / "deps").exists() and not (tmp_path / fast.RELEASE / "deps").exists()
 

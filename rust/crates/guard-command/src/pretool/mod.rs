@@ -1163,7 +1163,7 @@ fn pathspec_magic_path(value: &str) -> &str {
     path.strip_prefix(':').unwrap_or(path)
 }
 
-fn destructive_command(value: &str) -> bool {
+pub(crate) fn destructive_command(value: &str) -> bool {
     let lowered = normalized_haystack(value);
     if root_removal::removes_a_root(&lowered) {
         return true;

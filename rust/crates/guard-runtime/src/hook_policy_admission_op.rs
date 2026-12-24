@@ -100,6 +100,10 @@ pub(crate) fn waits_for_ack(last_error: Option<&str>, resident_failure_streak: u
 /// evaluator resident to report that it is unreachable can spend the
 /// remainder of this hook's budget.
 pub(crate) fn daemon_reason(state: &Map<String, Value>) -> String {
+    if state.get("repairing") == Some(&Value::Bool(true)) {
+        return "Guard is repairing itself; this action was not run. Retry after 20 seconds."
+            .to_owned();
+    }
     let last_error = state
         .get("last_error")
         .and_then(Value::as_str)

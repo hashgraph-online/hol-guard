@@ -1148,11 +1148,11 @@
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
-   "item": "fn open_runtime_file(path: &Path) -> Option<std::fs::File>",
+   "item": "pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File>",
    "verdict": "windows-permissive",
-   "note": "No `O_NOFOLLOW`, so a reparse point left on the runtime path is followed. The path is under the account's own installation directory.",
+   "note": "No `O_NOFOLLOW`, so a reparse point left on the runtime path is followed. The opened handle must still be a regular file. The path is under the account's own installation directory, or a script file the reviewed command names, whose text only adds stops.",
    "cfg": "not(unix)",
-   "body": "fc7808b6315c"
+   "body": "02433b7d98e7"
   },
   {
    "file": "rust/crates/guard-command/src/sfrs_gh_body_file_check.rs",
@@ -2769,6 +2769,14 @@
    "item": "fn survivor_stopped -- cfg! expression",
    "cfg": "unix",
    "body": "d0cbeaf7a25f"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Signalling a process group is a Unix primitive. On Windows the launcher's Job Object ends its members when the launcher exits, so there is no group left to stop. The arm answers that nothing was stopped, so a caller holding an unknown survivor keeps refusing further launches.",
+   "file": "rust/crates/guard-runtime/src/hook_launch_groups.rs",
+   "item": "fn stop_group(_: &LostGroup) -> bool",
+   "cfg": "not(unix)",
+   "body": "37f3e711dcb0"
   },
   {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",
