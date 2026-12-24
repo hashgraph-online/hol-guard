@@ -28,6 +28,9 @@ FILE = "active-pack-security.v1.json"
 MAX_BYTES = 262144
 # Downloads in flight while one round's independent misses are fetched.
 FETCH_WORKERS = 8
+OBSERVATION_CONFLICT = "active_security_observation_conflict"
+# Passes over an observation that another writer replaces meanwhile.
+RECONCILE_ATTEMPTS = 3
 
 
 # Native answers these from the request alone: no files, clock or randomness
@@ -76,7 +79,7 @@ def _commit(store, captured, activation, result):
     with store._extension_control_authority_lock():
         require_exclusive_command_control_mutation_lease(store.guard_home)
         if read(store) != captured or _activation(store) != activation:
-            raise ValueError("active_security_observation_conflict")
+            raise ValueError(OBSERVATION_CONFLICT)
         invoke("read", store, record=result["record"])
         if captured == result["record"]:
             return
@@ -253,7 +256,22 @@ def observe_preparation(store, authority):
 
 
 def reconcile(store):
-    """Use retained native observation after SQL replacement or restart, offline."""
+    """Use retained native observation after SQL replacement or restart, offline.
+
+    A refresh may store a newer observation between the first read and the
+    locked check. The pass then starts over from the newer one: each attempt
+    authenticates what it read, and a conflict on the last attempt is raised.
+    """
+    for _ in range(RECONCILE_ATTEMPTS - 1):
+        try:
+            return _reconcile_once(store)
+        except ValueError as error:
+            if str(error) != OBSERVATION_CONFLICT:
+                raise
+    return _reconcile_once(store)
+
+
+def _reconcile_once(store):
     captured = read(store)
     if captured is None:
         return
@@ -268,12 +286,12 @@ def reconcile(store):
         data = captured.encode()
         with hold_command_control_authority_lock(store.guard_home, shared=True):
             if read(store) != captured or _activation(store) != activation:
-                raise ValueError("active_security_observation_conflict")
+                raise ValueError(OBSERVATION_CONFLICT)
             if read_private_state(store.guard_home, FILE, MAX_BYTES) == data:
                 return
         with store._extension_control_authority_lock():
             if read(store) != captured or _activation(store) != activation:
-                raise ValueError("active_security_observation_conflict")
+                raise ValueError(OBSERVATION_CONFLICT)
             # Preserve the resident publication fence when the protected
             # observation already has an identical private file on disk.
             if read_private_state(store.guard_home, FILE, MAX_BYTES) != data:
