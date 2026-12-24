@@ -109,11 +109,10 @@ def newest_published_offer(
         offered = refined.get("latest_version")
         if not isinstance(offered, str) or is_published(offered) is not False:
             break
-        remaining = [item for item in candidates if item.strip() != offered]
-        if awaiting is not None and len(remaining) == len(candidates):
-            break
         awaiting = awaiting or offered
-        candidates = remaining
+        # From here on every offer comes from the candidates, so each pass
+        # drops one and the walk ends.
+        candidates = [item for item in candidates if item.strip() != offered]
         refined = refine({**version_check, "latest_version": current_version}, candidates)
     if awaiting is not None:
         refined["awaiting_core_version"] = awaiting
