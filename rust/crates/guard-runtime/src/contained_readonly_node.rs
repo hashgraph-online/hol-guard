@@ -5,16 +5,16 @@
 //! command itself wrote in front of the runner: the review already read
 //! that value as inert and projected it away, so the run has to carry it
 //! or it does work the caller did not ask for. Guard's own options stay in
-//! front of it. On Linux, Guard's own sink also learns whether the
-//! planned runtime takes `--disable-wasm-trap-handler`, and sets that one
-//! option when it does (Bun, which runs no V8, never does): WebAssembly's trap handler reserves a virtual cage
-//! larger than the run's memory limits allow. The image itself says so, and
-//! reading it starts nothing. Only a runtime whose image does not say is
-//! asked for its help, under the same read-only sandbox. Preparing that
-//! sandbox costs as much as preparing the run, so it is the exception.
-//! The runtime's help is read only once the resident
-//! allows it from every directory the run touches, and nothing in the
-//! repository or the caller's `NODE_OPTIONS` is read as a capability.
+//! front of it. On Linux, Guard's own sink also learns whether the planned
+//! runtime takes `--disable-wasm-trap-handler`, and sets that one option when
+//! it does (Bun, which runs no V8, never does): WebAssembly's trap handler
+//! reserves a virtual cage larger than the run's memory limits allow. The
+//! image itself says so, and reading it starts nothing. Only a runtime whose
+//! image does not say is asked for its help, under the same read-only sandbox.
+//! Preparing that sandbox costs as much as preparing the run, so it is the
+//! exception. The runtime's help is read only once the resident allows it from
+//! every directory the run touches, and nothing in the repository or the
+//! caller's `NODE_OPTIONS` is read as a capability.
 //! A Vitest run or a build starts a transform image under Vitest's route,
 //! so that route admits the help too. This replays that step.
 
