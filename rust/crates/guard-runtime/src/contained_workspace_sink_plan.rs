@@ -169,6 +169,19 @@ fn pin(roots: &Value) -> Vec<Pinned> {
         .collect()
 }
 
+/// Pins for the paths a run is lent, which the box reads like the granted ones.
+/// The loan is of the path the command names, so one that now goes through a
+/// link has nothing to compare and refuses the launch.
+pub(super) fn pin_lent(lent: &[PathBuf]) -> Vec<Pinned> {
+    lent.iter()
+        .map(|path| Pinned {
+            path: path.clone(),
+            identity: identity(path)
+                .filter(|_| path.canonicalize().is_ok_and(|opened| opened == *path)),
+        })
+        .collect()
+}
+
 /// The pins the box compares with what it mounted. A path with nothing to
 /// compare, or with a name the command line cannot carry, refuses the launch.
 #[cfg(target_os = "linux")]

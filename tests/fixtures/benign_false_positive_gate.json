@@ -117626,6 +117626,22 @@
       "requires_sandbox": true
     },
     {
+      "id": "entry-on-node-spaced-call-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --no-ignore kept docs; node -e 'console.log (1 + 1)'"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true
+    },
+    {
       "id": "neg-node-constructor-after-a-count",
       "fix_area": "negative",
       "harnesses": [

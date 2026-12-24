@@ -481,7 +481,7 @@ fn run_in_box(
         Path::new(&root),
         Some(Path::new(&home)),
     );
-    let plan = clock::time(Stage::Profile, || {
+    let mut plan = clock::time(Stage::Profile, || {
         let plan = native("prepare_workspace_contained", input)?;
         validated_plan(
             plan,
@@ -492,6 +492,10 @@ fn run_in_box(
             Some(&home),
         )
     })?;
+    // Taken before the second receipt judges the loan again, as the plan's own
+    // pins are taken before its grants are.
+    let lent = guard_command::contained_box_view::lent();
+    plan.pinned_reads.extend(plan_check::pin_lent(&lent));
     // A second receipt taken after planning must still bind the same evidence.
     let second = authority
         .authorize_as(Stage::SinkReceipt, payload)
@@ -519,7 +523,6 @@ fn run_in_box(
             authority.arguments,
             authorized,
         );
-        let lent = guard_command::contained_box_view::lent();
         let lent = lent
             .iter()
             .filter_map(|path| path.to_str().map(str::to_owned));

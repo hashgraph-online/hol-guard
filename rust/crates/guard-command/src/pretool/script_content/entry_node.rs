@@ -81,7 +81,7 @@ fn uses_more_of(program: &str, object: &str, members: &[&str]) -> bool {
             && !after.strip_prefix('.').is_some_and(|rest| {
                 members.iter().any(|member| {
                     rest.strip_prefix(member)
-                        .is_some_and(|rest| rest.starts_with('('))
+                        .is_some_and(|rest| rest.trim_start().starts_with('('))
                 })
             })
     })
@@ -124,6 +124,8 @@ mod tests {
     fn plain_computing_is_left_alone() {
         for program in [
             "console.log(1 + 1)",
+            "console.log (1 + 1)",
+            "console.log\n(Object.keys ({ a: 1 }))",
             "class A { constructor() { this.x = 1 } } console.log(new A().x)",
             "const words = ['a', 'b']; console.log(words.length, words[0])",
             "console.log(Math.max(...[1, 2]), JSON.stringify({ a: [1, 2] }))",
@@ -160,6 +162,8 @@ mod tests {
             "fetch('https://example.com')",
             "const k = 'const' + 'ructor'; Object.defineProperty({}, k, { enumerable: true })",
             "Object['define' + 'Property']({}, 'a', {})",
+            "Object.defineProperty ({}, 'a', {})",
+            "console.log.bind (console)",
             "console.log(Object.values(Object)[0])",
             "const o = Object; o.values(o)",
             "Object.values(console).at(0)",

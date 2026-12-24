@@ -238,6 +238,38 @@ fn a_part_of_a_longer_name_is_not_lent() {
     }
 }
 
+/// The shell never opens what a comment names, so the reader of the command
+/// is not told of a path by it either.
+#[test]
+fn a_path_only_a_comment_names_is_not_lent() {
+    let place = Place::new("comments");
+    place.file("work/other/data/rows.csv", "1\n");
+    for command in [
+        "python3 tool.py # HOME/work/other/data/rows.csv",
+        "python3 tool.py;# HOME/work/other/data",
+        "# HOME/work/other/data/rows.csv\npython3 tool.py",
+        "python3 tool.py 'a' # see HOME/work/other/data/rows.csv",
+        "python3 - <<'EOF'\nprint(1)  # HOME/work/other/data/rows.csv\nEOF",
+        "python3 -c 'print(1)\nprint(2)' # ' HOME/work/other/data/rows.csv",
+        "python3 tool.py a\\\\ # HOME/work/other/data/rows.csv",
+    ] {
+        assert!(place.lent(command).is_empty(), "{command}");
+    }
+    let rows = vec![place.path("work/other/data/rows.csv")];
+    for command in [
+        "python3 tool.py HOME/work/other/data/rows.csv # the rows",
+        "python3 tool.py '#' HOME/work/other/data/rows.csv",
+        "python3 tool.py \"a # b\" HOME/work/other/data/rows.csv",
+        "python3 tool.py issue#4 HOME/work/other/data/rows.csv",
+        "python3 tool.py $# ${#A} HOME/work/other/data/rows.csv",
+        "python3 tool.py \\# HOME/work/other/data/rows.csv",
+        "python3 tool.py a\\ # HOME/work/other/data/rows.csv",
+        "# the rows\npython3 tool.py HOME/work/other/data/rows.csv",
+    ] {
+        assert_eq!(place.lent(command), rows, "{command}");
+    }
+}
+
 #[test]
 fn a_command_that_names_too_many_paths_is_lent_none() {
     let place = Place::new("many");

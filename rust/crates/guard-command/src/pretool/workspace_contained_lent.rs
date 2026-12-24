@@ -79,14 +79,21 @@ pub(crate) fn lent(
 
 /// The words of `command` that start at the root. A name with a blank in it
 /// is one path the word would only begin, and a word that goes on from a quote
-/// or an expansion does not start at the root, so neither is among them.
+/// or an expansion does not start at the root, so neither is among them. A
+/// comment names nothing the command opens.
 fn full_paths(command: &str) -> Vec<&str> {
     let mut words = Vec::new();
+    // Quotes are read line by line. After a line that leaves one open, a `#`
+    // that looks quoted may stand behind the end of that quote.
+    let mut left_open = false;
     for line in command.split('\n') {
         let mut quote = None;
         let mut goes_on = false;
         let mut start = None;
         for (at, c) in line.char_indices().chain([(line.len(), '\n')]) {
+            if c == '#' && (quote.is_none() || left_open) && starts_a_word(&line[..at]) {
+                break;
+            }
             if !(c.is_whitespace() || "\"'`()[]{}<>,;=|&:".contains(c)) {
                 start.get_or_insert((at, goes_on));
                 goes_on = false;
@@ -111,8 +118,18 @@ fn full_paths(command: &str) -> Vec<&str> {
                 }
             }
         }
+        left_open |= quote.is_some();
     }
     words
+}
+
+/// Whether a word would start after `before`, so a `#` there starts a comment.
+fn starts_a_word(before: &str) -> bool {
+    let rest = before.trim_end_matches(|c: char| c.is_whitespace() || ";|&()".contains(c));
+    let escapes = rest.len() - rest.trim_end_matches('\\').len();
+    // An escape takes the one character behind it into the word.
+    let between = before[rest.len()..].chars().count();
+    before.is_empty() || between > escapes % 2
 }
 
 /// The path `word` names: itself, or the folder a file pattern looks in.
