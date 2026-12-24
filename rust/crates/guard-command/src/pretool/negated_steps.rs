@@ -114,9 +114,16 @@ fn leaves_nothing(step: &str) -> bool {
                     let Some(operator) = words.next() else {
                         return false;
                     };
+                    // Count operands, not literal standalone redirects. When
+                    // quotes or escapes are present, keep every raw word:
+                    // a quoted redirect is an argument, not a shell operator.
+                    let quoted = stage.contains(['\'', '"', '\\']);
+                    let mut operands = words.filter(|word| {
+                        quoted || !word.contains('>') || !quiet_redirects_only(word)
+                    });
                     matches!(operator, "-s" | "-f" | "-e" | "-d" | "-n" | "-z")
-                        && words.next().is_some()
-                        && words.next().is_none()
+                        && operands.next().is_some()
+                        && operands.next().is_none()
                 } else {
                     // Git questions can refresh the index or invoke configured
                     // programs. Ripgrep can prepend a configured preprocessor.

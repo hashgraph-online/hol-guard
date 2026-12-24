@@ -64,6 +64,37 @@ fn a_negated_step_reads_as_the_step_it_runs() {
 }
 
 #[test]
+fn unary_tests_count_operands_not_unquoted_quiet_redirects() {
+    for (command, list) in [
+        (
+            "! test -s a.md 2>/dev/null && echo ok",
+            "test -s a.md 2>/dev/null; echo ok",
+        ),
+        (
+            "! test -s a.md >/dev/null 2>&1 && echo ok",
+            "test -s a.md >/dev/null 2>&1; echo ok",
+        ),
+        (
+            "! test -s '2>/dev/null' && echo ok",
+            "test -s '2>/dev/null'; echo ok",
+        ),
+    ] {
+        assert_eq!(unnegated(command).as_deref(), Some(list), "{command}");
+    }
+    for command in [
+        "! test -s 2>/dev/null && echo ok",
+        "! test -s a.md extra 2>/dev/null && echo ok",
+        "! test -s a.md \"2>/dev/null\" && echo ok",
+        "! test -s a.md 2>/dev/null '2>&1' && echo ok",
+        "! test -s a.md 2> \"/dev/null\" && echo ok",
+        "! test -v 'a[x=1]' 2>/dev/null && echo ok",
+        "! test $op a.md 2>/dev/null && echo ok",
+    ] {
+        assert_eq!(unnegated(command), None, "{command}");
+    }
+}
+
+#[test]
 fn a_step_that_work_depends_on_keeps_the_text_as_submitted() {
     for command in [
         // Nothing is negated.
