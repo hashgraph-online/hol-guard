@@ -8,7 +8,6 @@ real release but not one this app can install, so it is not offered yet.
 
 from __future__ import annotations
 
-import threading
 import time
 import urllib.error
 import urllib.request
@@ -16,62 +15,69 @@ from collections.abc import Callable
 
 from ..mdm.contracts import ManagedNetworkPolicy
 from ..mdm.network import ManagedNetworkError, managed_urlopen
-from .update_desktop_core import DesktopCoreUpdateError, core_build_url
+from .update_alpha_tag_lookup import AlphaTagAnswers
+from .update_desktop_core import CORE_UPDATER_USER_AGENT, DesktopCoreUpdateError, core_build_url
 
-# A published build is immutable. A missing one is asked about again soon,
-# because its upload normally follows within minutes.
-_RECHECK_SECONDS = 60.0
-_LOOKUP_TIMEOUT_SECONDS = 5.0
-_MAX_REMEMBERED_VERSIONS = 64
+# A missing build is asked about again soon: its upload normally follows
+# within minutes.
+MISSING_BUILD_TTL_SECONDS = 60.0
+# One status check spends at most this long, and asks about this many builds.
+# The dashboard gives up on the whole status reply after ten seconds.
+LOOKUP_BUDGET_SECONDS = 3.0
 MAX_CORE_BUILD_LOOKUPS = 3
 
 VersionCheck = dict[str, object]
 CoreBuildLookup = Callable[[str], bool | None]
 
-_lock = threading.Lock()
-_answers: dict[str, tuple[bool | None, float]] = {}
+_ANSWERS = AlphaTagAnswers(missing_ttl=MISSING_BUILD_TTL_SECONDS)
 
 
-def lookup_core_build(version: str, network_policy: ManagedNetworkPolicy | None) -> bool | None:
-    """Ask whether this platform's Core build of ``version`` is uploaded.
+def lookup_core_build(url: str, network_policy: ManagedNetworkPolicy | None, *, deadline: float) -> bool | None:
+    """Ask whether the Core build at ``url`` and its manifest are uploaded.
 
-    True when it is, False when the release has no such file yet, and None
-    when the answer could not be learned.
+    The two are separate uploads and an update needs both. True when both are
+    there, False when either is not, None when that could not be learned.
     """
 
-    try:
-        url = core_build_url(version)
-    except DesktopCoreUpdateError:
-        return None
-    if url is None:
-        return None
-    request = urllib.request.Request(url, headers={"User-Agent": "HOL-Guard-Core-Updater"}, method="HEAD")
-    try:
-        with managed_urlopen(request, timeout=_LOOKUP_TIMEOUT_SECONDS, policy=network_policy):
-            return True
-    except urllib.error.HTTPError as error:
-        with error:
-            return False if error.code == 404 else None
-    except (ManagedNetworkError, OSError, TimeoutError, urllib.error.URLError):
-        return None
+    for name in (f"{url}.json", url):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        request = urllib.request.Request(name, headers={"User-Agent": CORE_UPDATER_USER_AGENT}, method="HEAD")
+        try:
+            with managed_urlopen(request, timeout=remaining, policy=network_policy):
+                pass
+        except urllib.error.HTTPError as error:
+            with error:
+                return False if error.code == 404 else None
+        except (ManagedNetworkError, OSError, TimeoutError, urllib.error.URLError):
+            return None
+    return True
 
 
 def core_build_checker(network_policy: ManagedNetworkPolicy | None) -> CoreBuildLookup:
-    """Build a lookup that remembers its answers for the life of the process."""
+    """Build the check for one status request.
+
+    Remembered answers are free. New ones share one time budget and one lookup
+    limit; past either, a build counts as unverifiable.
+    """
+
+    deadline = time.monotonic() + LOOKUP_BUDGET_SECONDS
+    lookups = 0
+
+    def fetch(url: str) -> tuple[bool | None, float | None]:
+        nonlocal lookups
+        if lookups >= MAX_CORE_BUILD_LOOKUPS:
+            return None, None
+        lookups += 1
+        return lookup_core_build(url, network_policy, deadline=deadline), None
 
     def is_published(version: str) -> bool | None:
-        now = time.monotonic()
-        with _lock:
-            remembered = _answers.get(version)
-        if remembered is not None and (remembered[0] is True or now - remembered[1] < _RECHECK_SECONDS):
-            return remembered[0]
-        answer = lookup_core_build(version, network_policy)
-        with _lock:
-            _ = _answers.pop(version, None)
-            _answers[version] = (answer, time.monotonic())
-            while len(_answers) > _MAX_REMEMBERED_VERSIONS:
-                del _answers[next(iter(_answers))]
-        return answer
+        try:
+            url = core_build_url(version)
+        except DesktopCoreUpdateError:
+            return None
+        return None if url is None else _ANSWERS.answer(url, fetch)
 
     return is_published
 
@@ -79,8 +85,7 @@ def core_build_checker(network_policy: ManagedNetworkPolicy | None) -> CoreBuild
 def forget_core_build_answers() -> None:
     """Drop every remembered answer (tests and fresh starts)."""
 
-    with _lock:
-        _answers.clear()
+    _ANSWERS.clear()
 
 
 def newest_published_offer(
@@ -100,26 +105,25 @@ def newest_published_offer(
 
     awaiting: str | None = None
     refined = refine(version_check, candidates)
-    for _attempt in range(MAX_CORE_BUILD_LOOKUPS):
+    while refined.get("update_available") is True:
         offered = refined.get("latest_version")
-        if refined.get("update_available") is not True or not isinstance(offered, str):
+        if not isinstance(offered, str) or is_published(offered) is not False:
             break
-        if is_published(offered) is not False:
+        remaining = [item for item in candidates if item.strip() != offered]
+        if awaiting is not None and len(remaining) == len(candidates):
             break
         awaiting = awaiting or offered
-        candidates = [item for item in candidates if item.strip() != offered]
+        candidates = remaining
         refined = refine({**version_check, "latest_version": current_version}, candidates)
-    else:
-        # Every lookup named a missing build, so nothing below them is known
-        # to be installable either.
-        refined = refine({**version_check, "latest_version": current_version}, [current_version])
     if awaiting is not None:
         refined["awaiting_core_version"] = awaiting
     return refined
 
 
 __all__ = [
+    "LOOKUP_BUDGET_SECONDS",
     "MAX_CORE_BUILD_LOOKUPS",
+    "MISSING_BUILD_TTL_SECONDS",
     "core_build_checker",
     "forget_core_build_answers",
     "lookup_core_build",

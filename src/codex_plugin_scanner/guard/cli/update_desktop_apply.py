@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import sys
 import time
 from collections.abc import Callable
@@ -112,7 +113,9 @@ def _installable_version_check(
     include_alpha: bool,
     network_policy: ManagedNetworkPolicy | None,
 ) -> dict[str, object]:
-    alpha_is_live = _alpha_liveness_checker(network_policy) if include_alpha else None
+    # The liveness check turns every later answer down after one it could not
+    # learn. Remembering its answers lets a second pass keep the confirmed ones.
+    alpha_is_live = functools.cache(_alpha_liveness_checker(network_policy)) if include_alpha else None
     return newest_published_offer(
         current_version,
         version_check,

@@ -134,7 +134,7 @@ def _offline_core_build_lookup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None
     from codex_plugin_scanner.guard.cli import update_desktop_core_published as published
 
     published.forget_core_build_answers()
-    monkeypatch.setattr(published, "lookup_core_build", lambda _version, _policy: None)
+    monkeypatch.setattr(published, "lookup_core_build", lambda _url, _policy, *, deadline: None)
     yield
     published.forget_core_build_answers()
 

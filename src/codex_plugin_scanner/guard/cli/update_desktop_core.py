@@ -45,7 +45,7 @@ _MAX_MANIFEST_BYTES = 128 * 1024
 # several seconds on a busy Mac. The ceiling only bounds a hung codesign.
 _SIGNATURE_TIMEOUT_SECONDS = 30.0
 _MAX_BINARY_BYTES = 300 * 1024 * 1024
-_USER_AGENT = "HOL-Guard-Core-Updater"
+CORE_UPDATER_USER_AGENT = "HOL-Guard-Core-Updater"
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 _SAFE_VERSION_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
@@ -322,7 +322,7 @@ def _download_bytes(url: str, limit: int, *, network_policy: ManagedNetworkPolic
         raise DesktopCoreUpdateError("desktop_core_source_untrusted")
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": _USER_AGENT, "Accept": "application/octet-stream"},
+        headers={"User-Agent": CORE_UPDATER_USER_AGENT, "Accept": "application/octet-stream"},
     )
     try:
         with managed_urlopen(request, timeout=60.0, policy=network_policy) as response:

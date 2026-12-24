@@ -135,10 +135,15 @@ def alpha_tag_is_live(version: str, *, opener: Opener, read_bounded: BoundedRead
 
 
 class AlphaTagAnswers:
-    """Process-wide memory of GitHub's alpha tag answers and its rate-limit pause."""
+    """Process-wide memory of GitHub's release answers and its rate-limit pause.
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    ``missing_ttl`` bounds how long a "not there" answer is believed, for things
+    that normally appear soon after they were first asked about.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, *, missing_ttl: float | None = None) -> None:
         self._clock = clock
+        self._missing_ttl = missing_ttl
         self._lock = threading.Lock()
         self._answers: dict[str, tuple[bool, float]] = {}
         self._paused_until = 0.0
@@ -152,7 +157,11 @@ class AlphaTagAnswers:
 
     def _remembered(self, version: str, now: float, max_age: float) -> bool | None:
         entry = self._answers.get(version)
-        if entry is None or now - entry[1] >= max_age:
+        if entry is None:
+            return None
+        if entry[0] is False and self._missing_ttl is not None:
+            max_age = min(max_age, self._missing_ttl)
+        if now - entry[1] >= max_age:
             return None
         return entry[0]
 
