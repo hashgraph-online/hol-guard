@@ -7,7 +7,7 @@ const OPENERS: &str = "cat du file grep head ls rg sort stat tail wc";
 /// Whether every stage of `body` with an unquoted pattern runs a program that
 /// only takes files. `awk docs/*.awk` runs the first file name as its program,
 /// and `sed`, `jq` and the shells have such an operand too.
-pub(super) fn only_files(body: &str) -> bool {
+pub(in super::super::super) fn only_files(body: &str) -> bool {
     let (mut quote, mut escaped, mut stage) = (None, false, 0);
     for (at, character) in body.char_indices() {
         if escaped {

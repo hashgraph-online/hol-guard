@@ -7346,6 +7346,10 @@
     "expectation": "allow",
     "sha256": "d20632278b52a99c92eaa2ada2f502422a8fd571eea92560c44a7a70f73afba2"
    },
+   "omp-native-shell-counted-files-by-pattern": {
+    "expectation": "allow",
+    "sha256": "2739c9667efbd5122c11ce4b81cb5cae7923d309217577a5192b24938787580d"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
