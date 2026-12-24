@@ -144,7 +144,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ..*call
     };
     let session = crate::contained_box_view::session_of(call.harness, call.payload);
-    let _view = crate::contained_box_view::open(
+    let _view = crate::contained_box_view::open_lending(
+        call.command_text.unwrap_or_default(),
         call.context.guard_home.map(Path::new),
         call.harness,
         session,
@@ -494,4 +495,4 @@ mod scratch_tests;
 mod shapes_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -473,7 +473,8 @@ fn run_in_box(
     };
     // Planning and the plan's check see what the hook's check saw.
     let view_payload = Value::Object(payload.clone());
-    let _view = guard_command::contained_box_view::open(
+    let _view = guard_command::contained_box_view::open_lending(
+        command,
         Some(&authority.arguments.guard_home),
         &authority.arguments.harness,
         crate::contained_prompt_grants::session_of(&authority.arguments.harness, &view_payload),
@@ -518,6 +519,11 @@ fn run_in_box(
             authority.arguments,
             authorized,
         );
+        let lent = guard_command::contained_box_view::lent();
+        let lent = lent
+            .iter()
+            .filter_map(|path| path.to_str().map(str::to_owned));
+        let session_reads = lent.chain(session_reads).collect();
         let session_reads = roots::read_roots(&granted_roots, session_reads);
         (granted_roots, session_reads)
     });

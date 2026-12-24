@@ -14,6 +14,7 @@ use serde_json::Value;
 struct View {
     session: Option<String>,
     granted: Vec<PathBuf>,
+    lent: Vec<PathBuf>,
 }
 
 thread_local! {
@@ -75,6 +76,49 @@ pub fn open(
     set(session, granted)
 }
 
+/// [`open`], and lend the run the paths in other projects and temporary
+/// folders that `command` names (`workspace_contained_lent`).
+pub fn open_lending(
+    command: &str,
+    guard_home: Option<&Path>,
+    harness: &str,
+    session: Option<&str>,
+    workspace: &Path,
+    home: Option<&Path>,
+) -> Scope {
+    let scope = open(guard_home, harness, session, workspace, home);
+    #[cfg(unix)]
+    if crate::contained_entry::enabled(guard_home, harness) {
+        let lent =
+            crate::pretool::workspace_contained::lent::lent(command, workspace, home, guard_home);
+        VIEW.with(|view| view.borrow_mut().lent = lent);
+    }
+    #[cfg(not(unix))]
+    let _ = command;
+    scope
+}
+
+/// The paths the run in hand is lent, for the launch to hand to its box.
+pub fn lent() -> Vec<PathBuf> {
+    VIEW.with(|view| view.borrow().lent.clone())
+}
+
+/// Whether the run in hand is lent the full path `written`, to read.
+#[cfg(unix)]
+pub(crate) fn lends(written: &str) -> bool {
+    VIEW.with(|view| {
+        let view = view.borrow();
+        !view.lent.is_empty()
+            && crate::pretool::workspace_contained::lent::covers(&view.lent, written)
+    })
+}
+
+/// Off Unix nothing is lent.
+#[cfg(not(unix))]
+pub(crate) fn lends(_written: &str) -> bool {
+    false
+}
+
 /// Off Unix the workspace sandbox does not run, so only the session is kept.
 #[cfg(not(unix))]
 pub fn open(
@@ -91,6 +135,7 @@ fn set(session: Option<&str>, granted: Vec<PathBuf>) -> Scope {
     let next = View {
         session: session.map(str::to_owned),
         granted,
+        lent: Vec::new(),
     };
     Scope(VIEW.with(|view| view.replace(next)))
 }

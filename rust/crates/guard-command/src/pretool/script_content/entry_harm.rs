@@ -47,6 +47,8 @@ const UNREAD_INTERPRETERS: [&str; 5] = ["ruby", "perl", "php", "lua", "osascript
 
 #[path = "entry_stdin.rs"]
 mod entry_stdin;
+#[path = "entry_lent_reads.rs"]
+mod lent_reads;
 pub(in crate::pretool) use entry_stdin::{is_interpreter, runs_standard_input};
 
 const SHELLS: [&str; 9] = [
@@ -225,7 +227,7 @@ fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
         Some(Language::Python) => {
             let workspace = super::super::workspace_contained::sandbox_directory(context);
             let graph = host_reach::Graph::of(&found.sources).within(workspace.as_deref());
-            host_reach::python_reaches_host(program, &graph)
+            host_reach::python_reaches_host(&lent_reads::as_local(program), &graph)
                 || PYTHON_CHANGES.is_match(program)
                 || opens_to_write(program)
                 || found.sources[1..].iter().any(|source| {

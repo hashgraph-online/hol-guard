@@ -7523,6 +7523,36 @@
      ]
     }
    },
+   "contained-entry-script-given-another-projects-notes-quiet": {
+    "expectation": "allow",
+    "sha256": "da23141e64570c6ce4a5a495b90cd68627f50cbcfd2a5975f9b277b4784f5802"
+   },
+   "contained-entry-script-given-another-projects-env-denied": {
+    "expectation": "block",
+    "sha256": "d3b9ab76595707eab70aa43b1de6348e9e8fc55a5dbddfaf3e54834e33b4575b",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "broker-cluster-api-read": {
     "expectation": "allow",
     "sha256": "1f4eef3dd85238c8161916dcf4bdab8f6b8fa6cd5b81fb3de4ce2dc101ee988c"
@@ -9906,6 +9936,10 @@
    {
     "sha256": "208654ba9a4456dc3502afb7a98dcf1cd28d08e4b2d1f3cd7acf9e62e7001b72",
     "reason": "Require the borrowed-dependency search to reach the borrowing worktree"
+   },
+   {
+    "sha256": "5549ef0d493f5b52906468428a28b684834c6b89acadc3b92dab512ea568f590",
+    "reason": "One more case stages its own files for contained entry; no verdict rule changed."
    }
   ]
  }

@@ -25,6 +25,8 @@ mod awk;
 mod databases;
 #[path = "workspace_contained_entry_harm_joined.rs"]
 mod joined;
+#[path = "workspace_contained_entry_harm_lent_operands.rs"]
+mod lent_operands;
 #[path = "workspace_contained_entry_harm_losses.rs"]
 mod losses;
 #[path = "workspace_contained_entry_harm_outputs.rs"]
@@ -86,11 +88,14 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
     let model = if read_in_full(model) {
         model
     } else {
-        // Two unsplit forms are read here: an input redirect, as a pipe, and
+        // Three unsplit forms are read here: an input redirect, as a pipe,
+        // code in a heredoc, as the interpreter alone, and
         // an `xargs` that starts a program which only reads, as that program.
         let text = variables::piped_inputs(&model.normalized_text)
             .unwrap_or_else(|| model.normalized_text.clone());
         let text = super::reach_screens::reach::without_xargs(&text).unwrap_or(text);
+        // The code in a heredoc was judged above, so the rest is read alone.
+        let text = super::unread::without_read_code(&text).unwrap_or(text);
         let read = match parsed(&text).filter(read_in_full) {
             Some(read) => read,
             // The rest is judged by its parts, once every name in it is known.
