@@ -103,6 +103,7 @@ pub(crate) fn data_heredocs(text: &str) -> Option<(String, bool)> {
                 out.push(format!("{lead} {operands}{rest}"));
             }
             Fed::Python(_) => return None,
+            Fed::Program(operands) => out.push(format!("{lead} {operands}{rest}")),
             Fed::Data => out.push(format!("{lead} {command}{rest}")),
         }
     }

@@ -30,6 +30,7 @@ const INTERPRETERS: &[(&str, &str)] = &[
     ("perl", "w"),
     ("bash", "enuvx"),
     ("sh", "enuvx"),
+    ("zsh", "efnuvx"),
 ];
 
 /// Programs and builtins that only print, look or wait, whatever their

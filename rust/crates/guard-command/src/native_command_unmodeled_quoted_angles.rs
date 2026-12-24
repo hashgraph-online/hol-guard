@@ -8,6 +8,17 @@
 //! substitution was read as the word it prints, and blocked outright with no
 //! approval left to give, while the same message typed out reached review.
 
+/// The text with each Git conflict marker of seven `<` written as `+`.
+///
+/// No shell grammar takes seven `<` in a row: outside quotes they are a
+/// syntax error, so where the command runs at all they are literal text, in
+/// `grep -c '<<<<<<<' "$f"` the text to look for. Left in place they read as a
+/// heredoc nobody could close, which blocked the search beside any lookup.
+/// `+` can neither start an assignment nor name a heredoc delimiter.
+pub(super) fn with_plain_conflict_markers(text: &str) -> String {
+    text.replace("<<<<<<<", "+++++++")
+}
+
 /// The text with every `<` and `>` inside a double-quoted span written as
 /// `_`, or `None` when the quoting cannot be followed exactly: an
 /// unterminated quote, a substitution or backtick still in the text, whose

@@ -78,6 +78,8 @@ mod inner;
 #[path = "native_command_unmodeled_job.rs"]
 mod job;
 pub(crate) use job::foreground_text;
+#[path = "native_command_unmodeled_array_fill.rs"]
+mod array_fill;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -571,9 +573,11 @@ impl CompiledNativeCommandControls {
                     // could rewrite one, so none of them counts as read.
                     let mixed = written::without_written_launches(text, &bare, shell, context);
                     startup_unproven |= mixed.is_some();
+                    let earlier = mixed.iter().flat_map(|left| &left.earlier);
+                    named.extend(earlier.flat_map(|source| named_words(source)));
                     let (bare, shell) = mixed
                         .as_ref()
-                        .map_or((bare.as_str(), shell), |(bare, shell)| (bare, shell));
+                        .map_or((bare.as_str(), shell), |left| (&left.bare, &left.shell));
                     // With those gone, a program spelled on standard input
                     // leaves no file to open, as when it stands alone.
                     let settled = mixed.is_some()
@@ -2295,11 +2299,16 @@ pub(crate) use composed_tests::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
 
 /// `command` with each escape-free ANSI-C word written single-quoted, and
 /// each `${NAME:-$(...)}` written as the substitution it holds (see
-/// `substitution::with_default_substitutions_plain`).
+/// `substitution::with_default_substitutions_plain`), and no conflict marker
+/// left to read as a heredoc, and no array filled from one lookup (see
+/// `array_fill`).
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let mut plain = command.clone();
     plain.normalized_text = substitution::with_default_substitutions_plain(
-        &crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text),
+        &crate::shell_plain_ansi_c::with_plain_ansi_c(&quoted_angles::with_plain_conflict_markers(
+            &command.normalized_text,
+        )),
     )?;
+    plain.normalized_text = array_fill::with_plain_array_fills(&plain.normalized_text);
     Some(plain)
 }

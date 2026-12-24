@@ -163,7 +163,6 @@ fn a_counter_over_unread_text_keeps_its_block() {
         "echo \"for i in 1 2; do\" $((i)); done",
         "while [ $n -lt 3 ]; do n=$((n+1)); done",
         "n=0; read n; while true; do n=$((n+1)); done",
-        "t=$(cat id); t=$t; u=$t; gh pr view $u",
         "n=0; for n in $(cat a.txt); do echo $((n+1)); done",
     ]);
 }

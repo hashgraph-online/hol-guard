@@ -37,6 +37,22 @@ fn a_python_heredoc_with_operands_reviews_inside_a_list_or_loop() {
 }
 
 #[test]
+fn another_interpreter_reading_a_heredoc_reviews_inside_a_list() {
+    reviewed(&[
+        "cd docs && node - <<'EOF'\nconsole.log(1)\nEOF",
+        "cd docs; node <<'EOF'\nconsole.log(1)\nEOF",
+        "node - <<'EOF' && ls\nconsole.log(1)\nEOF",
+        "ls docs && node --input-type=module - a b <<'EOF'\nconsole.log(1)\nEOF",
+        "for f in a b; do node - \"$f\" <<'EOF'\nconsole.log(1)\nEOF\ndone",
+        "cd docs && ruby - <<'EOF'\nputs 1\nEOF",
+        "cd docs && perl - <<'EOF'\nprint 1\nEOF",
+        "cd docs && deno run - <<'EOF'\nconsole.log(1)\nEOF",
+        "cd docs && bun - <<'EOF'\nconsole.log(1)\nEOF",
+        "ruby - <<'EOF'\nputs 1\nEOF",
+    ]);
+}
+
+#[test]
 fn a_heredoc_handed_to_a_known_program_reviews_inside_a_list() {
     reviewed(&[
         "export A=1; ssh web-1 'bash -s' <<'EOF'\nuptime\nEOF",
@@ -66,7 +82,22 @@ fn a_heredoc_that_runs_here_keeps_its_block() {
         ("A=1; sh <<'EOF'\nrm -rf data/old\nEOF", FAILED),
         ("A=1; bash <<'EOF'\nls\nEOF", FAILED),
         ("A=1; sudo bash <<'EOF'\nls\nEOF", FAILED),
-        ("A=1; node - <<'EOF'\n1\nEOF", FAILED),
+        ("A=1; zsh <<'EOF'\nls\nEOF", FAILED),
+        // A module or a file outside the text runs as well.
+        ("A=1; node -r ./x.js - <<'EOF'\n1\nEOF", FAILED),
+        ("A=1; node app.js <<'EOF'\n1\nEOF", FAILED),
+        ("A=1; perl -Mlib=x - <<'EOF'\n1\nEOF", FAILED),
+        ("A=1; ./node - <<'EOF'\n1\nEOF", FAILED),
+        ("PATH=.:$PATH; node - <<'EOF'\n1\nEOF", FAILED),
+        (
+            "export NODE_OPTIONS=--require=./x.js; node - <<'EOF'\n1\nEOF",
+            FAILED,
+        ),
+        ("export RUBYOPT=-r./x; ruby - <<'EOF'\n1\nEOF", FAILED),
+        ("export PERL5OPT=-Mx; perl - <<'EOF'\n1\nEOF", FAILED),
+        // The body is not literal: the shell fills it in first.
+        ("A=1; node - <<EOF\n$X\nEOF", FAILED),
+        ("A=1; node - <<'EOF' | bash\n1\nEOF", FAILED),
         ("A=1; $S web-1 'bash -s' <<'EOF'\nls\nEOF", FAILED),
         ("ssh() { bash; }; ssh web-1 <<'EOF'\nls\nEOF", FAILED),
         (
@@ -100,6 +131,14 @@ fn a_destructive_body_keeps_its_own_stop() {
             DESTRUCTIVE,
         ),
         ("A=1; psql app <<'EOF'\n\\! rm -rf /\nEOF", DESTRUCTIVE),
+        (
+            "A=1; node - <<'EOF'\nrequire('child_process').execSync('rm -rf /')\nEOF",
+            DESTRUCTIVE,
+        ),
+        (
+            "cd docs; ruby - <<'EOF'\nsystem('rm -rf /')\nEOF",
+            DESTRUCTIVE,
+        ),
         ("A=1; ./rig 'sudo rm -rf /'", DESTRUCTIVE),
     ]);
 }

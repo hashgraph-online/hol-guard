@@ -19,6 +19,7 @@ mod mixed;
 mod pieces;
 
 pub(super) use mixed::without_written_launches;
+use mixed::Runs;
 use pieces::pieces;
 
 use launch::{changes_nothing, launch, unquoted_path};
@@ -89,6 +90,18 @@ fn runs_what_it_wrote(
     text: &str,
     context: PathContext<'_>,
 ) -> bool {
+    runs(steps, index, run, text, context) == Some(Runs::Spelled)
+}
+
+/// What the launch at `index` runs, or `None` when an earlier step may not
+/// have written it or something else could stand at its path.
+fn runs(
+    steps: &[Step],
+    index: usize,
+    run: &launch::Launch,
+    text: &str,
+    context: PathContext<'_>,
+) -> Option<Runs> {
     // Any `cd` word counts, not only a leading one: `builtin cd`,
     // `command cd`, `time cd` and `DIR=x cd` change directory too.
     let moves = steps.iter().any(|step| {
@@ -97,20 +110,19 @@ fn runs_what_it_wrote(
             .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
     });
     let path = run.path.as_str();
-    let Some((only_on_success, write)) = written_just_before(&steps[..=index], path) else {
-        return false;
-    };
-    // `bash g.sh` and `sh g.sh` look a slash-free operand up on `$PATH`
+    let (only_on_success, write) = written_just_before(&steps[..=index], path)?;
+    // `bash g.sh`, `sh g.sh` and `zsh g.sh` look a slash-free operand up on `$PATH`
     // when the working directory has none, so an absent file there is
     // no proof of which script runs if the write fails.
     // `node out/g` loads `out/g.js`, `out/g.json` or `out/g/index.js`
     // when `out/g` is missing, so an absent operand proves nothing there.
     let searches_path = run.interpreter == "node"
-        || (matches!(run.interpreter, "bash" | "sh") && !path.contains('/'));
+        || (matches!(run.interpreter, "bash" | "sh" | "zsh") && !path.contains('/'));
+    let places_nothing = steps[..write]
+        .iter()
+        .all(|step| prepares_nothing(step) || launch::runs_spelled_text(step, path));
     let unchanged_since_read = !searches_path
-        && steps[..write]
-            .iter()
-            .all(|step| prepares_nothing(step) || launch::runs_spelled_text(step, path))
+        && places_nothing
         && (absent(path, moves, context)
             || text.contains(&steps[write].body)
                 && holds(path, moves, context, &steps[write].body));
@@ -125,10 +137,15 @@ fn runs_what_it_wrote(
         .iter()
         .any(|step| step.writes.is_none() && !launch::quiet(&step.words));
     let direct = || located(path, moves, context).is_some_and(|full| !launch::is_a_link(&full));
-    (!logs || direct())
-        && (only_on_success || unchanged_since_read)
+    let kept = (!logs || direct())
+        && (only_on_success || places_nothing)
         && launch::loops_keep_the_script(steps, index, path)
-        && (!before.iter().any(changes_nothing) || launch::names_keep_their_meaning(before))
+        && (!before.iter().any(changes_nothing) || launch::names_keep_their_meaning(before));
+    kept.then_some(if only_on_success || unchanged_since_read {
+        Runs::Spelled
+    } else {
+        Runs::SpelledOrEarlier
+    })
 }
 
 /// Whether the steps before the last one, back to the write of `path`, all
@@ -209,9 +226,33 @@ fn prepares_nothing(step: &Step) -> bool {
         "mkdir" => rest
             .iter()
             .all(|word| matches!(word.as_str(), "-p" | "--parents" | "-v") || plain_path(word)),
-        "cd" => matches!(rest, [directory] if plain_path(directory)),
+        "cd" => matches!(rest, [directory] if only_a_folder(directory)),
         _ => step.words.iter().all(|word| launch::plain_setting(word)),
     }
+}
+
+/// Whether the operand of a `cd` can do nothing but name a folder: a plain
+/// path, the home shorthand before one, or either with settings expanded, as
+/// in `cd ~/app` and `cd "$HOME/app"`. Which folder that is does not matter
+/// here: a script path that depends on it is refused by [`absent`] and
+/// [`keeps_the_script`]. A `${...}` can assign a name or run a command, so it
+/// keeps the failure.
+fn only_a_folder(word: &str) -> bool {
+    let bare = ['"', '\'']
+        .iter()
+        .find_map(|quote| word.strip_prefix(*quote)?.strip_suffix(*quote))
+        .unwrap_or(word);
+    let bare = bare
+        .strip_prefix('~')
+        .map_or(bare, |rest| if rest.is_empty() { "/" } else { rest });
+    let mut parts = bare.split('$');
+    let lead = parts.next().unwrap_or_default();
+    let mut settings = 0;
+    let expands_plainly = parts.all(|part| {
+        settings += 1;
+        part.starts_with(|first: char| first.is_ascii_alphabetic()) && plain_path(part)
+    });
+    expands_plainly && (plain_path(lead) || (lead.is_empty() && settings > 0))
 }
 
 /// Whether nothing stands at `path` yet. A relative path is read from the
