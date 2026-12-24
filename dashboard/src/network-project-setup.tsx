@@ -9,12 +9,15 @@ import type { ContextAssistanceStatus } from "./context-assistance/types";
 import { ContextAgentsPanel } from "./context-assistance/agents-panel";
 import { ContextNotesPanel, type ApprovedSuggestion } from "./context-assistance/notes-panel";
 import { FolderPickerDialog } from "./context-assistance/folder-picker";
+import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig, GuardSettings } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { ClusterAppSetup } from "./network-app-setup";
+
+const NO_PROJECT_FILES: string[] = [];
 
 export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }: {
   nativeSetup?: boolean;
@@ -132,6 +135,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const [step, setStep] = useState<"idle" | "checking" | "pick" | "review" | "proof" | "approving" | "saving" | "unknown" | "revoked">("idle");
   const [revokedId, setRevokedId] = useState("");
   const [path, setPath] = useState("");
+  const [filesAllowed, setFilesAllowed] = useState(false);
+  const [showFiles, setShowFiles] = useState(false);
+  const [files, setFiles] = useState<string[]>([]);
   const group = useId();
   const [accessMode, setAccessMode] = useState<"reply" | "read" | "off">();
   const notes = { read: accessMode === "reply" || accessMode === "read", propose: accessMode === "reply" };
@@ -172,6 +178,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       else if (!sending && !features.shared_agents) setHelp("Turn on “Share context between paired AI connections” in CIGAR.");
       else if (!sending && storage.mode !== "sqlite") setHelp("In CIGAR, open More settings → Evidence storage and choose “Save evidence locally”.");
       else {
+        setFilesAllowed(!sending && status.effective_preferences.sources.workspace_documents);
         setGate(config.settings.approval_gate ?? null);
         if (existing) ready(existing);
         else if (folder) await chooseFolder(folder);
@@ -224,6 +231,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       });
       if (signal.aborted) return;
       if (!sameCigarPreferences(live.effective_preferences, next)) throw new Error("Settings changed");
+      setFilesAllowed(live.effective_preferences.sources.workspace_documents);
       const folder = requestedFolder.current;
       requestedFolder.current = undefined;
       setPrior(undefined);
@@ -248,6 +256,8 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   async function chooseFolder(folder: string) {
     receipt.current = null;
     setRemember(false);
+    setShowFiles(false);
+    setFiles([]);
     setPath(folder);
     setAccessMode(undefined);
     setStep("checking");
@@ -285,15 +295,16 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         }
       } else if (step !== "unknown") {
         receipt.current = null;
-        receipt.current = await grantContextWorkspace(path, [], proof, signal, app, notes.read ? notes : undefined);
+        receipt.current = await grantContextWorkspace(path, files, proof, signal, app, notes.read ? notes : undefined);
       }
       const grant = receipt.current;
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
       const matches = (s: ContextWorkspaceScope) => (s.sharing?.notes.read ?? false) === notes.read
-        && (s.sharing?.notes.propose ?? false) === notes.propose;
+        && (s.sharing?.notes.propose ?? false) === notes.propose
+        && s.sources.length === files.length && files.every(file => s.sources.some(source => source.path === file));
       const confirmed = scopes.find(s => s.workspace === path && s.app === app && !s.revoked
-        && !s.sources.length && !grant?.sources.length && (sending || s.network_context_admission === true)
+        && (sending || s.network_context_admission === true)
         && matches(s) && (!grant || matches(grant))
         && (!grant || (s.scope_id === grant.scope_id && s.policy_revision === grant.policy_revision
           && grant.app === app && grant.workspace === path && !grant.revoked)));
@@ -364,7 +375,9 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
   </div>;
   const detail = sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending."
-    : name + " can use Guard’s safety facts for this folder. No files are shared.";
+    : name + " can use Guard’s safety facts for this folder.";
+  const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "."
+    : " No project files are shared.";
   let access = "";
   if (notes.read) access = notes.propose
     ? " It can read approved shared notes and suggest new notes for review."
@@ -383,12 +396,27 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return <div className="space-y-2 py-2">
     <p className="break-all font-semibold" dir="auto">{path}</p>
     <p>{detail}</p>
+    {!sending && (showFiles || files.length > 0) && <p>The app may send excerpts to its provider.</p>}
+    {!sending && (filesAllowed ? <details className="space-y-2" onToggle={event => setShowFiles(event.currentTarget.open)}>
+      <summary className="cursor-pointer py-2 font-semibold">
+        Choose files for {name} {files.length ? `(${files.length} selected)` : "(optional)"}
+      </summary>
+      {showFiles && <ProjectFilesPicker workspace={path} selected={files} onChange={setFiles} preset={NO_PROJECT_FILES}
+        disabled={refreshing || step !== "review"} />}
+    </details> : <p>No project files are shared. You can turn on file reading in CIGAR settings.</p>)}
+    {!sending && files.length > 0 && <div className="rounded-xl border border-slate-200 p-3">
+      <p id={group + "-files"} className="font-semibold">Files selected for {name}</p>
+      <ul aria-labelledby={group + "-files"} className="list-disc space-y-1 ps-5">
+        {files.map(file => <li key={file} className="break-all" dir="auto">{file}</li>)}
+      </ul>
+    </div>}
     {!sending && <fieldset disabled={refreshing || step !== "review"} className="space-y-2">
       <legend className="font-semibold">How should {name} work with notes?</legend>
+      <p>These choices apply to this app’s project. Read and reply to messages from other people in Clusters.</p>
       {([
         ["reply", "Read and reply", "Read approved notes and suggest replies. You review each one before sharing."],
         ["read", "Read only", "Read approved notes without suggesting replies."],
-        ["off", "Keep notes off", "Use safety facts only. This app won’t be able to exchange notes."],
+        ["off", "Keep notes off", "This app won’t be able to exchange notes."],
       ] as const).map(([mode, title, description]) => <label key={mode}
         className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 has-[:checked]:border-brand-blue has-[:checked]:bg-blue-50">
         <input type="radio" name={group} autoFocus={mode === "reply"} className="mt-1 size-4 shrink-0 accent-brand-blue"
@@ -406,7 +434,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     </div>
     {step === "saving" && <p role="status">Checking project access…</p>}
     <SettingsSaveProofModal open={step === "proof" || step === "approving"} mode="verify-save" gate={gate} title={label}
-      detail={path + " · " + detail + access} confirmLabel={label} error={proofError} pending={refreshing || step === "approving"}
+      detail={path + " · " + detail + (sending ? "" : fileAccess) + access} confirmLabel={label} error={proofError} pending={refreshing || step === "approving"}
       onCancel={() => { setProofError(null); setStep("review"); }} onConfirm={credentials => void save(credentials)} />
   </div>;
   if (additional && !expanded) return <ActionButton variant="quiet" disabled={refreshing}

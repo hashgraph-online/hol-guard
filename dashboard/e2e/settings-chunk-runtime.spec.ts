@@ -391,3 +391,43 @@ for (const action of ["disable", "recover"] as const) {
     });
   }
 }
+
+// An accepted mutation with an unusable settings projection must not expose stale controls after tab switches.
+test("Pulse refresh stays required across settings tab switches", async ({ page }) => {
+  const runtimeErrors: string[] = [];
+  page.on("pageerror", (error) => runtimeErrors.push(error.message));
+  const gate = { ...gatedSettingsPayload.settings.approval_gate, pulse_enabled: true, pulse_cooldown_seconds: 0 };
+  const initial = { ...gatedSettingsPayload, settings: { ...gatedSettingsPayload.settings, approval_gate: gate } };
+  const committed = { ...initial, settings: { ...initial.settings, approval_gate: { ...gate, pulse_enabled: false } } };
+  await mountSettingsFixture(page, initial);
+  let posts = 0;
+  await page.route("**/v1/approval-gate/pulse/disable", async (route) => {
+    posts += 1;
+    // The mutation committed; only the full settings projection is malformed.
+    await route.fulfill({ json: { ...committed, settings: null } });
+  });
+  await page.goto(`/settings?${DAEMON}&section=approval`);
+  await expect(page.getByRole("tabpanel", { name: "Approval gate settings" })).toBeVisible();
+  const approvalTab = page.getByTestId("settings-section-nav-approval");
+  await approvalTab.click();
+  await page.getByRole("button", { name: "Turn off Pulse" }).click();
+  const warning = page.getByText("Pulse is off. Reload this page to see the updated settings.");
+  await expect(warning).toBeVisible();
+  await page.getByTestId("settings-section-nav-notifications").click();
+  await expect(page.getByRole("tabpanel", { name: "Notifications settings" })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  await approvalTab.click();
+  await expect(warning).toBeVisible();
+  await expect(page.getByText("Refresh required", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn off Pulse" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Lost the YID app?" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Set up Pulse" })).toHaveCount(0);
+  expect(posts).toBe(1);
+  // Only a new successful settings read can restore the management controls.
+  await page.route("**/v1/settings", async (route) => route.fulfill({ json: committed }));
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Set up Pulse" })).toBeVisible();
+  await expect(warning).toHaveCount(0);
+  expect(posts).toBe(1);
+  expect(runtimeErrors).toEqual([]);
+});

@@ -6,14 +6,14 @@ const device = "device:" + "a".repeat(64);
 test("Swarm offers to create or join a first Cluster before adding an agent", async ({ page }) => {
   const { calls } = await openNetwork(page);
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
-    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false,
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false,
     networks: 0, local_networks: [],
   } }));
   const swarm = new URL(page.url());
   swarm.pathname = "/swarm";
   await page.goto(swarm.href);
   await page.getByRole("button", { name: "Add an agent", exact: true }).press("Enter");
-  await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Work together in Clusters" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Join a Cluster", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Create a Cluster", exact: true }).press("Enter");
   await expect(page.getByLabel("Cluster name", { exact: true })).toBeVisible();
@@ -36,7 +36,7 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   const { openTab, stopTools } = await openNetwork(page);
   stopTools();
   await page.route("**/v1/agent-network/status", route => route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
-    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 3,
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 3,
     local_networks: [
       { network_id: "alpha", display_name: "Studio", mls_epoch: 1, device_enrollment_ref: device },
       { network_id: "beta", display_name: "Studio", mls_epoch: 2, device_enrollment_ref: "device:" + "b".repeat(64) },
@@ -107,7 +107,7 @@ test("leaving a loading Cluster does not refocus its picker on a later visit", a
       await membership;
     }
     return route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
-      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 1,
       local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
     } });
   });
@@ -153,7 +153,7 @@ async function openPicker(page: Page, pauseOnLoad = false) {
       await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
     }
     return route.fulfill({ json: {
-      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 1,
       local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
     } });
   });

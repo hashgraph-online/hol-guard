@@ -25,7 +25,7 @@ test("alpha access loss hides the paid receipt until Guard verifies it again", a
     status: 503, json: { error: "alpha_capability_invalid" },
   }), { times: 1 });
   await retry.click();
-  await expect(panel.getByRole("alert")).toContainText("renew access for this build");
+  await expect(panel.getByRole("alert")).toContainText("couldn’t verify online Clusters access");
   await expect(retry).toHaveCount(0);
   await expect(panel).not.toContainText(confirmation.display_name);
   expect(await readSaved()).toEqual(confirmation);
@@ -62,7 +62,9 @@ test("paid agent enrollment resumes an expired confirmation and its pending iden
   await expect(panel.getByText("Add credits to your Broker account.", { exact: false })).toBeVisible();
   await check.click();
   await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
+  await expect(panel.getByText(uaid, { exact: true })).toHaveCount(1);
   await expect(panel.getByText(uaid, { exact: true })).toBeHidden();
+  await expect(page.getByText(uaid, { exact: true }).filter({ visible: true })).toHaveCount(0);
   await panel.getByText("Messaging address", { exact: true }).click();
   await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
   expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
@@ -115,6 +117,11 @@ for (const { mode, title } of [
       await panel.getByRole("button", { name: "Retry saved registration" }).click();
       if (mode === "stale") {
         await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
+        await expect(panel.getByText(uaid, { exact: true })).toHaveCount(1);
+        await expect(panel.getByText(uaid, { exact: true })).toBeHidden();
+        await expect(page.getByText(uaid, { exact: true }).filter({ visible: true })).toHaveCount(0);
+        await panel.getByText("Messaging address", { exact: true }).click();
+        await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
         expect(await readSaved()).toEqual({ ...confirmation, runtime_id: runtimeId });
       } else {
         await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
@@ -152,6 +159,11 @@ test("a lost registration reply uses native status on the primary retry", async 
   await expect(panel.getByRole("alert")).toContainText("Guard could not confirm the outcome");
   await panel.getByRole("button", { name: "Retry saved registration" }).click();
   await expect(panel.getByText("Registration saved. Connect to Guard to finish.")).toBeVisible();
+  await expect(panel.getByText(uaid, { exact: true })).toHaveCount(1);
+  await expect(panel.getByText(uaid, { exact: true })).toBeHidden();
+  await expect(page.getByText(uaid, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await panel.getByText("Messaging address", { exact: true }).click();
+  await expect(panel.getByText(uaid, { exact: true })).toBeVisible();
   expect(calls.map(c => c.action)).toEqual(["quote","register","registration"]);
 });
 
@@ -314,7 +326,7 @@ for (const offline of [false, true]) test(`an ended run can be replaced without 
   if (offline) await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Connect agent" }).click();
   if (offline) {
-    await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+    await expect(panel.getByRole("alert")).toContainText("couldn’t load your connected apps");
     await expect(panel.getByLabel("Replacement agent")).toHaveCount(0);
     await panel.getByRole("button", { name: "Refresh agents" }).click();
     await expect(panel.getByLabel("Replacement agent")).toBeVisible();

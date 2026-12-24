@@ -1,10 +1,11 @@
+use guard_contracts::AgentNetworkAlphaCapability;
 use serde_json::{json, Value};
 use std::path::Path;
 
 const PROVISIONED_CAPABILITY_FILE: &str = "agent-network-alpha-capability.json";
 // Leave room to encode the assertion as base64url under the Broker's
 // 16 KiB capability header limit.
-const MAX_CAPABILITY_BYTES: usize = 12 * 1024;
+pub(super) const MAX_CAPABILITY_BYTES: usize = 12 * 1024;
 
 /// Return the release-signed capability provisioned for this alpha artifact.
 /// The runtime never manufactures a release assertion or private signing key.
@@ -16,26 +17,34 @@ pub(crate) fn capability(home: &Path) -> (u16, Value) {
         // unknown route until the alpha artifact and opt-in are both active.
         return (404, json!({"error":"not_found"}));
     }
-    let capability = match read_provisioned_capability(home) {
+    let capability = match provisioned_for_build(home) {
         Ok(value) => value,
         Err(code) => return (503, json!({"error":code})),
     };
-    if capability.validate().is_err()
-        || option_env!("HOL_GUARD_PACKAGE_VERSION") != Some(capability.package_version.as_str())
-        || capability.build_identity != crate::BUILD_SHA
-        || !valid_window(
-            &capability.issued_at,
-            &capability.expires_at,
-            chrono::Utc::now(),
-        )
-    {
-        return (503, json!({"error":"alpha_capability_invalid"}));
-    }
     (
         200,
         serde_json::to_value(capability)
             .unwrap_or_else(|_| json!({"error":"alpha_capability_invalid"})),
     )
+}
+
+pub(super) fn provisioned_for_build(
+    home: &Path,
+) -> Result<AgentNetworkAlphaCapability, &'static str> {
+    let capability = read_provisioned_capability(home)?;
+    valid_for_build(&capability, chrono::Utc::now())
+        .then_some(capability)
+        .ok_or("alpha_capability_invalid")
+}
+
+pub(super) fn valid_for_build(
+    capability: &AgentNetworkAlphaCapability,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    capability.validate().is_ok()
+        && option_env!("HOL_GUARD_PACKAGE_VERSION") == Some(capability.package_version.as_str())
+        && capability.build_identity == crate::BUILD_SHA
+        && valid_window(&capability.issued_at, &capability.expires_at, now)
 }
 
 fn valid_window(issued: &str, expires: &str, now: chrono::DateTime<chrono::Utc>) -> bool {

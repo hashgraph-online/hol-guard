@@ -46,6 +46,40 @@ fn an_unlaunchable_containment_result_keeps_the_original_refusal() {
 }
 
 #[test]
+fn a_box_only_contained_entry_asked_for_falls_back_to_the_review() {
+    // Only exercise the passive restatement/decision path. No program runs.
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": r#"grep -q sample <<< "$saved""#}
+    });
+    let mut original = super::super::omp_bash_cwd_missing("claude-code", "PreToolUse");
+    original.reason_code = "native_command_extension_evaluation_failed".into();
+    let context = crate::pretool::PathContext::default();
+
+    let result = rejudge(original.clone(), &payload, context, |judged| {
+        let without_entry =
+            judged.get(crate::contained_entry::UNREACHABLE_FIELD) == Some(&json!(true));
+        let mut projected = original.clone();
+        let (action, reason) = if without_entry {
+            ("review", "native_command_review_required")
+        } else {
+            (
+                "sandbox-required",
+                crate::pretool::workspace_contained::REASON,
+            )
+        };
+        projected.minimum_action = action.into();
+        projected.policy_action = action.into();
+        projected.reason_code = reason.into();
+        projected
+    });
+    assert_eq!(result.minimum_action, "review");
+    assert_eq!(result.policy_action, "review");
+    assert_eq!(result.decision, "deny");
+    assert_eq!(result.reason_code, "native_command_review_required");
+}
+
+#[test]
 fn a_kept_value_fed_to_a_filter_reads_as_a_pipe() {
     for (text, piped) in [
         (

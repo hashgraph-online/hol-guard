@@ -54,7 +54,7 @@ def test_bound_native_pre_tool_review_keeps_normal_restrictions() -> None:
 
 
 def test_script_without_delivery_owner_cannot_borrow_a_bound_retry(native_context_digest) -> None:
-    from codex_plugin_scanner.guard.runtime.approval_context import build_approval_context_token
+    from tests.approval_context_scenarios import build_approval_context_token
 
     token = build_approval_context_token(
         identity={"command": "cat notes.txt"},

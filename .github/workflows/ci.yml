@@ -190,102 +190,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: uv run --no-sync python scripts/ci/run_python_focused.py
 
-  # Build the runtime test archive once per exact PR head. Runtime matrix
-  # consumers below partition this archive after extraction, so two shards do
-  # not compile hol-guard-runtime independently.
-  native-runtime-test-archive:
-    name: native-runtime-test-archive
-    needs: plan
-    if: >-
-      !cancelled() &&
-      (github.event_name != 'pull_request' ||
-       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
-        needs.plan.outputs.platform_required != 'false'))
-    runs-on: ubuntu-24.04
-    # A cold, single-job build can spend 15 minutes on dependencies alone.
-    # Keep the runtime library and test binary serialized to bound peak memory.
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
-        with:
-          persist-credentials: false
-      - name: Configure the checked test profile
-        run: |
-          echo "CARGO_PROFILE_TEST_OPT_LEVEL=1" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true" >> "$GITHUB_ENV"
-          echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only" >> "$GITHUB_ENV"
-      - name: Restore exact runtime test archive
-        id: runtime-archive
-        uses: ./.github/actions/restore-runtime-tests
-        with:
-          partition: runtime
-      - uses: ./.github/actions/setup-rust
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        with:
-          cache-key: ci-workspace-runtime
-          cache-fallback-key: ci-workspace-test
-          components: clippy
-          normalize-toolchains: "true"
-      - name: Install content-addressed compiler cache
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
-        with:
-          version: v0.18.0
-      - name: Route workspace crates through the compiler cache
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        run: |
-          wrapper_hash="$(sha256sum scripts/ci/rust_test_compiler.sh | cut -d ' ' -f 1)"
-          wrapper="$RUNNER_TEMP/hol-guard-rust-test-$wrapper_hash"
-          install -m 0755 scripts/ci/rust_test_compiler.sh "$wrapper"
-          {
-            echo "RUSTC_WORKSPACE_WRAPPER=$wrapper"
-            echo "SCCACHE_GHA_ENABLED=on"
-            echo "SCCACHE_GHA_VERSION=ci-workspace-test"
-            echo "SCCACHE_GHA_RW_MODE=${SCCACHE_MODE}"
-            echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
-          } >> "$GITHUB_ENV"
-        env:
-          SCCACHE_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
-      - name: Check compiler cache readiness
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        run: |
-          if ! sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1; then
-            echo "::warning::Compiler cache unavailable; compiling directly."
-            echo "HOL_GUARD_CI_SCCACHE=off" >> "$GITHUB_ENV"
-          fi
-      - name: Provision the Linux test linker
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        run: bash scripts/ci/setup_test_linker.sh
-      - uses: ./.github/actions/setup-bubblewrap
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-      - name: Build the exact runtime test archive
-        if: steps.runtime-archive.outputs.cache-hit != 'true'
-        env:
-          # Avoid compiling the runtime library and its test binary concurrently.
-          CARGO_BUILD_JOBS: "1"
-          CARGO_CHECK: test-runtime-1
-        run: bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"
-      - name: Require the runtime test archive
-        run: test -f "$RUNNER_TEMP/runtime-test-archive.tar.zst"
-      - name: Upload same-run runtime test archive
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: rust-test-archive-runtime
-          path: ${{ runner.temp }}/runtime-test-archive.tar.zst
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
-      - name: Save successful runtime test archive
-        if: >-
-          steps.runtime-archive.outputs.cache-hit != 'true' &&
-          (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: ${{ runner.temp }}/runtime-test-archive.tar.zst
-          key: ${{ steps.runtime-archive.outputs.cache-primary-key }}
-
-  # Independent checks need only the plan, not the runtime test archive.
   native-workspace:
     name: Rust workspace (${{ matrix.check }})
     needs: [plan]
@@ -298,17 +202,16 @@ jobs:
     # A change to guard-command misses the runtime test archive, and the cold
     # optimized runtime build alone takes about twelve minutes.
     timeout-minutes: 20
-    # Required main consumers are the archive producers. Only the two runtime
-    # shards share an archive; core/command and PR/Clippy work stay independent.
+    # Required main consumers are the archive producers. Shards of one package
+    # share an archive, so main runs them in turn; other work stays independent.
     concurrency:
-      group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, matrix.check == 'test-command' && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
+      group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && matrix.check != 'clippy' && format('trusted-rust-tests-{0}-{1}', github.sha, startsWith(matrix.check, 'test-command-') && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
       queue: max
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
-        check: [clippy, test-core, test-command]
+        check: [clippy, test-core, test-command-1, test-command-2, test-command-3]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -317,30 +220,42 @@ jobs:
         with:
           check: ${{ matrix.check }}
 
-  # Only runtime partitions depend on and consume the producer archive.
+  # Each runtime shard restores main's exact archive or builds the package
+  # itself. Waiting for one shared build cost a second runner wait and an
+  # artifact round trip on every pull request that changes Rust.
   native-workspace-runtime:
     name: Rust workspace (${{ matrix.check }})
-    needs: [plan, native-runtime-test-archive]
+    needs: [plan]
     if: >-
       !cancelled() &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
-    # A change to guard-command misses the runtime test archive, and the cold
-    # optimized runtime build alone takes about twelve minutes.
-    timeout-minutes: 20
-    # Required main consumers are the archive producers. Only the two runtime
-    # shards share an archive; core/command and PR/Clippy work stay independent.
+    # A cold, single-job optimized build can spend 15 minutes on dependencies.
+    timeout-minutes: 40
+    env:
+      # Optimizing the two largest crates is most of this build. When no exact
+      # archive is cached, ordinary pull requests skip that and never save the
+      # result. Main and the Release Please pull request keep the optimized
+      # tests, so those still have to pass before a release. The runtime that
+      # other jobs install and time is always optimized.
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
+      # Avoid optimizing the runtime library and its test binary concurrently.
+      # Unoptimized builds fit in memory side by side. The job turns this into
+      # CARGO_BUILD_JOBS only after restoring dependencies: every CARGO_* value
+      # is part of that cache key, and main has to share it with pull requests.
+      HOL_GUARD_CI_BUILD_JOBS: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') && '4' || '1' }}
+    # Required main consumers are the archive producers. Shards of one package
+    # share an archive, so main runs them in turn; other work stays independent.
     concurrency:
       group: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && format('trusted-rust-tests-{0}-runtime', github.sha) || format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}
       queue: max
       cancel-in-progress: false
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
-        check: [test-runtime-1, test-runtime-2]
+        check: [test-runtime-1, test-runtime-2, test-runtime-3, test-runtime-4]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -367,8 +282,11 @@ jobs:
     # Build and verify both binaries, regenerate their matching public projections,
     # then publish artifacts before running Python contract and replay gates.
     # The normal cached producer targets a sub-five-minute wall clock.
-    # Keep the former build (12 min) and planning (5 min) cold-run budgets.
-    timeout-minutes: 17
+    # A pull request whose saved compiler state is missing builds every crate;
+    # keep room for that build (18 min) and planning (5 min).
+    timeout-minutes: 23
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -385,6 +303,8 @@ jobs:
           HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
         run: |
           uv run --no-sync python scripts/prepare_extension_directory.py --compiler rust/target/release/guard-command-source --write-and-check
+      - name: Record the verified projections for the test shards
+        run: python3 scripts/ci/projection_receipt.py --compiler rust/target/release/guard-command-source
       - name: Upload native command evaluators
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -392,6 +312,7 @@ jobs:
           path: |
             rust/target/release/guard-command-source
             rust/target/release/hol-guard-runtime
+            rust/target/release/native-projection-receipt.json
           if-no-files-found: error
           retention-days: 1
       - name: Upload matching native command projections
@@ -620,16 +541,17 @@ jobs:
     runs-on: ubuntu-24.04
     # On a slow runner, setup and collection can take more than four minutes
     # before replay, and a shard then needs more than ten to finish.
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        # The gate now selects about 77,000 cases. One of the 24 shards
-        # finished its tests just before the job timeout. Give all shards
-        # more room to finish by distributing the same cases across 30 jobs.
+        # The gate selects about 94,000 cases, roughly eight minutes per job
+        # across 30 shards. These jobs start only after the evaluators build,
+        # so 48 shards keep them off the end of the run. Same cases.
         shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
                       12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
-                      24, 25, 26, 27, 28, 29]
+                      24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+                      36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -669,22 +591,41 @@ jobs:
         # review, and the gates measure a host that Linux users with
         # bubblewrap never see.
         uses: ./.github/actions/setup-bubblewrap
+      # A search is boxed only where its program is installed, and the runner
+      # image has no ripgrep: every search case would measure its absence.
+      - name: Install the search tool the gate cases run
+        uses: ./.github/actions/setup-ripgrep
+      - name: Start the real Linux box as an unprivileged user
+        # Shard one owns this check, so no single shard carries every extra.
+        if: matrix.shard-index == 1
+        env:
+          HOL_GUARD_NATIVE_SOURCE_COMPILER: ${{ github.workspace }}/rust/target/release/guard-command-source
+          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
+          HOL_GUARD_NATIVE_REGRESSION: "1"
+          HOL_GUARD_REQUIRE_LINUX_BOX: "1"
+        run: uv run --no-sync pytest -q --tb=short tests/test_guard_restricted_linux_box.py
       - name: Benign false-positive and Gauntlet replay gates (model-free, native path)
         env:
           SHARD_INDEX: ${{ matrix.shard-index }}
-          SHARD_COUNT: 30
+          SHARD_COUNT: 48
         run: |
           # A collection failure must fail the step even when grep still prints nodes.
           set -o pipefail
           gates=(tests/test_guard_benign_false_positive_gate.py
+                 tests/test_guard_benign_gate_entry_on.py
                  tests/test_guard_gauntlet_replay_gate.py
                  tests/test_guard_cli_hook_rpc_budget.py
                  tests/test_guard_command_corpus_benign_allow.py)
-          uv run --no-sync pytest --collect-only -q "${gates[@]}" | grep '::' > gate-nodes.txt
+          # Keep the whole listing: a collection error is printed on stdout.
+          uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
+          grep '::' gate-collect.log > gate-nodes.txt
           # Every shard collects the same sorted list and keeps every
           # SHARD_COUNT-th node, so the shards are disjoint and together cover
           # the whole gate.
           sort gate-nodes.txt | awk -v n="$SHARD_COUNT" -v i="$SHARD_INDEX" '(NR - 1) % n == i' > gate-shard.txt
+          rows=$(grep -c 'test_guard_benign_gate_entry_on.py::' gate-nodes.txt)
+          echo "entry-on pass: $rows rows across all shards"
+          test "$rows" -gt 1000
           test -s gate-shard.txt
           echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
           uv run --no-sync python scripts/ci/run_projection_shard.py gate-shard.txt -- \
@@ -757,6 +698,7 @@ jobs:
             --dist loadfile --max-worker-restart 0 \
             --reruns 1 --reruns-delay 2 \
             --deselect tests/test_guard_benign_false_positive_gate.py \
+            --deselect tests/test_guard_benign_gate_entry_on.py \
             --deselect tests/test_guard_gauntlet_replay_gate.py \
             --deselect tests/test_guard_cli_hook_rpc_budget.py \
             --deselect tests/test_guard_daemon_storage_liveness.py::test_locked_storage_hook_burst_fails_safe_without_stranding_daemon \
@@ -1320,6 +1262,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
       - name: Prove the explicitly selected previous stable relay using the candidate wheel
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1329,6 +1272,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
       - name: Prove installed consumer history on current and pinned prior runtimes
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1341,6 +1285,27 @@ jobs:
             "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
           HOL_GUARD_HISTORY_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY" \
             "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_consumer_history.py --tb=short
+
+      - name: Prove installed current surface read retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_SURFACE_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_SURFACE_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_SURFACE_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+      - name: Prove installed prior stable surface read retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_SURFACE_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_SURFACE_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_SURFACE_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_SURFACE_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
 
       - name: Prove installed settings policy view on current and pinned prior runtimes
         env:
@@ -1386,6 +1351,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
       - name: Prove installed prior stable daemon lifecycle scenario retirement
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -1397,6 +1363,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
 
       - name: Prove installed current daemon recovery retirement
         env:
@@ -1418,6 +1385,48 @@ jobs:
           export HOL_GUARD_RECOVERY_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_RECOVERY_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+
+      - name: Prove installed current approval context scenario retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+      - name: Prove installed prior stable approval context scenario retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+
+      - name: Prove installed current daemon handler retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HANDLER_RUNTIME_KIND: current
+        run: |
+          export HOL_GUARD_HANDLER_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_HANDLER_EXPECTED_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_HANDLER_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short
+      - name: Prove installed prior stable daemon handler retirement
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HANDLER_RUNTIME_KIND: previous
+        run: |
+          export HOL_GUARD_HANDLER_INSTALLED_WHEEL="$HOL_GUARD_MCP_INSTALLED_WHEEL"
+          export HOL_GUARD_HANDLER_EXPECTED_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
+          export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_HANDLER_EXPECTED_BINARY"
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short
 
   dashboard-integration:
     # Drives the committed dashboard bundle against a real, seeded Guard daemon
@@ -1586,7 +1595,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard-index: [0, 1, 2, 3, 4, 5]
+        shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1617,11 +1626,11 @@ jobs:
           bun-version: "1.3.14"
       # The search and package-manager cases run the tool on the host as well,
       # so a tool the runner image lacks fails both runs and proves nothing.
-      - name: Install the search and package-manager tools the corpus runs
+      - name: Install the search tool the corpus runs
+        uses: ./.github/actions/setup-ripgrep
+      - name: Install the package-manager tools the corpus runs
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ripgrep
           sudo npm install --global pnpm@9.15.9
           rg --version | head -n 1
           pnpm --version
@@ -1634,6 +1643,8 @@ jobs:
           set -euo pipefail
           sudo chmod -R go-w /usr/local/bin /usr/local/lib/node_modules
           stat -c '%U:%G %a %n' /usr/local/bin /usr/local/lib/node_modules
+      - name: Give the cluster and database cases their stand-in address
+        uses: ./.github/actions/setup-gauntlet-stand-in
       # Some hosted runners' DNS answers the code host's API name, and only that
       # name, with an internal address. The broker refuses such an answer by
       # design, so the API read case could never pass there. This gives the job
@@ -1683,7 +1694,7 @@ jobs:
           echo "$address api.github.com" | sudo tee -a /etc/hosts > /dev/null
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
-          SHARD: ${{ matrix.shard-index }}/6
+          SHARD: ${{ matrix.shard-index }}/12
         run: |
           set -euo pipefail
           # The checkout supplies the Gauntlet; Guard itself comes only from the
@@ -1788,6 +1799,8 @@ jobs:
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
     timeout-minutes: 15
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1876,11 +1889,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_MCP_RUNTIME_KIND = "previous"
           $env:HOL_GUARD_NATIVE_BINARY = $priorRuntime
           & $python -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           # Fresh pytest processes pin the runtime per consumer-history proof.
           $env:HOL_GUARD_HISTORY_INSTALLED_WHEEL = $wheels[0].FullName
@@ -1891,6 +1908,7 @@ jobs:
           $env:HOL_GUARD_HISTORY_RUNTIME_KIND = "previous"
           $env:HOL_GUARD_NATIVE_BINARY = $priorRuntime
           & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_NATIVE = "force"
           $env:HOL_GUARD_MCP_RUNTIME_KIND = "current"
           $env:HOL_GUARD_NATIVE_BINARY = $runtime
@@ -1900,6 +1918,48 @@ jobs:
           $env:HOL_GUARD_NATIVE_BINARY = $priorRuntime
           & $python -m pytest -q tests/test_installed_settings_policy_view.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prove installed Windows current surface read retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_SURFACE_RUNTIME_KIND: current
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_SURFACE_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_SURFACE_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+
+      - name: Prove installed Windows prior stable surface read retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_SURFACE_RUNTIME_KIND: previous
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_SURFACE_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_SURFACE_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
 
       - name: Prove installed Windows current local CLI history replay
         if: matrix.discovery-shard == 'mcp-retirement'
@@ -1966,6 +2026,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable daemon lifecycle scenario retirement
         if: matrix.discovery-shard == 'mcp-retirement'
@@ -1989,6 +2051,8 @@ jobs:
           & $python -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current daemon recovery retirement
@@ -2033,6 +2097,92 @@ jobs:
           $env:HOL_GUARD_NATIVE_BINARY = $runtime
           & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
+      - name: Prove installed Windows current approval context scenario retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: current
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+
+      - name: Prove installed Windows prior stable approval context scenario retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+
+      - name: Prove installed Windows current daemon handler retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HANDLER_RUNTIME_KIND: current
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_HANDLER_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_HANDLER_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Prove installed Windows prior stable daemon handler retirement
+        if: matrix.discovery-shard == 'mcp-retirement'
+        shell: pwsh
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HANDLER_RUNTIME_KIND: previous
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $wheelDir = Join-Path $env:RUNNER_TEMP "windows-installed-discovery-wheel"
+          $wheels = @(Get-ChildItem -LiteralPath $wheelDir -Filter 'hol_guard-*-win_amd64.whl')
+          if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+          $python = Join-Path $env:RUNNER_TEMP "windows-mcp-current/Scripts/python.exe"
+          $identityPython = Join-Path $env:RUNNER_TEMP "windows-mcp-previous/Scripts/python.exe"
+          $runtime = & $identityPython -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)'
+          $env:HOL_GUARD_HANDLER_INSTALLED_WHEEL = $wheels[0].FullName
+          $env:HOL_GUARD_HANDLER_EXPECTED_BINARY = $runtime
+          $env:HOL_GUARD_NATIVE_BINARY = $runtime
+          & $python -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   windows-native-runtime:
     concurrency:
       group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-windows', github.sha) || format('native-ci-build-run-{0}-windows', github.run_id) }}
@@ -2046,6 +2196,8 @@ jobs:
     runs-on: windows-latest
     # Retain the cold optimized Windows runtime build budget.
     timeout-minutes: 65
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -2064,8 +2216,11 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
     runs-on: windows-latest
-    # Always test an optimized build, either rebuilt or from the exact-input cache.
+    # Main compiles these tests optimized; pull requests reuse that build or
+    # compile without workspace optimization.
     timeout-minutes: 65
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     strategy:
       fail-fast: false
       matrix:
@@ -2145,6 +2300,8 @@ jobs:
     # measures ~19 min until main seeds the namespace. The cap stays a hang
     # guard at roughly 2x the warm duration.
     timeout-minutes: 25
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -2210,7 +2367,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-runtime-test-archive, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2245,10 +2402,10 @@ jobs:
           # providers are intentionally skipped on a trusted data-only plan.
           # They must still succeed on every full plan.
           always_on = ["plan", "quality"]
-          data_only_providers = ["native-runtime-test-archive", "native-workspace", "native-workspace-runtime", "native-command-evaluators",
+          data_only_providers = ["native-workspace", "native-workspace-runtime", "native-command-evaluators",
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
-          platform_providers = ["native-runtime-test-archive", "native-workspace", "native-workspace-runtime",
+          platform_providers = ["native-workspace", "native-workspace-runtime",
                                 "native-command-evaluators", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
@@ -2258,7 +2415,7 @@ jobs:
                                 "windows-installed-wheel", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
-          contract_optional_providers = ["python-focused", "coverage", "native-runtime-test-archive", "native-workspace", "native-workspace-runtime",
+          contract_optional_providers = ["python-focused", "coverage", "native-workspace", "native-workspace-runtime",
                                         "native-command-evaluators", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",

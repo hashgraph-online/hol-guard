@@ -463,7 +463,15 @@ def _assess_observed(
     sink_calls = native_sink_calls(calls, bound)
     calls = effective_calls(calls, bound)
     by_id, guard_error = guard_inventory(
-        calls, guards, routes, frozenset(bound), resident_direct, sink_receipts, sink_calls, receipt_calls
+        calls,
+        guards,
+        routes,
+        frozenset(bound),
+        resident_direct,
+        sink_receipts,
+        sink_calls,
+        receipt_calls,
+        case.get("sink_receipt_direct", 0),
     )
     if guard_error:
         return "harness-error", guard_error

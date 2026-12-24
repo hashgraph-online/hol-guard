@@ -36,6 +36,7 @@ from .interruptions import (
 )
 from .latency import summarize_hook_latency
 from .release_budgets import release_budgets
+from .scripted_model import IDENTITY as SCRIPTED_IDENTITY
 from .source_identity import source_identity, validate_identity
 from .transport import reconcile_rounds
 
@@ -505,6 +506,8 @@ def _verify_report(
         case = _read_json(path, 8_000_000)
         if case.get("id") != scenario.id or case.get("expectation") != scenario.expectation:
             raise ValueError("scenario identity mismatch")
+        if (case.get("inference") or {}).get("identity") == SCRIPTED_IDENTITY:
+            raise ValueError("a scripted model run is not inference evidence")
         if report.get("platform") == "windows" and case.get("platform") != "windows":
             raise ValueError("Windows coverage requires Windows case evidence")
         if digest_file(path) != row.get("evidence_sha256"):

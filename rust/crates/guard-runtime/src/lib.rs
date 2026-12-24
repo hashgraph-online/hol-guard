@@ -216,6 +216,7 @@ mod claude_hook_bridge_http_text;
 mod claude_hook_bridge_input;
 mod claude_hook_bridge_recovery;
 mod claude_hook_bridge_render;
+mod claude_hook_bridge_supervisor;
 mod claude_hook_bridge_transport;
 mod claude_hook_bridge_url;
 #[path = "adapters/claude_hook_config.rs"]
@@ -223,6 +224,7 @@ mod claude_hook_config;
 #[cfg(test)]
 #[path = "adapters/claude_hook_config_tests.rs"]
 mod claude_hook_config_tests;
+mod claude_hook_fail_closed;
 #[path = "adapters/claude_hook_plan.rs"]
 mod claude_hook_plan;
 mod claude_session_start;
@@ -288,6 +290,7 @@ mod codex_hook_bridge_direct;
 mod codex_hook_bridge_direct_resident;
 mod codex_hook_bridge_transport;
 mod codex_hook_bridge_trust_files;
+mod codex_hook_fail_closed;
 mod codex_hook_file_identity_op;
 mod codex_hook_file_integrity_op;
 mod codex_hook_identity;
@@ -399,6 +402,9 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod contained_pin_check;
 #[cfg(unix)]
 mod contained_prompt_grants;
 mod contained_quiet_pytest;
@@ -612,6 +618,8 @@ mod friction_metrics_cli;
 pub mod fuzz_entry;
 #[path = "adapters/detection/gemini_detect.rs"]
 mod gemini_detect;
+#[cfg(unix)]
+mod git_data_links;
 mod git_execution_safety_binary;
 mod git_execution_safety_checks;
 mod git_execution_safety_config;
@@ -992,6 +1000,7 @@ mod hook_python_identity;
 mod hook_removal_presence;
 mod hook_removal_prune;
 mod hook_removal_sweep;
+mod hook_supervisor;
 mod hook_watch_posture;
 mod html_unescape;
 #[cfg(all(test, unix))]
@@ -1127,6 +1136,7 @@ mod kimi_hook_config;
 #[path = "adapters/detection/kimi_hook_config_tests.rs"]
 mod kimi_hook_config_tests;
 mod local_authority_integrity_op;
+mod local_cli_catalog_presentation;
 mod local_cli_change_request;
 mod local_cli_discover;
 mod local_cli_grant_op;
@@ -1807,6 +1817,11 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_egress_forward::is_command(&arguments) {
         std::process::exit(contained_egress_forward::main(&arguments));
+    }
+    // So does the check of what a Linux box was granted, before its command.
+    #[cfg(unix)]
+    if contained_pin_check::is_command(&arguments) {
+        std::process::exit(contained_pin_check::main(&arguments));
     }
     // The session envelope's conformance probe runs the same way, as the
     // harness of the envelope it checks.

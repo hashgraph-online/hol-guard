@@ -178,7 +178,7 @@ fn located(path: &str, from: &Path, context: PathContext<'_>) -> Option<PathBuf>
 /// Whether this existing target cannot be proved to be an unshared regular
 /// file. A missing output is not a link; any other uncertainty keeps the
 /// launch's startup unproven.
-fn is_a_link(path: &Path) -> bool {
+pub(in super::super) fn is_a_link(path: &Path) -> bool {
     match std::fs::symlink_metadata(path) {
         Ok(found) => !found.is_file() || !crate::node_build_output::single_link_file(path, &found),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
