@@ -80,7 +80,13 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
                 ),
                 # Browser protocol relay.
-                ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser"),
+                (
+                    "browser_relay",
+                    "mcp_relay_started_browser",
+                    "mcp_relay_browser",
+                    "secret_store_platform",
+                    "browser_secret",
+                ),
             ),
         ),
     ),
@@ -93,6 +99,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_windows_compound_shapes", "--nocapture"),
                 # Heredoc workspace spelling.
                 ("pretool_python_heredoc_workspace_path", "--nocapture"),
+                # Browser launch rows and the shipped command source fixtures.
+                ("browser_launch_gate_rows", "portable_command_source_fixtures"),
             ),
         ),
         # Restricted test launch budget and pipe merge.

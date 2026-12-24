@@ -730,6 +730,8 @@ pub mod linux_artifact_supply_chain;
 #[cfg(any(unix, windows))]
 pub mod local_mcp_stdio;
 #[cfg(all(unix, test))]
+mod local_mcp_stdio_launch_tests;
+#[cfg(all(unix, test))]
 mod local_mcp_stdio_tests;
 pub mod mcp_decision;
 mod mcp_package_sources;
