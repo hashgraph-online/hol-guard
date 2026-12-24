@@ -93,6 +93,10 @@ fn stop_group(group: &LostGroup) -> bool {
     }
     // Only a leader proven to be the launched one is signalled. Without that
     // proof the group may belong to someone else, so it stays unconfirmed.
+    // No system call signals a group and checks its leader in one step: a pidfd
+    // holds a process, not a group. What is left is the leader ending, its
+    // group emptying and a new group taking the same id between the next two
+    // calls.
     let found = crate::resident_process_identity::process_start_marker(group.pid);
     match (group.marker.as_ref(), found) {
         (Some(marker), Ok(found)) if *marker == found => {
