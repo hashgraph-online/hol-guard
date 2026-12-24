@@ -67,11 +67,21 @@ fn spells_an_element(text: &str) -> bool {
         let name = text[..at].trim_end_matches(in_name);
         name.len() < at && name.ends_with('$')
     });
-    let forms = ["$[", "((", "[[", "]=", "]+=", "[ ", "-t ", "test"];
+    let forms = ["$[", "((", "[[", "]=", "]+=", "[ ", "-t "];
     looks_up
         || unbraced
         || braces_more_than_a_name(text)
+        || runs_test(text)
         || forms.iter().any(|form| text.contains(form))
+}
+
+/// Whether the word `test` stands in `text`. Inside a longer name, as in
+/// `pytest` or `/srv/test-pages/index.html`, it is no command.
+fn runs_test(text: &str) -> bool {
+    let in_word = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/');
+    text.match_indices("test").any(|(at, word)| {
+        !text[..at].ends_with(in_word) && !text[at + word.len()..].starts_with(in_word)
+    })
 }
 
 /// Whether a `${` form is more than `${NAME}`, which reads the whole value and

@@ -239,3 +239,32 @@ fn a_name_with_a_modifier_behind_it_keeps_the_loop() {
         assert!(unroll(looped).is_some(), "{looped}");
     }
 }
+
+/// A folder such as `/srv/pytest-1` holds the letters of `test`, and that
+/// alone does not make the brackets of an `awk` program an array subscript.
+#[test]
+fn a_folder_with_test_in_its_name_is_not_the_test_command() {
+    let looped = |program: &str| {
+        format!(
+            "for page in a.html b.html; do {program} \"$page\" | awk -F'[<>]' \
+             '/<title>/{{print page \": \" $3; exit}}' page=\"$page\"; done"
+        )
+    };
+    for program in [
+        "cat",
+        "/srv/pytest-1/bin/dump",
+        "/srv/test/dump",
+        "/srv/test-pages/dump",
+    ] {
+        assert!(unroll(&looped(program)).is_some(), "{program}");
+    }
+    for element in [
+        "test a[n=6] -eq 1",
+        "\"test\" a[n=6] -eq 1",
+        "true;test a[n=6] -eq 1",
+        "t\\est a[n=6] -eq 1",
+    ] {
+        let looped = format!("for p in a b; do n=$p; {element}; cat $n; done");
+        assert_eq!(unroll(&looped), None, "{looped}");
+    }
+}
