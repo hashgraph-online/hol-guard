@@ -206,6 +206,29 @@ fn a_rename_never_ends_on_a_manifest() {
     assert!(allowed(&fixture, &[&section]));
 }
 
+#[test]
+fn a_name_windows_would_change_stays_unproven() {
+    let fixture = fixture();
+    assert!(allowed(
+        &fixture,
+        &[&rename("src/settings.ts", "src/v1.2/new.ts")]
+    ));
+    for destination in [
+        // Windows opens another name for each of these, often a protected one.
+        "src/AGENTS.md.",
+        "src/AGENTS.md...",
+        "src/.git./hooks/pre-commit",
+        "src/AGENTS.md:note",
+        "src/package.json.",
+        ".github./workflows/ci.yml",
+        "src /new.ts",
+        "src/new.ts.",
+    ] {
+        let section = rename("src/settings.ts", destination);
+        assert!(!allowed(&fixture, &[&section]), "{section}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_rename_through_a_link_stays_unproven() {

@@ -17,7 +17,7 @@
 //! always asked about: a copy of the same kind elsewhere in the project may
 //! never have run before.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use super::super::ci_workflow_writes::ci_workflow_path;
 use super::super::install_script_writes::manifest;
@@ -95,10 +95,24 @@ fn plain_path(name: &str, cwd: Option<&str>, workspace: &Path) -> Option<PathBuf
     let resolved = canonical_write_target(&workspace.join(name))?;
     let last = name.rsplit(['/', '\\']).next()?;
     (below.is_relative()
+        && same_on_windows(below)
         && resolved.starts_with(workspace)
         && workspace.join(below) == resolved
         && resolved.file_name().is_some_and(|name| name == last))
     .then_some(resolved)
+}
+
+/// Whether Windows also opens the name that is written. It drops a dot or a
+/// space at the end of a name and takes a colon for a data stream, so
+/// `AGENTS.md.` would land on `AGENTS.md` after the protected names were
+/// compared. No ordinary project file needs such a name on any system.
+fn same_on_windows(below: &Path) -> bool {
+    below.components().all(|part| match part {
+        Component::Normal(name) => name
+            .to_str()
+            .is_some_and(|name| !name.ends_with(['.', ' ']) && !name.contains(':')),
+        _ => true,
+    })
 }
 
 /// Whether no other header names this file, a folder above it or a path below
