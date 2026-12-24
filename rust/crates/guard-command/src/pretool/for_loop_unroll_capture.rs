@@ -129,7 +129,7 @@ fn closes_last(text: &str) -> bool {
     false
 }
 
-fn kept_name(ident: &str) -> bool {
+pub(super) fn kept_name(ident: &str) -> bool {
     let mut chars = ident.chars();
     chars
         .next()
