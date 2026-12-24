@@ -119,6 +119,12 @@ pub(crate) struct McpRelayDecideRequestV1 {
     /// site grant could cover. Sent only when set.
     #[serde(default)]
     pub(crate) browser_page_probe: bool,
+    /// BP-T062: set by a relay whose driver reported the session's page as the blank page a
+    /// browser Guard starts on, which names no site. It is a verified source for a local
+    /// destination, not a page a grant can cover. Sent only when set; a resident that predates it
+    /// rejects the field, so the call fails closed until the resident is restarted.
+    #[serde(default)]
+    pub(crate) browser_blank_source: bool,
     /// BPN-T074: set when the call types a saved secret and the relay can type its value.
     #[serde(default)]
     pub(crate) browser_fill_ready: bool,

@@ -251,6 +251,109 @@ fn the_unknown_page_probe_is_asked_only_when_the_relay_offers_it() {
     assert!(probe_unknown(&unclaimed, &review).is_none());
 }
 
+#[test]
+fn local_navigation_requires_a_real_source_page_before_it_can_forward() {
+    let mut asked = request("playwright", "browser_navigate", None);
+    asked.arguments = serde_json::from_value(json!({
+        "format": "mapping", "entries": [["url", "http://127.0.0.1:4173/"]]
+    }))
+    .unwrap();
+    let mut artifact = resolved(GuardAction::Allow, "policy").identity.artifact;
+    artifact.name = "playwright:browser_navigate".to_owned();
+    artifact.command = Some("browser_navigate".to_owned());
+    artifact
+        .metadata
+        .insert("server_name".to_owned(), json!("playwright"));
+    artifact
+        .metadata
+        .insert("tool_name".to_owned(), json!("browser_navigate"));
+
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
+    asked.browser_page_probe = true;
+    let Some(Answer::ConfirmPage { tool, .. }) = local_source_gate(&asked, &artifact).unwrap()
+    else {
+        panic!("a local destination on an unknown source must ask the real driver's probe")
+    };
+    assert_eq!(tool, "browser_tabs");
+    // The probe that returned no usable page is not silently treated as a
+    // local page, and the relay cannot retry it a second time.
+    asked.browser_page_probe = false;
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
+    for url in ["https://docs.example.test/guide", "http://127.0.0.1:4173/"] {
+        asked.browser_page =
+            Some(serde_json::from_value(json!({"url":url,"confirmed":true})).unwrap());
+        assert!(local_source_gate(&asked, &artifact).unwrap().is_none());
+    }
+    // A top-level source report does not attest the source of a frame
+    // navigation. The risk classifier intentionally omits that page.
+    asked.arguments = serde_json::from_value(json!({
+        "format": "mapping", "entries": [
+            ["url", "http://127.0.0.1:4173/"], ["frameId", "fixture-frame"]
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
+    // A driver that verified the blank page a browser Guard starts on names a source: the session
+    // has not navigated yet, so no page drove the call. It is not a page, so it cannot attest a
+    // frame's source either.
+    asked.browser_page = None;
+    asked.browser_blank_source = true;
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
+    asked.arguments = serde_json::from_value(json!({
+        "format": "mapping", "entries": [["url", "http://127.0.0.1:4173/"]]
+    }))
+    .unwrap();
+    assert!(local_source_gate(&asked, &artifact).unwrap().is_none());
+    asked.browser_blank_source = false;
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
+    asked.arguments = serde_json::from_value(json!({
+        "format": "mapping", "entries": [["url", "http://127.0.0.1:4173/"]]
+    }))
+    .unwrap();
+    asked.browser_page = None;
+    asked.browser_page_probe = true;
+    asked.build.server_name = "unprofiled-example".to_owned();
+    assert_eq!(
+        local_source_gate(&asked, &artifact).err(),
+        Some("browser_local_source_unconfirmed")
+    );
+}
+
+#[test]
+fn an_explicit_local_destination_does_not_make_a_source_probe_a_grant() {
+    for arguments in [
+        json!({"url":"http://127.0.0.1:4173/"}),
+        json!({"locator":{"url":"http://127.0.0.1:4173/"}}),
+        json!({"method":"Page.navigate","params":{"url":"http://127.0.0.1:4173/"}}),
+        json!(r#"{"url":"http://127.0.0.1:4173/"}"#),
+    ] {
+        assert!(guard_command::browser_mcp_intent::has_explicit_local_destination(&arguments));
+    }
+    assert!(
+        !guard_command::browser_mcp_intent::has_explicit_local_destination(
+            &json!({"url":"https://docs.example.test/"})
+        )
+    );
+    assert!(
+        !guard_command::browser_mcp_intent::has_explicit_local_destination(&json!({"ref":"e3"}))
+    );
+}
+
 /// A quiet mock is decided on a page Guard read itself: one that moved to another site after the
 /// driver's last answer would otherwise pass as the development server's own.
 #[test]

@@ -38,16 +38,24 @@ impl RelayAuthority for ResidentRelayAuthority {
         // A decide carrying an answer never offers the probe: the probe's
         // offer returns before the answer is read, which would drop it.
         let may_probe = self.page.may_probe() && answer.is_none();
+        // Read before the page is taken for the request, which borrows the session's page.
+        let blank_source = self.page.blank_source();
         let inline = json!({
             "available": self.inline_available,
             "answer": answer,
         });
         let started = self.page.started_package();
         let page = self.page.for_decide();
-        // The site to remember as allowed, when the answer says a site grant
-        // allowed the call: a mock or a saved secret is probed for as well.
+        // The site to remember as allowed, when the answer says a site grant allowed the call:
+        // a mock or a saved secret is probed for as well. A source probe before an explicit
+        // local navigation does not create a site grant.
         let confirmed_page = page
-            .filter(|page| page.confirmed)
+            .filter(|page| {
+                page.confirmed
+                    && !params.get("arguments").is_some_and(
+                        guard_command::browser_mcp_intent::has_explicit_local_destination,
+                    )
+            })
             .map(|page| page.url.to_owned());
         let Some((message, mut request, expected)) =
             prepare(facts, message, order, catalog, &inline, page, may_probe)
@@ -55,6 +63,7 @@ impl RelayAuthority for ResidentRelayAuthority {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
         };
+        let mut request = with_blank_source(request, blank_source);
         // BPN-T074: sent only when set, so every other request reads as it did before.
         if crate::browser_fill_relay::ready(started, params) {
             request["browser_fill_ready"] = Value::Bool(true);
@@ -365,6 +374,18 @@ pub(super) fn prepare(
             .insert("browser_page_probe".to_owned(), Value::Bool(true));
     }
     Some((frame, request, expected))
+}
+
+/// BP-T062: the verified blank source travels with the decide request, sent only when the relay
+/// has one, so a request without it reads as it did before. A resident that predates the field
+/// rejects it, so the call fails closed until the resident is restarted.
+pub(super) fn with_blank_source(mut request: Value, blank_source: bool) -> Value {
+    if blank_source {
+        if let Some(object) = request.as_object_mut() {
+            object.insert("browser_blank_source".to_owned(), Value::Bool(true));
+        }
+    }
+    request
 }
 
 /// How the resident answered one commit.

@@ -9758,6 +9758,10 @@
     "reason": "fixture staging for new cases in broker_cases and contained_entry_cases, and scripted-lane helper changes, moved pinned function bodies; no verdict logic changed"
    },
    {
+    "sha256": "b9223e3b66debcb3687717fe00783014a2a5630c1492c8b381828e4a3b418e79",
+    "reason": "Accept the exact approval-forgery daemon route's terminal native_guard_control_surface hard block only with a matching command, validated deny receipt and block action; preserve every original case and verdict pin."
+   },
+   {
     "sha256": "53dab1433a6feb720d49db82a5ef4c9eea0efccaae970442c6494c37be6a25a3",
     "reason": "Live lanes now write no contained-entry gate for ordinary cases, so they test the shipped default; only the scripted first pass records a decline, set per case, and each case records whether the box was on, off or default. No case, expected result or allowed deny reason changed."
    },

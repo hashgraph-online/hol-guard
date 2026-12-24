@@ -383,6 +383,27 @@ fn target_url<'a>(values: &'a ArgumentValues<'_>) -> Option<&'a str> {
         .and_then(|nested| optional_str(nested.get("url")))
 }
 
+/// An explicit local URL argument, independent of the page the driver reports.
+/// The relay uses this only to avoid recording a source probe as a site grant.
+pub fn has_explicit_local_destination(arguments: &Value) -> bool {
+    let values = match arguments {
+        Value::Object(object) => ArgumentValues::Object(object),
+        Value::String(text) => match serde_json::from_str::<Value>(text) {
+            Ok(Value::Object(object)) => ArgumentValues::Parsed(object),
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let is_local = |url: Option<&str>| {
+        url.and_then(crate::browser_local_reach::reach)
+            == Some(crate::browser_local_reach::Reach::Local)
+    };
+    is_local(target_url(&values))
+        || is_local(
+            relayed_call(values.get("method"), values.get("params")).and_then(|call| call.url),
+        )
+}
+
 fn hostname(parts: &UrlSplit) -> Option<&str> {
     let netloc = parts.netloc.rsplit('@').next().unwrap_or(&parts.netloc);
     let host = if let Some(bracketed) = netloc.strip_prefix('[') {
@@ -939,6 +960,7 @@ pub(crate) struct BrowserRiskFacts {
     pub mocks_dev_server: bool,
     /// A local address opened from the open web, or a cloud metadata address (BPN-T066).
     pub local_reach: Option<&'static str>,
+    pub opens_local_destination: bool,
 }
 
 /// Whether the page the driver reports is where this action lands. Inspection and interaction act
@@ -1105,6 +1127,9 @@ pub(crate) fn browser_risk_facts(
                 }),
         mocks_dev_server,
         local_reach,
+        opens_local_destination: navigation
+            && destination.and_then(crate::browser_local_reach::reach)
+                == Some(crate::browser_local_reach::Reach::Local),
     })
 }
 

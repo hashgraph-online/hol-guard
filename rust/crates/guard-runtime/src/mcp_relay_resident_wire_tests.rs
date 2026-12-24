@@ -263,3 +263,22 @@ fn the_unknown_page_probe_offer_travels_only_without_a_page() {
         prepare(&facts, &message, None, &catalog, &no_prompt(), page, true).unwrap();
     assert!(paged.get("browser_page_probe").is_none());
 }
+
+#[test]
+fn a_verified_blank_source_travels_only_when_there_is_one() {
+    use super::authority::with_blank_source;
+    let facts = facts();
+    let catalog = RelayCatalog::default();
+    let message = json!({"jsonrpc": "2.0", "id": 6, "method": "tools/call",
+        "params": {"name": "browser_navigate", "arguments": {"url": "http://127.0.0.1:4173/"}}});
+    let (_, request, _) =
+        prepare(&facts, &message, None, &catalog, &no_prompt(), None, true).unwrap();
+    // The resident reads it as a field of its own, and a request without one is unchanged.
+    let sent: crate::mcp_relay_decide::McpRelayDecideRequestV1 =
+        serde_json::from_value(with_blank_source(request.clone(), true)).unwrap();
+    assert!(sent.browser_blank_source);
+    let unknown: crate::mcp_relay_decide::McpRelayDecideRequestV1 =
+        serde_json::from_value(with_blank_source(request.clone(), false)).unwrap();
+    assert!(!unknown.browser_blank_source);
+    assert!(request.get("browser_blank_source").is_none());
+}

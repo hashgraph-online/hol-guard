@@ -20,13 +20,18 @@
 //! - A decided call that is never written changes nothing.
 //!
 //! Only a known page is sent with a decide request, and only a page with an
-//! origin (`about:blank` names none) is known.
+//! origin (`about:blank` names none) is known. A driver that reports the blank page a browser
+//! Guard starts on is kept apart from a driver that reports nothing: the session has not
+//! navigated yet, so a local-only session can start from it, and that fact is sent as its own
+//! field rather than as a page.
 
 use serde_json::Value;
 
 use crate::browser_page_scope::web_page_origin;
 use crate::browser_relay_call_cover::Coverage;
-use crate::mcp_relay_browser_probe_report::probed_page_url;
+use crate::mcp_relay_browser_probe_report::{
+    is_blank_page, probed_blank_source, probed_page_url, unfenced_urls,
+};
 use crate::provider_script_set::MAX_SCRIPT_HASHES;
 
 /// The longest page URL the relay keeps. A longer one is not a page report.
@@ -72,6 +77,10 @@ pub(crate) struct BrowserPage {
     /// The page probe answered (or went unanswered) since the last decide, so the decide that
     /// asked for it may not ask again (BP-T057).
     probe_answered: bool,
+    /// The last answer reported the session's page as the blank page a browser starts on, which
+    /// names no site. Kept apart from an unknown page: a driver that reports `about:blank` says
+    /// the session has not navigated yet, which is a source a local-only session can start from.
+    blank_source: bool,
     /// This relay started the protocol relay in its own process (managed mode), so an allowed
     /// call's destination covers the driver's command to it (`browser_relay_cover.rs`).
     covering: Coverage,
@@ -118,6 +127,14 @@ impl BrowserPage {
     pub(crate) fn may_probe(&mut self) -> bool {
         let answered = std::mem::take(&mut self.probe_answered);
         !answered && self.in_flight == 0 && self.url.is_none()
+    }
+
+    /// Whether the session's source page is the blank page a browser starts on, verified by the
+    /// driver's own answer and with no call in flight. It names no site, so it is sent as its own
+    /// fact rather than as a page: no site grant covers it, and a local-only session can start
+    /// from it.
+    pub(crate) fn blank_source(&self) -> bool {
+        self.blank_source && self.in_flight == 0
     }
 
     /// The protocol relay runs in this process, so allowed calls open covers.
@@ -232,6 +249,7 @@ impl BrowserPage {
     pub(crate) fn answered(&mut self, response: &Value) {
         self.in_flight = self.in_flight.saturating_sub(1);
         self.url = reported_page_url(response);
+        self.blank_source = self.url.is_none() && reported_blank_source(response);
         self.confirmed = false;
         self.probe_answered = false;
         self.script_hashes.clear();
@@ -244,6 +262,7 @@ impl BrowserPage {
     /// page in a shape only a probe is read in (`mcp_relay_browser_probe_report.rs`).
     pub(crate) fn probed(&mut self, response: Option<&Value>) {
         self.url = response.and_then(probed_page_url);
+        self.blank_source = self.url.is_none() && response.is_some_and(probed_blank_source);
         self.note_site();
         self.confirmed = self.url.is_some();
         self.probe_answered = true;
@@ -321,6 +340,58 @@ pub(crate) fn reported_page_url(response: &Value) -> Option<String> {
         .filter(|url| url.len() <= MAX_PAGE_URL_CHARS && !url.chars().any(char::is_whitespace))
         .filter(|url| web_page_origin(url).is_some())
         .map(str::to_owned)
+}
+
+/// Whether `response` reports the session's page as the blank page a browser starts on, and names
+/// no other address. Only the driver's own report positions count, as they do for a reported
+/// page, and every `Page URL:` line outside a fence has to agree; an error, an unknown page, or
+/// text that cannot be trusted leaves the page unknown. Page text never names the source itself.
+pub(crate) fn reported_blank_source(response: &Value) -> bool {
+    let Some(result) = response.get("result") else {
+        return false;
+    };
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    let mut named = false;
+    if let Some(structured) = result.get("structuredContent") {
+        for key in ["pageUrl", "page_url"] {
+            match structured.get(key).and_then(Value::as_str) {
+                Some(url) if is_blank_page(url) => named = true,
+                Some(_) => return false,
+                None => {}
+            }
+        }
+    }
+    for item in result
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        if item.get("type").and_then(Value::as_str) != Some("text") {
+            continue;
+        }
+        let Some(text) = item.get("text").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(urls) = report_urls(text) else {
+            return false;
+        };
+        for url in urls {
+            if !is_blank_page(url) {
+                return false;
+            }
+            named = true;
+        }
+        if unfenced_urls(text)
+            .iter()
+            .any(|(_, url)| !is_blank_page(url))
+        {
+            return false;
+        }
+    }
+    named
 }
 
 /// The driver-owned section of a text report a line sits in.

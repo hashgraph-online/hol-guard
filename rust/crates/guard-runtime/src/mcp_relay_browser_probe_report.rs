@@ -26,6 +26,76 @@ use crate::mcp_relay_browser_page::{
     fence_marker, heading_title, labelled_url, report_urls, reported_page_url, MAX_PAGE_URL_CHARS,
 };
 
+/// The page a browser Guard starts on. It names no site, so no site grant covers it.
+pub(crate) const BLANK_PAGE: &str = "about:blank";
+
+/// Whether `url` names the blank page a browser starts on.
+pub(crate) fn is_blank_page(url: &str) -> bool {
+    url.trim().eq_ignore_ascii_case(BLANK_PAGE)
+}
+
+/// Whether a probe's `response` reports the session's page as the blank page and nothing else.
+///
+/// Guard starts the browser on `about:blank`, and both ordinary reports and probe reports name
+/// only web pages, so a session that has not navigated yet would otherwise stay unknown for ever
+/// and a local-only session could never start. Every address the answer names has to be the blank
+/// page: an answer that names another page, an error, or text that cannot be trusted leaves the
+/// page unknown.
+pub(crate) fn probed_blank_source(response: &Value) -> bool {
+    let Some(result) = response.get("result") else {
+        return false;
+    };
+    if result.get("isError").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    let mut named = false;
+    if let Some(structured) = result.get("structuredContent") {
+        for key in ["pageUrl", "page_url"] {
+            match structured.get(key).and_then(Value::as_str) {
+                Some(url) if is_blank_page(url) => named = true,
+                Some(_) => return false,
+                None => {}
+            }
+        }
+    }
+    let content = result.get("content").and_then(Value::as_array);
+    for item in content.into_iter().flatten() {
+        if item.get("type").and_then(Value::as_str) != Some("text") {
+            continue;
+        }
+        let Some(text) = item.get("text").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(urls) = report_urls(text) else {
+            return false;
+        };
+        for url in urls.iter().chain(unfenced_urls(text).iter().map(|(_, url)| url)) {
+            if !is_blank_page(url) {
+                return false;
+            }
+            named = true;
+        }
+    }
+    if named {
+        return true;
+    }
+    // A driver with no report at all answers its probe in one of the probe-only shapes.
+    let Some([item]) = content.map(Vec::as_slice) else {
+        return false;
+    };
+    if item.get("type").and_then(Value::as_str) != Some("text") {
+        return false;
+    }
+    let Some(text) = item.get("text").and_then(Value::as_str) else {
+        return false;
+    };
+    if is_blank_page(text) {
+        return true;
+    }
+    json_state_url(text).is_some_and(|url| is_blank_page(&url))
+        || leading_list_url(text).is_some_and(is_blank_page)
+}
+
 /// The one page URL a probe's `response` reports, or `None`.
 pub(crate) fn probed_page_url(response: &Value) -> Option<String> {
     if let Some(url) = reported_page_url(response) {
@@ -100,7 +170,7 @@ fn leads_agree(response: &Value, url: &str) -> bool {
 
 /// Every `Page URL:` line outside a fence, each with whether it sits before the first fence or
 /// heading.
-fn unfenced_urls(text: &str) -> Vec<(bool, &str)> {
+pub(crate) fn unfenced_urls(text: &str) -> Vec<(bool, &str)> {
     let mut urls = Vec::new();
     let mut in_lead = true;
     let mut fence: Option<(char, usize)> = None;

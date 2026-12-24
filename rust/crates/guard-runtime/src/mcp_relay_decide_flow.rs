@@ -138,6 +138,9 @@ fn decide_once(
         }
     }
     if legged.is_none() {
+        if let Some(answer) = page::local_source_gate(request, &resolved.identity.artifact)? {
+            return Ok(answer);
+        }
         let probe = page::probe_unknown(request, &resolved.decision)
             .or_else(|| page::probe_mock(request, &resolved.decision));
         if let Some(answer) = probe {

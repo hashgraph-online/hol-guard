@@ -190,6 +190,63 @@ pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Che
     }
 }
 
+/// A local destination must not be forwarded on an unknown source page. A
+/// previously observed public site already supplies the strict risk fact;
+/// otherwise the existing one-shot driver probe must actually name a page. A
+/// driver that verified the blank page a browser Guard starts on names a source
+/// too: the session has not navigated yet, so no page drove the call.
+pub(super) fn local_source_gate(
+    request: &McpRelayDecideRequestV1,
+    artifact: &guard_contracts::McpToolCallArtifactV1,
+) -> Result<Option<Answer>, &'static str> {
+    let browser = guard_contracts::BrowserMcpArtifactV1 {
+        name: artifact.name.clone(),
+        command: artifact.command.clone(),
+        metadata: artifact.metadata.clone(),
+    };
+    let arguments = Value::Object(crate::browser_grant_scope::arguments_map(
+        &request.arguments,
+    ));
+    if !guard_command::browser_local_reach::opens_local_destination(&browser, &arguments) {
+        return Ok(None);
+    }
+    // A verified blank page is the source a browser Guard starts on: the session has not
+    // navigated yet, so nothing on a page drove the call. A top-level report cannot establish a
+    // frame's source, and neither can a blank one.
+    let frame_scoped = arguments
+        .as_object()
+        .is_some_and(crate::browser_page_scope::frame_scoped_arguments);
+    let known_source = (request.browser_blank_source && !frame_scoped)
+        || request.browser_page.as_ref().is_some_and(|page| {
+            // A top-level page report cannot establish a frame's source. Only
+            // count a source the existing risk projection can actually see.
+            let Some(arguments) = arguments.as_object() else {
+                return false;
+            };
+            let metadata =
+                crate::browser_page_scope::with_step_page(&Map::new(), arguments, Some(&page.url));
+            metadata
+                .get(guard_command::browser_step_kind::STEP_PAGE_KEY)
+                .and_then(Value::as_str)
+                .and_then(guard_command::browser_local_reach::reach)
+                .is_some()
+        });
+    if known_source
+        || crate::browser_read_sites::opened_public_site(
+            request.noise_session.as_deref(),
+            &request.build.harness,
+        )
+    {
+        return Ok(None);
+    }
+    if request.browser_page_probe {
+        if let Some(answer) = probe(request) {
+            return Ok(Some(answer));
+        }
+    }
+    Err("browser_local_source_unconfirmed")
+}
+
 /// BP-T057: the page probe to send for a reviewed call when the relay knows no page. A driver
 /// whose ordinary answers name no page leaves the relay without one, so without this a site grant
 /// could never cover its calls that carry no URL. The relay asks only when it has no page, no call

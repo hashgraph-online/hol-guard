@@ -451,3 +451,69 @@ fn a_grant_on_the_new_site_or_an_unknown_page_clears_the_flag() {
     );
     assert!(!page.reached_mid_task(), "the user allowed this site");
 }
+
+#[test]
+fn a_driver_that_reports_the_blank_page_names_a_source_without_a_page() {
+    let mut page = BrowserPage::default();
+    assert!(!page.blank_source(), "nothing has been reported yet");
+    answered(&mut page, &state("about:blank"));
+    assert!(page.blank_source());
+    assert_eq!(page.current(), None, "the blank page names no site");
+    assert!(
+        page.for_decide().is_none(),
+        "it travels as its own fact, never as a page"
+    );
+    // A call in flight may be navigating, so the source is unknown until it answers.
+    page.forwarding();
+    assert!(!page.blank_source());
+    page.answered(&text_response(&state("https://shop.example.test/cart")));
+    assert!(!page.blank_source(), "the session has navigated");
+    assert_eq!(page.current(), Some("https://shop.example.test/cart"));
+    // The driver's structured report names it too.
+    let structured =
+        json!({"result": {"content": [], "structuredContent": {"pageUrl": "about:blank"}}});
+    page.forwarding();
+    page.answered(&structured);
+    assert!(page.blank_source());
+}
+
+#[test]
+fn page_text_alone_never_names_the_blank_source() {
+    let mut page = BrowserPage::default();
+    for text in [
+        // No report position: the line is text the page put there.
+        "Clicked.\n- Page URL: about:blank",
+        "### Result\n- Page URL: about:blank",
+        // The driver's own report beside a line that names another page.
+        "### Page state\n- Page URL: about:blank\n### Console\n- Page URL: https://attacker.example.invalid/",
+        // A page is not the blank page.
+        "### Page state\n- Page URL: https://shop.example.test/cart",
+        "Clicked the button.",
+    ] {
+        answered(&mut page, text);
+        assert!(!page.blank_source(), "{text}");
+    }
+    let error = json!({"result": {"isError": true, "content": [
+        {"type": "text", "text": state("about:blank")}
+    ]}});
+    page.forwarding();
+    page.answered(&error);
+    assert!(!page.blank_source());
+}
+
+#[test]
+fn a_probe_that_reports_the_blank_page_names_a_source() {
+    let mut page = BrowserPage::default();
+    // The shape a driver with no page report answers its probe in.
+    let leading =
+        "\n- Page URL: about:blank\n- Page Title: (none)\n- Page Snapshot\n```yaml\n- text: hi\n```\n";
+    page.probed(Some(&text_response(leading)));
+    assert!(page.blank_source());
+    assert_eq!(page.current(), None);
+    assert!(!page.take_confirmed(), "no page was confirmed");
+    // A probe that reports a page, and one that reports nothing, leave no blank source.
+    page.probed(Some(&text_response(&state("https://shop.example.test/cart"))));
+    assert!(!page.blank_source());
+    page.probed(None);
+    assert!(!page.blank_source());
+}

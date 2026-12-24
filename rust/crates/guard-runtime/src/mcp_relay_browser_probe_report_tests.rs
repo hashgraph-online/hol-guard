@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use super::probed_page_url;
+use super::{probed_blank_source, probed_page_url};
 use crate::mcp_relay_browser_page::reported_page_url;
 
 fn text_response(text: &str) -> Value {
@@ -157,4 +157,61 @@ fn a_page_line_after_another_heading_must_name_the_reported_page() {
     assert_eq!(probed(&fenced).as_deref(), Some(PAGE));
     let agreeing = format!("### Page state\n- Page URL: {PAGE}\n### Console\n- Page URL: {PAGE}");
     assert_eq!(probed(&agreeing).as_deref(), Some(PAGE));
+}
+
+#[test]
+fn a_probe_answer_naming_only_the_blank_page_is_a_blank_source() {
+    // Every address the answer names is the blank page a browser Guard starts on, in each shape a
+    // probe answers in. It is a source, not a page: no page is reported.
+    for text in [
+        "### Page state\n- Page URL: about:blank",
+        "## Pages\n0: about:blank [selected]",
+        "about:blank\n",
+        r#"{"url":"about:blank"}"#,
+    ] {
+        assert!(probed_blank_source(&text_response(text)), "{text}");
+        assert_eq!(probed(text), None, "{text}");
+    }
+    let leading = snapshot("\n- Page URL: about:blank", "- text: hi");
+    assert!(probed_blank_source(&text_response(&leading)), "{leading}");
+    let structured = json!({"result": {"structuredContent": {"pageUrl": "about:blank"}}});
+    assert!(probed_blank_source(&structured));
+}
+
+#[test]
+fn any_other_probe_answer_is_not_a_blank_source() {
+    for text in [
+        "",
+        "Navigated to the page",
+        "file:///etc/hosts",
+        // A page is not the blank page.
+        "### Page state\n- Page URL: https://docs.example.test/guide",
+        // Naming the blank page and another page names no source.
+        "### Page state\n- Page URL: about:blank\n### Console\n- Page URL: https://evil.example.test/",
+        // Text that cannot be trusted leaves the page unknown.
+        "- Page URL: about:blank\n```yaml\n- text: hi",
+    ] {
+        assert!(!probed_blank_source(&text_response(text)), "{text}");
+    }
+    let error = json!({"result": {"isError": true, "content": [{"type": "text", "text": "about:blank"}]}});
+    assert!(!probed_blank_source(&error));
+    let conflicting = json!({"result": {
+        "structuredContent": {"pageUrl": "about:blank"},
+        "content": [{"type": "text", "text": "### Page state\n- Page URL: https://docs.example.test/guide"}],
+    }});
+    assert!(!probed_blank_source(&conflicting));
+    let disagreeing = json!({"result": {"structuredContent": {
+        "pageUrl": "about:blank",
+        "page_url": "https://docs.example.test/guide",
+    }}});
+    assert!(!probed_blank_source(&disagreeing));
+    // The probe-only shapes are read from a single text item, as a page is.
+    let two = json!({"result": {"content": [
+        {"type": "text", "text": "about:blank"},
+        {"type": "text", "text": "about:blank"},
+    ]}});
+    assert!(!probed_blank_source(&two));
+    let image = json!({"result": {"content": [{"type": "image", "data": "about:blank"}]}});
+    assert!(!probed_blank_source(&image));
+    assert!(!probed_blank_source(&json!({})));
 }
