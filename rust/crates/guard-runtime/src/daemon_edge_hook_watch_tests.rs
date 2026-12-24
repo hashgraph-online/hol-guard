@@ -341,7 +341,9 @@ fn the_live_hook_route_retains_refusal_for_watch_and_protected_apps() {
         if refused.get("decision").is_some() {
             assert_eq!(refused["decision"], "deny", "{label}: {refused}");
             assert!(
-                refused["reason"].as_str().is_some_and(|reason| !reason.is_empty()),
+                refused["reason"]
+                    .as_str()
+                    .is_some_and(|reason| !reason.is_empty()),
                 "{label}: {refused}"
             );
         } else {
@@ -369,12 +371,13 @@ fn the_live_hook_route_retains_refusal_for_watch_and_protected_apps() {
     ] {
         assert_refusal(&answer(&watched, "claude-code", query), query);
     }
-    assert_refusal(
-        &answer(&watched, "codex", "runtime-harness=codex"),
-        "codex",
-    );
+    assert_refusal(&answer(&watched, "codex", "runtime-harness=codex"), "codex");
     let apps = [("claude-code", "protected")];
-    let refused = answer(&home(&apps, &apps), "claude-code", "runtime-harness=claude-code");
+    let refused = answer(
+        &home(&apps, &apps),
+        "claude-code",
+        "runtime-harness=claude-code",
+    );
     assert_refusal(&refused, "protected");
     assert_eq!(
         refused["hookSpecificOutput"]["permissionDecision"], "deny",
