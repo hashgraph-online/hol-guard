@@ -32,6 +32,7 @@ mod text;
 pub use error::BrowserDriverCompileError;
 pub use probe::CompiledBrowserPageProbeV1;
 use raw::{RawDriver, RawOperation, RawTool};
+pub use text::manifest_verb_names;
 
 /// The only accepted `schemaVersion`.
 pub const BROWSER_DRIVER_SCHEMA_VERSION: &str = "guard.browser-driver.v1";

@@ -109,6 +109,7 @@
       "src/command_compatibility/interpreter.rs",
       "src/command_compatibility/kubernetes_payloads.rs",
       "src/command_compatibility/parameter_operator.rs",
+      "src/command_compatibility/quiet_settings.rs",
       "src/command_compatibility/redirects.rs",
       "src/command_compatibility/settles.rs",
       "src/command_compatibility/source_names.rs",

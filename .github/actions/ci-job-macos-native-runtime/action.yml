@@ -75,6 +75,11 @@ runs:
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
       run: cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
+    - name: Test the downloaded-file mark on macOS
+      # Before the cache is saved, so a later cache hit means this passed.
+      if: steps.runtime-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-browser-relay --lib download_mark
     - name: Save the macOS native runtime cache
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
