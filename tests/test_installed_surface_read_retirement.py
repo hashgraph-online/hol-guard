@@ -243,7 +243,7 @@ def _lifecycle_contract(store: GuardStore, daemon: NativeGuardDaemon, workspace:
     assert completed["status"] == "completed"
     assert completed["resume_token"] == waiting["resume_token"]
     assert completed["approval_request_ids"] == waiting["approval_request_ids"]
-    assert completed["metadata"] == operation["metadata"]
+    assert completed["metadata"] == waiting["metadata"] == operation["metadata"] == {"note": "r\u00e9sum\u00e9"}
     assert store.get_guard_operation(operation_id) == completed
     after_complete = _state(store)
     with pytest.raises(urllib.error.HTTPError) as error:
