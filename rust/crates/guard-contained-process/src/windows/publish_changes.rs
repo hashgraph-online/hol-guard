@@ -105,7 +105,7 @@ fn exceeded() -> io::Error {
 /// alternate data stream, a short `~1` alias such as `GIT~1`, or a trailing
 /// dot or space that the Win32 layer drops. Writing one into the live
 /// workspace could land on a withheld name, so a copy holding one is refused.
-fn aliased(name: &std::ffi::OsStr) -> bool {
+pub(super) fn aliased(name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy();
     if name.contains(':') || name.ends_with('.') || name.ends_with(' ') {
         return true;

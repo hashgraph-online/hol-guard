@@ -404,6 +404,8 @@ pub fn process_ceiling(additional: u64) -> io::Result<u64> {
 }
 
 #[cfg(windows)]
+pub use windows::box_layer;
+#[cfg(windows)]
 pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{

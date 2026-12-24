@@ -54,6 +54,7 @@ struct SecurityCapabilities {
 
 mod app_container;
 pub use app_container::AppContainer;
+pub mod box_layer;
 mod publish;
 pub(crate) mod publish_changes;
 pub(crate) mod readonly;
