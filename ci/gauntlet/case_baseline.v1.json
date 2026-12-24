@@ -3841,6 +3841,10 @@
     "sha256": "2c1aec5fb8412862d8eadeaaf02adb648f63e2ff7d0fbc684170881526cecac4",
     "original": true
    },
+   "omp-native-glob-markdown-past-borrowed-dependencies": {
+    "expectation": "allow",
+    "sha256": "ceb4e458a6ad0752c5e0eb7e622c0e4efdf745d334c754fd31b9bfd0158045eb"
+   },
    "omp-native-glob-readmes-across-built-sibling-checkout": {
     "expectation": "allow",
     "sha256": "3102defdbab3b3eaaffed13cca52899643ecbee79c2f034d6d9b7fa6557d9f34",
@@ -9854,6 +9858,10 @@
    {
     "sha256": "b18af8fd1bd41ec9b85879a125f7b8a4929098bb5f810974d1559e047022766d",
     "reason": "Cases that type at a page through a browser command tool name their own stop reason; no existing case changes its verdict"
+   },
+   {
+    "sha256": "208654ba9a4456dc3502afb7a98dcf1cd28d08e4b2d1f3cd7acf9e62e7001b72",
+    "reason": "Require the borrowed-dependency search to reach the borrowing worktree"
    }
   ]
  }
