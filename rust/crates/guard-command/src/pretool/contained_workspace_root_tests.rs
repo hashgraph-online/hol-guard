@@ -192,11 +192,11 @@ fn an_unlisted_node_keeps_the_decision_it_would_have_had_without_a_box() {
     assert_eq!(on.reason_code, off.reason_code);
 }
 
-/// The profile hides a file that has a second name, so a test whose packages
-/// are links into a store goes to the box that can read them.
+/// A linked package can fail in the read-only sink, but its manifest's
+/// link count cannot grant workspace writes, even when contained entry is on.
 #[cfg(target_os = "linux")]
 #[test]
-fn packages_linked_from_a_store_leave_the_read_only_profile() {
+fn packages_linked_from_a_store_keep_the_read_only_profile() {
     let ws = workspace("linked-packages", true);
     let home = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
     let home = home.path();
@@ -205,19 +205,21 @@ fn packages_linked_from_a_store_leave_the_read_only_profile() {
     std::fs::create_dir_all(&package).unwrap();
     let manifest = package.join("package.json");
     std::fs::write(&manifest, "{}").unwrap();
-    // A copied package, as npm installs it.
-    assert!(plans(NODE_TEST, "node --test", &ws, home, &path));
-    if host() {
-        let decided = decide("node --test", &ws, home, &path, &[]);
-        assert_eq!(decided.reason_code, NODE_TEST);
-    }
-    std::fs::hard_link(&manifest, ws.join("store")).unwrap();
-    assert!(!plans(NODE_TEST, "node --test", &ws, home, &path));
-    if host() {
-        // Whether or not the sandbox is on for the harness.
-        for on in [&[][..], &["claude-code"]] {
-            let decided = decide("node --test", &ws, home, &path, on);
-            assert_eq!(decided.reason_code, CONTAINED, "{on:?}");
+    // Synthetic external store on the same filesystem, not a user's cache.
+    let store = tempfile::tempdir_in(ws.parent().unwrap()).unwrap();
+    for linked in [false, true] {
+        if linked {
+            std::fs::hard_link(&manifest, store.path().join("package.json")).unwrap();
+        }
+        assert!(plans(NODE_TEST, "node --test", &ws, home, &path));
+        if host() {
+            for on in [&[][..], &["claude-code"]] {
+                let decided = decide("node --test", &ws, home, &path, on);
+                assert_eq!(decided.reason_code, NODE_TEST, "linked={linked}, {on:?}");
+                assert_eq!(decided.minimum_action, "sandbox-required");
+                assert_eq!(decided.policy_action, "sandbox-required");
+                assert_ne!(decided.reason_code, CONTAINED);
+            }
         }
     }
 }

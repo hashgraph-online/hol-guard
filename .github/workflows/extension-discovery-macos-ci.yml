@@ -82,6 +82,13 @@ on:
       - 'tests/test_guard_daemon_recovery_resilience.py'
       - 'tests/test_guard_daemon_review_regressions.py'
       - 'tests/test_orphaned_daemon_workers.py'
+      - 'tests/test_installed_policy_trust_bundle_pages.py'
+      - 'tests/test_guard_store_policy_trust_rows.py'
+      - 'tests/test_store_policy_trust_bundle_pages.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_trust_rows.py'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_trust_bundle_pages.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_trust_rows*.rs'
       - 'tests/test_installed_approval_context_scenario_retirement.py'
       - 'tests/approval_context_scenarios.py'
       - 'tests/test_approval_context_scenario_retirement.py'
@@ -99,6 +106,10 @@ on:
       - 'rust/crates/guard-runtime/src/guard_store_clients.rs'
       - 'tests/test_guard_release_3_0_compatibility.py'
       - 'tests/test_surface_server_handshake.py'
+      - 'tests/test_installed_cloud_connect_retirement.py'
+      - 'tests/cloud_connect_retirement_support.py'
+      - 'src/codex_plugin_scanner/guard/cloud_control/server_control_connect_state.py'
+      - 'rust/crates/guard-runtime/src/daemon_edge_cloud_connect*.rs'
       - 'tests/test_installed_daemon_lifecycle_scenario_retirement.py'
       - 'tests/test_installed_command_activity_retirement.py'
       - 'scripts/ci/command_activity*oracle.py'
@@ -249,9 +260,11 @@ jobs:
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
           export HOL_GUARD_NATIVE=force
@@ -427,6 +440,46 @@ jobs:
           export HOL_GUARD_RECOVERY_EXPECTED_BINARY="$runtime"
           export HOL_GUARD_NATIVE_BINARY="$runtime"
           "$installed" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+      - name: Prove installed macOS current cloud connect retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CLOUD_STATUS_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_CLOUD_STATUS_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_CLOUD_STATUS_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_cloud_connect_retirement.py --tb=short
+      - name: Prove installed macOS prior stable cloud connect retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CLOUD_STATUS_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_CLOUD_STATUS_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_CLOUD_STATUS_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_cloud_connect_retirement.py --tb=short
       - name: Prove installed macOS current approval context scenario retirement
         shell: bash
         env:

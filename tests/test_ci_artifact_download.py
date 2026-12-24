@@ -6,12 +6,14 @@ import hashlib
 import http.client
 import io
 import json
+import struct
 import threading
 import urllib.error
 import zipfile
 from collections.abc import Iterator
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -130,17 +132,27 @@ def test_a_missing_or_different_digest_fails(service: _Service, capfdbinary, dig
     assert _run(capfdbinary)[0] == 1
 
 
+@pytest.mark.parametrize("method", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED])
+def test_only_verified_zip_is_parsed(tmp_path: Path, method: int) -> None:
+    path = tmp_path / "verified.zip"
+    path.write_bytes(_archive(method))
+    output = io.BytesIO()
+    artifact_download.verified_member(path, output)
+    assert output.getvalue() == CONTENT
+
+
 @pytest.mark.parametrize(
     "data",
-    [_archive(zipfile.ZIP_DEFLATED), _archive(names=("first", "second")), b"not an archive" * 50, b"short"],
-    # The bytes hold the time the archive was made, which must not reach the test names.
-    ids=["compressed", "two-files", "not-an-archive", "too-short"],
+    [_archive(names=("first", "second")), _archive(names=("wrong.tar.zst",)), b"not an archive" * 50, b"short"],
+    ids=["two-files", "wrong-name", "not-an-archive", "too-short"],
 )
-def test_any_other_layout_is_refused_before_output(service: _Service, capfdbinary, data: bytes) -> None:
-    service.data = data
-    service.digest = f"sha256:{hashlib.sha256(data).hexdigest()}"
-    code, output, _ = _run(capfdbinary)
-    assert (code, output) == (1, b"")
+def test_any_other_layout_is_refused_after_verification(tmp_path: Path, data: bytes) -> None:
+    path = tmp_path / "verified.zip"
+    path.write_bytes(data)
+    output = io.BytesIO()
+    with pytest.raises((artifact_download.DownloadError, zipfile.BadZipFile)):
+        artifact_download.verified_member(path, output)
+    assert output.getvalue() == b""
 
 
 def test_a_lost_connection_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -176,12 +188,80 @@ def test_a_refused_first_link_lookup_is_tried_again(service: _Service, monkeypat
 
 
 def test_nothing_from_a_failed_stream_reaches_the_profile() -> None:
-    find, stream, download, _second_download, unpack = composite_action_steps("restore-compiler-state")
+    find, stream = composite_action_steps("restore-compiler-state")
     assert find["id"] == "find"
-    assert "set -o pipefail" in stream["run"]
-    for step in (stream, unpack):
-        assert 'tar -xf - -C "$unpacked"' in step["run"]
-        assert 'tar -xf - -C "$DIRECTORY"' not in step["run"]
-        assert step["run"].index("tar -xf") < step["run"].index("compiler_state.py place")
-    for fallback in (download, unpack):
-        assert "steps.stream.outputs.restored != 'true'" in fallback["if"]
+    run = stream["run"]
+    assert "set -o pipefail" in run
+    assert 'stage=$("$python" scripts/ci/compiler_state.py stage --directory "$directory")' in run
+    assert '--scratch "$stage" |' in run
+    assert run.index("artifact_download.py") < run.index("compiler_state.py extract")
+    assert run.index("compiler_state.py extract") < run.index("compiler_state.py place")
+    assert 'if [ "$status" = 4 ]; then' in run
+    assert 'if [ "$status" != 3 ]; then return "$status"; fi' in run
+    assert "compiler_state.py discard" in run
+    assert "download-artifact" not in str(stream)
+
+
+def test_member_parser_never_sees_a_failed_raw_digest(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    data = _archive()
+    monkeypatch.setattr(artifact_download, "read_in_order", lambda *_args: iter((data,)))
+
+    def refuse(*_args):
+        pytest.fail("ZIP parser was called before verification")
+
+    monkeypatch.setattr(artifact_download, "_verified_member", refuse)
+    with pytest.raises(artifact_download.DownloadError, match="recorded digest"):
+        artifact_download.download_member(
+            artifact_download.Link(lambda: ""), len(data), "0" * 64, io.BytesIO(), tmp_path
+        )
+
+
+def test_the_raw_download_never_parses_unverified_zip(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = b"not a ZIP, but the raw bytes must be digested"
+    output = io.BytesIO()
+    monkeypatch.setattr(artifact_download, "read_in_order", lambda *_args: iter((data,)))
+    link = artifact_download.Link(lambda: "")
+    with pytest.raises(artifact_download.DownloadError, match="recorded digest"):
+        artifact_download.stream(link, len(data), "0" * 64, output)
+    assert output.getvalue() == data
+
+
+def test_a_zip_symlink_is_not_a_regular_member(tmp_path: Path) -> None:
+    path = tmp_path / "verified.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        member = zipfile.ZipInfo("state.tar.zst")
+        member.create_system = 3
+        member.external_attr = 0o120777 << 16
+        archive.writestr(member, "../file")
+    with pytest.raises(artifact_download.DownloadError, match="invalid compiler-state ZIP member"):
+        artifact_download.verified_member(path, io.BytesIO())
+
+
+def test_zip64_member_works_after_verification(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(zipfile, "ZIP64_LIMIT", 100)
+    path = tmp_path / "verified.zip"
+    path.write_bytes(_archive(zipfile.ZIP_DEFLATED))
+    output = io.BytesIO()
+    artifact_download.verified_member(path, output)
+    assert output.getvalue() == CONTENT
+
+
+def test_zip_metadata_size_is_bounded_before_large_read(tmp_path: Path) -> None:
+    size = artifact_download.MAX_ZIP_READ + 1
+    path = tmp_path / "verified.zip"
+    end = struct.pack("<4s4H2IH", b"PK\x05\x06", 0, 0, 1, 1, size, 0, 0)
+    path.write_bytes(b"\0" * size + end)
+    with pytest.raises(artifact_download.DownloadError, match="metadata exceeds"):
+        artifact_download.verified_member(path, io.BytesIO())
+
+
+@pytest.mark.parametrize("flag", [0x8, 0x10, 0x40, 0x400])
+def test_zip_dos_nonregular_flags_are_refused(flag: int, tmp_path: Path) -> None:
+    path = tmp_path / "verified.zip"
+    with zipfile.ZipFile(path, "w") as archive:
+        member = zipfile.ZipInfo("state.tar.zst")
+        member.create_system = 0
+        member.external_attr = flag
+        archive.writestr(member, b"data")
+    with pytest.raises(artifact_download.DownloadError, match="invalid compiler-state ZIP member"):
+        artifact_download.verified_member(path, io.BytesIO())
