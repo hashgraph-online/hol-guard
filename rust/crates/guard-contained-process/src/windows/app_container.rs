@@ -29,6 +29,24 @@ pub(super) fn run_sid_text(entropy: &[u8; RUN_SID_SUB_AUTHORITIES * 4]) -> Strin
     text
 }
 
+/// A SID as `S-1-…` text.
+pub(super) fn sid_string(sid: PSID) -> io::Result<String> {
+    #[link(name = "advapi32")]
+    unsafe extern "system" {
+        fn ConvertSidToStringSidW(sid: PSID, text: *mut *mut u16) -> i32;
+    }
+    let mut text = null_mut();
+    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let length = (0..)
+        .take_while(|&index| unsafe { *text.add(index) } != 0)
+        .count();
+    let value = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, length) });
+    unsafe { LocalFree(text.cast()) };
+    Ok(value)
+}
+
 impl AppContainer {
     /// Every run uses a new per-run SID; no network capabilities or loopback exemption
     /// are requested. Creation and LPAC process attributes are probed by launch.
@@ -404,8 +422,8 @@ mod run_sid_tests {
     fn a_run_sid_is_not_derived_from_the_container_sid() {
         let name = format!("hol-guard-run-sid-{}", std::process::id());
         let container = AppContainer::create(&name).unwrap();
-        let sid = super::super::desktop::sid_string(container.sid).unwrap();
-        let run = super::super::desktop::sid_string(container.run_sid).unwrap();
+        let sid = sid_string(container.sid).unwrap();
+        let run = sid_string(container.run_sid).unwrap();
         let derived = sid.strip_prefix("S-1-15-2-").unwrap();
         let random = run.strip_prefix("S-1-9-").unwrap();
         assert_eq!(random.split('-').count(), RUN_SID_SUB_AUTHORITIES);

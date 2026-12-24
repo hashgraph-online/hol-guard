@@ -95,6 +95,8 @@ mod glob_brace_alternatives;
 mod readonly_sink_shape;
 #[cfg(target_os = "linux")]
 mod venv_links;
+#[doc(hidden)]
+pub mod windows_container;
 pub mod windows_workspace;
 #[cfg(unix)]
 pub(crate) use contained_wrapper_plan::leading_cd_target;

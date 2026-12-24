@@ -87,13 +87,15 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_windows_compound_shapes", "--nocapture"),
                 # Heredoc workspace spelling.
                 ("pretool_python_heredoc_workspace_path", "--nocapture"),
+                # Review kept where the container cannot start.
+                ("pretool_windows_container_probe", "--nocapture"),
             ),
         ),
-        # Restricted test launch budget and pipe merge.
+        # Restricted test launch budget and pipe merge; private desktop probe.
         Target(
             "guard-runtime-windows-process",
             ("-p", "guard-runtime-windows-process", "--lib"),
-            (("restricted_output_launch", "--nocapture"),),
+            (("restricted_output_launch", "--nocapture"), ("private_desktop", "--nocapture")),
         ),
         # Undo record written ahead of a copy-back.
         Target("guard-undo-journal", ("-p", "guard-undo-journal", "--lib"), (("write_ahead", "--nocapture"),)),

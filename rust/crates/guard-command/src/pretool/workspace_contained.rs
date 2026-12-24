@@ -1073,12 +1073,14 @@ fn runs_planned_go(model: &CanonicalCommandV1, chain: &super::windows_workspace:
 }
 
 /// Whether Windows runs the workspace sandbox for this harness hook: the
-/// harnesses whose rewritten command reaches the sink on a Windows shell.
+/// harnesses whose rewritten command reaches the sink on a Windows shell, on
+/// a host that can start the container.
 pub(super) fn windows_eligible(harness: &str, event: &str) -> bool {
     cfg!(windows)
         && event == "PreToolUse"
         && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
         && !super::in_process_scope::active()
+        && super::windows_container::available()
 }
 
 /// Whether the Windows planner reads `command`, settings included, and none

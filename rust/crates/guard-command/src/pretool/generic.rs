@@ -1752,7 +1752,8 @@ fn evaluate_envelope(
                             ..context
                         },
                     )
-                }));
+                }))
+            && super::windows_container::available();
     // Linux runs the same read-only profiles under a bubblewrap mount, from
     // the same POSIX sink command, so no harness is narrowed out here the way
     // Windows narrows the shells whose quoting the sink command is written
