@@ -103,9 +103,14 @@ impl Use {
     }
 }
 
-/// Drops the time of every grant.
-pub(crate) fn forget(connection: &Connection) -> rusqlite::Result<()> {
+/// Drops the time of every grant, and notes when, so a use still waiting to be written is not kept.
+/// The caller has forgotten the history in the same write.
+pub(crate) fn forget(connection: &Connection, now_ms: i64) -> rusqlite::Result<()> {
     connection.execute("delete from browser_grant_uses where selector <> ''", [])?;
+    connection.execute(
+        "update browser_memory_reset set device_ms = max(coalesce(device_ms, 0), ?1)",
+        params![now_ms],
+    )?;
     Ok(())
 }
 

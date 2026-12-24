@@ -4,7 +4,7 @@
 //! | ------------------------- | ------------------------------------------------------------------- |
 //! | `browser_session_history` | one row per session: agent, browser kind, times and blocked steps    |
 //! | `browser_session_steps`   | how often the session took a step on a site, and when it last did    |
-//! | `browser_memory_reset`    | when, and how often, the user forgot the history                    |
+//! | `browser_memory_reset`    | when, and how often, the user forgot the history or the device      |
 //!
 //! A step is a fixed word and a site is an origin. No page text, typed text, path, file name or
 //! tool argument is stored. A row goes [`KEPT_SECONDS`] after the session's last browser call, or
@@ -53,7 +53,8 @@ create table if not exists browser_session_steps (
 create table if not exists browser_memory_reset (
     id integer primary key check (id = 1),
     at_ms integer not null,
-    generation integer not null
+    generation integer not null,
+    device_ms integer
 );";
 
 /// The last time the user forgot the history, in milliseconds. A call recorded before it is not
@@ -67,6 +68,20 @@ pub(crate) fn forgotten_ms(connection: &Connection) -> rusqlite::Result<Option<i
             row.get(0)
         })
         .optional()
+}
+
+/// The last time the user forgot this device, in milliseconds. A grant used before it is not noted
+/// again. Forgetting only the history leaves it as it is.
+pub(super) fn device_forgotten_ms(connection: &Connection) -> rusqlite::Result<Option<i64>> {
+    if !super::has_table(connection, "browser_memory_reset")? {
+        return Ok(None);
+    }
+    let forgotten = connection
+        .query_row("select device_ms from browser_memory_reset", [], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    Ok(forgotten.flatten())
 }
 
 /// How many times the user forgot the history. Two forgets in one millisecond still differ.

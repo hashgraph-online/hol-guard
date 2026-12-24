@@ -125,7 +125,7 @@ fn forget(context: &BrowserContext<'_>, uses: bool) -> rusqlite::Result<usize> {
     let now_ms = i64::try_from(context.now_ms).unwrap_or(i64::MAX);
     let sessions = history::forget(&transaction, now_ms)?;
     if uses {
-        grant_uses::forget(&transaction)?;
+        grant_uses::forget(&transaction, now_ms)?;
     }
     transaction.commit()?;
     Ok(sessions)

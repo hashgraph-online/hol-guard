@@ -150,7 +150,7 @@ impl Record {
     fn write_in(&self, connection: &Connection, at_ms: i64) -> rusqlite::Result<()> {
         let at = at_ms / 1_000;
         let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
-        let kept = !forgotten_since(&write, at_ms);
+        let kept = !since(history::forgotten_ms(&write), at_ms);
         match self {
             Self::Acted(call) | Self::Blocked(call) => {
                 let live = !ended::since(&write, &call.key, at_ms)?;
@@ -165,6 +165,7 @@ impl Record {
             }
             Self::Refused(call) if kept => call.refused_in(&write, at)?,
             Self::Refused(_) => {}
+            Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
             Self::Used(used) => used.write(&write, at)?,
             #[cfg(test)]
             Self::Barrier(_) => unreachable!("barrier already handled"),
@@ -173,9 +174,9 @@ impl Record {
     }
 }
 
-/// Whether the user forgot the history after `at_ms`. A store that cannot say so records nothing.
-fn forgotten_since(connection: &Connection, at_ms: i64) -> bool {
-    history::forgotten_ms(connection).map_or(true, |forgotten| {
+/// Whether the user forgot after `at_ms`. A store that cannot say so records nothing.
+fn since(forgotten: rusqlite::Result<Option<i64>>, at_ms: i64) -> bool {
+    forgotten.map_or(true, |forgotten| {
         forgotten.is_some_and(|reset| at_ms <= reset)
     })
 }

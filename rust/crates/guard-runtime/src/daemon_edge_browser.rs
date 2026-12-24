@@ -34,7 +34,6 @@ use crate::browser_site_block_routes as site_block;
 use crate::browser_sites_routes as sites;
 use crate::browser_unlisted_tools as unlisted;
 use crate::hook_evidence_store_gate::hold_storage_gate;
-use crate::provider_integration_purge::purge_provider_integrations;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
     routes::owns(method, path) || connect_routes::owns(method, path)
@@ -227,8 +226,7 @@ pub(super) fn serve(
                 .iter()
                 .map(|grant| clear(&routes::clear_filters(grant)))
                 .collect();
-            super::integrations::supersede_connects();
-            let purge = purge_provider_integrations(Path::new(&config.guard_home)).ok();
+            let purge = super::integrations::forget_every_provider(Path::new(&config.guard_home));
             // Read again: an approval may have saved a grant since the ones above were listed.
             let left = with_store(config, |connection| {
                 routes::every_live_grant(&BrowserContext { connection, now_ms })

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
-use super::{Call, Record};
+use super::{Call, Record, Use};
 
 type Observer = (PathBuf, Box<dyn FnOnce(bool)>);
 
@@ -62,6 +62,15 @@ pub(crate) fn observe_next<T>(
     let result = run();
     let observed = OBSERVER.with(|slot| slot.borrow().is_none());
     (result, observed)
+}
+
+impl Use {
+    /// Writes the use as the recorder does for one that happened at `at_ms`.
+    pub(crate) fn write_used_for_test(self, connection: &Connection, at_ms: i64) {
+        Record::Used(self)
+            .write_in(connection, at_ms)
+            .expect("written");
+    }
 }
 
 impl Call {

@@ -106,7 +106,8 @@ fn a_removed_grant_keeps_no_time() {
     used(&store, "h", NOW);
     assert_eq!(uses(&store).last("codex", "g", None), None);
     assert_eq!(uses(&store).last("codex", "h", None), Some(NOW));
-    forget(&store).expect("forget");
+    super::super::prepare(&store).expect("prepare");
+    forget(&store, NOW * 1_000).expect("forget");
     assert_eq!(uses(&store).last("codex", "h", None), None);
     assert_eq!(uses(&store).unused_days("codex", "h", None, NOW + DAY), 1);
 }
@@ -134,4 +135,33 @@ fn a_start_that_was_never_noted_is_noted_later() {
     assert!(!super::started(&store).expect("started"));
     super::super::prepare(&store).expect("prepare");
     assert!(super::started(&store).expect("started"));
+}
+
+/// The recorder may write a use after the user forgot the device it happened on.
+#[test]
+fn a_use_from_before_the_device_was_forgotten_is_not_kept() {
+    use crate::browser_live::history;
+
+    let store = store();
+    grant(&store, "g");
+    super::super::prepare(&store).expect("prepare");
+    let write = |at_ms| {
+        let mut used = Use::new("", "codex");
+        used.selectors.push("g".to_owned());
+        used.write_used_for_test(&store, at_ms);
+    };
+    let reset = NOW * 1_000 + 500;
+    history::forget(&store, reset).expect("history only");
+    write(reset - 1);
+    assert_eq!(uses(&store).last("codex", "g", None), Some(NOW));
+
+    history::forget(&store, reset).expect("history");
+    forget(&store, reset).expect("device");
+    write(reset - 1);
+    write(reset);
+    assert_eq!(uses(&store).last("codex", "g", None), None);
+    // Forgetting the history again does not move the device's time.
+    history::forget(&store, reset + 60_000).expect("history only");
+    write(reset + 1);
+    assert_eq!(uses(&store).last("codex", "g", None), Some(NOW));
 }
