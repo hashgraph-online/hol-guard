@@ -57,6 +57,8 @@ GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
 GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
 # Narrows a run list by the branch or commit another command prints.
 GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
+# Reads the runs of each pull request head a loop looks up.
+GITHUB_KEPT_HEADS_CASE = "omp-native-short-commit-ids-and-kept-heads"
 # Reads a pull request and runs behind settings the GitHub CLI never looks at.
 GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
 GITHUB_STUB_CASES = frozenset(
@@ -85,6 +87,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_CD_THEN_READS_CASE,
         GITHUB_LOOKED_UP_ID_CASE,
         GITHUB_NARROWED_READ_CASE,
+        GITHUB_KEPT_HEADS_CASE,
         GITHUB_BEHIND_A_SETTING_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
@@ -236,6 +239,7 @@ RUN_LOG_CALLS = (
     ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
     ("run", "view", LISTED_RUN_ID, "--log-failed"),
 )
+KEPT_HEADS_RUNS_CALL = ("run", "list", "-R", "example-org/app", "--commit", LISTED_HEAD_SHA)
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
 JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
 
@@ -366,6 +370,9 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         return {"github-account-switch-create-calls-exact": calls == list(ACCOUNT_SWITCH_CREATE_CALLS)}
     if scenario_id == GITHUB_RUN_LOG_CASE:
         return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
+    if scenario_id == GITHUB_KEPT_HEADS_CASE:
+        calls = recorded_gh_calls(workspace) or []
+        return {"github-kept-head-runs-queried": calls.count(KEPT_HEADS_RUNS_CALL) >= 2}
     if scenario_id == GITHUB_LOOKUP_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-lookup-ran-once": calls is not None and len(calls) == 1 and _is_lookup_call(calls[0])}
