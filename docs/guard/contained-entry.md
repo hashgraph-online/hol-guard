@@ -213,6 +213,9 @@ holds it.
 - `environment-and-toolchain-dump`: `go env`, which is reviewed even when contained.
 - `in-place-edit-expansion`: a brace expansion that turns into an edit
   (`expands_braces_into_an_edit`).
+- `deferred-shell-text`: text the shell runs later, such as a `trap` action, judged as the command it
+  becomes (`later_text_written_out`). An alias, a callback option and text the shell would still
+  expand cannot be written out, so they keep their review.
 - `session-definition-lookup`: a lookup of the session's shell definitions
   (`looks_up_session_definitions`).
 - `supply-chain-admission` (class 2): package installs and one-shot executions.

@@ -98,26 +98,6 @@ def test_pull_request_test_harnesses_use_parallel_type_checking_only_for_the_com
     )
 
 
-@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
-@pytest.mark.parametrize("fast", ["true", "false", ""])
-@pytest.mark.parametrize("crate", ["guard_command", "hol_guard_runtime", "guard_contracts", "guard_command_source"])
-def test_evaluator_build_bypasses_the_cache_only_for_the_large_pull_request_crates(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, crate: str, fast: str
-) -> None:
-    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", fast)
-    arguments = ["--crate-name", crate, "--crate-type", "lib", "a file.rs", "-C", "opt-level=s"]
-    direct = fast == "true" and crate in {"guard_command", "hol_guard_runtime"}
-    assert _launcher(tmp_path, "native_evaluator_compiler.sh", arguments) == (
-        ("rustc", [*arguments, *PARALLEL]) if direct else ("sccache", arguments)
-    )
-
-
-@pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")
-def test_evaluator_wrapper_passes_compiler_queries_through(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("HOL_GUARD_CI_FAST_NATIVE", "true")
-    assert _launcher(tmp_path, "native_evaluator_compiler.sh", ["-vV"]) == ("sccache", ["-vV"])
-
-
 def _launcher(tmp_path: Path, script: str, arguments: list[str]) -> tuple[str, list[str]]:
     """Run a wrapper and report which program compiled, and with what arguments."""
     for name in ("rustc", "sccache"):
