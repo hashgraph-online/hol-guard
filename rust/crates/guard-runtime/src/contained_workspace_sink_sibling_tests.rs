@@ -156,6 +156,17 @@ fn a_project_in_a_folder_of_projects_roots_the_launch() {
         assert_eq!(found.as_ref(), Some(&report), "{command}");
         let judged = guard_command::contained_box_fit::box_root(&command, &projects, &home);
         assert_eq!(judged, report, "{command}");
+        // Spelled from the session folder, the launch runs the same text.
+        let short = command.replace(&format!("{workspace}/"), "");
+        let context = guard_command::pretool::PathContext {
+            home_dir: home.to_str(),
+            cwd: Some(workspace),
+            ..Default::default()
+        };
+        assert_eq!(
+            guard_command::pretool::generic::contained_target(&short, context).as_ref(),
+            Some(&command)
+        );
         let full = projects.join("app/package.json");
         for named in [neighbor, full.to_str().unwrap()] {
             let text = format!("{command}\ncat {named}");

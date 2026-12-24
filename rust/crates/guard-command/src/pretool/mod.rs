@@ -93,6 +93,7 @@ mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
 mod nested_project;
+mod nested_spelling;
 mod readonly_sink_shape;
 #[cfg(target_os = "linux")]
 mod shared_packages;
@@ -102,9 +103,10 @@ pub mod windows_workspace;
 #[cfg(unix)]
 pub(crate) use contained_wrapper_plan::leading_cd_target;
 pub use contained_wrapper_plan::{
-    contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
-    ContainedWrapperPlan, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON,
-    CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
+    contained_wrapper_plan, contained_written_script, ContainedOutput, ContainedWorktreeAdd,
+    ContainedWrapperCore, ContainedWrapperPlan, ContainedWrittenScript, CONTAINED_PUBLISH_REASON,
+    CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
+    CONTAINED_WRITTEN_SCRIPT_REASON,
 };
 
 /// Whether `program <arguments>` is a matcher stage the contained sink may
