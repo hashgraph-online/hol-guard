@@ -313,6 +313,34 @@ pub(crate) fn sets_ordinary_variables(segment: &CommandSegmentV1) -> bool {
             ))
 }
 
+/// A list item such as `GH_PAGER=cat` or `GIT_EDITOR=true`, whose every value
+/// only quiets a later program. The same words in front of that program are
+/// already read this way, and on their own they reach it only when the session
+/// had exported the name, so the item steers nothing.
+fn sets_quiet_variables(segment: &CommandSegmentV1) -> bool {
+    segment.executable.is_none()
+        && !segment.environment_names.is_empty()
+        && segment.tokens.len() == segment.environment_names.len()
+        && segment.arguments.is_empty()
+        && segment.wrapper_chain.is_empty()
+        && expands_nothing(&segment.text)
+        && segment
+            .environment_names
+            .iter()
+            .all(|name| prefix_values_pass(segment, name, crate::pretool::quiet_setting))
+}
+
+/// `GH_REPO=owner/name gh pr view 11` names the repository a read asks about,
+/// as `--repo owner/name` does. A write keeps the uncertainty: the setting is
+/// easy to miss beside the change it redirects.
+fn names_repository_to_read(segment: &CommandSegmentV1) -> bool {
+    basename(segment) == "gh"
+        && github::arguments_are_read_only(&segment.arguments, &segment.text)
+        && prefix_values_pass(segment, "GH_REPO", |_, value| {
+            github::repository_selector(value)
+        })
+}
+
 /// Whether `text` holds no expansion or substitution: every `$` and backtick
 /// sits inside single quotes or after a backslash, or opens an ANSI-C word.
 /// `$'…'` is single-quoted text with its escapes written out, so `x=$'a'`
@@ -519,16 +547,27 @@ pub(crate) fn compatibility_observations_in(
     // starts, which read any name they like, so it is ignored only before a
     // Git read that starts neither.
     let mut read_blind = true;
+    let mut github_blind = true;
     for (index, segment) in command.segments.iter().enumerate() {
         deadline_check(deadline)?;
+        // The GitHub CLI reads its own settings under capitalised names of
+        // their own family, so it never sees a plain name (`n=11`, `PR=11`).
+        // `PR=11 gh pr view` and `export PR=11; gh pr view` are read that way
+        // already. Without this the weaker `PR=11; gh pr view` stays uncertain,
+        // and a permission with no rule turns that into a block no approval
+        // can answer.
         if assigned
-            && !(basename(segment) == "git"
-                && (git_blind || read_blind && git::starts_no_user_program(&segment.arguments)))
+            && !match basename(segment).as_str() {
+                "git" => git_blind || read_blind && git::starts_no_user_program(&segment.arguments),
+                "gh" => github_blind,
+                _ => false,
+            }
         {
             steered.push(index);
         }
+        let quiet = sets_quiet_variables(segment);
         if (segment.executable.is_none()
-            && !(sets_ordinary_variables(segment) || binds_plain_parameters(segment)))
+            && !(quiet || sets_ordinary_variables(segment) || binds_plain_parameters(segment)))
             || segment.path_overridden
             || segment
                 .wrapper_chain
@@ -557,10 +596,13 @@ pub(crate) fn compatibility_observations_in(
         // The commit identity only names who Git records; it steers no other
         // program.
         let git = basename(segment) == "git";
-        if segment.environment_names.iter().any(|name| {
-            !(environment::inert_environment_name(name)
-                || git && environment::git_identity_environment_name(name))
-        }) {
+        if !quiet
+            && segment.environment_names.iter().any(|name| {
+                !(environment::inert_environment_name(name)
+                    || git && environment::git_identity_environment_name(name)
+                    || name == "GH_REPO" && names_repository_to_read(segment))
+            })
+        {
             steered.push(index);
             if segment.executable.is_none() {
                 assigned = true;
@@ -572,6 +614,10 @@ pub(crate) fn compatibility_observations_in(
                     .environment_names
                     .iter()
                     .all(|name| git_read_ignores_shell_variable(name));
+                github_blind &= segment
+                    .environment_names
+                    .iter()
+                    .all(|name| github_ignores_shell_variable(name));
             }
         }
         // A trailing `2>&1` only joins stderr to the segment's own stdout. It
@@ -645,6 +691,23 @@ fn git_read_ignores_shell_variable(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
             && name.bytes().any(|byte| byte.is_ascii_alphabetic())
             && crate::pretool::generic::chain_literals::inert::assigned::plain_name(name)
+}
+
+/// Names scripts give a folder or file of their own, as in
+/// `OUT_DIR=out; gh pr view 11 > "$OUT_DIR/pr.txt"`. [`git_read_ignores_shell_variable`]
+/// refuses them for the part they share with `SSL_CERT_DIR` or
+/// `GIT_INDEX_FILE`, so they are matched whole: the GitHub CLI and the Git it
+/// starts read none of them.
+const SCRIPT_PLACE_NAMES: &str = "BASE_DIR BODY_FILE BUILD_DIR DATA_DIR DIR FILE LOG_DIR \
+    LOG_FILE NOTES_FILE OUT_DIR OUT_FILE OUTPUT_DIR OUTPUT_FILE REPO_DIR ROOT_DIR RUN_DIR \
+    WORK_DIR";
+
+/// Whether the GitHub CLI never reads `name`.
+fn github_ignores_shell_variable(name: &str) -> bool {
+    git_read_ignores_shell_variable(name)
+        || SCRIPT_PLACE_NAMES
+            .split_ascii_whitespace()
+            .any(|place| place == name)
 }
 
 #[cfg(test)]
