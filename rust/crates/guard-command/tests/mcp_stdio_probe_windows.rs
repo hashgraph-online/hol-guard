@@ -57,6 +57,11 @@ fn a_cmd_launcher_on_path_is_probed_in_its_job() {
         argv[0].to_ascii_lowercase().ends_with("fake-mcp.cmd"),
         "resolved {argv:?}"
     );
+    let named = resolve_argv_from_tokens(&[".\\fake-mcp".to_owned()], &dir).expect("a path");
+    assert!(
+        named[0].to_ascii_lowercase().ends_with("fake-mcp.cmd"),
+        "resolved {named:?}"
+    );
     let catalog = run_mcp_stdio_probe(
         &argv,
         20.0,
