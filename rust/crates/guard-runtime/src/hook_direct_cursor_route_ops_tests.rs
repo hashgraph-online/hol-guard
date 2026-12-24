@@ -220,6 +220,39 @@ fn a_probe_the_edge_does_not_route_to_the_sink_is_a_plain_allow() {
     assert_eq!(probe_response(Some(&json!({}))), ALLOW());
 }
 
+/// A probe held for want of time was never settled. A plain allow for it is
+/// final: the shell check after it cannot rewrite the call, so the user was
+/// asked about a command that runs in the sandbox on a quieter machine.
+#[test]
+fn a_probe_that_ran_out_of_time_names_the_hold() {
+    for reason in [
+        "native_command_extension_evaluation_timed_out",
+        "native_git_execution_context_review",
+        "native_git_helper_context_review",
+    ] {
+        let edge = json!({
+            "containment_route": "none",
+            "result": {"decision": "deny", "minimum_action": "review", "reason_code": reason},
+            "harness_response": {"policy_action": "review", "reason_code": reason},
+        });
+        assert_eq!(
+            probe_response(Some(&edge)),
+            json!({"policy_action": "allow", "reason_code": reason})
+        );
+    }
+    // A review that is Guard's answer stays a plain allow.
+    for reason in [
+        "native_command_review_required",
+        "native_command_extension_evaluation_failed",
+    ] {
+        let edge = json!({
+            "containment_route": "none",
+            "result": {"decision": "deny", "minimum_action": "review", "reason_code": reason},
+        });
+        assert_eq!(probe_response(Some(&edge)), ALLOW(), "{reason}");
+    }
+}
+
 #[test]
 fn a_routed_probe_answer_is_the_edges_own() {
     let routed = json!({

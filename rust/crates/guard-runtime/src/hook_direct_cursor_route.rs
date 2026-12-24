@@ -108,12 +108,22 @@ pub(crate) fn route_name(payload: &Map<String, Value>) -> &'static str {
 /// still reviews the call that runs. The edge falls back to the generic rewrite,
 /// which keeps the receipt rather than the probe's allow, when its probe answer
 /// failed, so only a probe answer counts.
+///
+/// The allow for a probe the edge held only because a check ran out of time
+/// names that hold. It still allows nothing the plain allow does not, and it
+/// tells a caller with a longer budget that the call was never settled.
 pub(crate) fn probe_response(edge: Option<&Value>) -> Value {
     let allow = json!({ "policy_action": "allow" });
     let Some(edge) = edge else {
         return allow;
     };
     if edge.get("containment_route").and_then(Value::as_str) != Some(SINK_ROUTE) {
+        if super::budget_bound_reason(edge).is_some() {
+            return json!({
+                "policy_action": "allow",
+                "reason_code": edge["result"]["reason_code"],
+            });
+        }
         return allow;
     }
     let Some(response) = edge

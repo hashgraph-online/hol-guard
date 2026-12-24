@@ -18,14 +18,15 @@ produces is a matter of where the clock ran out, not of what the policy
 decided, so all three are retried. The ``_failed`` spelling is a real
 evaluation error and is never retried.
 
-A Git read whose configuration probe ran out of time is held under the same
-reason code as one whose checkout really runs a helper. The live hook sends
-that hold on to the daemon, which reviews it again with the bridge's longer
-budget, instead of showing it. The gate's single retry for that hold runs at
-the same longer budget: retried at the hook budget, a loaded runner missed it
-the same way twice and failed ordinary Git reads the live hook allows. A
-checkout that runs a helper is held on both attempts and the case is judged
-on that second hold.
+Two of those holds the live hook does not show. A Git read whose configuration
+probe ran out of time is held under the same reason code as one whose checkout
+really runs a helper, and an extension check that ran out of time is held as
+``native_command_extension_evaluation_timed_out``. The live hook sends both on
+to the daemon, which reviews the call again with the bridge's longer budget
+(``budget_bound_review`` in ``hook_direct_edge.rs``). The gate's single retry
+for them runs at the same longer budget: retried at the hook budget, a loaded
+runner missed it the same way twice and failed ordinary commands the live hook
+allows. A call that is still held on the second attempt is judged on that hold.
 
 ``review`` takes the deadline to review under. ``None`` is the hook budget.
 """
@@ -50,6 +51,8 @@ BUDGET_MISS_REASONS = frozenset({UNAVAILABLE_REASON, REVIEW_DEADLINE_REASON, EXT
 # A Git read held because its configuration could not be settled, possibly in time.
 GIT_CONTEXT_REASONS = frozenset({"native_git_execution_context_review", "native_git_helper_context_review"})
 RETRIED_REASONS = BUDGET_MISS_REASONS | GIT_CONTEXT_REASONS
+# The holds the live hook hands to the daemon instead of showing.
+DAEMON_REVIEWED_REASONS = GIT_CONTEXT_REASONS | {EXTENSION_TIMEOUT_REASON}
 # The budget the hook bridge gives the daemon for a `PreToolUse` it hands on
 # (`DAEMON_BUDGET` in `rust/crates/guard-runtime/src/bounded_hook_bridge.rs`).
 DAEMON_BUDGET_SECONDS = 5.0
@@ -193,9 +196,9 @@ def review_with_unavailable_retry(
     if on_retry is not None:
         # The caller judges approval rows, and the interrupted attempt may have queued one.
         on_retry()
-    # A held Git read goes to the daemon's budget, as the live hook sends it; a
+    # A hold the live hook hands on goes to the daemon's budget; any other
     # missed budget is retried at the same hook budget it missed.
-    deadline = time.monotonic() + DAEMON_BUDGET_SECONDS if reason in GIT_CONTEXT_REASONS else None
+    deadline = time.monotonic() + DAEMON_BUDGET_SECONDS if reason in DAEMON_REVIEWED_REASONS else None
     retried, detail = _timed(review, deadline)
     if retried.get("reason_code") in BUDGET_MISS_REASONS:
         warnings.warn(
