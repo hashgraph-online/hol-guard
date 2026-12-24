@@ -24,6 +24,17 @@ export function usageNumber(value: number): string {
   return value >= 1_000_000 ? compact.format(value) : exact.format(value);
 }
 
+/** What a chat went on with after a summary and how much of all input that was, or null when no summary ran. */
+export function afterSummary(totals: UsageTotals): { size: number; share: number } | null {
+  const tokens = totals.after_summary_tokens ?? 0;
+  const requests = totals.after_summary_requests ?? 0;
+  const input = totals.uncached_input_tokens + totals.cached_input_tokens + totals.cache_write_tokens;
+  const share = input > 0 ? Math.floor(100 * tokens / input) : 0;
+  if (!requests || !share) return null;
+  const size = Math.floor(tokens / requests);
+  return { size: size < 10_000 ? size : Math.round(size / 1_000) * 1_000, share };
+}
+
 export function listNames(names: string[]): string {
   const shown = names.map((name) => NAMES[name] ?? name);
   return shown.length > 1 ? shown.slice(0, -1).join(", ") + " or " + shown[shown.length - 1] : shown.join("");
@@ -43,6 +54,7 @@ function ToolCard({ week, today, days }: { week: UsageTool; today: UsageTool | u
   if (!week.sessions) {
     return <article className="cigar-card cigar-usage-card"><h3>{name}</h3><p>No sessions in the last {days} days.</p></article>;
   }
+  const restart = afterSummary(week.totals);
   return <article className="cigar-card cigar-usage-card" aria-label={name + " usage"}>
     <h3>{name}<span>{exact.format(week.sessions)} {week.sessions === 1 ? "session" : "sessions"}</span></h3>
     <table className="cigar-usage-table">
@@ -50,6 +62,7 @@ function ToolCard({ week, today, days }: { week: UsageTool; today: UsageTool | u
       <tbody>{ROWS.map(([field, label]) => <tr key={field}><th scope="row">{label}</th>
         <Cell value={today?.totals[field] ?? 0} /><Cell value={week.totals[field]} /></tr>)}</tbody>
     </table>
+    {restart ? <p className="cigar-usage-foot">After a summary, a chat went on with about {exact.format(restart.size)} tokens, and each request sent them again: {restart.share}% of all input. That part is the summary, your instruction files, and the skills and tools the app loads. A new chat starts without the summary.</p> : null}
     {week.recent.length ? <details className="cigar-usage-recent">
       <summary>Latest sessions</summary>
       <ul>{week.recent.map((session, index) => <li key={index}>

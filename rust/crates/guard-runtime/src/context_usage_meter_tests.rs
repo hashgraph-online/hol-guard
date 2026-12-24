@@ -8,6 +8,9 @@ use serde_json::{json, Value};
 use super::text::{grouped, render};
 use super::{scan, summarize, Files, CACHE_NAME};
 
+#[path = "context_usage_meter_after_summary_tests.rs"]
+mod after_summary;
+
 struct Homes {
     _root: tempfile::TempDir,
     home: PathBuf,
@@ -109,7 +112,8 @@ fn codex_rollout_counts_requests_compactions_and_the_model() {
     assert_eq!(
         codex["totals"],
         json!({"uncached_input_tokens": 400, "cached_input_tokens": 1800, "cache_write_tokens": 0,
-            "output_tokens": 120, "requests": 2, "compactions": 1})
+            "output_tokens": 120, "requests": 2, "compactions": 1,
+            "after_summary_tokens": 0, "after_summary_requests": 0})
     );
     assert_eq!(codex["recent"][0]["model"], "gpt-test");
     assert_eq!(codex["recent"][0]["folder"], "beta");
@@ -144,7 +148,8 @@ fn claude_code_counts_one_response_once_even_when_it_is_logged_again() {
     assert_eq!(
         tool["totals"],
         json!({"uncached_input_tokens": 9, "cached_input_tokens": 310, "cache_write_tokens": 10,
-            "output_tokens": 18, "requests": 4, "compactions": 1})
+            "output_tokens": 18, "requests": 4, "compactions": 1,
+            "after_summary_tokens": 0, "after_summary_requests": 0})
     );
     assert_eq!(tool["recent"][0]["model"], "claude-test");
     assert_eq!(tool["recent"][0]["folder"], "alpha");

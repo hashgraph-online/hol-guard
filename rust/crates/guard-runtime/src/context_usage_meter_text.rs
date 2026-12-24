@@ -95,6 +95,7 @@ fn meter(state: &Value, lines: &mut Vec<String>) {
                 grouped(int(&week, field))
             ));
         }
+        after_summary(&week, lines);
     }
     let names: Vec<String> = list(state, "unread")
         .iter()
@@ -109,6 +110,47 @@ fn meter(state: &Value, lines: &mut Vec<String>) {
     lines.push(format!(
         "Guard does not read usage records from {unread}, so they are not counted here."
     ));
+}
+
+/// A size to the nearest thousand once it is large enough for that.
+fn rounded(size: u64) -> u64 {
+    if size < 10_000 {
+        size
+    } else {
+        (size + 500) / 1_000 * 1_000
+    }
+}
+
+/// What each request sends again because the chat went on with it after a
+/// summary. Only counts from the records, no estimate.
+fn after_summary(week: &Value, lines: &mut Vec<String>) {
+    let (tokens, requests) = (
+        int(week, "after_summary_tokens"),
+        int(week, "after_summary_requests"),
+    );
+    let input: u64 = [
+        "uncached_input_tokens",
+        "cached_input_tokens",
+        "cache_write_tokens",
+    ]
+    .iter()
+    .map(|field| int(week, field))
+    .sum();
+    if requests == 0 || input == 0 {
+        return;
+    }
+    let share = tokens.saturating_mul(100) / input;
+    if share == 0 {
+        return;
+    }
+    lines.push(format!(
+        "  After a summary, a chat went on with about {} tokens, and each request sent them again: {share}% of all input.",
+        grouped(rounded(tokens / requests))
+    ));
+    lines.push(
+        "  That part is the summary, your instruction files, and the skills and tools the app loads. A new chat starts without the summary."
+            .to_owned(),
+    );
 }
 
 fn savings(report: &Value, lines: &mut Vec<String>) {
