@@ -419,3 +419,6 @@ fn historical_runner_envelope_rejects_nested_depth_and_collection_width() {
             .expect("reset");
     }
 }
+
+#[path = "guard_store_workspace_fix_verify_busy_tests.rs"]
+mod busy;

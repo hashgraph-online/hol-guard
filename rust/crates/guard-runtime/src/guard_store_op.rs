@@ -17,19 +17,21 @@ use guard_contracts::{
     GUARD_STORE_REQUEST_SCHEMA, GUARD_STORE_RESULT_SCHEMA,
 };
 use guard_policy_snapshot::digest_bytes;
-use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::context_digest_json::write_canonical_json_with_limit;
 use crate::guard_store_approval_backfill;
 use crate::guard_store_args::Args;
 use crate::guard_store_connect as connect;
-use crate::guard_store_db::{exec, query_all, query_one, text, StoreError, StoreResult};
+use crate::guard_store_db::{StoreError, StoreResult};
 use crate::guard_store_native_review_queue as native_review_queue;
 use crate::guard_store_op_dispatch::dispatch;
 use crate::guard_store_op_kind::{method_kind, Kind};
-use crate::guard_store_outbox_identity::payload_digest;
 use crate::guard_store_receipt_rollups as receipt_rollups;
+
+#[path = "guard_store_op_transaction.rs"]
+mod transaction;
+pub(crate) use transaction::outbox_generation;
 
 pub(crate) const MAX_BUSY_TIMEOUT_MS: u64 = 600_000;
 const CACHE_SIZE_KIB: i64 = 256 * 1024;
@@ -328,7 +330,17 @@ fn evaluate_mode(
     let writes = kind == Kind::Write;
     let initial_changes = connection.total_changes();
     match kind {
-        Kind::Write => connection.execute_batch("BEGIN IMMEDIATE")?,
+        Kind::Write => {
+            if !transaction::begin_write(
+                &connection,
+                method,
+                &request.method,
+                &args,
+                busy_timeout_ms,
+            )? {
+                return Ok((Value::Bool(false), None));
+            }
+        }
         Kind::Snapshot => connection.execute_batch("BEGIN")?,
         Kind::Read => {}
     }
@@ -370,7 +382,7 @@ fn evaluate_mode(
         settle_staged(false);
         connection.execute_batch("ROLLBACK")?;
     } else {
-        let committed = finalize_and_commit(&connection, writes);
+        let committed = transaction::finalize_and_commit(&connection, writes);
         settle_staged(committed.is_ok());
         committed?;
         *committed_write |= writes;
@@ -429,74 +441,6 @@ fn apply_pragmas(
         connection.pragmas_mut().base_applied = true;
     }
     Ok(())
-}
-
-/// Finalize empty trigger-written payload digests, then commit.
-fn finalize_and_commit(connection: &Connection, in_transaction: bool) -> StoreResult<()> {
-    let pending = query_one(
-        connection,
-        "select 1 as present from guard_review_outbox_events where payload_hash = '' limit 1",
-        &[],
-    )?
-    .is_some();
-    if pending && !in_transaction {
-        connection.execute_batch("BEGIN IMMEDIATE")?;
-    }
-    if pending {
-        finalize_payload_hashes(connection)?;
-    }
-    if in_transaction || pending {
-        connection.execute_batch("COMMIT")?;
-    }
-    Ok(())
-}
-
-fn finalize_payload_hashes(connection: &Connection) -> StoreResult<()> {
-    let null = Value::Null;
-    let rows = query_all(
-        connection,
-        "select stream_sequence, payload_json, oauth_source, oauth_subject_hash, \
-         workspace_id, machine_id, machine_installation_id \
-         from guard_review_outbox_events where payload_hash = ''",
-        &[],
-    )?;
-    for row in &rows {
-        let field = |name: &str| row.get(name).unwrap_or(&null);
-        let digest = payload_digest(
-            text(row, "payload_json"),
-            [
-                field("oauth_source"),
-                field("oauth_subject_hash"),
-                field("workspace_id"),
-                field("machine_id"),
-                field("machine_installation_id"),
-            ],
-        );
-        exec(
-            connection,
-            "update guard_review_outbox_events set payload_hash = ? where stream_sequence = ?",
-            &[Value::from(digest), field("stream_sequence").clone()],
-        )?;
-    }
-    Ok(())
-}
-
-pub(crate) fn outbox_generation(connection: &Connection) -> StoreResult<i64> {
-    let table = query_one(
-        connection,
-        "select 1 as present from sqlite_master \
-         where type = 'table' and name = 'guard_review_outbox_wake_state'",
-        &[],
-    )?;
-    if table.is_none() {
-        return Ok(0);
-    }
-    Ok(query_one(
-        connection,
-        "select generation from guard_review_outbox_wake_state where singleton = 1",
-        &[],
-    )?
-    .map_or(0, |row| crate::guard_store_db::int(&row, "generation")))
 }
 
 #[cfg(test)]

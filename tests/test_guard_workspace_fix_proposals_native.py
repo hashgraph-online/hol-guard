@@ -358,3 +358,41 @@ def test_no_pending_proposals_still_refuses_a_malformed_latest_run(monkeypatch: 
         "workspace_fix_verification_pending",
         "latest_workspace_assessment_run",
     ]
+
+
+def test_prebegin_no_write_refusal_keeps_historical_runner_limit_behavior(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard import native_runner_authority as runner
+
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
+    run = {"run_id": "r2", "snapshot_digest": "e" * 64, "started_at_ms": 1, "coverage": {}, "findings": []}
+    monkeypatch.setattr(assessments, "latest_assessed_run", lambda *_args: run)
+
+    def exceeds_limit(*_args: object, **_kwargs: object) -> dict[str, object]:
+        raise runner.NativeRunnerAuthorityError("native_runner_authority_request_too_large")
+
+    monkeypatch.setattr(runner, "native_runner_authority", exceeds_limit)
+    pending = {
+        "proposal_id": "p1",
+        "ecosystem": "npm",
+        "package_name": "left-pad",
+        "fix_version": "1.3.0",
+        "advisory_ids": '["GHSA-1"]',
+        "rule_ids": "[]",
+        "snapshot_digest": "d" * 64,
+        "applied_at_ms": 4,
+        "state": "applied",
+        "verification_run_id": None,
+    }
+    # A positive probe, then an authenticated before-BEGIN refusal. The old
+    # runner's explicit bound failure leaves the proposal list readable and
+    # does not send its settlement write.
+    listed_row = _row(state="applied", diff_text=None, applied_at_ms=4)
+    store = _Store([True, False, {"items": [pending], "next": None}, {"items": [listed_row], "next": None}])
+    listed = fixes.list_proposals(store, KEYS, now_ms=40)
+    assert len(listed) == 1 and listed[0]["proposal_id"] == "p1" and listed[0]["state"] == "applied"
+    assert [method for method, _args in store.calls] == [
+        "workspace_fix_verification_pending",
+        "verify_workspace_fix_proposals",
+        "list_workspace_fix_proposals_to_verify",
+        "list_workspace_fix_proposals",
+    ]
