@@ -284,3 +284,51 @@ def exercise_real_settings_view(tmp_path, monkeypatch, *, current):
 
 def test_real_current_settings_view(native_hook_force, tmp_path, monkeypatch):
     exercise_real_settings_view(tmp_path, monkeypatch, current=True)
+
+
+@pytest.mark.parametrize("case", ["baseline", "watch", "managed-custom"])
+def test_cli_explain_preserves_standalone_risks_when_dashboard_view_is_invalid(
+    native_hook_force, tmp_path, monkeypatch, case
+):
+    from codex_plugin_scanner.guard.cli.commands_support_runtime_policy import _guard_settings_explain_payload
+    from codex_plugin_scanner.guard.harness_posture import harness_posture_summary
+
+    config = GuardConfig(guard_home=tmp_path / "guard", workspace=None)
+    if case == "watch":
+        config = replace(config, protection_posture="watch", mode="observe", harness_postures={"codex": "protected"})
+    elif case == "managed-custom":
+        config = replace(
+            config,
+            protection_posture="protected",
+            protection_posture_explicit=True,
+            security_level="custom",
+            managed_locked_settings=("security_level",),
+            risk_actions={"network_egress": "block"},
+            harness_risk_actions={"codex": {"network_egress": "allow"}},
+            harness_postures={"codex": "extra_careful"},
+        )
+    expected = bridge._legacy(config)["risk_actions"]
+    summary = harness_posture_summary(config)
+    calls = []
+
+    def malformed(op, fields, *, feature):
+        calls.append(op)
+        # Display rows alone are malformed; the standalone risk and posture reads still work.
+        return {
+            "baseline": config.protection_posture,
+            "risk_actions": expected,
+            "harness_postures_effective": {},
+            "harness_posture_status": [],
+            "harness_postures_locked": False,
+        }
+
+    monkeypatch.setattr(bridge, "resolve_optional_guard_config", malformed)
+    with pytest.raises(ConfigFileTrustError):
+        bridge.settings_policy_view(config)
+    assert calls == ["settings_policy_view"]
+
+    actual = _guard_settings_explain_payload(config)
+    assert actual["effective_risk_actions"] == expected
+    assert actual["protection_posture"] == config.protection_posture
+    assert all(actual[key] == value for key, value in summary.items())
+    assert calls == ["settings_policy_view"], "explanation must not retry the combined view"

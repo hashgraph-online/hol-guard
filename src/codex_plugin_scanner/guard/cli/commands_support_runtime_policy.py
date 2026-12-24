@@ -168,6 +168,7 @@ def _guard_settings_payload(config: GuardConfig) -> dict[str, object]:
 
 
 def _guard_settings_explain_payload(config: GuardConfig) -> dict[str, object]:
+    from ..config import _effective_risk_actions
     from ..harness_posture import harness_posture_summary
     from ..protection_posture import (
         posture_help,
@@ -175,7 +176,8 @@ def _guard_settings_explain_payload(config: GuardConfig) -> dict[str, object]:
         protection_status_fields,
     )
 
-    effective = editable_guard_settings(config).get("risk_actions") or {}
+    # The read-only explanation must not depend on editable dashboard rows.
+    effective = _effective_risk_actions(config)
     status = protection_status_fields(posture=config.protection_posture, mode=config.mode)
     return {
         "generated_at": _now(),
