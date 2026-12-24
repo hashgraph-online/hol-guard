@@ -8,6 +8,8 @@ real release but not one this app can install, so it is not offered yet.
 
 from __future__ import annotations
 
+import queue
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +27,9 @@ MISSING_BUILD_TTL_SECONDS = 60.0
 # The dashboard gives up on the whole status reply after ten seconds.
 LOOKUP_BUDGET_SECONDS = 3.0
 MAX_CORE_BUILD_LOOKUPS = 3
+# GitHub answers for an uploaded file by redirecting to its storage, and with
+# "not found" otherwise, so the redirect is the answer and is not followed.
+_UPLOADED_REDIRECT = 302
 
 VersionCheck = dict[str, object]
 CoreBuildLookup = Callable[[str], bool | None]
@@ -32,27 +37,48 @@ CoreBuildLookup = Callable[[str], bool | None]
 _ANSWERS = AlphaTagAnswers(missing_ttl=MISSING_BUILD_TTL_SECONDS)
 
 
-def lookup_core_build(url: str, network_policy: ManagedNetworkPolicy | None, *, deadline: float) -> bool | None:
-    """Ask whether the Core build at ``url`` and its manifest are uploaded.
-
-    The two are separate uploads and an update needs both. True when both are
-    there, False when either is not, None when that could not be learned.
-    """
-
+def _ask(url: str, network_policy: ManagedNetworkPolicy | None, deadline: float) -> bool | None:
     for name in (f"{url}.json", url):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return None
         request = urllib.request.Request(name, headers={"User-Agent": CORE_UPDATER_USER_AGENT}, method="HEAD")
         try:
-            with managed_urlopen(request, timeout=remaining, policy=network_policy):
+            with managed_urlopen(request, timeout=remaining, policy=network_policy, allow_redirects=False):
                 pass
         except urllib.error.HTTPError as error:
             with error:
+                if error.code == _UPLOADED_REDIRECT:
+                    continue
                 return False if error.code == 404 else None
         except (ManagedNetworkError, OSError, TimeoutError, urllib.error.URLError):
             return None
     return True
+
+
+def lookup_core_build(url: str, network_policy: ManagedNetworkPolicy | None, *, deadline: float) -> bool | None:
+    """Ask whether the Core build at ``url`` and its manifest are uploaded.
+
+    The two are separate uploads and an update needs both. True when both are
+    there, False when either is not, None when that could not be learned by
+    ``deadline``. A network timeout only bounds one step of a request, so the
+    requests run on their own thread and the caller stops waiting on time.
+    """
+
+    answers: queue.SimpleQueue[bool | None] = queue.SimpleQueue()
+
+    def work() -> None:
+        answer: bool | None = None
+        try:
+            answer = _ask(url, network_policy, deadline)
+        finally:
+            answers.put(answer)
+
+    threading.Thread(target=work, name="core-build-lookup", daemon=True).start()
+    try:
+        return answers.get(timeout=max(0.0, deadline - time.monotonic()))
+    except queue.Empty:
+        return None
 
 
 def core_build_checker(network_policy: ManagedNetworkPolicy | None) -> CoreBuildLookup:

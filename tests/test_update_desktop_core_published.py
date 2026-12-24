@@ -6,9 +6,11 @@ import email.message
 import threading
 import time
 import urllib.error
-from collections.abc import Callable, Mapping
+import urllib.request
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -24,6 +26,7 @@ from codex_plugin_scanner.guard.cli import (
 )
 from codex_plugin_scanner.guard.cli.update_alpha_tag_lookup import AlphaTagAnswers, fail_closed_alpha_checker
 from codex_plugin_scanner.guard.cli.update_outcome_copy import already_current_update_message
+from codex_plugin_scanner.no_redirect import RejectRedirects
 
 _LOOKUP = published.lookup_core_build
 _LINUX = "x86_64-unknown-linux-gnu"
@@ -222,7 +225,7 @@ def _soon() -> float:
 def test_the_lookup_asks_for_the_files_the_update_downloads(
     monkeypatch: pytest.MonkeyPatch, version: str, tag: str
 ) -> None:
-    opened = MagicMock(side_effect=lambda *_args, **_kwargs: nullcontext())
+    opened = MagicMock(side_effect=lambda *_args, **_kwargs: (_ for _ in ()).throw(_http_error(302)))
     monkeypatch.setattr(published, "managed_urlopen", opened)
     url = update_desktop_core.core_build_url(version)
 
@@ -231,6 +234,7 @@ def test_the_lookup_asks_for_the_files_the_update_downloads(
     requests = [call.args[0] for call in opened.call_args_list]
     assert [request.get_method() for request in requests] == ["HEAD", "HEAD"]
     assert [request.full_url for request in requests] == [f"{url}.json", url]
+    assert all(call.kwargs["allow_redirects"] is False for call in opened.call_args_list)
 
 
 def _http_error(code: int) -> Exception:
@@ -241,7 +245,8 @@ def _http_error(code: int) -> Exception:
     ("replies", "expected"),
     [
         ([_http_error(404)], False),
-        ([nullcontext(), _http_error(404)], False),
+        ([_http_error(302), _http_error(404)], False),
+        ([_http_error(302), _http_error(302)], True),
         ([_http_error(503)], None),
         ([nullcontext(), TimeoutError()], None),
     ],
@@ -252,6 +257,74 @@ def test_only_a_not_found_reply_means_the_build_is_missing(
     monkeypatch.setattr(published, "managed_urlopen", MagicMock(side_effect=replies))
 
     assert _LOOKUP("https://example.test/build", None, deadline=_soon()) is expected
+
+
+@pytest.fixture
+def slow_redirects() -> Iterator[tuple[str, list[str]]]:
+    """Serve a chain in which every reply is slow and redirects once more."""
+    asked: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_HEAD(self) -> None:
+            asked.append(self.path)
+            time.sleep(0.2)
+            self.send_response(302)
+            self.send_header("Location", f"{self.path}x")
+            self.end_headers()
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("localhost", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://localhost:{server.server_port}/build", asked
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _open_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Use the real opener's redirect handling on a plain test address."""
+
+    def opener(request: urllib.request.Request, *, timeout: float, policy: object, allow_redirects: bool) -> object:
+        handlers = [] if allow_redirects else [RejectRedirects()]
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), *handlers).open(request, timeout=timeout)
+
+    monkeypatch.setattr(published, "managed_urlopen", opener)
+
+
+def test_a_redirect_is_the_answer_and_is_not_followed(
+    monkeypatch: pytest.MonkeyPatch, slow_redirects: tuple[str, list[str]]
+) -> None:
+    url, asked = slow_redirects
+    _open_plainly(monkeypatch)
+
+    assert _LOOKUP(url, None, deadline=_soon()) is True
+    assert asked == ["/build.json", "/build"]
+
+
+def test_a_slow_reply_cannot_outlast_the_whole_budget(
+    monkeypatch: pytest.MonkeyPatch, slow_redirects: tuple[str, list[str]]
+) -> None:
+    url, _asked = slow_redirects
+    _open_plainly(monkeypatch)
+    started = time.monotonic()
+
+    # The first reply fits the budget, the second does not.
+    assert _LOOKUP(url, None, deadline=started + 0.3) is None
+    assert time.monotonic() - started < 2
+
+
+def test_a_request_that_ignores_its_timeout_does_not_hold_the_caller(monkeypatch: pytest.MonkeyPatch) -> None:
+    release = threading.Event()
+    monkeypatch.setattr(published, "managed_urlopen", lambda *_args, **_kwargs: release.wait(10) and nullcontext())
+    started = time.monotonic()
+    try:
+        assert _LOOKUP("https://example.test/build", None, deadline=started + 0.1) is None
+        assert time.monotonic() - started < 2
+    finally:
+        release.set()
 
 
 def test_nothing_is_asked_once_the_time_budget_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
