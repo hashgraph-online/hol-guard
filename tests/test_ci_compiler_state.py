@@ -111,12 +111,12 @@ def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("built", "has_state"), [("fast", True), ("ordinary", False), ("nothing", False)])
-def test_trim_reports_whether_there_is_state_to_save(tmp_path: Path, capsys, built: str, has_state: bool) -> None:
+def test_the_warmer_fails_when_a_build_leaves_no_state(tmp_path: Path, capsys, built: str, has_state: bool) -> None:
     if built != "nothing":
         _state(tmp_path)
         if built == "fast":
             (tmp_path / "incremental/guard-1").mkdir()
-    assert compiler_state.main(["trim", "--directory", str(tmp_path)]) == 0
+    assert compiler_state.main(["trim", "--directory", str(tmp_path)]) == (0 if has_state else 1)
     assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n"
 
 

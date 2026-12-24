@@ -116,9 +116,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     arguments = parser.parse_args(argv)
     if arguments.command == "trim":
         removed = trim(arguments.directory)
-        if removed is None:
-            print("::warning::The build left no compiler state, so none is saved.", file=sys.stderr)
         print(f"saved={str(removed is not None).lower()}")
+        if removed is None:
+            # Pull requests would keep using an older state with nobody noticing.
+            print("::error::The build left no compiler state to save.", file=sys.stderr)
+            return 1
         return 0
     name = artifact_name(arguments.family, os.environ)
     print(f"name={name}")

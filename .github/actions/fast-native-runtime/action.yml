@@ -50,7 +50,8 @@ runs:
         if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
         if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
         "$PYTHON" scripts/ci/fast_native_runtime.py build $BUILD_OPTIONS
-    # The ordinary build that follows a failed fast one leaves no state to save.
+    # The ordinary build that follows a failed fast one leaves no state, which
+    # fails this step so that main notices.
     - name: Save the compiler state for pull requests
       if: inputs.save-state == 'true'
       uses: ./.github/actions/save-compiler-state

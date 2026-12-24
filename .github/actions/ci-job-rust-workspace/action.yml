@@ -42,6 +42,18 @@ runs:
       if: env.HOL_GUARD_CI_BUILD_JOBS != ''
       shell: bash -e {0}
       run: echo "CARGO_BUILD_JOBS=$HOL_GUARD_CI_BUILD_JOBS" >> "$GITHUB_ENV"
+    - name: Name the saved state these tests start from
+      id: state-family
+      shell: bash -e {0}
+      env:
+        CHECK: ${{ inputs.check }}
+      run: |
+        case "$CHECK" in
+          test-command-*) family=rust-tests-command ;;
+          test-core) family=rust-tests-core ;;
+          *) family=rust-tests-runtime ;;
+        esac
+        echo "family=$family" >> "$GITHUB_OUTPUT"
     - name: Restore main's compiler state for these tests
       id: test-state
       # Main and the release pull request keep the compiler cache path.
@@ -52,7 +64,7 @@ runs:
         !startsWith(github.head_ref, 'release-please--')
       uses: ./.github/actions/restore-compiler-state
       with:
-        family: rust-tests-${{ startsWith(inputs.check, 'test-command-') && 'command' || (inputs.check == 'test-core' && 'core' || 'runtime') }}
+        family: ${{ steps.state-family.outputs.family }}
         directory: rust/target/debug
     - name: Install content-addressed compiler cache
       if: >-
