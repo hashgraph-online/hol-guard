@@ -69,7 +69,10 @@ impl Hook<'_> {
     /// Tells the watch what this hook learned, and restarts the publishers
     /// when it was one refusal too many.
     fn observe(&self, outcome: Outcome<'_>) {
-        if !publication_watch::shared().observe(outcome, Instant::now()) {
+        let watch = publication_watch::shared();
+        let now = Instant::now();
+        watch.settle(self.config.guard_home(), now);
+        if !watch.observe(outcome, now) {
             return;
         }
         let guard_home = self.config.guard_home().to_path_buf();

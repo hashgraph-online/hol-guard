@@ -134,3 +134,80 @@ fn a_requested_repair_acts_at_once_but_only_on_a_refusing_guard() {
     assert_eq!(watch.health(start)["state"], "repairing");
     assert!(!watch.repairing(start + REPAIRING));
 }
+
+/// Three refusals in four seconds, as when another process holds the lock.
+fn short_burst(watch: &Watch, start: Instant, at: u64) {
+    assert!(refuse(watch, POSTURE, start, at..at + 4).is_empty());
+}
+
+#[test]
+fn short_bursts_that_each_recover_never_add_up_to_a_stuck_guard() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    for burst in 0..12 {
+        let began = burst * 300;
+        // Hooks answered directly in between never reach the watch.
+        watch.settle_with(at(began), || Some(at(began.saturating_sub(5))));
+        short_burst(&watch, start, began);
+    }
+    watch.settle_with(at(3_400), || Some(at(3_390)));
+    let health = watch.health(at(3_400));
+    assert_eq!(health["state"], "ready");
+    assert_eq!(health["self_repairs"], 0);
+    assert!(!watch.repair_requested(at(3_400)));
+}
+
+#[test]
+fn rare_hooks_still_reveal_publishers_that_stopped() {
+    // Nothing acknowledged at all, or not since the first refusal.
+    for acknowledged in [None, Some(0)] {
+        let watch = Watch::default();
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        let restarted = [10, 310, 610].map(|seconds| {
+            watch.settle_with(at(seconds), || acknowledged.map(at));
+            watch.observe(POSTURE, at(seconds))
+        });
+        assert_eq!(restarted, [false, false, true]);
+    }
+}
+
+#[test]
+fn an_acknowledgement_does_not_excuse_a_fault_still_being_hit() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    let restarted: Vec<u64> = (0..60)
+        .filter(|seconds| {
+            let now = start + Duration::from_secs(*seconds);
+            watch.settle_with(now, || Some(now));
+            watch.observe(POSTURE, now)
+        })
+        .collect();
+    assert_eq!(restarted, [45]);
+}
+
+#[test]
+fn a_recovery_no_hook_reported_ends_the_repair_and_its_backoff() {
+    let watch = Watch::default();
+    let start = Instant::now();
+    let at = |seconds| start + Duration::from_secs(seconds);
+    assert_eq!(refuse(&watch, POSTURE, start, 0..46), [45]);
+    watch.settle_with(at(110), || Some(at(100)));
+    assert_eq!(watch.health(at(110))["state"], "ready");
+    assert_eq!(watch.health(at(110))["self_repairs"], 1);
+    short_burst(&watch, start, 120);
+    watch.settle_with(at(800), || Some(at(790)));
+    assert_eq!(watch.health(at(800))["self_repairs"], 0);
+}
+
+#[test]
+fn the_acknowledgement_is_read_from_the_file_the_publishers_renew() {
+    let home = tempfile::tempdir().unwrap();
+    let now = Instant::now() + Duration::from_secs(1);
+    assert!(acknowledged_at(home.path(), now).is_none());
+    let lane = home.path().join("native-runtime").join("direct-lane");
+    std::fs::create_dir_all(&lane).unwrap();
+    std::fs::write(lane.join("ack.json"), "{}").unwrap();
+    assert!(acknowledged_at(home.path(), now).is_some());
+}

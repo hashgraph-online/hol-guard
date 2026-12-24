@@ -15,6 +15,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use crate::policy_store::policy_store_direct_lane::{
+    DIRECT_LANE_ACK_DIRECTORY, DIRECT_LANE_ACK_FILE_NAME,
+};
+
 /// Refusals in a row, and how long they must have lasted, before a restart.
 /// Publication retries on its own well inside this.
 const STUCK_REFUSALS: u64 = 3;
@@ -28,6 +32,9 @@ const COOLDOWN_MAX: Duration = Duration::from_secs(1_800);
 const STABLE: Duration = Duration::from_secs(600);
 /// How long hooks are told that Guard is repairing itself.
 const REPAIRING: Duration = Duration::from_secs(60);
+/// With no refusal for this long, publishers that have acknowledged their
+/// policy since the last one have recovered.
+const QUIET: Duration = Duration::from_secs(60);
 /// Installed files that disagree stay that way across a restart.
 const NEEDS_REINSTALL: &str = "native_command_program_binding_mismatch";
 
@@ -70,6 +77,8 @@ struct State {
     silent: Streak,
     last_error: Option<String>,
     ready_since: Option<Instant>,
+    /// The latest refusal or restart.
+    troubled_at: Option<Instant>,
     restarts: u32,
     restarted_at: Option<Instant>,
 }
@@ -112,6 +121,39 @@ impl Watch {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Forgets refusals that the publishers have recovered from.
+    ///
+    /// Once the policy is published, most hooks are answered without coming
+    /// here, so no ready hook ends the run. Short faults minutes apart would
+    /// add up to a stuck Guard. The publishers renew their acknowledgement
+    /// only while their policy is current, so one renewed after the last
+    /// refusal is as good as a ready hook. A fault still being hit is left
+    /// alone, whatever the acknowledgement says.
+    pub(in crate::daemon_edge) fn settle(&self, guard_home: &Path, now: Instant) {
+        self.settle_with(now, || acknowledged_at(guard_home, now));
+    }
+
+    fn settle_with(&self, now: Instant, acknowledged_at: impl FnOnce() -> Option<Instant>) {
+        let mut state = self.state();
+        let Some(troubled_at) = state.troubled_at else {
+            return;
+        };
+        let quiet = now.saturating_duration_since(troubled_at);
+        if quiet < QUIET || state.refusing_since().is_none() {
+            return;
+        }
+        let Some(ready_since) = acknowledged_at().filter(|at| *at > troubled_at) else {
+            return;
+        };
+        state.refused = Streak::default();
+        state.silent = Streak::default();
+        state.last_error = None;
+        state.ready_since = Some(ready_since);
+        if quiet >= STABLE {
+            state.restarts = 0;
+        }
+    }
+
     /// Records one outcome; `true` when the publishers must be restarted now.
     pub(in crate::daemon_edge) fn observe(&self, outcome: Outcome<'_>, now: Instant) -> bool {
         let mut state = self.state();
@@ -141,6 +183,7 @@ impl Watch {
             Outcome::Unanswered => state.silent.add(now),
         }
         state.ready_since = None;
+        state.troubled_at = Some(now);
         let cooling = state
             .restarted_at
             .is_some_and(|at| now.saturating_duration_since(at) < cooldown(state.restarts));
@@ -196,12 +239,23 @@ impl Watch {
 fn restarted(state: &mut State, now: Instant) {
     state.restarts = state.restarts.saturating_add(1);
     state.restarted_at = Some(now);
+    state.troubled_at = Some(now);
     // The replacement gets the full wait before it is judged stuck too.
     state.refused = Streak {
         since: Some(now),
         count: 0,
     };
     state.silent = Streak::default();
+}
+
+/// When the publishers last acknowledged that their policy is current.
+fn acknowledged_at(guard_home: &Path, now: Instant) -> Option<Instant> {
+    let path = guard_home
+        .join("native-runtime")
+        .join(DIRECT_LANE_ACK_DIRECTORY)
+        .join(DIRECT_LANE_ACK_FILE_NAME);
+    let written = std::fs::symlink_metadata(path).ok()?.modified().ok()?;
+    now.checked_sub(written.elapsed().ok()?)
 }
 
 fn cooldown(restarts: u32) -> Duration {
@@ -213,7 +267,9 @@ fn cooldown(restarts: u32) -> Duration {
 /// A repair asked for while hooks are refused replaces the processes that
 /// publish their policy, even though the daemon itself answers.
 pub(in crate::daemon_edge) fn repair(guard_home: &Path, answer: &mut Value) {
-    if !shared().repair_requested(Instant::now()) {
+    let now = Instant::now();
+    shared().settle(guard_home, now);
+    if !shared().repair_requested(now) {
         return;
     }
     super::library::restart_publishers(guard_home, "repair_requested");
