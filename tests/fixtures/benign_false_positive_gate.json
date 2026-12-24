@@ -24641,7 +24641,7 @@
         "command": "git status --short > \"status notes.txt\""
       },
       "cwd": "worktree",
-      "expect": "allow_or_review"
+      "expect": "review"
     },
     {
       "id": "errors-into-a-quoted-file-name",
@@ -24659,7 +24659,7 @@
         "command": "python3 tools/report.py 2> \"report errors.txt\""
       },
       "cwd": "worktree",
-      "expect": "allow_or_review"
+      "expect": "review"
     },
     {
       "id": "output-into-an-escaped-file-name",
@@ -24677,7 +24677,7 @@
         "command": "git log -3 --oneline > status\\ notes.txt"
       },
       "cwd": "worktree",
-      "expect": "allow_or_review"
+      "expect": "review"
     },
     {
       "id": "output-appended-to-a-single-quoted-name",
@@ -24695,7 +24695,7 @@
         "command": "git log -1 --oneline >> 'docs/release notes.md'"
       },
       "cwd": "worktree",
-      "expect": "allow_or_review"
+      "expect": "review"
     },
     {
       "id": "neg-quoted-redirect-into-a-startup-file",

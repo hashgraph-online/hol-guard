@@ -15,6 +15,8 @@ use crate::pretool::simple_commands::{commands_and_redirects, Word};
 use crate::shell_structure::extract_heredocs;
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
+use std::io::ErrorKind;
+use std::path::PathBuf;
 
 /// Programs that only read a file they are given, or print their operands.
 const READERS: &[&str] = &[
@@ -22,13 +24,55 @@ const READERS: &[&str] = &[
     "tail", "tr", "uniq", "wc",
 ];
 
+/// As many folders as a command's `cd` steps can lead to and still be read.
+const MAX_FOLDERS: usize = 64;
+
 /// As many bytes as the scan of the commands reads.
 const MAX_COMMAND_BYTES: usize = 8192;
 
 struct Restated {
     text: String,
+    /// The names that `text` spells with a stand-in.
+    renamed: Vec<String>,
+    /// The folder each `cd` enters, or `None` when one is not plain text.
+    entered: Option<Vec<String>>,
+}
+
+impl Restated {
     /// Whether every name in `text` is the one the shell opens.
-    exact: bool,
+    fn exact(&self) -> bool {
+        self.renamed.is_empty()
+    }
+
+    /// Whether a renamed file is a link, or could be one. The stand-in says
+    /// nothing about where a link leads, so such a name is not judged by it.
+    fn opens_a_link(&self, cwd: Option<&str>) -> bool {
+        if self.exact() {
+            return false;
+        }
+        let (Some(cwd), Some(entered)) = (cwd, &self.entered) else {
+            return true;
+        };
+        let mut folders = vec![PathBuf::from(cwd)];
+        for folder in entered {
+            for at in 0..folders.len() {
+                let next = folders[at].join(folder);
+                if !folders.contains(&next) {
+                    folders.push(next);
+                }
+            }
+            if folders.len() > MAX_FOLDERS {
+                return true;
+            }
+        }
+        let is_a_link = |path: PathBuf| match path.symlink_metadata() {
+            Ok(found) => found.is_symlink(),
+            Err(error) => !matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+        };
+        self.renamed
+            .iter()
+            .any(|name| folders.iter().any(|folder| is_a_link(folder.join(name))))
+    }
 }
 
 /// Replace a verdict that asks, or that only says the text could not be
@@ -45,8 +89,10 @@ pub(super) fn rejudge(
     if !failed && raw.minimum_action != "review" {
         return raw;
     }
+    // The `command` of an `apply_patch` call holds a patch, not shell text.
     let Some(command) = super::extract_generic_signals(payload)
         .ok()
+        .filter(|signals| signals.tool_name.as_deref() != Some("apply_patch"))
         .and_then(|signals| signals.command)
     else {
         return raw;
@@ -54,7 +100,7 @@ pub(super) fn rejudge(
     let Some(restated) = bare_targets(&command) else {
         return raw;
     };
-    if !failed && !restated.exact {
+    if !failed && !restated.exact() || restated.opens_a_link(context.cwd) {
         return raw;
     }
     let mut bare = super::payload_with_command(payload, &command, &restated.text);
@@ -64,7 +110,7 @@ pub(super) fn rejudge(
     let mut judged = judge(&bare);
     let unlaunchable = |judged: &PreToolResultV1| {
         judged.minimum_action == "sandbox-required"
-            && !(restated.exact && launches_as_judged(judged, &command, context))
+            && !(restated.exact() && launches_as_judged(judged, &command, context))
     };
     if unlaunchable(&judged) {
         if let Some(fields) = bare.as_object_mut() {
@@ -75,16 +121,23 @@ pub(super) fn rejudge(
         }
         judged = judge(&bare);
         if unlaunchable(&judged) {
-            // The bare spelling would run boxed. The quoted one cannot, so
-            // where it had no approval to give, it now asks.
-            return if failed { reviewed(judged) } else { raw };
+            // The bare spelling would run boxed as ordinary workspace work.
+            // The quoted one cannot, so where it had no approval to give, it
+            // now asks. Work a rule sends to a box of its own keeps its
+            // refusal.
+            let workspace = judged.reason_code == "native_workspace_containment_required";
+            return if failed && workspace {
+                reviewed(judged)
+            } else {
+                raw
+            };
         }
     }
     // An approval already on offer is not taken away by a reading that failed.
     if !failed && judged.reason_code == "native_command_extension_evaluation_failed" {
         return raw;
     }
-    if !restated.exact && matches!(judged.minimum_action.as_str(), "allow" | "warn") {
+    if !restated.exact() && matches!(judged.minimum_action.as_str(), "allow" | "warn") {
         return reviewed(judged);
     }
     judged
@@ -123,7 +176,7 @@ fn bare_targets(text: &str) -> Option<Restated> {
             .program
             .as_ref()
             .is_some_and(|program| READERS.contains(&written(program)));
-        if text.contains(&stand_in) || redirect.input && !reads_data {
+        if unquoted(text).contains(last_part(&stand_in)) || redirect.input && !reads_data {
             return None;
         }
         edits.push((redirect.target.start, redirect.target.end, stand_in.clone()));
@@ -152,6 +205,22 @@ fn bare_targets(text: &str) -> Option<Restated> {
             }
         }
     }
+    let mut entered = Some(Vec::new());
+    for command in &commands {
+        if matches!(written(&command.words[0]), "cd" | "pushd") {
+            let folder = command
+                .words
+                .get(1)
+                .and_then(|word| plain_text(written(word)));
+            match (
+                &mut entered,
+                folder.filter(|folder| !folder.starts_with('-')),
+            ) {
+                (Some(entered), Some(folder)) => entered.push(folder),
+                _ => entered = None,
+            }
+        }
+    }
     edits.sort_by_key(|edit| edit.0);
     let (mut bare_text, mut at) = (String::with_capacity(text.len()), 0);
     for (start, end, name) in edits {
@@ -163,19 +232,24 @@ fn bare_targets(text: &str) -> Option<Restated> {
     bare_text.push_str(&text[at..]);
     Some(Restated {
         text: bare_text,
-        exact: renamed.is_empty(),
+        renamed: renamed.into_iter().map(|(name, _)| name).collect(),
+        entered,
     })
 }
 
 /// `text` with each heredoc blanked byte for byte, so offsets still hold, and
-/// what the heredocs held; `None` when one of them never closes.
+/// what the heredocs held; `None` when one of them never closes, or when a
+/// line of an unquoted one ends in a backslash and so takes in the next line,
+/// which can be the one that closes it.
 fn without_heredocs(text: &str) -> Option<(String, String)> {
     if !text.contains("<<") {
         return Some((text.to_owned(), String::new()));
     }
     let heredocs = extract_heredocs(text);
     let length = text.chars().count();
-    if heredocs.iter().any(|heredoc| heredoc.body_end >= length) {
+    if heredocs.iter().any(|heredoc| {
+        heredoc.body_end >= length || !heredoc.quoted && heredoc.body.contains("\\\n")
+    }) {
         return None;
     }
     let mut outside = String::with_capacity(text.len());
@@ -199,13 +273,20 @@ fn without_heredocs(text: &str) -> Option<(String, String)> {
 
 /// Whether `word` holds the last part of a renamed path, however it is quoted.
 fn names_one(word: &str, renamed: &[(String, String)]) -> bool {
-    let word: String = word
-        .chars()
-        .filter(|value| !matches!(value, '"' | '\'' | '\\'))
-        .collect();
+    let word = unquoted(word);
     renamed
         .iter()
-        .any(|(name, _)| word.contains(name.rsplit('/').next().unwrap_or(name)))
+        .any(|(name, _)| word.contains(&unquoted(last_part(name))))
+}
+
+/// `text` without the characters that quote. A name that holds one itself has
+/// to lose it too before the two are compared.
+fn unquoted(text: &str) -> String {
+    text.replace(['"', '\'', '\\'], "")
+}
+
+fn last_part(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
 }
 
 /// The text a word stands for, or `None` when the shell would expand it or

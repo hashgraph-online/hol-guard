@@ -1,7 +1,10 @@
 use super::*;
 
 fn restated(text: &str) -> Option<(String, bool)> {
-    bare_targets(text).map(|restated| (restated.text, restated.exact))
+    bare_targets(text).map(|restated| {
+        let exact = restated.exact();
+        (restated.text, exact)
+    })
 }
 
 #[test]
@@ -81,7 +84,11 @@ fn a_target_that_is_not_plain_text_stays_as_written() {
         // Two names that would meet, and a stand-in already in use.
         r#"make a > "x y"; make b > "x&y""#,
         r#"cat x_y; make a > "x y""#,
+        r#"cat ./"x_y"; make a > "sub/x y""#,
+        r#"cat x\_y; make a > "x y""#,
         "cat > \"a b\" <<'EOF'\nnever closed",
+        // The backslash takes in the line that would close the text.
+        "cat > \"a b\" <<EOF\nx\\\nEOF\nls\nEOF",
     ] {
         assert_eq!(restated(text), None, "{text}");
     }
@@ -99,8 +106,43 @@ fn a_program_that_could_run_the_file_keeps_the_refusal() {
         r#"cat a > "my steps.sh"; bash ./my\ steps.sh"#,
         r#"cat a > "sub/my steps.sh"; cd sub && . 'my steps.sh'"#,
         r#"cat a > "my steps.sh"; chmod +x "$PWD/my steps.sh""#,
+        r#"cat a > "it's steps.sh"; bash "it's steps.sh""#,
+        r#"cat a > "it's steps.sh"; bash it\'s\ steps.sh"#,
         "cat a > 'my steps.sh'; python3 - <<'E'\nrun('my steps.sh')\nE",
     ] {
         assert_eq!(restated(text), None, "{text}");
     }
+}
+
+/// The stand-in says nothing about where a link leads.
+#[cfg(unix)]
+#[test]
+fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
+    let project = tempfile::tempdir().unwrap();
+    let sub = project.path().join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    std::fs::write(project.path().join("plain notes.txt"), "a").unwrap();
+    std::os::unix::fs::symlink("/srv/elsewhere", project.path().join("my notes.txt")).unwrap();
+    std::os::unix::fs::symlink("/srv/elsewhere", sub.join("sub notes.txt")).unwrap();
+    let cwd = project.path().to_str();
+    let opens = |text: &str| bare_targets(text).unwrap().opens_a_link(cwd);
+    for text in [
+        r#"make check > "my notes.txt""#,
+        r#"make check > "sub/sub notes.txt""#,
+        r#"cd sub && make check > "sub notes.txt""#,
+        r#"cd sub; cd ..; make check > "my notes.txt""#,
+        r#"cd "$D"; make check > "new notes.txt""#,
+    ] {
+        assert!(opens(text), "{text}");
+    }
+    for text in [
+        r#"make check > "plain notes.txt""#,
+        r#"make check > "new notes.txt""#,
+        r#"cd sub && make check > "new notes.txt""#,
+        r#"make check > "notes.txt""#,
+    ] {
+        assert!(!opens(text), "{text}");
+    }
+    let unknown = bare_targets(r#"make check > "new notes.txt""#).unwrap();
+    assert!(unknown.opens_a_link(None));
 }
