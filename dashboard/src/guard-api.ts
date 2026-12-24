@@ -1316,6 +1316,12 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
 
 /** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
 export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
+  if (input === "/v1/browser/drivers/unlisted") {
+    if ((init?.method ?? "GET").toUpperCase() !== "GET" || init?.body != null) {
+      throw new Error("Invalid browser protection API path");
+    }
+    return fetchWithGuardAuth(input, init);
+  }
   if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
@@ -2467,6 +2473,8 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
       },
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
+      plan_name: "HOL Gold",
+      plan_credits: "1,480 of 2,000 included credits left, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,

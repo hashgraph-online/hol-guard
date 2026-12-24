@@ -2,6 +2,7 @@
 //! entry. Readable Python with no reach past the sandbox, no write, delete or
 //! child process may. Anything these screens give no answer for does not.
 
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -37,16 +38,15 @@ static OPEN_CALL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?P<method>(?:\b(?P<receiver>\w+)|\))\s*\.\s*)?\bopen\s*\(")
         .expect("static pattern")
 });
-/// Node has no reach screen, so any way out of plain computing is unanswered.
-static NODE_BEYOND_COMPUTING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(require|import|process|eval|Function|fetch|globalThis|WebSocket|Deno|Bun)\b|[.\x22\x27]\s*constructor\b")
-        .expect("static pattern")
-});
 /// Interpreters whose code no screen reads.
 const UNREAD_INTERPRETERS: [&str; 5] = ["ruby", "perl", "php", "lua", "osascript"];
 
+#[path = "entry_node.rs"]
+mod entry_node;
 #[path = "entry_stdin.rs"]
 mod entry_stdin;
+#[path = "entry_lent_reads.rs"]
+mod lent_reads;
 pub(in crate::pretool) use entry_stdin::{is_interpreter, runs_standard_input};
 
 const SHELLS: [&str; 9] = [
@@ -65,6 +65,89 @@ pub(in crate::pretool) fn keeps_unsafe_inline_code(
                 .any(|found| program_holds(found, context))
     };
     holds(model) || sent_model(model, command_text).is_some_and(|sent| holds(&sent))
+}
+
+/// Whether the command runs one program from its standard input, and every
+/// character of it was read as the interpreter reads it and none of it is
+/// held. No local module may be part of it.
+pub(in crate::pretool) fn reads_fed_code_in_full(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> bool {
+    // The model itself holds no segments when it could not read the heredoc.
+    let Some((_, segments)) = structure(model, context) else {
+        return false;
+    };
+    if unreadable(model, context) {
+        return false;
+    }
+    let programs = assess_programs(model, context, false);
+    let [found] = programs.as_slice() else {
+        return false;
+    };
+    let [program] = found.sources.as_slice() else {
+        return false;
+    };
+    // The Node screen only knows names, so Node code keeps its review here.
+    found.language == Some(Language::Python)
+        && found.complete
+        && reads_as_shown(program)
+        && !program_holds(found, context)
+        && segments.iter().enumerate().all(|(position, segment)| {
+            segment
+                .tokens
+                .iter()
+                .chain(&segment.executable)
+                .filter(|word| word.contains('/') && is_an_interpreter(Path::new(word)))
+                .all(|program| leads_to_an_installed_interpreter(program, position == 0, context))
+        })
+}
+
+fn is_an_interpreter(program: &Path) -> bool {
+    program
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("python"))
+}
+
+/// Whether `program`, named like an interpreter by its path, is one that was
+/// installed. A file of the workspace or of a temporary folder may take the
+/// code for something else, and so may one that cannot be looked at. The link
+/// a virtual environment holds leads to a real one. A relative path is only
+/// followed from the folder the command starts in.
+fn leads_to_an_installed_interpreter(
+    program: &str,
+    starts_there: bool,
+    context: PathContext<'_>,
+) -> bool {
+    use super::super::workspace_contained::{sandbox_directory, scratch};
+    let (Some(workspace), Some(cwd)) = (sandbox_directory(context), context.cwd) else {
+        return false;
+    };
+    if !program.starts_with('/') && !starts_there {
+        return false;
+    }
+    let workspace = workspace.canonicalize().unwrap_or(workspace);
+    Path::new(cwd)
+        .join(program)
+        .canonicalize()
+        .is_ok_and(|real| {
+            is_an_interpreter(&real)
+                && !real.starts_with(&workspace)
+                && !scratch::in_temporary(&real)
+        })
+}
+
+/// Whether an interpreter splits and decodes `program` as the screens do. It
+/// folds a full-width `ｅｘｅｃ` to `exec`, takes a comment for the encoding of
+/// the rest, and ends lines in more places than a newline.
+fn reads_as_shown(program: &str) -> bool {
+    program
+        .bytes()
+        .all(|byte| matches!(byte, b'\n' | b'\t' | b' '..=b'~'))
+        && !super::python_path_entries::prose::other_encoding(program)
+        && !program.contains("<!--")
+        && !program.contains("-->")
 }
 
 /// Whether an interpreter is given code in the command or on its standard
@@ -214,6 +297,19 @@ fn call_arguments(text: &str) -> Option<Vec<&str>> {
     None
 }
 
+/// Whether Python folds a letter of `program` to a plain one, as it does a
+/// full-width `ｅｘｅｃ` to `exec`, so a screen misses the name.
+fn spells_ascii_otherwise(program: &str) -> bool {
+    program
+        .chars()
+        .filter(|character| !character.is_ascii())
+        .any(|character| {
+            unicode_normalization::UnicodeNormalization::nfkc(std::iter::once(character)).any(
+                |folded| folded == '_' || character.is_alphabetic() && folded.is_ascii_alphabetic(),
+            )
+        })
+}
+
 fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
     if found.names_network || found.credential_store || !found.complete {
         return true;
@@ -225,14 +321,15 @@ fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
         Some(Language::Python) => {
             let workspace = super::super::workspace_contained::sandbox_directory(context);
             let graph = host_reach::Graph::of(&found.sources).within(workspace.as_deref());
-            host_reach::python_reaches_host(program, &graph)
+            spells_ascii_otherwise(program)
+                || host_reach::python_reaches_host(&lent_reads::as_local(program), &graph)
                 || PYTHON_CHANGES.is_match(program)
                 || opens_to_write(program)
                 || found.sources[1..].iter().any(|source| {
                     host_reach::python_reaches_host_beyond_library_text(source, &graph)
                 })
         }
-        Some(Language::Node) => NODE_BEYOND_COMPUTING.is_match(program),
+        Some(Language::Node) => entry_node::does_more_than_compute(program),
         None => true,
     }
 }

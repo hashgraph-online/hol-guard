@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 from pathlib import Path
 from typing import TextIO
 
@@ -29,19 +30,26 @@ def _read_text(path: Path, what: str) -> str:
         raise BuilderError("input_encoding", f"The {what} must be UTF-8 JSON.") from exc
 
 
-def native_browser_request(request: dict[str, object], *, code: str) -> dict[str, object]:
-    from ..native_runtime import _run_native_process, native_runtime_status
+def _runtime_path() -> Path:
+    from ..native_runtime import native_runtime_status
 
     status = native_runtime_status()
     if not status.available or not status.compatible or status.identity is None:
         raise BuilderError(
             "native_runtime_unavailable", "The HOL Guard native runtime is required for browser drivers."
         )
+    return status.identity.path
+
+
+def native_browser_request(request: dict[str, object], *, code: str) -> dict[str, object]:
+    from ..native_runtime import _run_native_process
+
+    runtime = _runtime_path()
     line = json.dumps(request, separators=(",", ":"))
     if len(line.encode("utf-8")) + 1 > _MAX_REQUEST_BYTES:
         raise BuilderError("input_too_large", "The request is larger than the native runtime accepts (4 MiB).")
     output = _run_native_process(
-        status.identity.path,
+        runtime,
         ("browser-driver", "--stdin"),
         input_text=line + "\n",
         timeout_seconds=_NATIVE_TIMEOUT_SECONDS,
@@ -75,6 +83,35 @@ def gate_rows_path(output: Path, gate_output: Path | None) -> Path:
         return gate_output
     stem = output.name.removesuffix(".json")
     return output.with_name(f"{stem}.gate-rows.json")
+
+
+def run_live_browser_draft(args: argparse.Namespace) -> int:
+    """Hand ``--from-tools`` to the native drafter with the terminal attached; it asks and writes the files."""
+    if not args.browser or args.output is None or args.input is not None:
+        raise BuilderError("browser_source", "--from-tools needs --browser and --output, and takes no --input.")
+    words = [str(_runtime_path()), "browser-driver", "draft"]
+    for flag, value in (
+        ("--command", args.from_tools),
+        ("--output", args.output),
+        ("--gate-output", args.gate_output),
+        ("--slug", args.slug),
+        ("--server", args.server),
+        ("--name", args.name),
+        ("--publisher", args.publisher_name or args.publisher),
+        ("--package", args.package),
+    ):
+        if value is not None:
+            words += [flag, str(value)]
+    if args.json:
+        words.append("--json")
+    with subprocess.Popen(words) as drafter:
+        while True:
+            try:
+                return drafter.wait()
+            except KeyboardInterrupt:
+                # Ctrl-C reaches the drafter too. It stops the server it started before it exits,
+                # so it is waited for and never killed.
+                continue
 
 
 def generate_browser_draft(args: argparse.Namespace) -> dict[str, object]:

@@ -64,10 +64,9 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
     )
     restore = next(step for step in steps if step.get("id") == "runtime-cache")
     key = restore["with"]["key"]
-    assert "hashFiles('rust/**', 'integrations/cigar/**', 'contributions/**', 'contracts/**', 'spec/**'" in key
+    assert key.endswith("-${{ steps.runtime-platform.outputs.sources }}")
     assert "env.CARGO_PROFILE_RELEASE_LTO" in key
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
-    assert key.endswith("'!rust/target/**') }}")
 
 
 def test_runtime_preserves_the_compiler_cache_on_release_hits_and_misses() -> None:
@@ -113,4 +112,4 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     assert "RUSTC_WRAPPER" not in build["env"]
     assert "if" not in run
     assert "windows_native_tests.py run" in run["run"]
-    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 12
+    assert sum(len(target.runs) for targets in SUITES.values() for target in targets) == 13

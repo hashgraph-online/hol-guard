@@ -4,16 +4,11 @@
 
 from __future__ import annotations
 
-import base64
 import errno
-import hashlib
-import hmac
-import json
 import os
 import socket
 import sys
 import threading
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,7 +21,6 @@ from ..runtime.surface_server import GuardSurfaceRuntime
 from ..runtime_health.diagnostics import DaemonDiagnostics
 from ..store import GuardStore
 
-_LOCAL_DASHBOARD_SESSION_REFRESH_GRACE_SECONDS = 7 * 24 * 60 * 60
 _DEFAULT_HEADLESS_CLOUD_SYNC_INTERVAL_SECONDS = 30.0
 _PLUGIN_TELEMETRY_FIRST_CHECK_SECONDS = 300.0
 _PLUGIN_TELEMETRY_CHECK_INTERVAL_SECONDS = 6 * 60 * 60.0
@@ -184,43 +178,6 @@ class _GuardDaemonHTTPServer:
         )
 
 
-_STATIC_DIR = Path(__file__).parent.parent / "daemon" / "static"
-_INDEX_PATH = _STATIC_DIR / "index.html"
-_ENTRY_PATH = _STATIC_DIR / "assets" / "guard-dashboard.js"
-_DASHBOARD_CSP = "; ".join(
-    (
-        "default-src 'self'",
-        "script-src 'self'",
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: https:",
-        "font-src 'self' data:",
-        "connect-src 'self'",
-        "object-src 'none'",
-        "base-uri 'none'",
-        "frame-ancestors 'none'",
-        "form-action 'self'",
-    )
-)
-_ROOT_STATIC_FILES = {
-    "/favicon.svg",
-    "/favicon.ico",
-    "/favicon-16x16.png",
-    "/favicon-32x32.png",
-}
-
-
-def _is_public_static_path(path: str) -> bool:
-    """Whether ``path`` names a dashboard file bundled with the package.
-
-    These files are the same for every caller, and a page on any site can load
-    them with a plain script or image tag, which sends no ``Origin``. Asking the
-    native runtime about the caller's origin protects nothing here. The
-    dashboard requests a few dozen of them at once when it opens, and on a slow
-    machine that burst outlasted the origin check's budget and the page broke.
-    """
-    return path in _ROOT_STATIC_FILES or path.startswith(("/assets/", "/brand/"))
-
-
 _DEFAULT_SUPPLY_CHAIN_REFRESH_BACKOFF_SECONDS = 60.0
 _DEFAULT_SUPPLY_CHAIN_REFRESH_INTERVAL_SECONDS = 15 * 60.0
 _EPHEMERAL_GUARD_DAEMON_IDLE_TIMEOUT_SECONDS = 5
@@ -228,26 +185,6 @@ _GUARD_DAEMON_IDLE_POLL_INTERVAL_SECONDS = 0.5
 
 
 _GuardDaemonHttpServer = _GuardDaemonHTTPServer
-
-
-def _dashboard_session_signature(payload: str, auth_token: str) -> str:
-    digest = hmac.new(auth_token.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).digest()
-    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
-
-
-def _decode_dashboard_session_payload(payload: str) -> dict[str, object]:
-    padding = "=" * (-len(payload) % 4)
-    try:
-        decoded = base64.urlsafe_b64decode(f"{payload}{padding}".encode("ascii")).decode("utf-8")
-        parsed = json.loads(decoded)
-    except (UnicodeDecodeError, ValueError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
-
-
-def _parse_iso_timestamp(value: str) -> float:
-    normalized = value.replace("Z", "+00:00")
-    return datetime.fromisoformat(normalized).timestamp()
 
 
 def _guard_daemon_idle_timeout_seconds(

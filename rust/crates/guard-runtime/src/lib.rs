@@ -131,6 +131,7 @@ mod browser_driver_connect_receipt;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
+mod browser_driver_live_draft;
 mod browser_driver_other_reason;
 mod browser_driver_page_load;
 mod browser_driver_pin;
@@ -170,6 +171,7 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_unlisted_tools;
 mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
@@ -402,6 +404,8 @@ mod contained_op;
 mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
+#[cfg(unix)]
+mod contained_overlay_box;
 #[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod contained_pin_check;
@@ -1822,6 +1826,12 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_pin_check::is_command(&arguments) {
         std::process::exit(contained_pin_check::main(&arguments));
+    }
+    // So does the step that mounts a run's overlays for an older bubblewrap,
+    // while this process still has one thread, as a new namespace needs.
+    #[cfg(unix)]
+    if contained_overlay_box::is_command(&arguments) {
+        std::process::exit(contained_overlay_box::main(&arguments));
     }
     // The session envelope's conformance probe runs the same way, as the
     // harness of the envelope it checks.

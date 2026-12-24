@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -57,6 +58,10 @@ def test_windows_matrix_dispatches_every_installed_probe_once(jobs: dict) -> Non
     assert step["env"]["DISCOVERY_SHARD"] == "${{ matrix.discovery-shard }}"
     assert "--discovery-only --discovery-shard $env:DISCOVERY_SHARD" in step["run"]
     assert "continue-on-error" not in windows and "continue-on-error" not in step
+    # The Desktop start check rides along with exactly one discovery shard.
+    guard = re.findall(r"if \(\$env:DISCOVERY_SHARD -eq '([^']+)'\)", step["run"])
+    assert len(guard) == 1 and guard[0] in probed
+    assert step["run"].count("check_installed_desktop_bootstrap_projection.py") == 1
 
 
 @pytest.mark.parametrize("result", ("success", "failure", "cancelled", "skipped"))

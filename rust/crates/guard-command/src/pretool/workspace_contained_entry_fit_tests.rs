@@ -159,3 +159,68 @@ fn a_nested_repository_with_unknown_hooks_keeps_the_decision() {
         }
     }
 }
+
+/// A session open on a folder that only holds projects, too large to search,
+/// still gets the box around the one project a command enters. A command that
+/// names a neighbor project is asked about where it is today.
+#[test]
+fn a_project_in_a_large_folder_of_projects_gets_its_own_box() {
+    let base = Path::new("/tmp").join(format!("guard-fit-parent-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for name in ["app", "other", "linked"] {
+        let repository = base.join("home/projects").join(name);
+        std::fs::create_dir_all(repository.join(".git")).unwrap();
+        std::fs::write(repository.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+        std::fs::write(repository.join("kept.txt"), "kept\n").unwrap();
+    }
+    let home = std::fs::canonicalize(base.join("home")).unwrap();
+    let projects = home.join("projects");
+    files(&projects.join("other/rows"), 400);
+    std::fs::write(projects.join("other/.env"), "A=1\n").unwrap();
+    std::fs::hard_link(projects.join("other/.env"), projects.join("linked/.env")).unwrap();
+    let on = guard_home("fit-parent-on", &["omp"]);
+    let app = projects.join("app").display().to_string();
+    let evaluate = |command: String| {
+        let context = crate::pretool::PathContext {
+            guard_home: on.to_str(),
+            ..crate::pretool::PathContext::for_session(home.to_str(), projects.to_str(), None)
+        };
+        limited(300, || {
+            crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+                "omp",
+                "PreToolUse",
+                &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+                Some(&controls()),
+                None,
+                context,
+                None,
+            )
+            .reason_code
+        })
+    };
+    for command in [
+        format!("cd {app} && rg --no-ignore kept"),
+        format!("cd {app} && python3 - <<'EOF'\nopen('out.txt', 'w').write('x')\nEOF"),
+    ] {
+        let reason = evaluate(command.clone());
+        if host() {
+            assert_eq!(reason, CONTAINED, "{command}");
+        }
+    }
+    for command in [
+        format!("cd {app} && python3 - <<'EOF'\nopen('../other/out.txt', 'w').write('x')\nEOF"),
+        format!("cd {app} && python3 make.py && echo x > ../other/out.txt"),
+        "rg --no-ignore kept".to_owned(),
+    ] {
+        assert_ne!(evaluate(command.clone()), CONTAINED, "{command}");
+    }
+    // A neighbor reached through a link inside the project.
+    std::os::unix::fs::symlink(projects.join("other"), projects.join("app/near")).unwrap();
+    let through = format!("cd {app} && rg --no-ignore kept near/");
+    assert_ne!(evaluate(through.clone()), CONTAINED, "{through}");
+    // A neighbor's secret that the project holds under another name.
+    let linked = projects.join("linked");
+    let joined = format!("cd {} && rg --no-ignore kept", linked.display());
+    assert_ne!(evaluate(joined.clone()), CONTAINED, "{joined}");
+    std::fs::remove_dir_all(base).unwrap();
+}

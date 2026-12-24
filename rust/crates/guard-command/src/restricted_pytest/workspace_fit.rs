@@ -39,6 +39,16 @@ pub(crate) fn fit_bounds() -> Bounds {
     links::BOUNDS.with_margin()
 }
 
+/// Half of the launch's limits: a folder once refused for its size is taken
+/// again only when it is clearly smaller, so it is not refused over and over.
+pub(crate) fn shrunk_bounds() -> Bounds {
+    let Bounds { entries, time } = links::BOUNDS;
+    Bounds {
+        entries: entries / 2,
+        time: time / 2,
+    }
+}
+
 /// Whether every search the launch runs over `workspace` finishes within
 /// `bounds` and under the launch's other limits, and the box can keep the
 /// hooks of every repository nested in it.

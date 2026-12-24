@@ -15,8 +15,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import NamedTuple
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci.compiler_state import remove_state
+from scripts.ci.fast_native_runtime import RELEASE, build_environment, build_from_state
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "manifest.json"
@@ -74,7 +80,13 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
                 ),
                 # Browser protocol relay.
-                ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser"),
+                (
+                    "browser_relay",
+                    "mcp_relay_started_browser",
+                    "mcp_relay_browser",
+                    "secret_store_platform",
+                    "browser_secret",
+                ),
             ),
         ),
     ),
@@ -87,6 +99,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_windows_compound_shapes", "--nocapture"),
                 # Heredoc workspace spelling.
                 ("pretool_python_heredoc_workspace_path", "--nocapture"),
+                # Browser launch rows and the shipped command source fixtures.
+                ("browser_launch_gate_rows", "portable_command_source_fixtures"),
             ),
         ),
         # Restricted test launch budget and pipe merge.
@@ -135,14 +149,28 @@ def built_executable(messages: str) -> tuple[Path, Path]:
     return found[0]
 
 
-def build(suite: str, directory: Path, configs: list[str]) -> None:
+def compile_target(command: list[str], incremental: bool) -> str:
+    """Compile one test executable and return cargo's messages."""
+    if incremental:
+        with tempfile.TemporaryFile("w+", encoding="utf-8") as messages:
+            outcome = build_from_state(command, ROOT, build_environment(os.environ), messages)
+            if outcome.code == 0:
+                messages.seek(0)
+                return messages.read()
+        if outcome.rejected:
+            raise subprocess.CalledProcessError(outcome.code, command)
+        print("::warning::The incremental build failed; building again without saved state.", flush=True)
+        remove_state(ROOT / RELEASE)
+    return subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True).stdout
+
+
+def build(suite: str, directory: Path, configs: list[str], incremental: bool = False) -> None:
     """Compile a suite and copy its executables with a manifest of where each runs."""
     directory.mkdir(parents=True, exist_ok=True)
     manifest = {}
     for target in SUITES[suite]:
         command = cargo_command(target, configs)
-        completed = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, encoding="utf-8", check=True)
-        executable, package = built_executable(completed.stdout)
+        executable, package = built_executable(compile_target(command, incremental))
         kept = f"{target.name}{executable.suffix}"
         shutil.copy2(executable, directory / kept)
         manifest[target.name] = {
@@ -194,9 +222,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--suite", choices=tuple(SUITES), required=True)
     parser.add_argument("--directory", type=Path, required=True)
     parser.add_argument("--config", action="append", default=[], help="Extra cargo config file for the build")
+    parser.add_argument("--incremental", action="store_true", help="Build from, and leave behind, compiler state")
     arguments = parser.parse_args(argv)
     if arguments.action == "build":
-        build(arguments.suite, arguments.directory, arguments.config)
+        build(arguments.suite, arguments.directory, arguments.config, arguments.incremental)
         return 0
     return 1 if run(arguments.suite, arguments.directory) else 0
 
