@@ -428,7 +428,9 @@ fn cli_status_requires_the_exact_view_and_runs_inside_one_snapshot() {
     assert!(crate::guard_store_op::method_is_snapshot_for_test(
         "fleet_posture_state"
     ));
-    assert!(crate::guard_store_op::method_is_snapshot_for_test(CLI_STATUS_METHOD));
+    assert!(crate::guard_store_op::method_is_snapshot_for_test(
+        CLI_STATUS_METHOD
+    ));
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("store.db");
     let reader = Connection::open(&path).unwrap();

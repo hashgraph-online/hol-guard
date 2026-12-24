@@ -133,7 +133,8 @@ def _native_local_status(store: GuardStore, *, managed: bool, now: str) -> dict[
     last = posture["last_sent"]
     if last is not None and (
         not isinstance(last, dict)
-        or set(last) != {
+        or set(last)
+        != {
             "sent_at",
             "inventory_mode",
             "inventory_digest",

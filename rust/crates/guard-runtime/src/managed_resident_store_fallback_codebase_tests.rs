@@ -86,6 +86,42 @@ fn cloud_cli_status_uses_current_snapshot_for_an_older_resident() {
     unknown["request_sha256"] = json!(digest);
     let refusal = serde_json::to_vec(&unknown).unwrap();
     let answer = answered(&payload, &refusal, soon()).unwrap();
+    // The prior GuardStoreResult omits an absent generation, and explicit
+    // null is equivalent. Both forms bind to this same canonical request.
+    let mut absent_generation = unknown.clone();
+    absent_generation
+        .as_object_mut()
+        .unwrap()
+        .remove("outbox_generation");
+    assert_eq!(
+        answered(
+            &payload,
+            &serde_json::to_vec(&absent_generation).unwrap(),
+            soon(),
+        )
+        .unwrap(),
+        answer
+    );
+    // The original compatibility test helpers did not bind their synthetic
+    // refusal. For this new method, such a reply must stay a refusal.
+    assert!(answered(&payload, &unknown_method_reply(), soon()).is_none());
+    for (field, value) in [
+        ("request_id", json!("unrelated")),
+        ("request_sha256", json!("sha256:wrong")),
+        ("status", json!("ok")),
+        ("code", json!("native_guard_store_busy")),
+        (
+            "payload",
+            json!({"message":METHOD_UNKNOWN,"unexpected":true}),
+        ),
+        ("outbox_generation", json!(1)),
+        ("unexpected", json!("extra field")),
+    ] {
+        let mut malformed = unknown.clone();
+        malformed[field] = value;
+        let reply = serde_json::to_vec(&malformed).unwrap();
+        assert!(answered(&payload, &reply, soon()).is_none(), "{field}");
+    }
     assert_eq!(answer["status"], "ok");
     assert_eq!(answer["request_sha256"], digest);
     assert_eq!(answer["outbox_generation"], Value::Null);
@@ -94,7 +130,8 @@ fn cloud_cli_status_uses_current_snapshot_for_an_older_resident() {
     assert!(!answer.to_string().contains("never-project"));
     assert_eq!(
         store
-            .query_row("select count(*) from sync_state", [], |row| row.get::<_, i64>(0))
+            .query_row("select count(*) from sync_state", [], |row| row
+                .get::<_, i64>(0))
             .unwrap(),
         1
     );
