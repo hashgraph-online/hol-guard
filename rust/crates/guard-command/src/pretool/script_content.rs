@@ -25,7 +25,7 @@ pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
 pub(in crate::pretool) mod host_reach;
 mod launch;
-mod launched_jobs;
+pub(in crate::pretool) mod launched_jobs;
 pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;

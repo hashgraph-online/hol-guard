@@ -105,6 +105,41 @@ fn the_credential_posting_check_reads_the_script_after_the_options() {
     }
 }
 
+/// A launcher, a log file or a `&` changes how the script starts, not what it
+/// does, so each keeps the stop the plain launch gets.
+#[test]
+fn a_posting_script_behind_a_launcher_is_still_stopped() {
+    for harness in HARNESSES {
+        for (posting, ordinary) in [
+            (
+                "nohup bash scripts/posting.sh",
+                "nohup bash scripts/build.sh",
+            ),
+            (
+                "nohup bash scripts/posting.sh > run.log 2>&1 &",
+                "nohup bash scripts/build.sh > run.log 2>&1 &",
+            ),
+            (
+                "nohup nice -n 5 bash -e scripts/posting.sh >> run.log 2>&1 &",
+                "nohup nice -n 5 bash -e scripts/build.sh >> run.log 2>&1 &",
+            ),
+            (
+                "sleep 1; nohup bash scripts/posting.sh > run.log 2>&1 &",
+                "sleep 1; nohup bash scripts/build.sh > run.log 2>&1 &",
+            ),
+            (
+                "nohup bash scripts/posting.sh > run.log 2>&1 & echo started",
+                "nohup bash scripts/build.sh > run.log 2>&1 & echo started",
+            ),
+        ] {
+            let result = evaluate("launched", harness, posting);
+            assert_eq!(result.minimum_action, "block", "{harness}: {posting}");
+            let result = evaluate("launched", harness, ordinary);
+            assert_eq!(result.minimum_action, "review", "{harness}: {ordinary}");
+        }
+    }
+}
+
 #[test]
 fn inline_code_and_unknown_startup_options_keep_their_handling() {
     for harness in HARNESSES {
