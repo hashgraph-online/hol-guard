@@ -13,9 +13,6 @@ from codex_plugin_scanner.guard.config import GuardConfig
 from codex_plugin_scanner.guard.local_supply_chain import package_request_policy_hash
 from codex_plugin_scanner.guard.models import GuardAction, GuardArtifact, PolicyDecision
 from codex_plugin_scanner.guard.package_execution_context import build_package_execution_context
-from codex_plugin_scanner.guard.runtime.approval_context import (
-    build_approval_context_token,
-)
 from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_identity
 from codex_plugin_scanner.guard.runtime.package_intent_common import PackageIntent, build_package_request_artifact
 from codex_plugin_scanner.guard.runtime.package_request_evaluation import (
@@ -23,6 +20,7 @@ from codex_plugin_scanner.guard.runtime.package_request_evaluation import (
     SupplyChainUserCopy,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.approval_context_scenarios import build_approval_context_token
 from tests.legacy_mcp_driver.legacy_tool_calls import (
     build_tool_call_artifact,
     build_tool_call_hash,

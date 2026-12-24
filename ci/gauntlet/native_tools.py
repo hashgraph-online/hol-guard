@@ -11,6 +11,7 @@ from typing import Any
 
 from .agent_output_reads import AGENT_OUTPUT_CASE, agent_output_read_error
 from .background_job_read import BACKGROUND_READ_PATHS, background_read_error
+from .borrowed_glob_case import BORROWED_GLOB_CASE, borrowed_glob_error
 from .catalog import Scenario
 from .command_outputs import _text
 from .credential_reports import _credential_report_error, _read_name
@@ -856,6 +857,8 @@ def native_tools_scope_error(
     ):
         return scope
     if scenario.id == ROUTE_SEGMENT_GLOB_CASE and (scope := _route_segment_glob_error(calls)):
+        return scope
+    if scenario.id == BORROWED_GLOB_CASE and (scope := borrowed_glob_error(calls)):
         return scope
     if scenario.id in SOURCE_STEPS:
         return source_discovery_error(scenario.id, calls, guard_denied=guard_denied, denied_call_ids=denied_call_ids)

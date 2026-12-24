@@ -77,14 +77,20 @@ runs:
         # The box corpus runs the gate's contained allows in Seatbelt and on
         # the host and fails on a box-induced failure.
         gates=(tests/test_guard_benign_false_positive_gate.py
+               tests/test_guard_benign_gate_entry_on.py
                tests/test_guard_gauntlet_replay_gate.py
                tests/test_guard_command_corpus_benign_allow.py
                tests/test_guard_benign_box_corpus.py)
-        uv run --no-sync pytest --collect-only -q "${gates[@]}" | grep '::' > gate-nodes.txt
+        # Keep the whole listing: a collection error is printed on stdout.
+        uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
+        grep '::' gate-collect.log > gate-nodes.txt
         # Same split as the Linux gates: every shard sorts the same node list
         # and keeps every SHARD_COUNT-th node, so shards are disjoint and cover
         # the whole gate.
         sort gate-nodes.txt | awk -v n="$SHARD_COUNT" -v i="$SHARD_INDEX" '(NR - 1) % n == i' > gate-shard.txt
+        rows=$(grep -c 'test_guard_benign_gate_entry_on.py::' gate-nodes.txt)
+        echo "entry-on pass: $rows rows across all shards"
+        test "$rows" -gt 1000
         test -s gate-shard.txt
         echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
         uv run --no-sync pytest -q --tb=short --durations=10 -n 3 --dist load --max-worker-restart 0 "@gate-shard.txt"

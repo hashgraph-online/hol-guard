@@ -166,6 +166,11 @@ pub fn current_guard_home() -> Option<PathBuf> {
     current_daemon_inputs().0
 }
 
+/// The same Guard home, for the runtime's own state.
+pub fn answering_guard_home() -> Option<PathBuf> {
+    current_guard_home()
+}
+
 fn process_guard_home() -> Option<PathBuf> {
     if let Some(home) = PROCESS_GUARD_HOME.get() {
         return Some(home.clone());

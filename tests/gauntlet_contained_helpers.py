@@ -186,7 +186,8 @@ def _contained(
             )
         else:
             row.update(input={"command": wrapper}, input_sha256=input_digest({"command": wrapper}))
-    if wrapper_options.get("native"):
+    # Guard's own Python, the Windows sink, asks the resident just as the runtime's sink does.
+    if wrapper_options.get("native") or wrapper_options.get("windows"):
         # The runtime sink asks the daemon again, receipt-only, before it runs.
         case["native_routes"]["native_resident"] += SINK_RECEIPTS
         case["sink_receipt_routes"] = {"native_resident": SINK_RECEIPTS}

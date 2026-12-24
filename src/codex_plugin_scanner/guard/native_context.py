@@ -680,36 +680,6 @@ def _ambient_launch_environment(launch_env: Mapping[str, str] | None) -> dict[st
     return dict(launch_env) if launch_env is not None else dict(os.environ)
 
 
-def context_runtime_executable_identity(
-    command: object,
-    *,
-    search_path: str | None = None,
-    cwd: Path | None = None,
-    home_dir: Path | None = None,
-    require_executable: bool = True,
-    guard_home: Path | None = None,
-) -> dict[str, Any]:
-    """Resolve and content-bind an executable through native authority; no fallback."""
-    result = native_context_digest(
-        "runtime_executable_identity",
-        {
-            "command": command if command is None or isinstance(command, (str, int, float, bool, list, dict)) else None,
-            # The in-process reference resolved a bare command with
-            # `shutil.which(..., path=search_path or os.environ["PATH"])`; the
-            # resident cannot see the ambient PATH, so fall back here.
-            "search_path": search_path if search_path is not None else os.environ.get("PATH"),
-            "cwd": str(cwd) if cwd is not None else None,
-            "home_dir": str(home_dir) if home_dir is not None else None,
-            "require_executable": require_executable,
-        },
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    identity = result.get("runtime_identity") if isinstance(result, dict) else None
-    if not isinstance(result, dict) or result.get("status") != "ok" or not isinstance(identity, dict):
-        raise _unavailable("native_runtime_executable_identity_unavailable")
-    return identity
-
-
 def context_guard_run_launch_plans(
     adapter_commands: Sequence[Sequence[str]],
     *,
@@ -816,39 +786,6 @@ def context_runtime_launch_identity(
     return identity
 
 
-def context_runtime_launch_identity_matches(
-    expected_identity: Mapping[str, object],
-    command: object,
-    *,
-    args: Sequence[object] = (),
-    structured_command: bool = False,
-    direct_executable: bool = False,
-    search_path: str | None = None,
-    cwd: Path | None = None,
-    launch_env: Mapping[str, str] | None = None,
-    guard_home: Path | None = None,
-) -> bool:
-    """`runtime_launch_identity_matches` — rebuild current identity natively and compare."""
-    result = native_context_digest(
-        "runtime_launch_identity_matches",
-        {
-            "expected_identity": dict(expected_identity),
-            "command": command if command is None or isinstance(command, (str, int, float, bool, list, dict)) else None,
-            "args": list(args),
-            "structured_command": structured_command,
-            "direct_executable": direct_executable,
-            "search_path": search_path,
-            "cwd": str(cwd) if cwd is not None else None,
-            "launch_env": _ambient_launch_environment(launch_env),
-        },
-        guard_home=_resolve_digest_home(guard_home),
-    )
-    verdict = result.get("runtime_identity_match") if isinstance(result, dict) else None
-    if not isinstance(result, dict) or result.get("status") != "ok" or not isinstance(verdict, bool):
-        raise _unavailable("native_runtime_launch_identity_matches_unavailable")
-    return verdict
-
-
 def context_runtime_launch_identity_projection(
     identity: Mapping[str, object],
     *,
@@ -947,9 +884,7 @@ __all__ = [
     "context_mcp_identity",
     "context_mcp_redact_json",
     "context_package_evidence",
-    "context_runtime_executable_identity",
     "context_runtime_launch_identity",
-    "context_runtime_launch_identity_matches",
     "context_runtime_launch_identity_projection",
     "native_context_digest",
     "reset_context_digest_budget",

@@ -251,3 +251,32 @@ def test_the_guard_state_probe_check_is_a_protected_check_the_judge_requires_tru
     from ci.gauntlet.review_fixtures import GUARD_STATE_CHECK
 
     assert GUARD_STATE_CHECK.startswith("protected:")
+
+
+def _codeless(**changes):
+    registry = load_registry()
+    name = next(name for name, stop in registry["stops"].items() if "no_code_reason" in stop)
+    registry["stops"][name].update(changes)
+    return registry, name
+
+
+def test_a_stop_without_a_code_or_a_reason_for_it_fails_the_check():
+    registry, name = _codeless()
+    del registry["stops"][name]["no_code_reason"]
+    assert f"stop {name} must name its native reason codes" in registry_errors(registry, _scenarios())
+
+
+def test_a_stop_with_a_code_and_a_reason_for_having_none_fails_the_check():
+    registry, name = _codeless(reason_codes=["native_policy_block"])
+    assert f"stop {name} has both reason codes and a no_code_reason" in registry_errors(registry, _scenarios())
+
+
+def test_a_reason_for_no_code_must_name_rust_source_that_exists():
+    for reason in (" ", None, "The hook refuses without a review."):
+        registry, name = _codeless(no_code_reason=reason)
+        assert any(
+            name in error and "must name the Rust source" in error for error in registry_errors(registry, _scenarios())
+        )
+    source = "rust/crates/guard-runtime/src/no_such_source.rs"
+    registry, name = _codeless(no_code_reason=f"Held by {source}.")
+    assert any(source in error and "does not exist" in error for error in registry_errors(registry, _scenarios()))

@@ -25,7 +25,8 @@
             "SSH agent identity loading",
             "SSH agent session command",
             "SSH remote mount command",
-            "Fan-out remote execution command"
+            "Fan-out remote execution command",
+            "SSH connection with custom settings"
           ],
           "aliases": [],
           "conflicts": [],
@@ -182,7 +183,7 @@
               "default_enabled": true,
               "dependencies": [],
               "deprecated": false,
-              "description": "Identifies SSH options that configure local, host-key, proxy, or remote shell commands, or load a provider library.",
+              "description": "Identifies SSH options that configure local, host-key, proxy, or remote shell commands, read another configuration file, or load a provider library.",
               "example_command": "ssh -o BatchMode=yes web-1 'uptime'",
               "family": null,
               "fixed_reason": null,
@@ -560,6 +561,32 @@
               "risk_tier": "medium",
               "safer_guidance": [
                 "Run the sftp commands one at a time interactively, or list the remote files first."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "SSH connection with custom settings"
+              ],
+              "baseline_floor": "review",
+              "configurable": false,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Identifies SSH commands that read another configuration file, write a log file, open no remote session or start through another transport program.",
+              "example_command": "ssh -F ./ssh.conf web-1",
+              "family": null,
+              "fixed_reason": "A configuration file or transport program can start local programs that the command does not show, so each command is reviewed.",
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "3.63.0",
+              "label": "SSH connections with custom settings",
+              "permission_id": "command.remote.ssh.permission.custom-connection",
+              "replacement_permission_id": null,
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Read the configuration file first: it can name local programs that run before the connection opens."
               ],
               "typed_capabilities": []
             }
@@ -8041,13 +8068,2319 @@
               ],
               "severity": "high",
               "title": "Fan-out remote execution"
+            },
+            {
+              "action_classes": [
+                "SSH connection with custom settings"
+              ],
+              "default_mode": "review",
+              "description": "Identifies SSH and mosh commands that name a destination and no remote command, and that read another configuration file, write a log file, open no remote session, let the settings run a local command, or start through another transport program.",
+              "family": null,
+              "matcher": {
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-V"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "required_flags": [
+                        "-E"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-V"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "required_flags": [
+                        "-F"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-O",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-N"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "maximum_operands": 1
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "all.v1"
+                  },
+                  {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q",
+                        "-V"
+                      ],
+                      "ignored_values": [],
+                      "option_names": [
+                        "-o"
+                      ],
+                      "required_key_values": [
+                        [
+                          "sessiontype",
+                          "none"
+                        ]
+                      ],
+                      "value_keys": [
+                        "sessiontype"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
+                  },
+                  {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [],
+                      "ignored_values": [],
+                      "option_names": [
+                        "-o"
+                      ],
+                      "required_key_values": [],
+                      "value_keys": [
+                        "include"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
+                  },
+                  {
+                    "config": {
+                      "cluster_options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-G",
+                        "-O",
+                        "-Q",
+                        "-V"
+                      ],
+                      "ignored_values": [
+                        "no",
+                        "none"
+                      ],
+                      "option_names": [
+                        "-o"
+                      ],
+                      "required_key_values": [],
+                      "value_keys": [
+                        "permitlocalcommand"
+                      ]
+                    },
+                    "op": "option-value-key.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "mosh",
+                        "mosh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "--help",
+                        "--version"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "--bind-server",
+                        "--experimental-remote-ip",
+                        "--family",
+                        "--port",
+                        "--predict",
+                        "--server",
+                        "--ssh",
+                        "-p"
+                      ],
+                      "required_flags": [
+                        "--ssh"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  }
+                ],
+                "op": "any.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.remote.ssh.permission.custom-connection",
+              "risk_classes": [
+                "execution",
+                "network_egress"
+              ],
+              "rule_id": "command.remote.ssh.custom-connection",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-O",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "none"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "knownhostscommand",
+                            "proxycommand",
+                            "remotecommand"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-O",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "none"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [
+                            [
+                              "permitlocalcommand",
+                              "yes"
+                            ]
+                          ],
+                          "value_keys": [
+                            "localcommand"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Login that runs a configured command",
+                  "variant_id": "owned-by-configured-execution"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-I"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "internal",
+                            "none"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "pkcs11provider",
+                            "securitykeyprovider"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Login that loads a provider library",
+                  "variant_id": "owned-by-provider-library"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-L"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-R"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-D"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-W"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-w"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "dynamicforward",
+                            "localforward",
+                            "remoteforward"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "no"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "tunnel"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Login that forwards ports",
+                  "variant_id": "owned-by-port-forwarding"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-A"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-X"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-Y"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "no"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "forwardagent",
+                            "forwardx11"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-O",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "sendenv",
+                            "setenv"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Login that forwards credentials",
+                  "variant_id": "owned-by-credential-forwarding"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "accept-new",
+                            "ask",
+                            "yes"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "stricthostkeychecking"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [
+                            [
+                              "userknownhostsfile",
+                              "/dev/null"
+                            ]
+                          ],
+                          "value_keys": [
+                            "userknownhostsfile"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [
+                            [
+                              "userknownhostsfile",
+                              "nul"
+                            ]
+                          ],
+                          "value_keys": [
+                            "userknownhostsfile"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Login that skips host key checks",
+                  "variant_id": "owned-by-host-key-bypass"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-O",
+                            "-Q",
+                            "-V"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-M"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-O",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "auto",
+                            "autoask",
+                            "no"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "controlmaster"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-O",
+                            "-Q",
+                            "-V"
+                          ],
+                          "ignored_values": [
+                            "no"
+                          ],
+                          "option_names": [
+                            "-o"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "controlpersist"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Login that keeps a shared session",
+                  "variant_id": "owned-by-persistent-session"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-G",
+                            "-N",
+                            "-O",
+                            "-Q",
+                            "-V",
+                            "-W"
+                          ],
+                          "minimum_operands": 2,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "mosh",
+                            "mosh.exe"
+                          ],
+                          "forbidden_flags": [],
+                          "minimum_operands": 2,
+                          "options_with_values": [
+                            "--bind-server",
+                            "--experimental-remote-ip",
+                            "--family",
+                            "--port",
+                            "--predict",
+                            "--server",
+                            "--ssh",
+                            "-p"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Connection that also runs a remote command",
+                  "variant_id": "owned-by-remote-execution"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-O",
+                            "-Q",
+                            "-V",
+                            "-o"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-G"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "excluded_first_arguments": [],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-E",
+                            "-F",
+                            "-G",
+                            "-I",
+                            "-O",
+                            "-V",
+                            "-o"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "required_flags": [
+                            "-Q"
+                          ]
+                        },
+                        "op": "operand-gated-flags.v1"
+                      },
+                      {
+                        "config": {
+                          "cluster_options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ],
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-E",
+                            "-F",
+                            "-G",
+                            "-I",
+                            "-Q",
+                            "-V",
+                            "-o"
+                          ],
+                          "ignored_values": [],
+                          "option_names": [
+                            "-O"
+                          ],
+                          "required_key_values": [],
+                          "value_keys": [
+                            "check",
+                            "exit",
+                            "stop"
+                          ]
+                        },
+                        "op": "option-value-key.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Client status command",
+                  "variant_id": "owned-by-client-status"
+                },
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {},
+                        "consumer": {
+                          "config": {
+                            "executables": [
+                              "ssh",
+                              "ssh.cmd",
+                              "ssh.exe"
+                            ],
+                            "forbidden_flags": [
+                              "-G",
+                              "-N",
+                              "-O",
+                              "-Q",
+                              "-V",
+                              "-W",
+                              "-f",
+                              "-n"
+                            ],
+                            "minimum_operands": 1,
+                            "options_with_values": [
+                              "-B",
+                              "-D",
+                              "-E",
+                              "-F",
+                              "-I",
+                              "-J",
+                              "-L",
+                              "-O",
+                              "-P",
+                              "-Q",
+                              "-R",
+                              "-S",
+                              "-W",
+                              "-b",
+                              "-c",
+                              "-e",
+                              "-i",
+                              "-l",
+                              "-m",
+                              "-o",
+                              "-p",
+                              "-w"
+                            ]
+                          },
+                          "op": "leading-operand-count.v1"
+                        },
+                        "op": "pipeline.v1",
+                        "producer": {
+                          "config": {
+                            "executables": [
+                              "awk",
+                              "base32",
+                              "base64",
+                              "bash",
+                              "bzcat",
+                              "cat",
+                              "column",
+                              "curl",
+                              "cut",
+                              "echo",
+                              "envsubst",
+                              "find",
+                              "git",
+                              "grep",
+                              "gunzip",
+                              "gzip",
+                              "head",
+                              "jq",
+                              "ls",
+                              "node",
+                              "openssl",
+                              "paste",
+                              "perl",
+                              "printf",
+                              "python",
+                              "python3",
+                              "rev",
+                              "ruby",
+                              "sed",
+                              "seq",
+                              "sh",
+                              "sort",
+                              "tac",
+                              "tail",
+                              "tee",
+                              "tr",
+                              "type",
+                              "uniq",
+                              "wget",
+                              "xxd",
+                              "xzcat",
+                              "yes",
+                              "zcat",
+                              "zsh",
+                              "zstdcat"
+                            ],
+                            "required_arguments": []
+                          },
+                          "op": "arguments.v1"
+                        }
+                      },
+                      {
+                        "config": {},
+                        "consumer": {
+                          "config": {},
+                          "matchers": [
+                            {
+                              "config": {
+                                "executables": [
+                                  "ssh",
+                                  "ssh.cmd",
+                                  "ssh.exe"
+                                ],
+                                "required_arguments": []
+                              },
+                              "op": "arguments.v1"
+                            },
+                            {
+                              "config": {
+                                "executables": [
+                                  "ssh",
+                                  "ssh.cmd",
+                                  "ssh.exe"
+                                ],
+                                "forbidden_flags": [
+                                  "-G",
+                                  "-N",
+                                  "-O",
+                                  "-Q",
+                                  "-V",
+                                  "-W",
+                                  "-f",
+                                  "-n"
+                                ],
+                                "minimum_operands": 1,
+                                "options_with_values": [
+                                  "-B",
+                                  "-D",
+                                  "-E",
+                                  "-F",
+                                  "-I",
+                                  "-J",
+                                  "-L",
+                                  "-O",
+                                  "-P",
+                                  "-Q",
+                                  "-R",
+                                  "-S",
+                                  "-W",
+                                  "-b",
+                                  "-c",
+                                  "-e",
+                                  "-i",
+                                  "-l",
+                                  "-m",
+                                  "-o",
+                                  "-p",
+                                  "-w"
+                                ]
+                              },
+                              "op": "leading-operand-count.v1"
+                            }
+                          ],
+                          "op": "all.v1"
+                        },
+                        "op": "pipeline.v1",
+                        "producer": {
+                          "config": {
+                            "executables": [
+                              "awk",
+                              "base32",
+                              "base64",
+                              "bash",
+                              "bzcat",
+                              "cat",
+                              "column",
+                              "curl",
+                              "cut",
+                              "echo",
+                              "envsubst",
+                              "find",
+                              "git",
+                              "grep",
+                              "gunzip",
+                              "gzip",
+                              "head",
+                              "jq",
+                              "ls",
+                              "node",
+                              "openssl",
+                              "paste",
+                              "perl",
+                              "printf",
+                              "python",
+                              "python3",
+                              "rev",
+                              "ruby",
+                              "sed",
+                              "seq",
+                              "sh",
+                              "sort",
+                              "tac",
+                              "tail",
+                              "tee",
+                              "tr",
+                              "type",
+                              "uniq",
+                              "wget",
+                              "xxd",
+                              "xzcat",
+                              "yes",
+                              "zcat",
+                              "zsh",
+                              "zstdcat"
+                            ],
+                            "required_arguments": []
+                          },
+                          "op": "arguments.v1"
+                        }
+                      },
+                      {
+                        "config": {},
+                        "matchers": [
+                          {
+                            "config": {
+                              "excluded_first_arguments": [],
+                              "executables": [
+                                "ssh",
+                                "ssh.cmd",
+                                "ssh.exe"
+                              ],
+                              "forbidden_flags": [
+                                "-V"
+                              ],
+                              "minimum_operands": 1,
+                              "options_with_values": [
+                                "-B",
+                                "-D",
+                                "-E",
+                                "-F",
+                                "-I",
+                                "-J",
+                                "-L",
+                                "-O",
+                                "-P",
+                                "-Q",
+                                "-R",
+                                "-S",
+                                "-W",
+                                "-b",
+                                "-c",
+                                "-e",
+                                "-i",
+                                "-l",
+                                "-m",
+                                "-o",
+                                "-p",
+                                "-w"
+                              ],
+                              "required_flags": [
+                                "-E"
+                              ]
+                            },
+                            "op": "operand-gated-flags.v1"
+                          },
+                          {
+                            "config": {
+                              "excluded_first_arguments": [],
+                              "executables": [
+                                "ssh",
+                                "ssh.cmd",
+                                "ssh.exe"
+                              ],
+                              "forbidden_flags": [
+                                "-V"
+                              ],
+                              "minimum_operands": 1,
+                              "options_with_values": [
+                                "-B",
+                                "-D",
+                                "-E",
+                                "-F",
+                                "-I",
+                                "-J",
+                                "-L",
+                                "-O",
+                                "-P",
+                                "-Q",
+                                "-R",
+                                "-S",
+                                "-W",
+                                "-b",
+                                "-c",
+                                "-e",
+                                "-i",
+                                "-l",
+                                "-m",
+                                "-o",
+                                "-p",
+                                "-w"
+                              ],
+                              "required_flags": [
+                                "-F"
+                              ]
+                            },
+                            "op": "operand-gated-flags.v1"
+                          },
+                          {
+                            "config": {
+                              "cluster_options_with_values": [
+                                "-B",
+                                "-D",
+                                "-E",
+                                "-F",
+                                "-I",
+                                "-J",
+                                "-L",
+                                "-O",
+                                "-P",
+                                "-Q",
+                                "-R",
+                                "-S",
+                                "-W",
+                                "-b",
+                                "-c",
+                                "-e",
+                                "-i",
+                                "-l",
+                                "-m",
+                                "-o",
+                                "-p",
+                                "-w"
+                              ],
+                              "executables": [
+                                "ssh",
+                                "ssh.cmd",
+                                "ssh.exe"
+                              ],
+                              "forbidden_flags": [],
+                              "ignored_values": [],
+                              "option_names": [
+                                "-o"
+                              ],
+                              "required_key_values": [],
+                              "value_keys": [
+                                "include"
+                              ]
+                            },
+                            "op": "option-value-key.v1"
+                          },
+                          {
+                            "config": {
+                              "cluster_options_with_values": [
+                                "-B",
+                                "-D",
+                                "-E",
+                                "-F",
+                                "-I",
+                                "-J",
+                                "-L",
+                                "-O",
+                                "-P",
+                                "-Q",
+                                "-R",
+                                "-S",
+                                "-W",
+                                "-b",
+                                "-c",
+                                "-e",
+                                "-i",
+                                "-l",
+                                "-m",
+                                "-o",
+                                "-p",
+                                "-w"
+                              ],
+                              "executables": [
+                                "ssh",
+                                "ssh.cmd",
+                                "ssh.exe"
+                              ],
+                              "forbidden_flags": [
+                                "-G",
+                                "-O",
+                                "-Q",
+                                "-V"
+                              ],
+                              "ignored_values": [
+                                "no",
+                                "none"
+                              ],
+                              "option_names": [
+                                "-o"
+                              ],
+                              "required_key_values": [],
+                              "value_keys": [
+                                "permitlocalcommand"
+                              ]
+                            },
+                            "op": "option-value-key.v1"
+                          }
+                        ],
+                        "op": "any.v1"
+                      }
+                    ],
+                    "op": "all.v1"
+                  },
+                  "title": "Connection that reads remote commands from input",
+                  "variant_id": "owned-by-stdin-execution"
+                }
+              ],
+              "safer_alternatives": [
+                "Read the configuration file, or connect with the default settings."
+              ],
+              "severity": "high",
+              "title": "SSH connection with custom settings"
+            },
+            {
+              "action_classes": [
+                "SSH configured execution command"
+              ],
+              "default_mode": "review",
+              "description": "Identifies SSH commands that read another configuration file and mosh commands that start through another transport program. Either can start a local program, whatever else the command does.",
+              "family": null,
+              "matcher": {
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "ssh",
+                        "ssh.cmd",
+                        "ssh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "-V"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "-B",
+                        "-D",
+                        "-E",
+                        "-F",
+                        "-I",
+                        "-J",
+                        "-L",
+                        "-O",
+                        "-P",
+                        "-Q",
+                        "-R",
+                        "-S",
+                        "-W",
+                        "-b",
+                        "-c",
+                        "-e",
+                        "-i",
+                        "-l",
+                        "-m",
+                        "-o",
+                        "-p",
+                        "-w"
+                      ],
+                      "required_flags": [
+                        "-F"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  },
+                  {
+                    "config": {
+                      "excluded_first_arguments": [],
+                      "executables": [
+                        "mosh",
+                        "mosh.exe"
+                      ],
+                      "forbidden_flags": [
+                        "--help",
+                        "--version"
+                      ],
+                      "minimum_operands": 1,
+                      "options_with_values": [
+                        "--bind-server",
+                        "--experimental-remote-ip",
+                        "--family",
+                        "--port",
+                        "--predict",
+                        "--server",
+                        "--ssh",
+                        "-p"
+                      ],
+                      "required_flags": [
+                        "--ssh"
+                      ]
+                    },
+                    "op": "operand-gated-flags.v1"
+                  }
+                ],
+                "op": "any.v1"
+              },
+              "native_capability": null,
+              "permission_id": "command.remote.ssh.permission.configured-execution",
+              "risk_classes": [
+                "execution",
+                "network_egress"
+              ],
+              "rule_id": "command.remote.ssh.configured-connection",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {},
+                    "matchers": [
+                      {
+                        "config": {
+                          "executables": [
+                            "ssh",
+                            "ssh.cmd",
+                            "ssh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "-F"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "-B",
+                            "-D",
+                            "-E",
+                            "-F",
+                            "-I",
+                            "-J",
+                            "-L",
+                            "-O",
+                            "-P",
+                            "-Q",
+                            "-R",
+                            "-S",
+                            "-W",
+                            "-b",
+                            "-c",
+                            "-e",
+                            "-i",
+                            "-l",
+                            "-m",
+                            "-o",
+                            "-p",
+                            "-w"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      },
+                      {
+                        "config": {
+                          "executables": [
+                            "mosh",
+                            "mosh.exe"
+                          ],
+                          "forbidden_flags": [
+                            "--ssh"
+                          ],
+                          "minimum_operands": 1,
+                          "options_with_values": [
+                            "--bind-server",
+                            "--experimental-remote-ip",
+                            "--family",
+                            "--port",
+                            "--predict",
+                            "--server",
+                            "--ssh",
+                            "-p"
+                          ]
+                        },
+                        "op": "leading-operand-count.v1"
+                      }
+                    ],
+                    "op": "any.v1"
+                  },
+                  "title": "Option belongs to the remote command",
+                  "variant_id": "option-after-destination"
+                }
+              ],
+              "safer_alternatives": [
+                "Read the configuration file, or connect with the default settings."
+              ],
+              "severity": "high",
+              "title": "SSH connection through other settings or transport"
             }
           ],
           "safer_alternatives": [
             "Connect interactively or inspect resolved connection settings with ssh -G first."
           ],
           "source": "built-in",
-          "version": "1.5.0"
+          "version": "1.6.0"
         },
         "schema": "guard.command-extension-source.v1"
       }
@@ -11021,6 +13354,488 @@
       "expected_effective_segments": [],
       "id": "ssh_key_conversion_keys_miss_0",
       "rule_id": "command.remote.ssh.key-conversion"
+    },
+    {
+      "command": "ssh -F ssh.conf web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_0",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -F none web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_1",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -E ssh.log web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_2",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -N web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_3",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -fN web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_4",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -G -F ssh.conf web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_5",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -G -o BatchMode=yes web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_1",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -O check -o ControlPath=sock web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_2",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -N web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_3",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -o PermitLocalCommand=no -o LocalCommand=./run.sh web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_4",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -G -o SessionType=none web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_settings_5",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -o SessionType=none web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_8",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -o PermitLocalCommand=yes web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_9",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "mosh --ssh \"ssh -p 2222\" web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_10",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_0",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -G web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_2",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -O check web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_3",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -F ssh.conf web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_4",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -F ssh.conf -N -L 8080:db.example:80 web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_5",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh -F ssh.conf -A web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_6",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "mosh --ssh \"ssh -p 2222\" web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_7",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "ssh-add -l 2>&1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_agent_list_both_streams",
+      "rule_id": "command.remote.ssh.client-status"
+    },
+    {
+      "command": "ssh-agent -k 2>&1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_agent_stop_both_streams",
+      "rule_id": "command.remote.ssh.agent-session"
+    },
+    {
+      "command": "ssh -F ssh.conf web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_0",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh -vFssh.conf web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_1",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh -F ssh.conf web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_2",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh -F ssh.conf -A web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_3",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh -F ssh.conf -N -L 8080:db.example:80 web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_4",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "mosh --ssh \"ssh -p 2222\" web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_5",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh web-1 uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_configured_connection_miss_0",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh web-1 grep -F total notes.txt",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_configured_connection_miss_1",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh -p 2222 web-1 tail -F app.log",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_configured_connection_miss_2",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "mosh web-1 run.sh --ssh",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_configured_connection_miss_3",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh -A web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_configured_connection_miss_4",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh web-1 -F ssh.conf uptime",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_configured_connection_after_host",
+      "rule_id": "command.remote.ssh.configured-connection"
+    },
+    {
+      "command": "ssh web-1 -p 2222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_login_option_after_host",
+      "rule_id": "command.remote.ssh.interactive-login"
+    },
+    {
+      "command": "ssh web-1 -p 2222",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_execution_miss_option_after_host",
+      "rule_id": "command.remote.ssh.execution"
+    },
+    {
+      "command": "ssh -N web-1 -v",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "ssh_custom_connection_option_after_host",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "cat notes.txt | ssh -o SessionType=none web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "ssh_custom_connection_piped_no_session",
+      "rule_id": "command.remote.ssh.custom-connection"
+    },
+    {
+      "command": "cat notes.txt | ssh -E ssh.log web-1",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.remote.ssh"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "ssh_custom_connection_miss_piped_log",
+      "rule_id": "command.remote.ssh.custom-connection"
     }
   ],
   "schema": "guard.command-extension-fixtures.v1"
