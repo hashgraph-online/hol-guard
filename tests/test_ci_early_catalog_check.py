@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import subprocess
 import time
@@ -53,7 +52,7 @@ def test_check_runs_beside_the_build_and_hands_over_its_result(tmp_path, monkeyp
     root, directory = _root(tmp_path), tmp_path / "early"
     assert early.start(directory, root) == 0
     time.sleep(0.5)
-    assert not (directory / "began").exists()
+    assert not (directory / "claim").exists()
     _build(root)
     monkeypatch.setenv("GITHUB_ENV", str(tmp_path / "later-step"))
     assert early.finish(directory, root) == 0
@@ -101,15 +100,24 @@ def test_check_that_never_ends_fails(tmp_path) -> None:
     root, directory = _root(tmp_path), tmp_path / "early"
     directory.mkdir()
     _build(root)
-    (directory / "began").write_text(json.dumps({"compiler": "x"}))
+    (directory / "claim").mkdir()
     assert early.finish(directory, root, seconds=0.2) == 1
+
+
+def test_late_check_never_runs_beside_the_callers_own(tmp_path) -> None:
+    root, directory = _root(tmp_path), tmp_path / "early"
+    directory.mkdir()
+    _build(root)
+    assert early.finish(directory, root, grace=0.0) == early.NOT_CHECKED
+    assert early.wait(directory, root) == early.NOT_CHECKED
+    assert not (directory / "ended").exists()
 
 
 def test_wait_gives_up_without_a_compiler(tmp_path) -> None:
     root, directory = _root(tmp_path), tmp_path / "early"
     directory.mkdir()
     assert early.wait(directory, root, seconds=0.1) == early.NOT_CHECKED
-    assert not (directory / "began").exists()
+    assert not (directory / "claim").exists()
 
 
 def test_directory_waits_for_the_runtime_the_build_is_still_making(tmp_path) -> None:

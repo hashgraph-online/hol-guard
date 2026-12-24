@@ -38,6 +38,15 @@ def _write(path: Path, value: dict[str, object]) -> None:
     pending.replace(path)
 
 
+def _claim(directory: Path) -> bool:
+    """Creating a directory succeeds once, so the check runs early or later, never both."""
+    try:
+        (directory / "claim").mkdir()
+    except FileExistsError:
+        return False
+    return True
+
+
 def start(directory: Path, root: Path = ROOT) -> int:
     """Leave the waiting check behind; the build in the next step feeds it."""
     if (root / COMPILER).exists() or (root / RUNTIME).exists():
@@ -65,8 +74,9 @@ def wait(directory: Path, root: Path = ROOT, seconds: float = WAIT_SECONDS) -> i
         if time.monotonic() > deadline:
             return NOT_CHECKED
         time.sleep(0.2)
+    if not _claim(directory):
+        return NOT_CHECKED
     digest = _digest(compiler)
-    _write(directory / "began", {"compiler": digest})
     # The variables of this step are gone by the time the check ends.
     environment = {**os.environ, "GITHUB_ENV": str(directory / "environment")}
     command = [sys.executable, CHECK, "--compiler", COMPILER, "--prepare-directory", "--wait-for-runtime", RUNTIME]
@@ -78,16 +88,18 @@ def wait(directory: Path, root: Path = ROOT, seconds: float = WAIT_SECONDS) -> i
     return status
 
 
-def finish(directory: Path, root: Path = ROOT, seconds: float = 300.0) -> int:
+def finish(directory: Path, root: Path = ROOT, seconds: float = 300.0, grace: float = 5.0) -> int:
     """Pass on the early result, or say that there is none for this program."""
-    began = directory / "began"
+    if not directory.is_dir():
+        print("The catalogs were not checked during the build")
+        return NOT_CHECKED
     # The build is over, so a check that is going to begin does so at once.
-    deadline = time.monotonic() + (5.0 if directory.is_dir() else 0.0)
-    while not began.exists():
-        if time.monotonic() >= deadline:
-            print("The catalogs were not checked during the build")
-            return NOT_CHECKED
+    deadline = time.monotonic() + grace
+    while not (directory / "claim").exists() and time.monotonic() < deadline:
         time.sleep(0.1)
+    if _claim(directory):
+        print("The catalog check did not begin during the build")
+        return NOT_CHECKED
     ended = directory / "ended"
     deadline = time.monotonic() + seconds
     while not ended.exists():
