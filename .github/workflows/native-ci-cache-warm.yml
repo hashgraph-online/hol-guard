@@ -130,7 +130,7 @@ jobs:
         id: state
         shell: bash
         env:
-          FAMILY: ${{ matrix.runner == 'ubuntu-24.04' && 'evaluators' || 'runtime' }}
+          FAMILY: ${{ matrix.runner == 'ubuntu-24.04' && 'evaluators-v2' || 'runtime' }}
           GITHUB_TOKEN: ${{ github.token }}
         run: python scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/fast-native-runtime
