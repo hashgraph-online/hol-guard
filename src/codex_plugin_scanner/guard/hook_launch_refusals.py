@@ -6,6 +6,10 @@ without that doubt. The daemon replaces its two children when they exit, so a
 child that has refused for this long ends itself instead of waiting for
 someone to restart Guard. Any other process belongs to whoever started it and
 only refuses.
+
+The new process does not know the lost helper, just as after an update or a
+restart. That is safe: a policy commit holds the publication lock and is
+refused once its generation is no longer the next one.
 """
 
 from __future__ import annotations
@@ -51,9 +55,11 @@ def note_refused(*, now: Callable[[], float] = time.monotonic, end: Callable[[in
         if not _replaced_by_daemon or moment - _refusing_since < REPLACE_AFTER_SECONDS:
             return
         # One refusal is enough to end it; the others wait here meanwhile.
+        from .runtime_health.background_diagnostics import finish_background_events
         from .runtime_health.reason_codes import record_reason
 
         record_reason("helper_launches_stuck", "cause=lost_helper action=process_replaced")
+        finish_background_events()
         # Not an ordinary exit: that would wait for the threads that are stuck.
         # Helpers still running stop when their input closes with this process.
         end(EXIT_CODE)

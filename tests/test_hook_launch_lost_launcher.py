@@ -325,7 +325,7 @@ def test_the_real_launcher_stops_a_child_that_was_never_named(tmp_path: Path) ->
     named = tmp_path / "child"
     launcher = tmp_path / "launcher"
     launcher.write_text(
-        f"#!/bin/sh\nset -m\necho '{_STARTING}'\nsleep 60 >/dev/null 2>&1 &\necho $! > '{named}'\nexec sleep 60\n",
+        f"#!/bin/sh\necho '{_STARTING}'\nsleep 60 >/dev/null 2>&1 &\necho $! > '{named}'\nexec sleep 60\n",
         encoding="utf-8",
     )
     launcher.chmod(0o700)

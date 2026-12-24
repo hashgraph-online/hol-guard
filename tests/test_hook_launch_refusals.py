@@ -47,6 +47,26 @@ def test_a_process_nobody_replaces_only_refuses() -> None:
     assert ended == []
 
 
+def test_the_reason_is_in_the_log_before_the_process_ends(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.runtime_health import background_diagnostics as background
+    from codex_plugin_scanner.guard.runtime_health.diagnostics import BackgroundLogWriter, DaemonDiagnostics
+
+    refusals.replaced_by_daemon()
+    writer = BackgroundLogWriter(tmp_path)
+    background.install_sink(writer.error, notice=writer.notice, finish=writer.close)
+    logged: list[str] = []
+    try:
+        refusals.note_refused(now=lambda: 100.0)
+        refusals.note_refused(
+            now=lambda: 100.0 + refusals.REPLACE_AFTER_SECONDS,
+            end=lambda _code: logged.append(DaemonDiagnostics(tmp_path).log_path.read_text(encoding="utf-8")),
+        )
+    finally:
+        background.release_sink(writer.error)
+        writer.close()
+    assert "helper_launches_stuck" in logged[0]
+
+
 def test_every_refused_launch_is_counted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     seen: list[str] = []
     monkeypatch.setattr(refusals, "note_refused", lambda: seen.append("refused"))

@@ -7,46 +7,22 @@
 //! as a session id: while a member is left no other process can have the id,
 //! and once another process has it, no member is left.
 
-use std::time::{Duration, Instant};
-
 use serde::Deserialize;
-
-const STOP_POLL: Duration = Duration::from_millis(10);
 
 /// The session of a launcher its client has already reaped.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LostSession {
     /// The launcher's process id, which is also the session's.
-    id: u32,
+    pub(crate) id: u32,
     /// The child's process group, when the launcher named it. Members of
     /// another group left it on purpose and are not this launch's to stop.
     group: Option<u32>,
 }
 
-/// Stops what is left in each session and returns the ids confirmed empty.
-/// Every session is looked at once even when `until` has passed.
-pub(crate) fn stop_lost(sessions: &[LostSession], until: Instant) -> Vec<u32> {
-    let mut left = sessions.to_vec();
-    let mut ended = Vec::new();
-    loop {
-        left.retain(|session| {
-            let empty = stop_session(*session);
-            if empty {
-                ended.push(session.id);
-            }
-            !empty
-        });
-        if left.is_empty() || Instant::now() >= until {
-            return ended;
-        }
-        std::thread::sleep(STOP_POLL);
-    }
-}
-
 /// Signals every member left; `true` only when there is none.
 #[cfg(unix)]
-fn stop_session(session: LostSession) -> bool {
+pub(crate) fn stop_session(session: LostSession) -> bool {
     use nix::errno::Errno;
     use nix::sys::signal::{kill, Signal};
     use nix::unistd::{getsid, Pid};
@@ -143,7 +119,7 @@ fn checked<E>(found: impl Iterator<Item = Result<i32, E>>) -> Vec<nix::unistd::P
 
 /// A Windows launcher's Job Object ends its members with it.
 #[cfg(not(unix))]
-fn stop_session(_: LostSession) -> bool {
+pub(crate) fn stop_session(_: LostSession) -> bool {
     false
 }
 

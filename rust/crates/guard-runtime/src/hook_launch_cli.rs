@@ -25,7 +25,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -305,8 +305,8 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
             groups,
             sessions,
         } => {
-            // One window for both, so the answer stays inside the caller's wait.
-            let until = Instant::now() + crate::hook_launch_groups::STOP_WINDOW;
+            let (stopped_groups, ended_sessions) =
+                crate::hook_launch_groups::stop_lost(&groups, &sessions);
             let stopped: Vec<_> = pids
                 .into_iter()
                 .filter(|pid| survivor_stopped(*pid))
@@ -316,8 +316,8 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 // file that wrote none started nothing.
                 "announces": true,
                 "stopped": stopped,
-                "stopped_groups": crate::hook_launch_groups::stop_lost(&groups, until),
-                "ended_sessions": crate::hook_launch_sessions::stop_lost(&sessions, until),
+                "stopped_groups": stopped_groups,
+                "ended_sessions": ended_sessions,
             })
         }
     }

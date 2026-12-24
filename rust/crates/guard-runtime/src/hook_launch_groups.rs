@@ -14,8 +14,10 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use crate::hook_launch_sessions::{stop_session, LostSession};
+
 /// How long one check waits for a stopped group to disappear.
-pub(crate) const STOP_WINDOW: Duration = Duration::from_millis(400);
+const STOP_WINDOW: Duration = Duration::from_millis(400);
 const STOP_POLL: Duration = Duration::from_millis(10);
 
 /// The process group of a child whose launcher is gone.
@@ -54,21 +56,27 @@ pub(crate) fn announce_started(pid: u32) {
     let _ = announce(&json!({ "launch": "started", "pid": pid, "marker": marker }));
 }
 
-/// Stops each group and returns the ids confirmed gone. Every group is looked
-/// at once even when `until` has passed.
-pub(crate) fn stop_lost(groups: &[LostGroup], until: Instant) -> Vec<u32> {
-    let mut left: Vec<&LostGroup> = groups.iter().collect();
-    let mut gone = Vec::new();
+/// Stops the groups and the sessions of lost launches and returns the ids of
+/// each confirmed gone. Both share one window and are looked at in turn, so a
+/// group that cannot be confirmed leaves its session time to settle.
+pub(crate) fn stop_lost(groups: &[LostGroup], sessions: &[LostSession]) -> (Vec<u32>, Vec<u32>) {
+    let until = Instant::now() + STOP_WINDOW;
+    let (mut gone, mut ended) = (Vec::new(), Vec::new());
     loop {
-        left.retain(|group| {
-            let ended = stop_group(group);
-            if ended {
+        for group in groups {
+            if !gone.contains(&group.pid) && stop_group(group) {
                 gone.push(group.pid);
             }
-            !ended
-        });
-        if left.is_empty() || Instant::now() >= until {
-            return gone;
+        }
+        for session in sessions {
+            if !ended.contains(&session.id) && stop_session(*session) {
+                ended.push(session.id);
+            }
+        }
+        let settled = groups.iter().all(|group| gone.contains(&group.pid))
+            && sessions.iter().all(|session| ended.contains(&session.id));
+        if settled || Instant::now() >= until {
+            return (gone, ended);
         }
         std::thread::sleep(STOP_POLL);
     }

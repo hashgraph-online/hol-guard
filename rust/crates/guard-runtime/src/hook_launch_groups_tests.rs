@@ -3,8 +3,8 @@ use std::process::{Child, Command, Stdio};
 
 use super::*;
 
-fn soon() -> Instant {
-    Instant::now() + STOP_WINDOW
+fn stop_groups(groups: &[LostGroup]) -> Vec<u32> {
+    stop_lost(groups, &[]).0
 }
 
 fn sleeper() -> Child {
@@ -38,7 +38,7 @@ fn a_lost_launchers_group_is_stopped_and_confirmed_gone() {
     let group = lost(pid, Some(marker(pid)));
     // The real leader is reaped by init once its launcher is dead.
     let reaper = std::thread::spawn(move || child.wait().unwrap());
-    assert_eq!(stop_lost(&[group], soon()), [pid]);
+    assert_eq!(stop_groups(&[group]), [pid]);
     assert!(!reaper.join().unwrap().success());
 }
 
@@ -46,10 +46,7 @@ fn a_lost_launchers_group_is_stopped_and_confirmed_gone() {
 fn a_reused_id_counts_as_ended_and_is_never_signalled() {
     let mut child = sleeper();
     let pid = child.id();
-    assert_eq!(
-        stop_lost(&[lost(pid, Some("earlier".into()))], soon()),
-        [pid]
-    );
+    assert_eq!(stop_groups(&[lost(pid, Some("earlier".into()))]), [pid]);
     assert!(child.try_wait().unwrap().is_none());
     end(child);
 }
@@ -57,7 +54,7 @@ fn a_reused_id_counts_as_ended_and_is_never_signalled() {
 #[test]
 fn a_running_leader_without_a_start_marker_is_left_alone() {
     let mut child = sleeper();
-    assert!(stop_lost(&[lost(child.id(), None)], soon()).is_empty());
+    assert!(stop_groups(&[lost(child.id(), None)]).is_empty());
     assert!(child.try_wait().unwrap().is_none());
     end(child);
 }
@@ -82,7 +79,7 @@ fn a_group_whose_leader_cannot_be_named_is_left_alone() {
     let pid = leader.id();
     leader.wait().unwrap();
     let members = nix::unistd::Pid::from_raw(-(pid as i32));
-    let stopped = stop_lost(&[lost(pid, Some("began".into()))], soon());
+    let stopped = stop_groups(&[lost(pid, Some("began".into()))]);
     let left = nix::sys::signal::kill(members, nix::sys::signal::Signal::SIGKILL);
     assert!(stopped.is_empty());
     assert_eq!(left, Ok(()));
