@@ -98,6 +98,8 @@ fn only_a_plain_log_name_directly_in_the_temporary_directory_is_a_target() {
         format!("/tmp/guard-sinklog-{pid}.sh"),
         format!("/tmp/guard-sinklog-{pid}"),
         "/tmp/.log".to_owned(),
+        format!("{log}/"),
+        format!("{log}/."),
         format!("/tmp/missing-{pid}/x.log"),
         format!("{}/x.log", workspace("nested").display()),
         format!("/tmp/{}.log", "a".repeat(200)),
@@ -271,6 +273,19 @@ fn a_log_below_the_temporary_folder_reaches_no_project_link_or_shared_folder() {
     std::fs::create_dir_all(folder.join("app/docs")).unwrap();
     kept(format!("{}/app/requirements.txt", folder.display()));
     kept(format!("{}/app/docs/run.log", folder.display()));
+    // So are those of a project that is no repository.
+    for marker in ["pyproject.toml", "package.json"] {
+        let project = folder.join(format!("plain-{marker}"));
+        std::fs::create_dir_all(project.join("docs")).unwrap();
+        let inner = format!("{}/docs/notes.txt", project.display());
+        assert!(nested(&inner, &inside, Some(&home)).is_some());
+        std::fs::write(project.join(marker), "").unwrap();
+        kept(inner);
+        kept(format!("{}/requirements.txt", project.display()));
+    }
+    // A name the shell reads as a folder is no file to write.
+    kept(format!("{plain}/"));
+    kept(format!("{plain}/."));
     // Another account could swap a file in a folder it can change.
     mode(&folder, 0o777);
     kept(plain);

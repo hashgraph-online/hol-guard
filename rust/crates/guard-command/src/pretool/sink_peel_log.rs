@@ -118,8 +118,10 @@ pub(in crate::pretool) fn log_target(spelled: &str) -> Option<PathBuf> {
 #[cfg(unix)]
 fn log_name(spelled: &str) -> Option<(PathBuf, &str)> {
     let path = Path::new(spelled);
-    let name = path.file_name()?.to_str()?;
+    // `run.log/` names a folder, though its last part reads like the file.
+    let name = spelled.rsplit('/').next()?;
     if !path.is_absolute()
+        || path.file_name()?.to_str() != Some(name)
         || name.len() > NAME_LIMIT
         || name.starts_with('.')
         || !name
@@ -151,8 +153,8 @@ fn own_file(target: PathBuf) -> Option<PathBuf> {
 
 /// `spelled` as a log in a folder below a temporary directory. Every folder on
 /// the way is the user's own and closed to others, none is hidden or another
-/// agent session's, and none holds a repository, whose files other commands
-/// read. The workspace and the home folder keep their own rules when they lie
+/// agent session's, and none is a project or lies in one, whose files other
+/// commands read. The workspace and the home folder keep their own rules when they lie
 /// there themselves.
 #[cfg(unix)]
 fn nested_target(spelled: &str, workspace: &Path, home: &Path) -> Option<PathBuf> {
@@ -170,9 +172,9 @@ fn nested_target(spelled: &str, workspace: &Path, home: &Path) -> Option<PathBuf
             std::path::Component::RootDir => false,
             _ => true,
         });
-    let project = parent
-        .ancestors()
-        .any(|folder| std::fs::symlink_metadata(folder.join(".git")).is_ok());
+    let project = !crate::pretool::nested_project::outside_projects(&parent);
+    // The peel runs before a session's own scratch tree is known, so a log in
+    // any session's tree keeps its review, this session's included.
     let another_sessions = crate::contained_box_view::another_sessions(&parent);
     (apart && !hidden && !project && !another_sessions)
         .then_some(())
