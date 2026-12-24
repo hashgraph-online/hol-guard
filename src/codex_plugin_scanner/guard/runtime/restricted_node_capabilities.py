@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
+from ..native_restricted_pytest import restricted_native
 from .restricted_pytest_model import NODE_TEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError, RestrictedPytestPlan
 from .restricted_pytest_sandbox import _backend_argv, _restricted_environment, _run_backend_process
 
@@ -23,7 +24,8 @@ def linux_node_environment(
     """Avoid Wasm's virtual cage without raising the writable/address-space cap.
 
     Only execution owners call this, after native authorization of the original
-    operation and resolved image/script. Help is also sandboxed, not an execution
+    operation and resolved image/script. An image that does not settle the option
+    itself is asked for its help text. Help is also sandboxed, not an execution
     probe of a workspace image in the unsandboxed parent. No repository command
     or host NODE_OPTIONS is parsed as a capability or permission.
     """
@@ -31,6 +33,18 @@ def linux_node_environment(
     result.pop("NODE_OPTIONS", None)
     result.pop("NODE_PATH", None)
     if plan.backend != "linux-bubblewrap":
+        return result
+    # The image's own bytes usually settle it. A second box is prepared only
+    # for a Node that keeps its options in a shared library, or when the image
+    # could not be read in time.
+    try:
+        option = restricted_native("linux_node_option", {"executable": plan.executable}, str)
+    except RestrictedPytestError:
+        option = "probe"
+    if option == "none":
+        return result
+    if option == "present":
+        result["NODE_OPTIONS"] = "--disable-wasm-trap-handler"
         return result
     helper = replace(
         plan,

@@ -39,3 +39,26 @@ fn a_link_swapped_after_approval_is_not_the_approved_image() {
     std::os::unix::fs::symlink(&other, &link).unwrap();
     assert!(parse(payload(&link, &approved, records)).is_err());
 }
+
+/// Inode evidence names each read file once, in any order, and no other file.
+#[test]
+fn inode_evidence_names_every_read_file_once() {
+    let listed = [PathBuf::from("/lib/a"), PathBuf::from("/lib/b")];
+    let accepts = |records: Value, paths: &[PathBuf]| identities(&records, paths).is_ok();
+    assert!(accepts(
+        json!([["/lib/a", 1, 2], ["/lib/b", 1, 3]]),
+        &listed
+    ));
+    assert!(accepts(
+        json!([["/lib/b", 1, 3], ["/lib/a", 1, 2]]),
+        &listed
+    ));
+    assert!(!accepts(json!([["/lib/a", 1, 2]]), &listed), "one missing");
+    assert!(
+        !accepts(json!([["/lib/a", 1, 2], ["/lib/c", 1, 3]]), &listed),
+        "another file"
+    );
+    let repeated = [listed[0].clone(), listed[0].clone()];
+    let records = json!([["/lib/a", 1, 2], ["/lib/a", 1, 3]]);
+    assert!(!accepts(records, &repeated), "one path, two identities");
+}
