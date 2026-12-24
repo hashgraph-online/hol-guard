@@ -54,6 +54,9 @@ if [ "$fast" = true ]; then
         # rustc can reuse the parts a change did not touch.
         guard_command:*:optimized) compile_with_threads "$@" -C lto=off ;;
         guard_command:*) compile_with_threads "$@" -C opt-level=0 ;;
+        # The smaller crates come one after another before the two large ones,
+        # so extra threads shorten the wait. sccache is off in this mode.
+        [a-z]*:lib:true:*) compile_with_threads "$@" ;;
     esac
 fi
 if [ "$crate_name" = hol_guard_runtime ] && [ "$crate_type" = bin ]; then

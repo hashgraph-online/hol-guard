@@ -20,7 +20,7 @@ def test_macos_native_runtime_builds_early_and_publishes_the_binary() -> None:
     job = load_ci_workflow()["jobs"]["macos-native-runtime"]
     needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
     assert needs == ["plan"]
-    assert job["runs-on"] == "macos-latest"
+    assert job["runs-on"].endswith("|| 'macos-latest' }}")
     steps = composite_action_steps(RUNTIME_ACTION)
     setup_rust = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/setup-rust")
     routed = step_index(steps, "Route the runtime build through the compiler cache")

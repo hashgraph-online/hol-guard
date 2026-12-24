@@ -30,9 +30,10 @@ def test_runtime_cache_preserves_the_optimized_profile_and_cold_build_allowance(
     assert "CARGO_PROFILE_RELEASE_OPT_LEVEL" not in workflow["env"]
     # Cold crate-graph builds on this stack measure ~19 min on macOS (PRs read
     # the compiler cache read-only until main seeds new crates), so the macOS
-    # allowance is 25. Windows needs room for integration tests after cold
-    # runtime and unit test builds measured at 23 and 20 minutes.
-    allowances = {"macos-native-runtime": 25, "windows-native-runtime": 65}
+    # allowance is 40: pull requests build on a slower Intel machine. Windows
+    # needs room for integration tests after cold runtime and unit test builds
+    # measured at 23 and 20 minutes.
+    allowances = {"macos-native-runtime": 40, "windows-native-runtime": 65}
     for name, allowance in allowances.items():
         job = workflow["jobs"][name]
         assert job["timeout-minutes"] == allowance
@@ -53,8 +54,7 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     assert "scripts.ci.native_cache_environment" in platform["run"]
     assert "restore-keys" not in restore["with"]
     for token in (
-        "runner.arch",
-        "steps.runtime-platform.outputs.image",
+        "macos-hol-guard-runtime-v3-arm64-",
         "steps.runtime-platform.outputs.compiler-env",
         "env.CARGO_PROFILE_RELEASE_LTO",
         "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS",

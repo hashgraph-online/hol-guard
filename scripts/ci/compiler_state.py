@@ -5,11 +5,16 @@ build's incremental state. Main's warm workflow saves the state, and ordinary
 pull requests start from it. Artifacts hold it because the shared cache is too
 small for state this large. Anyone's pull request can upload an artifact with
 the same name, so a state counts only when main's own warm workflow made it.
+
+The compiler reuses nothing from a build with other settings. The name therefore
+holds a digest of the files that choose the settings: after one of them changes,
+main saves a new state at once, and nobody downloads the old one.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -24,14 +29,67 @@ from typing import Any
 
 WARM_WORKFLOW = ".github/workflows/native-ci-cache-warm.yml"
 STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
-FRESH_HOURS = 3
+# The more main has changed since a state was saved, the less of it is reused.
+FRESH_HOURS = 1
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = "rust/Cargo.toml"
+NATIVE_RECIPE = (
+    "rust/rust-toolchain.toml",
+    "scripts/ci/fast_native_runtime.py",
+    ".github/actions/fast-native-runtime/action.yml",
+)
+# The files that choose a build's compiler settings, by the start of its family name.
+RECIPES = {
+    "evaluators": NATIVE_RECIPE,
+    "runtime": NATIVE_RECIPE,
+    "rust-tests-": (
+        *NATIVE_RECIPE,
+        "scripts/ci/rust_test_compiler.sh",
+        "scripts/ci/rust_test_selection.py",
+        "scripts/ci/rust_test_state.py",
+        "scripts/ci/setup_test_linker.sh",
+        ".github/actions/ci-job-rust-workspace/action.yml",
+    ),
+    "windows-tests-": (
+        *NATIVE_RECIPE,
+        "scripts/ci/windows_native_tests.py",
+        "scripts/release/workspace_opt_profile.py",
+        ".github/actions/ci-job-windows-native-tests/action.yml",
+    ),
+}
 Api = Callable[[str], Mapping[str, Any]]
 
 
+def profile_settings(manifest: str) -> str:
+    """Return the profile tables of a Cargo manifest.
+
+    The manifest also lists dependencies, which Cargo checks one by one. Changing
+    one of those must not cost a pull request the whole saved state.
+    """
+    kept = []
+    inside = False
+    for line in map(str.strip, manifest.splitlines()):
+        if line.startswith("["):
+            inside = line.startswith("[profile.")
+        if inside and line and not line.startswith("#"):
+            kept.append(line)
+    return "\n".join(kept)
+
+
+def recipe(family: str, root: Path = ROOT) -> str:
+    """Digest everything that chooses one build's compiler settings."""
+    files = next(files for start, files in RECIPES.items() if family.startswith(start))
+    digest = hashlib.sha256()
+    for name in files:
+        digest.update(hashlib.sha256((root / name).read_bytes()).digest())
+    digest.update(profile_settings((root / MANIFEST).read_text(encoding="utf-8")).encode())
+    return digest.hexdigest()[:12]
+
+
 def artifact_name(family: str, environment: Mapping[str, str]) -> str:
-    """Name one build's state for the runner it was made on."""
+    """Name one build's state for its settings and the runner it was made on."""
     system, architecture, image = (environment[key] for key in ("RUNNER_OS", "RUNNER_ARCH", "ImageOS"))
-    return f"compiler-state-{family}-{system}-{architecture}-{image}"
+    return f"compiler-state-{family}-{recipe(family)}-{system}-{architecture}-{image}"
 
 
 def github_api(environment: Mapping[str, str]) -> Api:
@@ -77,6 +135,17 @@ def remove_state(profile: Path) -> None:
         shutil.rmtree(profile / name, ignore_errors=True)
 
 
+def place(unpacked: Path, profile: Path) -> None:
+    """Move a complete unpacked state into a profile that may already hold dependencies."""
+    for name in STATE_DIRECTORIES:
+        (profile / name).mkdir(parents=True, exist_ok=True)
+        for source in (unpacked / name).iterdir():
+            target = profile / name / source.name
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            source.replace(target)
+
+
 def trim(profile: Path) -> int | None:
     """Drop everything Cargo recorded about this repository's own crates.
 
@@ -113,7 +182,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     find.add_argument("--family", required=True)
     drop = commands.add_parser("trim", help="prepare a finished build's state for saving")
     drop.add_argument("--directory", type=Path, required=True)
+    drop.add_argument("--family", required=True)
+    put = commands.add_parser("place", help="move an unpacked state into a profile")
+    put.add_argument("--unpacked", type=Path, required=True)
+    put.add_argument("--directory", type=Path, required=True)
     arguments = parser.parse_args(argv)
+    if arguments.command == "place":
+        place(arguments.unpacked, arguments.directory)
+        return 0
     if arguments.command == "trim":
         removed = trim(arguments.directory)
         print(f"saved={str(removed is not None).lower()}")
@@ -121,6 +197,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             # Pull requests would keep using an older state with nobody noticing.
             print("::error::The build left no compiler state to save.", file=sys.stderr)
             return 1
+        print(f"name={artifact_name(arguments.family, os.environ)}")
         return 0
     name = artifact_name(arguments.family, os.environ)
     print(f"name={name}")

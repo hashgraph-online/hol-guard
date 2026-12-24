@@ -21,13 +21,12 @@ runs:
         COPYFILE_DISABLE: '1'
       run: |
         python=$(command -v python || command -v python3)
-        "$python" scripts/ci/compiler_state.py trim --directory "$DIRECTORY" >> "$GITHUB_OUTPUT"
-        echo "name=compiler-state-$FAMILY-$RUNNER_OS-$RUNNER_ARCH-${ImageOS:?}" >> "$GITHUB_OUTPUT"
+        "$python" scripts/ci/compiler_state.py trim --directory "$DIRECTORY" --family "$FAMILY" >> "$GITHUB_OUTPUT"
         mkdir -p "$RUNNER_TEMP/saved-compiler-state"
         if grep -q '^saved=true' "$GITHUB_OUTPUT"; then
-          # Cargo compares file times, so keep them exact.
+          # Cargo compares file times, so keep them exact. One job may save two states.
           tar --format=posix -cf - -C "$DIRECTORY" .fingerprint build deps incremental |
-            zstd -q -T0 -3 -o "$RUNNER_TEMP/saved-compiler-state/state.tar.zst"
+            zstd -q -f -T0 -3 -o "$RUNNER_TEMP/saved-compiler-state/state.tar.zst"
           ls -l "$RUNNER_TEMP/saved-compiler-state"
         fi
     - name: Upload the compiler state

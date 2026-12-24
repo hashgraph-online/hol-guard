@@ -293,43 +293,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-native-command-build
-      - uses: ./.github/actions/setup-ci-python
         with:
-          python-version: ${{ env.CI_PYTHON_VERSION }}
-          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
-          save-cache: "true"
-      - name: Prepare current public directory before pytest collection
-        env:
-          HOL_GUARD_NATIVE: force
-          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
-        run: |
-          uv run --no-sync python scripts/prepare_extension_directory.py --compiler rust/target/release/guard-command-source --write-and-check
+          prepare-directory: "true"
       - name: Record the verified projections for the test shards
         run: python3 scripts/ci/projection_receipt.py --compiler rust/target/release/guard-command-source
-      # Windows builds this wheel itself when it is missing, so a failure here
-      # must not hold back the jobs that wait for the evaluators.
-      - name: Build the portable wheel for the Windows package
-        id: portable-wheel
-        if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
-        continue-on-error: true
-        timeout-minutes: 3
-        env:
-          HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
-        run: |
-          set -euo pipefail
-          SOURCE_SHA=$(rust/target/release/hol-guard-runtime capabilities --json | jq -r '.build_sha')
-          HOL_GUARD_BUNDLE_SOURCE_SHA="$SOURCE_SHA" uv build --wheel --out-dir "$RUNNER_TEMP/portable-wheel"
-      - name: Upload the portable wheel
-        if: steps.portable-wheel.outcome == 'success'
-        continue-on-error: true
-        timeout-minutes: 3
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: portable-guard-wheel
-          path: ${{ runner.temp }}/portable-wheel/hol_guard-*-py3-none-any.whl
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
       - name: Upload native command evaluators
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -1052,6 +1019,8 @@ jobs:
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1133,6 +1102,36 @@ jobs:
           path: dashboard-integration-wheel/pure/hol_guard-*-py3-none-any.whl
           if-no-files-found: error
           retention-days: 1
+      # Windows compiles its runtime for this commit and accepts only a wheel
+      # bound to it, while cached evaluators name the commit that built them.
+      # Windows builds the wheel itself when it is missing, so a failure here
+      # must not hold back the jobs that wait for the native wheel.
+      - name: Build the portable wheel for the Windows package
+        id: portable-wheel
+        if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
+        run: |
+          set -euo pipefail
+          if [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; then
+            mkdir -p "$RUNNER_TEMP/portable-wheel"
+            cp "$RUNNER_TEMP"/dashboard-wheel/pure/hol_guard-*-py3-none-any.whl "$RUNNER_TEMP/portable-wheel/"
+          else
+            HOL_GUARD_BUNDLE_SOURCE_SHA="$GITHUB_SHA" uv build --wheel --out-dir "$RUNNER_TEMP/portable-wheel"
+          fi
+      - name: Upload the portable wheel
+        if: steps.portable-wheel.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: portable-guard-wheel
+          path: ${{ runner.temp }}/portable-wheel/hol_guard-*-py3-none-any.whl
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
 
   linux-installed-discovery:
     # Match native and universal discovery on the same-checkout wheels.
@@ -1145,6 +1144,12 @@ jobs:
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each entry names shards of verify_extension_builder_install.py. The
+        # universal wheel is compared with the evidence of the mcp shard.
+        discovery-shards: [cli cli-schema help, cli-reviewed click, oclif-colon large, oclif-space, mcp]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1158,6 +1163,7 @@ jobs:
           name: dashboard-integration-wheel
           path: ${{ runner.temp }}/dashboard-integration-wheel
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        if: matrix.discovery-shards == 'mcp'
         with:
           name: dashboard-integration-universal-wheel
           path: ${{ runner.temp }}/dashboard-integration-wheel/pure
@@ -1173,24 +1179,37 @@ jobs:
           # The wheel carries its own runtime. Force mode fails the run on a
           # degraded native route instead of quietly testing a weaker one.
           echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
-      - name: Check installed CLI discovery, snapshot replay, and universal MCP compatibility
+      - name: Check installed CLI discovery and snapshot replay
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        env:
+          DISCOVERY_SHARDS: ${{ matrix.discovery-shards }}
+        run: |
+          set -euo pipefail
+          script="$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
+          for shard in $DISCOVERY_SHARDS; do
+            "$DASHBOARD_E2E_PYTHON" -I "$script" --python "$DASHBOARD_E2E_PYTHON" \
+              --wheel "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl \
+              --discovery-only --discovery-shard "$shard" \
+              --output "$RUNNER_TEMP/guard-extension-discovery-$shard.json"
+          done
+      - name: Check universal MCP compatibility
+        if: matrix.discovery-shards == 'mcp'
         working-directory: ${{ runner.temp }}
         shell: bash
         run: |
           set -euo pipefail
           script="$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
           wheels="$RUNNER_TEMP/dashboard-integration-wheel"
-          evidence="$RUNNER_TEMP/guard-extension-discovery-install.json"
-          "$DASHBOARD_E2E_PYTHON" -I "$script" --python "$DASHBOARD_E2E_PYTHON" \
-            --wheel "$wheels"/hol_guard-*.whl --discovery-only --output "$evidence"
           universal="$RUNNER_TEMP/guard-universal-venv"
           uv venv --python "$DASHBOARD_E2E_PYTHON" "$universal"
           uv pip install --python "$universal/bin/python" "$wheels"/pure/hol_guard-*-py3-none-any.whl
           "$universal/bin/python" -I "$script" --python "$universal/bin/python" \
             --wheel "$wheels"/pure/hol_guard-*-py3-none-any.whl \
-            --universal-discovery-baseline "$evidence" \
+            --universal-discovery-baseline "$RUNNER_TEMP/guard-extension-discovery-mcp.json" \
             --output "$RUNNER_TEMP/guard-extension-discovery-universal-install.json"
       - name: Check Desktop bootstrap projection on the installed native wheel
+        if: matrix.discovery-shards == 'mcp'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
@@ -1490,6 +1509,12 @@ jobs:
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
     timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        # The two browser parts are the suite's Playwright projects. Each part
+        # seeds its own Guard home.
+        part: [installed, read, mutating]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1515,6 +1540,7 @@ jobs:
           # degraded native route instead of quietly testing a weaker one.
           echo "HOL_GUARD_NATIVE=force" >> "$GITHUB_ENV"
       - name: Check installed daemon status
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
@@ -1523,12 +1549,14 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_daemon_status.py"
           "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - name: Check installed extensions inventory
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_extensions_inventory.py"'
       - name: Check installed native extension listing
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         run: >-
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/verify_extension_builder_install.py"
@@ -1537,6 +1565,7 @@ jobs:
           --listing-only
           --output "$RUNNER_TEMP/guard-extension-listing-install.json"
       - name: Check installed native app setup preview
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
@@ -1545,18 +1574,21 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_setup_preview.py"
           "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - name: Check installed ABOM export
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_abom_export.py" "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl'
       - name: Verify installed native policy examples
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_policy_examples.py"'
       - name: Verify installed native MCP archive transport retirement
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
@@ -1565,9 +1597,11 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_mcp_archive_transport.py"
           "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        if: matrix.part != 'installed'
         with:
           bun-version: "1.3.14"
       - name: Verify installed native advisory reads
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
@@ -1576,6 +1610,7 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_advisory_reads.py"
           "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - name: Verify installed local authority transport retirement
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
@@ -1584,37 +1619,47 @@ jobs:
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_local_authority_retirement.py"
           "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - run: cd dashboard && bun install --frozen-lockfile
+        if: matrix.part != 'installed'
       - name: Check installed Codebases report
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         run: |
           set -euo pipefail
           "$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_codebases_list.py" \
             "$RUNNER_TEMP"/dashboard-integration-wheel/hol_guard-*.whl
       - name: Check installed update candidate plan
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_update_candidate_plan.py"'
-      # Uses the runner's preinstalled Google Chrome, so no browser download.
       - name: Check installed native scanner manifest validation
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_scanner_manifest.py"'
       - name: Check installed native DeepSeek Harness validation
+        if: matrix.part == 'installed'
         working-directory: ${{ runner.temp }}
         env:
           HOL_GUARD_NATIVE: auto
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
         run: '"$DASHBOARD_E2E_PYTHON" -I "$GITHUB_WORKSPACE/scripts/ci/check_installed_scanner_dsh.py"'
+      # Uses the runner's preinstalled Google Chrome, so no browser download.
       - name: Dashboard integration suite
-        run: cd dashboard && bun run test:e2e:integration
+        if: matrix.part != 'installed'
+        env:
+          PROJECT: ${{ matrix.part }}
+        # The mutating project normally runs after the read one in one home;
+        # here each has a home of its own, so there is nothing to wait for.
+        run: cd dashboard && bun run test:e2e:integration --project="$PROJECT" --no-deps
       # Each failure's page snapshot shows what the browser actually rendered.
       # Sidebar links carry the session in the URL fragment, so strip fragments.
       - name: Print failed page snapshots
-        if: failure()
+        if: failure() && matrix.part != 'installed'
         run: |
           find dashboard/e2e/proofs/integration-output -name error-context.md -print0 2>/dev/null |
             while IFS= read -r -d '' file; do
@@ -1839,7 +1884,9 @@ jobs:
 
   windows-installed-wheel:
     # Runs beside cross-platform, so the installed checks do not wait for it.
-    needs: [plan, native-command-evaluators, windows-native-runtime]
+    # The Linux wheel job only saves time here: without its portable wheel this
+    # job builds one, so its result is not part of the condition below.
+    needs: [plan, native-command-evaluators, dashboard-integration-wheel, windows-native-runtime]
     if: >-
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
@@ -1890,7 +1937,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        discovery-shard: [cli, help, cli-schema, cli-reviewed, click, oclif-colon, oclif-space, mcp, large, mcp-retirement, state-retirement]
+        discovery-shard: [cli, help, cli-schema, cli-reviewed, click, oclif-colon, oclif-space, mcp, large, mcp-retirement, state-retirement-current, state-retirement-prior]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1904,7 +1951,7 @@ jobs:
           name: windows-installed-discovery-wheel
           path: ${{ runner.temp }}/windows-installed-discovery-wheel
       - name: Check installed Windows discovery and replay
-        if: matrix.discovery-shard != 'mcp-retirement' && matrix.discovery-shard != 'state-retirement'
+        if: matrix.discovery-shard != 'mcp-retirement' && matrix.discovery-shard != 'state-retirement-current' && matrix.discovery-shard != 'state-retirement-prior'
         shell: pwsh
         env:
           DISCOVERY_SHARD: ${{ matrix.discovery-shard }}
@@ -1928,7 +1975,7 @@ jobs:
           }
 
       - name: Install the current and prior stable Windows packages
-        if: matrix.discovery-shard == 'mcp-retirement' || matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'mcp-retirement' || matrix.discovery-shard == 'state-retirement-current' || matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -1992,7 +2039,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_consumer_history.py --tb=short
 
       - name: Prove installed Windows current surface read retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2013,7 +2060,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable surface read retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2034,7 +2081,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
 
       - name: Prove installed Windows current local CLI history replay
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2055,7 +2102,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
 
       - name: Prove installed Windows prior stable local CLI history replay
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2076,7 +2123,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
 
       - name: Prove installed Windows current daemon lifecycle scenario retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2102,7 +2149,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable daemon lifecycle scenario retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2128,7 +2175,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current daemon recovery retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2149,7 +2196,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable daemon recovery retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2170,7 +2217,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
 
       - name: Prove installed Windows current approval context scenario retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2191,7 +2238,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable approval context scenario retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2212,7 +2259,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
 
       - name: Prove installed Windows current daemon handler retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2234,7 +2281,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows prior stable daemon handler retirement
-        if: matrix.discovery-shard == 'state-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2365,13 +2412,16 @@ jobs:
       !cancelled() &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
-    runs-on: macos-latest
+    # Ordinary pull requests cross-compile for Apple silicon on an Intel machine.
+    # The largest crate needs more than the 7 GB an Apple silicon runner has, and
+    # swapping made that build take 20 minutes. The tests still run on Apple silicon.
+    runs-on: ${{ (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')) && 'macos-15-intel' || 'macos-latest' }}
     # Raised 15 -> 25 for the one-time cold crate-graph compile on this branch:
     # the new catalog-data/host-build crates have no main-seeded sccache
     # entries and PR runs read the compiler cache read-only, so a PR build
-    # measures ~19 min until main seeds the namespace. The cap stays a hang
-    # guard at roughly 2x the warm duration.
-    timeout-minutes: 25
+    # measures ~19 min until main seeds the namespace. The Intel build can take
+    # longer when main has no saved state for it. The cap stays a hang guard.
+    timeout-minutes: 40
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
