@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BdJRYZ8w.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/composer-DoM-N5yS.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-DRA6rqir.js","assets/chunks/selection-settings-e9aC58u2.js","assets/chunks/index-xAI-s_eY.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/swarm-workspace-CFCrKBLo.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/network-run-BdJRYZ8w.js","assets/guard-dashboard.js","assets/index.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/composer-DoM-N5yS.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/work-DPWaZlHI.js","assets/chunks/network-project-setup-CyoAv453.js","assets/chunks/selection-settings-tug26rRQ.js","assets/chunks/index-xAI-s_eY.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/swarm-workspace-CFCrKBLo.js"])))=>i.map(i=>d[i]);
 import { j as jsxRuntimeExports, A as ActionButton, r as reactExports, B as Badge, n as harnessDisplayName, o as fetchAgentNetworkWork, _ as __vitePreload, T as Tag, u as updateAgentNetworkWork, p as normalizeHarnessSlug, q as isConnectableAppHarness, l as listContextWorkspaces, C as ContextAssistanceApiError, s as listContextAgentSessions, t as registerAgentNetworkAgent, v as fetchWithGuardAuth, w as lazyWorkspace, S as SettingsSaveProofModal, x as prepareAgentNetworkContext, y as ask, z as submitAgentNetworkHookEffect, D as AgentNetworkContextApprovalStaleError, E as fetchSettings, F as previewAgentNetworkContext, G as updateAgentNetworkContextProposal, e as HiMiniComputerDesktop, I as createAgentNetworkJoinRequest, J as connectAgentNetworkRelay, K as prepareAgentNetworkInvite, L as applyAgentNetworkMembershipUpdate, M as refreshAgentNetworkKeys, N as listAgentNetworkMembershipUpdates, O as clusterDevices, P as removeClusterDevice, a as HiMiniCommandLine, Q as fetchAgentNetworkStatus, R as fetchAgentNetworkContextProposals, U as fetchAgentNetworkAgents, V as fetchAgentNetworkAudit, W as fetchAgentNetworkRecovery, X as NetworkUnavailable, Y as WorkspacePageHeader, Z as HiMiniBeaker, $ as SectionLabel, a0 as acknowledgeAgentNetworkRecovery, a1 as createAgentNetwork, a2 as updateAgentNetworkAgent } from "../guard-dashboard.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-BLhF1hNG.js";
 import { S as SUPPORTED_APP_SLUGS } from "./app-catalog-QY0PYv0B.js";
@@ -395,6 +395,7 @@ const controls = {
 };
 const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
 const requested = { pause: "Pause", stop: "Stop", cancel: "Cancellation", expire: "Expiry" };
+const confirmedState = { pause: "paused", stop: "stopped", cancel: "canceled", expire: "expired" };
 const receiptWindow = 3e4;
 function remaining(work, now) {
   const since = work.pending_control?.requested_at ?? (work.state === "dispatching" ? work.updated_at : null);
@@ -493,7 +494,7 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
   const [pending, setPending] = reactExports.useState(true);
   const [changing, setChanging] = reactExports.useState(false);
   const [loadFailed, setLoadFailed] = reactExports.useState(false);
-  const [changeFailed, setChangeFailed] = reactExports.useState(false);
+  const [unconfirmedChange, setUnconfirmedChange] = reactExports.useState(null);
   const [revision, setRevision] = reactExports.useState(0);
   const [, tick] = reactExports.useState(0);
   const now = Date.now();
@@ -528,6 +529,11 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
       if (current) {
         if (!Array.isArray(response?.items)) throw new Error("Work unavailable");
         setItems(networkId ? response.items.filter((item) => item.origin?.network_id === networkId) : response.items);
+        setUnconfirmedChange((change2) => {
+          if (!change2) return null;
+          const item = response.items.find((work) => work.work_id === change2.id);
+          return item?.state === confirmedState[change2.action] || item?.pending_control?.action === change2.action ? null : change2;
+        });
         setLoadFailed(false);
       }
     }).catch(() => {
@@ -548,11 +554,11 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
     ) ?? null);
     setPending(true);
     setChanging(true);
-    setChangeFailed(false);
+    setUnconfirmedChange(null);
     try {
       await updateAgentNetworkWork(id, action);
     } catch {
-      setChangeFailed(true);
+      setUnconfirmedChange({ id, action });
     }
     setChanging(false);
     setRevision((value) => value + 1);
@@ -562,12 +568,11 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", "aria-busy": pending, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: pending, variant: "quiet", onClick: () => {
       setUnknown(false);
-      setChangeFailed(false);
       setPending(true);
       setRevision((value) => value + 1);
     }, children: pending ? "Checking work…" : "Refresh work" }),
     loadFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: "Guard could not load work. Refresh to check the latest state." }),
-    changeFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: "Guard could not confirm the change. Check the latest state before trying again." }),
+    unconfirmedChange && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: "Guard could not confirm the change. Check the latest state before trying again." }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("div", { role: "status", className: "text-sm text-slate-600", children: items?.length === 0 && "No delegated work has been requested." }),
     unknown && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard could not confirm the launch. Refresh work to check its receipt before trying again." }),
     review && onNavigate && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Loading local agent setup…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -599,8 +604,8 @@ function NetworkWorkPanel({ active, networkId, onNavigate }) {
     )) })
   ] });
 }
-const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DRA6rqir.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
-const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DRA6rqir.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0).then((m) => ({ default: m.ProjectConnection })));
+const ProjectSetup$1 = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CyoAv453.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
+const ProjectConnection = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CyoAv453.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0).then((m) => ({ default: m.ProjectConnection })));
 function confirmsLocalApp(roster, network, receipt) {
   return !!roster?.some((a) => a.network_id === network && a.state === "local" && a.provider === receipt.app && a.agent_id === receipt.id);
 }
@@ -2101,12 +2106,20 @@ function TransferInput({ id, label: label2, limit, value, disabled, onChange }) 
 }
 function useCopyValue(value, success, fallback) {
   const [result, setResult] = reactExports.useState({ status: "", manual: false });
+  const copying = reactExports.useRef(false);
   async function copy() {
+    if (copying.current) return;
+    copying.current = true;
+    setResult({ status: "Copying…", manual: false });
     try {
       await navigator.clipboard.writeText(value);
       setResult({ status: success, manual: false });
+      return true;
     } catch {
       setResult({ status: fallback, manual: true });
+      return false;
+    } finally {
+      copying.current = false;
     }
   }
   return { copy, ...result };
@@ -2442,6 +2455,29 @@ function noteSize(text, sender) {
   const sealedBytes = encoder.encode(JSON.stringify(content)).length + 12 + 16;
   return { size, fits: Math.ceil(sealedBytes / 3) * 4 + 1024 <= relayContextByteLimit };
 }
+function LocalClusterNoteDraft({ text, discard }) {
+  const noteField = reactExports.useRef(null);
+  const { copy, status } = useCopyValue(
+    text,
+    "Note copied. Paste it into the chat you choose.",
+    "Clipboard access is unavailable. The note is selected so you can copy it yourself."
+  );
+  async function copyNote() {
+    if (await copy() !== false) return;
+    noteField.current?.focus();
+    noteField.current?.select();
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "No recipient is ready to receive this note in the Cluster. To send it here, finish the messaging steps in Shared context." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "You can also copy the note into a chat you choose. This draft stays open until you leave the screen." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: copyNote, children: "Copy note" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: discard, children: "Discard draft" })
+    ] }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm empty:sr-only", children: status }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { ref: noteField, "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true })
+  ] });
+}
 function sameProject(scope, prior) {
   return !!prior && scope.scope_id === prior.scope_id && scope.workspace === prior.workspace && scope.app === prior.app && scope.policy_revision === prior.policy_revision && scope.network_context_workspace_id === prior.network_context_workspace_id;
 }
@@ -2771,11 +2807,7 @@ function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, rekeyRequ
         setImporting(fromApp);
       }, children: "Check note again" })
     ] }),
-    !binding && !recipients.length && text && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "No verified recipient yet. This draft stays here until you leave this screen. Set up messaging before sending." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: () => setText(""), children: "Discard draft" })
-    ] }),
+    !binding && !recipients.length && text && /* @__PURE__ */ jsxRuntimeExports.jsx(LocalClusterNoteDraft, { text, discard: () => setText("") }, fromApp?.suggestion.proposalId),
     incomplete && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", children: "Guard couldn’t match some pending sends to this Cluster. Refresh to check again." }),
     !binding && recoverable.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-label": "Pending context sends", className: "space-y-2", children: recoverable.map((send2) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex flex-wrap items-center gap-2 text-sm", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all", children: send2.recipient_uaid }),
@@ -3005,7 +3037,7 @@ function matchesSource(review, proposal) {
 function isReviewable(proposal) {
   return proposal?.state === "quarantined" && !!proposal.verified_source && Date.parse(proposal.package.expires_at) > Date.now();
 }
-const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-DRA6rqir.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
+const ProjectSetup = reactExports.lazy(() => __vitePreload(() => import("./network-project-setup-CyoAv453.js"), true ? __vite__mapDeps([9,1,2,10,11,12]) : void 0));
 function NetworkContextPanel({ initialProject, suggestion, setup, proposals, networkId, epoch, rekeyRequired, recipients, pendingSends, onOutboxChange, onUpdate, onRefresh }) {
   const [workspaces, setWorkspaces] = reactExports.useState([]);
   const [selected, setSelected] = reactExports.useState(initialProject);

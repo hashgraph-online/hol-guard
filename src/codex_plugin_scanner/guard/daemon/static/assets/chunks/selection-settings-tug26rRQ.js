@@ -1,4 +1,4 @@
-import { j as jsxRuntimeExports, r as reactExports, n as harnessDisplayName, s as listContextAgentSessions, i as HiMiniArrowPath, eZ as HiMiniLink, T as Tag, bN as SelectMenu, S as SettingsSaveProofModal, gF as revokeContextAgentSession, l as listContextWorkspaces, c8 as grantContextWorkspace, gG as authorizeContextAgentSession, C as ContextAssistanceApiError, d3 as validContextBrokerRevision, ch as isGuardDemoMode, v as fetchWithGuardAuth, aX as useFocusTrap, aS as HiMiniXMark, c as HiMiniCircleStack, gH as HiMiniArrowUturnLeft, a5 as HiMiniChevronRight, af as HiMiniPencilSquare, g as HiMiniMagnifyingGlass, c3 as HiMiniCodeBracketSquare, b as HiMiniFolder, ag as HiMiniDocumentText, e as HiMiniComputerDesktop, d6 as HiMiniHome, a4 as contextStatusCopy, gI as parseContextAssistanceStatus, cs as fetchContextInstallations } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, r as reactExports, n as harnessDisplayName, s as listContextAgentSessions, i as HiMiniArrowPath, eZ as HiMiniLink, T as Tag, bN as SelectMenu, S as SettingsSaveProofModal, gF as revokeContextAgentSession, l as listContextWorkspaces, c8 as grantContextWorkspace, gG as authorizeContextAgentSession, C as ContextAssistanceApiError, d3 as validContextBrokerRevision, ch as isGuardDemoMode, v as fetchWithGuardAuth, aX as useFocusTrap, aS as HiMiniXMark, c as HiMiniCircleStack, gH as HiMiniArrowUturnLeft, a5 as HiMiniChevronRight, af as HiMiniPencilSquare, g as HiMiniMagnifyingGlass, c3 as HiMiniCodeBracketSquare, b as HiMiniFolder, ag as HiMiniDocumentText, e as HiMiniComputerDesktop, d6 as HiMiniHome, aa as HiMiniCheck, a4 as contextStatusCopy, gI as parseContextAssistanceStatus, cs as fetchContextInstallations } from "../guard-dashboard.js";
 import { C as CONNECTABLE_APPS, l as listContextProposals, d as decideContextProposal, b as clearContextNotes, e as loadContextProposal } from "./index-xAI-s_eY.js";
 import { d as canStartCigar } from "./workspace-model-BB4u2Iu2.js";
 const control = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none";
@@ -23,8 +23,8 @@ function platformLabel(platform) {
   const name = OS[os];
   if (!name) return platform;
   const arm = arch === "arm64" || arch === "aarch64";
-  const chip = arm && os !== "darwin" ? "Arm" : ARCH[arch];
-  return chip ? name + " · " + chip : name;
+  const chip2 = arm && os !== "darwin" ? "Arm" : ARCH[arch];
+  return chip2 ? name + " · " + chip2 : name;
 }
 function NotePermissions({ value, disabled, change }) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-0.5 rounded-xl bg-surface-1/70 px-3 py-1.5 text-sm text-brand-dark/80", children: [
@@ -992,7 +992,7 @@ const list = (value, max, item) => {
   if (!Array.isArray(value) || value.length > max || !value.every(item)) invalid$1();
   return value;
 };
-const place = (row) => object$2(row) && text(row.label) && text(row.path);
+const place = (row2) => object$2(row2) && text(row2.label) && text(row2.path);
 const size = (value) => Number.isSafeInteger(value) && value >= 0;
 function invalid$1() {
   throw new ContextAssistanceApiError("folder_payload_invalid", "Guard returned an unexpected folder list. Try again.");
@@ -1035,7 +1035,7 @@ async function listFolders(path, hidden, signal) {
     truncated: body.truncated,
     places: list(body.places, 32, place),
     roots: list(body.roots, 26, place),
-    entries: list(body.entries, 400, (row) => object$2(row) && text(row.name) && text(row.path) && typeof row.project === "boolean")
+    entries: list(body.entries, 400, (row2) => object$2(row2) && text(row2.name) && text(row2.path) && typeof row2.project === "boolean")
   };
 }
 async function listProjectFiles(workspace, path, signal) {
@@ -1046,9 +1046,9 @@ async function listProjectFiles(workspace, path, signal) {
     path: body.path,
     maxFileBytes: body.max_file_bytes,
     truncated: body.truncated,
-    entries: list(body.entries, 400, (row) => object$2(row) && text(row.name) && text(row.relative)),
-    files: list(body.files, 400, (row) => object$2(row) && text(row.name) && text(row.relative) && size(row.size) && typeof row.available === "boolean" && (row.reason === null || ["too_large", "not_text", "empty"].includes(String(row.reason)))),
-    suggested: list(body.suggested, 8, (row) => object$2(row) && text(row.relative) && size(row.size))
+    entries: list(body.entries, 400, (row2) => object$2(row2) && text(row2.name) && text(row2.relative)),
+    files: list(body.files, 400, (row2) => object$2(row2) && text(row2.name) && text(row2.relative) && size(row2.size) && typeof row2.available === "boolean" && (row2.reason === null || ["too_large", "not_text", "empty"].includes(String(row2.reason)))),
+    suggested: list(body.suggested, 8, (row2) => object$2(row2) && text(row2.relative) && size(row2.size))
   };
 }
 function folderCrumbs(path, separator) {
@@ -1407,15 +1407,15 @@ function browserStore() {
 }
 function valid(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const row = value;
-  return typeof row.workspace === "string" && row.workspace.length > 0 && typeof row.app === "string" && row.app.length > 0 && Array.isArray(row.files) && row.files.length <= MAX_FILES && row.files.every((file) => typeof file === "string" && file.length > 0);
+  const row2 = value;
+  return typeof row2.workspace === "string" && row2.workspace.length > 0 && typeof row2.app === "string" && row2.app.length > 0 && Array.isArray(row2.files) && row2.files.length <= MAX_FILES && row2.files.every((file) => typeof file === "string" && file.length > 0);
 }
 function readRecentProjects(store = browserStore()) {
   try {
     const parsed = JSON.parse(store?.getItem(RECENT_PROJECTS_KEY) ?? "[]");
     if (!Array.isArray(parsed)) return [];
     const seen = /* @__PURE__ */ new Set();
-    return parsed.filter(valid).filter((row) => !seen.has(row.workspace) && Boolean(seen.add(row.workspace))).slice(0, MAX_RECENT_PROJECTS).map((row) => ({ workspace: row.workspace, files: [...row.files], app: row.app }));
+    return parsed.filter(valid).filter((row2) => !seen.has(row2.workspace) && Boolean(seen.add(row2.workspace))).slice(0, MAX_RECENT_PROJECTS).map((row2) => ({ workspace: row2.workspace, files: [...row2.files], app: row2.app }));
   } catch {
     return [];
   }
@@ -1428,8 +1428,8 @@ function write(rows, store) {
   return rows;
 }
 function rememberProject(project, store = browserStore()) {
-  const row = { workspace: project.workspace, files: project.files.slice(0, MAX_FILES), app: project.app };
-  return write([row, ...readRecentProjects(store).filter((item) => item.workspace !== row.workspace)].slice(0, MAX_RECENT_PROJECTS), store);
+  const row2 = { workspace: project.workspace, files: project.files.slice(0, MAX_FILES), app: project.app };
+  return write([row2, ...readRecentProjects(store).filter((item) => item.workspace !== row2.workspace)].slice(0, MAX_RECENT_PROJECTS), store);
 }
 function clearRecentProjects(store = browserStore()) {
   return write([], store);
@@ -1452,6 +1452,195 @@ function withoutVanished(selection, preset, kept) {
   const present = new Set(kept);
   const gone = new Set(preset.filter((relative) => !present.has(relative)));
   return selection.filter((relative) => !gone.has(relative));
+}
+const MAX_PROJECT_FILES = 32;
+const REASONS = { too_large: "Too big", not_text: "Not text", empty: "Empty" };
+const chip = "inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-blue/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 motion-reduce:transition-none";
+const chipOn = " border-brand-blue/30 bg-brand-blue/[0.07] text-brand-dark";
+const chipOff = " border-brand-dark/12 bg-white text-brand-dark/70 hover:border-brand-dark/25";
+const row = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm";
+function ProjectFilesPicker({ workspace, selected, onChange, disabled = false, preset = null }) {
+  const id2 = reactExports.useId();
+  const [root, setRoot] = reactExports.useState(null);
+  const [browsing, setBrowsing] = reactExports.useState(false);
+  const [listing, setListing] = reactExports.useState(null);
+  const [loading, setLoading] = reactExports.useState(false);
+  const [error, setError] = reactExports.useState(null);
+  const request = reactExports.useRef(null);
+  const presetCheck = reactExports.useRef(null);
+  const latest = reactExports.useRef(onChange);
+  latest.current = onChange;
+  const remembered = reactExports.useRef(preset);
+  remembered.current = preset;
+  const chosen = reactExports.useRef(selected);
+  chosen.current = selected;
+  function load(path, onLoaded) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError(null);
+    void listProjectFiles(workspace, path, controller.signal).then((value) => {
+      if (!controller.signal.aborted) onLoaded(value);
+    }).catch((cause) => {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Guard could not list this folder.");
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+  }
+  reactExports.useEffect(() => {
+    setRoot(null);
+    setListing(null);
+    setBrowsing(false);
+    load("", (value) => {
+      setRoot(value);
+      setListing(value);
+      const preset2 = remembered.current;
+      if (!preset2) {
+        latest.current(value.suggested.map((item) => item.relative).slice(0, MAX_PROJECT_FILES));
+        return;
+      }
+      const check = new AbortController();
+      presetCheck.current?.abort();
+      presetCheck.current = check;
+      void Promise.all(presetFolders(preset2).map((folder) => listProjectFiles(workspace, folder, check.signal).then((found) => found.files, () => []))).then((nested) => {
+        if (check.signal.aborted) return;
+        const kept = keptFiles(preset2, { files: [...value.files, ...nested.flat()], suggested: value.suggested });
+        latest.current(withoutVanished(chosen.current, preset2, kept).slice(0, MAX_PROJECT_FILES));
+      });
+    });
+    return () => {
+      request.current?.abort();
+      presetCheck.current?.abort();
+    };
+  }, [workspace]);
+  const full = selected.length >= MAX_PROJECT_FILES;
+  const toggle = (relative, on) => onChange(on ? [...selected, relative] : selected.filter((item) => item !== relative));
+  const suggested = root?.suggested.map((item) => item.relative) ?? [];
+  const chips = [...suggested, ...selected.filter((item) => !suggested.includes(item))];
+  const sizes = new Map(root?.suggested.map((item) => [item.relative, item.size]) ?? []);
+  const crumbs = listing?.path ? listing.path.split("/") : [];
+  const name = workspace.split(/[\\/]/).filter(Boolean).pop() ?? workspace;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-3", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-[62ch] text-sm leading-6 text-brand-dark/70", children: "Pick a few notes that explain your project, like the README. CIGAR reads only what you tick. You can skip this." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-xs font-medium tabular-nums text-brand-dark/55", "aria-live": "polite", children: [
+        selected.length,
+        " picked · up to ",
+        MAX_PROJECT_FILES
+      ] })
+    ] }),
+    !root && loading ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "aria-hidden": "true", className: "flex gap-2", children: [7, 9, 6].map((width) => /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "h-10 rounded-full bg-brand-dark/[0.06] motion-safe:animate-pulse", style: { width: `${width}rem` } }, width)) }) : null,
+    root ? /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled, children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "sr-only", children: "Files CIGAR may read" }),
+      chips.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "flex flex-wrap gap-2", children: chips.map((relative) => {
+        const on = selected.includes(relative);
+        const size2 = sizes.get(relative);
+        return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: chip + (on ? chipOn : chipOff), children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { className: "relative flex size-4 shrink-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "input",
+              {
+                type: "checkbox",
+                className: "peer size-4 cursor-pointer appearance-none rounded-full border border-brand-dark/25 bg-white transition-colors checked:border-brand-blue checked:bg-brand-blue focus-visible:outline-none disabled:cursor-not-allowed",
+                checked: on,
+                disabled: !on && full,
+                onChange: (event) => toggle(relative, event.target.checked)
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniCheck, { "aria-hidden": "true", className: "pointer-events-none absolute inset-0.5 size-3 text-white opacity-0 peer-checked:opacity-100" })
+          ] }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-medium", children: relative }),
+          size2 !== void 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs text-brand-dark/45", children: formatFileSize(size2) }) : null
+        ] }) }, relative);
+      }) }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-sm text-brand-dark/60", children: [
+        "No project notes at the top of ",
+        name,
+        ". Browse to pick files, or skip this."
+      ] })
+    ] }) : null,
+    error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-red-700", children: error }) : null,
+    root ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        "button",
+        {
+          type: "button",
+          disabled,
+          "aria-expanded": browsing,
+          "aria-controls": `${id2}-browser`,
+          className: "inline-flex min-h-10 items-center gap-1.5 rounded-lg text-sm font-semibold text-brand-blue hover:text-brand-blue/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-50",
+          onClick: () => {
+            if (!browsing && listing?.path) load("", setListing);
+            setBrowsing((value) => !value);
+          },
+          children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { "aria-hidden": "true", className: "size-4 transition-transform duration-200 motion-reduce:transition-none " + (browsing ? "rotate-90" : "") }),
+            browsing ? "Hide files" : "Browse all files"
+          ]
+        }
+      ),
+      browsing && listing ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: `${id2}-browser`, className: "cigar-files mt-2 overflow-hidden rounded-xl border border-brand-dark/10 bg-white", "aria-busy": loading, children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("ol", { "aria-label": "Folder inside the project", className: "flex flex-wrap items-center gap-0.5 border-b border-brand-dark/[0.07] bg-surface-1/60 px-2 py-1.5 text-sm", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: "rounded-md px-1.5 py-1 font-medium text-brand-dark/70 hover:bg-brand-dark/[0.05] hover:text-brand-dark", onClick: () => load("", setListing), children: name }) }),
+          crumbs.map((part, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: "flex items-center", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { "aria-hidden": "true", className: "size-3.5 text-brand-dark/30" }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(
+              "button",
+              {
+                type: "button",
+                className: "rounded-md px-1.5 py-1 text-brand-dark/70 hover:bg-brand-dark/[0.05] hover:text-brand-dark aria-[current=location]:font-semibold aria-[current=location]:text-brand-dark",
+                "aria-current": index === crumbs.length - 1 ? "location" : void 0,
+                onClick: () => load(crumbs.slice(0, index + 1).join("/"), setListing),
+                children: part
+              }
+            )
+          ] }, index))
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("ul", { className: "cigar-picker-list max-h-72 overflow-y-auto p-1.5", "data-direction": "in", children: [
+          listing.entries.map((entry) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              disabled: disabled || loading,
+              className: row + " text-brand-dark hover:bg-brand-dark/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40",
+              onClick: () => load(entry.relative, setListing),
+              children: [
+                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniFolder, { "aria-hidden": "true", className: "size-5 shrink-0 text-brand-dark/35" }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "min-w-0 flex-1 truncate", children: entry.name }),
+                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronRight, { "aria-hidden": "true", className: "size-4 text-brand-dark/25" })
+              ]
+            }
+          ) }, entry.relative)),
+          listing.files.map((file) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+            FileRow,
+            {
+              file,
+              checked: selected.includes(file.relative),
+              disabled: disabled || !selected.includes(file.relative) && full,
+              onToggle: toggle
+            },
+            file.relative
+          )),
+          !listing.entries.length && !listing.files.length ? /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "px-3 py-6 text-center text-sm text-brand-dark/55", children: "Nothing CIGAR can read in this folder." }) : null,
+          listing.truncated ? /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "px-3 py-2 text-xs text-brand-dark/55", children: "Showing the first 400 items." }) : null
+        ] }, listing.path)
+      ] }) : null
+    ] }) : null
+  ] });
+}
+function FileRow({ file, checked, disabled, onToggle }) {
+  if (!file.available) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { className: row + " text-brand-dark/40", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniDocumentText, { "aria-hidden": "true", className: "size-5 shrink-0" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "min-w-0 flex-1 truncate", children: file.name }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs", children: REASONS[file.reason ?? ""] ?? "Unavailable" })
+    ] });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: row + " cursor-pointer text-brand-dark hover:bg-brand-dark/[0.04] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-brand-blue/40 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("input", { type: "checkbox", className: "size-4 shrink-0 accent-brand-blue", checked, disabled, onChange: (event) => onToggle(file.relative, event.target.checked) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "min-w-0 flex-1 truncate", children: file.name }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-xs tabular-nums text-brand-dark/45", children: formatFileSize(file.size) })
+  ] }) });
 }
 const cigarVersionJobId = () => "dashboard:" + crypto.randomUUID();
 function canCommitCigarJob(job, status) {
@@ -1845,46 +2034,43 @@ function withCigarSelection(settings, native, previous, draft = false) {
   };
 }
 export {
-  planCigarSetup as A,
-  planCigarHeldJob as B,
+  CigarSetupError as A,
+  cigarSetupReason as B,
   ContextNotesPanel as C,
-  planCigarStart as D,
-  CigarSetupStopped as E,
+  parseCigarVersionJob as D,
+  sameCigarPreferences as E,
   FolderPickerDialog as F,
-  runCigarSetup as G,
-  CigarSetupError as H,
-  cigarSetupReason as I,
-  parseCigarVersionJob as J,
-  sameCigarPreferences as K,
-  versionList as L,
-  withCigarSelection as M,
-  cigarBusyHold as N,
-  activateAndVerifyCigar as O,
-  isCigarProofError as P,
+  versionList as G,
+  withCigarSelection as H,
+  cigarBusyHold as I,
+  activateAndVerifyCigar as J,
+  isCigarProofError as K,
+  MAX_PROJECT_FILES as M,
+  ProjectFilesPicker as P,
   versionButton as a,
   versionPrimary as b,
   versionField as c,
   versionHeading as d,
   versionLead as e,
-  formatFileSize as f,
-  presetFolders as g,
-  readRecentProjects as h,
+  readRecentProjects as f,
+  forgetProject as g,
+  rememberProject as h,
   installationLabel as i,
-  forgetProject as j,
-  keptFiles as k,
-  listProjectFiles as l,
-  rememberProject as m,
-  ContextAgentsPanel as n,
-  clearRecentProjects as o,
+  ContextAgentsPanel as j,
+  clearRecentProjects as k,
+  CIGAR_SETUP_STAGE_LABELS as l,
+  cigarJobPending as m,
+  canCommitCigarJob as n,
+  loadCigarVersionsData as o,
   platformLabel as p,
-  CIGAR_SETUP_STAGE_LABELS as q,
+  requestCigarVersions as q,
   runtimeHostLabel as r,
   saveCigarPreference as s,
-  cigarJobPending as t,
-  canCommitCigarJob as u,
+  cigarJobActive as t,
+  planCigarSetup as u,
   versionQuiet as v,
-  withoutVanished as w,
-  loadCigarVersionsData as x,
-  requestCigarVersions as y,
-  cigarJobActive as z
+  planCigarHeldJob as w,
+  planCigarStart as x,
+  CigarSetupStopped as y,
+  runCigarSetup as z
 };
