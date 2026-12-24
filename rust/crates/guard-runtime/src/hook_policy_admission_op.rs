@@ -125,8 +125,8 @@ fn resident_is_down(last_error: Option<&str>, streak: u64) -> bool {
         })
 }
 
-/// Whether the reason for this failure asks the user for a repair, because
-/// waiting is not expected to clear it.
+/// Whether waiting is not expected to clear this failure: it takes a repair,
+/// by the user or by the daemon itself.
 pub(crate) fn needs_repair(state: &Map<String, Value>) -> bool {
     let (last_error, streak) = failure(state);
     last_error == Some(PERSISTENT_ERROR) || resident_is_down(last_error, streak)
@@ -136,6 +136,10 @@ pub(crate) fn needs_repair(state: &Map<String, Value>) -> bool {
 /// evaluator resident to report that it is unreachable can spend the
 /// remainder of this hook's budget.
 pub(crate) fn daemon_reason(state: &Map<String, Value>) -> String {
+    if state.get("repairing") == Some(&Value::Bool(true)) {
+        return "Guard is repairing itself; this action was not run. Retry after 20 seconds."
+            .to_owned();
+    }
     let (last_error, streak) = failure(state);
     if resident_is_down(last_error, streak) {
         return format!("{PREFIX} The native runtime is not answering. Retry once more; if it still fails, ask the user to run `hol-guard repair` in a terminal.");

@@ -58,3 +58,29 @@ fn a_generation_lock_that_is_never_released_stops_the_call() {
         "native_policy_not_ready"
     );
 }
+
+#[test]
+fn a_refusal_keeps_the_publishers_error_apart_from_no_answer() {
+    let soon = || Instant::now() + Duration::from_secs(3);
+    let error = "native_command_program_binding_mismatch";
+    let refused = json!({
+        "workspace_preparation": {
+            "acknowledged": false,
+            "covered_by_ack": false,
+            "overlay_pending": true,
+        },
+        "workspace_convergence": {
+            "closed": false,
+            "can_wait": true,
+            "can_nudge": true,
+            "last_error": error,
+            "resident_failure_streak": 4,
+            "remaining_ms": 3000,
+        },
+    });
+    assert_eq!(
+        converge(soon(), |_, _, _| refused.as_object().cloned()),
+        Err(Unready::Refused(Some(error.to_owned())))
+    );
+    assert_eq!(converge(soon(), |_, _, _| None), Err(Unready::Unanswered));
+}

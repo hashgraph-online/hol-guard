@@ -365,7 +365,7 @@ impl Hook<'_> {
         let starting = self.reads.starting();
         let own_home = Path::new(&self.config.guard_home);
         let unless_watched = |code: &str, refused: Value| {
-            watch::unless_watched(own_home, &reply_harness, &event, &payload, (code, refused))
+            watch::unless_watched(own_home, &reply_harness, &payload, (code, refused))
         };
         let fail = |reason: &str, code: &str| {
             let reason = startup_reason(starting, reason, code);

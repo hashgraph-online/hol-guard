@@ -15,10 +15,10 @@ use guard_command::supply_chain_package_eval::ConfigLoaderApi;
 use serde_json::{json, Map, Value};
 
 use super::envelopes::{refusal, STARTUP_TRANSIENT_CODES};
-use super::{payload_reference, reply_event};
+use super::payload_reference;
 use crate::codex_hook_bridge::recovery::daemon_recovery;
 use crate::guard_config_harness::effective_map;
-use crate::hook_fail_closed_envelopes::{contract, event_kind};
+use crate::hook_payload_facts_op::names_only_tool_calls;
 use crate::hook_policy_admission_op::needs_repair;
 use crate::hook_watch_posture::harness_in_watch;
 use crate::package_authority_config::ResidentConfigLoader;
@@ -34,12 +34,11 @@ const EMPTY_ANSWER_GOES_ON: [&str; 2] = ["claude-code", "codex"];
 pub(super) fn unless_watched(
     guard_home: &Path,
     harness: &str,
-    event: &str,
     payload: &Map<String, Value>,
     (code, refused): (&str, Value),
 ) -> Value {
-    if goes_on(guard_home, harness, event, code)
-        && is_tool_call(&reply_event(payload))
+    if goes_on(guard_home, harness, code)
+        && names_only_tool_calls(payload)
         && !may_be_held(harness, payload)
         && !is_recovery(payload)
     {
@@ -66,35 +65,37 @@ fn is_recovery(payload: &Map<String, Value>) -> bool {
     serde_json::to_string(payload).map_or(true, |data| daemon_recovery(&data).is_some())
 }
 
-/// Whether `event` asks about a tool call, before it runs.
-fn is_tool_call(event: &str) -> bool {
-    matches!(
-        event_kind(contract(), event).as_str(),
-        "pre_tool" | "permission"
-    )
-}
-
-/// Whether the call `event` of `harness` goes on after the daemon failed to
-/// review it for the reason `code`.
+/// Whether a tool call of `harness` goes on after the daemon failed to review
+/// it for the reason `code`.
 ///
 /// Only a reason that says "not yet" qualifies. A lasting fault, such as a
-/// Guard home mismatch, is refused in Watch as well, and so is a prompt.
-fn goes_on(guard_home: &Path, harness: &str, event: &str, code: &str) -> bool {
+/// Guard home mismatch, is refused in Watch as well.
+fn goes_on(guard_home: &Path, harness: &str, code: &str) -> bool {
     let harness = canonical_harness_id(harness).unwrap_or(harness);
     if !EMPTY_ANSWER_GOES_ON.contains(&harness) || !STARTUP_TRANSIENT_CODES.contains(&code) {
         return false;
     }
-    is_tool_call(event)
-        && harness_in_watch(guard_home, harness)
-        && set_to_watch(guard_home, harness)
+    harness_in_watch(guard_home, harness) && set_to_watch(guard_home, harness)
 }
 
 /// Whether a Stop or a Pause of the browser may hold this call. Both are the
 /// user's own order and hold in Watch too, but only a review looks them up. A
-/// payload that is not in the request names no tool, so it may be one as well.
+/// payload that is not in the request, or that does not say which tool gets
+/// which input, may be one as well.
 fn may_be_held(harness: &str, payload: &Map<String, Value>) -> bool {
     payload_reference(payload) != Ok(None)
+        || !names_its_call(payload)
         || hook_browser_mcp_call(harness, &Value::Object(payload.clone())).is_some()
+}
+
+/// Whether `payload` names a tool, and gives it an object as its input where
+/// it gives it one. The browser check answers "no browser" for anything else.
+fn names_its_call(payload: &Map<String, Value>) -> bool {
+    let given = |keys: [&'static str; 2]| keys.into_iter().filter_map(|key| payload.get(key));
+    let named = |name: &Value| name.as_str().is_some_and(|name| !name.trim().is_empty());
+    given(["tool_name", "toolName"]).next().is_some()
+        && given(["tool_name", "toolName"]).all(named)
+        && given(["tool_input", "toolInput"]).all(Value::is_object)
 }
 
 /// Whether the current settings put `harness` in Watch. The signed posture

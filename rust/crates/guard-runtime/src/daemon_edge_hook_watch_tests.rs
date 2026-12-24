@@ -50,13 +50,8 @@ fn watched() -> Home {
 fn a_watched_app_goes_on_when_the_daemon_reached_no_verdict() {
     let home = watched();
     for harness in ["claude-code", "claude", "codex"] {
-        for event in ["PreToolUse", "PermissionRequest"] {
-            for code in super::STARTUP_TRANSIENT_CODES {
-                assert!(
-                    goes_on(&home.path, harness, event, code),
-                    "{harness} {event} {code}"
-                );
-            }
+        for code in super::STARTUP_TRANSIENT_CODES {
+            assert!(goes_on(&home.path, harness, code), "{harness} {code}");
         }
     }
 }
@@ -71,21 +66,7 @@ fn a_lasting_fault_or_a_verdict_stays_refused_in_watch() {
         "hook_guard_home_mismatch",
         MISSING_WORKDIR_CODE,
     ] {
-        assert!(
-            !goes_on(&home.path, "claude-code", "PreToolUse", code),
-            "{code}"
-        );
-    }
-}
-
-#[test]
-fn only_tool_calls_go_on() {
-    let home = watched();
-    for event in ["UserPromptSubmit", "SessionStart", "Stop", ""] {
-        assert!(
-            !goes_on(&home.path, "claude-code", event, NOT_READY),
-            "{event}"
-        );
+        assert!(!goes_on(&home.path, "claude-code", code), "{code}");
     }
 }
 
@@ -93,10 +74,7 @@ fn only_tool_calls_go_on() {
 fn an_app_that_needs_an_answer_keeps_the_refusal() {
     let home = watched();
     for harness in ["cursor", "devin", "unknown", ""] {
-        assert!(
-            !goes_on(&home.path, harness, "PreToolUse", NOT_READY),
-            "{harness}"
-        );
+        assert!(!goes_on(&home.path, harness, NOT_READY), "{harness}");
     }
 }
 
@@ -104,15 +82,15 @@ fn an_app_that_needs_an_answer_keeps_the_refusal() {
 fn a_protected_app_keeps_the_refusal() {
     let protected = [("claude-code", "protected"), ("codex", "watch")];
     let home = home(&protected, &protected);
-    assert!(!goes_on(&home.path, "claude-code", "PreToolUse", NOT_READY));
-    assert!(goes_on(&home.path, "codex", "PreToolUse", NOT_READY));
+    assert!(!goes_on(&home.path, "claude-code", NOT_READY));
+    assert!(goes_on(&home.path, "codex", NOT_READY));
 }
 
 #[test]
 fn both_the_signed_posture_and_the_settings_must_say_watch() {
     let watch = [("claude-code", "watch")];
     let protected = [("claude-code", "protected")];
-    let refused = |home: &Path| !goes_on(home, "claude-code", "PreToolUse", NOT_READY);
+    let refused = |home: &Path| !goes_on(home, "claude-code", NOT_READY);
     // Protection was turned back on and the new policy is not published yet.
     assert!(refused(&home(&watch, &protected).path));
     assert!(refused(&home(&watch, &[]).path));
@@ -141,7 +119,7 @@ fn a_recovery_command_keeps_its_answer() {
             let reply = |command: &str| {
                 let call = hook("Bash", json!({"command": command}));
                 let refused = (NOT_READY, answer.clone());
-                unless_watched(&home.path, harness, "PreToolUse", &call, refused)
+                unless_watched(&home.path, harness, &call, refused)
             };
             for command in [
                 "hol-guard daemon repair",
@@ -170,7 +148,10 @@ fn a_failure_that_needs_a_repair_stays_refused() {
         (json!("native_client_timed_out"), 4),
         (json!("native_resident_start_in_progress"), 9),
     ] {
-        assert_eq!(passing_code(&failed(last_error, streak)), "");
+        let mut refused = failed(last_error, streak);
+        assert_eq!(passing_code(&refused), "");
+        refused["policy_failure"]["repairing"] = json!(true);
+        assert_eq!(passing_code(&refused), "");
     }
     for (last_error, streak) in [
         (Value::Null, 0),
@@ -185,8 +166,9 @@ fn a_failure_that_needs_a_repair_stays_refused() {
     assert_eq!(passing_code(&json!({})), "");
 }
 
-/// A hook may name its event under several keys. The answer names the event of
-/// two of them, the review of all.
+/// A hook may name its event under several keys, and the answer and the review
+/// each read some of them. The call goes on only when all names agree that it
+/// has not run yet.
 #[test]
 fn every_name_of_the_event_must_be_a_tool_call() {
     let home = watched();
@@ -195,23 +177,30 @@ fn every_name_of_the_event_must_be_a_tool_call() {
         let mut call = hook("Bash", json!({"command": "ls src"}));
         call.remove("hook_event_name");
         call.extend(named.as_object().unwrap().clone());
-        let event = crate::hook_payload_facts_op::runtime_event(&call);
         let refused = (NOT_READY, refused.clone());
-        unless_watched(&home.path, "claude-code", &event, &call, refused)
+        unless_watched(&home.path, "claude-code", &call, refused)
     };
     for named in [
-        json!({}),
+        json!({"hook_event_name": "PreToolUse"}),
         json!({"eventName": "PreToolUse"}),
         json!({"hookEventName": "PermissionRequest"}),
+        json!({"event": "pre_tool_use", "hook_event_name": "PreToolUse"}),
     ] {
         assert_eq!(reply(named.clone()), json!({}), "{named}");
     }
     for named in [
+        json!({}),
+        json!({"hook_event_name": ""}),
+        json!({"hook_event_name": null}),
+        json!({"hook_event_name": ["PreToolUse"]}),
+        json!({"hook_event_name": "beforeSomethingElse"}),
         json!({"eventName": "UserPromptSubmit"}),
         json!({"hookEventName": "PostToolUse"}),
         json!({"hook_name": "SessionStart"}),
         json!({"hookName": "Stop"}),
         json!({"event": "PreToolUse", "hook_event_name": "PostToolUse"}),
+        json!({"hook_event_name": "PreToolUse", "hookName": "Stop"}),
+        json!({"hook_event_name": "PreToolUse", "hook_name": 1}),
     ] {
         assert_eq!(reply(named.clone()), refused, "{named}");
     }
@@ -225,7 +214,7 @@ fn a_browser_call_waits_for_its_review() {
     let page = json!({"url": "https://example.com/"});
     let reply = |call: &Map<String, Value>| {
         let refused = (NOT_READY, refused());
-        unless_watched(&home.path, "claude-code", "PreToolUse", call, refused)
+        unless_watched(&home.path, "claude-code", call, refused)
     };
     let browser = hook("mcp__playwright__browser_navigate", page);
     assert_eq!(reply(&browser), refused());
@@ -240,6 +229,41 @@ fn a_browser_call_waits_for_its_review() {
         let call = hook(tool, input);
         assert!(!may_be_held("claude-code", &call), "{tool}");
         assert_eq!(reply(&call), json!({}), "{tool}");
+    }
+}
+
+/// The browser check sees no browser in a call it cannot read, so a call like
+/// that waits for its review as well.
+#[test]
+fn a_call_that_names_no_tool_or_no_input_waits_for_its_review() {
+    let home = watched();
+    let refused = json!({"hookSpecificOutput": {"permissionDecision": "deny"}});
+    let browser = "mcp__playwright__browser_navigate";
+    let reply = |fields: Value| {
+        let mut call = hook("Bash", json!({"command": "ls src"}));
+        call.remove("tool_name");
+        call.remove("tool_input");
+        call.extend(fields.as_object().unwrap().clone());
+        let refused = (NOT_READY, refused.clone());
+        unless_watched(&home.path, "claude-code", &call, refused)
+    };
+    for fields in [
+        json!({}),
+        json!({"tool_input": {"command": "ls src"}}),
+        json!({"tool_name": " ", "tool_input": {"command": "ls src"}}),
+        json!({"tool_name": [browser], "tool_input": {}}),
+        json!({"tool_name": browser, "tool_input": "https://example.com/"}),
+        json!({"tool_name": "Bash", "tool_input": null}),
+        json!({"tool_name": "Bash", "toolName": 1, "tool_input": {}}),
+        json!({"tool_name": "Bash", "tool_input": {}, "toolInput": "ls"}),
+    ] {
+        assert_eq!(reply(fields.clone()), refused, "{fields}");
+    }
+    for fields in [
+        json!({"tool_name": "Bash"}),
+        json!({"toolName": "Bash", "toolInput": {"command": "ls src"}}),
+    ] {
+        assert_eq!(reply(fields.clone()), json!({}), "{fields}");
     }
 }
 
