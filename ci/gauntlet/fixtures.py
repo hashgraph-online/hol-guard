@@ -21,6 +21,7 @@ from .backfill_fixtures import (
     add_linked_package,
     add_tool_checkouts,
 )
+from .borrowed_dependency_fixtures import add_borrowed_packages
 from .branch_return_fixtures import branch_return_checks
 from .broker_cases import broker_case_checks
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
@@ -605,6 +606,7 @@ def create_fixture(
     add_hidden_script_checkout(home, environment, scenario_id)
     add_tool_checkouts(home, environment, scenario_id)
     add_linked_package(home, workspace, scenario_id)
+    add_borrowed_packages(home, environment, scenario_id)
     add_built_checkout(home, environment, scenario_id)
     add_report_script_checkout(home, scenario_id)
     if scenario_id == "omp-native-shell-grep-globs-below-missing-folders":

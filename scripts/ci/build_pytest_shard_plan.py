@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import math
 import sys
@@ -29,12 +30,29 @@ MAX_NODES_PER_AFFINITY_GROUP = 8
 # These assertions share one full, independently checked corpus evaluation.
 # Keep them in one process rather than paying the 51,000-case setup per shard.
 SINGLE_PROCESS_FILES = frozenset({"tests/test_guard_command_decision_diff.py"})
+# These modules compile and prepare the authored command packs before their first
+# decision. Few shards pay for that when the modules stay together.
+PACK_SETUP_FILES = "tests/test_guard_*mcp*.py"
 # Listed functions share one fixture group; the file's remaining nodes share another.
 FIXTURE_GROUP_FUNCTIONS = {
     "tests/test_native_offline_cache.py": frozenset(
         {
             "test_complete_export_import_and_cached_vs_uncached_enable",
             "test_import_rejects_corruption_missing_wrong_release_and_traversal",
+        }
+    ),
+    # These read one scan of the whole checked-in source tree.
+    "tests/test_ci_runtime_majority_report.py": frozenset(
+        {
+            "test_shipped_scope_is_valid_and_has_no_stale_entries",
+            "test_shipped_scope_keeps_managed_policy_loading_in_scope",
+            "test_shipped_scope_keeps_synchronous_hook_path_modules_in_scope",
+        }
+    ),
+    "tests/test_ci_runtime_majority_wiring.py": frozenset(
+        {
+            "test_the_shipped_scope_needs_no_dynamic_import_declarations",
+            "test_shipped_rust_exclusions_carry_evidence_and_unwired_is_reported",
         }
     ),
 }
@@ -227,12 +245,21 @@ def build_affinity_node_shards(
 
     shards: list[list[str]] = [[] for _ in range(shard_count)]
     loads = [0.0] * shard_count
+    pack_setup = {path for path in by_file if fnmatch.fnmatchcase(path, PACK_SETUP_FILES)}
+    pack_load = sum(load for path, _, _, load in groups if path in pack_setup)
+    pack_shards = min(shard_count, max(1, math.ceil(pack_load / target_seconds)))
+    # Another setup costs less than one shard that everything else waits for.
+    overload = max(target_seconds * 1.1, max((load for *_, load in groups), default=0.0))
     for file_path, group_index, group_nodes, group_load in sorted(
         groups,
-        key=lambda group: (-group[3], group[0], group[1]),
+        key=lambda group: (group[0] not in pack_setup, -group[3], group[0], group[1]),
     ):
-        _ = file_path, group_index
-        shard_index = min(range(shard_count), key=lambda index: (loads[index], index))
+        _ = group_index
+        eligible = range(pack_shards if file_path in pack_setup else shard_count)
+        shard_index = min(eligible, key=lambda index: (loads[index], index))
+        if file_path in pack_setup and pack_shards < shard_count and loads[shard_index] + group_load > overload:
+            shard_index = pack_shards
+            pack_shards += 1
         shards[shard_index].extend(group_nodes)
         loads[shard_index] += group_load
 
