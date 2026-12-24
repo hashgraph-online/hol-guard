@@ -95,7 +95,8 @@ mod glob_brace_alternatives;
 mod nested_project;
 mod nested_spelling;
 mod readonly_sink_shape;
-#[cfg(target_os = "linux")]
+// Retain the package-link detection characterization without granting authority.
+#[cfg(all(test, target_os = "linux"))]
 mod shared_packages;
 #[cfg(target_os = "linux")]
 mod venv_links;
