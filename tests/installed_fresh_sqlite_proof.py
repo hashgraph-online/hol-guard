@@ -1,0 +1,111 @@
+"""Installed wheel proof of fresh schema ownership and existing-store compatibility."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+_PROBE = """
+import hashlib
+import os
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+from codex_plugin_scanner.guard import native_runtime
+from codex_plugin_scanner.guard.store import GuardStore
+
+root = Path(sys.argv[1])
+expected_native = os.name == "posix" and sys.argv[2] == "current"
+bundled_digest, selected_digest = sys.argv[3:5]
+selected = native_runtime.native_runtime_status()
+assert selected.identity and selected.identity.sha256 == selected_digest
+if os.name == "posix":
+    import time
+    bundled = native_runtime.native_bundled_helper_status(deadline_monotonic=time.monotonic() + 10)
+    assert bundled.identity and bundled.identity.sha256 == bundled_digest
+assert (selected_digest == bundled_digest) == (sys.argv[2] == "current")
+
+legacy = GuardStore._initialize_schema
+legacy_calls = []
+native_calls = []
+run_native = native_runtime._run_native_process
+
+def observed_native(executable, args, **kwargs):
+    if args == ("sqlite-store-fresh-init", "--stdin"):
+        with Path(executable).open("rb") as binary:
+            digest = hashlib.file_digest(binary, "sha256").hexdigest()
+        assert digest == bundled_digest == selected_digest
+        native_calls.append(executable)
+    return run_native(executable, args, **kwargs)
+
+native_runtime._run_native_process = observed_native
+
+def observed_legacy(self, **kwargs):
+    legacy_calls.append(self.path)
+    return legacy(self, **kwargs)
+
+GuardStore._initialize_schema = observed_legacy
+fresh = GuardStore(root / "fresh", prime_policy_integrity=False)
+assert legacy_calls == ([] if expected_native else [fresh.path])
+assert len(native_calls) == int(expected_native)
+assert fresh._schema_is_current()
+with closing(sqlite3.connect(fresh.path)) as db:
+    assert db.execute("pragma journal_mode").fetchone() == ("wal",)
+    assert db.execute("pragma foreign_key_check").fetchall() == []
+    objects = db.execute(
+        "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
+    ).fetchall()
+    versions = db.execute("select version from schema_migrations order by version").fetchall()
+    marker = db.execute("select version, checksum from local_cli_schema_migration").fetchall()
+
+actual_fresh = GuardStore._initialize_fresh_schema_natively
+GuardStore._initialize_fresh_schema_natively = lambda self, deadline: False
+reference = GuardStore(root / "reference", prime_policy_integrity=False)
+with closing(sqlite3.connect(reference.path)) as db:
+    assert objects == db.execute(
+        "select type, name, tbl_name, sql from sqlite_schema where name not like 'sqlite_%' order by name"
+    ).fetchall()
+    assert versions == db.execute("select version from schema_migrations order by version").fetchall()
+    assert marker == db.execute("select version, checksum from local_cli_schema_migration").fetchall()
+    db.execute("create table initialization_proof_sentinel (value integer)")
+    db.execute("insert into initialization_proof_sentinel values (12)")
+    db.commit()
+
+GuardStore._initialize_fresh_schema_natively = actual_fresh
+GuardStore(root / "reference", prime_policy_integrity=False)
+with closing(sqlite3.connect(reference.path)) as db:
+    assert db.execute("select value from initialization_proof_sentinel").fetchone() == (12,)
+"""
+
+
+def assert_installed_fresh_sqlite(root: Path, *, bundled_digest: str, selected_digest: str) -> None:
+    """Exercise startup in a fresh process without changing the suite's selected runtime."""
+    root.mkdir()
+    environment = os.environ.copy()
+    isolated_home = root / "home"
+    isolated_home.mkdir()
+    for name in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME"):
+        environment[name] = str(isolated_home)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            _PROBE,
+            str(root),
+            "current" if bundled_digest == selected_digest else "previous",
+            bundled_digest,
+            selected_digest,
+        ],
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=45,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

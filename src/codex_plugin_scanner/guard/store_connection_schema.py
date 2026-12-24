@@ -816,7 +816,8 @@ class StoreConnectionSchemaMixin:
                     if daemon_managed and self._schema_is_current():
                         schema_ready = True
                     else:
-                        self._initialize_schema()
+                        if not self._initialize_fresh_schema_natively(deadline):
+                            self._initialize_schema()
                         schema_ready = True
                     state.last_run_succeeded = True
         finally:
@@ -827,6 +828,16 @@ class StoreConnectionSchemaMixin:
                     del self._schema_initialization_states[path_key]
         if schema_ready:
             self._initialize_policy_integrity()
+
+    def _initialize_fresh_schema_natively(self, deadline: float) -> bool:
+        from .sqlite_fresh_initializer import initialize_fresh_schema
+
+        # The pre-dispatch sidecar check also protects the compatible
+        # Python initializer on platforms without the native fresh builder.
+        if self.path != self.guard_home / "guard.db" or os.path.lexists(self.path):
+            return False
+        with self._hold_storage_gate(exclusive=True):
+            return initialize_fresh_schema(self.guard_home, deadline=deadline)
 
     @contextmanager
     def _stage_replacement_schema(self) -> Iterator[Path]:

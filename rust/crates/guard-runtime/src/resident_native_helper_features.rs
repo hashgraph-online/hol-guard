@@ -2,6 +2,8 @@
 /// Feature flags for the one-shot `--stdin` helper commands that replaced
 /// Python modules, advertised right after the resident operations.
 pub(crate) const NATIVE_HELPER_FEATURES: &[&str] = &[
+    #[cfg(unix)]
+    "native-sqlite-store-fresh-init-v1",
     crate::abom_export::FEATURE,
     "native-approval-artifact-v3",
     "native-approval-challenge-v3",

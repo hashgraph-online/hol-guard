@@ -53,6 +53,7 @@ def runtime_answer(
     bounded_input: bool = False,
     allow_bundled_helper: bool = False,
     launcher_escaped_input_upper_bound: int | None = None,
+    required_runtime_sha256: str | None = None,
 ) -> dict[str, object] | None:
     """The runtime's JSON object answer to one request.
 
@@ -75,6 +76,7 @@ def runtime_answer(
     the selected executable and the same isolated environment used to launch.
     Local control commands may opt into a manifest-verified bundled helper
     when the selected resident's executable lacks the required features.
+    A required runtime digest binds dispatch to an already verified executable.
     """
 
     from ..native_process_stop_scope import native_process_stop_requested
@@ -105,6 +107,7 @@ def runtime_answer(
         or status.identity is None
         or status.capabilities is None
         or any(name not in status.capabilities.features for name in features)
+        or (required_runtime_sha256 is not None and status.identity.sha256 != required_runtime_sha256)
     ):
         return None
     isolated_environment_snapshot: dict[str, str] | None = None

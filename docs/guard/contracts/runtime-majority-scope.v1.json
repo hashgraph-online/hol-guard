@@ -495,6 +495,10 @@
         "reason": "Count the bounded native policy trust-bundle page transport in full. It reassembles byte pages against a native snapshot correlation digest and returns decoded JSON only after binding; signature, trust and policy decisions remain with the existing authority. No runtime behavior is excluded."
       },
       {
+        "path": "src/codex_plugin_scanner/guard/sqlite_fresh_initializer.py",
+        "reason": "Count the optional fresh SQLite bootstrap client in runtime scope. The initialization lock owner lazily invokes the bounded and identity-pinned native schema builder only for an absent default store; prior-runtime or unsupported-platform pre-dispatch compatibility remains in Python."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
         "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
       },

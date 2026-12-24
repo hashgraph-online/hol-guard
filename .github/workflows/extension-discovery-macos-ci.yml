@@ -38,6 +38,16 @@ on:
       - 'rust/crates/guard-runtime/src/guard_store_local_cli_history_replay.rs'
       - 'rust/crates/guard-runtime/src/guard_store_local_cli_reads.rs'
       - 'rust/crates/guard-runtime/src/guard_store_continuity_write.rs'
+      - 'tests/test_installed_fresh_sqlite.py'
+      - 'tests/test_sqlite_fresh_initializer.py'
+      - 'tests/installed_fresh_sqlite_proof.py'
+      - 'rust/crates/guard-runtime/src/sqlite_store_recovery_schema.rs'
+      - 'rust/crates/guard-runtime/src/sqlite_store_probe.rs'
+      - 'rust/crates/guard-runtime/src/runtime_cli.rs'
+      - 'src/codex_plugin_scanner/guard/sqlite_fresh_initializer.py'
+      - 'src/codex_plugin_scanner/guard/store_connection_schema.py'
+      - 'src/codex_plugin_scanner/guard/mdm/runtime_request.py'
+      - 'scripts/generate_sqlite_recovery_schema.py'
       - 'rust/crates/guard-runtime/src/guard_store_advisory_cache.rs'
       - 'tests/test_installed_consumer_history.py'
       - 'tests/test_consumer_history_native.py'
@@ -248,10 +258,12 @@ jobs:
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_fresh_sqlite.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
           HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_fresh_sqlite.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
           export HOL_GUARD_NATIVE=force
