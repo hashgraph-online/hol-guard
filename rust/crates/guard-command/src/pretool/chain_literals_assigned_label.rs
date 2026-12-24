@@ -82,6 +82,12 @@ fn printed_by_format(chars: &[char], from: usize, at: usize) -> bool {
     if matches!(first, Some('-' | '\\' | '$')) {
         return false;
     }
+    // `"%n\"" n` keeps its quote open past the escaped one, so where the
+    // format ends is not settled by the quotes alone.
+    let escapes = |pair: &[char]| pair[0] == '\\' && matches!(pair[1], '"' | '\'' | ' ' | '\t');
+    if head.windows(2).any(escapes) {
+        return false;
+    }
     let (mut single, mut double) = (false, false);
     let ended = head.iter().any(|c| {
         match c {
