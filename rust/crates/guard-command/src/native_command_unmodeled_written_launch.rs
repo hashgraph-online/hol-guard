@@ -36,8 +36,8 @@ const INTERPRETERS: &[(&str, &str)] = &[
 /// Programs and builtins that only print, look or wait, whatever their
 /// arguments are, once [`quiet`] has ruled out redirects and substitutions.
 const REPORTS: &[&str] = &[
-    ":", "cat", "cut", "du", "echo", "grep", "head", "ls", "pwd", "sleep", "stat", "tail", "true",
-    "wc",
+    ":", "[", "basename", "cat", "cmp", "cut", "diff", "dirname", "du", "echo", "grep", "head",
+    "jq", "ls", "nl", "pwd", "seq", "sleep", "stat", "tail", "test", "tr", "true", "wc",
 ];
 
 /// Shell builtins that can give a later command word another meaning.
@@ -223,6 +223,9 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
                 .iter()
                 .find(|word| *word != "-u")
                 .is_none_or(|first| first.trim_start_matches(['"', '\'']).starts_with('+')),
+            // The mask only takes permissions from the files made after it.
+            "umask" => matches!(rest, [mask] if mask.bytes().all(|byte| byte.is_ascii_digit())),
+            "sed" => prints_lines(rest),
             "chmod" => rest.iter().all(|word| unquoted_path(word).is_some()),
             "set" => {
                 !rest.is_empty()
@@ -235,6 +238,29 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
             }
             program => REPORTS.contains(&program),
         }
+}
+
+/// Whether the operands of a `sed` print lines by number, as in
+/// `-n 1,80p notes.md`. Other scripts can write a file or run a program.
+fn prints_lines(operands: &[String]) -> bool {
+    let [quiet, script, files @ ..] = operands else {
+        return false;
+    };
+    let script = script.trim_matches(['"', '\'']);
+    quiet == "-n"
+        && !script.is_empty()
+        && script.split(';').all(|print| {
+            print.strip_suffix('p').is_some_and(|lines| {
+                lines
+                    .chars()
+                    .all(|character| character.is_ascii_digit() || matches!(character, ',' | '$'))
+            })
+        })
+        // GNU sed takes options after the files too: `-i` writes, `-f` reads
+        // another script.
+        && files.iter().all(|file| {
+            unquoted_path(file).is_some_and(|file| !file.starts_with('-'))
+        })
 }
 
 /// Whether a `printf` with these operands only prints. `printf -v PATH`, with

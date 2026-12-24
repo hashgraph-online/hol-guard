@@ -96,6 +96,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
         "approved-retry-written-script-run-with-a-deadline-in-a-loop",
+        "approved-retry-script-written-and-run-after-cd",
         "approved-retry-written-script-then-a-project-script",
         "approved-retry-counter-loops",
         "approved-retry-counter-while-loop",

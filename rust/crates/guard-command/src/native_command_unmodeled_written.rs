@@ -12,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::pretool::PathContext;
 
+#[path = "native_command_unmodeled_written_folders.rs"]
+mod folders;
 #[path = "native_command_unmodeled_written_launch.rs"]
 mod launch;
 #[path = "native_command_unmodeled_written_mixed.rs"]
@@ -83,15 +85,8 @@ fn runs(
     text: &str,
     context: PathContext<'_>,
 ) -> Option<Runs> {
-    // Any `cd` word counts, not only a leading one: `builtin cd`,
-    // `command cd`, `time cd` and `DIR=x cd` change directory too.
-    let moves = steps.iter().any(|step| {
-        step.words
-            .iter()
-            .any(|word| matches!(word.as_str(), "cd" | "pushd" | "popd"))
-    });
     let path = run.path.as_str();
-    let (only_on_success, write) = written_just_before(&steps[..=index], path)?;
+    let (only_on_success, write) = written_just_before(steps, index, path, context)?;
     // `bash g.sh`, `sh g.sh` and `zsh g.sh` look a slash-free operand up on `$PATH`
     // when the working directory has none, so an absent file there is
     // no proof of which script runs if the write fails.
@@ -102,11 +97,19 @@ fn runs(
     let places_nothing = steps[..write]
         .iter()
         .all(|step| prepares_nothing(step) || launch::runs_spelled_text(step, path));
+    // Every file the path can name has to pass: a `cd` before the write may
+    // have failed and left the shell where it was.
+    let body = &steps[write].body;
+    let spelled = text.contains(body);
+    let places = folders::places(path, steps, index, context);
+    let every = |proof: &dyn Fn(&Path) -> bool| {
+        places
+            .as_ref()
+            .is_some_and(|places| places.iter().all(|place| proof(place)))
+    };
     let unchanged_since_read = !searches_path
         && places_nothing
-        && (absent(path, moves, context)
-            || text.contains(&steps[write].body)
-                && holds(path, moves, context, &steps[write].body));
+        && every(&|place| absent(place) || spelled && holds(place, body));
     // An `echo` or `ls` on the way counts only while it is still that
     // program.
     let before = &steps[..index];
@@ -117,8 +120,7 @@ fn runs(
     let logs = logged
         .iter()
         .any(|step| step.writes.is_none() && !launch::quiet(&step.words));
-    let direct = || located(path, moves, context).is_some_and(|full| !launch::is_a_link(&full));
-    let kept = (!logs || direct())
+    let kept = (!logs || every(&|place| !launch::is_a_link(place)))
         && (only_on_success || places_nothing)
         && launch::loops_keep_the_script(steps, index, path)
         && (!before.iter().any(changes_nothing) || launch::names_keep_their_meaning(before));
@@ -140,12 +142,20 @@ fn runs(
 /// `&&` after it runs the launch only when the write failed. Either way the
 /// launch would run whatever the file already held, so neither counts.
 ///
+/// A write that spells the path another way, or from another folder, counts
+/// when it is the same file once every `cd` works. The launch may then run
+/// without one of them having worked, so its success alone proves nothing.
+///
 /// The answer also holds the index of the write.
-fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
-    let (launch, before) = steps.split_last()?;
-    let mut joined_by = launch.joined_by.as_str();
-    let mut only_on_success = true;
-    for (index, step) in before.iter().enumerate().rev() {
+fn written_just_before(
+    steps: &[Step],
+    launch: usize,
+    path: &str,
+    context: PathContext<'_>,
+) -> Option<(bool, usize)> {
+    let mut joined_by = steps[launch].joined_by.as_str();
+    let (mut only_on_success, mut moved) = (true, false);
+    for (index, step) in steps[..launch].iter().enumerate().rev() {
         // A pipe out of a step that leaves the file alone, as in
         // `ls | head -3` or `echo '{}' | python3 g.py`, is one statement with
         // the step it feeds. A pipe out of the write is not a sequence.
@@ -156,9 +166,19 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
             only_on_success &= joined_by == "&&";
         }
         match step.writes.as_deref() {
-            Some(written) if written == path => {
+            Some(written)
+                if (written == path && !moved)
+                    || folders::same_file(steps, index, written, launch, path, context) =>
+            {
                 let runs = SEQUENTIAL.contains(&step.joined_by.as_str()) && !step.negated;
-                return runs.then_some((only_on_success, index));
+                return runs.then_some((only_on_success && written == path && !moved, index));
+            }
+            None if step.words[0] == "cd" && Path::new(path).is_relative() => {
+                if !prepares_nothing(step) {
+                    return None;
+                }
+                moved = true;
+                joined_by = step.joined_by.as_str();
             }
             None if !keeps_the_script(step, path) => return None,
             _ => joined_by = step.joined_by.as_str(),
@@ -174,10 +194,7 @@ fn written_just_before(steps: &[Step], path: &str) -> Option<(bool, usize)> {
 fn keeps_the_script(step: &Step, path: &str) -> bool {
     if step.words[0] == "cd" {
         let path = Path::new(path);
-        return prepares_nothing(step)
-            && path.is_absolute()
-            && !process_relative(&spelled(path))
-            && !leads_into_process_dir(path);
+        return prepares_nothing(step) && path.is_absolute() && is_ordinary_file_path(path);
     }
     prepares_nothing(step)
         || launch::runs_spelled_text(step, path)
@@ -189,9 +206,9 @@ fn keeps_the_script(step: &Step, path: &str) -> bool {
 /// another heredoc write the command spells, a step that changes nothing,
 /// `mkdir`, which makes only directories, a plain setting, or a `cd` into a
 /// plain directory, which only moves the shell.
-/// A relative script path after a `cd` is still refused by [`absent`], which
-/// cannot tell where the shell will be by then. The absent-file proof is read before anything runs, so any
-/// other step, such as `cp old.py g.py && chmod 444 g.py`, could place a file
+/// A relative script path after a `cd` is looked for by [`folders::places`] in
+/// every folder the shell can be in by then. The absent-file proof is read
+/// before anything runs, so any other step, such as `cp old.py g.py && chmod 444 g.py`, could place a file
 /// the write then fails over, and the launch would run that file instead.
 ///
 /// A `mkdir` counts only with plain operands: a quote, an expansion or a
@@ -215,7 +232,7 @@ fn prepares_nothing(step: &Step) -> bool {
 /// Whether the operand of a `cd` can do nothing but name a folder: a plain
 /// path, the home shorthand before one, or either with settings expanded, as
 /// in `cd ~/app` and `cd "$HOME/app"`. Which folder that is does not matter
-/// here: a script path that depends on it is refused by [`absent`] and
+/// here: a script path that depends on it is judged by [`folders::places`] and
 /// [`keeps_the_script`]. A `${...}` can assign a name or run a command, so it
 /// keeps the failure.
 fn only_a_folder(word: &str) -> bool {
@@ -236,45 +253,31 @@ fn only_a_folder(word: &str) -> bool {
     expands_plainly && (plain_path(lead) || (lead.is_empty() && settings > 0))
 }
 
-/// Whether nothing stands at `path` yet. A relative path is read from the
-/// hook's working directory, so a text that changes directory keeps the
-/// failure. So does a path that leads into `/proc` or `/dev`, written there
-/// (`/proc/self/cwd/g.py`), climbing there (`/tmp/../proc/self/cwd/g.py`) or
-/// through a symbolic link on the way: those name a different file once a
-/// `cd` has run, and the hook would check the wrong one.
-fn absent(path: &str, moves: bool, context: PathContext<'_>) -> bool {
-    located(path, moves, context).is_some_and(|full| {
-        std::fs::symlink_metadata(full)
-            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-    })
+/// Whether nothing stands at `path` yet.
+fn absent(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Whether an ordinary file at `path` already holds exactly `body`, so a write
 /// that fails over it still leaves the text this command spells.
-fn holds(path: &str, moves: bool, context: PathContext<'_>, body: &str) -> bool {
-    located(path, moves, context).is_some_and(|full| {
-        std::fs::symlink_metadata(&full)
-            .is_ok_and(|found| found.is_file() && found.len() == body.len() as u64)
-            && crate::runtime_read_paths::open_runtime_file(&full).is_some_and(|file| {
-                let mut text = Vec::new();
-                file.take(body.len() as u64 + 1)
-                    .read_to_end(&mut text)
-                    .is_ok_and(|_| text == body.as_bytes())
-            })
-    })
+fn holds(path: &Path, body: &str) -> bool {
+    std::fs::symlink_metadata(path)
+        .is_ok_and(|found| found.is_file() && found.len() == body.len() as u64)
+        && crate::runtime_read_paths::open_runtime_file(path).is_some_and(|file| {
+            let mut text = Vec::new();
+            file.take(body.len() as u64 + 1)
+                .read_to_end(&mut text)
+                .is_ok_and(|_| text == body.as_bytes())
+        })
 }
 
-/// The absolute path the launch reads, when the hook can tell it.
-fn located(path: &str, moves: bool, context: PathContext<'_>) -> Option<PathBuf> {
-    let full = if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        match context.cwd {
-            Some(cwd) if !moves => Path::new(cwd).join(path),
-            _ => return None,
-        }
-    };
-    (!process_relative(&spelled(&full)) && !leads_into_process_dir(&full)).then_some(full)
+/// Whether the absolute `path` names the same file for every process. One
+/// that leads into `/proc` or `/dev`, written there (`/proc/self/cwd/g.py`),
+/// climbing there (`/tmp/../proc/self/cwd/g.py`) or through a symbolic link on
+/// the way, names a different file once a `cd` has run, and the hook would
+/// check the wrong one.
+fn is_ordinary_file_path(path: &Path) -> bool {
+    !process_relative(&spelled(path)) && !leads_into_process_dir(path)
 }
 
 /// `path` with each `..` taken from the text. Where `/tmp` is itself a link,
