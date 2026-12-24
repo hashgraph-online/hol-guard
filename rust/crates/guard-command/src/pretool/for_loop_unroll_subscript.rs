@@ -30,18 +30,44 @@ fn element_stores(after: &str) -> bool {
 }
 
 /// Whether zsh reads the text after an unbraced name as part of the
-/// expansion: `cat "$n:P"` opens the file a link leads to and `cat "$n[1]"`
-/// the first character of the value, not `n` with that text behind it. For
-/// the loop's own word, where `git show $c:notes.md` is everyday bash, only
-/// the modifiers that follow links count.
-pub(super) fn reads_past_the_name(after: &[(usize, char)], loop_word: bool) -> bool {
-    match after {
+/// expansion: `cat "$n:P"` opens the file a link leads to, `cat $n:t` the last
+/// part of the path and `cat "$n[1]"` the first character of the value, not
+/// `n` with that text behind it. `end` is where the name stops in `chars`.
+///
+/// `git show $c:notes.md` is everyday bash and names a stored object, which no
+/// link leads out of, so there only the modifiers that follow links count.
+pub(super) fn reads_past_the_name(chars: &[(usize, char)], end: usize) -> bool {
+    match &chars[end..] {
         [(_, ':'), (_, next), ..] => {
-            matches!(next, 'A' | 'P') || !loop_word && (next.is_ascii_alphabetic() || *next == '&')
+            matches!(next, 'A' | 'P')
+                || (next.is_ascii_alphabetic() || *next == '&')
+                    && !names_a_stored_object(&chars[..end])
         }
-        [(_, '['), ..] => !loop_word,
+        [(_, '['), ..] => true,
         _ => false,
     }
+}
+
+/// Whether the command `before` leaves open is a Git command that reads its
+/// `commit:path` operands from the repository's own objects.
+fn names_a_stored_object(before: &[(usize, char)]) -> bool {
+    let start = before
+        .iter()
+        .rposition(|(_, c)| matches!(c, ';' | '&' | '|' | '(' | '`' | '\n'))
+        .map_or(0, |at| at + 1);
+    let command: String = before[start..].iter().map(|(_, c)| *c).collect();
+    let mut words = command
+        .split_whitespace()
+        .skip_while(|word| matches!(*word, "do" | "then" | "else"));
+    if words.next() != Some("git") {
+        return false;
+    }
+    let mut verb = words.next();
+    if verb == Some("-C") {
+        verb = words.nth(1);
+    }
+    matches!(verb, Some("show" | "cat-file" | "rev-parse" | "ls-tree"))
+        && !command.contains(['<', '>'])
 }
 
 /// Whether the shell reads an array element somewhere in `item`, so that a

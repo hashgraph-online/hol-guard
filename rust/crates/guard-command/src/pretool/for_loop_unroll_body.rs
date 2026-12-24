@@ -603,7 +603,7 @@ fn reference(
             format!("${ident}")
         });
     }
-    if !braced && subscript::reads_past_the_name(&chars[*i..], ident == name) {
+    if !braced && subscript::reads_past_the_name(chars, *i) {
         return None;
     }
     if ident != name {

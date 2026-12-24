@@ -227,6 +227,14 @@ fn a_name_with_a_modifier_behind_it_keeps_the_loop() {
         r#"for p in a; do n=$p; cat $n[1]; done"#,
         r#"for p in safe; do cat "$p:P"; done"#,
         r#"for p in safe; do cat $p:A; done"#,
+        r#"for p in ordinary; do cat "$p[1]"; done"#,
+        r#"for p in ordinary; do cat $p[1,2]; done"#,
+        r#"for p in docs/safe; do cat "$p:t"; done"#,
+        r#"for p in docs/safe; do cat $p:tests; done"#,
+        r#"for p in docs/safe; do git diff --no-index a.md $p:t; done"#,
+        r#"for p in docs/safe; do git show HEAD; cat $p:t; done"#,
+        r#"for p in docs/safe; do git show HEAD > $p:t; done"#,
+        r#"for c in a1 b2; do git show $c:A; done"#,
     ] {
         assert_eq!(unroll(looped), None, "{looped}");
     }
@@ -235,6 +243,9 @@ fn a_name_with_a_modifier_behind_it_keeps_the_loop() {
         r#"for p in safe; do n=$p; echo "${n}:P"; done"#,
         r#"for p in safe; do n=$p; echo "$n:1"; done"#,
         r#"for c in a1 b2; do git show $c:notes.md; done"#,
+        r#"for c in a1 b2; do git -C docs show $c:tests/a.md | head -3; done"#,
+        r#"for p in safe; do cat "${p}[1]"; done"#,
+        r#"for c in a1 b2; do git cat-file -p "$c:notes.md"; done"#,
     ] {
         assert!(unroll(looped).is_some(), "{looped}");
     }
