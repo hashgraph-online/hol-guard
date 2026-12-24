@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import email.message
+import threading
 import time
 import urllib.error
 from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -264,3 +266,73 @@ def test_a_platform_without_core_builds_is_not_looked_up(monkeypatch: pytest.Mon
 
     assert _builds(monkeypatch, {}) == []
     assert published.core_build_checker(None)("3.64.0a6") is None
+
+
+def test_reserved_gate_survives_other_version_lookups_and_clear() -> None:
+    answers = AlphaTagAnswers()
+    key = "https://example.test/build"
+    reserved = answers._retain_gate(key)
+    try:
+        # The first caller has obtained its gate but has not acquired it.
+        for index in range(70):
+            assert answers.answer(f"other-{index}", lambda _: (True, None)) is True
+        answers.clear()
+        same = answers._retain_gate(key)
+        try:
+            assert same is reserved
+        finally:
+            answers._release_gate(key)
+    finally:
+        answers._release_gate(key)
+    assert not answers._in_flight
+
+
+def test_core_waiter_keeps_its_own_deadline_and_leaves_offer_unverified(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = AlphaTagAnswers(missing_ttl=60.0)
+    monkeypatch.setattr(published, "_ANSWERS", answers)
+    monkeypatch.setattr(published, "LOOKUP_BUDGET_SECONDS", 0.02)
+    version = "3.64.0a6"
+    url = update_desktop_core.core_build_url(version)
+    assert url is not None
+    started = threading.Event()
+    release = threading.Event()
+
+    def first_lookup(_url: str) -> tuple[bool, None]:
+        started.set()
+        assert release.wait(5)
+        return False, None
+
+    def unexpected_lookup(*_args: object, **_kwargs: object) -> bool:
+        raise AssertionError("must not make a second request or wait past its deadline")
+
+    monkeypatch.setattr(published, "lookup_core_build", unexpected_lookup)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        first = executor.submit(answers.answer, url, first_lookup)
+        try:
+            assert started.wait(5)
+            assert published.core_build_checker(None)(version) is None
+            assert not first.done()
+        finally:
+            release.set()
+        assert first.result(timeout=5) is False
+
+    assert published.core_build_checker(None)(version) is False
+    assert not answers._in_flight
+
+
+def test_late_missing_answer_is_remembered_but_not_used_by_expired_caller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers = AlphaTagAnswers(missing_ttl=60.0)
+    clock = [1.0]
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+
+    def lookup(_url: str) -> tuple[bool, None]:
+        clock[0] += 4.0
+        return False, None
+
+    assert answers.answer("build", lookup, deadline=4.0) is None
+    assert answers.answer("build", lookup) is False
+    assert not answers._in_flight

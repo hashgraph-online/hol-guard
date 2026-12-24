@@ -77,7 +77,7 @@ def core_build_checker(network_policy: ManagedNetworkPolicy | None) -> CoreBuild
             url = core_build_url(version)
         except DesktopCoreUpdateError:
             return None
-        return None if url is None else _ANSWERS.answer(url, fetch)
+        return None if url is None else _ANSWERS.answer(url, fetch, deadline=deadline)
 
     return is_published
 
