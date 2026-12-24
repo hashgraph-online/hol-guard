@@ -272,9 +272,6 @@ jobs:
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
         needs.plan.outputs.platform_required != 'false'))
     runs-on: ubuntu-24.04
-    outputs:
-      shard-indices: ${{ steps.shard-indices.outputs.indices }}
-      shard-count: ${{ steps.shard-indices.outputs.count }}
     concurrency:
       group: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') && format('native-ci-build-{0}-linux', github.sha) || format('native-ci-build-run-{0}-linux', github.run_id) }}
       queue: max
@@ -283,8 +280,8 @@ jobs:
     # then publish artifacts before running Python contract and replay gates.
     # The normal cached producer targets a sub-five-minute wall clock.
     # A pull request whose saved compiler state is missing builds every crate;
-    # keep room for that build (18 min) and planning (5 min).
-    timeout-minutes: 23
+    # keep room for that build.
+    timeout-minutes: 18
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
@@ -325,6 +322,47 @@ jobs:
             src/codex_plugin_scanner/guard/contracts/data/extensions/
           if-no-files-found: error
           retention-days: 1
+
+  pytest-shard-plan:
+    # Only the coverage shards need this plan, so it has its own job: the gates
+    # and the wheels start as soon as the evaluators are published.
+    needs: [plan, native-command-evaluators]
+    if: >-
+      !cancelled() &&
+      needs.native-command-evaluators.result == 'success' &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      shard-indices: ${{ steps.shard-indices.outputs.indices }}
+      shard-count: ${{ steps.shard-indices.outputs.count }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci-python
+        with:
+          python-version: ${{ env.CI_PYTHON_VERSION }}
+          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      - name: Download verified native evaluator artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: pytest-native-command-evaluators
+          path: rust/target/release
+      - uses: ./.github/actions/restore-command-projections
+      # A download cannot delete, so match the tree to what the evaluators job
+      # verified. Leftover files would add tests and change the plan's cache key.
+      - name: Match the checkout to the verified projections
+        env:
+          HOL_GUARD_NATIVE: force
+          HOL_GUARD_NATIVE_BINARY: ${{ github.workspace }}/rust/target/release/hol-guard-runtime
+        run: |
+          compiler=rust/target/release/guard-command-source
+          chmod 0755 "$compiler" "$HOL_GUARD_NATIVE_BINARY"
+          uv run --no-sync python scripts/ci/projection_receipt.py --compiler "$compiler" --restore ||
+            uv run --no-sync python scripts/ci/verify_native_command_program.py --compiler "$compiler" --prepare-directory
       - name: Restore compatible pytest shard plan
         id: pytest-plan-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -340,11 +378,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - name: Bind the compiled native runtime for test discovery
+        if: steps.pytest-plan-cache.outputs.cache-hit != 'true'
         run: echo "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" >> "$GITHUB_ENV"
       - uses: ./.github/actions/plan-pytest
         if: steps.pytest-plan-cache.outputs.cache-hit != 'true'
-        # Reuse this environment instead of a second planner runner. Artifact
-        # consumers also wait for this bounded collection before fan-out.
         timeout-minutes: 5
         with:
           python-version: "3.12"
@@ -611,34 +648,28 @@ jobs:
           SHARD_INDEX: ${{ matrix.shard-index }}
           SHARD_COUNT: 72
         run: |
-          # A collection failure must fail the step even when grep still prints nodes.
-          set -o pipefail
           gates=(tests/test_guard_benign_false_positive_gate.py
                  tests/test_guard_benign_gate_entry_on.py
                  tests/test_guard_gauntlet_replay_gate.py
                  tests/test_guard_cli_hook_rpc_budget.py
                  tests/test_guard_command_corpus_benign_allow.py)
-          # Keep the whole listing: a collection error is printed on stdout.
-          uv run --no-sync pytest --collect-only -q "${gates[@]}" > gate-collect.log || { cat gate-collect.log; exit 1; }
-          grep '::' gate-collect.log > gate-nodes.txt
-          # Every shard collects the same sorted list and keeps every
-          # SHARD_COUNT-th node, so the shards are disjoint and together cover
-          # the whole gate.
-          sort gate-nodes.txt | awk -v n="$SHARD_COUNT" -v i="$SHARD_INDEX" '(NR - 1) % n == i' > gate-shard.txt
-          rows=$(grep -c 'test_guard_benign_gate_entry_on.py::' gate-nodes.txt)
-          echo "entry-on pass: $rows rows across all shards"
-          test "$rows" -gt 1000
+          # tests/native_gate_shard.py keeps every SHARD_COUNT-th case of the
+          # sorted collection, so the shards are disjoint and together cover
+          # the whole gate. It fails a truncated collection or an empty shard.
+          uv run --no-sync python scripts/ci/run_projection_shard.py --select-in-pytest -- \
+            -q --tb=short -n 4 --dist load --max-worker-restart 0 \
+            -p tests.native_gate_shard -p tests.native_gate_failure_reporter "${gates[@]}"
+          # The listing exists only when the plugin really selected this shard.
           test -s gate-shard.txt
-          echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
-          uv run --no-sync python scripts/ci/run_projection_shard.py gate-shard.txt -- \
-            -q --tb=short -n 4 --dist load --max-worker-restart 0 -p tests.native_gate_failure_reporter "@gate-shard.txt"
+          echo "shard $SHARD_INDEX ran $(wc -l < gate-shard.txt) gate cases"
 
   coverage:
     name: coverage (3.12, ${{ matrix.shard-index }})
-    needs: [plan, native-command-evaluators]
+    needs: [plan, native-command-evaluators, pytest-shard-plan]
     if: >-
       !cancelled() &&
       needs.native-command-evaluators.result == 'success' &&
+      needs.pytest-shard-plan.result == 'success' &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
         needs.plan.outputs.platform_required != 'false'))
@@ -651,7 +682,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard-index: ${{ fromJSON(needs.native-command-evaluators.outputs.shard-indices) }}
+        shard-index: ${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -784,8 +815,8 @@ jobs:
     if: >-
       !cancelled() &&
       needs.coverage.result == 'success' &&
-      needs.native-command-evaluators.result == 'success'
-    needs: [coverage, native-command-evaluators]
+      needs.pytest-shard-plan.result == 'success'
+    needs: [coverage, pytest-shard-plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -803,7 +834,7 @@ jobs:
         run: |
           shopt -s globstar nullglob
           reports=(duration-reports/**/pytest-durations.json)
-          if [ "${#reports[@]}" -ne "${{ needs.native-command-evaluators.outputs.shard-count }}" ]; then
+          if [ "${#reports[@]}" -ne "${{ needs.pytest-shard-plan.outputs.shard-count }}" ]; then
             echo "Incomplete attempt reports; retain the previous duration manifest."
             echo "complete=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -2347,7 +2378,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, pytest-shard-plan, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2357,7 +2388,7 @@ jobs:
       - name: Evaluate planned required results
         env:
           PLAN_LANES: ${{ needs.plan.outputs.lanes }}
-          PLAN_SHARD_COUNT: ${{ needs.native-command-evaluators.outputs.shard-count }}
+          PLAN_SHARD_COUNT: ${{ needs.pytest-shard-plan.outputs.shard-count }}
           EXPECTED_SHARDS: ${{ env.CI_PYTEST_COVERAGE_SHARDS }}
           PLAN_DATA_ONLY: ${{ needs.plan.outputs.data_only }}
           PLAN_PLATFORM_REQUIRED: ${{ needs.plan.outputs.platform_required }}
@@ -2383,10 +2414,11 @@ jobs:
           # They must still succeed on every full plan.
           always_on = ["plan", "quality"]
           data_only_providers = ["native-workspace", "native-workspace-runtime", "native-command-evaluators",
+                                 "pytest-shard-plan",
                                  "native-offline-previous", "native-offline-upgrade",
                                  "native-gates"]
           platform_providers = ["native-workspace", "native-workspace-runtime",
-                                "native-command-evaluators", "native-offline-previous",
+                                "native-command-evaluators", "pytest-shard-plan", "native-offline-previous",
                                 "native-offline-upgrade", "native-gates", "coverage", "dashboard",
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
                                 "gauntlet-scripted", "gauntlet-box-overhead", "compatibility",
@@ -2396,7 +2428,7 @@ jobs:
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
           contract_optional_providers = ["python-focused", "coverage", "native-workspace", "native-workspace-runtime",
-                                        "native-command-evaluators", "native-offline-previous",
+                                        "native-command-evaluators", "pytest-shard-plan", "native-offline-previous",
                                         "native-offline-upgrade", "scheduling-sensitive", "compatibility",
                                         "pi-exact-continuation",
                                         "dashboard", "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
