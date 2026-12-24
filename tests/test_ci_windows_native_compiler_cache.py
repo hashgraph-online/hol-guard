@@ -5,6 +5,8 @@ from __future__ import annotations
 from scripts.ci.windows_native_tests import SUITES
 from tests.support.ci_workflow import composite_action_steps
 
+OPTIMIZED = "env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+
 
 def _steps() -> list[dict]:
     return composite_action_steps("ci-job-windows-native-runtime")
@@ -20,11 +22,11 @@ def test_windows_runtime_cache_miss_still_builds_the_exact_release_binary() -> N
     upload = next(step for step in steps if step.get("name") == "Upload the Windows native runtime")
 
     assert steps.index(rust) < steps.index(restore) < steps.index(cache) < steps.index(build) < steps.index(upload)
-    assert "if" not in rust and "if" not in cache
+    assert rust["if"] == cache["if"] == OPTIMIZED
     # Installer integrity errors fail closed; only post-install readiness can fall back.
     assert not cache.get("continue-on-error", False)
     assert rust["with"] == {"normalize-toolchains": "true"}
-    assert build["if"] == miss
+    assert build["if"] == f"{miss} && {OPTIMIZED}"
     assert cache["uses"] == "mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba"
     assert cache["with"]["version"] == "v0.18.0"
     assert not any(step.get("continue-on-error", False) for step in (cache, build, upload))
@@ -56,7 +58,7 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
 
     saved = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert saved["if"] == (
-        "steps.runtime-cache.outputs.cache-hit != 'true' && "
+        f"steps.runtime-cache.outputs.cache-hit != 'true' && {OPTIMIZED} && "
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"
     )
@@ -77,7 +79,7 @@ def test_runtime_preserves_the_compiler_cache_on_release_hits_and_misses() -> No
     )
     ready = next(step for step in steps if step.get("name") == "Check Windows native compiler cache readiness")
     assert steps.index(rust) < steps.index(cache) < steps.index(route) < steps.index(ready)
-    assert not any("if" in step for step in (rust, cache, route, ready))
+    assert all(step["if"] == OPTIMIZED for step in (rust, cache, route, ready))
     assert not any(step.get("continue-on-error", False) for step in (route, ready))
     assert ready["shell"] == "bash"
     assert 'sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1' in ready["run"]
@@ -100,7 +102,9 @@ def test_split_windows_tests_keep_all_calls_and_the_trusted_cache_fallback() -> 
     run = next(step for step in steps if step.get("name") == "Run the Windows native tests")
     assert steps.index(cache) < steps.index(route) < steps.index(ready) < steps.index(build) < steps.index(run)
     miss = "steps.executables.outputs.cache-hit != 'true'"
-    assert cache["if"] == route["if"] == ready["if"] == build["if"] == miss
+    assert build["if"] == miss
+    optimized = f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    assert cache["if"] == route["if"] == ready["if"] == optimized
     assert not any(step.get("continue-on-error", False) for step in (cache, route, ready, build, run))
     runtime_route = next(step for step in _steps() if step.get("name") == route["name"])
     assert route["env"]["SCCACHE_MODE"] == runtime_route["env"]["SCCACHE_MODE"]

@@ -230,6 +230,7 @@ fn segment_proofs(
                         | "cp"
                         | "mkdir"
                         | "touch"
+                        | "chmod"
                         | "mv"
                         | "ln"
                         | "rm"
@@ -763,7 +764,7 @@ pub(super) fn exact_safe_segment_with_context(
                     context,
                 ))
         }
-        "mktemp" | "mkdir" | "touch" | "mv" | "ln" | "rm" => {
+        "mktemp" | "mkdir" | "touch" | "chmod" | "mv" | "ln" | "rm" => {
             let alone = basename != "ln" || model.segments.len() == 1;
             (model.segments.len() == 1
                 || (matches!(basename, "mkdir" | "touch")

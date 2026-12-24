@@ -65,7 +65,7 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
             "Install content-addressed compiler cache",
             "Build native command evaluators once for pytest shards",
         }:
-            assert step["if"] == MISS
+            assert step["if"] == f"{MISS} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     stage = next(step for step in steps if step.get("name") == "Stage native build trust bindings")
     binaries = next(step for step in steps if step.get("name") == "Require both executable native evaluators")
     verify = next(
@@ -82,6 +82,13 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
     build = next(step for step in steps if step.get("name") == "Build native command evaluators once for pytest shards")
     timings = next(step for step in steps if step.get("name") == "Retain native compilation timings")
     assert build["run"].splitlines()[0].endswith(" --timings")
+    # Only an ordinary pull request, which never saves its build, may start from
+    # main's compiler state. main and the release PR keep the cached compiler.
+    assert build["env"]["RUSTC_WORKSPACE_WRAPPER"] == "sccache"
+    fast = next(step for step in steps if step.get("uses") == "./.github/actions/fast-native-runtime")
+    assert fast["if"] == f"{MISS} && env.HOL_GUARD_CI_FAST_NATIVE == 'true'"
+    assert fast["with"]["evaluators"] == "true"
+    assert "save-state" not in fast["with"]
     assert timings["if"] == f"always() && {MISS}"
     assert timings["with"] == {
         "name": "native-compilation-timings-linux",
@@ -137,7 +144,9 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
         "-p hol-guard-runtime --bin hol-guard-runtime --timings"
     )
     assert build["run"].splitlines()[-1] == command
-    assert build["if"] == miss
+    assert build["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    fast = next(step for step in steps if step.get("uses") == "./.github/actions/fast-native-runtime")
+    assert fast["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE == 'true'"
     assert "if" not in upload  # Runtime delivery remains mandatory even on exact cache hits.
     assert upload["with"]["if-no-files-found"] == "error"
     assert not any(step.get("continue-on-error", False) for step in (build, upload, timings))

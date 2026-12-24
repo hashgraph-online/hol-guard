@@ -102,7 +102,10 @@ fn settle_within(
             // The single launch read found no script it lifts: a chained
             // command's steps are judged alone, within what is left of the
             // wait. A read that did not answer in time leaves no time.
-            Some(_) => compound::lifts(envelope, result, step, started + wait),
+            Some(_) => {
+                compound::lifts(envelope, result, step, started + wait)
+                    || remainder::lifts(envelope, result, step, started + wait)
+            }
             None => false,
         };
         if !allowed {
@@ -282,6 +285,8 @@ fn stamped_payload(
 
 #[path = "edge_local_cli_compound.rs"]
 mod compound;
+#[path = "edge_local_cli_remainder.rs"]
+mod remainder;
 
 #[cfg(test)]
 #[path = "edge_local_cli_tests.rs"]

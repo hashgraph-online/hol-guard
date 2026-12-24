@@ -459,3 +459,36 @@ fn tui_runner_expansion_matches_wrapper_executable_name_variants_by_position() {
         );
     }
 }
+
+#[test]
+fn a_stream_duplication_is_not_an_operand() {
+    let config = serde_json::json!({"executables":["deploy"],"required_flags":["--list"],"options_with_values":[]});
+    for (source, expected) in [
+        ("deploy --list 2>&1", vec![0]),
+        ("deploy 2>&1 --list", vec![0]),
+        ("deploy --list 2>&1 | head -5", vec![0]),
+        ("deploy '--list' 2>&1", vec![0]),
+        ("MODE='a b' deploy --list 2>&1", vec![0]),
+        ("MODE='(a)' deploy --list 2>&1", vec![0]),
+        ("deploy --list \\\n  2>&1", vec![0]),
+        ("deploy \\\n--list", vec![0]),
+        ("deploy --list \\\n  app", vec![]),
+        ("deploy --list '2>&1'", vec![]),
+        ("deploy --list '2>&1' 2>&1", vec![]),
+        ("deploy --list 2\\>\\&1", vec![]),
+        ("deploy --list $'2>&1'", vec![]),
+        ("2>&1 deploy --list '2>&1'", vec![]),
+        ("2>&1 deploy --list 2>&1", vec![0]),
+        ("deploy --list '\n'", vec![]),
+        ("deploy --li\\\nst", vec![0]),
+        ("deploy --list app 2>&1", vec![]),
+        ("deploy --list 1", vec![]),
+        ("deploy 2>&1", vec![]),
+    ] {
+        assert_eq!(
+            evaluate("zero-operand-flags.v1", config.clone(), &shell(source)),
+            Ok(expected),
+            "{source}"
+        );
+    }
+}

@@ -363,10 +363,16 @@ def test_native_builds_stage_shared_trust_before_compilation(workflow_name, job_
     assert setup < build
     if "if" in steps[setup]:
         # Binary reuse may skip the toolchain, never fresh trust defaults.
-        assert steps[setup]["if"] == "steps.evaluator-cache.outputs.cache-hit != 'true'"
+        rebuild = "steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE"
+        assert steps[setup]["if"] == f"{rebuild} != 'true'"
+        ordinary = next(
+            i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/fast-native-runtime"
+        )
+        assert steps[ordinary]["if"] == f"{rebuild} == 'true'"
+        assert "continue-on-error" not in steps[ordinary]
         trust = next(i for i, step in enumerate(steps) if "--trust-only" in step.get("run", ""))
         restore = next(i for i, step in enumerate(steps) if step.get("id") == "evaluator-cache")
-        assert trust < restore < setup
+        assert trust < restore < min(setup, ordinary)
         assert "if" not in steps[trust]
         assert "continue-on-error" not in steps[trust]
     assert "continue-on-error" not in steps[setup]

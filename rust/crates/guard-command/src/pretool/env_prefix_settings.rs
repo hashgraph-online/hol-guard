@@ -357,6 +357,19 @@ pub(crate) fn shown_prefix_setting(name: &str, value: &str, program: &str) -> bo
             .is_some_and(|programs| super::search_path::admits(&[programs], program))
 }
 
+/// [`shown_setting`] for a value an `export` puts in front of every later
+/// program. The value may also start at `$PWD`, which the shell itself sets,
+/// or be a search path of folders below it, such as `PYTHONPATH=$PWD/src`.
+pub(crate) fn shown_exported_setting(name: &str, value: &str) -> bool {
+    let below = ["$PWD", "${PWD}"]
+        .iter()
+        .find_map(|folder| value.strip_prefix(folder))
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    shown_setting(name, value)
+        || below.is_some_and(|rest| shown_setting(name, &format!("/folder{rest}")))
+        || super::search_path::below_this_folder(name, value)
+}
+
 /// Whether `unset NAME` leaves every later program, loader and configuration
 /// as it was: [`inert_unset`] without the loader and shell start-up names.
 pub(crate) fn shown_cleared_setting(name: &str) -> bool {

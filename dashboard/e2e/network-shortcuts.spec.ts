@@ -3,6 +3,23 @@ import { openNetwork } from "./network-enrollment-fixtures";
 
 const device = "device:" + "a".repeat(64);
 
+test("Swarm offers to create or join a first Cluster before adding an agent", async ({ page }) => {
+  const { calls } = await openNetwork(page);
+  await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false,
+    networks: 0, local_networks: [],
+  } }));
+  const swarm = new URL(page.url());
+  swarm.pathname = "/swarm";
+  await page.goto(swarm.href);
+  await page.getByRole("button", { name: "Add an agent", exact: true }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Work together in Clusters" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Join a Cluster", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Create a Cluster", exact: true }).press("Enter");
+  await expect(page.getByLabel("Cluster name", { exact: true })).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
 async function markStaleBuild(page: Page) {
   await page.evaluate(() => {
     document.querySelector('meta[name="guard-dashboard-build"]')?.remove();
@@ -19,7 +36,7 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   const { openTab, stopTools } = await openNetwork(page);
   stopTools();
   await page.route("**/v1/agent-network/status", route => route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
-    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 3,
+    enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 3,
     local_networks: [
       { network_id: "alpha", display_name: "Studio", mls_epoch: 1, device_enrollment_ref: device },
       { network_id: "beta", display_name: "Studio", mls_epoch: 2, device_enrollment_ref: "device:" + "b".repeat(64) },
@@ -30,7 +47,10 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
   await openTab("Agents");
   const saves: unknown[] = [];
   let failReadback = stale;
-  await page.route("**/v1/agent-network/agents", route => {
+  let releaseRoster!: () => void;
+  const firstRead = new Promise<void>(resolve => { releaseRoster = resolve; });
+  await page.route("**/v1/agent-network/agents", async route => {
+    await firstRead;
     if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
     else if (failReadback && saves.length) {
       failReadback = false;
@@ -54,13 +74,18 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
     await expect(page.locator("body")).not.toHaveAttribute("data-old-picker-document", "true");
   }
   await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
+  // Only the picker should announce the pending app list.
+  const announcements = page.locator('[role="status"], [aria-live="polite"], [aria-live="assertive"]');
+  await expect(announcements.filter({ hasText: /Waiting for the app list before/ })).toHaveCount(1);
+  await expect(announcements.filter({ hasText: /Pair manually|Cloud registration isn’t active|Loading agents|Checking projects/ })).toHaveCount(0);
+  releaseRoster();
   await expect(page).toHaveURL(/\/clusters\/beta(?:#|$)/);
   expect(saves).toEqual([]);
   await page.getByRole("button", { name: "Show all apps" }).press("Enter");
   const cursor = page.getByRole("button", { name: "Add Cursor", exact: true });
   await expect(cursor).toBeEnabled();
   await cursor.press("Enter");
-  const saved = page.getByText(/Cursor added on this device/);
+  const saved = page.getByRole("status").filter({ hasText: "Cursor added on this device. No files were shared." });
   if (stale) {
     const retry = page.getByRole("button", { name: "Retry app list" });
     await expect(retry).toBeVisible();
@@ -68,7 +93,7 @@ for (const stale of [false, true]) test(`Agents opens the selected Cluster’s a
     await retry.press("Enter");
   }
   await expect(saved).toBeVisible();
-  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
   expect(saves).toEqual([{ network_id: "beta", device_ref: "device:" + "b".repeat(64), local_app: "cursor" }]);
 });
 
@@ -82,7 +107,7 @@ test("leaving a loading Cluster does not refocus its picker on a later visit", a
       await membership;
     }
     return route.fulfill({ headers: { "X-Guard-Dashboard-Build": "new" }, json: {
-      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 1,
       local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
     } });
   });
@@ -128,7 +153,7 @@ async function openPicker(page: Page, pauseOnLoad = false) {
       await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
     }
     return route.fulfill({ json: {
-      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_provisioned: false, networks: 1,
+      enabled: true, enrollment_auth: "cloud_dpop_v1", enrollment_available: false, networks: 1,
       local_networks: [{ network_id: "alpha", display_name: "Labs", mls_epoch: 1, device_enrollment_ref: device }],
     } });
   });
@@ -148,7 +173,7 @@ async function openPicker(page: Page, pauseOnLoad = false) {
   await pending;
   const add = page.getByRole("button", { name: "Add Codex", exact: true });
   await expect(add).toBeEnabled();
-  await expect(page.getByText(/Cloud registration isn’t active/)).toBeVisible();
+  await expect(page.getByText(/Cloud registration isn’t active/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add Cursor", exact: true })).toHaveCount(0);
   return { add, release };
 }
@@ -181,7 +206,7 @@ test("a successful save waits for an app-list match without posting again", asyn
   visibleInRoster = true;
   await retry.press("Enter");
   await expect(page.getByText(/Codex added on this device/)).toBeVisible();
-  await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+  await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
   await expect(retry).toHaveCount(0);
   expect(readbacks).toBe(2);
   expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
@@ -205,14 +230,18 @@ test("joining cannot pull focus back to Overview during an app save", async ({ p
   });
   const heading = page.getByRole("heading", { name: "Codex", exact: true });
   try {
-    // Switch sections before the delayed Overview announcement, then hold the save through it.
+    // Moving to a button before the picker paints must cancel heading focus.
+    await add.focus();
     await page.clock.runFor(40);
+    await expect(add).toBeFocused();
+    // Hold the save through the delayed Overview announcement.
     await add.press("Enter");
     await expect(add).toBeDisabled();
     await page.clock.runFor(200);
+    await expect(page.getByRole("heading", { name: "Use an app on this device" })).not.toBeFocused();
     finish();
     await expect(heading).toBeFocused();
-    await expect(page.getByText("Added here", { exact: true })).toBeVisible();
+    await expect(page.getByText("Saved on this device", { exact: true })).toBeVisible();
     expect(saves).toEqual([{ network_id: "alpha", device_ref: device, local_app: "codex" }]);
   } finally {
     finish();

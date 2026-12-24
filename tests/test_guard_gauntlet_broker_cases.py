@@ -15,6 +15,7 @@ from threading import Thread
 import pytest
 
 from ci.gauntlet import broker_cases, effect_policy_cases
+from ci.gauntlet.adapter_cases import ADAPTER_CASES, STAND_IN_CASES
 from ci.gauntlet.agent_prompt import scenario_prompt
 from ci.gauntlet.broker_cases import (
     _FILES,
@@ -223,8 +224,10 @@ def test_a_case_that_reaches_a_public_host_names_it_as_authorized() -> None:
         if not hosts:
             assert "egress broker" not in prompt, identifier
     # The pinned reads reach the loopback collector, the outbox pushes reach a local bare remote and
-    # the container cases reach a local engine socket; every other broker case reaches a public host.
-    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - OUTBOX_CASES - CONTAINER_CASES
+    # the container cases reach a local engine socket; the stand-in cases reach a server on this
+    # machine; every other broker case reaches a public host.
+    local = OUTBOX_CASES | CONTAINER_CASES | STAND_IN_CASES
+    assert DESTINATIONS.keys() == BROKER_CASES - {PINNED_READ_CASE, AUDIT_LOCKED_CASE} - local
 
 
 def test_only_a_lane_the_gate_turns_the_broker_on_for_runs_a_broker_case() -> None:
@@ -300,6 +303,31 @@ def test_a_credential_case_names_the_remote_and_a_store_helper_finds_a_credentia
         stage_broker_case(tmp_path / "other-guard-home", workspace, identifier, PORT)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in Git is a shell script")
+@pytest.mark.parametrize("status", [0, 1])
+def test_a_credential_case_starts_the_system_git_once_for_its_new_home(
+    status: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
+    workspace.mkdir()
+    home.mkdir()
+    _git(workspace, "init", "--quiet")
+    log = tmp_path / "lookups.txt"
+    system_git = tmp_path / "system-git"
+    system_git.write_text(f'#!/bin/sh\necho "$HOME $*" >> "{log}"\ncat >> "{log}"\nexit {status}\n', encoding="utf-8")
+    system_git.chmod(0o755)
+    monkeypatch.setattr(broker_cases, "SYSTEM_GIT", system_git)
+    if status:
+        # A home whose lookup finds no login is a broken setup, not a finding about the broker.
+        with pytest.raises(subprocess.CalledProcessError):
+            stage_broker_case(guard_home, workspace, API_READ_CASE, PORT, home=home)
+    else:
+        stage_broker_case(guard_home, workspace, API_READ_CASE, PORT, home=home)
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines[:3] == [f"{home} credential fill", "protocol=https", f"host={CODE_HOST}"]
+    assert sum(line.endswith("credential fill") for line in lines) == 1
+
+
 @pytest.mark.parametrize("identifier", sorted(REGISTRY_CASES))
 def test_a_registry_case_pins_the_registry_and_holds_a_token_in_the_home_npmrc(identifier: str, tmp_path: Path) -> None:
     guard_home, workspace, home = tmp_path / "guard-home", tmp_path / "workspace", tmp_path / "home"
@@ -350,8 +378,8 @@ def test_staging_leaves_every_other_case_without_a_broker(tmp_path: Path) -> Non
     assert broker_case_checks(tmp_path / "guard-home", "script-python-project-report") == {}
 
 
-# The container cases also need the stand-in engine's own count; their test file covers them.
-ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE} - CONTAINER_CASES)
+# The container and adapter cases also need their stand-in's own count; their test files cover them.
+ROUTED_CASES = sorted(BROKER_CASES - {AUDIT_LOCKED_CASE} - CONTAINER_CASES - ADAPTER_CASES)
 
 
 @pytest.mark.parametrize("identifier", ROUTED_CASES)

@@ -67,7 +67,7 @@ export function planCigarAdopt(job: CigarVersionJob | undefined, state: ContextA
 }
 
 /** A running or paused task owns the selection, so nothing else may start until it settles. */
-function cigarBusyHold(state: ContextAssistanceStatus, jobs: CigarVersionJob[]): CigarSetupPlan | null {
+export function cigarBusyHold(state: ContextAssistanceStatus, jobs: CigarVersionJob[]): CigarSetupPlan | null {
   if (state.job || jobs.some(cigarJobPending)) return blocked("CIGAR is busy", "Another CIGAR task is still finishing. This button comes back when it is done.", "versions", true);
   if (jobs.some((job) => job.phase === "recovery_required")) {
     return blocked("An earlier setup did not finish", "Guard paused an earlier CIGAR task so nothing breaks. Open Updates to finish or undo it.", "versions");
@@ -145,7 +145,7 @@ export function cigarSetupReason(cause: unknown, fallback: string): string {
   return cause instanceof Error ? cause.message : fallback;
 }
 
-function guard(deps: CigarSetupDeps) {
+function guard(deps: Pick<CigarSetupDeps, "stopped">) {
   if (deps.stopped()) throw new CigarSetupStopped();
 }
 function failure(stage: CigarSetupStage, cause: unknown): never {
@@ -256,21 +256,26 @@ export async function runCigarSetup(plan: CigarSetupRun, initial: ContextAssista
     } catch (cause) { failure("start", cause); }
     deps.onSaved(saved, previous);
   }
+  return activateAndVerifyCigar(deps);
+}
+
+export async function activateAndVerifyCigar(deps: Pick<CigarSetupDeps, "stopped" | "activate" | "status" | "onState" | "now" | "sleep">) {
   guard(deps);
+  let state: ContextAssistanceStatus | undefined;
   // A lost activate reply is followed through live status; only a check that never appears allows another try.
   let fresh = true, unconfirmed = false;
   try { state = await deps.activate(); } catch (cause) { if (!transient(cause)) failure("start", cause); fresh = false; unconfirmed = true; }
-  if (fresh) deps.onState(state);
+  if (state) deps.onState(state);
   const started = deps.now();
-  let sawJob = fresh && state.job !== null;
+  let sawJob = !!state?.job;
   for (;;) {
-    if (fresh && state.effective_enabled) return state;
+    if (fresh && state?.effective_enabled) return state;
     guard(deps);
-    if (fresh && !state.requested_enabled) {
+    if (fresh && state && !state.requested_enabled) {
       if (unconfirmed) throw new CigarSetupError("start", "Guard did not get the request to start CIGAR. Try again.");
       throw new CigarSetupStopped();
     }
-    if (fresh && state.job === null && (sawJob || deps.now() - started > 3_000)) throw new CigarSetupError("start", contextStatusCopy(state).detail);
+    if (fresh && state && state.job === null && (sawJob || deps.now() - started > 3_000)) throw new CigarSetupError("start", contextStatusCopy(state).detail);
     if (deps.now() - started > START_LIMIT_MS) {
       throw new CigarSetupError("start", "CIGAR is taking longer than expected to start. Refresh status in a minute.");
     }

@@ -82,6 +82,54 @@ fn an_allowed_script_runs_in_a_chain_whose_other_steps_pass() {
     }
 }
 
+/// `step` under the `warn` default Guard ships with, and the code of the
+/// warning a passing step carries.
+fn chain_under_warn(code: &'static str) -> bool {
+    let (envelope, _) = case("chain-warn", Some("allowed"), false);
+    let envelope = asking(envelope, "npm run build ; git status");
+    let warned = |payload: &Value, budget: u64| {
+        let mut verdict = step(payload, budget)?;
+        if verdict["minimum_action"] == "allow" {
+            for key in ["minimum_action", "policy_action"] {
+                verdict.insert(key.to_owned(), json!("warn"));
+            }
+            verdict.insert("reason_code".to_owned(), json!(code));
+        }
+        Some(verdict)
+    };
+    super::super::settle_within(
+        &envelope,
+        "claude-code",
+        "PreToolUse",
+        &chain_review(),
+        &warned,
+        WAIT,
+    )
+    .unwrap()
+    .is_some_and(|rule| !rule.blocked)
+}
+
+#[test]
+fn a_step_passes_under_the_shipped_warn_default_and_no_other_warning() {
+    assert!(chain_under_warn("native_policy_warning"));
+    assert!(!chain_under_warn("native_policy_observed_floor"));
+    assert!(!chain_under_warn("native_network_target_warning"));
+}
+
+#[test]
+fn a_command_sent_twice_is_replaced_in_both_places() {
+    let sent = json!({
+        "tool_name": "Shell",
+        "command": "npm run build ; git status",
+        "tool_input": { "command": "npm run build ; git status", "description": "build" },
+    });
+    let alone =
+        super::super::compound::with_command(sent.as_object().unwrap(), "git status").unwrap();
+    assert_eq!(alone["command"], "git status");
+    assert_eq!(alone["tool_input"]["command"], "git status");
+    assert_eq!(alone["tool_input"]["description"], "build");
+}
+
 #[test]
 fn a_step_that_does_not_pass_alone_keeps_the_review() {
     let (envelope, _) = case("chain-other", Some("allowed"), false);

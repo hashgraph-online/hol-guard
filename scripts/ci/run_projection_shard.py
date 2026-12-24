@@ -1,8 +1,9 @@
 """Prepare complete source projections and run an assigned pytest shard.
 
 Artifact downloads overlay checkout files; they cannot represent descriptors
-deleted by source preparation. Reuse the source verifier in native CI so orphan
-legacy descriptors are removed before directory and trust consumers run.
+deleted by source preparation. The evaluator job's receipt lists the exact files
+it verified, so a shard holding those bytes only removes orphan descriptors.
+Without a matching receipt the shard runs the complete source verifier.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.ci import projection_receipt
 from scripts.ci.pytest_shard_resources import coverage_worker_count
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +48,17 @@ def _prepare(arguments: Sequence[str]) -> int:
         return 124
 
 
+def _matches_receipt(compiler: Path) -> bool:
+    """Prove that the evaluator job already verified these exact projections."""
+    try:
+        proven = projection_receipt.restore(ROOT, compiler)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"Preparing projections in this shard: {error}", flush=True)
+        return False
+    print(f"Reusing {proven} projections verified by the evaluator job", flush=True)
+    return True
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Reconcile downloaded projections before running the assigned tests once."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -62,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         workers = coverage_worker_count(args.shard_file, pytest_args)
         pytest_args = ["-n", str(workers), *pytest_args]
     compiler = os.environ.get("HOL_GUARD_NATIVE_SOURCE_COMPILER")
-    if compiler:
+    if compiler and not _matches_receipt(Path(compiler)):
         # One child owns the private pack inventory across source and directory
         # gates. The existing deadline now bounds their combined preparation.
         prepared = _prepare(

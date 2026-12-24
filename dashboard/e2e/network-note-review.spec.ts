@@ -28,7 +28,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   } } }));
   await page.route("**/v1/agent-network/status", route => route.fulfill({ json: {
     enabled: true, networks: 1, desktop_apps: ["muse"], enrollment_auth: "cloud_dpop_v1",
-    enrollment_provisioned: false,
+    enrollment_available: false,
     local_networks: [{ network_id: "alpha", display_name: "Design", mls_epoch: epoch, device_enrollment_ref: "device:" + "e".repeat(64),
       context_recipients: [{ key_id: sender, uaid: address }, { key_id: "peer", uaid: "uaid:aid:peer-" + epoch }] }],
   } }));
@@ -45,7 +45,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   } }));
   await page.route("**/v1/context-assistance/workspace*", route => {
     const { action } = route.request().postDataJSON().input;
-    if (action !== "list") writes.push(action);
+    if (action !== "list" && action !== "list_agents") writes.push(action);
     return route.fulfill({ json: { schema: "guard-cigar-workspace-result.v1", data_role: true, result: { scopes: [{
       scope_id: "scope", app: "dashboard", workspace: "Design project", revoked: false, retained_contexts: 0,
       policy_revision: digest, sources: [], network_context_admission: true, network_context_workspace_id: "local",
@@ -58,13 +58,25 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await page.getByRole("list", { name: "Local Clusters" }).getByRole("button", { name: "Design" }).click();
   await page.getByRole("button", { name: "Add an agent" }).click();
   await expect(page.getByRole("heading", { name: "Use an app on this device" })).toBeFocused();
-  await expect(page.getByText(/Cloud registration isn’t active/)).toBeVisible();
+  await expect(page.getByText(/Cloud registration isn’t active/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Get registration quote" })).toHaveCount(0);
   expect(added).toBe(false);
   await expect(page.getByRole("button", { name: "Add OpenCode" })).toBeEnabled();
   await page.getByRole("button", { name: "Add OpenCode" }).press("Enter");
   await page.getByRole("button", { name: /Review notes for Design project/ }).press("Enter");
   await expect(page.getByLabel("Save to project", { exact: true })).toHaveValue("second");
+  const admit = page.getByRole("button", { name: "Add to project" });
+  await expect(admit).toBeDisabled();
+  await page.route("**/v1/agent-network/context/proposals/*/preview", route => route.fulfill({ json: {
+    package_id: note.package_id, ciphertext_digest: digest, documents: [],
+  } }), { times: 1 });
+  await page.getByRole("button", { name: "Preview note" }).press("Enter");
+  await expect(page.getByText(/Guard couldn’t show this note/)).toBeVisible();
+  await expect(admit).toBeDisabled();
+  await page.getByRole("button", { name: "Preview note" }).press("Enter");
+  await expect(admit).toBeEnabled();
+  await page.getByRole("button", { name: "Hide preview" }).press("Enter");
+  await expect(admit).toBeDisabled();
   expect(writes).toEqual([]);
   await page.getByRole("navigation", { name: "Cluster sections" }).getByRole("button", { name: "Agents" }).click();
   await page.getByRole("button", { name: "View in Guard" }).press("Enter");
@@ -126,7 +138,6 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await dialog.getByRole("button", { name: "Go back" }).press("Enter");
   expect(writes).toEqual([]);
   await target.selectOption("scope");
-  const admit = page.getByRole("button", { name: "Add to project" });
   await admit.press("Enter");
   await dialog.getByRole("button", { name: "Go back" }).press("Enter");
   await expect(admit).toBeFocused();
@@ -140,6 +151,7 @@ test("a note keeps its sending device through roster changes and invalidates a c
   await expect(dialog).toHaveCount(0);
   await expect(page.getByText("Shared draft")).toHaveCount(0);
   await expect(page.getByText("River", { exact: true })).toHaveCount(0);
+  await expect(admit).toBeDisabled();
   await page.getByRole("button", { name: "Preview note" }).press("Enter");
   await expect(page.getByText("Shared draft")).toBeVisible();
   await admit.press("Enter");
