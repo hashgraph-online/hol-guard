@@ -571,7 +571,9 @@ fn reference(
     }
     if braced {
         if chars.get(*i)?.1 != '}' {
-            return None;
+            return (position == Position::Argument && ident != name)
+                .then(|| capture::read_part(chars, i, &ident, captured))
+                .flatten();
         }
         *i += 1;
     }
