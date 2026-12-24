@@ -1,4 +1,5 @@
-use super::unreadable;
+use super::{any_linked, unreadable, MAX_ENTRIES};
+use std::cell::Cell;
 use std::fs::{create_dir_all, hard_link, write};
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -86,4 +87,73 @@ fn only_a_profile_that_loads_packages_asks() {
         assert!(!ask(reason), "{reason:?}");
     }
     assert!(!unreadable(Some(TEST), Some("pnpm test"), None));
+}
+
+#[test]
+fn the_folders_a_command_names_are_looked_in_too() {
+    let root = tempfile::tempdir().unwrap();
+    let (store, root) = (root.path().join("store"), root.path().join("all"));
+    let member = root.join("packages/one");
+    install(&member.join("node_modules/uvu"), Some(&store));
+    create_dir_all(member.join("test")).unwrap();
+    write(member.join("test/a.test.mjs"), "").unwrap();
+    // Nothing is installed at the root itself.
+    assert!(!hidden("pnpm test", &root));
+    for command in [
+        "pnpm -C packages/one test",
+        "pnpm --dir=packages/one test",
+        "bun --cwd 'packages/one' test",
+        "node --test packages/one/test/a.test.mjs",
+        "cd packages && pnpm -C one test",
+        "cd\tpackages/one && node --test",
+        "cd packages/one; pnpm test",
+        "cd packages/one&&pnpm test",
+    ] {
+        assert!(hidden(command, &root), "{command}");
+    }
+    // A path outside the session's folder says nothing about its packages.
+    let other = root.join("packages/two");
+    create_dir_all(&other).unwrap();
+    assert!(!hidden("node --test ../one/test/a.test.mjs", &other));
+}
+
+#[test]
+fn a_workspace_root_answers_for_its_members() {
+    let root = tempfile::tempdir().unwrap();
+    let (store, root) = (root.path().join("store"), root.path().join("all"));
+    // Only the members ask for packages, so the root lists none by name.
+    for kept in [".pnpm", ".bun"] {
+        let modules = root.join(kept).join("node_modules");
+        let package = modules.join(kept).join("uvu@1.0.0/node_modules/uvu");
+        assert!(!hidden("pnpm --filter one test", &root.join(kept)));
+        install(&package, Some(&store));
+        assert!(hidden("pnpm --filter one test", &root.join(kept)), "{kept}");
+    }
+}
+
+#[test]
+fn a_crowded_folder_is_not_read_to_its_end() {
+    let root = tempfile::tempdir().unwrap();
+    let (store, root) = (root.path().join("store"), root.path().join("app"));
+    let modules = root.join("node_modules");
+    // Hidden names, scope folders and what they hold count like a package.
+    for index in 0..40 {
+        create_dir_all(modules.join(format!(".hidden-{index}"))).unwrap();
+        create_dir_all(modules.join(format!("@scope-{index}/{index}"))).unwrap();
+    }
+    let left = Cell::new(MAX_ENTRIES);
+    assert!(!any_linked(&modules, &left));
+    assert_eq!(left.get(), 0);
+    // A scope folder that leads back to its parent is not followed around.
+    let circle = root.join("circle/node_modules");
+    create_dir_all(&circle).unwrap();
+    for scope in ["@a", "@b"] {
+        symlink(&circle, circle.join(scope)).unwrap();
+    }
+    let left = Cell::new(MAX_ENTRIES);
+    assert!(!any_linked(&circle, &left));
+    // Its two names, and the same two once more behind each of them.
+    assert_eq!(left.get(), MAX_ENTRIES - 6);
+    install(&circle.join("left"), Some(&store));
+    assert!(any_linked(&circle, &Cell::new(MAX_ENTRIES)));
 }

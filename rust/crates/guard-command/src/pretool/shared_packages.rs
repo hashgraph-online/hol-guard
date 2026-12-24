@@ -7,6 +7,8 @@
 //! The workspace sandbox looks for the protected files themselves and hides
 //! those under each of their names, so it can read these packages. Such a call
 //! is left to it, with the review it had where that sandbox does not take it.
+use std::cell::Cell;
+use std::collections::HashSet;
 use std::fs::{metadata, read_dir};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -21,11 +23,19 @@ const LOADS_PACKAGES: [&str; 7] = [
     "native_node_build_output_containment_required",
     "native_vitest_readonly_containment_required",
 ];
-/// A manager links every package or none, so a few of them answer for all.
-/// The first ones may be the project's own, which no manager links.
-const MAX_PACKAGES: usize = 64;
-/// Folders above the command's own whose packages Node would find.
-const MAX_FOLDERS: usize = 12;
+/// Where pnpm and Bun keep the packages a project installs, each in a
+/// `node_modules` of its own. It answers for every member of a workspace.
+const KEPT: [&str; 2] = [".pnpm", ".bun"];
+/// A manager links every package or none, so a few entries answer for all.
+/// The first ones may be the project's own, which no manager links. Every
+/// entry read counts, so a crowded folder costs no more than another.
+const MAX_ENTRIES: usize = 64;
+/// Folders above one the command uses whose packages Node would find.
+const MAX_ABOVE: usize = 12;
+/// `node_modules` folders looked into for one command.
+const MAX_FOLDERS: usize = 32;
+/// Words of the command that are looked up as a path.
+const MAX_WORDS: usize = 64;
 
 /// Whether the profile `reason` names would find the packages of the project
 /// `command` runs in, and be refused them.
@@ -36,57 +46,95 @@ pub(super) fn unreadable(reason: Option<&str>, command: Option<&str>, cwd: Optio
     if !LOADS_PACKAGES.contains(&reason) {
         return false;
     }
-    let start = entered(command.unwrap_or_default(), Path::new(cwd));
-    let mut left = MAX_PACKAGES;
-    start
-        .ancestors()
+    let mut seen = HashSet::new();
+    used(command.unwrap_or_default(), Path::new(cwd))
+        .iter()
+        .flat_map(|folder| folder.ancestors().take(MAX_ABOVE))
+        .filter(|folder| seen.insert(folder.to_path_buf()))
         .take(MAX_FOLDERS)
-        .any(|folder| linked(&folder.join("node_modules"), &mut left))
+        .any(|folder| linked(&folder.join("node_modules")))
 }
 
-/// The folder a leading `cd <folder> &&` moves to, else the session's own.
+/// The folder the command runs in, then those of the paths it names below the
+/// session's own: `pnpm -C web test` runs in `web`, and Node looks for what
+/// `web/test/one.mjs` imports from there up.
+fn used(command: &str, cwd: &Path) -> Vec<PathBuf> {
+    let own = entered(command, cwd);
+    let session = cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned());
+    let words = crate::command_launcher_floors::shlex_split(command).unwrap_or_default();
+    let named = words.iter().take(MAX_WORDS).filter_map(|word| {
+        let path = word.split_once('=').map_or(word.as_str(), |(_, path)| path);
+        let path = own.join(path).canonicalize().ok()?;
+        let folder = if path.is_dir() {
+            path
+        } else {
+            path.parent()?.to_owned()
+        };
+        folder.starts_with(&session).then_some(folder)
+    });
+    let named: Vec<PathBuf> = named.collect();
+    std::iter::once(own).chain(named).collect()
+}
+
+/// The folder a leading `cd` moves to, else the session's own.
 fn entered(command: &str, cwd: &Path) -> PathBuf {
     let moved = command
         .trim_start()
-        .strip_prefix("cd ")
-        .and_then(|rest| rest.split_once("&&"))
-        .map(|(folder, _)| folder.trim().trim_matches(['"', '\'']))
-        .map(|folder| cwd.join(folder))
+        .strip_prefix("cd")
+        .filter(|rest| rest.starts_with([' ', '\t']))
+        .and_then(|rest| rest.split(['&', ';', '\n']).next())
+        .map(|folder| cwd.join(folder.trim().trim_matches(['"', '\''])))
         .filter(|folder| folder.is_dir());
     let folder = moved.unwrap_or_else(|| cwd.to_owned());
     folder.canonicalize().unwrap_or(folder)
 }
 
 /// Whether a package installed in `modules` has its manifest under a second
-/// name. A scope folder holds packages of its own.
-fn linked(modules: &Path, left: &mut usize) -> bool {
-    let Ok(entries) = read_dir(modules) else {
-        return false;
-    };
-    for entry in entries.flatten() {
-        if *left == 0 {
-            return false;
+/// name. `false` once the entries to read run out, which leaves the call to
+/// the stricter profile.
+fn linked(modules: &Path) -> bool {
+    let left = Cell::new(MAX_ENTRIES);
+    KEPT.iter().any(|kept| {
+        entries(&modules.join(kept), &left)
+            .any(|package| any_linked(&package.join("node_modules"), &left))
+    }) || any_linked(modules, &left)
+}
+
+/// Whether one of the packages in `modules`, or in a scope folder there, is
+/// linked. A scope folder holds packages only, so none is entered inside one.
+fn any_linked(modules: &Path, left: &Cell<usize>) -> bool {
+    entries(modules, left).any(|entry| {
+        if starts_with(&entry, '@') {
+            entries(&entry, left).any(|package| manifest_linked(&package))
+        } else {
+            manifest_linked(&entry)
         }
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with('.') {
-            continue;
-        }
-        if name.starts_with('@') {
-            if linked(&entry.path(), left) {
-                return true;
-            }
-            continue;
-        }
-        *left -= 1;
-        // Follows the link a manager puts here for the package's own folder.
-        if metadata(entry.path().join("package.json"))
-            .is_ok_and(|found| found.is_file() && found.nlink() > 1)
-        {
-            return true;
-        }
-    }
-    false
+    })
+}
+
+/// Follows the link a manager puts here for the package's own folder.
+fn manifest_linked(package: &Path) -> bool {
+    metadata(package.join("package.json")).is_ok_and(|found| found.is_file() && found.nlink() > 1)
+}
+
+/// What `folder` holds besides hidden names. Each entry read, hidden or not,
+/// takes one from `left`, and none is read after the last.
+fn entries<'a>(folder: &Path, left: &'a Cell<usize>) -> impl Iterator<Item = PathBuf> + 'a {
+    let found = read_dir(folder).into_iter().flatten();
+    found
+        .map_while(|entry| {
+            left.set(left.get().checked_sub(1)?);
+            Some(entry)
+        })
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|entry| !starts_with(entry, '.'))
+}
+
+fn starts_with(entry: &Path, mark: char) -> bool {
+    entry
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with(mark))
 }
 
 #[cfg(test)]
