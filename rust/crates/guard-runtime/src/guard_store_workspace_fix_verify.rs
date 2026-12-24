@@ -28,6 +28,7 @@ const FRAME_RESERVE: usize = 1024 * 1024;
 const BUDGET: usize = RUNNER_AUTHORITY_MAX_BYTES - FRAME_RESERVE;
 
 pub(crate) const FEATURE: &str = "workspace-fix-verification-store-v1";
+pub(super) const SCHEMA_MISSING: &str = "workspace_fix_verification_schema_missing";
 const METHOD: &str = "verify_workspace_fix_proposals";
 
 // Canonical partial indexes installed by the existing schema owner. They bound
@@ -217,6 +218,34 @@ pub(super) fn verify(connection: &Connection, args: &Args) -> StoreResult<Value>
 
 /// Validate the exact definition, including the partial predicate, before
 /// relying on the index to bound an eligible-only range scan.
+/// An older recovery can replace a live store with its earlier schema. Only
+/// genuinely absent indexes, with no conflicting named object, may be repaired
+/// by the host's normal schema lock. Never bless or replace an incompatible one.
+pub(super) fn schema_repair_needed(connection: &Connection) -> StoreResult<bool> {
+    let indexes = [
+        (RUN_INDEX, RUN_DDL, "finished_at_ms"),
+        (PROPOSAL_INDEX, PROPOSAL_DDL, "proposal_id"),
+    ];
+    let mut missing = [false; 2];
+    for ((index, _, _), absent) in indexes.into_iter().zip(&mut missing) {
+        *absent = query_one(
+            connection,
+            "select name from sqlite_schema where name = ? collate nocase",
+            &[Value::from(index)],
+        )?
+        .is_none();
+    }
+    if !missing.iter().any(|value| *value) {
+        return Ok(false);
+    }
+    for ((index, ddl, last_column), absent) in indexes.into_iter().zip(missing) {
+        if !absent && !index_matches(connection, index, ddl, last_column)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 fn index_matches(
     connection: &Connection,
     index: &str,

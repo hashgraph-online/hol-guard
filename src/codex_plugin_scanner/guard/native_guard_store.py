@@ -279,6 +279,10 @@ def native_guard_store_call(
         # Only a bound foreign unknown-method refusal with no generation
         # permits the older verifier. Never replay a reported store mutation.
         raise _unavailable("native_guard_store_response_invalid")
+    if payload == "workspace_fix_verification_schema_missing" and (
+        method != "workspace_fix_verification_pending" or generation is not None
+    ):
+        raise _unavailable("native_guard_store_response_invalid")
     if generation is not None and method == "verify_workspace_fix_proposals" and payload is False:
         # A current deferral is a non-committing result, never a reported write.
         raise _unavailable("native_guard_store_response_invalid")

@@ -36,6 +36,7 @@ from .workspace_assessment_worker import queue_manual_run
 from .workspace_fix_proposal_pages import native_pages as _pages
 from .workspace_fix_proposal_pages import native_row as _row
 from .workspace_fix_proposal_pages import native_text as _text
+from .workspace_fix_verification_pending import pending_verification
 
 MAX_LISTED_PROPOSALS: Final = 100
 MAX_PROPOSALS_PER_PREPARE: Final = 20
@@ -229,7 +230,7 @@ def verify_proposals(
     """
 
     if _native_verification_available():
-        pending = store._native_store_call("workspace_fix_verification_pending", _key_args(keys))
+        pending = pending_verification(store, _key_args(keys))
         if pending is False:
             # Keep the historical strict latest-row decode even without work.
             assessments.latest_assessed_run(store, keys)

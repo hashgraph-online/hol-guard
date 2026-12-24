@@ -407,6 +407,30 @@ fn no_work_preflight_is_read_only_even_with_a_writer() {
     proposal(&writer, "q", "applied", 1, "");
     assert_eq!(pending("w"), Value::Bool(true));
     assert_eq!(pending("other"), Value::Bool(false));
+    writer
+        .execute_batch("drop index workspace_assessment_verify_newest")
+        .expect("older recovered schema");
+    assert_eq!(
+        pending("w"),
+        Value::from("workspace_fix_verification_schema_missing")
+    );
+    assert_eq!(pending("other"), Value::Bool(false));
+    assert_eq!(state_of(&writer, "q"), ("applied".to_owned(), None));
+    let hash: String = writer
+        .query_row(
+            "select payload_hash from guard_review_outbox_events where stream_sequence=1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("outbox hash");
+    assert!(hash.is_empty(), "schema-missing probe changed outbox");
+    writer
+        .execute_batch(
+            "drop index workspace_fix_proposals_verify_eligible;
+             create index WORKSPACE_FIX_PROPOSALS_VERIFY_ELIGIBLE on workspace_fix_proposals (proposal_id)",
+        )
+        .expect("conflicting index");
+    assert_eq!(pending("w"), Value::Bool(true));
 }
 
 #[test]

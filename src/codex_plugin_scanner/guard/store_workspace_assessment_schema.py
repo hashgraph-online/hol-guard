@@ -13,6 +13,10 @@ diff of the edit and the byte offsets to apply it, never the manifest itself.
 from __future__ import annotations
 
 import sqlite3
+import stat
+import time
+from contextlib import closing
+from pathlib import Path
 from typing import Final
 
 from .store_command_activity_schema import _validate_schema_object_sql
@@ -201,6 +205,91 @@ def workspace_fix_verification_schema_is_current(connection: sqlite3.Connection)
     )
 
 
+def _store_identity(path: Path) -> tuple[int, int]:
+    metadata = path.lstat()
+    if (
+        not stat.S_ISREG(metadata.st_mode)
+        or getattr(metadata, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0)
+        or not metadata.st_ino
+    ):
+        raise OSError("Guard store is not a stable regular file")
+    return metadata.st_dev, metadata.st_ino
+
+
+def _repair_verification_indexes(connection: sqlite3.Connection) -> None:
+    # This is a single schema-only transaction, not a general store
+    # initializer; the old migration records and all rows stay untouched.
+    versions = connection.execute(
+        "select version from schema_migrations where version in (?, ?) order by version",
+        (WORKSPACE_ASSESSMENT_MIGRATION_VERSION, WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION),
+    ).fetchall()
+    if versions != [(WORKSPACE_ASSESSMENT_MIGRATION_VERSION,), (WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION,)]:
+        raise RuntimeError("incompatible workspace verification schema version")
+    _validate_schema_object_sql(connection, _STATEMENTS[:-1], family_label="workspace assessment ", allow_unique=True)
+    _validate_schema_object_sql(connection, _FIX_PROPOSAL_STATEMENTS[:-1], family_label="workspace fix proposal ")
+    missing = []
+    for name, statement in (
+        ("workspace_assessment_verify_newest", _VERIFY_RUN_INDEX),
+        ("workspace_fix_proposals_verify_eligible", _VERIFY_PROPOSAL_INDEX),
+    ):
+        row = connection.execute("select name from sqlite_schema where name = ? collate nocase", (name,)).fetchone()
+        if row is None:
+            missing.append(statement)
+        elif row[0] != name or not _verification_index_matches(connection, name, statement):
+            raise RuntimeError("incompatible workspace verification index")
+    for statement in missing:
+        connection.execute(statement)
+    if not workspace_fix_verification_schema_is_current(connection):
+        raise RuntimeError("incomplete workspace verification schema")
+
+
+def restore_missing_workspace_fix_verification_indexes(*, guard_home: Path, store_path: Path) -> bool:
+    """Restore just the two additive indexes after the current peer's missing-schema signal."""
+    from . import store_storage_gate
+    from .advisory_lock_handoff import hold_advisory_file_lock
+    from .sqlite_deadline_connection import connect_sqlite_with_deadline
+    from .sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline
+
+    timeout = sqlite_connect_timeout_seconds()
+    if timeout <= 0 or not guard_home.is_absolute() or not store_path.is_absolute():
+        return False
+    try:
+        home = guard_home.resolve(strict=True)
+        path = home / "guard.db"
+        if store_path.name != path.name or store_path.parent.resolve(strict=True) != home:
+            return False
+        with (
+            sqlite_operation_deadline(time.monotonic() + timeout),
+            hold_advisory_file_lock(
+                path=home / "schema-migration.lock",
+                timeout_seconds=timeout,
+                poll_seconds=0.05,
+                timeout_message="Timed out waiting for the Guard schema migration lock.",
+            ),
+            store_storage_gate.hold_storage_gate(home, exclusive=False),
+        ):
+            # The existing storage gate excludes a legitimate recovery or
+            # replacement while this non-creating connection is in use.
+            identity = _store_identity(path)
+            with (
+                closing(
+                    connect_sqlite_with_deadline(path.as_uri() + "?mode=rw", timeout_seconds=timeout, uri=True)
+                ) as connection,
+                connection,
+            ):
+                if _store_identity(path) != identity:
+                    return False
+                connection.execute("BEGIN IMMEDIATE")
+                _repair_verification_indexes(connection)
+                if _store_identity(path) != identity:
+                    raise OSError("Guard store identity changed during schema repair")
+            return _store_identity(path) == identity
+    except (OSError, RuntimeError, sqlite3.DatabaseError):
+        # Refuse malformed schema, lock contention or a replacement; a later
+        # listing can obtain a fresh pending signal. No proposal write ran.
+        return False
+
+
 def ensure_workspace_assessment_schema(connection: sqlite3.Connection, *, applied_at: str) -> None:
     connection.execute("savepoint workspace_assessment_schema_v1")
     try:
@@ -252,5 +341,6 @@ __all__ = [
     "WORKSPACE_FIX_PROPOSAL_MIGRATION_VERSION",
     "ensure_workspace_assessment_schema",
     "ensure_workspace_fix_proposal_schema",
+    "restore_missing_workspace_fix_verification_indexes",
     "workspace_fix_verification_schema_is_current",
 ]

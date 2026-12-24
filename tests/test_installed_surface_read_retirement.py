@@ -141,6 +141,7 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
         KEYS,
         T0,
         assert_current_verification_after_large_history,
+        assert_current_verification_after_recovered_schema,
         assert_current_verification_refusal,
         assess,
         finding,
@@ -248,6 +249,12 @@ def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned
         history_id = seed_applied_verification_proposal(history_store, before)
         assess(history_store, snapshot="after", at=T0 + 400, findings=[])
         assert_current_verification_after_large_history(history_store, history_id, now_ms=T0 + 500)
+        fixture = tmp_path / "older-recovery"
+        fixture_root = fixture / "worktree"
+        fixture_root.mkdir(parents=True)
+        assert_current_verification_after_recovered_schema(
+            seeded_store(fixture, fixture_root), now_ms=T0 + 500, monkeypatch=monkeypatch
+        )
     assert _selected_identity(kind) == selected
 
 

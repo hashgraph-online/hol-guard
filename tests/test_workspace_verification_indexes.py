@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -78,3 +80,71 @@ def test_wrong_partial_index_is_never_blessed_or_recreated(predicate: str) -> No
         )
     finally:
         connection.close()
+
+
+def _repair(root: Path) -> bool:
+    return schema.restore_missing_workspace_fix_verification_indexes(guard_home=root, store_path=root / "guard.db")
+
+
+def test_recovered_store_repairs_only_absent_indexes_without_reinitializing(tmp_path: Path) -> None:
+    path = tmp_path / "guard.db"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        _old_schema(connection)
+        connection.execute("create table unrelated (value text)")
+        connection.execute("insert into unrelated values ('stay')")
+        old = dict(connection.execute("select name, sql from sqlite_schema where sql is not null"))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(_repair, (tmp_path, tmp_path))) == [True, True]
+    with closing(sqlite3.connect(path)) as connection:
+        actual = dict(connection.execute("select name, sql from sqlite_schema where sql is not null"))
+        assert {name: actual[name] for name in old} == old
+        assert set(actual) - set(old) == {
+            "workspace_assessment_verify_newest",
+            "workspace_fix_proposals_verify_eligible",
+        }
+        assert list(connection.execute("select * from unrelated")) == [("stay",)]
+        assert list(connection.execute("select applied_at from schema_migrations order by version")) == [
+            ("old",),
+            ("old",),
+        ]
+
+
+@pytest.mark.parametrize("name", ["workspace_fix_proposals_verify_eligible", "WORKSPACE_FIX_PROPOSALS_VERIFY_ELIGIBLE"])
+def test_repair_rejects_wrong_named_index_without_partial_ddl(tmp_path: Path, name: str) -> None:
+    path = tmp_path / "guard.db"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        _old_schema(connection)
+        connection.execute(f"create index {name} on workspace_fix_proposals (proposal_id)")
+        before = list(connection.execute("select name, sql from sqlite_schema order by name"))
+    assert not _repair(tmp_path)
+    with closing(sqlite3.connect(path)) as connection:
+        assert list(connection.execute("select name, sql from sqlite_schema order by name")) == before
+
+
+def test_repair_never_creates_a_store(tmp_path: Path) -> None:
+    assert not _repair(tmp_path)
+    assert not (tmp_path / "guard.db").exists()
+
+
+def test_repair_rolls_back_ddl_if_identity_changes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "guard.db"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        _old_schema(connection)
+        before = list(connection.execute("select name, sql from sqlite_schema order by name"))
+    identity = schema._store_identity(path)
+    seen = iter([identity, identity, (identity[0], identity[1] + 1)])
+    monkeypatch.setattr(schema, "_store_identity", lambda _path: next(seen))
+    assert not _repair(tmp_path)
+    with closing(sqlite3.connect(path)) as connection:
+        assert list(connection.execute("select name, sql from sqlite_schema order by name")) == before
+
+
+def test_repair_refuses_a_different_store_path(tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    path = other / "guard.db"
+    with closing(sqlite3.connect(path)) as connection:
+        _old_schema(connection)
+    assert not schema.restore_missing_workspace_fix_verification_indexes(guard_home=tmp_path, store_path=path)
+    with closing(sqlite3.connect(path)) as connection:
+        assert not schema.workspace_fix_verification_schema_is_current(connection)

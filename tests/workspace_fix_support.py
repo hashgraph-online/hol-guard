@@ -379,3 +379,77 @@ def assert_current_verification_after_large_history(store: GuardStore, proposal_
             ).fetchone()[0]
             == 4097
         )
+
+
+def assert_current_verification_after_recovered_schema(
+    store: GuardStore, *, now_ms: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An older synthetic recovery replaces the DB while the same store remains live."""
+    import sqlite3
+    from contextlib import closing
+
+    from codex_plugin_scanner.guard.sqlite_connection_cache import close_idle_store_connections
+
+    args = {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key}
+    assert fixes._native_verification_available()
+    assert store._native_store_call("workspace_fix_verification_pending", args) is False
+    replacement = store.guard_home / "older-recovered.db"
+    quarantine = store.guard_home / "older-recovery-original"
+    quarantine.mkdir()
+    with store._hold_storage_gate(exclusive=True):
+        close_idle_store_connections(store.path)
+        original = store.path.stat()
+        with closing(sqlite3.connect(store.path)) as source, closing(sqlite3.connect(replacement)) as staged:
+            source.backup(staged)
+            staged.execute("drop index workspace_assessment_verify_newest")
+            staged.execute("drop index workspace_fix_proposals_verify_eligible")
+            staged.commit()
+            assert staged.execute("pragma journal_mode=delete").fetchone() == ("delete",)
+            versions = staged.execute("select version, applied_at from schema_migrations order by version").fetchall()
+        if os.name != "nt":
+            replacement.chmod(0o600)
+        # Preserve the old fixture and its sidecars, as recovery does, rather
+        # than altering the existing database in place or reopening GuardStore.
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            old = Path(str(store.path) + suffix)
+            if old.exists():
+                old.replace(quarantine / old.name)
+        replacement.replace(store.path)
+        current = store.path.stat()
+        assert (current.st_dev, current.st_ino) != (original.st_dev, original.st_ino)
+    assert not store._schema_is_current()
+    before = assess(store, snapshot="before", at=now_ms - 400, findings=[finding()])
+    proposal_id = seed_applied_verification_proposal(store, before)
+    run_id = assess(store, snapshot="after", at=now_ms - 100, findings=[])
+    assert (
+        store._native_store_call("workspace_fix_verification_pending", args)
+        == "workspace_fix_verification_schema_missing"
+    )
+    assert not store._schema_is_current()
+    real = store._native_store_call
+    calls: list[str] = []
+
+    def observe(method: str, supplied: dict[str, object], **kwargs: Any) -> Any:
+        calls.append(method)
+        return real(method, supplied, **kwargs)
+
+    def refuse_legacy(*_args: object, **_kwargs: object) -> bool:
+        raise AssertionError("schema repair must not call the legacy verifier")
+
+    with monkeypatch.context() as patches:
+        patches.setattr(store, "_native_store_call", observe)
+        patches.setattr(fixes, "_settle_against_newest", refuse_legacy)
+        fixes.verify_proposals(store, KEYS, now_ms=now_ms)
+    assert calls == [
+        "workspace_fix_verification_pending",
+        "workspace_fix_verification_pending",
+        "verify_workspace_fix_proposals",
+    ]
+    assert store._schema_is_current()
+    row = real("get_workspace_fix_proposal", {"proposal_id": proposal_id})
+    assert row["state"] == "verified_fixed" and row["verification_run_id"] == run_id
+    with closing(sqlite3.connect(store.path)) as connection:
+        assert (
+            connection.execute("select version, applied_at from schema_migrations order by version").fetchall()
+            == versions
+        )

@@ -182,6 +182,9 @@ fn verification_pending(connection: &Connection, args: &Args) -> StoreResult<Val
     )?;
     match row.as_ref().and_then(|row| row["pending"].as_i64()) {
         Some(0) => Ok(Value::Bool(false)),
+        Some(1) if verify::schema_repair_needed(connection)? => {
+            Ok(Value::from(verify::SCHEMA_MISSING))
+        }
         Some(1) => Ok(Value::Bool(true)),
         _ => Err(StoreError::Invalid("native_guard_store_invalid")),
     }

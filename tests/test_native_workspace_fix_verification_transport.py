@@ -20,6 +20,9 @@ from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavai
         ("workspace_fix_verification_pending", "workspace_fix_verification_unsupported"),
         ("verify_workspace_fix_proposals", "workspace_fix_verification_unsupported"),
         ("verify_workspace_fix_proposals", False),
+        ("workspace_fix_verification_pending", "workspace_fix_verification_schema_missing"),
+        ("verify_workspace_fix_proposals", "workspace_fix_verification_schema_missing"),
+        ("list_workspace_fix_proposals", "workspace_fix_verification_schema_missing"),
     ],
 )
 @pytest.mark.parametrize("generation", [None, 0])
@@ -65,7 +68,10 @@ def test_verification_deferral_or_unsupported_marker_requires_no_generation(
             deadline_monotonic=time.monotonic() + 5,
         )
 
-    if generation is None:
+    wrong_method = (
+        payload == "workspace_fix_verification_schema_missing" and method != "workspace_fix_verification_pending"
+    )
+    if generation is None and not wrong_method:
         assert call() == (payload, None)
     else:
         with pytest.raises(NativeGuardStoreUnavailable) as refusal:
