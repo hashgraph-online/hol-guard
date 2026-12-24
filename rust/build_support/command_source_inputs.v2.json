@@ -641,6 +641,7 @@
       "src/pretool/for_loop_unroll_parameter.rs",
       "src/pretool/for_loop_unroll_pipeline.rs",
       "src/pretool/for_loop_unroll_seq.rs",
+      "src/pretool/for_loop_unroll_subscript.rs",
       "src/pretool/for_loop_unroll_substitution.rs",
       "src/pretool/for_loop_unroll_words.rs",
       "src/pretool/gem_reads.rs",

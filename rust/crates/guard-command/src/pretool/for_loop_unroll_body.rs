@@ -10,6 +10,8 @@ mod binding;
 pub(super) mod capture;
 #[path = "for_loop_unroll_literal.rs"]
 mod literal;
+#[path = "for_loop_unroll_subscript.rs"]
+mod subscript;
 #[path = "for_loop_unroll_substitution.rs"]
 mod substitution;
 
@@ -419,11 +421,13 @@ pub(crate) fn rebinds(item: &str, name: &str) -> bool {
 
 /// A bare `NAME` only binds where something in the same item can bind a name:
 /// the word is an assignment, a builtin that takes a name is there, or the
-/// item opens an arithmetic command, which assigns without an `=` sign. A
-/// name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
+/// item opens an arithmetic command, which assigns without an `=` sign. An
+/// array subscript is arithmetic too, so `test -v a[n=6]` sets `n`. A name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
 fn may_rebind(text: &str, name: &str, (binding_word, rewritten): (bool, bool)) -> bool {
     let assigns = || binding::assigns(text, name, rewritten);
     names_a_target(text, name) && (assigns() || binding_word || text.contains("(("))
+        || subscript::sets(text, name)
+        || subscript::sets(text, "IFS")
 }
 
 /// The word the shell builds once it removes the quoting, which is the text

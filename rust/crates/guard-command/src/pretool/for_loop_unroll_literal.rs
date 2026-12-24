@@ -17,7 +17,7 @@
 /// without a bound a few items could double their way past any budget.
 const MAX_VALUE_BYTES: usize = 1024;
 
-use super::{capture, rebinds, starts_with_keyword, MARKER};
+use super::{binding, capture, rebinds, starts_with_keyword, MARKER};
 
 /// The plain values the body's names hold so far.
 pub(super) struct Values<'a> {
@@ -53,7 +53,8 @@ impl<'a> Values<'a> {
             if captured.iter().any(|kept| kept == ident) {
                 return None;
             }
-            if self.others.iter().any(|other| rebinds(other, ident)) {
+            let bound = |other: &String| rebinds(other, ident) || binds_the_item(other);
+            if self.others.iter().any(bound) {
                 return None;
             }
             if value.len() > MAX_VALUE_BYTES {
@@ -63,7 +64,8 @@ impl<'a> Values<'a> {
             self.held.push((ident.to_owned(), value.to_owned()));
             return Some(());
         }
-        if self.held.iter().any(|(ident, _)| rebinds(item, ident)) {
+        let rebound = self.held.iter().any(|(ident, _)| rebinds(item, ident));
+        if rebound || (!self.held.is_empty() && binds_the_item(item)) {
             return None;
         }
         if ["if", "while", "until"]
@@ -99,6 +101,13 @@ impl<'a> Values<'a> {
             .find(|(held, _)| held == ident)
             .map(|(_, value)| value.as_str())
     }
+}
+
+/// Whether an item may bind the name the loop variable spells, as
+/// `declare -i "$p"` does. The placeholder hides which name that is, so no
+/// followed name can be ruled out.
+fn binds_the_item(item: &str) -> bool {
+    item.contains(MARKER) && binding::holds_a_binding_word(item)
 }
 
 /// Whether `item` is a whole item [`Values::follow`] reads: `NAME=WORD`.

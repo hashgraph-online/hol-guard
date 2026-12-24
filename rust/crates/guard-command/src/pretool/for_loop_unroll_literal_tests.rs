@@ -113,6 +113,11 @@ fn a_value_the_list_cannot_vouch_for_keeps_the_loop() {
         "for p in a b; do declare -i n; n=010; echo $n $p; done",
         "for p in a b; do typeset -l n; n=A; echo $n $p; done",
         "for p in a b; do readonly n; n=A; echo $n $p; done",
+        // The loop variable spells the name a builtin binds.
+        "for p in n; do declare -i \"$p\"; n=010; echo $n; done",
+        "for p in n; do n=5; read \"$p\"; echo $n; done",
+        // A subscript is arithmetic, which may store into the name.
+        "for p in a b; do n=5; test -v a[n=6]; echo $n $p; done",
         // Names that steer the shell, and values that are not plain words.
         "for p in a b; do PATH=$p; ls $PATH; done",
         "for p in a b; do https_proxy=$p; echo $https_proxy; done",
