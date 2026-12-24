@@ -107,6 +107,15 @@ def _read(
         return json.loads(response.read())
 
 
+def test_installed_plugin_release_evidence_current_or_prior(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.test_native_plugin_release_evidence import _assert_installed_plugin_release_evidence
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    _assert_installed_plugin_release_evidence(tmp_path, monkeypatch, kind=kind, selected=selected)
+    assert _selected_identity(kind) == selected
+
+
 def _state(store: GuardStore):
     with closing(sqlite3.connect(store.path)) as connection:
         connection.execute("pragma query_only=ON")
