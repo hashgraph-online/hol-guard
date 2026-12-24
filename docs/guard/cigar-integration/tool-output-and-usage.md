@@ -50,9 +50,24 @@ The hook cut the tool output the model saw (13% on Codex, 30% on Claude Code), b
 
 What it cost in quality: with the limit Codex passed 179 of 236 checked tasks, without it 192. A gap that size can come from chance, but it can also be real. Three of the chats with Guard also asked for facts stated once, early in the chat. Codex used 29 of those 30 facts with the limit and all 30 without it. Those were facts the user had stated. What only the agent had found out was lost more often: a later job that needed such a finding passed 9 of 28 times after a summary. With the agent's earlier answers handed back by Guard, the same chats passed it 25 of 28 times. This is one job on one benchmark, measured on 2026-12-23.
 
-Expect less on real work. These chats were long, and many of their tasks had nothing to do with each other. A chat that never reaches the size does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
+Expect less on real work. The chats in the first table were long, and many of their tasks had nothing to do with each other. A chat that never reaches the size does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
 
 Your size can be larger than the one measured here. These chats went on with about 30,000 tokens after a summary. Real chats with long instructions or many tools go on with more, and at 60,000 they would be summed up again after a few requests. So [Guard leaves room above your own chats](runtime-controls.md#codex-summary-size). For larger sizes there is less evidence: one round of long chats at 90,000 tokens cost about as little as the same round at 60,000, and sizes above that were only worked out from the token counts of one developer's chats, where 100,000 to 150,000 came out best.
+
+### A long list of jobs in one message
+
+A chat that works through a long list by itself loses more. On 2026-12-23 Codex got one message asking it to do all 75 jobs listed in a file, in four chats for each setup. The size here was 70,000. The limit halved the bill again, but fewer jobs came out right:
+
+| Setup | Paid per chat | Jobs right | Jobs right that needed an earlier rule or fact |
+|---|---|---|---|
+| With Guard, no limit | $0.63 | 234 of 300 | 36 of 40 |
+| With Guard, 70,000 limit | $0.32 | 205 of 300 | 25 of 40 |
+| Without Guard, no limit | $0.61 | 212 of 300 | 36 of 40 |
+| Without Guard, 70,000 limit | $0.30 | 203 of 300 | 30 of 40 |
+
+The jobs in the last column needed a rule or a fact the file had given earlier. They are part of the total, and they fell furthest for their number: from 90% right to 63% with Guard and to 75% without it. The other jobs fell from 76% to 69% with Guard and from 68% to 67% without it.
+
+Those rules stood in a file. Codex keeps your own messages through a summary, but not what it read. Put a rule that has to hold for the whole chat into your message or into `AGENTS.md`, and leave the limit off for a long list whose later jobs build on earlier ones.
 
 [Runtime controls](runtime-controls.md) describes the command.
 

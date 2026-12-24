@@ -231,8 +231,12 @@ def write_program_folder_repo(home: Path) -> None:
 def write_hidden_folder_repo(home: Path) -> None:
     # A parser library that commits review notes under `.notes/` and its fuzz
     # build under `.fuzz/`. Both folders are the repository's own: every file
-    # in them is tracked and holds no credential.
+    # in them is tracked and holds no credential. Its docs site has a parameter
+    # route as Remix and TanStack Router name it, where the `$` is part of the
+    # file name, and a folder that reads like an environment variable.
     repository = home / "Code" / "parser-kit"
+    _write(repository / "routes" / "$postId.tsx", "export default function Post() { return null; }\n")
+    _write(repository / "routes" / "$HOME" / "page.tsx", "export default function Page() { return null; }\n")
     _write(repository / "README.md", "# parser-kit\n")
     _write(repository / "src" / "lib.rs", "pub fn parse() {}\n")
     _write(repository / ".notes" / "plan.md", "Ship the parser first.\n")

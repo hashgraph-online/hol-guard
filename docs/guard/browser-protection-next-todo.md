@@ -338,8 +338,8 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 24: Built-in browsers, cloud place, no-site drivers, other engines
 
-- [ ] **BPN-T089** Profiles for product browsers whose tool names are public and whose calls reach Guard's hooks (per BPN-T010). No second ask for site access where the product has its own prompt. Evidence: profiles validate; gate rows.
-  Profiles landed: `browser.claude-in-chrome` and `browser.claude-browser-pane`, with gate rows for every tool. Guard retains review even for an explicit HTTP(S) destination until the product route can verify Guard's saved site decisions before lifting the duplicate prompt. Reads and other page operations also retain review because the hook cannot authenticate the current page. Cursor's built-in browser remains out of scope until BPN-T010 establishes hook coverage.
+- [x] **BPN-T089** Profiles for product browsers whose tool names are public and whose calls reach Guard's hooks (per BPN-T010). No second ask for site access where the product has its own prompt. Evidence: profiles validate; gate rows.
+  Landed: `browser.claude-in-chrome` and `browser.claude-browser-pane`, with gate rows for every tool. Opening a named HTTP(S) address does not ask a second time in the modes where the product asks, after Guard finds no saved block and no stricter setting of the user's own. A saved block, or a store Guard cannot read, keeps the review; the same check now covers every driver the hook lets run. Reads and other page operations keep their review, because the hook cannot authenticate the current page. Tests: `policy_enforcement_browser_saved_tests.rs`, `policy_enforcement_browser_home_tests.rs`. Cursor's built-in browser remains out of scope until BPN-T010 establishes hook coverage.
 - [x] **BPN-T090** Cloud browsers: place value set, card and Browser area line "This browser runs at <provider>", secrets strict unless site-bound. Evidence: case.
   Landed: `cloudProvider` in a first-party profile sets the place, the card line and the Browser area line. Case: `neg-browser-browserbase-act-types-secret-site-grant`.
 - [x] **BPN-T091** Screenshot-and-mouse drivers: use the relay's front-tab site when known; otherwise the honest card and a gate. Evidence: tests; no invented site.
@@ -360,9 +360,12 @@ Phase 1 (PR 4 to 8) and phase 2 (PR 9 to 14) can run side by side. The first use
 
 ### PR 26: Session summary, grant aging, clean end
 
-- [ ] **BPN-T096** Session summary (sites, verbs, counts, times), kept 30 days on the device; text export; `hol-guard browser state --forget`. Evidence: tests that nothing else is stored.
-- [ ] **BPN-T097** Grants list with last use and one-click removal; a 30-day "Remove?" prompt in the Browser area; the "forget this device" flow. Evidence: aging tests.
-- [ ] **BPN-T098** Clean end: session grants end, Guard-started profile folder removed, relay and any Guard-opened debug port closed. Evidence: end-of-session test.
+- [x] **BPN-T096** Session summary (sites, verbs, counts, times), kept 30 days on the device; text export; `hol-guard browser state --forget`. Evidence: tests that nothing else is stored.
+  Landed: each session keeps the agent, the kind of browser, the first and last time, and a count per step and site, for 30 days. The Browser area lists the sessions in one line each with a text to copy, and `hol-guard browser state` prints them. No page address beyond the site, no page text, no file name and nothing typed is stored. Tests: `browser_live_history_tests.rs` and `browser_memory_routes_tests.rs`.
+- [x] **BPN-T097** Grants list with last use and one-click removal; a 30-day "Remove?" prompt in the Browser area; the "forget this device" flow. Evidence: aging tests.
+  Landed: every grant row says when it last answered a call. After 30 days without a use, counted from the last use, the day it was saved or the day Guard began counting, whichever is latest, the Browser area shows "Not used for N days. Remove?". "Forget this device" and `hol-guard browser forget-device` remove live grants, the session history and every connected provider with its key. Blocked sites and saved browser passwords stay, and the text says so. Tests: `browser_live_grant_uses_tests.rs`, `browser_memory_routes_tests.rs` and `browser-area-history.test.tsx`.
+- [x] **BPN-T098** Clean end: session grants end, Guard-started profile folder removed, relay and any Guard-opened debug port closed. Evidence: end-of-session test.
+  Landed: when the driver has gone, the relay's port closes, the browser Guard started exits with its debugging port and profile folder, and the daemon removes the grants of that session. The folder with the downloads is written to the driver's log and not to the stored summary, because the summary may hold only verbs, sites, counts and times. Tests: `mcp_relay_browser_managed_tests.rs`, `serve_started_tests.rs`, `browser_session_end_tests.rs` and `daemon_edge_browser_tests.rs`.
 
 ### PR 27: Team keys, provider stage, docs, decision records
 

@@ -1322,7 +1322,7 @@ export async function fetchBrowserProtectionApi(input: string, init?: RequestIni
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -1711,6 +1711,53 @@ function parseLegacyPackageActionMetadata(raw: unknown): LegacyPackageActionMeta
   return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
 }
 
+/**
+ * A tool call that Guard's relay judged has no hook event. Its envelope holds the exact version an
+ * Always allow binds to, and names no action, so nothing in it can contradict the row's decision.
+ */
+function isExactToolTargetEnvelope(raw: unknown): boolean {
+  return isRecord(raw)
+    && raw["exact_identity_kind"] === "tool-target"
+    && typeof raw["exact_context_token"] === "string"
+    && raw["schema_version"] === undefined
+    && raw["event_name"] === undefined
+    && !Object.keys(raw).some(isActionBearingKey);
+}
+
+/** The tool such an envelope names, in the shape the page reads for a hook's MCP call, or null when it names none. */
+function parseRelayedToolEnvelope(raw: unknown, harness: string): GuardActionEnvelope | null {
+  if (!isRecord(raw) || !isExactToolTargetEnvelope(raw)) return null;
+  const server = raw["mcp_server"];
+  const tool = raw["mcp_tool"];
+  const payload = raw["raw_payload_redacted"] ?? {};
+  if (typeof server !== "string" || typeof tool !== "string" || !isRecord(payload)) return null;
+  return {
+    schema_version: 1,
+    action_id: "",
+    harness,
+    event_name: "",
+    action_type: "mcp_tool",
+    workspace: null,
+    workspace_hash: null,
+    tool_name: tool,
+    command: null,
+    prompt_excerpt: null,
+    prompt_text: null,
+    target_paths: [],
+    network_hosts: [],
+    mcp_server: server,
+    mcp_tool: tool,
+    package_manager: null,
+    package_name: null,
+    command_category: null,
+    package_intent_kind: null,
+    package_targets: [],
+    pre_execution_result: null,
+    script_name: null,
+    raw_payload_redacted: payload,
+  };
+}
+
 const DECISION_SCOPE_VALUES: ReadonlySet<string> = new Set([
   "artifact",
   "workspace",
@@ -1754,13 +1801,15 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
   const extensionCoverage = normalizeApprovalExtensionCoverage(rawExtensionCoverage);
   const policyAction = normalizeGuardAction(item.policy_action);
   const decisionV2 = parseDecisionV2(item.decision_v2_json);
-  const actionEnvelope = parseActionEnvelope(item.action_envelope_json);
+  const actionEnvelope = parseActionEnvelope(item.action_envelope_json)
+    ?? parseRelayedToolEnvelope(item.action_envelope_json, item.harness);
   const legacyActionMetadata = parseLegacyPackageActionMetadata(item.action_envelope_json);
   const hasUnknownPolicyAction = !isRecognizedGuardActionInput(item.policy_action);
   const hasMalformedActionEnvelope =
     item.action_envelope_json !== undefined &&
     item.action_envelope_json !== null &&
     actionEnvelope === null &&
+    !isExactToolTargetEnvelope(item.action_envelope_json) &&
     !(legacyActionMetadata.recognized && legacyActionMetadata.action !== null);
   const hasContradictoryActionEnvelope =
     (actionEnvelope !== null &&

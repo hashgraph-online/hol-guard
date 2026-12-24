@@ -95,7 +95,7 @@ fn resolve_saved(
     };
     let (page_url, page_scripts) = page_facts(request);
     let fill = page::fill(request);
-    let (mut decision, noise) = run_policy(
+    let (mut decision, noise, used) = run_policy(
         &subject,
         saved,
         connection,
@@ -185,6 +185,7 @@ fn resolve_saved(
             noise,
             live: live::call(request, &subject, page_url)?,
             fill,
+            used,
         },
         packaged,
     ))

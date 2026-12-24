@@ -25,6 +25,13 @@
 //! session and one harness session's calls to a server go to one relay. Another session's relay
 //! that sends the identical call therefore gets nothing once the pairing exists, and a relay that
 //! loses the race for a row only reviews its call again.
+//!
+//! A pairing is also the proof that a relay is really on the session's path to that server. The
+//! harness settings cannot say so: after an install they name the relay, while a harness not yet
+//! restarted still runs the driver directly. The hook therefore also records a row for a browser
+//! call the policy allowed on its own, until the session is paired, and the relay claims it when it
+//! decides the same call ([`pair_allowed`]). Only a paired session's click or typing is left to
+//! the relay ([`paired`]).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -312,6 +319,45 @@ pub(crate) fn answer(guard_home: Option<&Path>, need: &Value) -> Option<Value> {
     Some(json!({ "session_ref_digest": session }))
 }
 
+/// Whether a relay for `server` claimed a call of the harness `session`, so that session's calls to
+/// the server do pass a relay. An unreadable store reads as not paired.
+pub(crate) fn paired(guard_home: &Path, session: &str, server: &str) -> bool {
+    let store = guard_home.join(STORE_FILE_NAME);
+    let Ok(Some(connection)) = crate::local_store_read::open_read_only_cached(&store) else {
+        return false;
+    };
+    has_table(&connection) && paired_in(&connection, session, server, now_unix())
+}
+
+fn paired_in(connection: &Connection, session: &str, server: &str, now_unix: i64) -> bool {
+    connection
+        .query_row(
+            "select 1 from guard_relay_session_pairs where session_ref_digest = ?1 \
+             and server_identity_hash = ?2 and expires_unix > ?3 limit 1",
+            params![session, server, now_unix],
+            |_| Ok(()),
+        )
+        .optional()
+        .is_ok_and(|row| row.is_some())
+}
+
+/// Pairs `relay` through the row the hook recorded for a `call` the policy allowed. With no live
+/// row, as on every call once the session is paired, it only reads.
+pub(crate) fn pair_allowed(guard_home: &Path, call: &str, relay: &str, server: &str) {
+    let Ok(mut connection) = Connection::open_with_flags(
+        guard_home.join(STORE_FILE_NAME),
+        OpenFlags::SQLITE_OPEN_READ_WRITE,
+    ) else {
+        return;
+    };
+    let now = now_unix();
+    if has_table(&connection)
+        && live_rows(&connection, call, now).is_ok_and(|rows| !rows.is_empty())
+    {
+        let _ = claim_in(&mut connection, call, relay, server, now);
+    }
+}
+
 fn has_table(connection: &Connection) -> bool {
     connection
         .query_row(
@@ -323,6 +369,47 @@ fn has_table(connection: &Connection) -> bool {
         .ok()
         .flatten()
         .is_some()
+}
+
+/// Whether the relay session `relay` is paired with a harness session.
+pub(crate) fn relay_paired(connection: &Connection, relay: &str) -> bool {
+    has_table(connection)
+        && connection
+            .query_row(
+                "select 1 from guard_relay_session_pairs where relay_session = ?1 limit 1",
+                params![relay],
+                |_| Ok(()),
+            )
+            .optional()
+            .is_ok_and(|row| row.is_some())
+}
+
+/// Removes the pairs of a relay that has ended, so the hook no longer leaves calls to it and the
+/// harness session can pair with the relay that replaces it.
+pub(crate) fn unpair(connection: &Connection, relay: &str) -> rusqlite::Result<()> {
+    if has_table(connection) {
+        connection.execute(
+            "delete from guard_relay_session_pairs where relay_session = ?1",
+            params![relay],
+        )?;
+    }
+    Ok(())
+}
+
+/// The harness sessions `relay` serves that no other live relay serves, as their digests.
+pub(crate) fn served_alone(connection: &Connection, relay: &str) -> rusqlite::Result<Vec<String>> {
+    if !has_table(connection) {
+        return Ok(Vec::new());
+    }
+    let mut statement = connection.prepare(
+        "select distinct session_ref_digest from guard_relay_session_pairs as own \
+         where relay_session = ?1 and not exists \
+         (select 1 from guard_relay_session_pairs as other \
+          where other.session_ref_digest = own.session_ref_digest \
+          and other.relay_session <> ?1 and other.expires_unix > ?2)",
+    )?;
+    let rows = statement.query_map(params![relay, now_unix()], |row| row.get(0))?;
+    rows.collect()
 }
 
 /// Whether `need` is a handoff need, which only the resident answers.
