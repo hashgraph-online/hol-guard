@@ -122,6 +122,38 @@ def test_a_changed_file_is_newer_than_a_state_from_a_clock_that_runs_ahead(main:
     assert (checkout / "rust/b/lib.rs").stat().st_mtime > ahead
 
 
+def test_other_line_ending_rules_make_every_file_look_new(main: Path, checkout: Path) -> None:
+    # A checkout then writes other bytes for the same content id.
+    key = source_ids.key(checkout, ["rust/**"])
+    _write(checkout, {".gitattributes": "*.rs text eol=lf\n"})
+    _git(checkout, "add", "-A")
+    assert source_ids.key(checkout, ["rust/**"]) != key
+    _saved_state(main, checkout)
+    assert source_ids.date_sources(checkout, [checkout / PROFILE]) == 0
+    assert not _dated(checkout)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
+@pytest.mark.parametrize("staged", [True, False])
+def test_a_changed_link_makes_its_target_look_new(tmp_path: Path, main: Path, checkout: Path, staged: bool) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x", encoding="utf-8")
+    before = outside.stat().st_mtime_ns
+    links = {"rust/b/same": "lib.rs", "rust/b/outside": str(outside)}
+    for root, changed in ((main, "../../docs/x.md"), (checkout, "data")):
+        for name, target in {**links, "rust/a/link": changed}.items():
+            (root / name).symlink_to(target)
+    (checkout / "rust/b/new").symlink_to(outside)
+    if staged:
+        _git(checkout, "add", "-A")
+    _saved_state(main, checkout)
+    source_ids.date_sources(checkout, [checkout / PROFILE])
+    dated = _dated(checkout)
+    assert {"rust/b/lib.rs", "rust/b/same", "rust/a/lib.rs", "docs/x.md"} <= dated
+    assert not {"rust/a/data", "rust/a/data/one.txt", "rust/a/data/two.txt", "rust/a", "rust/b"} & dated
+    assert outside.stat().st_mtime_ns == before
+
+
 def test_without_a_state_no_date_changes(checkout: Path) -> None:
     assert source_ids.date_sources(checkout, [checkout / PROFILE]) == 0
     assert not _dated(checkout)

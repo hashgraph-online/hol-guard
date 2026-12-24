@@ -96,6 +96,21 @@ def test_main_saves_the_state_that_pull_requests_restore() -> None:
     assert "runner: [ubuntu-24.04, windows-latest, macos-15-intel]" in warm
 
 
+def test_each_of_two_states_is_restored_on_its_own() -> None:
+    steps = composite_action_steps("restore-compiler-state")
+    stream = next(step for step in steps if step.get("id") == "stream")
+    assert stream["if"] == "steps.find.outputs.run-id != '' || steps.find.outputs.second-run-id != ''"
+    downloads = [step for step in steps if step.get("uses", "").startswith("actions/download-artifact@")]
+    assert len(downloads) == 2
+    unpack = next(step for step in steps if step.get("id") == "unpack")
+    for prefix, download in zip(("", "second-"), downloads, strict=True):
+        missing = f"steps.find.outputs.{prefix}run-id != '' && steps.stream.outputs.{prefix}restored != 'true'"
+        assert download["if"] == missing
+        assert f"({missing})" in unpack["if"]
+        assert f'echo "{prefix}restored=true"' in stream["run"]
+        assert f"unpack {prefix}compiler-state" in unpack["run"]
+
+
 def test_pull_requests_build_the_apple_silicon_runtime_with_enough_memory() -> None:
     jobs = load_ci_workflow()["jobs"]
     ordinary = "github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')"

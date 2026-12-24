@@ -30,6 +30,8 @@ UNCHANGED = 1_500_000_000
 # Build outputs, and Python's own cache, which holds dates.
 IGNORED = (":(exclude,glob)rust/target/**", ":(exclude,glob)**/__pycache__/**")
 SYMLINK = "120000"
+# They decide the line endings a checkout writes, which the ids do not show.
+ATTRIBUTES = ".gitattributes"
 
 
 def _git(root: Path, *arguments: str, stdin: str | None = None) -> str:
@@ -65,7 +67,11 @@ def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
         path = root / name
         if path.is_file() and not path.is_symlink() and "\n" not in name:
             hashed.append((name, mode))
-        elif path.is_symlink() or path.exists():
+        elif path.is_symlink():
+            linked = os.fsencode(os.readlink(path))
+            digest = hashlib.sha1(b"blob %d\0" % len(linked) + linked, usedforsecurity=False)
+            ids[name] = f"{SYMLINK} {digest.hexdigest()}"
+        elif path.exists():
             # Never equal to anything, so nothing is skipped because of it.
             ids[name] = f"unknown {time.time_ns()}"
     if hashed:
@@ -97,9 +103,28 @@ def source_ids(root: Path) -> dict[str, str]:
 
 def key(root: Path, patterns: Iterable[str]) -> str:
     """Digest the files under some paths, for the name of an exact cache entry."""
-    files = file_ids(root, [pattern.removesuffix("/**") for pattern in patterns])
+    paths = [pattern.removesuffix("/**") for pattern in patterns]
+    files = file_ids(root, [*paths, f":(glob)**/{ATTRIBUTES}"])
     listed = json.dumps(sorted(files.items()), separators=(",", ":"))
     return hashlib.sha256(listed.encode()).hexdigest()
+
+
+def _attributes(ids: Mapping[str, str]) -> dict[str, str]:
+    return {name: content for name, content in ids.items() if name.rpartition("/")[2] == ATTRIBUTES}
+
+
+def _unchanged(root: Path, ids: Mapping[str, str], records: Sequence[Mapping[str, str]]) -> set[str]:
+    if any(_attributes(recorded) != _attributes(ids) for recorded in records):
+        return set()
+    unchanged = {name for name, content in ids.items() if all(entry.get(name) == content for entry in records)}
+    # Cargo reads the date of the file behind a link, so a link that changed
+    # makes everything it points at look changed too.
+    links = [root / name for name in ids.keys() - unchanged if (root / name).is_symlink()]
+    targets = {Path(os.path.realpath(link)) for link in links}
+    if targets:
+        base = Path(os.path.realpath(root))
+        unchanged = {name for name in unchanged if targets.isdisjoint((base / name, *(base / name).parents))}
+    return unchanged
 
 
 def record(root: Path, profile: Path) -> None:
@@ -125,15 +150,18 @@ def date_sources(root: Path, profiles: Iterable[Path]) -> int:
     # The other machine's clock may run ahead, and a changed file has to be
     # newer than everything in the state.
     changed = max(time.time(), *(entry["time"] + 1 for entry in records))
-    unchanged = 0
-    for name, content in source_ids(root).items():
-        if content.startswith(SYMLINK) or not (root / name).exists():
+    ids = source_ids(root)
+    unchanged = _unchanged(root, ids, [entry["ids"] for entry in records])
+    dated = 0
+    for name in ids:
+        path = root / name
+        # A link may lead out of the checkout, where no date may change.
+        if path.is_symlink() or not path.exists():
             continue
-        same = all(entry["ids"].get(name) == content for entry in records)
-        unchanged += same
-        date = UNCHANGED if same else changed
-        os.utime(root / name, (date, date))
-    return unchanged
+        dated += name in unchanged
+        date = UNCHANGED if name in unchanged else changed
+        os.utime(path, (date, date))
+    return dated
 
 
 def main(argv: Sequence[str] | None = None) -> int:
