@@ -12915,6 +12915,19 @@
       "rule_id": "command.agent-guard.harden"
     },
     {
+      "command": "npm exec @lostbee/agent-guard -- harden --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.agent-guard"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "harden-npm-exec-sep-dry-run",
+      "rule_id": "command.agent-guard.harden"
+    },
+    {
       "command": "agent-guard harden -h",
       "disabled_permissions": [],
       "enabled_extensions": [
