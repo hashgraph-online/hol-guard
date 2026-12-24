@@ -37,9 +37,10 @@
 //!   heredoc, spans lines or holds an unquoted pattern with no `/` before it;
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
-//!   standalone assignment of a substitution, which ends it), modified,
-//!   sliced, escaped, inside a heredoc body, or inside another substitution
-//!   other than as output handed to a filter (see the `filtered` module);
+//!   standalone assignment of a substitution, which ends it), modified or
+//!   sliced other than as printed text (see the `printed` module), escaped,
+//!   inside a heredoc body, or inside another substitution other than as
+//!   output handed to a filter (see the `filtered` module);
 //! - after `&&` ran it, the name is read past the end of that list by
 //!   anything but `echo`, as `cd src && P=$(ls); cat $P`;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
@@ -53,6 +54,9 @@ mod exported;
 mod filtered;
 #[path = "chain_literals_assigned_number.rs"]
 pub(super) mod number;
+#[path = "chain_literals_assigned_printed.rs"]
+mod printed;
+pub(in crate::pretool) use printed::names_a_part;
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
 #[path = "chain_literals_assigned_word.rs"]
@@ -226,7 +230,8 @@ fn inline_span(
         if at <= assignment.value_end || literal[at] {
             return None;
         }
-        let (start, end) = expansion(chars, at, assignment.name.len())?;
+        let whole = expansion(chars, at, assignment.name.len());
+        let (start, end) = whole.or_else(|| printed::part(chars, at, assignment.name.len()))?;
         // Past the `&&` list the assignment may not have run, so the name
         // may still hold the value it came in with. Printed by `echo`, that
         // value is shown and never read as a program, an operand or a
@@ -236,7 +241,7 @@ fn inline_span(
         if echoed(masked, spans, begins[start], start) {
             edits.push((start, end, display::DISPLAY_VALUE.to_owned()));
             last_inlined = last_inlined.max(end);
-        } else if at >= scope_end {
+        } else if whole.is_none() || at >= scope_end {
             return None;
         } else {
             edits.push((start, end, substitution.clone()));
