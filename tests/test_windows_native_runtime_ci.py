@@ -101,18 +101,18 @@ def test_runtime_cache_key_and_build_gating_bind_profile_and_trusted_writes() ->
     assert "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS" in key
     save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert save["if"] == (
-        "steps.runtime-cache.outputs.cache-hit != 'true' && "
+        "steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && "
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"
     )
     assert save["with"]["key"] == "${{ steps.runtime-cache.outputs.cache-primary-key }}"
-    cache_miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
+    optimized = "env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    cache_miss = f"steps.runtime-cache.outputs.cache-hit != 'true' && {optimized}"
     build = next(step for step in steps if "cargo build" in step.get("run", ""))
     assert build["if"] == cache_miss
     setup_rust = next(step for step in steps if step.get("uses") == "./.github/actions/setup-rust")
-    # The release executable may be cached, but the source tests still need
-    # the pinned compiler and dependency cache on every run.
-    assert "if" not in setup_rust
+    # Ordinary pull requests set up Rust inside the unoptimized build instead.
+    assert setup_rust["if"] == optimized
     assert setup_rust["with"] == {"normalize-toolchains": "true"}
     # Partial dependency-cache restoration can delete the top-level executable.
     assert steps.index(setup_rust) < steps.index(_restore_step())
