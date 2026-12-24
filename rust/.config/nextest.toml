@@ -7,8 +7,3 @@ priority = 100
 # A results file that names every failed test with its output.
 [profile.ci.junit]
 path = "junit.xml"
-
-# Draft-only synthetic oracle evidence; only this test's successful output.
-[[profile.ci.overrides]]
-filter = 'test(=pretool::workspace_contained::lent::oracle::synthetic_fixed_projection_floor_oracle)'
-junit = { store-success-output = true }

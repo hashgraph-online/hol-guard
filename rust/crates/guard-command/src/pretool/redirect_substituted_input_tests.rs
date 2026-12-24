@@ -245,8 +245,8 @@ fn a_heredoc_body_is_copied_as_it_stands() {
 #[test]
 fn an_unlaunchable_projected_sandbox_keeps_the_raw_refusal() {
     use super::super::chain_literals::launch::synthetic_verdict;
-    use std::cell::Cell;
     use serde_json::json;
+    use std::cell::Cell;
 
     // The current real rejudge seam must evaluate a changed payload before
     // refusing the unlaunchable containment; no shell command is executed.
@@ -271,7 +271,10 @@ fn an_unlaunchable_projected_sandbox_keeps_the_raw_refusal() {
         },
     );
     assert_eq!(calls.get(), 1, "the projection must actually be evaluated");
-    assert_eq!(result, raw, "unlaunchable containment must not become review");
+    assert_eq!(
+        result, raw,
+        "unlaunchable containment must not become review"
+    );
 }
 
 #[test]
@@ -284,7 +287,10 @@ fn a_redirected_projection_does_not_relax_existing_typed_containment() {
         "tool_name": "Bash",
         "tool_input": {"command": r#"echo "$(wc -l < out.log)""#}
     });
-    let raw = synthetic_verdict("sandbox-required", "native_command_extension_evaluation_failed");
+    let raw = synthetic_verdict(
+        "sandbox-required",
+        "native_command_extension_evaluation_failed",
+    );
     for (floor, reason) in [
         ("allow", "native_synthetic_projection"),
         ("warn", "native_synthetic_projection"),
@@ -320,7 +326,10 @@ fn a_redirected_projection_does_not_relax_existing_typed_containment() {
     for raw in [
         synthetic_verdict("sandbox-required", "native_workspace_containment_required"),
         synthetic_verdict("review", "native_command_extension_evaluation_failed"),
-        synthetic_verdict("require-reapproval", "native_command_extension_evaluation_failed"),
+        synthetic_verdict(
+            "require-reapproval",
+            "native_command_extension_evaluation_failed",
+        ),
     ] {
         let result = super::rejudge(
             raw.clone(),

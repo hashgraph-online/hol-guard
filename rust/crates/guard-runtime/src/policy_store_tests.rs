@@ -28,7 +28,7 @@ mod business_floor_tests;
 #[path = "policy_store_business_source_tests.rs"]
 mod business_source_tests;
 #[path = "policy_store_command_authority_tests.rs"]
-mod command_authority_tests;
+pub(crate) mod command_authority_tests;
 #[path = "policy_store_command_floor_tests.rs"]
 mod command_floor_tests;
 #[path = "policy_store_command_pack_tests.rs"]

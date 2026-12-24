@@ -683,6 +683,7 @@ pub(super) fn convert(
     event: &str,
     payload: &Value,
     command_text: Option<&str>,
+    optional_review: Option<&mut Option<(PreToolResultV1, PreToolResultV1)>>,
 ) {
     let keyword_only = sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))
@@ -737,14 +738,10 @@ pub(super) fn convert(
     // matched rule to carry only risks the sandbox bounds.
     let reviewable =
         |reason: &str| reason == floor_reason || (!package && reason == EXTENSION_REVIEW);
-    // A sensitive-data review raised only by a protected word in the command
-    // text: the sandbox withholds every credential path and the home folder,
-    // so it can stand in for the review once the workspace walk below finds
-    // no credential-named file the sandbox would leave readable.
+    // A sensitive word alone may be boxed only after proving no readable
+    // credential-named file is left in the workspace.
     let sensitive_review = !package && keyword_only;
-    // A program whose only sensitive word is its own environment is reviewed
-    // as a sensitive read on the host; the sandbox's environment holds no
-    // secret, so that review is one the sandbox can stand in for.
+    // Environment-only reads on the host may be boxed without its secrets.
     let environment_only = result.reason_code == "native_sensitive_access_review"
         && result.action.sensitive_target
         && environment_reads::only_environment_reads(command_text);
@@ -834,7 +831,7 @@ pub(super) fn convert(
     // held to every package check below whichever way it arrived.
     // A runner fetching its tool goes to the broker only when no inherited
     // npm setting can move the registry it reads.
-    // A user `.npmrc` or `bunfig.toml` in the home folder can do the same.
+    // User registry settings can move the same registry.
     let fetches = super::package_broker::judges_fetches()
         && context.npm_config_inert
         && runner::user_registry_config_absent(context.home_dir);
@@ -969,21 +966,19 @@ pub(super) fn convert(
         entry::written_over::ask(result);
         return;
     }
-    #[cfg(all(test, unix))]
-    let oracle_before = lent::oracle::before_conversion(result);
+    let before = (optional_review.is_some()
+        && sent_text == command_text
+        && launch_context.cwd == context.cwd
+        && launch_context.home_dir == context.home_dir
+        && home.is_none() && launcher.is_none() && projected.is_none() && sibling.is_none())
+        .then(|| result.clone());
     mark_contained(result);
     if sensitive_review {
-        // The sandbox, not review, now bounds this sensitive read.
         result.action.sensitive_target = false;
     }
-    #[cfg(all(test, unix))]
-    lent::oracle::workspace_conversion(
-        (sent_text, launch_context),
-        (command_text, context),
-        harness,
-        oracle_before,
-        result,
-    );
+    if let (Some(capture), Some(before)) = (optional_review, before) {
+        *capture = Some((before, result.clone()));
+    }
 }
 
 /// Whether every package-manager word in this command is a local runner the

@@ -158,6 +158,27 @@ pub fn lent() -> Vec<PathBuf> {
     VIEW.with(|view| view.borrow().lent.clone())
 }
 
+/// No external roots were visible to this reading. An absent scope proves
+/// no visible grants, not that the session has no persisted grants.
+#[cfg(unix)]
+pub(crate) fn no_external_view_for(session: Option<&str>) -> bool {
+    VIEW.with(|view| {
+        let view = view.borrow();
+        view.session.as_deref().is_none_or(|active| Some(active) == session)
+            && view.granted.is_empty()
+            && view.lent.is_empty()
+    })
+}
+
+/// Check the exact session while the caller holds its actual opened view.
+#[cfg(unix)]
+pub(crate) fn active_ungranted_view_for(session: Option<&str>) -> bool {
+    VIEW.with(|view| {
+        let view = view.borrow();
+        view.session.as_deref() == session && view.granted.is_empty() && view.lent.is_empty()
+    })
+}
+
 /// Whether the run in hand is lent the full path `written`, to read.
 #[cfg(unix)]
 pub(crate) fn lends(written: &str) -> bool {
@@ -247,6 +268,32 @@ pub(crate) fn another_sessions(path: &Path) -> bool {
 mod tests {
     use super::with_room;
     use std::path::PathBuf;
+
+    #[test]
+    fn local_review_sees_no_grants_in_default_or_matching_empty_scope() {
+        let _default = super::set(None, Vec::new());
+        assert!(super::no_external_view_for(Some("synthetic-session")));
+        assert!(super::no_external_view_for(None));
+        assert!(!super::active_ungranted_view_for(Some("synthetic-session")));
+        let _session = super::set(Some("synthetic-session"), Vec::new());
+        assert!(super::no_external_view_for(Some("synthetic-session")));
+        assert!(super::active_ungranted_view_for(Some("synthetic-session")));
+        assert!(!super::active_ungranted_view_for(Some("other-session")));
+        assert!(!super::no_external_view_for(Some("other-session")));
+        assert!(!super::no_external_view_for(None));
+    }
+
+    #[test]
+    fn local_review_refuses_any_visible_prompt_or_loan_root() {
+        let root = PathBuf::from("/synthetic/granted");
+        let _granted = super::set(Some("synthetic-session"), vec![root.clone()]);
+        assert!(!super::no_external_view_for(Some("synthetic-session")));
+        assert!(!super::active_ungranted_view_for(Some("synthetic-session")));
+        let _empty = super::set(Some("synthetic-session"), Vec::new());
+        super::VIEW.with(|view| view.borrow_mut().lent.push(root));
+        assert!(!super::no_external_view_for(Some("synthetic-session")));
+        assert!(!super::active_ungranted_view_for(Some("synthetic-session")));
+    }
 
     #[test]
     fn a_loan_is_made_only_when_the_box_has_room_for_all_of_it() {

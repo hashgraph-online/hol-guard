@@ -401,6 +401,10 @@ fn binding_mutations_are_rejected_even_when_resigned() {
     assert_rejected!(|artifact| artifact.approved_action = "block".into());
 }
 
+#[cfg(unix)]
+#[path = "approval_fixed_local_review_tests.rs"]
+mod fixed_local_review_tests;
+
 #[path = "approval_v3_lifecycle_tests.rs"]
 mod lifecycle_tests;
 

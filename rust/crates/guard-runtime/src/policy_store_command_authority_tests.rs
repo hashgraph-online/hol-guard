@@ -1,7 +1,7 @@
 use super::command_floor_tests::{control_snapshot, resign};
 use super::*;
 
-pub(super) fn publish_marker(
+pub(crate) fn publish_marker(
     store: &PolicySnapshotStore,
     snapshot: &PolicySnapshotV3,
     phase: &str,

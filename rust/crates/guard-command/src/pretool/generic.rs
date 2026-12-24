@@ -24,6 +24,8 @@ mod env_prefix_projection;
 mod heredoc_inline_route;
 #[path = "inert_unquoted_heredocs.rs"]
 pub(in crate::pretool) mod inert_unquoted_heredocs;
+#[path = "generic_optional_workspace_box.rs"]
+pub(super) mod optional_workspace_box;
 #[cfg(test)]
 #[path = "remote_login_connection_tests.rs"]
 mod remote_login_connection_tests;
@@ -433,21 +435,21 @@ fn evaluate_as_written(
 ) -> PreToolResultV1 {
     let _cursor = super::cursor_session_outputs::scope(harness, context.cwd);
     let _claude = super::claude_session_outputs::scope(harness, payload);
-    // Every reading below, and the containment that follows, screens the
-    // same imported modules; each is screened once.
+    // Each imported module is screened once across all readings.
     let _screens = super::script_content::screen_cache::session();
     // A browser call on Guard's own approval center is read against the call's Guard home.
     #[cfg(not(guard_source_bootstrap))]
     let _guard_home = crate::browser_guard_origin::scope_call_guard_home(context.guard_home);
     // A fetching package runner goes to the broker only where it judges it.
     let _broker = super::package_broker::scope(context.guard_home, harness);
-    // The session is rebuilt from the execution environment; the Guard home
-    // the hook reported is not part of it, so it is carried across.
+    // Rebuild session context from execution environment, retaining Guard home.
     let mut context = super::PathContext {
         guard_home: context.guard_home,
         ..super::PathContext::for_session(context.home_dir, context.cwd, execution_environment)
     };
     let _climb = super::git_session_directory::scope(payload, &context);
+    let original_payload = payload;
+    let original_cwd = context.cwd;
     let (projected_payload, cline_payload);
     let mut payload = payload;
     let within;
@@ -464,9 +466,7 @@ fn evaluate_as_written(
         && payload.get("tool_name").and_then(Value::as_str) == Some("bash")
     {
         let resolved = omp_bash_cwd::resolve(payload, context.home_dir, context.cwd);
-        // Oh My Pi's `commit` prelude is judged as Git in the repository its
-        // own `repo` option names, which every host version honors, so it has
-        // no session run.
+        // Oh My Pi's commit prelude honors its own repo on every host version; no session run.
         if !matches!(resolved, omp_bash_cwd::BashCwd::Session)
             && !super::in_process_scope::active()
             && !extract_generic_signals(payload).is_ok_and(|signals| {
@@ -487,8 +487,7 @@ fn evaluate_as_written(
                 within = directory;
                 context.cwd = Some(within.as_str());
             }
-            // Outside the session directory the existing `cd` proofs decide,
-            // so the call is judged as if it changed directory first.
+            // Use the existing cd proof when outside the session directory.
             omp_bash_cwd::BashCwd::Outside(directory) => {
                 let Some(command) = extract_generic_signals(payload)
                     .ok()
@@ -509,6 +508,10 @@ fn evaluate_as_written(
             }
         }
     }
+    let allow_optional_review = session_view.is_none()
+        && !pending_review
+        && payload == original_payload
+        && context.cwd == original_cwd;
     let view = |payload: &Value, context: super::PathContext<'_>| {
         judged_in_directory(
             harness,
@@ -518,10 +521,10 @@ fn evaluate_as_written(
             deadline,
             context,
             execution_environment,
+            allow_optional_review && payload == original_payload,
         )
     };
-    // A directory Guard does not model leaves only the session run to judge;
-    // the call still needs review whatever that verdict is.
+    // An unmodeled directory still requires review beside the session verdict.
     if pending_review {
         let Some((session_payload, session_context)) = session_view else {
             return omp_bash_cwd_review(harness, event);
@@ -533,8 +536,7 @@ fn evaluate_as_written(
         );
     }
     let mut result = view(payload, context);
-    // The same call judged in the session directory, where Oh My Pi 19.3 and
-    // later run it; the stricter verdict stands.
+    // Oh My Pi 19.3+ runs the session view too; keep the stricter verdict.
     if let Some((session_payload, session_context)) = session_view {
         result =
             omp_bash_session_run::stricter(result, view(session_payload, session_context), || {
@@ -553,6 +555,7 @@ fn judged_in_directory(
     deadline: Option<Instant>,
     context: super::PathContext<'_>,
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    allow_optional_review: bool,
 ) -> PreToolResultV1 {
     let mut result = super::git_probe::with_memo(|| {
         super::search::with_walk_memo(|| {
@@ -568,23 +571,37 @@ fn judged_in_directory(
                     true,
                 )
             };
-            let judge = |payload: &Value| {
-                let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-                let call = (harness, event);
-                let judged = contained_publish::rejudge(judged, payload, context, call, evaluate);
-                windows_host_steps::rejudge(judged, payload, context, evaluate)
-            };
-            let settle = |payload: &Value| {
-                substituted_input::rejudge(judge(payload), payload, context, judge)
-            };
             let quoted = |payload: &Value| {
-                inert_unquoted_heredocs::rejudge(settle(payload), payload, context, settle)
+                optional_workspace_box::quoted(payload, context, (harness, event), evaluate)
             };
-            // A setting fixed above a loop, a heredoc or a substitution is
-            // read as the text it holds, by the same judges.
+            let original_payload = payload;
             let fixed = |payload: &Value| {
                 let home = context.home_dir.filter(|_| context.shell_home_matches);
-                chain_literals::fixed::rejudge(quoted(payload), payload, home, quoted)
+                let raw = quoted(payload);
+                let failed = allow_optional_review
+                    && payload == original_payload
+                    && raw.minimum_action == "block"
+                    && raw.reason_code == "native_command_extension_evaluation_failed"
+                    && !raw.action.sensitive_target;
+                let call = optional_workspace_box::ProjectionCall {
+                    harness,
+                    event,
+                    original: payload,
+                    controls,
+                    context,
+                    execution_environment,
+                    deadline,
+                };
+                chain_literals::fixed::rejudge_with_optional(raw, payload, home, |projected| {
+                    if failed {
+                        call.judge(projected)
+                    } else {
+                        optional_workspace_box::ProjectionVerdict {
+                            primary: quoted(projected),
+                            optional_review: None,
+                        }
+                    }
+                })
             };
             let closed =
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
@@ -598,9 +615,7 @@ fn judged_in_directory(
             deferred_text::rejudge(named(payload), payload, context, named)
         })
     });
-    // Every route into the box ends here, contained entry included. Each
-    // directory a call is judged in is checked with its own links, and one
-    // inside Git's own data gets no box for a command that may write there.
+    // All box routes check that directory's links and refuse writes in Git data.
     if result.minimum_action == "sandbox-required" {
         let command = extract_generic_signals(payload)
             .ok()
@@ -613,15 +628,12 @@ fn judged_in_directory(
 }
 
 fn named_evaluation_failure(mut result: PreToolResultV1, payload: &Value) -> PreToolResultV1 {
-    // Name what kept the extension controls from evaluating the command, a
-    // code-loading or credential setting or an open quote, so the agent can
-    // fix it and retry instead of guessing.
+    // Name the failed setting or open quote so the agent can fix it.
     if result.reason_code == "native_command_extension_evaluation_failed" {
         let command = extract_generic_signals(payload)
             .ok()
             .and_then(|signals| signals.command);
-        // A code-loading setting refuses on its own, so name it before any
-        // expanded setting that may sit beside it.
+        // Name a refused code-loading setting before expanded settings.
         if let Some(setting) = command
             .as_deref()
             .and_then(env_prefix_projection::code_loading_setting)
@@ -689,8 +701,7 @@ fn omp_bash_session_run_review(harness: &str, event: &str) -> PreToolResultV1 {
     )
 }
 
-// The command cannot start, so stopping it costs nothing. Saying why lets the
-// agent fix the directory instead of waiting on an approval.
+// A command that cannot start is stopped with its directory error.
 fn omp_bash_cwd_missing(harness: &str, event: &str) -> PreToolResultV1 {
     generic_result(
         generic_action(
@@ -718,6 +729,37 @@ fn evaluate_envelope(
     execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
     project_redirects: bool,
 ) -> PreToolResultV1 {
+    evaluate_envelope_with_optional_review(
+        harness,
+        event,
+        payload,
+        controls,
+        deadline,
+        context,
+        execution_environment,
+        project_redirects,
+        None,
+    )
+}
+
+fn evaluate_envelope_with_optional_review(
+    harness: &str,
+    event: &str,
+    payload: &Value,
+    controls: Option<&CompiledNativeCommandControls>,
+    deadline: Option<Instant>,
+    context: super::PathContext<'_>,
+    execution_environment: Option<&guard_contracts::GuardExecutionEnvironmentV1>,
+    project_redirects: bool,
+    optional_review: Option<&mut Option<optional_workspace_box::CapturedReview>>,
+) -> PreToolResultV1 {
+    let nested = std::cell::Cell::new(false);
+    macro_rules! evaluate_nested {
+        ($($arg:expr),+ $(,)?) => {{
+            nested.set(true);
+            evaluate_envelope($($arg),+)
+        }};
+    }
     let caller_context = context;
     let _git_sources = super::removal_git_sources::session_scope(execution_environment);
     let _which_path = super::which_on_path::session_scope(execution_environment);
@@ -750,8 +792,7 @@ fn evaluate_envelope(
     let mut signals = match extract_generic_signals(yield_payload.as_ref().unwrap_or(payload)) {
         Ok(value) => value,
         Err(error) => {
-            // An oversized Codex patch is judged one file section at a time.
-            // It passes only when every section is a proven ordinary write.
+            // Oversized Codex patches pass only if every file section is proven.
             let parts = (error == extract::GenericExtractionError::Bounds
                 && event == "PreToolUse"
                 && harness == "codex")
@@ -759,7 +800,7 @@ fn evaluate_envelope(
                 .flatten();
             let every_part_proven = parts.as_ref().is_some_and(|parts| {
                 parts.iter().all(|part| {
-                    super::apply_patch_split::proven(&evaluate_envelope(
+                    super::apply_patch_split::proven(&evaluate_nested!(
                         harness,
                         event,
                         part,
@@ -790,13 +831,8 @@ fn evaluate_envelope(
         }
     };
     signals.type_cursor_mcp_source(harness, payload);
-    // Oh My Pi's `read` addresses a file by `file://` URL as well as by path.
-    // The URL is a spelling of a local path, not a wider capability, so it is
-    // reduced to the path it denotes before any screen runs: the sensitive
-    // name, workspace and read rules then all read the same path the plain
-    // spelling would give them. A URL that names no local path -- another
-    // host's authority, a form this resolver cannot reduce -- is left alone
-    // and keeps the review it has today.
+    // Resolve Oh My Pi's local file URL before every sensitive/workspace/read
+    // screen; an unresolved or foreign URL keeps its existing review.
     let resolved_read_url = (harness == "omp"
         && signals.tool_name.as_deref() == Some("read")
         && signals.path_values.len() == 1)
@@ -835,8 +871,7 @@ fn evaluate_envelope(
         && signals.command.as_deref().is_some_and(|patch| {
             super::apply_patch_writes::routine_apply_patch(patch, home_dir, cwd)
         });
-    // An unproven patch over ordinary files is reviewed as a file write. Its
-    // body is content, so no command reading may see it.
+    // Unproven ordinary patch bodies are file-write content, never shell.
     let apply_patch_ordinary = !apply_patch_proven
         && event == "PreToolUse"
         && harness == "codex"
@@ -849,10 +884,8 @@ fn evaluate_envelope(
             .as_deref()
             .is_some_and(|patch| super::apply_patch_writes::ordinary_patch(patch, home_dir, cwd));
     let patch_is_data = apply_patch_proven || apply_patch_ordinary;
-    // Oh My Pi sends an edit as `edit` with a hashline patch in `input`. Its
-    // `+` rows are file content, so the patch has its own proof too.
-    // Oh My Pi 18.8 copies the headers into `path`/`paths`; the proof reads
-    // the edit without those copies once they are shown to match.
+    // Oh My Pi hashline edits have their own content proof; 18.8 copied
+    // path headers are omitted only after proving they match.
     let edit_payload = (event == "PreToolUse" && harness == "omp")
         .then(|| omp::edit_signal_payload(payload))
         .flatten();
@@ -876,8 +909,7 @@ fn evaluate_envelope(
                 super::omp_hashline_writes::evaluate_hashline_edit(patch, home_dir, cwd)
             })
         });
-    // Exporting only Git-config isolation (`GIT_CONFIG_GLOBAL=/dev/null`)
-    // removes configuration sources, so the remaining command's allow carries.
+    // Git-config isolation removes sources, so the remaining allow carries.
     if let Some(projected) = signals
         .command
         .as_deref()
@@ -890,7 +922,7 @@ fn evaluate_envelope(
             &projected,
         );
         if projected_payload != *payload {
-            let projected = evaluate_envelope(
+            let projected = evaluate_nested!(
                 harness,
                 event,
                 &projected_payload,
@@ -912,7 +944,7 @@ fn evaluate_envelope(
         .filter(|_| !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             heredoc_inline_route::contained(command, payload, context, |inline| {
-                evaluate_envelope(
+                evaluate_nested!(
                     harness,
                     event,
                     inline,
@@ -927,8 +959,7 @@ fn evaluate_envelope(
     {
         return contained;
     }
-    // A heredoc that writes an inert page, then a dump of that page on the
-    // next line; see `heredoc_page_dump`. Each half must earn its own allow.
+    // An inert heredoc write and page dump must each earn an allow.
     if let Some(split) = signals
         .command
         .as_deref()
@@ -941,7 +972,7 @@ fn evaluate_envelope(
         };
         // `$PWD` in a half is expanded the way the whole command's is.
         let evaluate = |payload: &Value| {
-            evaluate_envelope(
+            evaluate_nested!(
                 harness,
                 event,
                 payload,
@@ -957,11 +988,8 @@ fn evaluate_envelope(
             chain_literals::rejudge(evaluate(&payload), &payload, context, evaluate)
         };
         let written = half(&split.write);
-        // On a host with the workspace sandbox a lone write runs contained,
-        // though the same write followed by plain readers runs directly. The
-        // rest of this line is proven a plain read below, so a write the
-        // sandbox route took as workspace work runs directly here too, but
-        // only when no link can carry it out of the session directory.
+        // A sandbox-approved workspace write followed by proven plain readers
+        // runs directly only if no link can carry it outside the session.
         let workspace_write = written.minimum_action == "sandbox-required"
             && written.reason_code == "native_workspace_containment_required"
             && !written.action.sensitive_target
@@ -995,10 +1023,8 @@ fn evaluate_envelope(
     {
         return contained;
     }
-    // Activating a virtualenv exports settings and runs nothing else, so the
-    // command after it carries the verdict, as an inert environment prefix
-    // does: the unprojected pass fails only on the `source` itself. A rule
-    // that gates the plain form keeps its fail-closed answer for this one.
+    // Virtualenv activation is an inert settings export; the next verdict
+    // carries only where no rule gates the plain form.
     if let Some(projected) = signals
         .command
         .as_deref()
@@ -1011,7 +1037,7 @@ fn evaluate_envelope(
             &projected,
         );
         if projected_payload != *payload {
-            let projected = evaluate_envelope(
+            let projected = evaluate_nested!(
                 harness,
                 event,
                 &projected_payload,
@@ -1031,8 +1057,7 @@ fn evaluate_envelope(
             }
         }
     }
-    // A chain of plain reads of a committed dotenv template is judged as the
-    // same reads of a plain file; only an allow replaces the verdict.
+    // Committed dotenv template reads carry only an exact plain-file allow.
     if let Some(projected) = signals
         .command
         .as_deref()
@@ -1040,7 +1065,7 @@ fn evaluate_envelope(
     {
         let command = signals.command.as_deref().unwrap_or_default();
         let projected_payload = payload_with_command(payload, command, &projected);
-        let projected = evaluate_envelope(
+        let projected = evaluate_nested!(
             harness,
             event,
             &projected_payload,
@@ -1054,8 +1079,7 @@ fn evaluate_envelope(
             return projected;
         }
     }
-    // An inert environment prefix cannot change how the rest of the command
-    // runs, so the command without it carries the whole verdict.
+    // An inert environment prefix carries the unprefixed verdict.
     if let Some(projected) = signals
         .command
         .as_deref()
@@ -1068,7 +1092,7 @@ fn evaluate_envelope(
             &projected,
         );
         if projected_payload != *payload {
-            let projected = evaluate_envelope(
+            let projected = evaluate_nested!(
                 harness,
                 event,
                 &projected_payload,
@@ -1078,11 +1102,8 @@ fn evaluate_envelope(
                 execution_environment,
                 project_redirects,
             );
-            // Inert settings cannot widen what an extension rule already
-            // allows, but a rule that gates the plain form keeps its own
-            // fail-closed answer for wrapped forms. An ordinary value rides
-            // only an exact proof; contained execution would drop it, so the
-            // reviewed projection below judges every other verdict.
+            // Inert settings carry only exact proof; gated forms keep their
+            // refusal and contained execution drops ordinary values.
             if projected.minimum_action == "allow"
                 || (!extension_rule_matched(&projected)
                     && !env_prefix_projection::removes_values(
@@ -1093,11 +1114,8 @@ fn evaluate_envelope(
             }
         }
     }
-    // A setting that may change behavior (`NODE_PATH=... node x.mjs`) leaves
-    // the command unmodeled, which the extension controls cannot bound. Judge
-    // the command without it, keep the full command's intrinsic verdict, and
-    // never settle below review. The unprojected pass runs without controls,
-    // so it cannot recurse here.
+    // Behavior-changing settings leave extension evaluation unmodeled. Keep
+    // intrinsic verdict and review floor; the raw pass has no controls recursion.
     if let Some(reviewed) = signals
         .command
         .as_deref()
@@ -1110,7 +1128,7 @@ fn evaluate_envelope(
             &reviewed.command,
         );
         let projected = (projected_payload != *payload).then(|| {
-            evaluate_envelope(
+            evaluate_nested!(
                 harness,
                 event,
                 &projected_payload,
@@ -1121,13 +1139,11 @@ fn evaluate_envelope(
                 project_redirects,
             )
         });
-        // An extension rule that governs the command was written for its
-        // plain form; a setting in front can change what it acts on (a target
-        // org, a profile), so that command keeps failing closed.
+        // A prefix can change a gated command's target org/profile; keep failed evaluation.
         if let Some(projected) =
             projected.filter(|result| !extension_rule_matched_on(result, &reviewed.programs))
         {
-            let raw = evaluate_envelope(
+            let raw = evaluate_nested!(
                 harness,
                 event,
                 payload,
@@ -1137,8 +1153,7 @@ fn evaluate_envelope(
                 execution_environment,
                 false,
             );
-            // The workspace sandbox runs the exact text, settings included,
-            // so a contained verdict needs no review for them.
+            // The workspace sandbox runs the settings too.
             let mut projected = projected;
             if super::workspace_contained::settings_carry_admits(&raw)
                 && !raw.action.sensitive_target
@@ -1148,8 +1163,7 @@ fn evaluate_envelope(
                     &reviewed.command,
                     context,
                     execution_environment,
-                    // Windows has its own sandbox route, which reads the
-                    // command into steps instead of running a shell.
+                    // Windows runs planned steps, not a shell.
                     super::workspace_contained::host_eligible(harness, event, payload)
                         || super::workspace_contained::windows_eligible(harness, event),
                 )
@@ -1160,15 +1174,14 @@ fn evaluate_envelope(
         }
     }
 
-    // `diff <(sort a.txt) b.txt` hands `diff` a pipe to read. Prove the inner
-    // commands and the command around them separately.
+    // Prove process substitution's inner and surrounding commands separately.
     if let Some(proven) = signals
         .command
         .as_deref()
         .filter(|_| project_redirects && !search_scope_proven && !patch_is_data)
         .and_then(|command| {
             process_substitution::proven(command, payload, context, |payload| {
-                evaluate_envelope(
+                evaluate_nested!(
                     harness,
                     event,
                     payload,
@@ -1212,7 +1225,7 @@ fn evaluate_envelope(
             signals.command.as_deref().unwrap_or_default(),
             &rewritten,
         );
-        let rewritten_result = evaluate_envelope(
+        let rewritten_result = evaluate_nested!(
             harness,
             event,
             &rewritten_payload,
@@ -1258,7 +1271,7 @@ fn evaluate_envelope(
                 signals.command.as_deref().unwrap_or_default(),
                 &projection.written,
             );
-            evaluate_envelope(
+            evaluate_nested!(
                 harness,
                 event,
                 &projected_payload,
@@ -1280,7 +1293,7 @@ fn evaluate_envelope(
                 execution_environment,
             )
         }) {
-            let raw = evaluate_envelope(
+            let raw = evaluate_nested!(
                 harness,
                 event,
                 payload,
@@ -1295,7 +1308,7 @@ fn evaluate_envelope(
             // itself, with the caller's controls.
             let planned =
                 redirect_projection::windows_test_route(&projected, &projection).then(|| {
-                    evaluate_envelope(
+                    evaluate_nested!(
                         harness,
                         event,
                         payload,
@@ -1909,6 +1922,7 @@ fn evaluate_envelope(
     }
     // A proven fast-forward of origin runs directly, as the pull it splits
     // does; the sandbox would cut the fetch beside it off the network.
+    let intrinsic_containment = result.minimum_action == "sandbox-required";
     super::git_remote_ops::settle_fast_forward(
         &mut result,
         command_model,
@@ -1963,7 +1977,7 @@ fn evaluate_envelope(
         },
         controls,
         |payload| {
-            evaluate_envelope(
+            evaluate_nested!(
                 harness,
                 event,
                 payload,
@@ -1975,11 +1989,16 @@ fn evaluate_envelope(
             )
         },
     );
-    // The reading that decided the command has closed its submission, so
-    // the walks containment asks for, such as whether a search glob brings
-    // back what ignore rules hide, would run with no clock and could outlive
-    // the hook. They answer inside the same deadline instead; a walk the
-    // clock stops keeps the review.
+    // Optional review capture is only for a direct, complete policy result.
+    let capture = optional_review.is_some()
+        && !nested.get()
+        && !intrinsic_containment
+        && matches!(pre_floor.1.as_str(), "review" | "require-reapproval")
+        && optional_workspace_box::completed_review(&result)
+        && super::workspace_contained::entry::budget::screens_answer()
+        && !super::git_probe::probe_budget_spent(deadline);
+    let mut before_box = None;
+    // Containment screens share the existing submission deadline.
     if !spelled {
         let _containment_budget = super::search_scope_budget::begin_submission_budget(deadline);
         // A launch that refused this folder left a note: review, do not box.
@@ -2023,65 +2042,35 @@ fn evaluate_envelope(
                 event,
                 payload,
                 signals.command.as_deref(),
+                capture.then_some(&mut before_box),
             );
         }
     }
-    super::git_local_writes::settle(
-        &mut result,
-        &pre_floor,
-        command_model,
+    let call = super::workspace_contained::entry::Call {
+        model: command_model,
         controls,
-        super::PathContext {
-            home_dir,
-            cwd,
-            ..context
-        },
-        deadline,
+        context: super::PathContext { home_dir, cwd, ..context },
         execution_environment,
-    );
-    if event == "PreToolUse" {
-        super::lockfile_install::settle(
-            &mut result,
-            command_model,
-            super::PathContext {
-                home_dir,
-                cwd,
-                ..context
-            },
-            deadline,
-            execution_environment,
-        );
+        harness,
+        event,
+        payload,
+        command_text: signals.command.as_deref(),
+        deadline,
+    };
+    optional_workspace_box::finish(&mut result, &pre_floor, &call, spelled, true);
+    if let (Some(destination), Some((before, boxed))) = (optional_review, before_box) {
+        if !nested.get() && result == boxed && !super::git_probe::probe_budget_spent(deadline) {
+            let mut review = before.clone();
+            let complete = optional_workspace_box::finish(
+                &mut review, &pre_floor, &call, spelled, false,
+            );
+            if complete && optional_workspace_box::completed_review(&review)
+                && !super::git_probe::probe_budget_spent(deadline)
+            {
+                *destination = Some(optional_workspace_box::CapturedReview { before, review });
+            }
+        }
     }
-    // Last of the settles, so every proof that can allow a command has had
-    // its turn; what is still a generic review runs in the sandbox as issued
-    // when the user turned contained entry on for this harness.
-    if !spelled && super::workspace_contained::entry::budget::screens_answer() {
-        let _entry_budget = super::search_scope_budget::begin_submission_budget(
-            super::workspace_contained::entry::screen_deadline(&result, deadline),
-        );
-        super::workspace_contained::entry::admit(
-            &mut result,
-            &super::workspace_contained::entry::Call {
-                model: command_model,
-                controls,
-                context: super::PathContext {
-                    home_dir,
-                    cwd,
-                    ..context
-                },
-                execution_environment,
-                harness,
-                event,
-                payload,
-                command_text: signals.command.as_deref(),
-                deadline,
-            },
-        );
-    }
-    crate::native_command_controls::explain_expired_proof(
-        &mut result,
-        super::git_probe::probe_budget_spent(deadline),
-    );
     result
 }
 

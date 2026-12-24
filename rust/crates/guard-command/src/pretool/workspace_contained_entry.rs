@@ -82,12 +82,19 @@ pub(in crate::pretool) struct Call<'a> {
     pub deadline: Option<Instant>,
 }
 
-/// Send a generic review into the sandbox when contained entry is on for
-/// this harness and nothing above keeps it.
-pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
-    // The first hook in a folder starts early the search its launch will run.
+#[path = "workspace_contained_entry_optional_review.rs"]
+mod optional_review;
+pub(in crate::pretool) use optional_review::{admit, screen_without_admission, ReviewScreen};
+
+fn screen(
+    result: &mut PreToolResultV1,
+    call: &Call<'_>,
+    promote: bool,
+) -> ReviewScreen {
     #[cfg(unix)]
-    launch_folder::prime_session(call);
+    if promote {
+        launch_folder::prime_session(call);
+    }
     if !cfg!(unix)
         || result.minimum_action != "review"
         || !matches!(
@@ -104,28 +111,26 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         )
         || crate::contained_entry::drives_a_browser(call.payload)
     {
-        return;
+        return ReviewScreen::Refused;
     }
     let (Some(model), Some(controls), Some(cwd)) = (call.model, call.controls, call.context.cwd)
     else {
-        return;
+        return ReviewScreen::Refused;
     };
-    // The call's own directory is the root unless broad or sensitive.
     let Some(workspace) =
         workspace_admissible(Path::new(cwd), call.context.home_dir.map(Path::new))
     else {
-        return;
+        return ReviewScreen::Refused;
     };
     let _screens = budget::begin();
     let issued = call;
     let text = launch_folder::issued_text(call);
     let text = text.as_deref();
-    // An entered neighbouring repository is judged from that folder.
     let Some(workspace) = launch_folder::launch_folder(call, text, workspace) else {
-        return;
+        return ReviewScreen::Refused;
     };
     let Some(cwd) = launch_folder::launch_cwd(&workspace, cwd) else {
-        return;
+        return ReviewScreen::Refused;
     };
     let call = &Call {
         context: PathContext {
@@ -134,7 +139,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         },
         ..*call
     };
-    // Judge the rest after the first cd; count the whole command's rules.
+    // Read from the entered root, keeping the whole command's rules.
     let entered = launch_folder::entered(call, &workspace);
     let call = &entered.as_ref().map_or(*call, |entered| entered.call(call));
     let (whole, model) = (model, call.model.unwrap_or(model));
@@ -149,13 +154,18 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         &workspace,
         call.context.home_dir.map(Path::new),
     );
-    // Another agent session's scratch folder is never this session's box.
-    if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
-        return;
+    if !promote && !optional_review::local_view(issued, call, &workspace) {
+        return ReviewScreen::Refused;
     }
-    // A finished check finds only bounded risks; an unfinished one is
-    // settled by the sink's second check before launch.
+    // No other session's scratch.
+    if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
+        return ReviewScreen::Refused;
+    }
+    // The sink's second check settles unfinished entry before launch.
     let unfinished = unfinished(result);
+    if !promote && unfinished {
+        return ReviewScreen::Refused;
+    }
     if (!unfinished && !extensions_contain(result, controls, whole, false))
         || (unfinished && visibly_mutates(model))
         || text_keeps_review(
@@ -254,9 +264,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             whole,
             Path::new(issued.context.cwd.unwrap_or(cwd)),
         );
-        return;
+        return ReviewScreen::Refused;
     }
-    // Last, so a check above that keeps the review keeps its own reason.
     if super::super::script_content::keeps_network_review(
         result,
         model,
@@ -276,19 +285,19 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         // A screen cut short may have answered from less than it needs.
         || budget::spent()
     {
-        return;
+        return ReviewScreen::Refused;
     }
-    // A folder not known to pass the launch search keeps the review.
     #[cfg(unix)]
     if !crate::contained_box_fit::fits(
         call.context.guard_home.map(Path::new),
         &workspace,
         call.context.home_dir.map(Path::new),
     ) {
-        return;
+        return ReviewScreen::Refused;
     }
-    #[cfg(all(test, unix))]
-    let oracle_before = super::lent::oracle::before_conversion(result);
+    if !promote {
+        return ReviewScreen::Completed;
+    }
     mark_contained(result);
     result.reason = if unfinished {
         crate::contained_entry::UNFINISHED_ENTRY_REASON
@@ -296,12 +305,10 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
-    #[cfg(all(test, unix))]
-    super::lent::oracle::entry_conversion(issued, call, unfinished, oracle_before, result);
+    ReviewScreen::Completed
 }
 
-/// Entry screens get a short budget of their own when the decision timed out;
-/// screens with no time left retain the review.
+/// Timed-out entry screens get their own short budget; otherwise keep review.
 pub(in crate::pretool) fn screen_deadline(
     result: &PreToolResultV1,
     deadline: Option<Instant>,
@@ -314,9 +321,7 @@ pub(in crate::pretool) fn screen_deadline(
     }
 }
 
-/// The checks that read only the command's text and the workspace. The sink
-/// runs them again on the exact bytes before launch, so a command that
-/// changed between the hook and the launch cannot use the admission.
+/// The sink re-runs these text/workspace checks on the exact launch bytes.
 pub(crate) fn text_keeps_review(
     model: &CanonicalCommandV1,
     command_text: Option<&str>,
@@ -385,9 +390,7 @@ fn issued_text_keeps_review(
         .is_some()
 }
 
-/// The screen over the words of a command. The parts it can write out again
-/// are read like a command of their own; one the parser still does not read
-/// in full keeps the decision when a shared list names something in it.
+/// Re-read known command parts; an unmodeled shared list keeps its decision.
 pub(super) fn unread_text_keeps_review(
     model: &CanonicalCommandV1,
     text: &str,
