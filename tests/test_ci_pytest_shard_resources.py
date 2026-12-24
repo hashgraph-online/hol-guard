@@ -199,10 +199,7 @@ def test_workflow_keeps_all_coverage_artifacts_provenance_and_required_ownership
     assert "--coverage-resources" in tokens
     assert "-n" not in tokens and "4" not in tokens
     assert workflow["env"]["CI_PYTEST_COVERAGE_SHARDS"] == "128"
-    assert (
-        job["strategy"]["matrix"]["shard-index"]
-        == "${{ fromJSON(needs.native-command-evaluators.outputs.shard-indices) }}"
-    )
+    assert job["strategy"]["matrix"]["shard-index"] == "${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}"
     assert "coverage_args=(--cov --cov-branch --cov-report=)" in command
     assert "GUARD_PYTEST_DURATION_OUTPUT=pytest-durations.json" in command
     assert "coverage" in workflow["jobs"]["required"]["needs"]

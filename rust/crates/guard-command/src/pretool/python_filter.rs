@@ -255,6 +255,7 @@ fn working_directory_clean(
         other.span == segment.span
             || ((super::search::grep::creates_nothing(other)
                 || quiet_version_probe(other)
+                || quiet_git_read(other)
                 || peer_proven_read_only(model, other, basename, context))
                 && (index == 0 || !matches!(basename, "cd" | "pushd" | "popd")))
     });
@@ -282,6 +283,17 @@ fn working_directory_clean(
         }
     }
     true
+}
+
+/// A Git command that only prints: `git show HEAD:package.json`,
+/// `git log --oneline`. It puts no module beside the interpreter; whether
+/// the read itself may run, with the helpers its configuration names, is
+/// still decided by its own proof.
+fn quiet_git_read(other: &crate::CommandSegmentV1) -> bool {
+    other.executable.as_deref() == Some("git")
+        && other.environment_names.is_empty()
+        && super::search::grep::redirects_to_no_file(other)
+        && super::chain_temporary::git_read(other)
 }
 
 /// A lone version probe such as `python3 --version` that writes nothing:

@@ -36,6 +36,7 @@ def write_org_repos(org: Path, home: Path) -> None:
             "name: setup\nruns:\n  using: composite\n  steps: []\n",
         )
         _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
+        _write(repository / ".github" / "CODEOWNERS", "docs/ example-team\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
         # administrative tree, a credential store name and a compiled blob.
@@ -156,7 +157,13 @@ def write_ignore_rule_repos(home: Path) -> None:
         (
             "web-console",
             "dist/\n*.log\n!keep.log\n.vscode/*\n!.vscode/settings.json\n",
-            {"keep.log": "kept\n", ".vscode/settings.json": "{}\n", "src/index.ts": "export const route = 1;\n"},
+            {
+                "keep.log": "kept\n",
+                ".vscode/settings.json": "{}\n",
+                # A hidden folder inside the published one, which stays reviewed.
+                ".github/.private/notes.md": "# draft\n",
+                "src/index.ts": "export const route = 1;\n",
+            },
         ),
         (
             "billing-api",
@@ -224,8 +231,12 @@ def write_program_folder_repo(home: Path) -> None:
 def write_hidden_folder_repo(home: Path) -> None:
     # A parser library that commits review notes under `.notes/` and its fuzz
     # build under `.fuzz/`. Both folders are the repository's own: every file
-    # in them is tracked and holds no credential.
+    # in them is tracked and holds no credential. Its docs site has a parameter
+    # route as Remix and TanStack Router name it, where the `$` is part of the
+    # file name, and a folder that reads like an environment variable.
     repository = home / "Code" / "parser-kit"
+    _write(repository / "routes" / "$postId.tsx", "export default function Post() { return null; }\n")
+    _write(repository / "routes" / "$HOME" / "page.tsx", "export default function Page() { return null; }\n")
     _write(repository / "README.md", "# parser-kit\n")
     _write(repository / "src" / "lib.rs", "pub fn parse() {}\n")
     _write(repository / ".notes" / "plan.md", "Ship the parser first.\n")

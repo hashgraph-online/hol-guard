@@ -3,12 +3,14 @@
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 from scripts.ci.rust_test_archive_inputs import ARCHIVE_CONTROL_FILES, EXTERNAL_ROOTS, Inputs
+from scripts.ci.rust_test_selection import selection
 from tests.support.ci_workflow import load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +32,7 @@ def test_test_compilation_html_is_uploaded_only_for_non_clippy_archive_misses():
     }
 
 
-@pytest.mark.parametrize("check", ["test-core", "test-command-3", "test-runtime-1", "test-runtime-4"])
+@pytest.mark.parametrize("check", ["test-core", "test-command-2", "test-command-programs-1", "test-runtime-1"])
 @pytest.mark.parametrize(
     "event,ref,hit,timed",
     [
@@ -55,7 +57,10 @@ def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(t
     report = tmp_path / "cargo-timing.html"
     report.write_text("archive report")
     for name, source in {
-        "python3": '#!/bin/bash\n[[ "$*" == scripts/ci/install_nextest.py ]] || exit 90\nprintf "%s\\n" "$FAKE_BIN"\n',
+        "python3": (
+            '#!/bin/bash\n[[ "$1" == scripts/ci/rust_test_selection.py ]] && exec "$REAL_PYTHON" "$@"\n'
+            '[[ "$*" == scripts/ci/install_nextest.py ]] || exit 90\nprintf "%s\\n" "$FAKE_BIN"\n'
+        ),
         "cargo": (
             '#!/bin/bash\nprintf "%s\\n" "$@" > "$ARGS"\n'
             'for argument in "$@"; do\n'
@@ -72,6 +77,7 @@ def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(t
             **os.environ,
             "PATH": f"{binaries}:{os.environ['PATH']}",
             "FAKE_BIN": str(binaries),
+            "REAL_PYTHON": sys.executable,
             "RUNNER_TEMP": str(tmp_path),
             "GITHUB_WORKSPACE": str(tmp_path),
             "ARGS": str(tmp_path / "args"),
@@ -93,18 +99,19 @@ def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(t
     assert report.read_text() == ("run report" if timed else "archive report")
     assert arguments[-5:] == ["--test-threads", "4", "--retries", "0", "--no-fail-fast"]
     assert arguments[arguments.index("--profile") + 1] == "ci"
-    family, _, shard = check.rpartition("-")
     if check == "test-core":
         assert "--partition" not in arguments
     else:
-        count = {"test-command": 3, "test-runtime": 4}[family]
-        assert arguments[arguments.index("--partition") + 1] == f"hash:{shard}/{count}"
+        assert arguments[arguments.index("--partition") + 1] == f"hash:{selection(check).share}"
+        assert arguments[arguments.index("--filterset") + 1] == selection(check).tests
     if hit:
-        assert "--manifest-path" not in arguments and "--all-targets" not in arguments
+        # The archive already fixes the package and its targets.
+        assert not {"--manifest-path", "--all-targets", "--package", "--lib", "--bins"} & set(arguments)
         assert arguments[arguments.index("--archive-file") + 1] == str(tmp_path / "runtime-test-archive.tar.zst")
         assert arguments[arguments.index("--workspace-remap") + 1] == str(tmp_path / "rust")
     else:
-        assert "--archive-file" not in arguments and "--all-targets" in arguments
+        assert "--archive-file" not in arguments
+        assert set(selection(check).builds[-1]) <= set(arguments)
         assert "--locked" in arguments
         if check == "test-core":
             assert "--workspace" in arguments
@@ -113,7 +120,7 @@ def test_validation_times_existing_miss_builds_and_preserves_main_archive_html(t
                 "hol-guard-runtime",
             ]
         else:
-            expected = "guard-command" if family == "test-command" else "hol-guard-runtime"
+            expected = "guard-command" if check.startswith("test-command") else "hol-guard-runtime"
             assert arguments[arguments.index("--package") + 1] == expected
 
 

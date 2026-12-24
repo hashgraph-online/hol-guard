@@ -7,7 +7,7 @@ fn input(command: &str) -> Input {
         workspace: PathBuf::from("/w/proj"),
         cwd: PathBuf::from("/w/proj"),
         private_root: PathBuf::from("/private/tmp/guard-private"),
-        command: vec!["/bin/sh".into(), "-c".into(), command.into()],
+        command: crate::restricted_pytest::workspace_shell_argv(command).unwrap(),
         ..Input::default()
     }
 }

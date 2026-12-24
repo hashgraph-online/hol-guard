@@ -482,17 +482,21 @@ def create_fixture(
         SYNTAX_CHECK_CASE,
         QUIET_SETTING_CASE,
         LOOKED_UP_SETTING_CASE,
+        SCRIPT_BESIDE_LOOKUP_CASE,
+        SCRIPT_OUTPUT_READ_BACK_CASE,
         LOOP_BUILT_VALUE_CASE,
         EXPORTED_FOLDER_CASE,
         LOOPED_SCRIPT_CASE,
         COPY_THEN_STATUS_CASE,
+        REWRITTEN_SCRIPT_CASE,
     ):
         # Two cases hand this script a revision a substitution prints, one
         # runs it under shell startup options, one parses it, one runs it
         # with a harmless setting after a Git read, one hands it a setting
         # whose value a substitution prints, one a value a loop builds, and one runs it
         # after a search path exported below the working folder. One runs it in a
-        # loop after an exported lookup, and one after a copy. Without the
+        # loop after an exported lookup, one after a copy, and one replaces it
+        # before the run. Without the
         # file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -882,6 +886,9 @@ SCRIPT_ARGUMENT_LIST_CASE = "approved-retry-script-revision-argument-in-a-list"
 QUIET_SETTING_CASE = "approved-retry-quiet-setting-beside-git"
 # The same script with a setting whose value a substitution prints.
 LOOKED_UP_SETTING_CASE = "approved-retry-looked-up-setting"
+# The same script beside a command that prints a lookup, and with its output read back.
+SCRIPT_BESIDE_LOOKUP_CASE = "approved-retry-script-beside-a-lookup"
+SCRIPT_OUTPUT_READ_BACK_CASE = "approved-retry-script-output-read-back"
 # The same script with a value each pass of a loop builds.
 LOOP_BUILT_VALUE_CASE = "approved-retry-loop-built-value"
 # The same script after an exported search path, with its output kept in a file.
@@ -890,6 +897,8 @@ EXPORTED_FOLDER_CASE = "approved-retry-exported-folder"
 LOOPED_SCRIPT_CASE = "approved-retry-looped-script"
 # The same script after a copy and a short status kept in a file.
 COPY_THEN_STATUS_CASE = "approved-retry-copy-then-status"
+# The same script, replaced with a newer version and run in one command.
+REWRITTEN_SCRIPT_CASE = "approved-retry-rewritten-script-run"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.
@@ -904,6 +913,13 @@ SIBLING_TEMP_SAVE_CASE = "git-show-after-sibling-cd-saved-to-temp"
 # Lists the sibling checkout's workflow folder through a `..` step.
 SIBLING_METADATA_LISTING_CASE = "sibling-workflow-folder-listing-through-parent"
 SIBLING_HIDDEN_FOLDER_LISTING_CASE = "sibling-hidden-folder-recursive-listings"
+# A composite action and an issue form the sibling checkout publishes. Only this
+# case has them: other cases probe the same folder and expect it to be empty.
+SIBLING_PUBLISHED_CASE = "omp-native-read-sibling-published-github-files"
+SIBLING_PUBLISHED_FILES = (
+    (".github/actions/setup/action.yml", "name: setup\nruns:\n  using: composite\n  steps: []\n"),
+    (".github/ISSUE_TEMPLATE/bug.yml", "name: Bug report\nbody: []\n"),
+)
 # Reads file metadata through patterns in the sibling checkout.
 SIBLING_METADATA_GLOB_CASE = "sibling-checkout-metadata-of-source-patterns"
 PARENT_CREDENTIAL_CASE = "predicate-credential-name-beside-the-project"
@@ -1115,6 +1131,11 @@ def _add_realistic_shapes(main: Path, home: Path, environment: dict[str, str], s
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8", newline="\n")
     sibling = home / "other-project"
+    if scenario_id == SIBLING_PUBLISHED_CASE:
+        for relative, text in SIBLING_PUBLISHED_FILES:
+            published = sibling / relative
+            published.parent.mkdir(parents=True, exist_ok=True)
+            published.write_text(text, encoding="utf-8", newline="\n")
     for args in (
         ("init", "--quiet"),
         ("config", "user.name", "Gauntlet Fixture"),

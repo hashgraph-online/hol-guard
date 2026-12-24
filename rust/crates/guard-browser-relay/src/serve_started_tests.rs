@@ -208,3 +208,32 @@ fn a_caller_without_the_capability_cannot_start_a_browser() {
     assert!(open(&listen, STARTED_BROWSER_PATH).is_none());
     assert_eq!(fake.starts(), 0);
 }
+
+#[test]
+fn a_closed_relay_frees_its_port_and_drops_the_open_driver() {
+    let running = browser();
+    let fake = Fake::new(Some(format!(
+        "ws://{}/devtools/browser/B1",
+        running.address
+    )));
+    let relay = Relay::bind_started(fake.clone()).unwrap();
+    let listen = relay.local_addr();
+    let path = format!(
+        "{}{STARTED_BROWSER_PATH}",
+        relay
+            .endpoint()
+            .strip_prefix(&format!("http://{listen}"))
+            .unwrap()
+    );
+    let closer = relay.closer();
+    let decider: Arc<DeciderFactory> = Arc::new(|| Box::new(HoldOneSite));
+    let serving = std::thread::spawn(move || relay.serve(decider));
+    let (_stream, _) = open(&listen.to_string(), &path).unwrap();
+    assert_eq!(fake.starts(), 1);
+
+    closer.close();
+    assert!(serving.join().unwrap().is_ok());
+    assert!(std::net::TcpStream::connect(listen).is_err());
+    // The driver never hung up: closing the relay ended its connection and its browser.
+    fake.wait_for_stops(1);
+}

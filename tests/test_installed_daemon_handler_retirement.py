@@ -9,9 +9,8 @@ import sys
 from pathlib import Path
 from zipfile import ZipFile
 
-import pytest
-
 import codex_plugin_scanner
+import pytest
 from codex_plugin_scanner.guard import native_daemon_handler as handler
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from tests import test_native_daemon_handler as handler_vectors
@@ -133,4 +132,63 @@ def test_installed_handler_contracts_use_selected_native_runtime(_native_context
             assert answer == expected["fields"]["app_statuses"], vector["name"]
         else:
             assert answer == expected["fields"], vector["name"]
+    assert _selected_identity(kind) == selected
+
+
+def test_installed_dashboard_routes_keep_native_static_and_session_ownership(tmp_path: Path) -> None:
+    import urllib.error
+    import urllib.request
+
+    from ci.native_daemon_harness import NativeGuardDaemon
+    from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
+    from codex_plugin_scanner.guard.routes import request_handler
+    from codex_plugin_scanner.guard.store import GuardStore
+    from tests.test_guard_protect_cloud_connect_asset import test_retired_dashboard_route_helpers_are_not_shipped
+
+    kind = os.environ["HOL_GUARD_HANDLER_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    wheel = Path(os.environ["HOL_GUARD_HANDLER_INSTALLED_WHEEL"]).resolve()
+    with ZipFile(wheel) as archive:
+        assert Path(request_handler.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/routes/request_handler.py"
+        )
+    assert Path(request_handler.__file__).resolve().is_relative_to(package)
+    test_retired_dashboard_route_helpers_are_not_shipped()
+
+    daemon = NativeGuardDaemon(GuardStore(tmp_path / "dashboard-guard"))
+    daemon.start()
+    try:
+        with urllib.request.urlopen(daemon.base_url + "/home", timeout=5) as response:
+            body = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers.get("Content-Security-Policy") == (
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data: https:; font-src 'self' data:; connect-src 'self'; "
+                "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+            )
+            assert daemon.auth_token not in body
+        with urllib.request.urlopen(daemon.base_url + "/assets/guard-dashboard.js", timeout=5) as response:
+            assert response.status == 200
+            assert response.headers.get("Cache-Control") == "no-store, max-age=0"
+            assert response.read()
+
+        session = build_local_dashboard_session_token(auth_token=daemon.auth_token, surface="dashboard")
+        url = daemon.base_url + "/v1/requests"
+        headers = {"Origin": daemon.base_url, "X-Guard-Dashboard-Session": session}
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5) as response:
+            assert response.status == 200
+            json.loads(response.read())
+        payload, signature = session.rsplit(".", 1)
+        forged = payload + "." + ("B" if signature[0] == "A" else "A") + signature[1:]
+        for bad in (None, forged):
+            headers = {"Origin": daemon.base_url}
+            if bad is not None:
+                headers["X-Guard-Dashboard-Session"] = bad
+            with pytest.raises(urllib.error.HTTPError) as error:
+                urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=5)
+            assert error.value.code == 401
+            error.value.close()
+    finally:
+        daemon.stop()
     assert _selected_identity(kind) == selected

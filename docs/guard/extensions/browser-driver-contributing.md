@@ -55,7 +55,11 @@ hol-guard extensions generate --browser --from mcp --input tools.json \
   --publisher-name 'Example Maintainer' --output browser.example-pilot.json --json > draft-notes.json
 ```
 
-`--json` writes the proposals and notes to standard output while the profile goes to `--output` and
+To read the list from the driver itself, replace `--from mcp --input tools.json` with
+`--from-tools '<command that starts the pinned driver>'`. Guard starts the driver, reads
+its tool list, and asks you to confirm or change the verb for each tool. This mode needs a terminal.
+
+With an exported list, `--json` writes the proposals and notes to standard output while the profile goes to `--output` and
 draft benign gate rows go to `browser.example-pilot.gate-rows.json` (or `--gate-output`).
 Keep `draft-notes.json` out of the pull request. The command never overwrites `--output`; to draft
 again, choose a new path. See

@@ -349,7 +349,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
                     cwd,
                     home_dir,
                 )
-                && browser::lift_unless_stale(&mut result, home_dir)
+                && browser::lift_unless_held(&mut result, payload, cwd, home_dir)
             {
                 operator_allowed_mcp_tool = true;
                 if facts.publisher.is_none()
@@ -391,6 +391,8 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
     )?;
     let effective = join_action(&result.minimum_action, &policy_floor)?;
     let policy_raised = action_rank(&effective) > action_rank(&result.minimum_action);
+    let browser_reapproval =
+        browser::shipped_reapproval(snapshot, payload, &harness, &result, &facts, &effective)?;
     let mut output = result;
 
     if snapshot.mode == "observe" {
@@ -452,6 +454,9 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
         );
         output.reason_code = reason_code.to_owned();
         output.reason = reason;
+        if browser_reapproval {
+            output.reason_code = browser::BROWSER_REAPPROVAL_REASON.to_owned();
+        }
     }
     output.policy_action = effective.clone();
     output.minimum_action = effective.clone();
@@ -472,6 +477,7 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
 mod alternative;
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
+pub(crate) use browser::BROWSER_REAPPROVAL_REASON;
 #[path = "policy_enforcement_browser_launch.rs"]
 mod browser_launch;
 pub(crate) use browser_launch::every_entry as every_server_entry;

@@ -154,3 +154,26 @@ fn an_unspent_slot_is_returned() {
     }
     assert_eq!(held, MAX_HELD_RECORDS);
 }
+
+/// Saved grants are noted as used when the relay made the forward, and a commit repeated for a full
+/// drain notes them once.
+#[test]
+fn a_held_use_leaves_with_its_first_commit() {
+    let pending = PendingRelayEvidence::default();
+    let ticket = pending.hold(json!({"call": 1}), Instant::now()).unwrap();
+    let waiting = |pending: &PendingRelayEvidence| {
+        let state = pending.state.lock().unwrap();
+        state
+            .records
+            .iter()
+            .filter(|held| held.used.is_some())
+            .count()
+    };
+    pending.note_use("another:0", Use::new("/nonexistent-guard-home", "codex"));
+    assert_eq!(waiting(&pending), 0);
+    pending.note_use(&ticket, Use::new("/nonexistent-guard-home", "codex"));
+    assert_eq!(waiting(&pending), 1);
+    let queue = DirectEvidenceQueue::default();
+    assert_eq!(commit_ticket(&ticket, &pending, &queue), json!(COMMITTED));
+    assert_eq!(waiting(&pending), 0);
+}

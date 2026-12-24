@@ -271,13 +271,16 @@ fn route_distinguishes_wrapper_workspace_and_plain_answers() {
 
 #[test]
 fn workspace_evidence_binds_both_the_command_and_the_host_boundary() {
-    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+    };
     use sha2::{Digest, Sha256};
     let mut receipts = Vec::new();
     for (reason, kind) in [
         ("ordinary", "sandbox"),
         (CONTAINED_PUBLISH_REASON, "publish"),
         (CONTAINED_WORKTREE_ADD_REASON, "worktree"),
+        (CONTAINED_WRITTEN_SCRIPT_REASON, "written"),
     ] {
         let current = json!({
             "decision":"deny", "policy_action":"sandbox-required",

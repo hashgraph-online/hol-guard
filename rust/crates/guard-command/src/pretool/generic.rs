@@ -16,6 +16,8 @@ pub(crate) mod contained_publish;
 mod cursor_compaction_writes;
 #[path = "generic_cursor_project_reads.rs"]
 pub(in crate::pretool) mod cursor_project_reads;
+#[path = "deferred_text.rs"]
+mod deferred_text;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
 #[path = "heredoc_inline_route.rs"]
@@ -103,6 +105,8 @@ pub fn omp_bash_execution_directory(
 mod git_output_redirect;
 #[path = "looked_up_program.rs"]
 mod looked_up_program;
+#[path = "generic_nested_spelling.rs"]
+mod nested_spelling;
 #[cfg(all(test, unix))]
 #[path = "generic_omp_bash_cwd_tests.rs"]
 mod omp_bash_cwd_tests;
@@ -166,9 +170,9 @@ pub fn contained_target(command: &str, context: super::PathContext<'_>) -> Optio
 }
 
 /// Each text [`contained_target`] passes through on the way to its answer:
-/// the ungrouped list, the activation's command, then the home-resolved
-/// spelling, for whichever of those steps apply. Empty when the call is its
-/// own answer.
+/// the ungrouped list, the activation's command, the home-resolved spelling,
+/// then a project spelled in full, for whichever of those steps apply. Empty
+/// when the call is its own answer.
 pub(super) fn contained_target_steps(
     command: &str,
     context: super::PathContext<'_>,
@@ -184,6 +188,10 @@ pub(super) fn contained_target_steps(
     let text = steps.last().map_or(command, String::as_str);
     if let Some(resolved) = super::workspace_contained::home_cd::sink_target(text, context) {
         steps.push(resolved);
+    }
+    let text = steps.last().map_or(command, String::as_str);
+    if let Some(full) = nested_spelling::in_full(text, context) {
+        steps.push(full);
     }
     steps
 }
@@ -562,7 +570,8 @@ fn judged_in_directory(
             };
             let judge = |payload: &Value| {
                 let judged = chain_literals::rejudge(evaluate(payload), payload, context, evaluate);
-                let judged = contained_publish::rejudge(judged, payload, context, evaluate);
+                let call = (harness, event);
+                let judged = contained_publish::rejudge(judged, payload, context, call, evaluate);
                 windows_host_steps::rejudge(judged, payload, context, evaluate)
             };
             let settle = |payload: &Value| {
@@ -580,7 +589,11 @@ fn judged_in_directory(
             let restated = |payload: &Value| {
                 restated_input::rejudge(closed(payload), payload, context, closed)
             };
-            looked_up_program::rejudge(restated(payload), payload, context, restated)
+            let named = |payload: &Value| {
+                looked_up_program::rejudge(restated(payload), payload, context, deadline, restated)
+            };
+            // Last, so that no other reading relaxes what it holds.
+            deferred_text::rejudge(named(payload), payload, context, named)
         })
     });
     // Every route into the box ends here, contained entry included. Each
@@ -798,8 +811,7 @@ fn evaluate_envelope(
         && event == "PreToolUse"
         && omp::strict_tool_input(payload)
             .is_some_and(|input| github::read_only_call(input, signals.tool_name.as_deref()));
-    // A search pattern is data, not a command: a proven search scope skips the
-    // command authority but still passes the command controls below.
+    // A pattern is data: a proven scope skips command authority, not the controls below.
     let search_scope_proven = event == "PreToolUse"
         && signals.url_values.is_empty()
         && super::search_scope::harness_search_scope_proven(
@@ -808,6 +820,7 @@ fn evaluate_envelope(
             payload,
             home_dir,
             cwd,
+            deadline,
         );
     // Codex sends an edit as `apply_patch` with the patch body in `command`.
     // That body is an edit description, not shell, so it has its own proof.
@@ -1934,12 +1947,38 @@ fn evaluate_envelope(
         payload,
         execution_environment,
     );
+    // A project named from the session folder: the launch runs the command
+    // with that folder spelled in full, so that spelling decides whether the
+    // sandbox takes it.
+    let spelled = nested_spelling::settle(
+        &mut result,
+        signals.command.as_deref(),
+        payload,
+        super::PathContext {
+            home_dir,
+            cwd,
+            ..context
+        },
+        controls,
+        |payload| {
+            evaluate_envelope(
+                harness,
+                event,
+                payload,
+                controls,
+                deadline,
+                caller_context,
+                execution_environment,
+                project_redirects,
+            )
+        },
+    );
     // The reading that decided the command has closed its submission, so
     // the walks containment asks for, such as whether a search glob brings
     // back what ignore rules hide, would run with no clock and could outlive
     // the hook. They answer inside the same deadline instead; a walk the
     // clock stops keeps the review.
-    {
+    if !spelled {
         let _containment_budget = super::search_scope_budget::begin_submission_budget(deadline);
         // A launch that refused this folder left a note: review, do not box.
         #[cfg(unix)]
@@ -1955,7 +1994,14 @@ fn evaluate_envelope(
                 }
                 _ => cwd.to_path_buf(),
             };
-            crate::contained_box_fit::refused(context.guard_home.map(std::path::Path::new), &root)
+            let guard_home = context.guard_home.map(std::path::Path::new);
+            let refused = crate::contained_box_fit::refused(guard_home, &root);
+            // A command that needs no box is not worth another search.
+            if refused && result.minimum_action != "allow" {
+                let home = context.home_dir.map(std::path::Path::new);
+                crate::contained_box_fit::recheck(guard_home, &root, home);
+            }
+            refused
         });
         #[cfg(not(unix))]
         let refused = false;
@@ -2007,7 +2053,7 @@ fn evaluate_envelope(
     // Last of the settles, so every proof that can allow a command has had
     // its turn; what is still a generic review runs in the sandbox as issued
     // when the user turned contained entry on for this harness.
-    if super::workspace_contained::entry::budget::screens_answer() {
+    if !spelled && super::workspace_contained::entry::budget::screens_answer() {
         let _entry_budget = super::search_scope_budget::begin_submission_budget(
             super::workspace_contained::entry::screen_deadline(&result, deadline),
         );

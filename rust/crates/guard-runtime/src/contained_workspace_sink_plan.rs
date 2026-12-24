@@ -32,6 +32,12 @@ pub(super) struct Plan {
     pub(super) scratch_root: Value,
 }
 
+/// The argv that runs `text` with the shell the plan's own command has.
+pub(super) fn shell_argv(text: &str) -> Outcome<Vec<String>> {
+    guard_command::restricted_pytest::workspace_shell_argv(text)
+        .ok_or_else(|| Failure::invalid(PLAN_MISMATCH))
+}
+
 /// With `publish`, the plan runs only the checks before the Git steps it
 /// names, and neither bootstraps nor prefixes them.
 pub(super) fn validated_plan(
@@ -78,10 +84,8 @@ pub(super) fn validated_plan(
             .ok_or_else(mismatch)?,
         _ => return Err(mismatch()),
     };
-    if argv.len() != 3 || argv[0] != "/bin/sh" || argv[1] != "-c" {
-        return Err(mismatch());
-    }
-    let script = argv[2].as_str();
+    let script =
+        guard_command::restricted_pytest::workspace_shell_script(&argv).ok_or_else(mismatch)?;
     let bootstrap = match plan.remove("bootstrap_git") {
         Some(Value::Null) | None => None,
         Some(value) => Some(value),
@@ -165,6 +169,19 @@ fn pin(roots: &Value) -> Vec<Pinned> {
         .map(|root| Pinned {
             path: PathBuf::from(root),
             identity: identity(Path::new(root)),
+        })
+        .collect()
+}
+
+/// Pins for the paths a run is lent, which the box reads like the granted ones.
+/// The loan is of the path the command names, so one that now goes through a
+/// link has nothing to compare and refuses the launch.
+pub(super) fn pin_lent(lent: &[PathBuf]) -> Vec<Pinned> {
+    lent.iter()
+        .map(|path| Pinned {
+            path: path.clone(),
+            identity: identity(path)
+                .filter(|_| path.canonicalize().is_ok_and(|opened| opened == *path)),
         })
         .collect()
 }
@@ -293,8 +310,7 @@ pub(super) fn sibling_root(
 ) -> Option<PathBuf> {
     let command = payload.get("tool_input")?.get("command")?.as_str()?;
     let at = Path::new(workspace);
-    let root = guard_command::contained_box_fit::box_root(command, at, home);
-    (root != at).then_some(root)
+    guard_command::contained_box_fit::whole_text_folder(command, at, home).filter(|root| root != at)
 }
 
 /// The sibling repository a call's leading `cd` enters below its root, which
@@ -305,7 +321,7 @@ pub(crate) fn entered_sibling(command: &str, workspace: &str, home: &str) -> Opt
     if plan.anchored_sibling_root.is_some() {
         return None;
     }
-    guard_command::contained_box_fit::entered_sibling(&plan.plan?.directory, workspace, home)
+    guard_command::contained_box_fit::entered_sibling(&plan, workspace, home)
 }
 
 #[cfg(test)]

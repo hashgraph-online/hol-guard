@@ -7,10 +7,12 @@ use std::path::Path;
 use super::journal::{NOT_RUN, UNDO_JOURNAL_HELD};
 use super::{Failure, SANDBOX_UNAVAILABLE};
 
+/// The folder is too large to search. It stays refused until it is smaller.
+const TOO_LARGE: &str = "workspace_contained_link_check_budget";
 /// The refusals the folder itself causes. The same folder raises them again.
 const FOLDER_REASONS: &[&str] = &[
     "workspace_contained_protected_file_linked",
-    "workspace_contained_link_check_budget",
+    TOO_LARGE,
     "workspace_contained_multi_link_budget",
     "workspace_contained_credential_names_budget",
 ];
@@ -46,7 +48,12 @@ pub(super) fn remember(mut failure: Failure, guard_home: &Path, root: &Path) -> 
             && [UNINSPECTED, UNCHECKED, UNSERVED]
                 .iter()
                 .any(|words| failure.message.contains(words)));
-    if caused_by_folder && guard_command::contained_box_fit::record_refusal(guard_home, root) {
+    let note = if failure.reason == TOO_LARGE {
+        guard_command::contained_box_fit::record_too_large
+    } else {
+        guard_command::contained_box_fit::record_refusal
+    };
+    if caused_by_folder && note(guard_home, root) {
         MESSAGE.clone_into(&mut failure.message);
     }
     failure

@@ -49,6 +49,18 @@ def test_exact_state_is_reused_and_orphan_descriptors_are_removed(checkout) -> N
     assert not marker.exists()
 
 
+def test_the_restore_command_reports_whether_the_checkout_matches(checkout, monkeypatch, capsys) -> None:
+    root, compiler = checkout
+    monkeypatch.setattr(receipts, "ROOT", root)
+    _write(root / ORPHAN, "{}\n")
+    assert receipts.main(["--compiler", str(compiler), "--restore"]) == 0
+    assert not (root / ORPHAN).exists()
+    # The plan job runs the complete preparation after this exit code.
+    _write(root / "docs/guard/extensions/projection.json", "changed\n")
+    assert receipts.main(["--compiler", str(compiler), "--restore"]) == 1
+    assert "does not match" in capsys.readouterr().out
+
+
 def _change_projection(root: Path, compiler: Path) -> None:
     _write(root / "docs/guard/extensions/projection.json", "changed\n")
 
@@ -151,7 +163,8 @@ def test_evaluator_job_records_the_receipt_after_both_checks() -> None:
     verified = next(i for i, step in enumerate(steps) if "ci-job-native-command-build" in step.get("uses", ""))
     recorded = names.index("Record the verified projections for the test shards")
     uploaded = names.index("Upload native command evaluators")
-    assert verified < names.index("Prepare current public directory before pytest collection") < recorded < uploaded
+    assert steps[verified]["with"] == {"prepare-directory": "true"}
+    assert verified < recorded < uploaded
     assert f"rust/target/release/{receipts.RECEIPT_NAME}" in steps[uploaded]["with"]["path"].split()
     projections = next(step for step in steps if step.get("name") == "Upload matching native command projections")
     assert {path.rstrip("/") for path in projections["with"]["path"].split()} == set(receipts.DIRECTORIES)

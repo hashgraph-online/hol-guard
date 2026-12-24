@@ -35,6 +35,8 @@ fn boxed(
         let _ = std::fs::remove_dir_all(folder);
         std::fs::create_dir_all(folder).expect("box folder");
     }
+    // Guard's own overlay route makes this folder, and refuses one it finds.
+    let _ = std::fs::remove_dir(root.join("merged"));
     let listener = Listener::open(private).expect("listener");
     let runtime = built_runtime();
     let request = json!({

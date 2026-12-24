@@ -107,6 +107,10 @@ pub(super) fn installed_tools(
     let mut directory = workspace.to_path_buf();
     let mut tools = Vec::new();
     for segment in &model.segments {
+        // A step that only names a literal starts no runner and moves nowhere.
+        if super::status::only_binds(model, segment) {
+            continue;
+        }
         let executable = segment.executable.as_deref()?;
         if matches!(executable, "cd" | "pushd" | "popd") {
             let [target] = segment.arguments.as_slice() else {
