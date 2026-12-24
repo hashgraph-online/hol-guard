@@ -489,6 +489,7 @@ def create_fixture(
         LOOPED_SCRIPT_CASE,
         COPY_THEN_STATUS_CASE,
         REWRITTEN_SCRIPT_CASE,
+        QUOTED_OUTPUT_NAME_CASE,
     ):
         # Two cases hand this script a revision a substitution prints, one
         # runs it under shell startup options, one parses it, one runs it
@@ -899,6 +900,8 @@ LOOPED_SCRIPT_CASE = "approved-retry-looped-script"
 COPY_THEN_STATUS_CASE = "approved-retry-copy-then-status"
 # The same script, replaced with a newer version and run in one command.
 REWRITTEN_SCRIPT_CASE = "approved-retry-rewritten-script-run"
+# The script's output kept in a file whose quoted name holds a space.
+QUOTED_OUTPUT_NAME_CASE = "approved-retry-output-into-a-quoted-file-name"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.
