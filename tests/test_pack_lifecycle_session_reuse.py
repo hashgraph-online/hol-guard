@@ -212,7 +212,7 @@ def authoring(monkeypatch):
     monkeypatch.setattr(installed_bundle, "load_installed_bundle", lambda: bundle)
     exchanged = []
 
-    def exchange(compiler, operation, records, directory, *, fetch=None, archive=None):
+    def exchange(compiler, operation, records, directory, *, fetch=None, fetch_group=None, archive=None):
         exchanged.append(operation)
         for index in range(3):
             fetch({"location": {"asset": str(index)}, "length": 2})

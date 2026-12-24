@@ -53,9 +53,18 @@ fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
                 .skip(pair[0].span.end)
                 .take(length)
                 .collect();
-            Some(separator.trim().to_owned())
+            Some(joiner(&separator).to_owned())
         })
         .collect()
+}
+
+/// The operator in the text between two steps. A line break that stands there
+/// alone ends the first step as `;` does; one beside an operator only wraps.
+pub(in crate::pretool) fn joiner(gap: &str) -> &str {
+    match gap.trim() {
+        "" if gap.contains('\n') => ";",
+        operator => operator,
+    }
 }
 
 /// A separator after which a segment can run whether or not the leading

@@ -14,7 +14,7 @@ from . import BUILDER_VERSION
 from .errors import BuilderError
 from .io import canonical_json, checked_path, parse_json, read_bytes, read_json, sha256
 from .models import Discovery, load_discovery
-from .native_source_compiler import NativeSourceCompilerError, compile_source, run_source_compiler
+from .native_source_compiler import NativeSourceCompilerError, run_source_compiler
 from .render_native import (
     COMMAND_FIXTURE_SCHEMA,
     COMMAND_SOURCE_SCHEMA,
@@ -238,13 +238,13 @@ def _compile_command_artifacts(discovery: Discovery, review: Review) -> dict[str
         "base": "packaged",
     }
     try:
-        compiled = compile_source(build)
+        compiled: dict[str, object] = {}
         fixture = {
             "schema": COMMAND_FIXTURE_SCHEMA,
             "build": build,
             "cases": cases,
         }
-        fixture_result = run_source_compiler("test", fixture)
+        fixture_result = run_source_compiler("test", fixture, compiled=compiled)
     except NativeSourceCompilerError as exc:
         location = f" at {exc.pointer}" if exc.pointer else ""
         raise BuilderError(

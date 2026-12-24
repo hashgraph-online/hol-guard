@@ -26,8 +26,10 @@ runs:
       # The manifest candidate exists only when every coverage shard passed and
       # reported, so it is trusted without requiring the whole run to be green.
       # A red main must not pin planning to timings older than the suite.
+      # Without timings the slowest shards take about two minutes longer, so a
+      # slow answer is worth waiting for; most take under five seconds.
       run: |
-        timeout --signal=KILL 5s bash --noprofile --norc -e -o pipefail -s <<'DURATION_TELEMETRY'
+        timeout --signal=KILL 30s bash --noprofile --norc -e -o pipefail -s <<'DURATION_TELEMETRY'
         # Walk this branch's own push runs newest first. Pull request runs
         # upload an artifact with the same name, so a repository-wide artifact
         # page can be filled by them and hide the newest main manifest.
@@ -77,4 +79,4 @@ runs:
         name: pytest-shard-plan-${{ inputs.python-version }}
         path: pytest-shards
         if-no-files-found: error
-        retention-days: 1
+        retention-days: 7
