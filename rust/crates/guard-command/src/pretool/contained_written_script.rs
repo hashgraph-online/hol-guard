@@ -1,25 +1,9 @@
-//! A Python script the command writes to a temporary folder of the user's and
-//! then runs, such as `cat > "$DIR/sum.py" <<'PY' … PY`, with the folder
-//! spelled out, followed by `python3 "$DIR/sum.py" notes.json | tail -5`.
-//!
-//! The script does not exist when Guard answers, so nothing can read it, lend
-//! it to the sandbox or bind it. The two parts are judged one at a time
-//! instead, as if they had been issued one after the other: the write must
-//! pass as if it were the whole command, and the rest must run contained with
-//! the program spelled where the file would be read (`python3 - <<'PY'`), so
-//! every screen reads the very text the command holds. The sink then writes
-//! the file outside the sandbox, once Guard proves the write again, and
-//! judges the rest once more against the real file before anything in it
-//! runs. The chain therefore admits nothing its parts would not admit
-//! separately.
-use super::allowed;
-use super::worktree::characterised;
-use crate::pretool::workspace_contained::entry::serves;
-use crate::pretool::workspace_contained::{mark_contained, REASON};
-use crate::pretool::PathContext;
+//! Recognize the spelling of a Python script written to a temporary folder
+//! and then run. This retains the historical split and receipt identity so
+//! older launchers can refuse a chain they cannot safely run. A host write
+//! and launch are not authorized by this parser: descriptor and immutable
+//! program binding across both operations is required before reintroduction.
 use crate::shell_structure::{extract_heredocs, ShellHeredoc};
-use guard_contracts::PreToolResultV1;
-use serde_json::Value;
 use std::path::{Component, Path};
 
 /// The reason this split carries. The sink reads it from the receipt to plan
@@ -255,7 +239,7 @@ fn spelled(rest: &str, script: &str, heredoc: &ShellHeredoc) -> Option<String> {
 /// folder that already stands and is as closed. A name straight in the shared
 /// folder, or in a folder the command has yet to make there, could be taken by
 /// another account first, so a chain that writes to one keeps its review.
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 fn lands_in_own_folder(script: &str) -> bool {
     use crate::pretool::workspace_contained::scratch::{in_temporary, own_steps};
     use std::os::unix::fs::MetadataExt;
@@ -278,62 +262,6 @@ fn lands_in_own_folder(script: &str) -> bool {
         return false;
     };
     plain && in_temporary(standing) && own_steps(standing)
-}
-
-#[cfg(not(unix))]
-fn lands_in_own_folder(_script: &str) -> bool {
-    false
-}
-
-/// The chain as a proven write followed by a contained run of the script, or
-/// `raw` unchanged when either part would not pass on its own.
-pub(super) fn rejudge(
-    raw: PreToolResultV1,
-    payload: &Value,
-    context: PathContext<'_>,
-    (harness, event): (&str, &str),
-    evaluate: impl Fn(&Value) -> PreToolResultV1,
-) -> PreToolResultV1 {
-    // The sink that writes the file on the host exists only on macOS and
-    // Linux, and the rest runs contained only where contained entry is on.
-    if raw.minimum_action != "review" || raw.action.sensitive_target || !characterised(&raw) {
-        return raw;
-    }
-    let Some(command) = super::super::extract_generic_signals(payload)
-        .ok()
-        .and_then(|signals| signals.command)
-    else {
-        return raw;
-    };
-    let Some(parts) = split(&command).filter(|parts| lands_in_own_folder(&parts.script)) else {
-        return raw;
-    };
-    // A call that names its own folder is not entered here: the parts are
-    // judged and launched from the session's folder.
-    if payload.pointer("/tool_input/cwd").is_some()
-        || !serves(context.guard_home, harness, event, payload)
-    {
-        return raw;
-    }
-    let judged = |part: &str| {
-        let projected = super::super::payload_with_command(payload, &command, part);
-        (projected != *payload).then(|| evaluate(&projected))
-    };
-    let admitted = judged(&parts.write).is_some_and(|write| allowed(&write))
-        && judged(&parts.spelled).is_some_and(|rest| {
-            allowed(&rest)
-                || (rest.minimum_action == "sandbox-required"
-                    && rest.reason_code == REASON
-                    && rest.reason != super::REASON_TEXT
-                    && rest.reason != super::worktree::REASON_TEXT)
-        });
-    if !admitted {
-        return raw;
-    }
-    let mut result = raw;
-    mark_contained(&mut result);
-    result.reason = REASON_TEXT.into();
-    result
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use super::{lands_in_own_folder, split, REASON_TEXT};
 use crate::pretool::workspace_contained::entry::tests::guard_home;
-use crate::pretool::workspace_contained_tests::{controls, workspace, CONTAINED};
+use crate::pretool::workspace_contained_tests::{controls, workspace};
 use crate::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use guard_contracts::PreToolResultV1;
 
@@ -131,7 +131,7 @@ fn any_other_shape_is_not_split() {
 }
 
 #[test]
-fn a_script_written_to_the_temporary_folder_runs_contained() {
+fn a_script_written_to_the_temporary_folder_keeps_its_original_review() {
     let ws = workspace("written-quiet", true);
     std::fs::write(ws.join("notes.json"), "[1]\n").unwrap();
     let on = guard_home("written-quiet-on", &["omp"]);
@@ -165,18 +165,12 @@ fn a_script_written_to_the_temporary_folder_runs_contained() {
         ),
     ] {
         let result = decide("omp", &command, &ws, &on);
-        let parts = split(&command).unwrap();
-        let alone = [&parts.write, &parts.spelled].map(|part| {
-            let part = decide("omp", part, &ws, &on);
-            (part.minimum_action, part.reason_code, part.reason)
-        });
-        assert_eq!(result.reason_code, CONTAINED, "{command}\n{alone:?}");
-        assert_eq!(result.reason, REASON_TEXT, "{command}");
-        assert_ne!(
-            decide("omp", &command, &ws, &off).reason,
-            REASON_TEXT,
-            "{command}"
-        );
+        assert!(split(&command).is_some(), "{command}");
+        let before = decide("omp", &command, &ws, &off);
+        assert_eq!(before.minimum_action, "review", "{command}");
+        assert_eq!(result.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(result.reason_code, before.reason_code, "{command}");
+        assert_ne!(result.reason, REASON_TEXT, "{command}");
     }
     std::fs::remove_dir_all(&own).unwrap();
 }
