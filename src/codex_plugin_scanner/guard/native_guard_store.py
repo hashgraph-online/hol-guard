@@ -325,7 +325,9 @@ def native_guard_store_call(
             elif not valid_success or generation is not None:
                 raise _unavailable("native_guard_store_response_invalid")
             else:
-                payload = _validated_cloud_cli_status(payload, managed=args.get("managed"), now=args.get("generated_at"))
+                payload = _validated_cloud_cli_status(
+                    payload, managed=args.get("managed"), now=args.get("generated_at")
+                )
         except NativeGuardStoreUnavailable as error:
             if identity is not None:
                 native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)
