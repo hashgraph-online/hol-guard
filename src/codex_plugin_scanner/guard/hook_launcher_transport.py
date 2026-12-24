@@ -13,6 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TypedDict
 
+from .hook_launch_trace import LaunchTrace
 from .launcher_input_pipe import open_pipe_writer, write_to_pipe
 
 LAUNCHER_ARGS = ("hook-launch", "--stdin")
@@ -77,6 +78,7 @@ def exchange_launch(
     popen_options: Callable[[], PopenOptions],
     note_unknown_survivor: Callable[[], None],
     bounded_input: bool = False,
+    trace: LaunchTrace | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
     """Run one ``launch`` request: the answer (``None`` when none came) and whether the launcher started."""
     # For bounded writes, an incomplete JSON object is harmless even if
@@ -96,13 +98,20 @@ def exchange_launch(
         )
     except OSError:
         return None, False
+    if trace is not None:
+        trace.process = process
     chunks: list[bytes] = []
     answered = threading.Event()
 
     def read_answer() -> None:
         try:
             if process.stdout is not None:
-                chunks.append(process.stdout.read())
+                line = process.stdout.readline() if trace is not None else b""
+                while trace is not None and trace.take_line(line):
+                    line = process.stdout.readline()
+                chunks.append(line + process.stdout.read())
+                if trace is not None:
+                    trace.output_ended = True
         except (OSError, ValueError):
             pass
         finally:

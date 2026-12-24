@@ -1,0 +1,156 @@
+"""A launcher that stops answering never leaves its client refusing launches for good."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from codex_plugin_scanner.guard import codex_hook_launch_runtime as launch
+from codex_plugin_scanner.guard import hook_launcher_transport as transport
+from codex_plugin_scanner.guard.hook_launch_trace import LaunchTrace
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="the stand-in launcher is a POSIX script")
+
+_STARTING = '{"launch":"starting"}'
+_NATIVE = os.environ.get("HOL_GUARD_NATIVE_BINARY")
+
+
+@pytest.fixture(autouse=True)
+def _fresh_latch(monkeypatch: pytest.MonkeyPatch):
+    launch._HOOK_PROCESS_SURVIVORS.clear()
+    launch._LOST_LAUNCHES.clear()
+    # The shared fixtures serve every launch from the compiled runtime; these tests name their own.
+    monkeypatch.setattr(launch, "native_launcher_path", lambda launcher=None, **_: launcher and os.fspath(launcher))
+    monkeypatch.setattr(launch, "ANSWER_GRACE_SECONDS", 0.2)
+    monkeypatch.setattr(transport, "ANSWER_GRACE_SECONDS", 0.2)
+    yield
+    launch._HOOK_PROCESS_SURVIVORS.clear()
+    launch._LOST_LAUNCHES.clear()
+
+
+def _stuck_launcher(path: Path, *lines: str) -> str:
+    """A launcher that writes ``lines`` and never answers a launch."""
+    printed = "\n".join(f"echo '{line}'" for line in lines)
+    path.write_text(f"#!/bin/sh\n{printed}\nexec sleep 60\n", encoding="utf-8")
+    path.chmod(0o700)
+    return str(path)
+
+
+def _launch(launcher: str) -> launch.BoundedHookProcessResult:
+    return launch.run_isolated_hook_process(
+        ["true"],
+        input_text="",
+        cwd=Path.cwd(),
+        environment={"PATH": os.environ["PATH"]},
+        timeout_seconds=0.6,
+        launcher=launcher,
+    )
+
+
+def _group() -> subprocess.Popen[bytes]:
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+
+
+def test_a_launcher_that_died_before_starting_its_child_leaves_no_latch(tmp_path: Path) -> None:
+    result = _launch(_stuck_launcher(tmp_path / "launcher"))
+    assert (result.timed_out, result.containment_failed) == (True, False)
+    assert launch.hook_processes_contained()
+
+
+def test_a_lost_child_is_stopped_by_the_next_launch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    child = _group()
+    try:
+        started = f'{{"launch":"started","pid":{child.pid},"marker":"began"}}'
+        lost = _launch(_stuck_launcher(tmp_path / "launcher", _STARTING, started))
+        assert lost.containment_failed
+        asked: list[dict[str, object]] = []
+
+        def settle(operation: dict[str, object], **_kwargs: object) -> dict[str, object]:
+            asked.append(operation)
+            return {"stopped": [], "stopped_groups": [child.pid] if len(asked) > 1 else []}
+
+        monkeypatch.setattr(launch, "native_launcher_call", settle)
+        # Still running: the next launch is refused, but the one after is not.
+        assert launch._containment_failed(launcher="runtime")
+        assert not launch._containment_failed(launcher="runtime")
+        assert asked[0] == {
+            "op": "check_survivors",
+            "pids": [],
+            "groups": [{"pid": child.pid, "marker": "began"}],
+        }
+    finally:
+        child.kill()
+        child.wait()
+
+
+@pytest.mark.parametrize("ended", [None, "all", [1], [True]])
+def test_only_a_group_that_was_asked_about_is_dropped(monkeypatch: pytest.MonkeyPatch, ended: object) -> None:
+    process = subprocess.Popen(["true"])
+    process.wait()
+    lost = LaunchTrace(process=process, output_ended=True, starting=True, child_pid=731, child_marker="began")
+    assert launch._track_lost_launch(lost)
+    monkeypatch.setattr(launch, "native_launcher_call", lambda *_a, **_k: {"stopped": [], "stopped_groups": ended})
+    assert launch._containment_failed(launcher="runtime")
+    assert [lost] == launch._LOST_LAUNCHES
+
+
+def test_a_launcher_killed_while_starting_its_child_stays_latched(tmp_path: Path) -> None:
+    assert _launch(_stuck_launcher(tmp_path / "launcher", _STARTING)).containment_failed
+    assert not launch.hook_processes_contained()
+
+
+def test_a_launcher_that_is_still_exiting_is_read_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    process = subprocess.Popen(["sleep", "60"])
+    trace = LaunchTrace(process=process, output_ended=True)
+    assert launch._track_lost_launch(trace)
+    assert [trace] == launch._LOST_LAUNCHES
+    process.kill()
+    process.wait()
+    assert launch.hook_processes_contained()
+
+
+def test_a_windows_launchers_exit_ends_its_job() -> None:
+    process = subprocess.Popen(["true"])
+    process.wait()
+    started = LaunchTrace(windows_job=True, process=process, output_ended=True, starting=True, child_pid=731)
+    unknown = LaunchTrace(windows_job=True, process=process, output_ended=True, starting=True)
+    assert started.child_ended()
+    assert started.lost_group() is None
+    assert not unknown.child_ended()
+
+
+@pytest.mark.skipif(not _NATIVE, reason="needs the compiled runtime")
+def test_the_real_launcher_recovers_a_process_that_lost_one(tmp_path: Path) -> None:
+    """The reported failure: one lost launcher made every later helper launch fail."""
+    child = _group()
+    assert _NATIVE is not None
+    announced = launch.run_isolated_hook_process(
+        ["/bin/echo", "ready"],
+        input_text="",
+        cwd=tmp_path,
+        environment={},
+        timeout_seconds=10.0,
+        launcher=_NATIVE,
+    )
+    assert announced.stdout == "ready\n"
+    started = f'{{"launch":"started","pid":{child.pid},"marker":null}}'
+    assert _launch(_stuck_launcher(tmp_path / "launcher", _STARTING, started)).containment_failed
+    child.kill()
+    child.wait()
+    until = time.monotonic() + 10
+    while launch._containment_failed(launcher=_NATIVE) and time.monotonic() < until:
+        time.sleep(0.05)
+    again = launch.run_isolated_hook_process(
+        ["/bin/echo", "again"],
+        input_text="",
+        cwd=tmp_path,
+        environment={},
+        timeout_seconds=10.0,
+        launcher=_NATIVE,
+    )
+    assert (again.stdout, again.containment_failed) == ("again\n", False)

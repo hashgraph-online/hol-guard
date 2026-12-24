@@ -31,8 +31,10 @@ _ANSWER = {
 @pytest.fixture(autouse=True)
 def _clean_latch():
     launch._HOOK_PROCESS_SURVIVORS.clear()
+    launch._LOST_LAUNCHES.clear()
     yield
     launch._HOOK_PROCESS_SURVIVORS.clear()
+    launch._LOST_LAUNCHES.clear()
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, answer: dict[str, object]) -> launch.BoundedHookProcessResult:

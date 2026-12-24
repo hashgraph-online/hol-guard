@@ -28,6 +28,7 @@ import time
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
+from .codex_hook_launch_runtime import hook_processes_contained
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, NativePolicySnapshotError
 from .native_runtime import _run_native_process, native_bundled_helper_status, native_runtime_status
@@ -147,6 +148,9 @@ def commit_native_harness_postures(
         output_limit=_MAX_SIDECAR_BYTES,
     )
     reply = _strict_json_loads_v3(output.encode("utf-8")) if output is not None else None
+    if output is None and not hook_processes_contained():
+        # Nothing ran: an earlier helper of this process may still be running.
+        raise NativePolicySnapshotError("native_policy_snapshot_helper_refused")
     if reply == {"resident_changed": True}:
         raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")
     if reply != {"harness_postures": postures}:

@@ -74,6 +74,12 @@ def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path,
     response = '{"harness_postures":{}}'
     with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_posture_commit_failed"):
         posture_sidecar.commit_native_harness_postures(runtime, tmp_path, **options)
+    response = None
+    with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_posture_commit_failed"):
+        posture_sidecar.commit_native_harness_postures(runtime, tmp_path, **options)
+    monkeypatch.setattr(posture_sidecar, "hook_processes_contained", lambda: False)
+    with pytest.raises(NativePolicySnapshotError, match="native_policy_snapshot_helper_refused"):
+        posture_sidecar.commit_native_harness_postures(runtime, tmp_path, **options)
 
 
 def test_earlier_runtime_uses_bundled_posture_retirement_plan(tmp_path, monkeypatch):
