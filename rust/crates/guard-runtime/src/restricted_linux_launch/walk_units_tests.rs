@@ -43,7 +43,7 @@ fn units(root: &Path, unit_limit: usize, deadline: Instant) -> HashMap<CString, 
         trust: &trust,
         secrets: &SecretPathWalk::new(root),
     };
-    ahead(&folder, &bounds)
+    ahead(&folder, &bounds).units
 }
 
 /// The walk that takes subtrees over finds what one walk in line finds, in the same order.
@@ -95,4 +95,34 @@ fn a_subtree_that_is_not_complete_is_left_to_the_walk_of_the_folder() {
     assert!(!found.contains_key(c"unit-01"));
     assert!(!found.contains_key(c"alone.txt"));
     assert!(units(&root, 6, Instant::now()).is_empty(), "out of time");
+}
+
+/// A subtree that is too large is counted once. It is dropped as before, and one that the run
+/// cannot do without still fails the walk.
+#[test]
+fn a_subtree_that_is_too_large_is_not_counted_again() {
+    use crate::restricted_linux_launch::subtree_size::COUNTED;
+    let (_directory, root) = tree();
+    for index in 0..10 {
+        fs::write(root.join(format!("unit-01/part-0/{index}")), "synthetic").unwrap();
+    }
+    let granted =
+        |required: &[PathBuf]| collect_system_with_candidates(&root, 1_000, soon(), 1, 6, required);
+    COUNTED.take();
+    let (grants, _) = granted(&[]).unwrap();
+    assert_eq!(COUNTED.take(), Vec::<PathBuf>::new());
+    assert_eq!(grants.len(), (WALKERS * 3 - 1) * 3 + 1);
+    let dropped = root.join("unit-01");
+    assert!(grants.iter().all(|(path, ..)| !path.starts_with(&dropped)));
+    assert!(granted(&[dropped.join("part-0/file.txt")]).is_err());
+}
+
+/// The count holds for the folder it was made of, not for another one under its name.
+#[test]
+fn a_count_does_not_carry_over_to_another_folder_of_that_name() {
+    let mut ahead = Ahead::default();
+    ahead.oversize.insert(c"unit".to_owned(), (1, 2));
+    assert!(ahead.too_large(c"unit", (1, 2)));
+    assert!(!ahead.too_large(c"unit", (1, 3)));
+    assert!(!ahead.too_large(c"other", (1, 2)));
 }

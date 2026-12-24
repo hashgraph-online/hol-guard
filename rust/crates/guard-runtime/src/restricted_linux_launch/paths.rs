@@ -1,13 +1,13 @@
 //! Descriptor-rooted discovery without file reads, symlinks or hardlink aliases.
 use super::sealed_folders::{Shared, Tally, Trust};
-use super::walk_units::Unit;
+use super::walk_units::{Ahead, Unit};
 use super::BoundaryResult as Result;
 use guard_command::secret_path_walk::SecretPathWalk;
 use nix::dir::Dir;
 use nix::fcntl::{open, openat, AtFlags, OFlag};
 use nix::sys::stat::{fstatat, Mode};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::CString;
 use std::fs::File;
 use std::os::unix::ffi::OsStrExt;
@@ -306,9 +306,9 @@ pub(super) fn run(first: Frame, bounds: &Bounds) -> Result<Found> {
     let mut folders: Vec<Grant> = Vec::new();
     let mut names: Vec<(String, PathBuf)> = Vec::new();
     let mut checkpoint: Option<Checkpoint> = None;
-    let mut units = HashMap::new();
+    let mut ahead = Ahead::default();
     if lenient_depth == 1 {
-        units = super::walk_units::ahead(&stack[0], bounds);
+        ahead = super::walk_units::ahead(&stack[0], bounds);
     }
     loop {
         let unit_parent = lenient_depth > 0 && stack.len() == lenient_depth;
@@ -396,11 +396,7 @@ pub(super) fn run(first: Frame, bounds: &Bounds) -> Result<Found> {
         }
         if kind == libc::S_IFDIR {
             let identity = (metadata.st_dev as u64, metadata.st_ino as u64);
-            let unit = if unit_parent {
-                units.remove(name)
-            } else {
-                None
-            };
+            let unit = unit_parent.then(|| ahead.units.remove(name)).flatten();
             let unit = unit.filter(|(walked, unit): &Unit| {
                 *walked == identity && visited + buffered + unit.visited <= limit
             });
@@ -424,7 +420,8 @@ pub(super) fn run(first: Frame, bounds: &Bounds) -> Result<Found> {
             // which a subtree that is dropped in the end would waste.
             let skipped = |path: &Path, name: &str| protected(path, name, secrets).unwrap_or(true);
             if unit_parent
-                && super::subtree_size::exceeds(&file, &path, unit_limit, deadline, skipped)?
+                && (ahead.too_large(name, identity)
+                    || super::subtree_size::exceeds(&file, &path, unit_limit, deadline, skipped)?)
             {
                 if needed(&path, required) {
                     return Err(ENTRY_BUDGET);
@@ -482,7 +479,7 @@ pub(super) fn run(first: Frame, bounds: &Bounds) -> Result<Found> {
             }
             stack.push(child_frame);
             if stack.len() == lenient_depth {
-                units = super::walk_units::ahead(&stack[lenient_depth - 1], bounds);
+                ahead = super::walk_units::ahead(&stack[lenient_depth - 1], bounds);
             }
         } else if readable {
             grants.push((path, metadata.st_dev as u64, metadata.st_ino as u64));

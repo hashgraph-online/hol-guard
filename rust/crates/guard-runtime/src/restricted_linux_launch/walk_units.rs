@@ -19,8 +19,29 @@ const WALKERS: usize = 8;
 /// A walked subtree and the identity of its folder.
 pub(super) type Unit = ((u64, u64), Found);
 
-/// Every subtree of `folder` that could be walked, by name.
-pub(super) fn ahead(folder: &Frame, bounds: &Bounds) -> HashMap<CString, Unit> {
+/// What `one` learned about a subtree.
+enum Seen {
+    Walked(Unit),
+    /// This folder holds more entries than one subtree may.
+    Oversize((u64, u64)),
+}
+
+/// The subtrees of a folder that need no second look, by name.
+#[derive(Default)]
+pub(super) struct Ahead {
+    pub(super) units: HashMap<CString, Unit>,
+    pub(super) oversize: HashMap<CString, (u64, u64)>,
+}
+impl Ahead {
+    /// Whether the subtree `name`, still the folder `identity`, was counted as too large. The walk
+    /// drops it then, which grants less, so it is not counted a second time.
+    pub(super) fn too_large(&self, name: &CStr, identity: (u64, u64)) -> bool {
+        self.oversize.get(name) == Some(&identity)
+    }
+}
+
+/// Every subtree of `folder` that could be walked or counted.
+pub(super) fn ahead(folder: &Frame, bounds: &Bounds) -> Ahead {
     let names = folder.names.as_slice();
     let next = AtomicUsize::new(0);
     let work = || {
@@ -37,18 +58,25 @@ pub(super) fn ahead(folder: &Frame, bounds: &Bounds) -> HashMap<CString, Unit> {
         let helpers: Vec<_> = (1..names.len().min(WALKERS))
             .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
             .collect();
-        let mut found: HashMap<_, _> = work().into_iter().collect();
+        let mut found = work();
         for helper in helpers {
             // The walk of the folder does what a failed helper has not done.
             found.extend(helper.join().unwrap_or_default());
         }
-        found
+        let mut ahead = Ahead::default();
+        for (name, seen) in found {
+            match seen {
+                Seen::Walked(unit) => drop(ahead.units.insert(name, unit)),
+                Seen::Oversize(identity) => drop(ahead.oversize.insert(name, identity)),
+            }
+        }
+        ahead
     })
 }
 
 /// The subtree `name` of `folder`, or `None` when the walk of the folder has to decide.
 #[allow(clippy::unnecessary_cast)]
-fn one(folder: &Frame, name: &CStr, bounds: &Bounds) -> Option<Unit> {
+fn one(folder: &Frame, name: &CStr, bounds: &Bounds) -> Option<Seen> {
     let metadata = fstatat(&folder.file, name, AtFlags::AT_SYMLINK_NOFOLLOW).ok()?;
     let text = name.to_str().ok()?;
     let path = folder
@@ -65,7 +93,7 @@ fn one(folder: &Frame, name: &CStr, bounds: &Bounds) -> Option<Unit> {
     let skipped =
         |path: &std::path::Path, name: &str| protected(path, name, bounds.secrets).unwrap_or(true);
     if super::subtree_size::exceeds_shared(&file, &path, limit, bounds.deadline, skipped).ok()? {
-        return None;
+        return Some(Seen::Oversize(identity));
     }
     let bounds = Bounds {
         limit,
@@ -83,7 +111,7 @@ fn one(folder: &Frame, name: &CStr, bounds: &Bounds) -> Option<Unit> {
         )
     };
     let first = Frame::new(path, file, limit, bounds.deadline, tally).ok()?;
-    Some((identity, run(first, &bounds).ok()?))
+    Some(Seen::Walked((identity, run(first, &bounds).ok()?)))
 }
 
 #[cfg(test)]

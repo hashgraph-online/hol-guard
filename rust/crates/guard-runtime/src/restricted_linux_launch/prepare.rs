@@ -1,6 +1,8 @@
 //! Native discovery and one owner-only fixed-plan snapshot for bubblewrap.
 use super::plan::{Result, DIRECTORY, FILENAME};
 use super::sealed_folders::{remaining, Shared};
+use crate::contained_box_facts as facts;
+use guard_command::contained_stage_clock::{self as clock, Stage};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -27,8 +29,15 @@ const PHASES: [&str; 8] = [
     "native_budget_spent_after_plan_write",
 ];
 
-fn phase(step: usize) {
-    PHASE.store(step, Ordering::Relaxed);
+/// The stage timer of the current step. It holds no result and decides nothing.
+struct Steps(Option<clock::Timer>);
+impl Steps {
+    /// `step` is done and `stage` begins.
+    fn next(&mut self, step: usize, stage: Stage) {
+        PHASE.store(step, Ordering::Relaxed);
+        drop(self.0.take());
+        self.0 = Some(clock::start(stage));
+    }
 }
 
 /// The reason code for a preparation that ran out of budget in its current step.
@@ -135,7 +144,9 @@ pub(super) fn argv_with_system(
     fixed_files: &[&str],
     deadline: Instant,
 ) -> Result<Value> {
-    phase(0);
+    facts::preparing();
+    let mut steps = Steps(None);
+    steps.next(0, Stage::BoxPrograms);
     let input: Input =
         serde_json::from_value(value.clone()).map_err(|_| "Unexpected Linux execution profile.")?;
     if input.platform != "linux"
@@ -177,7 +188,7 @@ pub(super) fn argv_with_system(
         }
     }
     images.extend(loaders);
-    phase(1);
+    PHASE.store(1, Ordering::Relaxed);
     let system_roots: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -195,7 +206,9 @@ pub(super) fn argv_with_system(
     )?;
     let runtime_roots: Vec<PathBuf> =
         serde_json::from_value(runtime_value).map_err(|_| "Invalid Linux runtime roots.")?;
-    phase(2);
+    steps.next(2, Stage::BoxWorkspaceIndex);
+    let home = crate::claude_hook_bridge::home_directory();
+    facts::runtime_roots(&runtime_roots, &input.workspace, home.as_deref());
     let mut mounts: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -216,7 +229,7 @@ pub(super) fn argv_with_system(
         &records_read,
     )?;
     admit(workspace_files, &mut indexed, &mut candidates);
-    phase(3);
+    steps.next(3, Stage::BoxSystemIndex);
     // What the run cannot start without: the executables with their loaders, and the runtime
     // folders. A system folder is never partly granted over one of these.
     let required: Vec<PathBuf> = images
@@ -241,7 +254,7 @@ pub(super) fn argv_with_system(
         list_roots.push(walk.root.clone());
         mounts.push(walk.root);
     }
-    phase(4);
+    steps.next(4, Stage::BoxMappings);
     let mut files: Vec<_> = fixed_files
         .iter()
         .map(PathBuf::from)
@@ -292,7 +305,7 @@ pub(super) fn argv_with_system(
         &write_roots,
         &mounts,
     )?;
-    phase(5);
+    PHASE.store(5, Ordering::Relaxed);
     let mut module_roots = super::discovery::module_roots(&runtime_roots, &system_roots);
     module_roots.extend(super::discovery::borrowed_packages(&input.read_only_roots));
     let mut records = guard_command::restricted_pytest::mapping_evidence(
@@ -304,7 +317,9 @@ pub(super) fn argv_with_system(
         deadline,
     )
     .map_err(|_| "Linux runtime evidence could not be admitted.")?;
-    phase(6);
+    steps.next(6, Stage::BoxPlan);
+    let sizes = records.as_array().into_iter().flatten();
+    facts::mapped(sizes.filter_map(|record| record["identity"][2].as_u64()));
     for record in records
         .as_array_mut()
         .ok_or("Invalid executable mapping evidence.")?
@@ -387,7 +402,7 @@ pub(super) fn argv_with_system(
         .open(&snapshot)
         .map_err(|_| "Linux execution snapshot could not be created.")?;
     super::index_snapshot::write_bytes(&mut file, &raw, deadline)?;
-    phase(7);
+    PHASE.store(7, Ordering::Relaxed);
     let result = super::argv::compose(
         &input.backend_executable,
         &input.workspace,

@@ -48,6 +48,11 @@ fn every_stage_is_listed_in_run_order_even_with_no_runs() {
             "protected_name_search",
             "root_and_grant_checks",
             "cache_seeding",
+            "box_programs",
+            "box_workspace_index",
+            "box_system_index",
+            "box_mappings",
+            "box_plan",
             "spawn",
             "sink_receipt",
             "teardown",
@@ -147,7 +152,7 @@ fn the_json_rows_and_the_text_hold_counts_and_microseconds_only() {
         INSIDE,
     );
     let rows = to_json(&summaries(&connection, SINCE, UNTIL).unwrap());
-    assert_eq!(rows.as_array().unwrap().len(), 8);
+    assert_eq!(rows.as_array().unwrap().len(), 13);
     assert_eq!(
         rows[0],
         json!({"stage": "decision", "runs": 1, "intervals": 1, "p50Us": 1_234, "p95Us": 1_234})

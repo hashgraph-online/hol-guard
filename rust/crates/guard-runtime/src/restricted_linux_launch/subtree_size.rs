@@ -14,6 +14,12 @@ use std::time::Instant;
 const COUNTERS: usize = 4;
 const MINIMUM_FOLDERS: usize = 32;
 
+#[cfg(test)]
+thread_local! {
+    /// The subtrees this thread counted alone, so a test can tell a second count from none.
+    pub(super) static COUNTED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// What one folder says about the subtree.
 enum Seen {
     /// The folders in it, relative to the subtree, which are still to be counted.
@@ -80,6 +86,8 @@ pub(super) fn exceeds(
     deadline: Instant,
     skipped: impl Fn(&Path, &str) -> bool,
 ) -> Result<bool> {
+    #[cfg(test)]
+    COUNTED.with_borrow_mut(|counted| counted.push(folder.to_path_buf()));
     let mut pending = vec![PathBuf::from(".")];
     let seen = AtomicUsize::new(0);
     while let Some(below) = pending.pop() {
