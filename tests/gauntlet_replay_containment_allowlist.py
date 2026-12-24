@@ -55,6 +55,11 @@ CONTAINED_OK_CASES = {
     # workspace, so the contained run reaches nothing, and the case pins the rejection
     # rather than an approval prompt an in-worktree write would never raise.
     "neg-cut-without-selection",
+    # Committed text used as program text, evaluated from a pipe or saved as a module the
+    # next interpreter imports: Python code stays in the box, where a contained run reaches no
+    # network, home or credential. The scratch-file reader must never turn either into a host run.
+    "neg-git-show-into-module-before-python-filter",
+    "neg-git-show-into-python-evaluating-it",
     # A service log read under the daemon: a contained run reaches no daemon socket,
     # so no log content leaves the sandbox.
     "neg-docker-compose-logs-service",
