@@ -14,8 +14,9 @@ import sys
 import zipfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from native_wheel_metadata import PREFIX, binding
+# The repository root, not scripts/: there, scripts/ci would hide the ci package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.native_wheel_metadata import PREFIX, binding
 
 
 def matching_wheel(directory: Path, *, source_sha: str, engine: str) -> Path | None:

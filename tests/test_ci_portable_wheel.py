@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -65,6 +67,13 @@ def test_missing_ambiguous_or_damaged_wheels_are_built_again(tmp_path: Path) -> 
     _wheel(tmp_path / NAME)
     _wheel(tmp_path / NAME.replace("1.0.0", "1.0.1"))
     assert find(tmp_path) is None
+
+
+def test_loading_the_helper_keeps_the_ci_package_importable() -> None:
+    root = Path(portable_wheel.__file__).resolve().parents[2]
+    code = "import scripts.ci.portable_wheel, ci.gauntlet"
+    result = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
 
 
 def test_only_ordinary_pull_requests_use_the_linux_wheel() -> None:
