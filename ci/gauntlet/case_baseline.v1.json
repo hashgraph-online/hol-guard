@@ -7412,6 +7412,16 @@
     "expectation": "allow",
     "sha256": "2739c9667efbd5122c11ce4b81cb5cae7923d309217577a5192b24938787580d"
    },
+   "omp-native-github-reads-behind-a-setting": {
+    "expectation": "allow",
+    "sha256": "49bf5b5e85a3dbac3788b8d375267bc46af2ae9b1760f5c8d9519d15d2b625b8",
+    "edits": [
+     {
+      "sha256": "061542c6839ac7831a3491b1f75c68e89dec0112ef42a3cd4cc602f5f6dd04d5",
+      "reason": "The GitHub CLI may be signed out where the scenario runs, so its commands may answer with a failure."
+     }
+    ]
+   },
    "omp-native-shell-script-after-a-plain-setting": {
     "expectation": "allow",
     "sha256": "df759a5b62ca2873b1fd3a8ac07b571d2a6ef7dd7d908177d7cd8756b6696e37"
