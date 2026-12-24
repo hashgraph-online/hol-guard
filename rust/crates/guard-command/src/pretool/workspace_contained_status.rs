@@ -12,8 +12,56 @@ use std::borrow::Cow;
 /// Commands that open no file and run no program named by their operands.
 const REPORTERS: &[&str] = &["echo", "printf", "exit", "[", "test"];
 
+/// Every name a workspace run exports with a value the sandbox chose. The list
+/// stands here, not beside the code that sets them, because that code is built
+/// only where a sandbox exists; a test there holds the two together.
+const SET_BY_THE_SANDBOX: &[&str] = &[
+    "BUN_INSTALL_CACHE_DIR",
+    "CARGO_HOME",
+    "CARGO_NET_OFFLINE",
+    "COREPACK_DEFAULT_TO_LATEST",
+    "COREPACK_ENABLE_AUTO_PIN",
+    "COREPACK_ENABLE_DOWNLOAD_PROMPT",
+    "COREPACK_ENABLE_NETWORK",
+    "COREPACK_HOME",
+    "DENO_DIR",
+    "GOCACHE",
+    "GOMODCACHE",
+    "GOPATH",
+    "GOPROXY",
+    "GOTOOLCHAIN",
+    "GRADLE_USER_HOME",
+    "HOME",
+    "MAVEN_ARGS",
+    "MAVEN_OPTS",
+    "MAVEN_USER_HOME",
+    "PATH",
+    "PIP_CACHE_DIR",
+    "PWD",
+    "PYTHONNOUSERSITE",
+    "PYTHONPYCACHEPREFIX",
+    "RUFF_CACHE_DIR",
+    "RUSTUP_HOME",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "UV_CACHE_DIR",
+    "XDG_CACHE_HOME",
+    "YARN_CACHE_FOLDER",
+    "npm_config_cache",
+    "npm_config_store_dir",
+];
+
+/// Whether a workspace run exports `name` with a value the sandbox chose. The
+/// shell passes a new value of an exported name to every later command, so a
+/// step that sets one of these replaces that choice for the rest of the run.
+pub(crate) fn set_by_the_sandbox(name: &str) -> bool {
+    SET_BY_THE_SANDBOX.contains(&name)
+}
+
 /// The variable `segment` sets when it does nothing but keep the last exit
-/// status.
+/// status. A name the sandbox sets itself is refused: the number would replace
+/// the sandbox's own value for every later command.
 pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
     let text = segment.text.trim();
     (segment.executable.is_none()
@@ -22,6 +70,7 @@ pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
         && crate::pretool::generic::chain_literals::shell_variable::saves_exit_status(text))
     .then(|| text.split_once('='))?
     .map(|(name, _)| name)
+    .filter(|name| !set_by_the_sandbox(name))
 }
 
 /// Whether `segment` starts no program and leaves every other command as it
@@ -49,7 +98,7 @@ pub(super) fn only_binds(model: &CanonicalCommandV1, segment: &CommandSegmentV1)
                 // itself would stay and count as a mention.
                 let rest = model.normalized_text.replacen(text, " ", 1);
                 segment.environment_names.iter().all(|name| {
-                    !crate::restricted_pytest::set_by_the_box(name)
+                    !set_by_the_sandbox(name)
                         && !crate::pretool::generic::chain_literals::unused::mentions(&rest, name)
                 })
             })

@@ -171,7 +171,10 @@ fn a_name_the_sandbox_sets_keeps_the_step_unread() {
         "GOPROXY=direct; python3 src/a.py",
         "CARGO_NET_OFFLINE=false; python3 src/a.py",
         "A=1 UV_CACHE_DIR=.cache; python3 src/a.py",
+        "UV_CACHE_DIR=$?; uv run pytest",
+        "HOME=$?; python3 src/a.py",
     ] {
         assert!(!first_step_only_binds(command), "{command}");
     }
+    assert!(first_step_only_binds("rc=$?; python3 src/a.py"));
 }

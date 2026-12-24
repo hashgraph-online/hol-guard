@@ -282,7 +282,7 @@ pub use contained::planned_route_argv;
 pub(crate) use contained::{contained_runtime_refused, ContainedRuntime};
 pub use denial_tag::{is_denial_tag, DENIAL_TAG_PREFIX};
 pub(crate) use derived_roots::declared as declared_roots;
-pub(crate) use environment::{box_caches, set_by_the_box};
+pub(crate) use environment::box_caches;
 /// The runtime proves the Git executable, so it hands its own trust check in.
 pub use git_plan::{prepare_git, GitBinaryTrust};
 pub(crate) use launch_roots::{launches_outside_exec_roots, linked_checkout};

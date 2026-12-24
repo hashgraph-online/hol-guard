@@ -133,7 +133,7 @@ pub(super) mod sibling;
 mod started;
 pub(super) use started::WRAPPERS;
 #[path = "workspace_contained_status.rs"]
-mod status;
+pub(crate) mod status;
 #[path = "workspace_contained_vendored.rs"]
 mod vendored;
 #[path = "workspace_contained_windows_chain.rs"]
