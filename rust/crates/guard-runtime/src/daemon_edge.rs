@@ -22,6 +22,8 @@ mod auth;
 mod http;
 #[path = "daemon_edge_library.rs"]
 mod library;
+#[path = "daemon_edge_publication_watch.rs"]
+mod publication_watch;
 pub(crate) use library::legacy as legacy_library_evidence;
 #[path = "daemon_edge_lifecycle.rs"]
 pub(crate) mod lifecycle;

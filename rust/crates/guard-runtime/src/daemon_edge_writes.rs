@@ -735,7 +735,10 @@ fn control_post(
             config.user_home.as_deref().unwrap_or_default(),
         );
         return Some(match answer {
-            Some(body) => (200, body, caller.cors_origin, false),
+            Some(mut body) => {
+                crate::daemon_edge::publication_watch::repair(config.guard_home(), &mut body);
+                (200, body, caller.cors_origin, false)
+            }
             None => (DROPPED, Value::Null, caller.cors_origin, false),
         });
     }
