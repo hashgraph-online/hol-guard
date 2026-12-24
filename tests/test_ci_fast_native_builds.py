@@ -200,29 +200,46 @@ exit {error}
 
 @pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
 def test_the_open_session_of_a_crate_cannot_be_removed(tmp_path: Path) -> None:
-    """rustc removes a session only after it opened the lock file of that session to write."""
+    """rustc opens the lock file of a session to write, both to remove it and to reuse it later."""
     state = tmp_path / "incremental"
     for crate in ("big-1", "other-1"):
         (state / crate).mkdir(parents=True)
     (state / "big-1/s-old.lock").touch()
     compiler = tmp_path / "rustc"
+    # The second round stands for a crate of the same name that ended and gave the file back.
     compiler.write_text(
         f"""#!/bin/sh
 cd "{state}"
 exec 3<>big-1/s-new.lock
 touch other-1/s-new.lock
-tries=0
-while [ -n "$(find big-1/s-new.lock -perm -200)" ] && [ $tries -lt 100 ]; do sleep 0.1; tries=$((tries + 1)); done
-echo held >&3
+for round in 1 2; do
+  chmod 600 big-1/s-new.lock
+  tries=0
+  while [ -n "$(find big-1/s-new.lock -perm -200)" ] && [ $tries -lt 100 ]; do sleep 0.1; tries=$((tries + 1)); done
+  find . -name "*.lock" ! -perm -200 >&3
+done
 """,
         encoding="utf-8",
     )
     compiler.chmod(0o755)
     command = [str(compiler), "--crate-name", "big", "-C", f"incremental={state}"]
     subprocess.run([sys.executable, str(RETRY), *command], check=True)
-    modes = {str(lock.relative_to(state)): lock.stat().st_mode & 0o200 for lock in state.glob("*/*.lock")}
-    assert modes == {"big-1/s-old.lock": 0o200, "big-1/s-new.lock": 0, "other-1/s-new.lock": 0o200}
-    assert (state / "big-1/s-new.lock").read_text(encoding="utf-8") == "held\n"
+    assert (state / "big-1/s-new.lock").read_text(encoding="utf-8") == "./big-1/s-new.lock\n" * 2
+    assert all(lock.stat().st_mode & 0o200 for lock in state.glob("*/*.lock"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+def test_the_compiler_wrapper_ends_when_nobody_reads_its_messages(tmp_path: Path) -> None:
+    compiler = tmp_path / "rustc"
+    compiler.write_text("#!/bin/sh\nsleep 0.5\necho warning >&2\n", encoding="utf-8")
+    compiler.chmod(0o755)
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        result = subprocess.run([sys.executable, str(RETRY), str(compiler)], stderr=writer, timeout=30)
+    finally:
+        os.close(writer)
+    assert result.returncode != 0
 
 
 def test_pull_requests_and_main_share_the_dependency_cache_key() -> None:

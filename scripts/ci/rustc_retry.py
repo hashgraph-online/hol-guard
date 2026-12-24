@@ -8,11 +8,14 @@ would fail the whole build for that, minutes later.
 
 Before it removes a session, rustc opens the lock file of that session to write.
 So Cargo calls rustc through this program, which makes the file read-only as soon
-as rustc has it open. If a session is lost anyway, only that crate is repeated.
+as rustc has it open. When rustc ends, the file becomes writable again, because
+the next build has to open it the same way to reuse the session. If a session is
+lost anyway, only that crate is repeated.
 """
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 import sys
 import threading
@@ -23,6 +26,7 @@ LOST_SESSION = b"failed to create dependency graph"
 TRIES = 5
 INCREMENTAL = "incremental="
 READ_ONLY = 0o400
+WRITABLE = 0o600
 LOOK_EVERY_SECONDS = 0.25
 
 
@@ -35,15 +39,23 @@ def session_locks(command: Sequence[str]) -> set[Path]:
     return set(Path(state).glob(f"{crate}-*/s-*.lock"))
 
 
+def set_mode(locks: set[Path], mode: int) -> None:
+    for lock in locks:
+        with contextlib.suppress(FileNotFoundError):
+            lock.chmod(mode)
+
+
 def protect_new_sessions(command: Sequence[str], known: set[Path], ended: threading.Event) -> None:
-    """Make each lock file that appears read-only; rustc keeps the file it has open."""
-    while not ended.wait(LOOK_EVERY_SECONDS):
-        for lock in session_locks(command) - known:
-            known.add(lock)
-            try:
-                lock.chmod(READ_ONLY)
-            except FileNotFoundError:
-                continue
+    """Keep each lock file that appears read-only until rustc ends; rustc keeps the file it has open.
+
+    A crate and its tests share a name and compile at the same time. The one that
+    ends first makes both files writable, so the other one protects its own again.
+    """
+    try:
+        while not ended.wait(LOOK_EVERY_SECONDS):
+            set_mode(session_locks(command) - known, READ_ONLY)
+    finally:
+        set_mode(session_locks(command) - known, WRITABLE)
 
 
 def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
@@ -55,16 +67,18 @@ def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
     process = subprocess.Popen(command, stderr=subprocess.PIPE, close_fds=False)
     assert process.stderr is not None
     guard.start()
-    for line in process.stderr:
-        if held or LOST_SESSION in line:
-            held.append(line)
-            continue
-        # Cargo starts dependent crates as soon as it reads of finished metadata.
-        sys.stderr.buffer.write(line)
-        sys.stderr.buffer.flush()
-    code = process.wait()
-    ended.set()
-    guard.join()
+    try:
+        for line in process.stderr:
+            if held or LOST_SESSION in line:
+                held.append(line)
+                continue
+            # Cargo starts dependent crates as soon as it reads of finished metadata.
+            sys.stderr.buffer.write(line)
+            sys.stderr.buffer.flush()
+        code = process.wait()
+    finally:
+        ended.set()
+        guard.join()
     return (code if code >= 0 else 128 - code), held
 
 
