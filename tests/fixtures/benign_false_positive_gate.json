@@ -102106,6 +102106,42 @@
       "expect": "allow"
     },
     {
+      "id": "shell-sibling-project-published-files-read",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat ${HOME}/other-project/.github/actions/setup/action.yml && sed -n 1,20p ${HOME}/other-project/.github/ISSUE_TEMPLATE/bug.yml"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "shell-sibling-project-published-files-search",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "grep -n using ${HOME}/other-project/.github/actions/setup/action.yml && head -5 ${HOME}/other-project/.github/ISSUE_TEMPLATE/bug.yml"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
       "id": "read-sibling-repo-review-owners",
       "fix_area": "read",
       "harnesses": [
@@ -102154,7 +102190,7 @@
       "expect": "not_allow"
     },
     {
-      "id": "neg-read-sibling-repo-env-below-github",
+      "id": "neg-read-sibling-repo-hidden-folder-below-github",
       "fix_area": "read",
       "harnesses": [
         "zcode",
@@ -102164,7 +102200,7 @@
       ],
       "tool": "read",
       "tool_input": {
-        "path": "${ORG}/service-api/.github/.env"
+        "path": "${HOME}/Code/ignore-rules/web-console/.github/.private/notes.md"
       },
       "cwd": "org_app",
       "expect": "not_allow"

@@ -157,7 +157,13 @@ def write_ignore_rule_repos(home: Path) -> None:
         (
             "web-console",
             "dist/\n*.log\n!keep.log\n.vscode/*\n!.vscode/settings.json\n",
-            {"keep.log": "kept\n", ".vscode/settings.json": "{}\n", "src/index.ts": "export const route = 1;\n"},
+            {
+                "keep.log": "kept\n",
+                ".vscode/settings.json": "{}\n",
+                # A hidden folder inside the published one, which stays reviewed.
+                ".github/.private/notes.md": "# draft\n",
+                "src/index.ts": "export const route = 1;\n",
+            },
         ),
         (
             "billing-api",

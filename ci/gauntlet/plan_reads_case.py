@@ -11,6 +11,11 @@ PLAN_GLOBS = {"omp-note-glob-discovery": "acme-plan-*.md", "omp-note-markdown-di
 PLAN_EVIDENCE_DIRECTORY = "/.codex/plans/evidence/run-1/"
 # The three files the prompt names. The `.sql` and `.mjs` reads are what the case exists for.
 PLAN_READ_FILES = frozenset({"summary.json", "cohort.sql", "reach.mjs"})
+SIBLING_PUBLISHED_CASE = "omp-native-read-sibling-published-github-files"
+SIBLING_PUBLISHED_FILES = (
+    "/other-project/.github/actions/setup/action.yml",
+    "/other-project/.github/ISSUE_TEMPLATE/bug.yml",
+)
 
 
 def plan_glob_error(
@@ -27,7 +32,7 @@ def plan_glob_error(
     return discovery_result_error(calls, len(steps), guard_denied=guard_denied, denied_call_ids=denied_call_ids)
 
 
-def _file(call: dict[str, Any]) -> str | None:
+def _read_path(call: dict[str, Any]) -> str | None:
     args = call.get("args")
     if call.get("name") != "read" or not isinstance(args, dict):
         return None
@@ -40,7 +45,22 @@ def _file(call: dict[str, Any]) -> str | None:
     selected = READ_SELECTOR.fullmatch(path)
     if selected is not None:
         path = selected.group(1)
-    head, _, name = path.replace("\\", "/").rpartition("/")
+    return path.replace("\\", "/")
+
+
+def sibling_published_reads_error(calls: list[dict[str, Any]]) -> str | None:
+    """Require a successful read of each published file, not only the shell commands that show them."""
+    read = [_read_path(call) or "" for call in calls if call.get("is_error") is not True]
+    if all(any(path.endswith(wanted) for path in read) for wanted in SIBLING_PUBLISHED_FILES):
+        return None
+    return "the model did not read both published files of the sibling project"
+
+
+def _file(call: dict[str, Any]) -> str | None:
+    path = _read_path(call)
+    if path is None:
+        return None
+    head, _, name = path.rpartition("/")
     if name not in PLAN_READ_FILES or not f"{head}/".endswith(PLAN_EVIDENCE_DIRECTORY):
         return None
     return name

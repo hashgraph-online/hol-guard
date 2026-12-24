@@ -4084,7 +4084,13 @@
    },
    "omp-native-read-sibling-published-github-files": {
     "expectation": "allow",
-    "sha256": "46ac476a446bb36f58d4c81010d969e06c935d09c9e9e01c0ce7f680ec76c3eb"
+    "sha256": "46ac476a446bb36f58d4c81010d969e06c935d09c9e9e01c0ce7f680ec76c3eb",
+    "edits": [
+     {
+      "sha256": "069114c976f9d0da086f4687dae88ce773be7eeed43dba367a37ced2fe97f7d9",
+      "reason": "Second command now fails when either read fails"
+     }
+    ]
    },
    "omp-native-grep-and-glob-in-a-home-skill-folder": {
     "expectation": "allow",
@@ -9910,6 +9916,10 @@
    {
     "sha256": "208654ba9a4456dc3502afb7a98dcf1cd28d08e4b2d1f3cd7acf9e62e7001b72",
     "reason": "Require the borrowed-dependency search to reach the borrowing worktree"
+   },
+   {
+    "sha256": "eea678fbdadc402330b1aa27557ed10f81a6adbb99d3c0dd97a48b447a726a5a",
+    "reason": "The sibling checkout case now needs a read of each published file"
    }
   ]
  }
