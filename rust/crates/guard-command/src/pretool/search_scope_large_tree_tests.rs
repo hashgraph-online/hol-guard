@@ -7,7 +7,10 @@
 //! fraction of the hook's time. The count refused it all the same, so every
 //! `Grep` at its root waited for a person.
 
-use super::{begin_submission_budget, clear_include_scope_budget, content_walk_proven};
+use super::{
+    begin_submission_budget, clear_include_scope_budget, content_walk_proven, entry_allowance,
+    MAX_NAME_SCOPE_ENTRIES, MAX_SCOPE_ENTRIES,
+};
 use crate::pretool::git_probe::HOOK_RESERVE;
 use crate::pretool::search::{take_walks, with_walk_memo};
 use crate::pretool::search_scope_filter::SearchFilter;
@@ -31,6 +34,10 @@ struct Project {
 
 impl Project {
     fn new(name: &str) -> Self {
+        Self::with_folders(name, FOLDERS)
+    }
+
+    fn with_folders(name: &str, folders: usize) -> Self {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../target")
             .join(format!("guard-large-grep-{name}-{}", std::process::id()));
@@ -39,7 +46,7 @@ impl Project {
         // Its own repository, so the ignore files of the checkout these tests
         // are built in do not hide the project's files from the walk.
         fs::create_dir_all(folder.join(".git")).unwrap();
-        for number in 0..FOLDERS {
+        for number in 0..folders {
             let pages = folder.join(format!("pages-{number:02}"));
             fs::create_dir_all(&pages).unwrap();
             for page in 0..FILES_PER_FOLDER {
@@ -200,4 +207,33 @@ fn one_submission_walks_a_large_project_once() {
             .count();
         assert_eq!(content, 1, "{walks:?}");
     });
+}
+
+/// The larger count is a total. Checkouts below the root must not multiply
+/// it, and still get the plain count they always had.
+#[test]
+fn nested_checkouts_do_not_multiply_the_larger_count() {
+    let raised = |nested| entry_allowance(Some(MAX_NAME_SCOPE_ENTRIES), false, nested);
+    for nested in 0..=4 {
+        assert_eq!(raised(nested), MAX_NAME_SCOPE_ENTRIES, "{nested}");
+    }
+    for nested in 0..=8 {
+        let plain = entry_allowance(None, false, nested);
+        assert_eq!(plain, MAX_SCOPE_ENTRIES * (nested + 1), "{nested}");
+        assert!(raised(nested) >= plain, "{nested}");
+        assert_eq!(
+            entry_allowance(None, true, nested),
+            MAX_NAME_SCOPE_ENTRIES * (nested + 1),
+            "{nested}"
+        );
+    }
+}
+
+/// An empty folder has no entry to check the clock at.
+#[test]
+fn an_empty_folder_out_of_time_stays_unproven() {
+    let project = Project::with_folders("empty", 0);
+    fs::remove_dir(project.folder.join(".git")).unwrap();
+    assert!(project.walk(Some(Instant::now() + AMPLE)));
+    assert!(!project.walk(Some(Instant::now() + HOOK_RESERVE / 2)));
 }

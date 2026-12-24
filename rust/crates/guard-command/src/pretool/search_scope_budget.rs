@@ -12,6 +12,27 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+/// The entries a content walk may inspect with no clock to bound it.
+pub(super) const MAX_SCOPE_ENTRIES: usize = 20_000;
+/// A names-only walk checks only entry metadata and links, never contents,
+/// so it may cover an ordinary mid-size repository in full. A content walk
+/// checks little more, and may too while the hook's clock bounds it.
+pub(super) const MAX_NAME_SCOPE_ENTRIES: usize = 100_000;
+
+/// The entries a walk may inspect once it has entered `nested` checkouts.
+///
+/// Each checkout brings a plain count of its own. A count the caller raised,
+/// `raised`, is a total: checkouts below the root lift it only when their
+/// plain counts add up to more.
+pub(super) fn entry_allowance(raised: Option<usize>, names: bool, nested: usize) -> usize {
+    let plain = if names {
+        MAX_NAME_SCOPE_ENTRIES
+    } else {
+        MAX_SCOPE_ENTRIES
+    };
+    raised.unwrap_or(plain).max(plain * (nested + 1))
+}
+
 /// The wall clock every include walk in one evaluation may spend between
 /// them.
 ///
