@@ -7422,6 +7422,10 @@
      }
     ]
    },
+   "omp-native-shell-script-after-a-plain-setting": {
+    "expectation": "allow",
+    "sha256": "df759a5b62ca2873b1fd3a8ac07b571d2a6ef7dd7d908177d7cd8756b6696e37"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"

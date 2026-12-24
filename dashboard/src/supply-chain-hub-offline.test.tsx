@@ -12,8 +12,6 @@ function assert(condition: unknown, message: string): asserts condition {
 const actions = {
   onReconnectSession: () => {},
   onRefreshRuntime: () => {},
-  onOpenInbox: () => {},
-  onOpenSettings: () => {},
 };
 
 function render(runtime: Parameters<typeof RuntimeGate>[0]["runtime"]): string {
@@ -25,13 +23,13 @@ function render(runtime: Parameters<typeof RuntimeGate>[0]["runtime"]): string {
 }
 
 const offline = render({ kind: "error", message: "Failed to fetch" });
-assert(offline.includes("connect to Guard."), "an unreachable daemon names the problem instead of a blank page");
-assert(offline.includes("Retry connection"), "an unreachable daemon offers to retry the connection");
+assert(offline.includes("Reconnecting to Guard"), "an unreachable daemon names the problem instead of a blank page");
+assert(offline.includes("Trying again in 2 seconds."), "an unreachable daemon is retried without a click");
 assert(!offline.includes("hub-marker"), "the hub is not rendered without a snapshot");
 
 const signedOut = render({ kind: "error", message: "unauthorized (401)" });
-assert(signedOut.includes("needs a signed session"), "a lost session says so instead of claiming Guard is down");
-assert(signedOut.includes("Reconnect"), "a lost session offers Reconnect");
+assert(signedOut.includes("Signing this window back in"), "a lost session says so instead of claiming Guard is down");
+assert(!signedOut.includes("<button"), "a lost session signs in again before it offers a button");
 
 assert(render({ kind: "loading" }).includes("loading-marker"), "the first load shows the loading state");
 assert(
