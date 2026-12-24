@@ -95,7 +95,9 @@ pub(super) fn rejudge(
     if judged.minimum_action == "sandbox-required"
         && !super::chain_literals::launch::launches_as_judged(&judged, &command, context)
     {
-        return super::chain_literals::launch::reviewed(judged);
+        // No raw launch proof: keep the terminal refusal rather than offer
+        // an ordinary approval without required containment.
+        return raw;
     }
     judged
 }
