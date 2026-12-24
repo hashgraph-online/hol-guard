@@ -14,7 +14,24 @@ const ROUTES: &[&str] = &[
     "app/routes/$user/index.tsx",
 ];
 
-fn checkout() -> PathBuf {
+/// A checkout below the build folder that is removed when the test ends.
+struct Checkout(PathBuf);
+
+impl std::ops::Deref for Checkout {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Checkout {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn checkout() -> Checkout {
     let nonce = FIXTURE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../target")
@@ -22,7 +39,9 @@ fn checkout() -> PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
-    PathBuf::from(root.to_str().unwrap().trim_start_matches(r"\\?\"))
+    Checkout(PathBuf::from(
+        root.to_str().unwrap().trim_start_matches(r"\\?\"),
+    ))
 }
 
 fn write(root: &Path, name: &str) {

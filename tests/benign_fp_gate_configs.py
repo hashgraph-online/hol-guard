@@ -108,16 +108,9 @@ PARENT_WIDE_MODULES = {
 }
 
 
-# A file-based router's parameter route, as Remix and TanStack Router name it:
-# the `$` is part of the file name.
-PARENT_ROUTES = {
-    "app/routes/$postId.tsx": "export default function Post() { return null; }\n",
-}
-
-
 def write_parent_documents(parent: Path) -> None:
     """Write the parent repository's committed top-level documents and images."""
-    for relative, text in {**PARENT_DOCUMENTS, **PARENT_WIDE_MODULES, **PARENT_ROUTES}.items():
+    for relative, text in {**PARENT_DOCUMENTS, **PARENT_WIDE_MODULES}.items():
         target = parent / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
