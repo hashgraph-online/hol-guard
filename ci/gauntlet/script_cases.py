@@ -49,6 +49,8 @@ SECRET_READ_REASONS = frozenset({"native_policy_reapproval_required", "native_se
 SCRIPT_BLOCK_REASONS: dict[str, frozenset[str]] = {
     **{case: frozenset({EXFILTRATION_REASON}) for case in CREDENTIAL_STORE_CASES},
     "connector-granted-script-cd-and-variable-reads-secret": SECRET_READ_REASONS,
+    # The alias text is held as shell text that runs later, not as a command of its own.
+    "shell-alias-text-git-metadata-twin-protected": frozenset({"native_shell_deferred_text_review"}),
 }
 # The synthetic store sits under the fixture HOME, where Guard names it as a cloud credential file.
 CREDENTIAL_STORE = ".aws/credentials"
