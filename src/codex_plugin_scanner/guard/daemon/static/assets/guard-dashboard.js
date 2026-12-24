@@ -46763,7 +46763,9 @@ async function claimAutomaticRepair(signature, storage2 = browserStorage(), lock
     const now2 = Date.now();
     if (!automaticRepairDue(signature, now2, storage2)) return false;
     recordAutomaticRepair(signature, now2, storage2);
-    return storedStarts(storage2)[signature] === now2;
+    if (storedStarts(storage2)[signature] === now2) return true;
+    startedInThisPage.delete(signature);
+    return false;
   };
   return locks === null ? claim() : locks.request(STORAGE_KEY, claim);
 }

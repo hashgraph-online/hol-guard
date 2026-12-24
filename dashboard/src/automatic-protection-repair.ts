@@ -96,7 +96,10 @@ export async function claimAutomaticRepair(
     const now = Date.now();
     if (!automaticRepairDue(signature, now, storage)) return false;
     recordAutomaticRepair(signature, now, storage);
-    return storedStarts(storage)[signature] === now;
+    if (storedStarts(storage)[signature] === now) return true;
+    // No repair starts, so the interval is not used up.
+    startedInThisPage.delete(signature);
+    return false;
   };
   return locks === null ? claim() : locks.request(STORAGE_KEY, claim);
 }

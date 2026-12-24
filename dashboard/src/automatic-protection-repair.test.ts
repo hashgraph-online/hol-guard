@@ -56,6 +56,7 @@ assert.equal(await claimAutomaticRepair("g:fail:t", shared, null), true, "a brow
 assert.equal(await claimAutomaticRepair("h:fail:s", null, null), false, "a claim no other page can see is not taken");
 const fullStorage = { ...memoryStorage(), setItem: () => { throw new Error("full"); } };
 assert.equal(await claimAutomaticRepair("i:fail:r", fullStorage, locks), false, "nor is one that could not be saved");
+assert.equal(await claimAutomaticRepair("i:fail:r", shared, locks), true, "a refused claim does not use up the interval");
 
 assert.equal(await withDeadline(Promise.resolve("ok"), 5), "ok");
 await assert.rejects(withDeadline(new Promise(() => undefined), 5), /did not answer in time/);
