@@ -142,7 +142,9 @@ def run_relay(argv: list[str], *, guard_home: Path) -> int:
         except _PreviousRelayProgramMismatchError:
             print(_PROGRAM_MISMATCH, file=sys.stderr)
             return 1
-    if runtime is None or forced_runtime_passed_over():
+    elif forced_runtime_passed_over():
+        runtime = None
+    if runtime is None:
         print(UNAVAILABLE, file=sys.stderr)
         return 1
     launch = [str(runtime), RELAY_COMMAND, sys.executable, *argv]
