@@ -42,16 +42,23 @@ on:
 
 permissions:
   contents: read
+  # Finding and downloading the last saved state needs this.
+  actions: read
 
 env:
   CARGO_PROFILE_RELEASE_LTO: 'false'
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: '16'
+  # Every tenth run starts over, and so does every rerun: a state that breaks the
+  # build must not be the start of the one that replaces it.
+  HOL_GUARD_CI_STATE_FROM_NOTHING: ${{ endsWith(github.run_number, '0') || github.run_attempt != '1' }}
 
 # Ordinary pull requests build from the compiler state saved here. The more main
 # has changed since, the less of it they can reuse, so every relevant push saves
-# a new one. Each state is made from nothing, so files for removed code never
-# pile up. Each build has its own queue: it finishes the state it is making, then
-# takes main's latest commit without waiting for the slower builds.
+# a new one. A build starts from the state before it, as a pull request does, so
+# the new state is ready soon after the push. Now and then one is made from
+# nothing, so files for removed code do not pile up. Each build has its own
+# queue: it finishes the state it is making, then takes main's latest commit
+# without waiting for the slower builds.
 jobs:
   pull-request-state:
     runs-on: ${{ matrix.build == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}
@@ -74,6 +81,7 @@ jobs:
       - uses: ./.github/actions/fast-native-runtime
         with:
           save-state: "true"
+          from-nothing: ${{ env.HOL_GUARD_CI_STATE_FROM_NOTHING }}
           evaluators: ${{ matrix.build == 'linux' }}
           darwin: ${{ matrix.build == 'macos' }}
           build-sha: ${{ github.sha }}
@@ -93,6 +101,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
+      - name: Start from the state main saved last
+        if: env.HOL_GUARD_CI_STATE_FROM_NOTHING != 'true'
+        uses: ./.github/actions/restore-compiler-state
+        with:
+          family: clippy
+          directory: rust/target/debug
       - name: Install the pinned Rust toolchain, linter and trust bindings
         shell: bash
         run: |
@@ -129,6 +143,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
+      - name: Start from the state main saved last
+        if: env.HOL_GUARD_CI_STATE_FROM_NOTHING != 'true'
+        uses: ./.github/actions/restore-compiler-state
+        with:
+          family: rust-tests-${{ matrix.partition }}
+          directory: rust/target/debug
       # The profile and compiler steps repeat the required Rust workspace job.
       # A contract test keeps the two alike.
       - name: Configure the checked test profile
@@ -179,6 +199,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
+      - name: Start from the state main saved last
+        if: env.HOL_GUARD_CI_STATE_FROM_NOTHING != 'true'
+        uses: ./.github/actions/restore-compiler-state
+        with:
+          family: windows-tests-${{ matrix.suite }}
+          directory: rust/target/release
       - name: Compile the tests as a pull request does
         shell: pwsh
         env:
