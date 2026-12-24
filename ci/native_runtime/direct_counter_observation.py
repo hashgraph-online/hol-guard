@@ -11,9 +11,7 @@ from typing import Any
 _TIMEOUT_SECONDS = 0.5
 
 
-def resident_counter_snapshot(
-    worker: Any, *, deadline_monotonic: float | None = None
-) -> Mapping[str, object] | None:
+def resident_counter_snapshot(worker: Any, *, deadline_monotonic: float | None = None) -> Mapping[str, object] | None:
     # Installed qualification can also drive a prior release of the Python worker.
     legacy = getattr(getattr(worker, "hook_counters", None), "snapshot", None)
     if callable(legacy):
@@ -75,9 +73,12 @@ def resident_counter_snapshot(
     ):
         return None
     by_harness = counters["by_harness"]
-    if any(
+    # The runtime leaves this table out until a contained run asks its question.
+    receipt_only = counters.get("receipt_only", {})
+    if not isinstance(receipt_only, dict) or any(
         not isinstance(outcomes, dict) or any(type(count) is not int or count < 0 for count in outcomes.values())
-        for outcomes in by_harness.values()
+        for outcomes in (*by_harness.values(), *receipt_only.values())
     ):
         return None
-    return {"epoch": epoch, "resident": by_harness}
+    observed = {"epoch": epoch, "resident": by_harness}
+    return {**observed, "receipt_only": receipt_only} if receipt_only else observed

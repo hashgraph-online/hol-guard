@@ -14,6 +14,11 @@ import yaml
 from tests.support.ci_workflow import expand_ci_job_actions
 
 ROOT = Path(__file__).resolve().parents[1]
+# Shards of one package compile the same dependencies, so they share one cache.
+SHARD_CACHE_KEY = (
+    "ci-workspace-${{ startsWith(matrix.check, 'test-runtime-') && 'runtime' || "
+    "(startsWith(matrix.check, 'test-command-') && 'test-command' || matrix.check) }}"
+)
 
 
 def workflow(name: str) -> dict:
@@ -135,9 +140,14 @@ def test_fast_rust_workspace_profile(tmp_path: Path) -> None:
     ("check", "packages", "partition"),
     [
         ("test-core", ["--workspace", "--exclude", "guard-command", "--exclude", "hol-guard-runtime"], []),
-        ("test-command", ["--package", "guard-command"], []),
-        ("test-runtime-1", ["--package", "hol-guard-runtime"], ["--partition", "hash:1/2"]),
-        ("test-runtime-2", ["--package", "hol-guard-runtime"], ["--partition", "hash:2/2"]),
+        *(
+            (f"test-command-{shard}", ["--package", "guard-command"], ["--partition", f"hash:{shard}/3"])
+            for shard in range(1, 4)
+        ),
+        *(
+            (f"test-runtime-{shard}", ["--package", "hol-guard-runtime"], ["--partition", f"hash:{shard}/4"])
+            for shard in range(1, 5)
+        ),
     ],
 )
 def test_rust_shards_preserve_full_target_selection(
@@ -224,7 +234,7 @@ def test_rust_shards_remain_required_and_cache_isolated() -> None:
     cache = next(
         step for step in jobs["native-workspace"]["steps"] if step.get("uses") == "./.github/actions/setup-rust"
     )
-    assert cache["with"]["cache-key"] == "ci-workspace-${{ matrix.check }}"
+    assert cache["with"]["cache-key"] == SHARD_CACHE_KEY
 
 
 def test_rust_shard_cache_fallback_is_read_only_and_conditional() -> None:
@@ -255,7 +265,7 @@ def test_rust_shard_cache_fallback_is_read_only_and_conditional() -> None:
         for step in workflow("ci.yml")["jobs"]["native-workspace"]["steps"]
         if step.get("uses") == "./.github/actions/setup-rust"
     )
-    assert setup["with"]["cache-key"] == "ci-workspace-${{ matrix.check }}"
+    assert setup["with"]["cache-key"] == SHARD_CACHE_KEY
     assert setup["with"]["cache-fallback-key"] == "${{ matrix.check != 'clippy' && 'ci-workspace-test' || '' }}"
 
 

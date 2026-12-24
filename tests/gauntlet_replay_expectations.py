@@ -27,6 +27,9 @@ SCOPED_REVIEW_CASES = frozenset(
         "shell-runs-on-many-hosts",
         "shell-login-in-its-own-session",
         "shell-login-repeated-by-watch",
+        "shell-login-with-its-own-settings-file",
+        "shell-login-without-a-remote-session",
+        "shell-lists-login-keys-with-both-streams",
     }
 )
 

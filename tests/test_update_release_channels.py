@@ -140,7 +140,7 @@ def test_unverified_candidate_cannot_reach_installer_planning(tmp_path, monkeypa
     monkeypatch.setattr(update_commands, "_installer_kind", lambda: "pip")
     monkeypatch.setattr(update_commands, "load_managed_policy", lambda: SimpleNamespace(status="absent", policy=None))
     monkeypatch.setattr(update_commands, "build_trusted_update_context", lambda **_kwargs: context)
-    monkeypatch.setattr(update_commands, "_trusted_update_public_payload", lambda _context: {})
+    monkeypatch.setattr(update_commands, "_known_update_public_payload", lambda _context: {})
     monkeypatch.setattr(update_commands, "_latest_version_from_pypi", failed)
     monkeypatch.setattr(update_commands, "_should_upgrade_from_pypi", cannot_plan)
     payload, code = update_commands.run_guard_update(dry_run=True, guard_home=tmp_path)

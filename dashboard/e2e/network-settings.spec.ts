@@ -100,7 +100,7 @@ for (const width of [375, 1280]) {
     if (mobile) await page.keyboard.press("Escape");
     expect(remote).toEqual([]);
     await scope.getByText("Browse Clusters").press("Enter");
-    await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Work together in Clusters" })).toBeVisible();
     await expect(page).toHaveURL(/\/clusters(\?|$)/);
     await expect(scope.getByText("Browse Clusters")).toHaveAttribute("aria-current", "location");
     await expect(page.getByRole("button", { name: "Join a Cluster", exact: true })).toBeInViewport({ ratio: 1 });
@@ -306,7 +306,7 @@ test("Cluster overview isolates memberships and clears unavailable peers", async
   await expect(groups.getByRole("button", { name: "Design · alpha" })).toBeVisible();
   await expect(groups.getByRole("button", { name: "Design · beta" })).toBeVisible();
   await expect(groups).not.toContainText("Local key epoch");
-  await expect(page.getByRole("heading", { name: "Who do you want to work with?" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Work together in Clusters" })).toHaveCount(0);
   await expect(groups.getByRole("listitem").filter({ hasText: "beta" })).toContainText("Keys need an update");
   membership = "offline";
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));

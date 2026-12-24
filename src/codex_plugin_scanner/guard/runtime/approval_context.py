@@ -87,59 +87,6 @@ def _context_digest_result(kind: str, fields: dict[str, object]) -> dict[str, ob
     return result
 
 
-def _require_json_component(name: str, value: object) -> None:
-    try:
-        json.dumps(value, ensure_ascii=True, allow_nan=False)
-    except (TypeError, ValueError) as exc:
-        raise TypeError(f"approval context component {name!r} must be JSON-compatible") from exc
-
-
-def build_approval_context_token(
-    *,
-    identity: object,
-    content: object,
-    capabilities: object,
-    policy: object,
-    sandbox: object,
-) -> str:
-    """Build a deterministic token from JSON-compatible context components.
-
-    Mapping keys are canonicalized, so their insertion order does not affect
-    the result.  Each component is hashed independently with a domain label;
-    only those digests are serialized into the returned token.  In particular,
-    ``content`` may be any artifact-hash text and is never parsed or embedded.
-    """
-
-    for name, value in (
-        ("identity", identity),
-        ("content", content),
-        ("capabilities", capabilities),
-        ("policy", policy),
-        ("sandbox", sandbox),
-    ):
-        _require_json_component(name, value)
-    components: dict[str, object] = {
-        "identity": identity,
-        "content": content,
-        "capabilities": capabilities,
-        "policy": policy,
-        "sandbox": sandbox,
-        "extension_control_digest": current_extension_control_binding_digest(),
-    }
-    try:
-        result = _context_digest_result(
-            "build_approval_context_token",
-            {"components": components},
-        )
-    except NativeContextDigestUnavailableError:
-        # Degrade deterministically over the already-validated components: the
-        # unbound prefix still fails every validation path, but stored
-        # restrictive rows (saved blocks) keyed by this token stay reachable
-        # across identical degraded invocations.
-        return _unbound_context_digest("approval-context-token", material=components)
-    return cast(str, result["token"])
-
-
 def build_consumer_approval_context_token(request: Mapping[str, object]) -> str:
     """Build a consumer artifact's approval-context token natively.
 
@@ -238,19 +185,6 @@ def build_runtime_launch_identity(
     )
 
 
-def resolved_runtime_launch_executable(identity: Mapping[str, object]) -> str | None:
-    """Return the verified canonical executable path pinned by a launch identity.
-
-    Resolved by the native ``runtime_launch_identity_projection`` kind; the
-    result intentionally returns ``None`` for unverified identities.
-    """
-
-    from ..native_context import context_runtime_launch_identity_projection
-
-    _, executable, _ = context_runtime_launch_identity_projection(identity)
-    return executable
-
-
 def runtime_launch_identity_is_reusable(identity: Mapping[str, object]) -> bool:
     """Return whether every launch-identity dimension was proven stable."""
 
@@ -276,86 +210,3 @@ def resolved_runtime_launch_argv(
 
     _, _, argv = context_runtime_launch_identity_projection(identity, args=args)
     return argv
-
-
-def runtime_launch_identity_matches(
-    expected_identity: Mapping[str, object],
-    command: object,
-    *,
-    args: Sequence[object] = (),
-    structured_command: bool = False,
-    direct_executable: bool = False,
-    search_path: str | None = None,
-    cwd: Path | None = None,
-    launch_env: Mapping[str, str] | None = None,
-) -> bool:
-    """Rebuild and compare all provable launch identity at a spawn boundary.
-
-    Delegated to the native ``runtime_launch_identity_matches`` kind, which
-    strips fresh ``reuse_nonce`` values (deliberately unprovable launch
-    portions) and compares verification digests.  This remains a post-spawn
-    containment check, not an atomic execution primitive — callers should
-    launch the canonical executable returned by
-    :func:`resolved_runtime_launch_executable`, validate immediately, and
-    terminate the child before forwarding traffic on mismatch.
-    """
-
-    from ..native_context import context_runtime_launch_identity_matches
-
-    return context_runtime_launch_identity_matches(
-        expected_identity,
-        command,
-        args=args,
-        structured_command=structured_command,
-        direct_executable=direct_executable,
-        search_path=search_path,
-        cwd=cwd,
-        launch_env=launch_env,
-    )
-
-
-def _configured_values_payload(
-    values: Mapping[str, str] | object,
-    configured_keys: Sequence[str] | None,
-) -> dict[str, object]:
-    """Shape configured values for transport without re-deriving semantics.
-
-    ``str(key)`` mirrors the legacy normalization of non-string mapping keys;
-    the worker applies the authoritative strip/dedup/framing.  Non-mapping
-    inputs pass through so the worker reproduces the legacy failure boundary.
-    """
-
-    # Mappings travel as caller-ordered ["key", value] pairs: distinct raw
-    # keys can collide after the worker strips whitespace, and the legacy dict
-    # comprehension resolved the collision by the last entry in caller order —
-    # an ordering a plain JSON object cannot carry across transport.
-    if not values:
-        pairs: object = []
-    elif isinstance(values, Mapping):
-        pairs = [[str(key), value] for key, value in values.items()]
-    else:
-        # Same boundary the legacy `.items()` AttributeError produced.
-        raise TypeError("configured values must be a mapping or None")
-    return {
-        "values": pairs,
-        "configured_keys": ([str(key) for key in configured_keys] if configured_keys is not None else None),
-    }
-
-
-def build_configured_environment_hash(
-    environment: Mapping[str, str] | None,
-    *,
-    configured_keys: Sequence[str] | None = None,
-) -> str:
-    """Hash configured environment values without exposing or binding ambient values."""
-
-    try:
-        result = _context_digest_result(
-            "configured_environment_hash",
-            _configured_values_payload(environment, configured_keys),
-        )
-    except NativeContextDigestUnavailableError:
-        # Deterministic so artifact content hashes don't churn; callers must
-        # reject this sentinel rather than treat it as an exact binding.
-        return f"{_UNBOUND_PREFIX}configured-environment"
-    return cast(str, result["digest"])

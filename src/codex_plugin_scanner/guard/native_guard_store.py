@@ -30,6 +30,7 @@ from .native_runtime_resilience import native_record_resident_failure, native_re
 
 GUARD_STORE_FEATURE = "guard-store-v1"
 CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
+POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
 POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
 _POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
@@ -158,9 +159,10 @@ def native_guard_store_call(
     """
 
     projection = method in _POLICY_PROJECTION_METHODS
+    claim_binding = method == "policy_claim_bundle_binding"
     # These read-only methods must not mint the master signing key as a
     # side effect of transport preparation. A lost verifier fails the call.
-    if projection:
+    if projection or claim_binding:
         prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store, provision=False)
     else:
         prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store)
@@ -200,7 +202,9 @@ def native_guard_store_call(
     ):
         raise _unavailable("native_guard_store_policy_projection_unavailable")
     required_feature = POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE
-    if method == "consumer_artifact_history":
+    if claim_binding:
+        required_feature = POLICY_CLAIM_BINDING_FEATURE
+    elif method == "consumer_artifact_history":
         required_feature = CONSUMER_HISTORY_FEATURE
         capabilities = runtime_status.capabilities
         if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:

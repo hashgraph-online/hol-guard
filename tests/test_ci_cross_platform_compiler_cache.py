@@ -72,18 +72,19 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         assert token in restore["with"]["key"]
     assert "'.github/workflows/ci.yml'" not in restore["with"]["key"]
     miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
-    assert setup["if"] == miss
+    optimized = f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    assert setup["if"] == optimized
     for name in (
         "Install content-addressed compiler cache",
         "Route the runtime build through the compiler cache",
         "Build the macOS native runtime",
     ):
-        assert next(step for step in steps if step.get("name") == name)["if"] == miss
+        assert next(step for step in steps if step.get("name") == name)["if"] == optimized
     build = next(step for step in steps if step.get("name") == "Build the macOS native runtime")
     assert "--config" not in build["run"]
     save = next(step for step in steps if step.get("name") == "Save the macOS native runtime cache")
     assert save["if"] == (
-        f"{miss} && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
+        f"{optimized} && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"
     )
     assert save["with"]["key"] == "${{ steps.runtime-cache.outputs.cache-primary-key }}"

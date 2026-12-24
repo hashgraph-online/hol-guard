@@ -205,6 +205,11 @@ def test_a_setup_case_is_replayed_as_setup() -> None:
     assert expected == {"setup"}
 
 
+def test_every_replayed_case_names_its_tool() -> None:
+    """A gate row with a new tool shape must reach the replay with a real tool name."""
+    assert all(case.tool_name for case in expand())
+
+
 def test_expansion_covers_pi_and_every_harness() -> None:
     cases = expand()
     assert {c.harness for c in cases} == set(REPLAYED)

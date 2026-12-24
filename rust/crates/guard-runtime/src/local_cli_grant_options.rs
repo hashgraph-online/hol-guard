@@ -190,3 +190,33 @@ fn option_blocked(connection: &Connection, cli_id: &str) -> Result<bool, &'stati
         )
         .map_err(|_| STORE_UNAVAILABLE)
 }
+
+/// Whether every command and option the catalog of `cli_id` lists is set to
+/// allow. A CLI with no catalog has nothing its own allow leaves out.
+pub(crate) fn every_command_allowed(guard_home: &str, cli_id: &str) -> Result<bool, &'static str> {
+    let store_path =
+        crate::local_store_read::require_store_path(&super::store_text(guard_home), guard_home)
+            .map_err(super::store_error)?;
+    let Some(connection) =
+        crate::local_store_read::open_read_only(&store_path).map_err(super::store_error)?
+    else {
+        return Ok(false);
+    };
+    super::require_supported_schema(&connection)?;
+    if !super::table_exists(&connection, "local_cli_command")? {
+        return Ok(true);
+    }
+    let mut statement = connection
+        .prepare("select command_id from local_cli_command where cli_id = ?1")
+        .map_err(|_| STORE_UNAVAILABLE)?;
+    let rows = statement
+        .query_map(params![cli_id], |row| row.get::<_, String>(0))
+        .map_err(|_| STORE_UNAVAILABLE)?;
+    for row in rows {
+        let command_id = row.map_err(|_| STORE_UNAVAILABLE)?;
+        if command_state(&connection, cli_id, &command_id)? != CommandState::Allow {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

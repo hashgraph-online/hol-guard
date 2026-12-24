@@ -5,13 +5,18 @@ use crate::cloud_bundle_fetch::resolve_auth;
 use crate::package_authority_op::ResidentSupplyChainStore;
 use agent_network_transport::enrollment::{self as oauth, DeviceKey};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use guard_contracts::AgentNetworkAlphaCapability;
 use serde_json::Map;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+mod issuance;
+pub(super) use issuance::{relay_capability, verify_relay_binding};
 
 const ISSUER: &str = "https://hol.org";
 const SCOPE: &str = "network:enroll";
 type Failure = (u16, Value);
-type Binding = [u8; 32];
+pub(super) type Binding = [u8; 32];
 
 fn reconnect() -> Failure {
     (401, json!({"error":"network_consent_required"}))
@@ -22,6 +27,11 @@ fn unavailable() -> Failure {
 }
 
 fn claims(token: &str, audience: &str, thumbprint: &str, now: i64) -> Option<Value> {
+    let body = bound_claims(token, audience, thumbprint, now)?;
+    (body["exp"].as_i64()? > now).then_some(body)
+}
+
+fn bound_claims(token: &str, audience: &str, thumbprint: &str, now: i64) -> Option<Value> {
     let mut parts = token.split('.');
     let header: Value =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts.next()?).ok()?).ok()?;
@@ -36,7 +46,6 @@ fn claims(token: &str, audience: &str, thumbprint: &str, now: i64) -> Option<Val
         || thumbprint.is_empty()
         || body["cnf"]["jkt"] != thumbprint
         || body["machine"]["proofThumbprint"] != thumbprint
-        || body["exp"].as_i64()? <= now
         || body["iat"].as_i64()? > now + 30
     {
         return None;
@@ -204,6 +213,12 @@ struct Grant {
     expires: i64,
 }
 
+struct IssuedCapability {
+    home: PathBuf,
+    binding: Binding,
+    assertion: AgentNetworkAlphaCapability,
+}
+
 // The resident has one active Cloud pairing. Never hold the cache lock over
 // I/O. Invalidating a session must not wait behind an outbound exchange.
 struct Cache {
@@ -211,6 +226,22 @@ struct Cache {
     epoch: Mutex<Option<[u8; 32]>>,
     exchange_lock: Mutex<()>,
     grant: Mutex<Option<Grant>>,
+    issuance_lock: Mutex<()>,
+    capability: Mutex<Option<IssuedCapability>>,
+}
+
+pub(crate) fn network_epoch(home: &Path) -> Result<Option<[u8; 32]>, Failure> {
+    let path = home.join(crate::guard_config_update::io::LifecycleFile::NetworkEpoch.name());
+    match std::fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(unavailable()),
+        Ok(_) => guard_secure_fs::read_stable(&path, 32, false)
+            .map_err(|_| unavailable())?
+            .bytes
+            .try_into()
+            .map(Some)
+            .map_err(|_| unavailable()),
+    }
 }
 
 impl Cache {
@@ -220,23 +251,14 @@ impl Cache {
             epoch: Mutex::new(None),
             exchange_lock: Mutex::new(()),
             grant: Mutex::new(None),
+            issuance_lock: Mutex::new(()),
+            capability: Mutex::new(None),
         }
     }
 
     fn generation_for(&self, home: &Path) -> Result<u64, Failure> {
         let mut last = self.epoch.lock().map_err(|_| unavailable())?;
-        let path = home.join(crate::guard_config_update::io::LifecycleFile::NetworkEpoch.name());
-        let current = match std::fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => return Err(unavailable()),
-            Ok(_) => Some(
-                guard_secure_fs::read_stable(&path, 32, false)
-                    .map_err(|_| unavailable())?
-                    .bytes
-                    .try_into()
-                    .map_err(|_| unavailable())?,
-            ),
-        };
+        let current = network_epoch(home)?;
         if *last != current {
             self.clear();
             *last = current;
@@ -247,6 +269,9 @@ impl Cache {
     fn clear(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut slot) = self.grant.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.capability.lock() {
             *slot = None;
         }
     }
@@ -298,6 +323,12 @@ pub(super) fn check_generation(home: &Path, start: u64) -> Result<(), Failure> {
     CACHE.check(start)
 }
 
+pub(super) fn broker_capability(home: &Path) -> Result<Value, Failure> {
+    let owner = Owner::start(home)?;
+    let (status, value) = capability(home);
+    owner.resolve_capability(home, status, value)
+}
+
 pub(crate) fn clear_owner_access() {
     CACHE.clear();
 }
@@ -326,13 +357,28 @@ impl Owner {
     }
 
     pub(super) fn resolve(home: &Path) -> Result<Self, Failure> {
+        let owner = Self::start(home)?;
+        let (code, value) = capability(home);
+        owner.resolve_capability(home, code, value)?;
+        Ok(owner)
+    }
+
+    fn resolve_capability(&self, home: &Path, code: u16, value: Value) -> Result<Value, Failure> {
+        if code == 200
+            && value["device_proof_thumbprint"].as_str() == Some(self.pairing.thumbprint.as_str())
+            && value["expires_at"]
+                .as_str()
+                .is_some_and(|expires| issuance::fresh(expires, chrono::Utc::now()))
+        {
+            return Ok(value);
+        }
+        self.issue_capability(home)
+    }
+
+    fn start(home: &Path) -> Result<Self, Failure> {
         gate(home)?;
         let generation = generation(home)?;
-        let (code, value) = capability(home);
-        if code != 200 {
-            return Err((code, value));
-        }
-        let pairing = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        let pairing = Pairing::read(home).inspect_err(clear_on_reconnect)?;
         CACHE.check(generation)?;
         Ok(Self {
             pairing,
@@ -347,7 +393,7 @@ impl Owner {
     pub(super) fn verify(&self, home: &Path) -> Result<(), Failure> {
         check_generation(home, self.generation)?;
         gate(home)?;
-        let current = Pairing::read(home).inspect_err(|_| CACHE.clear())?;
+        let current = Pairing::read(home).inspect_err(clear_on_reconnect)?;
         if current.binding != self.binding() {
             CACHE.clear();
             return Err(reconnect());
@@ -371,14 +417,17 @@ impl Owner {
         body: &Value,
         before_send: impl FnOnce() -> Result<Option<Intent>, Failure>,
     ) -> Result<Zeroizing<Vec<u8>>, Failure> {
+        self.verify(home)?;
+        let exchange = prepare_exchange(home, ExchangeKind::Enrollment)?;
+        self.verify(home)?;
+        // Release renewal can perform network I/O. Fetch the short-lived token after it.
         let token = CACHE.get(self.generation, self.binding(), || self.pairing.exchange())?;
         self.verify(home)?;
-        let reserved_link = before_send()?;
+        let reservation = before_send()?;
         if let Err(error) = self.verify(home) {
-            // Only this pre-transport failure proves Register was never sent.
-            // Preserve every uncertain outcome for receipt reconciliation.
-            if let Some(link) = reserved_link {
-                link.retire_unspent(home)?;
+            // The Broker has never received this registration or link.
+            if let Some(intent) = reservation {
+                intent.retire_unspent(home)?;
             }
             return Err(error);
         }
@@ -393,13 +442,19 @@ impl Owner {
             Action::Status(runtime_id) => BrokerOperation::RegistrationStatus { owner, runtime_id },
             Action::Pair => BrokerOperation::StartPairing { owner },
         };
-        let result = exchange(home, operation, body);
+        let result = send_exchange(home, exchange, operation, body);
         if matches!(result, Err((403, _))) {
             CACHE.clear();
             return result;
         }
         self.verify(home)?;
         result
+    }
+}
+
+fn clear_on_reconnect((status, _): &Failure) {
+    if *status == 401 {
+        CACHE.clear();
     }
 }
 

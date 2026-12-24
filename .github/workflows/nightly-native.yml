@@ -263,7 +263,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-14, windows-2025]
+        os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -335,8 +335,9 @@ jobs:
   linux-containment:
     name: Linux contained runners
     runs-on: ubuntu-24.04
-    # Usually 12-17 minutes; a cold Rust cache pushes it past 20.
-    timeout-minutes: 30
+    # The native runner backend step builds Rust itself; on a cold cache the
+    # job passes 30 minutes while that build is still running.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -806,7 +807,7 @@ jobs:
             target: aarch64-apple-darwin
             deployment_target: '11.0'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 55
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

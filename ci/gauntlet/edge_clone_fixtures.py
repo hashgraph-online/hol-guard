@@ -63,7 +63,7 @@ def write_edge_clone(home: Path, environment: Mapping[str, str]) -> Path:
         ("commit", "--quiet", "-m", "Synthetic clone baseline"),
     ):
         subprocess.run(
-            ["git", "-C", str(clone), *args], env=dict(environment), check=True, capture_output=True, timeout=15
+            ["git", "-C", str(clone), *args], env=dict(environment), check=True, capture_output=True, timeout=60
         )
     for relative, text in LOCAL.items():
         _write(clone / relative, text)
@@ -100,7 +100,7 @@ def write_ci_checkout(home: Path, environment: Mapping[str, str]) -> Path:
         ("commit", "--quiet", "-m", "Synthetic CI checkout"),
     ):
         subprocess.run(
-            ["git", "-C", str(clone), *args], env=dict(environment), check=True, capture_output=True, timeout=15
+            ["git", "-C", str(clone), *args], env=dict(environment), check=True, capture_output=True, timeout=60
         )
     return clone
 
