@@ -170,7 +170,7 @@ def test_a_crate_that_lost_its_session_is_compiled_again(
     compiler.write_text(
         f"""#!/bin/sh
 echo "$*" >> "{log}"
-echo slot >&"$2" || exit 9
+echo slot > "/dev/fd/$2" || exit 9
 if [ "$(wc -l < "{log}")" -le {losses} ]; then
   echo '{lost}' >&2; echo aborting >&2; exit 1
 fi
