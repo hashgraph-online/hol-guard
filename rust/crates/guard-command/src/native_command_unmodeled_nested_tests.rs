@@ -140,6 +140,7 @@ fn a_name_a_program_reads_and_a_built_command_word_still_block() {
     let controls = controls(serde_json::json!([]), false);
     for command in [
         "X=$Y; for f in a b; do $X $f; done",
+        "X=rm; for f in a b; do $X $f; done",
         "S=\"rm -rf\"\nn=$($S /srv)",
         "SSH_ASKPASS=./x; ssh web-1 uptime",
         "SSH_AUTH_SOCK=x; ssh web-1 uptime",

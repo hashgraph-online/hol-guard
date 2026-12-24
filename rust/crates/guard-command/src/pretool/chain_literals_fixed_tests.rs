@@ -296,10 +296,10 @@ fn a_program_named_by_a_setting_is_reviewed_in_a_loop_or_substitution() {
 }
 
 /// A name must hide nothing the typed-out command would be stopped for.
-/// A program or file a literal setting names gets the answer its typed-out
-/// spelling gets, and never a quieter one than a review.
+/// A projection is not a launch proof for the original text. Keep these
+/// original hard floors even when the typed spelling can be reviewed.
 #[test]
-fn a_literal_setting_is_judged_as_the_text_it_holds() {
+fn a_literal_setting_does_not_relax_the_original_containment_floor() {
     for (named, plain) in [
         (
             "X=rm; for f in a b; do $X $f; done",
@@ -316,7 +316,10 @@ fn a_literal_setting_is_judged_as_the_text_it_holds() {
     ] {
         let (action, reason) = verdict(named);
         let (typed, _) = verdict(plain);
-        assert_eq!(action, "review", "{named}: {reason}");
+        assert!(
+            matches!(action.as_str(), "block" | "sandbox-required"),
+            "{named}: {action} {reason}"
+        );
         assert!(
             matches!(typed.as_str(), "review" | "sandbox-required"),
             "{plain}: {typed}"

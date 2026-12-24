@@ -187,6 +187,8 @@ fn the_reported_shapes_keep_their_floor_when_a_part_could_run_something_else() {
         // A command word built from text the command does not hold still names
         // no program.
         "P=$(cat p); for f in a; do $P \"$f\"; done",
+        // Keep the original literal-program control beside the unknown one.
+        "P=/bin/rm; for f in a; do $P \"$f\"; done",
         // As a prefix the name enters the environment of the program it
         // precedes. One that chooses what the program loads keeps the failure.
         "for f in a; do NODE_OPTIONS=--require=/tmp/x.js node -e 'console.log(1)' \"$f\"; done",
