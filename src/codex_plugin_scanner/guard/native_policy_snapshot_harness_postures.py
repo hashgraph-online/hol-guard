@@ -45,6 +45,11 @@ POSTURE_COMMIT_FEATURE = "native-policy-snapshot-commit-postures-v1"
 POSTURE_RETIREMENT_PLAN_FEATURE = "native-policy-snapshot-plan-posture-retirement-v1"
 POSTURE_RESIDENT_CONFIRMATION_FEATURE = "native-policy-snapshot-resident-confirmation-v1"
 _MAX_SIDECAR_BYTES = 16 * 1024
+_POSTURE_COMMIT_BUSY = "native_policy_snapshot_posture_commit_busy"
+
+
+class PostureCommitBusyError(NativePolicySnapshotError):
+    """Another process held the posture lock; the same generation can still commit."""
 
 
 def posture_commit_runtime(runtime_path: Path, features: Collection[str]) -> Path:
@@ -159,7 +164,8 @@ def commit_native_harness_postures(
         # why Guard could not finish publishing.
         cause = "timed_out" if result.timed_out else _reported_code(result.stderr) or "no_code"
         record_reason("native_policy_posture_commit_failed", f"cause={cause}")
-        raise NativePolicySnapshotError("native_policy_snapshot_posture_commit_failed")
+        refusal = PostureCommitBusyError if cause == _POSTURE_COMMIT_BUSY else NativePolicySnapshotError
+        raise refusal("native_policy_snapshot_posture_commit_failed")
     reply = _strict_json_loads_v3(result.stdout.encode("utf-8"))
     if reply == {"resident_changed": True}:
         raise NativePolicySnapshotError("native_policy_snapshot_resident_changed")

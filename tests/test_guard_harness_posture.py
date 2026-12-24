@@ -78,14 +78,15 @@ def test_native_posture_commit_requires_the_persisted_override_receipt(tmp_path,
 
 
 @pytest.mark.parametrize(
-    ("stderr", "timed_out", "cause"),
+    ("stderr", "timed_out", "cause", "busy"),
     [
-        ("native_policy_snapshot_posture_ack_changed\n", False, "native_policy_snapshot_posture_ack_changed"),
-        ("could not open /synthetic/path\n", False, "no_code"),
-        ("", True, "timed_out"),
+        ("native_policy_snapshot_posture_ack_changed\n", False, "native_policy_snapshot_posture_ack_changed", False),
+        ("native_policy_snapshot_posture_commit_busy\n", False, "native_policy_snapshot_posture_commit_busy", True),
+        ("could not open /synthetic/path\n", False, "no_code", False),
+        ("", True, "timed_out", False),
     ],
 )
-def test_a_refused_posture_commit_logs_the_runtime_cause(tmp_path, monkeypatch, stderr, timed_out, cause):
+def test_a_refused_posture_commit_logs_the_runtime_cause(tmp_path, monkeypatch, stderr, timed_out, cause, busy):
     recorded = []
     monkeypatch.setattr(
         posture_sidecar,
@@ -93,7 +94,7 @@ def test_a_refused_posture_commit_logs_the_runtime_cause(tmp_path, monkeypatch, 
         lambda *_args, **_kwargs: BoundedHookProcessResult(1, "", False, timed_out, stderr=stderr),
     )
     monkeypatch.setattr(posture_sidecar, "record_reason", lambda event, detail: recorded.append((event, detail)))
-    with pytest.raises(NativePolicySnapshotError, match=r"^native_policy_snapshot_posture_commit_failed$"):
+    with pytest.raises(NativePolicySnapshotError, match=r"^native_policy_snapshot_posture_commit_failed$") as refusal:
         posture_sidecar.commit_native_harness_postures(
             tmp_path / "runtime",
             tmp_path,
@@ -104,6 +105,7 @@ def test_a_refused_posture_commit_logs_the_runtime_cause(tmp_path, monkeypatch, 
             resident_confirmation={},
         )
     assert recorded == [("native_policy_posture_commit_failed", f"cause={cause}")]
+    assert isinstance(refusal.value, posture_sidecar.PostureCommitBusyError) is busy
 
 
 def test_earlier_runtime_uses_bundled_posture_retirement_plan(tmp_path, monkeypatch):
