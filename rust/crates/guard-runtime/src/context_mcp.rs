@@ -194,9 +194,7 @@ fn ready_tool_names(session: &Session<'_>, ask: &mut Ask<'_>) -> Value {
     if !crate::guard_config_load::network_alpha_eligible() {
         return json!({"tool_names": null});
     }
-    if !session.clusters_enabled() {
-        return json!({"retry": true});
-    }
+    // An existing context grant can outlive the Clusters setting.
     match ask(json!({"action": "watch", "credential": credential})) {
         Ok(state) => json!({"tool_names": state["tools"]}),
         Err(code) if code == "native_context_assistance_context_scope_denied" => {
