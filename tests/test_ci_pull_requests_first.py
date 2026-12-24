@@ -10,9 +10,10 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 JOBS = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
 LIMIT = re.compile(
-    r"\$\{\{ \(github\.event_name == 'push' \|\| startsWith\(github\.head_ref, 'release-please--'\)\)"
+    r"\$\{\{ \(github\.ref == 'refs/heads/main' \|\| startsWith\(github\.head_ref, 'release-please--'\)\)"
     r" && (\d+) \|\| (\d+) \}\}"
 )
+# `github.ref` is main for its pushes, manual runs and schedule, but not for release branches.
 # GitHub refuses a matrix with more jobs than this, so it never holds a pull request back.
 MATRIX_MAXIMUM = 256
 

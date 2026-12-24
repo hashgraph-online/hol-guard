@@ -586,7 +586,7 @@ jobs:
       # All runs share one account-wide limit on running jobs. A merge starts the
       # whole suite on main and again on the release pull request, so those two take
       # turns here and leave runners for the pull requests people wait on.
-      max-parallel: ${{ (github.event_name == 'push' || startsWith(github.head_ref, 'release-please--')) && 32 || 256 }}
+      max-parallel: ${{ (github.ref == 'refs/heads/main' || startsWith(github.head_ref, 'release-please--')) && 32 || 256 }}
       matrix:
         # The gate selects about 94,000 cases, roughly eight minutes per job
         # across 30 shards. These jobs start only after the evaluators build,
@@ -688,7 +688,7 @@ jobs:
     strategy:
       fail-fast: false
       # Same turn-taking as native-gates.
-      max-parallel: ${{ (github.event_name == 'push' || startsWith(github.head_ref, 'release-please--')) && 32 || 256 }}
+      max-parallel: ${{ (github.ref == 'refs/heads/main' || startsWith(github.head_ref, 'release-please--')) && 32 || 256 }}
       matrix:
         shard-index: ${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}
     steps:
