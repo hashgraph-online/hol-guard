@@ -116,7 +116,7 @@ fn text_before(
             // Approving the text the command shows must not let a failed write
             // run a wipe the review never names.
             let read = text.len() as u64 <= EARLIER_TEXT_LIMIT
-                && !crate::pretool::destructive_command(&text);
+                && !stopped_where_spelled(&text, run, context);
             read.then_some(Some(text))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -124,6 +124,24 @@ fn text_before(
         }
         _ => None,
     }
+}
+
+/// Whether Guard blocks `text` outright where a command spells it. Only a
+/// shell script reads as commands, so any other text is judged by its words.
+fn stopped_where_spelled(text: &str, run: &launch::Launch, context: PathContext<'_>) -> bool {
+    crate::pretool::destructive_command(text)
+        || (matches!(run.interpreter, "bash" | "sh" | "zsh")
+            && crate::pretool::is_stopped_outright(
+                &crate::CommandModelRequestV1 {
+                    command: text.to_owned(),
+                    dialect: "posix".to_owned(),
+                    transport: "shell_string".to_owned(),
+                    extraction_provenance: "guard-shell".to_owned(),
+                },
+                context,
+                None,
+                None,
+            ))
 }
 
 /// Whether the interpreter runs nothing at all when the script at `path` is

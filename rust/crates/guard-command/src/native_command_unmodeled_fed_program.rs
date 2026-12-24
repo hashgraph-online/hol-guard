@@ -39,9 +39,11 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
     let program = past_reserved_words(command)?;
     let reserved = &command[..command.len() - program.len()];
     let program = behind_launcher_prefix(program).unwrap_or(program);
-    // Outside quotes any run of blanks separates two words as one does.
-    let spaced = (!program.contains(['\'', '"', '\\']))
-        .then(|| program.split_whitespace().collect::<Vec<_>>().join(" "));
+    // Outside quotes any run of blanks separates two words as one does. A
+    // shell counts only spaces and tabs as blanks.
+    let words = || program.split([' ', '\t']).filter(|word| !word.is_empty());
+    let spaced =
+        (!program.contains(['\'', '"', '\\'])).then(|| words().collect::<Vec<_>>().join(" "));
     let program = spaced.as_deref().unwrap_or(program);
     if shell_pieces(program)?.iter().any(|(_, operator)| *operator) {
         return None;
@@ -52,7 +54,7 @@ pub(super) fn fed_program(command: &str) -> Option<Fed> {
     if let Some(operands) = script_operands(program) {
         return Some(Fed::Program(format!("{reserved}true{operands}")));
     }
-    let name = program.split_whitespace().next()?;
+    let name = program.split([' ', '\t']).find(|word| !word.is_empty())?;
     (FED_PROGRAMS.contains(&name) && !substitutes(program)).then_some(Fed::Data)
 }
 

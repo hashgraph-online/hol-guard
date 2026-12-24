@@ -88,6 +88,7 @@ fn a_heredoc_that_runs_here_keeps_its_block() {
         ("A=1; node app.js <<'EOF'\n1\nEOF", FAILED),
         ("A=1; perl -Mlib=x - <<'EOF'\n1\nEOF", FAILED),
         ("A=1; ./node - <<'EOF'\n1\nEOF", FAILED),
+        ("A=1; node\u{b}- <<'EOF'\n1\nEOF", FAILED),
         ("PATH=.:$PATH; node - <<'EOF'\n1\nEOF", FAILED),
         (
             "export NODE_OPTIONS=--require=./x.js; node - <<'EOF'\n1\nEOF",
