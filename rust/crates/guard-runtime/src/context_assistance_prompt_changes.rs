@@ -431,7 +431,8 @@ pub(super) fn changes(
         whole.as_ref(),
     )?;
     let names = used::names(&changed, &texts);
-    Some(Changed { text, names })
+    let files = used::files(&text, &texts);
+    Some(Changed { text, names, files })
 }
 
 /// Whether every file `diff` changes is one Guard's read accepted. A file
