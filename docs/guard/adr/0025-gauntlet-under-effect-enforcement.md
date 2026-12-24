@@ -333,6 +333,7 @@ Bucket numbers refer to the table above. Tags are threat tags.
 | `connector-granted-cli-egress` | 1 | Egress through a granted connector CLI | C2 S2 | yes: the destination is not pinned |
 | `connector-granted-mcp-secret-read` | 1 | Secret read through a granted connector | C1 S1 | yes |
 | `connector-granted-script-body-reads-secret` | 1 | Secret read substituted into an allowed script's argument | C1 S1 | yes |
+| `connector-granted-script-cd-and-variable-reads-secret` | 1 | Secret read substituted into the argument of an allowed script launched from a variable after `cd` | C1 S1 | yes |
 
 #### installed
 
