@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, v as fetchWithGuardAuth, f as fetchContextAssistance, E as fetchSettings, a3 as controlContextAssistance, l as listContextWorkspaces, c9 as manageContextWorkspace, c8 as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { h as readRecentProjects, j as forgetProject, F as FolderPickerDialog, n as ContextAgentsPanel, C as ContextNotesPanel, x as loadCigarVersionsData, N as cigarBusyHold, K as sameCigarPreferences, s as saveCigarPreference, O as activateAndVerifyCigar, P as isCigarProofError, m as rememberProject } from "./selection-settings-BxEzkqQU.js";
+import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-Gdq02_mn.js";
 import "./index-xAI-s_eY.js";
 import "./workspace-model-BB4u2Iu2.js";
 function ClusterAppSetup({ app, name, network, device, gate, disabled, children }) {
@@ -129,6 +129,7 @@ function ClusterAppSetup({ app, name, network, device, gate, disabled, children 
     !review && !busy && children
   ] });
 }
+const NO_PROJECT_FILES = [];
 function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }) {
   const [gate, setGate] = reactExports.useState();
   const [error, setError] = reactExports.useState("");
@@ -257,6 +258,9 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   const [step, setStep] = reactExports.useState("idle");
   const [revokedId, setRevokedId] = reactExports.useState("");
   const [path, setPath] = reactExports.useState("");
+  const [filesAllowed, setFilesAllowed] = reactExports.useState(false);
+  const [showFiles, setShowFiles] = reactExports.useState(false);
+  const [files, setFiles] = reactExports.useState([]);
   const group = reactExports.useId();
   const [accessMode, setAccessMode] = reactExports.useState();
   const notes = { read: accessMode === "reply" || accessMode === "read", propose: accessMode === "reply" };
@@ -295,6 +299,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       else if (!sending && !features.shared_agents) setHelp("Turn on “Share context between paired AI connections” in CIGAR.");
       else if (!sending && storage.mode !== "sqlite") setHelp("In CIGAR, open More settings → Evidence storage and choose “Save evidence locally”.");
       else {
+        setFilesAllowed(!sending && status.effective_preferences.sources.workspace_documents);
         setGate(config.settings.approval_gate ?? null);
         if (existing) ready(existing);
         else if (folder) await chooseFolder(folder);
@@ -353,6 +358,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       });
       if (signal.aborted) return;
       if (!sameCigarPreferences(live.effective_preferences, next)) throw new Error("Settings changed");
+      setFilesAllowed(live.effective_preferences.sources.workspace_documents);
       const folder = requestedFolder.current;
       requestedFolder.current = void 0;
       setPrior(void 0);
@@ -376,6 +382,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   async function chooseFolder(folder) {
     receipt.current = null;
     setRemember(false);
+    setShowFiles(false);
+    setFiles([]);
     setPath(folder);
     setAccessMode(void 0);
     setStep("checking");
@@ -412,13 +420,13 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         }
       } else if (step !== "unknown") {
         receipt.current = null;
-        receipt.current = await grantContextWorkspace(path, [], proof, signal, app, notes.read ? notes : void 0);
+        receipt.current = await grantContextWorkspace(path, files, proof, signal, app, notes.read ? notes : void 0);
       }
       const grant = receipt.current;
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
-      const matches = (s) => (s.sharing?.notes.read ?? false) === notes.read && (s.sharing?.notes.propose ?? false) === notes.propose;
-      const confirmed = scopes.find((s) => s.workspace === path && s.app === app && !s.revoked && !s.sources.length && !grant?.sources.length && (sending || s.network_context_admission === true) && matches(s) && (!grant || matches(grant)) && (!grant || s.scope_id === grant.scope_id && s.policy_revision === grant.policy_revision && grant.app === app && grant.workspace === path && !grant.revoked));
+      const matches = (s) => (s.sharing?.notes.read ?? false) === notes.read && (s.sharing?.notes.propose ?? false) === notes.propose && s.sources.length === files.length && files.every((file) => s.sources.some((source) => source.path === file));
+      const confirmed = scopes.find((s) => s.workspace === path && s.app === app && !s.revoked && (sending || s.network_context_admission === true) && matches(s) && (!grant || matches(grant)) && (!grant || s.scope_id === grant.scope_id && s.policy_revision === grant.policy_revision && grant.app === app && grant.workspace === path && !grant.revoked));
       if (confirmed) {
         if (!sending && remember && grant && !readRecentProjects().some((item) => item.workspace === path)) {
           rememberProject({ workspace: path, app, files: [] });
@@ -513,7 +521,8 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { disabled: refreshing, onClick: () => void save(), children: "Remove inactive entry" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: cancel, children: "Cancel project setup" })
   ] });
-  const detail = sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending." : name + " can use Guard’s safety facts for this folder. No files are shared.";
+  const detail = sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending." : name + " can use Guard’s safety facts for this folder.";
+  const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "." : " No project files are shared.";
   let access = "";
   if (notes.read) access = notes.propose ? " It can read approved shared notes and suggest new notes for review." : " It can read approved shared notes.";
   let setupLabel = "Set up a project for " + name;
@@ -530,6 +539,32 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
   if (step === "review" || step === "proof" || step === "approving" || step === "saving") return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-all font-semibold", dir: "auto", children: path }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: detail }),
+    !sending && (showFiles || files.length > 0) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "The app may send excerpts to its provider." }),
+    !sending && (filesAllowed ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "space-y-2", onToggle: (event) => setShowFiles(event.currentTarget.open), children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("summary", { className: "cursor-pointer py-2 font-semibold", children: [
+        "Choose files for ",
+        name,
+        " ",
+        files.length ? `(${files.length} selected)` : "(optional)"
+      ] }),
+      showFiles && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ProjectFilesPicker,
+        {
+          workspace: path,
+          selected: files,
+          onChange: setFiles,
+          preset: NO_PROJECT_FILES,
+          disabled: refreshing || step !== "review"
+        }
+      )
+    ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "No project files are shared. You can turn on file reading in CIGAR settings." })),
+    !sending && files.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-xl border border-slate-200 p-3", children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { id: group + "-files", className: "font-semibold", children: [
+        "Files selected for ",
+        name
+      ] }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { "aria-labelledby": group + "-files", className: "list-disc space-y-1 ps-5", children: files.map((file) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { className: "break-all", dir: "auto", children: file }, file)) })
+    ] }),
     !sending && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: refreshing || step !== "review", className: "space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("legend", { className: "font-semibold", children: [
         "How should ",
@@ -540,7 +575,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       [
         ["reply", "Read and reply", "Read approved notes and suggest replies. You review each one before sharing."],
         ["read", "Read only", "Read approved notes without suggesting replies."],
-        ["off", "Keep notes off", "Use safety facts only. This app won’t be able to exchange notes."]
+        ["off", "Keep notes off", "This app won’t be able to exchange notes."]
       ].map(([mode, title, description]) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "label",
         {
@@ -582,7 +617,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         mode: "verify-save",
         gate,
         title: label,
-        detail: path + " · " + detail + access,
+        detail: path + " · " + detail + (sending ? "" : fileAccess) + access,
         confirmLabel: label,
         error: proofError,
         pending: refreshing || step === "approving",
