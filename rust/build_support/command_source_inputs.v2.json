@@ -1279,6 +1279,8 @@
       "src/pretool/workspace_contained_home_exec.rs",
       "src/pretool/workspace_contained_home_exec_tests.rs",
       "src/pretool/workspace_contained_home_paths.rs",
+      "src/pretool/workspace_contained_host_triggers.rs",
+      "src/pretool/workspace_contained_host_triggers_tests.rs",
       "src/pretool/workspace_contained_ignore_probe.rs",
       "src/pretool/workspace_contained_kill.rs",
       "src/pretool/workspace_contained_launch.rs",

@@ -289,6 +289,13 @@ fn contained_here(
     // by its absolute path as well as by a relative one.
     let admitted = crate::pretool::workspace_contained::sandbox_directory(context);
     let (stripped, _, named, entered) = project_scan(command, admitted.as_deref())?;
+    // The sandbox would only deny a write to a file host tools act on, so it
+    // keeps a review a person can approve.
+    if (named.written.iter())
+        .any(|target| crate::pretool::workspace_contained::host_triggers::is_host_trigger(target))
+    {
+        return None;
+    }
     if entered && !readers::lead_admitted(&stripped, command, context) {
         return None;
     }
