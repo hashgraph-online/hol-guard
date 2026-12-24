@@ -232,8 +232,12 @@ class GuardMCPServer:
 
             async def list_tools(self) -> list[Any]:
                 native = await asyncio.to_thread(owner._native.allowed)
-                if self.tool_watch is None or self.tool_watch.done():
-                    self.last_tool_names = frozenset(str(tool["name"]) for tool in native if "name" in tool)
+                # Track what the client actually receives, not just the last
+                # watch notification. A temporarily refused relist cannot be
+                # mistaken for a delivered new roster.
+                self.last_tool_names = frozenset(str(tool["name"]) for tool in native if "name" in tool)
+                if native and (self.tool_watch is None or self.tool_watch.done()):
+                    self.tool_watch = asyncio.create_task(self.watch_tools(self.get_context().session))
                 return [*await super().list_tools(), *(_native_tool(tool) for tool in native)]
 
             async def run_stdio_async(self) -> None:
