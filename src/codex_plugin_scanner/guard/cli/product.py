@@ -390,12 +390,14 @@ def _build_cloud_context(store: GuardStore) -> tuple[dict[str, Any], dict[str, o
         "shared_proof_recorded": bool(sync_summary) or remote_payload_active,
     }
     # Saved account details outlive a broken connection, so show them only while it works.
-    account_connected = cloud_profile is not None and not oauth_repair_required and not connect_retry_required
+    account_connected = cloud_profile is not None and not (
+        oauth_repair_required or connect_retry_required or status_rows.account_details_stale
+    )
     account = (store.get_cloud_account_metadata() if account_connected else None) or {}
     cloud_user_profile = account.get("cloud_user_profile")
     context: dict[str, object] = {
         "cloud_plan_name": cloud_plan_name(cloud_user_profile, account.get("supply_chain_plan_id")),
-        "cloud_plan_credits": None if status_rows.account_details_stale else cloud_plan_credits(cloud_user_profile),
+        "cloud_plan_credits": cloud_plan_credits(cloud_user_profile),
         "connect_command": CONNECT_COMMAND,
         "connect_status_command": CONNECT_STATUS_COMMAND,
         "connect_repair_command": CONNECT_REPAIR_COMMAND,
