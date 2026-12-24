@@ -147,8 +147,7 @@ def _inherited_env(
     filters: set[ast.DictComp],
     edits: dict[ast.expr, str],
 ) -> bool:
-    if isinstance(value, ast.Constant) and value.value is None:
-        return True
+    # Keep explicitly supplied environments subject to the existing bounded-dictionary check.
     if not isinstance(value, ast.Dict) or len(value.keys) != 2 or value.keys[0] is not None:
         return False
     base, locale = value.values

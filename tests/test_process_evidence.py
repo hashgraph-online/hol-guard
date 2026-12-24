@@ -101,6 +101,7 @@ def test_review_only_matching_file_and_line(tmp_path):
     [
         GIT.replace("stdout=", "shell=True, stdout="),
         GIT.replace("stdout=", "env=untrusted, stdout="),
+        GIT.replace("stdout=", "env=None, stdout="),
         GIT.replace('"--", ', ""),
         GIT.replace('"git"', "program"),
         GIT + "check(folder, args)\n",
