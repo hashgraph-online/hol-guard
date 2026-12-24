@@ -306,8 +306,8 @@ sandbox, not a review, is what Guard puts in front of their commands:
 
 ## Scope
 
-Contained entry is available on macOS and on Linux hosts whose bubblewrap passes Guard's overlay
-probe, for the harnesses whose hooks reach the contained sink. Turning it on does not change the
+Contained entry is available on macOS and on Linux hosts that pass Guard's overlay probe, for the
+harnesses whose hooks reach the contained sink. Turning it on does not change the
 enforcement mode Guard reports for a harness and platform pair
 ([ADR 0023](adr/0023-enforcement-modes.md)): that stays `advisory` until the pair passes the
 enforcement gate.
@@ -322,24 +322,63 @@ keep their reviews there.
 
 | Harness | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where bubblewrap passes the overlay probe | no |
-| Cursor | the `preToolUse` shell route only | the same, where bubblewrap passes the probe | no |
+| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where the overlay probe passes | no |
+| Cursor | the `preToolUse` shell route only | the same, where the probe passes | no |
 
 Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
 its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
 there.
 
-### Linux needs bubblewrap 0.11
+### What Linux needs
 
-The Linux box mounts the workspace with bubblewrap's `--overlay` option, which bubblewrap has had since
-version 0.11.0. Ubuntu 24.04 ships 0.9.0, which does not have it, and a `bwrap` installed setuid root
-lacks it in any version. The system must also let `bwrap` create a user namespace without root; on
-Ubuntu 24.04 that takes an AppArmor profile for `bwrap`. Guard uses a `bwrap` in `/usr/bin` or `/bin`.
+The Linux box is built by bubblewrap and mounts the workspace as an overlay, so a run writes to a
+private layer that Guard checks before it copies anything back. The system needs three things:
 
-Guard tries such a mount before it sends any command to the box. If the mount fails, the box is not
-available on that machine: a command that would have gone to it keeps its normal review, even with
-contained entry on. To see the answer for your machine, run `hol-guard sandbox entry status`. Where
-the box does start, project tests such as `pytest` run in it.
+- **bubblewrap** (`bwrap`) in `/usr/bin` or `/bin`, that only root can change;
+- **user namespaces** that an ordinary user may create;
+- **an overlay** mounted without root, which the kernel allows since version 5.11.
+
+Bubblewrap mounts the overlay itself since version 0.11.0 (`--overlay`), unless it is installed
+setuid. With one that cannot, Guard mounts it: a short step makes a user and a mount namespace,
+mounts the overlay there, gives up every capability, rules out gaining a new one, and then starts
+bubblewrap, which builds the same box. Both ways record the same changes, and Guard checks them the
+same way. Guard ships no bubblewrap and never needs root.
+
+Guard tries the whole mount, writes and removals included, before it sends any command to the box. If
+that fails, the box is not available on the machine: a command that would have gone to it keeps its
+normal review, even with contained entry on. `hol-guard sandbox status` names the cause (`box_outage`
+in `--json`):
+
+| Code | Meaning |
+| --- | --- |
+| `bubblewrap_missing` | no `bwrap` in `/usr/bin` or `/bin` |
+| `bubblewrap_untrusted` | the `bwrap` there is not a system program that only root can change |
+| `blocked_by_apparmor` | AppArmor takes the rights from the namespace `bwrap` makes |
+| `user_namespaces_off` | the system lets no ordinary user make a user namespace |
+| `bubblewrap_without_overlay` | `bwrap` starts a box but has no `--overlay`, and AppArmor blocks Guard from mounting one |
+| `no_overlay` | the kernel does not let an ordinary user mount an overlay |
+| `bubblewrap_failed` | `bwrap` could not start a box for another reason |
+
+#### Ubuntu 24.04 and later
+
+These releases let only programs with an AppArmor profile use a user namespace. Guard does not work
+around that: it runs no administrator command and installs no profile, so without the step below the
+box is unavailable and reviews stay as they are.
+
+An administrator can turn the box on with two things: the distribution's own profile for `bwrap`, and
+a root-owned bubblewrap 0.11 or later, because AppArmor also keeps Guard from mounting the overlay
+for an older one. Ubuntu 24.04 ships 0.9.0.
+
+```sh
+sudo apt-get install apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+Then install bubblewrap 0.11 or later at `/usr/bin/bwrap`, where the profile applies.
+`ci/containment/install-bubblewrap.sh` in Guard's repository shows a checked build; the profile it
+writes for test runners is wider than the distribution's, so leave that part out. Run
+`hol-guard sandbox status` afterwards.
 
 ### Which harnesses have it on
 
@@ -355,7 +394,7 @@ for every harness. `entry off` records itself even before anything else created 
 | Pi, Grok, Qoder, ZCode | the hook route exists, but no live lane has run a contained call through it |
 | Cursor | only the `preToolUse` shell route can rewrite a call |
 | Devin, OpenCode | their hooks cannot name contained entry |
-| Every harness on Linux | the box may not start: the bubblewrap that Ubuntu 24.04 ships is too old for it (see [Linux needs bubblewrap 0.11](#linux-needs-bubblewrap-011)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
+| Every harness on Linux | the box may not start, for example where AppArmor blocks it (see [What Linux needs](#what-linux-needs)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
 | Every harness on Windows | there is no box |
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
