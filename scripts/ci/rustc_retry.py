@@ -30,6 +30,7 @@ TRIES = 5
 INCREMENTAL = "incremental="
 READ_ONLY = 0o400
 WRITABLE = 0o600
+STOPPED = 128 + signal.SIGTERM
 LOOK_EVERY_SECONDS = 0.25
 
 
@@ -79,7 +80,14 @@ def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
     process = subprocess.Popen(command, stderr=subprocess.PIPE, close_fds=False)
     assert process.stderr is not None
     # A request to stop ends rustc and not this program, so the steps below always run.
-    signal.signal(signal.SIGTERM, lambda _number, _frame: process.kill())
+    # It may also arrive after rustc has failed; then it must prevent another try.
+    stopped = threading.Event()
+
+    def stop(_number: int, _frame: object) -> None:
+        stopped.set()
+        process.kill()
+
+    signal.signal(signal.SIGTERM, stop)
     try:
         guard.start()
         for line in process.stderr:
@@ -99,6 +107,8 @@ def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
         if guard.ident is not None:
             guard.join()
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
+    if stopped.is_set() and code != 0:
+        return STOPPED, held
     return (code if code >= 0 else 128 - code), held
 
 

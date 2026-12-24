@@ -271,6 +271,29 @@ done
 
 
 @pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+@pytest.mark.parametrize(("error", "code"), [(1, 143), (0, 0)])
+def test_a_stop_request_after_the_compiler_ended_prevents_another_try(tmp_path: Path, error: int, code: int) -> None:
+    log, compiler = tmp_path / "runs", tmp_path / "rustc"
+    compiler.write_text(f'#!/bin/sh\necho run >> "{log}"\necho "{LOST_SESSION}" >&2\nexit {error}\n', encoding="utf-8")
+    compiler.chmod(0o755)
+    # The request arrives while the wrapper waits for its lock watcher to finish.
+    driver = """
+import os, signal, sys
+from scripts.ci import rustc_retry
+
+def watch(_command, _known, ended):
+    ended.wait()
+    os.kill(os.getpid(), signal.SIGTERM)
+
+rustc_retry.protect_new_sessions = watch
+sys.exit(rustc_retry.main(sys.argv[1:]))
+"""
+    result = subprocess.run([sys.executable, "-c", driver, str(compiler)], cwd=ROOT, capture_output=True, timeout=30)
+    assert result.returncode == code
+    assert log.read_text(encoding="utf-8") == "run\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
 def test_a_finished_compiler_changes_neither_a_held_session_nor_a_linked_file(tmp_path: Path) -> None:
     import fcntl
 
