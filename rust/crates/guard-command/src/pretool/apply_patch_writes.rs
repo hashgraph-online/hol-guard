@@ -6,8 +6,8 @@
 //! proof accepts and that is not agent instruction or VCS metadata. A delete
 //! is held to those screens and must also name one regular file inside the
 //! workspace, which is what the workspace sandbox already lets a plain `rm`
-//! take. Moves, environment selectors, unknown lines and malformed or
-//! oversized patches stay unproven.
+//! take. A rename has a proof of its own in `apply_patch_moves`. Environment
+//! selectors, unknown lines and malformed or oversized patches stay unproven.
 //!
 //! The parser mirrors the grammar of Codex's own streaming `apply_patch`
 //! parser, including where it trims lines before matching hunk headers, so
@@ -16,13 +16,16 @@
 
 use std::path::{Component, Path};
 
+#[path = "apply_patch_moves.rs"]
+mod moves;
+
 pub(super) const MAX_PATCH_TARGETS: usize = 64;
 pub(super) const BEGIN_PATCH: &str = "*** Begin Patch";
 const END_PATCH: &str = "*** End Patch";
 const ADD_FILE: &str = "*** Add File: ";
 const UPDATE_FILE: &str = "*** Update File: ";
 const DELETE_FILE: &str = "*** Delete File: ";
-const MOVE_TO: &str = "*** Move to: ";
+pub(super) const MOVE_TO: &str = "*** Move to: ";
 const END_OF_FILE: &str = "*** End of File";
 const AGENT_INSTRUCTION_FILE_NAMES: &[&str] = &[
     "agents.md",
@@ -157,10 +160,11 @@ fn patch_paths(patch: &str, moves: bool) -> Option<Vec<PatchTarget>> {
 /// worktree, the verified home or a private user-owned temporary directory,
 /// with home execution-control files and the agent-instruction and VCS names
 /// below still reviewed. A file the patch deletes must be a regular file
-/// inside the workspace.
+/// inside the workspace, and so must a file it renames.
 pub(super) fn routine_apply_patch(patch: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
     apply_patch_targets(patch)
         .is_some_and(|targets| ordinary_targets(&targets, home_dir, cwd, true))
+        || moves::routine_renames(patch, home_dir, cwd)
 }
 
 /// True when every file a patch adds, updates, deletes or moves is an ordinary
