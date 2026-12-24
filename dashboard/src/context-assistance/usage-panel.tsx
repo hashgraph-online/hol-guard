@@ -2,13 +2,13 @@ import { useEffect, useState } from "react";
 import { ActionButton } from "../approval-center-primitives";
 import { isGuardDemoMode } from "../guard-demo";
 import { CigarSavingsPanel } from "./savings-panel";
-import { readUsageMeter, type UsageMeter, type UsageTool, type UsageTotals } from "./usage-api";
+import { USAGE_FIELDS, readUsageMeter, type UsageMeter, type UsageTool, type UsageTotals } from "./usage-api";
 import { pollUsage } from "./usage-poll";
 
 const NAMES: Record<string, string> = {
   codex: "Codex", "claude-code": "Claude Code", copilot: "Copilot", cursor: "Cursor", gemini: "Gemini", opencode: "OpenCode", pi: "Pi",
 };
-const ROWS: [keyof UsageTotals, string][] = [
+const ROWS: [(typeof USAGE_FIELDS)[number], string][] = [
   ["uncached_input_tokens", "Input at full price"],
   ["cached_input_tokens", "Input read from cache"],
   ["cache_write_tokens", "Input written to cache"],
@@ -22,6 +22,17 @@ const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumF
 /** Short form for big numbers so two columns fit a phone; the exact count stays one hover or tap away. */
 export function usageNumber(value: number): string {
   return value >= 1_000_000 ? compact.format(value) : exact.format(value);
+}
+
+/** What a chat went on with after a summary and at most how much of all input that was, or null when no summary ran. */
+export function afterSummary(totals: UsageTotals): { size: number; share: number } | null {
+  const tokens = totals.after_summary_tokens ?? 0;
+  const requests = totals.after_summary_requests ?? 0;
+  const input = totals.uncached_input_tokens + totals.cached_input_tokens + totals.cache_write_tokens;
+  const share = input > 0 ? 100 * tokens / input : 0;
+  if (!requests || share < 1) return null;
+  const size = Math.floor(tokens / requests);
+  return { size: size < 10_000 ? size : Math.round(size / 1_000) * 1_000, share: Math.ceil(share) };
 }
 
 export function listNames(names: string[]): string {
@@ -43,6 +54,7 @@ function ToolCard({ week, today, days }: { week: UsageTool; today: UsageTool | u
   if (!week.sessions) {
     return <article className="cigar-card cigar-usage-card"><h3>{name}</h3><p>No sessions in the last {days} days.</p></article>;
   }
+  const restart = afterSummary(week.totals);
   return <article className="cigar-card cigar-usage-card" aria-label={name + " usage"}>
     <h3>{name}<span>{exact.format(week.sessions)} {week.sessions === 1 ? "session" : "sessions"}</span></h3>
     <table className="cigar-usage-table">
@@ -50,6 +62,7 @@ function ToolCard({ week, today, days }: { week: UsageTool; today: UsageTool | u
       <tbody>{ROWS.map(([field, label]) => <tr key={field}><th scope="row">{label}</th>
         <Cell value={today?.totals[field] ?? 0} /><Cell value={week.totals[field]} /></tr>)}</tbody>
     </table>
+    {restart ? <p className="cigar-usage-foot">After a summary, each request sent again what its chat went on with: about {exact.format(restart.size)} tokens, at most {restart.share}% of all input. That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary.</p> : null}
     {week.recent.length ? <details className="cigar-usage-recent">
       <summary>Latest sessions</summary>
       <ul>{week.recent.map((session, index) => <li key={index}>

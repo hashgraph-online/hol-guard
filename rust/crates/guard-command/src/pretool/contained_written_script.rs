@@ -14,7 +14,7 @@
 //! separately.
 use super::allowed;
 use super::worktree::characterised;
-use crate::pretool::workspace_contained::entry::serves;
+use crate::pretool::workspace_contained::entry::{serves, unread::PYTHON_OPTIONS};
 use crate::pretool::workspace_contained::{mark_contained, REASON};
 use crate::pretool::PathContext;
 use crate::shell_structure::{extract_heredocs, ShellHeredoc};
@@ -225,7 +225,7 @@ fn spelled(rest: &str, script: &str, heredoc: &ShellHeredoc) -> Option<String> {
         .split([' ', '\t'])
         .rev()
         .filter(|word| !word.is_empty());
-    let program = words.find(|word| !matches!(*word, "-u" | "-B"))?;
+    let program = words.find(|word| !PYTHON_OPTIONS.contains(word))?;
     let version = program.rsplit('/').next()?.strip_prefix("python")?;
     if !version.chars().all(|c| c.is_ascii_digit() || c == '.') {
         return None;

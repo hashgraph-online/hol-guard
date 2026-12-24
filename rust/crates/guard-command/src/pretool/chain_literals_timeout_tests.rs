@@ -261,3 +261,62 @@ fn a_review_with_its_own_cause_keeps_its_reason_beside_a_git_hold() {
         assert_eq!(result.minimum_action, "block", "{command}");
     }
 }
+
+/// A loop is unrolled before its substitutions are projected, so the stand-in
+/// has to be built from the unrolled text as well. Built from the loop as
+/// written, it held nothing, and a count Guard allows was blocked for good
+/// whenever the machine was busy.
+#[test]
+fn a_producer_in_a_loop_that_ran_out_of_time_is_a_timeout_review_too() {
+    let failed = verdict("block", EVALUATION_FAILED);
+    let allowed = verdict("allow", "native_command_allowed");
+    let refused = verdict("review", "native_command_extension_review");
+    for (command, producer) in [
+        (
+            "for f in README.md; do n=$(wc -l < $f | tr -d '\\n'); echo \"$f: $n\"; done",
+            "wc -l",
+        ),
+        (
+            "for f in a.md b.md; do n=$(wc -l < $f); echo \"$f: $n\"; done",
+            "wc -l",
+        ),
+    ] {
+        let payload = json!({"tool_name": "bash", "tool_input": {"command": command}});
+        let judge = |producing: &PreToolResultV1, rest: &PreToolResultV1| {
+            rejudge(
+                failed.clone(),
+                &payload,
+                PathContext::for_session(None, None, None),
+                |payload: &Value| {
+                    let asked = command_of(payload);
+                    if asked == command {
+                        failed.clone()
+                    // The written-out loop starts with the producer as well.
+                    } else if asked.starts_with(producer) && !asked.contains("echo") {
+                        producing.clone()
+                    } else {
+                        rest.clone()
+                    }
+                },
+            )
+        };
+        let late = verdict("review", TIMED_OUT);
+        assert_eq!(
+            judge(&allowed, &allowed).minimum_action,
+            "allow",
+            "{command}"
+        );
+        let result = judge(&late, &allowed);
+        assert_eq!(result.minimum_action, "review", "{command}");
+        assert_eq!(result.reason_code, TIMED_OUT, "{command}");
+        // A producer refused for its own sake, or a loop that is refused with
+        // the producer standing in, keeps the block.
+        for (producing, rest) in [
+            (&refused, &allowed),
+            (&late, &verdict("block", "native_destructive_command")),
+            (&late, &verdict("require-reapproval", GIT_CONTEXT)),
+        ] {
+            assert_eq!(judge(producing, rest), failed, "{command}");
+        }
+    }
+}

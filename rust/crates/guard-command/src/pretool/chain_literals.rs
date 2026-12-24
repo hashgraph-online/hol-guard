@@ -41,6 +41,8 @@ mod start;
 use shell_variable::{modifies_in_place, ordinary_shell_variable};
 #[path = "chain_literals_timeout.rs"]
 mod timeout;
+#[path = "chain_literals_unrolled.rs"]
+mod unrolled;
 #[path = "chain_literals_unused.rs"]
 pub(crate) mod unused;
 #[path = "chain_literals_worktree.rs"]
@@ -135,7 +137,7 @@ pub(super) fn rejudge(
 ) -> PreToolResultV1 {
     let producers = timeout::Producers::default();
     let judged = project(raw, payload, context, &evaluate, &producers);
-    timeout::settle(judged, payload, &producers, evaluate)
+    timeout::settle(judged, payload, context, &producers, evaluate)
 }
 
 fn project(
@@ -176,21 +178,8 @@ fn project(
             || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict));
         producers.note(body, &verdict, allowed)
     };
-    // A loop over plain words whose body labels a read of each word, such as
-    // `for f in a b; do echo "$f: $(head -1 $f)"; done`, opens as the list it
-    // unrolls to: the substitutions there read the written words, which the
-    // stand-ins judge one by one. A `~/` word unrolls only while the shell's
-    // HOME is the declared home.
-    let opened = inert::listed_files::project_in(&command, context, allowed).or_else(|| {
-        let home = context.home_dir.filter(|_| context.shell_home_matches);
-        // A conditional or polling loop opens as the steps written inside it.
-        let masked = crate::shell_comment_lines::mask_comments(&command);
-        let unrolled: String = crate::pretool::listed_commits::rewritten(&masked, home)
-            .or_else(|| crate::pretool::for_loop_unroll::unroll_at(&command, home))
-            .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
-            .or_else(|| crate::pretool::for_loop_glob_words::unrolled(&command, context, home))?;
-        inert::project(&unrolled, allowed)
-    });
+    let opened = inert::listed_files::project_in(&command, context, allowed)
+        .or_else(|| unrolled::project(&command, context, allowed));
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
     // judged as `$TMPDIR`, which holds it; only a sandbox launch counts, and
     // only once `opened` found each substitution allowed on its own.

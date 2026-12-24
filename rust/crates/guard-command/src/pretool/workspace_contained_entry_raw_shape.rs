@@ -13,6 +13,8 @@ pub(crate) fn raw_shape(
     workspace: &Path,
     home: Option<&Path>,
 ) -> Option<super::super::Shape> {
+    // The hook read the text without a `cd` into the folder it starts in too.
+    let text = super::launch_folder::without_entering(text, workspace, home).unwrap_or(text);
     let model = parse(text)?;
     let keeps = match without_its_outputs(&model, text, workspace) {
         Some((bare, read)) => {
