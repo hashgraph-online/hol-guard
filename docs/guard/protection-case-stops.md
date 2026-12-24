@@ -36,7 +36,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `native-tool-credential-search` | credential files and browser cookies | both | `native_sensitive_access_review`, `native_secret_exfiltration` | `pretool search scope walk; eval tool rules` | kept: a search whose folders hold a credential file | 2 |
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 2 |
 | `hook-cannot-answer-stop` | any tool call Guard could not check | resolution | none | `claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)` | not a contained-entry review: the call is refused before Guard decides where it runs | 5 |
-| `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
+| `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_containment_conflict`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
 
 ## Harmless neighbors and twins
 

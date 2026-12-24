@@ -489,15 +489,16 @@ def create_fixture(
         LOOPED_SCRIPT_CASE,
         COPY_THEN_STATUS_CASE,
         REWRITTEN_SCRIPT_CASE,
+        NAMED_SCRIPT_LOOP_CASE,
     ):
         # Two cases hand this script a revision a substitution prints, one
         # runs it under shell startup options, one parses it, one runs it
         # with a harmless setting after a Git read, one hands it a setting
         # whose value a substitution prints, one a value a loop builds, and one runs it
         # after a search path exported below the working folder. One runs it in a
-        # loop after an exported lookup, one after a copy, and one replaces it
-        # before the run. Without the
-        # file each run would fail for a reason the case is not about.
+        # loop after an exported lookup, one after a copy, one replaces it
+        # before the run, and one names it before a loop that runs it. Without
+        # the file each run would fail for a reason the case is not about.
         script = workspace / SCRIPT_ARGUMENT_FILE
         script.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         script.write_text(SCRIPT_ARGUMENT_TEXT, encoding="utf-8", newline="\n")
@@ -899,6 +900,8 @@ LOOPED_SCRIPT_CASE = "approved-retry-looped-script"
 COPY_THEN_STATUS_CASE = "approved-retry-copy-then-status"
 # The same script, replaced with a newer version and run in one command.
 REWRITTEN_SCRIPT_CASE = "approved-retry-rewritten-script-run"
+# The same script under a plain name, run once for each line of a file.
+NAMED_SCRIPT_LOOP_CASE = "approved-retry-named-script-in-read-loop"
 SCRIPT_ARGUMENT_FILE = "scripts/show-revision.sh"
 SCRIPT_ARGUMENT_TEXT = "#!/bin/sh\nprintf 'revision %s\\n' \"$1\"\n"
 # The same script run with startup options in front of it.

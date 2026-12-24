@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ci import compiler_state, source_ids
+from tests.support.links import symlink_or_skip
 
 PROFILE = Path("rust/target/release")
 FILES = {
@@ -198,7 +199,7 @@ def test_changed_link_refuses_state_without_dating_outside(
         shutil.rmtree(checkout / replaced)
     else:
         (checkout / replaced).unlink()
-    (checkout / replaced).symlink_to(outside / Path(replaced).relative_to("rust/a"))
+    symlink_or_skip(checkout / replaced, outside / Path(replaced).relative_to("rust/a"))
     if staged:
         _git(checkout, "add", "-A")
     key = source_ids.key(checkout, ["rust/**"])
@@ -214,7 +215,7 @@ def test_unchanged_external_link_is_never_a_reusable_record(tmp_path: Path, main
     outside = tmp_path / "outside"
     outside.write_bytes(b"old")
     for root in (main, checkout):
-        (root / "rust/b/link").symlink_to(outside)
+        symlink_or_skip(root / "rust/b/link", outside)
         _git(root, "add", "-A")
     _saved_state(main, checkout)
     saved = checkout / PROFILE / source_ids.RECORD
@@ -311,7 +312,7 @@ def test_replaced_ancestor_cannot_receive_timestamp(tmp_path: Path, checkout: Pa
     name = "rust/a/lib.rs"
     old = source_ids._observe_path(checkout.resolve(), name)
     (checkout / "rust/a").rename(checkout / "rust/original")
-    (checkout / "rust/a").symlink_to(outside)
+    symlink_or_skip(checkout / "rust/a", outside)
     with pytest.raises((OSError, source_ids.SourceIdentityError)):
         source_ids._touch_source(checkout.resolve(), name, old, source_ids.UNCHANGED)
     assert external.stat().st_mtime_ns == observed
@@ -370,7 +371,7 @@ def test_exact_cache_scope_binds_even_initially_empty_patterns(tmp_path: Path, c
 
 @pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
 def test_uncertain_cache_snapshot_never_admits_random_key(tmp_path: Path, checkout: Path) -> None:
-    (checkout / "rust/link").symlink_to(checkout / "rust/a/lib.rs")
+    symlink_or_skip(checkout / "rust/link", checkout / "rust/a/lib.rs")
     snapshot = tmp_path / "cache-scope.json"
     digest, reusable = source_ids.write_snapshot(checkout, snapshot, ["rust/**"])
     assert not reusable
@@ -462,6 +463,7 @@ def test_only_builds_that_date_their_files_keep_records(tmp_path: Path) -> None:
     assert not any((plain / "deps").iterdir())
     # The other builds do not date their files, so Cargo has to rebuild it all.
     assert set(compiler_state.DATED) == {
+        "clippy",
         "evaluators",
         "runtime",
         "macos-runtime",

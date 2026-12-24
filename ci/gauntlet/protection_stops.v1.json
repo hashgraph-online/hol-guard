@@ -493,6 +493,7 @@
    "fires_on": "both",
    "reason_codes": [
     "native_command_review_required",
+    "native_shell_deferred_text_containment_conflict",
     "native_shell_deferred_text_review"
    ],
    "rust_site": "pretool deferred_text (rejudge)",
