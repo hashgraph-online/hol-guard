@@ -25,6 +25,31 @@ pub const CONTAINED_PUBLISH_REASON: &str = super::generic::contained_publish::RE
 pub const CONTAINED_WORKTREE_ADD_REASON: &str =
     super::generic::contained_publish::worktree::REASON_TEXT;
 
+/// The reason a chain carries when it writes a script to the temporary folder
+/// and then runs it. The sink writes the file outside the sandbox and judges
+/// the rest again.
+pub const CONTAINED_WRITTEN_SCRIPT_REASON: &str =
+    super::generic::contained_publish::written::REASON_TEXT;
+
+/// A chain that writes a script and then runs it, split the way the
+/// classifier split it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainedWrittenScript {
+    /// The write, run outside the sandbox.
+    pub write: String,
+    /// What follows it, judged again once the file exists.
+    pub rest: String,
+}
+
+/// The parts of `command` when it writes a script and then runs it.
+pub fn contained_written_script(command: &str) -> Option<ContainedWrittenScript> {
+    let parts = super::generic::contained_publish::written::split(command)?;
+    Some(ContainedWrittenScript {
+        write: parts.write,
+        rest: parts.rest,
+    })
+}
+
 /// How the sink handles the core's output.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ContainedOutput {
