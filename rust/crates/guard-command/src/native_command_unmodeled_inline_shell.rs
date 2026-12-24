@@ -413,6 +413,30 @@ fn with_variable(word: &str, name: &str, value: &str) -> Option<String> {
     })
 }
 
+/// Whether `written` names a protected path more often than `text` does:
+/// `D=~/.hol-guard; cat > $D/x <<'E'` with `$D` written out. The same path in
+/// a comment or another argument of `text` accounts for itself only.
+pub(crate) fn writes_out_a_protected_path(text: &str, written: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        text.split(|c: char| c.is_whitespace() || ";&|()<>{}`'\"".contains(c))
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut before = std::collections::HashMap::<String, usize>::new();
+    for word in words(text) {
+        *before.entry(word).or_default() += 1;
+    }
+    words(written)
+        .iter()
+        .any(|word| match before.get_mut(word) {
+            Some(left) if *left > 0 => {
+                *left -= 1;
+                false
+            }
+            _ => protected(word),
+        })
+}
+
 fn protected(word: &str) -> bool {
     word.split_whitespace().any(|part| {
         let part = part.split_once('=').map_or(part, |(_, value)| value);
