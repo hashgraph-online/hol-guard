@@ -67,6 +67,9 @@ mod keeps_work;
 pub(super) mod kill;
 #[path = "workspace_contained_launch.rs"]
 mod launch;
+#[cfg(unix)]
+#[path = "workspace_contained_lent.rs"]
+pub(crate) mod lent;
 #[path = "workspace_contained_links.rs"]
 pub(in crate::pretool) mod links;
 #[path = "workspace_contained_login.rs"]

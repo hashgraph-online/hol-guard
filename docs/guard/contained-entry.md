@@ -109,6 +109,15 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   one again at launch. A path that is missing, hidden, broad, inside or above the workspace or the
   Guard home, or secret-classed is never granted, whether the prompt names it or a link leads to
   it, and credential files inside a granted directory stay withheld.
+- **Paths a command names, read-only.** With contained entry on, a full path that a command, or the
+  code it feeds to Python or Node, spells out can be read by that one run. It must lie in one of
+  your own Git repositories below the home folder, or in a temporary folder of yours. The path is
+  lent for that run only and for reading only; a command that names more than eight is lent none. A path that is
+  missing, hidden, linked, broad, credential-named, inside or above the workspace or the Guard home,
+  or in another agent session's temporary folder is never lent, and a loose file in your home folder
+  keeps its review. Credential files inside a lent folder stay withheld by their names, as with a
+  recursive `grep` of that folder; a secret kept in an ordinary-looking file there is readable, as
+  it is with a plain `cat` today.
 - **Folders you allow, read-only.** When a contained run fails and its command names a file or
   folder under your home folder but outside the workspace, Guard queues one review per folder
   (at most 8 per run): "Folder outside the workspace". Allow once lets contained runs of that

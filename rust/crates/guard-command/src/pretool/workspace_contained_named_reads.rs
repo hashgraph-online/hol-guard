@@ -80,19 +80,29 @@ fn grantable(program: &str, operand: &str, workspace: &Path) -> Option<PathBuf> 
     if !under_home_or_temp(&canonical, home.as_deref()) {
         return None;
     }
-    let metadata = std::fs::symlink_metadata(&canonical).ok()?;
+    plain_text_of_one_name(&canonical).then_some(canonical)
+}
+
+/// Whether the file at `canonical` is this user's, has one name, and is
+/// bounded text that holds no credential.
+pub(super) fn plain_text_of_one_name(canonical: &Path) -> bool {
+    let Ok(metadata) = std::fs::symlink_metadata(canonical) else {
+        return false;
+    };
     // A second name for the file could be a credential's own.
     if !metadata.is_file()
         || metadata.nlink() != 1
         || metadata.uid() != nix::unistd::geteuid().as_raw()
         || metadata.len() > MAX_BYTES
     {
-        return None;
+        return false;
     }
-    let read = guard_secure_fs::read_bounded(&canonical, MAX_BYTES as usize).ok()?;
-    let text = std::str::from_utf8(&read.bytes).ok()?;
-    (!holds_key_header(text) && !super::super::literal_secrets::holds_literal_secret(text))
-        .then_some(canonical)
+    guard_secure_fs::read_bounded(canonical, MAX_BYTES as usize)
+        .ok()
+        .and_then(|read| String::from_utf8(read.bytes.to_vec()).ok())
+        .is_some_and(|text| {
+            !holds_key_header(&text) && !super::super::literal_secrets::holds_literal_secret(&text)
+        })
 }
 
 /// Whether any line opens a private key, however little of the key follows.
@@ -209,7 +219,7 @@ fn read_proof_accepts(
 }
 
 /// `path` with the root links macOS keeps (`/tmp`, `/var`) resolved.
-fn behind_root_alias(path: &Path) -> PathBuf {
+pub(super) fn behind_root_alias(path: &Path) -> PathBuf {
     if cfg!(target_os = "macos") {
         for alias in ["/tmp", "/var"] {
             if let Ok(rest) = path.strip_prefix(alias) {
