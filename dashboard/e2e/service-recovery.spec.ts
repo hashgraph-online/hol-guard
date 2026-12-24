@@ -20,12 +20,19 @@ test("browser-only recovery shows local steps without a dead-service restart act
   });
   const requestedPaths = await mountOfflineDashboard(page);
 
+  const tryNow = page.getByRole("button", { name: "Try now", exact: true });
+  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
+  await expect(tryNow).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
+
+  // The page retries by itself; only repeated failures bring up the steps.
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
   await expect(page.getByText("A browser tab cannot restart Guard through a service that is not responding.")).toBeVisible();
   await expect(page.getByTestId("service-recovery-instructions")).toBeVisible();
   await expect(page.getByTestId("service-recovery-command")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open recovery", exact: true })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Retry connection", exact: true }).click();
+  await tryNow.click();
   await expect(page.getByTestId("service-recovery-panel")).toBeVisible();
   expect(requestedPaths.every((pathname) => !pathname.includes("recovery"))).toBe(true);
 });
@@ -37,6 +44,7 @@ test("desktop_embed is only a display hint and cannot create a native recovery c
   });
   await mountOfflineDashboard(page, true);
 
+  await page.getByTestId("service-recovery-steps-toggle").click();
   await expect(page.getByTestId("service-recovery-instructions")).toBeVisible();
   await expect(page.getByRole("button", { name: "Open recovery", exact: true })).toHaveCount(0);
 });
@@ -68,7 +76,7 @@ test("host-injected native capability performs one visible handoff and does not 
   const requestedPaths = await mountOfflineDashboard(page, true);
 
   const openRecovery = page.getByRole("button", { name: "Open recovery", exact: true });
-  await expect(openRecovery).toBeVisible();
+  await expect(openRecovery).toBeVisible({ timeout: 25_000 });
   await expect(page.getByText("Confirm Restart Guard there; this tab did not restart the service.")).toHaveCount(0);
   await openRecovery.click();
   await expect.poll(() => handoffPath).toBe("/__hol_guard_recovery__");

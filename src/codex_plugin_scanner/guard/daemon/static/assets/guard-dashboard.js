@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-CFCrKBLo.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-9NnVJnYL.js","assets/chunks/connect-guard-cloud-button-BLhF1hNG.js","assets/chunks/app-catalog-QY0PYv0B.js","assets/chunks/index-xAI-s_eY.js","assets/chunks/home-dashboard-C4uepTvm.js","assets/chunks/home-protection-module-CtC_F6Zi.js","assets/chunks/supply-chain-protection-stats-DdVK5Ip7.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-BMVAnYPk.js","assets/chunks/harness-version-label-C-uTlAIy.js","assets/chunks/guard-repair-control-DQXhOFCy.js","assets/chunks/settings-workspace-FWlBhRAI.js","assets/chunks/integrations-workspace-DpC6rkyu.js","assets/chunks/selection-settings-tug26rRQ.js","assets/chunks/vault-workspace-BUn0Wqje.js","assets/chunks/extensions-workspace-DdO0fZgf.js","assets/chunks/app-detail-workspace-ClYc4pA2.js","assets/chunks/harness-action-errors-o1YBJpe2.js","assets/chunks/supply-chain-hub-workspace-wrECMsRv.js","assets/chunks/policy-workspace-page-CzkVY0IN.js","assets/chunks/about-workspace-DRCq6OBu.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-kfjEr9-b.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-ChJl5Ucg.js","assets/chunks/connect-guard-cloud-button-dSTkeTII.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-B0lfdz7E.js","assets/chunks/home-protection-module-D3nZptGy.js","assets/chunks/supply-chain-protection-stats-B_ICOpob.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DM0w-HNc.js","assets/chunks/harness-version-label-CXyWmQwA.js","assets/chunks/settings-workspace-CDKplF0H.js","assets/chunks/integrations-workspace-DCZLDLOS.js","assets/chunks/selection-settings-Bi9enOcx.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BuDp4_4a.js","assets/chunks/app-detail-workspace-D1mDo_Ru.js","assets/chunks/harness-action-errors-B0tCudIM.js","assets/chunks/supply-chain-hub-workspace-0GVNC3VX.js","assets/chunks/policy-workspace-page-DXAv0Yfw.js","assets/chunks/about-workspace-CmIvQ0_p.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -15462,7 +15462,7 @@ function normalizeConnectPreview(value) {
     expiresAtMs
   };
 }
-function postJson(path, body) {
+function postJson$1(path, body) {
   return fetchProviderIntegrationApi(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -15471,12 +15471,12 @@ function postJson(path, body) {
 }
 async function previewProviderConnect(providerId) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/connect/preview`, {});
+  const response = await postJson$1(`/v1/integrations/providers/${providerId}/connect/preview`, {});
   return normalizeConnectPreview(await readProviderJson(response));
 }
 async function connectProvider(providerId, request2) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/connect`, {
+  const response = await postJson$1(`/v1/integrations/providers/${providerId}/connect`, {
     key: request2.key,
     proof: request2.proof,
     enabled_opt_in_facts: request2.enabledOptInFacts
@@ -15487,16 +15487,16 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
-  const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
+  const preview = await readProviderJson(await postJson$1(`${base}/preview`, { reason_code: reasonCode }));
   const challenge = isRecord$j(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
-  const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
+  const payload = await readProviderJson(await postJson$1(base, { reason_code: reasonCode, proof: challenge }));
   return isRecord$j(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
+  const response = await postJson$1(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
   return isRecord$j(payload) && payload.undone === true;
 }
@@ -21922,7 +21922,7 @@ function dashboardSessionExpired(scope, nowMs) {
 }
 const SESSION_KEY = "guard-token";
 const tabStorage = () => window.sessionStorage;
-const browserStorage = () => window.localStorage;
+const browserStorage$1 = () => window.localStorage;
 function readFrom(getStorage, key) {
   try {
     return getStorage().getItem(key);
@@ -21940,7 +21940,7 @@ function writeTo(getStorage, key, value) {
 }
 function writeBoth(key, value) {
   writeTo(tabStorage, key, value);
-  writeTo(browserStorage, key, value);
+  writeTo(browserStorage$1, key, value);
 }
 function requestSessionStorageKey(requestId) {
   return `${SESSION_KEY}:request:${requestId}`;
@@ -21973,20 +21973,20 @@ function rememberLinkedGuardSession(guardToken) {
       forgetExpiredRequestSessions(now2);
       writeBoth(requestSessionStorageKey(scope.requestId), guardToken);
     }
-    for (const stored of [readFrom(browserStorage, SESSION_KEY), readFrom(tabStorage, SESSION_KEY)]) {
+    for (const stored of [readFrom(browserStorage$1, SESSION_KEY), readFrom(tabStorage, SESSION_KEY)]) {
       if (stored !== guardToken && liveFullSession(stored, now2)) {
         if (firstSeen) writeTo(tabStorage, SESSION_KEY, stored);
         return stored;
       }
     }
   }
-  if (ended) return readFrom(tabStorage, SESSION_KEY) ?? readFrom(browserStorage, SESSION_KEY) ?? guardToken;
+  if (ended) return readFrom(tabStorage, SESSION_KEY) ?? readFrom(browserStorage$1, SESSION_KEY) ?? guardToken;
   if (firstSeen) writeBoth(SESSION_KEY, guardToken);
   return guardToken;
 }
 function forgetExpiredRequestSessions(nowMs) {
   const prefix = requestSessionStorageKey("");
-  for (const getStorage of [tabStorage, browserStorage]) {
+  for (const getStorage of [tabStorage, browserStorage$1]) {
     try {
       const storage2 = getStorage();
       const expired = [];
@@ -22018,9 +22018,9 @@ function decisionSessionCandidates(requestId, current) {
   const lapsed = [];
   const tokens = [
     current,
-    readFrom(browserStorage, SESSION_KEY),
+    readFrom(browserStorage$1, SESSION_KEY),
     readFrom(tabStorage, requestSessionStorageKey(requestId)),
-    readFrom(browserStorage, requestSessionStorageKey(requestId))
+    readFrom(browserStorage$1, requestSessionStorageKey(requestId))
   ];
   for (const token of tokens) {
     if (token === null || token === "" || seen2.has(token) || sessionRefused(token)) continue;
@@ -25360,7 +25360,10 @@ async function repairApprovalCenter() {
   if (isGuardDemoMode()) {
     return { repaired: true, cleared: ["locator", "daemon_state"] };
   }
-  const response = await fetchWithGuardAuth("/v1/daemon/repair", { method: "POST" });
+  const response = await fetchWithGuardAuth("/v1/daemon/repair", {
+    method: "POST",
+    signal: AbortSignal.timeout(15e3)
+  });
   if (!response.ok) {
     throw new Error(`Repair failed with ${response.status}`);
   }
@@ -43296,8 +43299,7 @@ function TemporaryMcpApprovalControls(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { id: descriptionId, className: "text-xs leading-5 text-brand-dark/70", children: EXCLUSION_COPY })
   ] });
 }
-const QUEUE_CONNECTION_ERROR_HEADLINE = "Guard daemon not reachable: approval links work when Guard is running on this device.";
-const QUEUE_CONNECTION_ERROR_INSTRUCTION = "Start Guard on this machine, then reload to continue approving or blocking.";
+const QUEUE_CONNECTION_NOTE = "Approval links and waiting requests open again when Guard is back.";
 const QUEUE_SESSION_ERROR_HEADLINE = "This approval link needs a signed local session";
 const QUEUE_SESSION_ERROR_DETAIL = "Guard is still running on this device. This browser is not signed in to the local dashboard.";
 const QUEUE_SESSION_ERROR_INSTRUCTION = "Use the signed link from the paused tool, or open Inbox from Guard on this device.";
@@ -46377,6 +46379,440 @@ function ReviewWorkspace(props) {
     ] }) })
   ] });
 }
+const HOOK_REMOVAL_CONFIRMATION = "remove-guard-hooks";
+class GuardRepairRequestError extends Error {
+  status;
+  code;
+  constructor(status, code, message) {
+    super(message);
+    this.name = "GuardRepairRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+const STEP_STATUSES = /* @__PURE__ */ new Set(["ok", "changed", "planned", "skipped", "error"]);
+function normalizeRepairReport(payload) {
+  if (!isRecord$8(payload) || !Array.isArray(payload.steps) || typeof payload.status !== "string") {
+    throw new GuardRepairRequestError(502, "invalid_response", "Guard returned an invalid repair result.");
+  }
+  const steps = [];
+  for (const item of payload.steps) {
+    if (!isRecord$8(item) || typeof item.step !== "string") continue;
+    steps.push({
+      step: item.step,
+      title: typeof item.title === "string" ? item.title : item.step,
+      status: STEP_STATUSES.has(String(item.status)) ? item.status : "error",
+      summary: typeof item.summary === "string" ? item.summary : "",
+      needs_attention: Array.isArray(item.needs_attention) ? item.needs_attention.filter((entry) => typeof entry === "string") : [],
+      budget_exhausted: item.budget_exhausted === true
+    });
+  }
+  return {
+    dry_run: payload.dry_run === true,
+    status: payload.status,
+    summary: typeof payload.summary === "string" ? payload.summary : "",
+    steps
+  };
+}
+function normalizeHarnessRows(value) {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!isRecord$8(item) || typeof item.harness !== "string") return [];
+    return [
+      {
+        harness: item.harness,
+        scan_unavailable: Array.isArray(item.reasons) && item.reasons.includes("hook_scan_unavailable"),
+        hook_count: typeof item.hook_count === "number" ? item.hook_count : void 0,
+        files_with_hooks: Array.isArray(item.files_with_hooks) ? item.files_with_hooks.filter((entry) => typeof entry === "string") : void 0,
+        adapter_uninstall: typeof item.adapter_uninstall === "string" ? item.adapter_uninstall : void 0,
+        swept_hook_count: typeof item.swept_hook_count === "number" ? item.swept_hook_count : void 0
+      }
+    ];
+  });
+}
+function normalizeHookRemovalReport(payload) {
+  if (!isRecord$8(payload) || typeof payload.status !== "string") {
+    throw new GuardRepairRequestError(502, "invalid_response", "Guard returned an invalid removal result.");
+  }
+  const postState = isRecord$8(payload.post_state) ? {
+    clean: payload.post_state.clean === true && Array.isArray(payload.post_state.remaining_harnesses) && payload.post_state.remaining_harnesses.length === 0,
+    remaining_harnesses: normalizeHarnessRows(payload.post_state.remaining_harnesses)
+  } : void 0;
+  return {
+    dry_run: payload.dry_run === true,
+    status: payload.status,
+    harnesses: normalizeHarnessRows(payload.harnesses),
+    removed_hook_count: typeof payload.removed_hook_count === "number" ? payload.removed_hook_count : 0,
+    backup_dir: typeof payload.backup_dir === "string" ? payload.backup_dir : null,
+    possible_backup_dir: typeof payload.possible_backup_dir === "string" ? payload.possible_backup_dir : null,
+    outcome_unconfirmed: payload.outcome_unconfirmed === true,
+    reinstall_command: typeof payload.reinstall_command === "string" ? payload.reinstall_command : "hol-guard install --all",
+    post_state: postState
+  };
+}
+async function postJson(path, body) {
+  const response = await fetchWithGuardAuth(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = isRecord$8(payload) && typeof payload.error === "string" ? payload.error : null;
+    const message = isRecord$8(payload) && typeof payload.message === "string" ? payload.message : `Guard request failed with ${response.status}.`;
+    throw new GuardRepairRequestError(response.status, code, message);
+  }
+  return payload;
+}
+function credentialFields(credentials) {
+  const fields2 = {};
+  if (credentials?.approval_password !== void 0) fields2.approval_password = credentials.approval_password;
+  if (credentials?.approval_totp_code !== void 0) fields2.approval_totp_code = credentials.approval_totp_code;
+  return fields2;
+}
+async function runGuardRepair(options = {}) {
+  if (isGuardDemoMode()) {
+    return {
+      dry_run: options.dryRun === true,
+      status: "healthy",
+      summary: "Nothing needed repair.",
+      steps: [
+        {
+          step: "hooks",
+          title: "Harness hooks",
+          status: "ok",
+          summary: "All managed hooks verified.",
+          needs_attention: [],
+          budget_exhausted: false
+        }
+      ]
+    };
+  }
+  return normalizeRepairReport(
+    await postJson("/v1/repair", {
+      dry_run: options.dryRun === true,
+      ...credentialFields(options.credentials)
+    })
+  );
+}
+async function planGuardHookRemoval() {
+  if (isGuardDemoMode()) {
+    return {
+      dry_run: true,
+      status: "planned",
+      harnesses: [{ harness: "codex", hook_count: 3 }],
+      removed_hook_count: 0,
+      reinstall_command: "hol-guard install --all"
+    };
+  }
+  return normalizeHookRemovalReport(await postJson("/v1/protection/remove-hooks", { dry_run: true }));
+}
+async function removeAllGuardHooks(credentials) {
+  if (isGuardDemoMode()) {
+    return {
+      dry_run: false,
+      status: "removed",
+      harnesses: [{ harness: "codex", hook_count: 3 }],
+      removed_hook_count: 3,
+      reinstall_command: "hol-guard install --all",
+      post_state: { clean: true, remaining_harnesses: [] }
+    };
+  }
+  return normalizeHookRemovalReport(
+    await postJson("/v1/protection/remove-hooks", {
+      confirm: HOOK_REMOVAL_CONFIRMATION,
+      ...credentialFields(credentials)
+    })
+  );
+}
+class ProtectionRepairFlowError extends Error {
+  failedHarnesses;
+  signature;
+  checkReasons;
+  constructor(message, failedHarnesses, signature = "", checkReasons = {}) {
+    super(message);
+    this.name = "ProtectionRepairFlowError";
+    this.failedHarnesses = failedHarnesses;
+    this.signature = signature;
+    this.checkReasons = checkReasons;
+  }
+}
+function protectionGapSignature(checks) {
+  return repairableProtectionGaps(checks).map((check) => `${check.check_id}:${check.status}:${check.reason_code}`).sort().join("|");
+}
+const RECHECK_UNAVAILABLE_SIGNATURE = "recheck_unavailable";
+function nextProtectionRepairOutcome(tracker, signature, healthSignature = signature) {
+  return tracker?.signature === signature ? { signature, count: tracker.count + 1, healthSignature } : { signature, count: 1, healthSignature };
+}
+function repairOutcomeIsStalled(tracker, currentSignature) {
+  return tracker !== null && tracker.count >= 2 && tracker.healthSignature === currentSignature;
+}
+function resetRepairOutcomeTracker(tracker, currentSignature) {
+  return tracker !== null && tracker.healthSignature !== currentSignature ? null : tracker;
+}
+function gapReasons(checks) {
+  const reasons2 = {};
+  for (const check of repairableProtectionGaps(checks)) {
+    reasons2[check.check_id] = check.reason_code;
+  }
+  return reasons2;
+}
+function activeFailedHarnesses(failedHarnesses, repairHarnesses) {
+  const repairable = new Set(repairHarnesses);
+  return Array.from(new Set(failedHarnesses)).filter((harness) => repairable.has(harness));
+}
+function protectionRepairUnfinishedDetail(checkReasons) {
+  const details = Object.entries(checkReasons).sort(([left], [right]) => left.localeCompare(right)).map(([, reason]) => protectionReasonText(reason) ?? `Reason code: ${reason}`);
+  return `Guard could not finish: ${details.join(" ")}`;
+}
+function protectionRepairFinishMessage(checkReasons) {
+  return `Protection checks pass, but ${protectionRepairUnfinishedDetail(checkReasons)}`;
+}
+async function runAutomaticProtectionRepair(input) {
+  const failures = [];
+  const failedHarnesses = /* @__PURE__ */ new Set();
+  let repairCheckReasons = {};
+  try {
+    await repairApprovalCenter();
+  } catch {
+    failures.push("local runtime");
+  }
+  for (const harness of input.harnesses) {
+    try {
+      await runHarnessAction({ harness, action: "repair", dryRun: false });
+    } catch (error) {
+      failedHarnesses.add(harness);
+      failures.push(
+        error instanceof Error && error.message.trim() ? error.message : `${input.displayName(harness)} hooks`
+      );
+    }
+  }
+  try {
+    await repairProtectionCheck("all");
+  } catch (error) {
+    if (error instanceof GuardProtectionRepairError) {
+      for (const harness of error.failedHarnesses) failedHarnesses.add(harness);
+      repairCheckReasons = error.checkReasons;
+    }
+    failures.push(error instanceof Error ? error.message : "integrity protection");
+  }
+  const refreshedSnapshot = await input.refreshStateAfterAction();
+  if (refreshedSnapshot === null) {
+    const detail = failures.length > 0 ? ` Repair reported: ${failures.join(", ")}.` : "";
+    throw new ProtectionRepairFlowError(
+      `Guard could not recheck protection. Check again in a moment.${detail}`,
+      [],
+      RECHECK_UNAVAILABLE_SIGNATURE,
+      repairCheckReasons
+    );
+  }
+  const remainingHealth = protectionHealthFor(refreshedSnapshot);
+  const unfinished = Object.keys(repairCheckReasons).length > 0;
+  if (remainingHealth.state === "protected") {
+    const message = unfinished ? protectionRepairFinishMessage(repairCheckReasons) : "Automatic repairs completed. Guard rechecked every protection layer below.";
+    return { message, unfinished };
+  }
+  if (!hasRepairableProtectionGap(remainingHealth.checks)) {
+    const hasUnsupportedGaps = remainingHealth.checks.some(isUnsupportedPlatformCheck);
+    if (hasUnsupportedGaps) {
+      const base = "Supported protection repairs completed. Containment remains unavailable on this platform; Guard remains fail-closed.";
+      const message2 = unfinished ? `${base} ${protectionRepairUnfinishedDetail(repairCheckReasons)}` : base;
+      return { message: message2, unfinished };
+    }
+    const message = unfinished ? protectionRepairFinishMessage(repairCheckReasons) : "Automatic repairs completed. Guard rechecked every repairable protection layer below.";
+    return { message, unfinished };
+  }
+  const remaining = remainingProtectionRepairMessage(remainingHealth, input.displayName);
+  throw new ProtectionRepairFlowError(
+    remaining.message,
+    [...failedHarnesses].filter((harness) => remaining.failedHookHarnesses.includes(harness)),
+    protectionGapSignature(remainingHealth.checks),
+    { ...repairCheckReasons, ...gapReasons(remainingHealth.checks) }
+  );
+}
+const RETRY_DELAYS_SECONDS = [2, 4, 8, 15, 30];
+const RETRIES_BEFORE_HELP = 3;
+const TRY_TIMEOUT_MS = 1e4;
+async function withDeadline(work, ms = TRY_TIMEOUT_MS) {
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function retryDelaySeconds(failedTries) {
+  const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
+  return RETRY_DELAYS_SECONDS[index];
+}
+function createAnswerOrder() {
+  let started = 0;
+  let newest = 0;
+  return {
+    /** Call before a request; the result says whether its answer may still be shown. */
+    begin() {
+      const turn = ++started;
+      return () => {
+        if (turn < newest) return false;
+        newest = turn;
+        return true;
+      };
+    }
+  };
+}
+function useAutomaticRetry(attempt) {
+  const [failedTries, setFailedTries] = reactExports.useState(0);
+  const [secondsLeft, setSecondsLeft] = reactExports.useState(retryDelaySeconds(0));
+  const [trying, setTrying] = reactExports.useState(false);
+  const attemptRef = reactExports.useRef(attempt);
+  const failedTriesRef = reactExports.useRef(0);
+  const runningRef = reactExports.useRef(false);
+  const mountedRef = reactExports.useRef(true);
+  attemptRef.current = attempt;
+  const tryNow = reactExports.useCallback(() => {
+    const run = attemptRef.current;
+    if (run === void 0 || runningRef.current) return;
+    runningRef.current = true;
+    setTrying(true);
+    void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current))).catch(() => void 0).finally(() => {
+      runningRef.current = false;
+      if (!mountedRef.current) return;
+      failedTriesRef.current += 1;
+      setFailedTries(failedTriesRef.current);
+      setSecondsLeft(retryDelaySeconds(failedTriesRef.current));
+      setTrying(false);
+    });
+  }, []);
+  const automatic = attempt !== void 0;
+  reactExports.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  reactExports.useEffect(() => {
+    if (!automatic || trying) return void 0;
+    if (secondsLeft <= 0) {
+      tryNow();
+      return void 0;
+    }
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") setSecondsLeft((seconds) => seconds - 1);
+    }, 1e3);
+    return () => clearInterval(timer);
+  }, [automatic, secondsLeft, tryNow, trying]);
+  reactExports.useEffect(() => {
+    if (!automatic) return void 0;
+    const handleReturn = () => {
+      if (document.visibilityState !== "hidden") tryNow();
+    };
+    document.addEventListener("visibilitychange", handleReturn);
+    window.addEventListener("online", handleReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", handleReturn);
+      window.removeEventListener("online", handleReturn);
+    };
+  }, [automatic, tryNow]);
+  return { failedTries, secondsLeft, trying, tryNow };
+}
+const AUTOMATIC_REPAIR_DELAY_MS = 2e3;
+const AUTOMATIC_REPAIR_INTERVAL_MS = 10 * 6e4;
+const STORAGE_KEY = "hol-guard.automatic-repair";
+const startedInThisPage = /* @__PURE__ */ new Map();
+function browserStorage() {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+function storedStarts(storage2) {
+  try {
+    const parsed = JSON.parse(storage2?.getItem(STORAGE_KEY) ?? "{}");
+    if (typeof parsed !== "object" || parsed === null) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry) => typeof entry[1] === "number")
+    );
+  } catch {
+    return {};
+  }
+}
+function startedRecently(startedAt, now2) {
+  return startedAt !== void 0 && Math.abs(now2 - startedAt) < AUTOMATIC_REPAIR_INTERVAL_MS;
+}
+function automaticRepairDue(signature, now2 = Date.now(), storage2 = browserStorage()) {
+  if (signature === "") return false;
+  return !startedRecently(startedInThisPage.get(signature), now2) && !startedRecently(storedStarts(storage2)[signature], now2);
+}
+function recordAutomaticRepair(signature, now2 = Date.now(), storage2 = browserStorage()) {
+  startedInThisPage.set(signature, now2);
+  try {
+    const recent = Object.entries(storedStarts(storage2)).filter(([, startedAt]) => startedRecently(startedAt, now2));
+    storage2?.setItem(STORAGE_KEY, JSON.stringify({ ...Object.fromEntries(recent), [signature]: now2 }));
+  } catch {
+  }
+}
+function browserLocks() {
+  return typeof navigator === "undefined" ? null : navigator.locks ?? null;
+}
+async function claimAutomaticRepair(signature, storage2 = browserStorage(), locks = browserLocks()) {
+  const claim = () => {
+    const now2 = Date.now();
+    if (!automaticRepairDue(signature, now2, storage2)) return false;
+    recordAutomaticRepair(signature, now2, storage2);
+    if (storedStarts(storage2)[signature] === now2) return true;
+    startedInThisPage.delete(signature);
+    return false;
+  };
+  return locks === null ? claim() : locks.request(STORAGE_KEY, claim);
+}
+function repairProofRejected(error) {
+  return error instanceof GuardRepairRequestError && error.status >= 400 && error.status < 500;
+}
+async function automaticRepairAllowed(fetchGate = fetchResolvedApprovalGate) {
+  try {
+    return (await withDeadline(fetchGate()))?.enabled === false;
+  } catch {
+    return false;
+  }
+}
+function fullRepairLeftovers(report) {
+  const titles = report.steps.filter((step) => step.status === "error" || step.needs_attention.length > 0 || step.budget_exhausted).map((step) => step.title);
+  if (titles.length === 0) return "";
+  return ` Not finished: ${titles.join(", ")}. Repair Guard in Settings shows why.`;
+}
+async function repairUntilSettled(input) {
+  const runFullRepair = input.runFullRepair ?? ((credentials) => runGuardRepair({ credentials }));
+  const recheckAfter = async (report2) => {
+    const { message, unfinished } = await input.repairProtection();
+    const leftovers = fullRepairLeftovers(report2);
+    return { message: `${message}${leftovers}`, unfinished: unfinished || leftovers !== "" };
+  };
+  if (input.credentials !== void 0) {
+    return recheckAfter(await runFullRepair(input.credentials));
+  }
+  let quick = null;
+  let failure2 = null;
+  try {
+    quick = await input.repairProtection();
+  } catch (error) {
+    failure2 = error;
+  }
+  if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick;
+  const recheckFailed = failure2 instanceof ProtectionRepairFlowError && failure2.signature === RECHECK_UNAVAILABLE_SIGNATURE;
+  if (quick === null && (!input.mayRunFullRepair || recheckFailed)) throw failure2;
+  let report;
+  try {
+    report = await runFullRepair();
+  } catch {
+    if (quick !== null) return quick;
+    throw failure2;
+  }
+  return recheckAfter(report);
+}
 const DESKTOP_REQUESTS_META = "guard-desktop-requests";
 const HANDOFF_KEY_PREFIX = "guard-desktop-handoff:";
 const EMBEDDED_KEY = "guard-desktop-embedded";
@@ -46480,53 +46916,414 @@ function handOffRequestPageToDesktop() {
     clearTabFlag(store2, HANDOFF_KEY_PREFIX + requestId);
   }
 }
-function QueueConnectionError(props) {
-  const [repairing, setRepairing] = reactExports.useState(false);
-  const sessionMissing = queueErrorIsUnauthorizedSession(props.message);
-  const desktopUrl = sessionMissing ? desktopRequestUrl(props.requestId ?? null) : null;
-  const openCommand = sessionMissing ? approvalsOpenCommand(props.requestId ?? null) : null;
-  const handedOff = desktopUrl !== null && (props.handedOffToDesktop ?? requestHandedOffToDesktop(props.requestId));
-  const handleRepair = reactExports.useCallback(async () => {
-    if (props.onRepair === void 0) {
-      return;
+function runtimeErrorKind(message) {
+  return queueErrorIsUnauthorizedSession(message) ? "session" : "daemon";
+}
+function connectionLostCopy(needsHelp) {
+  return needsHelp ? {
+    title: "We can't connect to Guard.",
+    body: "This page keeps trying on its own. If Guard does not come back, restart it. Your protection settings do not change."
+  } : {
+    title: "Reconnecting to Guard",
+    body: "This page reconnects on its own when Guard answers. You don't need to do anything."
+  };
+}
+function sessionLostCopy(reconnecting) {
+  return reconnecting ? {
+    title: "Signing this window back in",
+    body: "Guard is still running on this device. You don't need to do anything."
+  } : {
+    title: "This window needs a signed session",
+    body: "Guard is still running on this device. Reconnect this window to see your protection again."
+  };
+}
+const SERVICE_RECOVERY_PROTOCOL = "hol-guard-recovery.v1";
+const SERVICE_RECOVERY_BRIDGE_SCHEMA = "hol-guard-dashboard-recovery.v1";
+const SERVICE_RECOVERY_BRIDGE_CAPABILITY = "open_recovery";
+const RECOVERY_CAPABILITY_NAMES = /* @__PURE__ */ new Set([
+  SERVICE_RECOVERY_BRIDGE_CAPABILITY,
+  "recovery_view",
+  "desktop_recovery_view"
+]);
+function isRecord$3(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function hasOwn(value, key) {
+  return Object.prototype.hasOwnProperty.call(value, key);
+}
+const RECOVERY_BRIDGE_GLOBAL_NAMES = [
+  "__HOL_GUARD_RECOVERY_BRIDGE__"
+];
+function hostInjectedRecoveryBridge() {
+  try {
+    if (typeof window === "undefined") return null;
+    const globals = window;
+    for (const name of RECOVERY_BRIDGE_GLOBAL_NAMES) {
+      const descriptor = Object.getOwnPropertyDescriptor(globals, name);
+      if (!descriptor || descriptor.configurable || descriptor.writable || !("value" in descriptor) || !Object.isFrozen(descriptor.value)) {
+        continue;
+      }
+      const bridge = readRecoveryBridge(descriptor.value);
+      if (bridge) return bridge;
     }
-    setRepairing(true);
+    return null;
+  } catch {
+    return null;
+  }
+}
+function normalizeRecoveryInstallMode(value) {
+  if (typeof value !== "string") return "unknown";
+  const normalized = value.trim().toLowerCase();
+  if (["desktop-bundled", "bundled", "desktop", "appimage"].includes(normalized)) {
+    return "desktop-bundled";
+  }
+  if (["desktop-external", "external", "desktop-cli"].includes(normalized)) {
+    return "desktop-external";
+  }
+  if (["cli", "local-cli", "standalone-cli"].includes(normalized)) return "cli";
+  if (["browser", "browser-only", "web"].includes(normalized)) return "browser-only";
+  return "unknown";
+}
+function defaultInstallMode() {
+  try {
+    return dashboardEmbedsInDesktop() ? "desktop-bundled" : "browser-only";
+  } catch {
+    return "browser-only";
+  }
+}
+function bridgeInstallMode(value) {
+  const explicit = normalizeRecoveryInstallMode(value.installMode ?? value.install_mode);
+  return explicit === "unknown" ? defaultInstallMode() : explicit;
+}
+function bridgeSchemaSupported(value) {
+  return value.schema === SERVICE_RECOVERY_BRIDGE_SCHEMA && value.protocol === SERVICE_RECOVERY_PROTOCOL;
+}
+function bridgeHasRecoveryCapability(value) {
+  return Array.isArray(value.capabilities) && value.capabilities.some((entry) => typeof entry === "string" && RECOVERY_CAPABILITY_NAMES.has(entry));
+}
+function readRecoveryBridge(source) {
+  const candidate = source;
+  if (!isRecord$3(candidate)) return null;
+  if (!bridgeSchemaSupported(candidate) || !bridgeHasRecoveryCapability(candidate)) return null;
+  if (typeof candidate.openRecovery !== "function") return null;
+  const capabilities = candidate.capabilities;
+  if (!Array.isArray(capabilities)) return null;
+  return {
+    schema: SERVICE_RECOVERY_BRIDGE_SCHEMA,
+    protocol: SERVICE_RECOVERY_PROTOCOL,
+    capabilities: capabilities.filter((entry) => typeof entry === "string"),
+    installMode: bridgeInstallMode(candidate),
+    openRecovery: candidate.openRecovery
+  };
+}
+function getRecoveryCapabilities(options) {
+  const optionRecord = isRecord$3(options) && (hasOwn(options, "bridge") || hasOwn(options, "installMode")) ? options : null;
+  const candidate = optionRecord ? optionRecord.bridge : options;
+  const rawCandidate = candidate;
+  const bridge = readRecoveryBridge(rawCandidate) ?? (rawCandidate === void 0 ? hostInjectedRecoveryBridge() : null);
+  const installMode = normalizeRecoveryInstallMode(
+    optionRecord?.installMode ?? (isRecord$3(rawCandidate) ? rawCandidate.installMode : void 0)
+  );
+  const resolvedInstallMode = installMode === "unknown" ? bridge?.installMode ?? defaultInstallMode() : installMode;
+  if (bridge) {
+    return {
+      kind: "native",
+      installMode: resolvedInstallMode,
+      bridge: { ...bridge, installMode: resolvedInstallMode }
+    };
+  }
+  let reason = "bridge_missing";
+  if (rawCandidate !== void 0 && rawCandidate !== null) {
+    reason = isRecord$3(rawCandidate) && !bridgeSchemaSupported(rawCandidate) ? "unsupported_protocol" : "invalid_bridge";
+  }
+  return { kind: "fallback", installMode: resolvedInstallMode, reason };
+}
+const DESKTOP_WINDOW_RECOVERY_MESSAGE = "The HOL Guard recovery screen is not reachable from this page. Use the HOL Guard icon instead.";
+function recoveryRunsInDesktopWindow(capability) {
+  if (capability.kind !== "fallback" || capability.reason !== "bridge_missing") return false;
+  if (capability.installMode !== "desktop-bundled" && capability.installMode !== "desktop-external") return false;
+  try {
+    return dashboardEmbedsInDesktop();
+  } catch {
+    return false;
+  }
+}
+function resolveDesktopWindowRecoveryInstructions() {
+  return {
+    installMode: "desktop-bundled",
+    title: "Restart Guard from the HOL Guard icon",
+    body: "Guard cannot be restarted from this page. The HOL Guard icon in the system tray or menu bar can restart it.",
+    steps: [
+      "Open the HOL Guard icon in the system tray or menu bar and choose Troubleshoot Guard.",
+      "Choose Restart Guard, then return here. This page reconnects on its own.",
+      "If the restart does not help, quit HOL Guard from the icon, then open it again from your applications menu.",
+      "If there is no HOL Guard icon, HOL Guard is not running. Open it from your applications menu."
+    ],
+    command: null
+  };
+}
+function resolveRecoveryInstructions(installMode) {
+  switch (installMode) {
+    case "cli":
+      return {
+        installMode,
+        title: "Use the installed Guard CLI",
+        body: "A browser tab cannot restart a local service through its unavailable HTTP connection.",
+        steps: [
+          "Open a terminal on the same device where Guard is installed.",
+          "Run the recovery command shipped with that Guard installation.",
+          "Return here. This page reconnects on its own once the command finishes."
+        ],
+        command: "hol-guard daemon recovery restart"
+      };
+    case "desktop-bundled":
+      return {
+        installMode,
+        title: "Open Guard Desktop",
+        body: "This browser tab cannot restart a bundled Desktop service. Use the trusted Desktop recovery screen instead.",
+        steps: [
+          "Open HOL Guard Desktop from the installed application.",
+          "Choose Troubleshoot Guard.",
+          "Choose Restart Guard in the native recovery screen, then return here. This page reconnects on its own."
+        ],
+        command: null
+      };
+    case "desktop-external":
+      return {
+        installMode,
+        title: "Open the installed Guard Desktop",
+        body: "The browser cannot control the local service. Use the installed Desktop recovery screen for this device.",
+        steps: [
+          "Open the installed HOL Guard Desktop application.",
+          "Choose Troubleshoot Guard, then Restart Guard.",
+          "Return here. This page reconnects on its own once Guard is back."
+        ],
+        command: null
+      };
+    case "browser-only":
+      return {
+        installMode,
+        title: "Use a local recovery path",
+        body: "A browser tab cannot restart Guard through a service that is not responding.",
+        steps: [
+          "Open HOL Guard Desktop on this device if it is installed, then choose Troubleshoot Guard.",
+          "If this device uses the Guard CLI, use the command shipped with that installation rather than a different runtime.",
+          "Return here. This page reconnects on its own once Guard is back."
+        ],
+        command: null
+      };
+    case "unknown":
+    default:
+      return {
+        installMode: "unknown",
+        title: "Use the supported local recovery path",
+        body: "This browser tab cannot safely identify an installed local recovery path.",
+        steps: [
+          "Open the Guard Desktop or Guard CLI installation that owns this device.",
+          "Use its supported Troubleshoot Guard or recovery action.",
+          "Return here. This page reconnects on its own once Guard is back."
+        ],
+        command: null
+      };
+  }
+}
+async function openRecoveryView(options) {
+  const capability = getRecoveryCapabilities(options);
+  if (capability.kind !== "native") {
+    return { kind: "fallback", capability };
+  }
+  try {
+    await capability.bridge.openRecovery();
+    return { kind: "opened" };
+  } catch {
+    return {
+      kind: "failed",
+      capability,
+      message: "The trusted Recovery view could not be opened. Use the local recovery steps below."
+    };
+  }
+}
+function fallbackMessage(capability) {
+  if (capability.reason === "unsupported_protocol") {
+    return "This Desktop version does not expose the recovery handoff. Use the local recovery steps below.";
+  }
+  if (capability.reason === "invalid_bridge") {
+    return "The recovery handoff could not be verified. Use the local recovery steps below.";
+  }
+  return "This browser tab cannot control the local service. Use the local recovery steps below.";
+}
+function handoffFailureMessage(result) {
+  if (result.kind === "failed") return result.message;
+  if (result.capability.kind === "fallback") return fallbackMessage(result.capability);
+  return "The trusted Recovery view is unavailable. Use the local recovery steps below.";
+}
+function retryStatus(trying, secondsLeft) {
+  if (trying || secondsLeft <= 0) return "Trying now…";
+  return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
+}
+function ServiceRecoveryPanel(props) {
+  const capability = reactExports.useMemo(
+    () => getRecoveryCapabilities({ bridge: props.bridge, installMode: props.installMode }),
+    [props.bridge, props.installMode]
+  );
+  const inDesktopWindow = reactExports.useMemo(() => recoveryRunsInDesktopWindow(capability), [capability]);
+  const instructions = reactExports.useMemo(
+    () => inDesktopWindow ? resolveDesktopWindowRecoveryInstructions() : resolveRecoveryInstructions(capability.installMode),
+    [inDesktopWindow, capability.installMode]
+  );
+  const retry = useAutomaticRetry(props.onRetryConnection);
+  const [stepsChoice, setStepsChoice] = reactExports.useState(null);
+  const [opening, setOpening] = reactExports.useState(false);
+  const [handoffError, setHandoffError] = reactExports.useState(null);
+  const [handoffStatus, setHandoffStatus] = reactExports.useState(null);
+  const [copyState, setCopyState] = reactExports.useState("idle");
+  const automatic = props.onRetryConnection !== void 0;
+  const needsHelp = !automatic || retry.failedTries >= (props.triesBeforeHelp ?? RETRIES_BEFORE_HELP);
+  const native = capability.kind === "native";
+  const stepsOpen = stepsChoice ?? (handoffError !== null || needsHelp && !native);
+  const copy = connectionLostCopy(needsHelp);
+  const reportHandoffFailure = (message) => {
+    setHandoffError(message);
+    setStepsChoice(null);
+  };
+  const handleOpenRecovery = async () => {
+    if (opening) return;
+    setOpening(true);
+    setHandoffError(null);
+    setHandoffStatus(null);
     try {
-      await props.onRepair();
+      const result = props.onOpenRecovery ? await props.onOpenRecovery() : await openRecoveryView({ bridge: native ? capability.bridge : props.bridge, installMode: capability.installMode });
+      if (result && result.kind !== "opened") {
+        reportHandoffFailure(handoffFailureMessage(result));
+        return;
+      }
+      setHandoffStatus("Recovery opened in the trusted native view. Confirm Restart Guard there; this tab did not restart the service.");
+    } catch {
+      reportHandoffFailure("The trusted Recovery view could not be opened. Use the local recovery steps below.");
     } finally {
-      setRepairing(false);
+      setOpening(false);
     }
-  }, [props.onRepair]);
-  const handleOpenDaemon = reactExports.useCallback(() => {
-    if (props.approvalUrl !== null) {
-      window.open(props.approvalUrl, "_blank", "noopener,noreferrer");
-    } else {
-      void handleRepair();
+  };
+  const handleCopyCommand = async () => {
+    if (!instructions.command) return;
+    try {
+      await navigator.clipboard.writeText(instructions.command);
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
     }
-  }, [handleRepair, props.approvalUrl]);
-  let headline = sessionMissing ? QUEUE_SESSION_ERROR_HEADLINE : QUEUE_CONNECTION_ERROR_HEADLINE;
-  let detail = sessionMissing ? QUEUE_SESSION_ERROR_DETAIL : props.message;
-  let instruction = sessionMissing ? QUEUE_SESSION_ERROR_INSTRUCTION : QUEUE_CONNECTION_ERROR_INSTRUCTION;
-  if (handedOff) {
-    headline = QUEUE_DESKTOP_HANDOFF_HEADLINE;
-    detail = QUEUE_DESKTOP_HANDOFF_DETAIL;
-    instruction = QUEUE_DESKTOP_HANDOFF_INSTRUCTION;
-  }
-  let sessionRetryVariant;
-  if (desktopUrl !== null) {
-    sessionRetryVariant = "outline";
-  }
+  };
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "section",
+    {
+      className: "rounded-2xl border border-brand-blue/15 bg-brand-blue/[0.03] p-5 sm:p-6",
+      "aria-labelledby": "service-recovery-title",
+      "data-testid": "service-recovery-panel",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-blue/10 text-brand-blue", "aria-hidden": "true", children: needsHelp ? /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniShieldExclamation, { className: "h-5 w-5" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowPath, { className: "h-5 w-5 animate-spin motion-reduce:animate-none" }) }),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { "aria-live": "polite", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "service-recovery-title", className: "text-lg font-semibold tracking-tight text-brand-dark", children: copy.title }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-relaxed text-slate-600", children: copy.body }),
+              props.note ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-relaxed text-slate-600", children: props.note }) : null
+            ] }),
+            automatic ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm tabular-nums text-slate-600", "data-testid": "service-recovery-countdown", children: retryStatus(retry.trying, retry.secondsLeft) }) : null
+          ] })
+        ] }),
+        needsHelp && (native || automatic) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-5", children: native ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void handleOpenRecovery(), disabled: opening, "data-testid": "service-recovery-open", children: opening ? "Opening recovery…" : "Open recovery" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: retry.tryNow, disabled: retry.trying, "data-testid": "service-recovery-retry", children: "Try now" }) }) : null,
+        handoffStatus ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "status", children: handoffStatus }) : null,
+        handoffError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "alert", children: handoffError }) : null,
+        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs(
+            "button",
+            {
+              type: "button",
+              onClick: () => setStepsChoice(!stepsOpen),
+              "aria-expanded": stepsOpen,
+              "aria-controls": "service-recovery-steps",
+              "data-testid": "service-recovery-steps-toggle",
+              className: "inline-flex min-h-8 items-center gap-1 text-sm font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
+              children: [
+                "Restart steps",
+                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronDown, { className: `h-4 w-4 transition-transform ${stepsOpen ? "rotate-180" : ""}`, "aria-hidden": "true" })
+              ]
+            }
+          ),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: "service-recovery-steps", hidden: !stepsOpen, "data-testid": "service-recovery-instructions", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-2 text-sm font-semibold text-brand-dark", children: instructions.title }),
+            capability.kind === "fallback" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-relaxed text-slate-600", "data-testid": "service-recovery-fallback", children: inDesktopWindow ? DESKTOP_WINDOW_RECOVERY_MESSAGE : fallbackMessage(capability) }) : null,
+            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-relaxed text-slate-600", children: instructions.body }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-3 max-w-2xl list-decimal space-y-2 pl-5 text-sm text-slate-700", children: instructions.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: step }, step)) }),
+            instructions.command ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex max-w-2xl items-center gap-2", children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100", "data-testid": "service-recovery-command", children: instructions.command }),
+              /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void handleCopyCommand(), "aria-label": "Copy command", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocument, { className: "h-4 w-4", "aria-hidden": "true" }) })
+            ] }) : null,
+            copyState === "copied" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-emerald-700", role: "status", children: "Recovery command copied." }) : null,
+            copyState === "failed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-slate-700", role: "status", children: "Copy was unavailable. Select the command above instead." }) : null,
+            props.reported ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-3 break-words text-xs text-slate-500", children: [
+              "Guard reported: ",
+              props.reported
+            ] }) : null
+          ] })
+        ] })
+      ]
+    }
+  );
+}
+const TRIES_BEFORE_REPAIR = 2;
+const QUEUE_REPAIR_SIGNATURE = "queue-connection";
+function QueueConnectionError(props) {
+  if (queueErrorIsUnauthorizedSession(props.message)) return /* @__PURE__ */ jsxRuntimeExports.jsx(QueueSessionError, { ...props });
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(QueueConnectionLost, { ...props });
+}
+function QueueConnectionLost({ message, onRetry, onRepair }) {
+  const repairedRef = reactExports.useRef(false);
+  const shownRef = reactExports.useRef(true);
+  reactExports.useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
+  const reconnect = reactExports.useCallback(async (failedTries) => {
+    const mayRepair = failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== void 0 && await automaticRepairAllowed();
+    const repairs = mayRepair && shownRef.current && await claimAutomaticRepair(QUEUE_REPAIR_SIGNATURE).catch(() => false);
+    if (!shownRef.current) return;
+    if (repairs) {
+      repairedRef.current = true;
+      try {
+        await onRepair();
+        return;
+      } catch {
+      }
+    }
+    await onRetry?.();
+  }, [onRepair, onRetry]);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+    ServiceRecoveryPanel,
+    {
+      note: QUEUE_CONNECTION_NOTE,
+      reported: message,
+      onRetryConnection: onRetry === void 0 && onRepair === void 0 ? void 0 : reconnect
+    }
+  );
+}
+function QueueSessionError(props) {
+  const desktopUrl = desktopRequestUrl(props.requestId ?? null);
+  const openCommand = approvalsOpenCommand(props.requestId ?? null);
+  const handedOff = desktopUrl !== null && (props.handedOffToDesktop ?? requestHandedOffToDesktop(props.requestId));
+  const headline = handedOff ? QUEUE_DESKTOP_HANDOFF_HEADLINE : QUEUE_SESSION_ERROR_HEADLINE;
+  const detail = handedOff ? QUEUE_DESKTOP_HANDOFF_DETAIL : QUEUE_SESSION_ERROR_DETAIL;
+  const instruction = handedOff ? QUEUE_DESKTOP_HANDOFF_INSTRUCTION : QUEUE_SESSION_ERROR_INSTRUCTION;
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "space-y-4", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(Surface, { tone: handedOff ? "default" : "danger", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-semibold text-brand-purple", role: "alert", children: headline }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-purple/80", children: detail }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-brand-purple/70", children: instruction }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap gap-3", children: [
       desktopUrl !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: desktopUrl, children: handedOff ? "Open in HOL Guard Desktop again" : "Open in HOL Guard Desktop" }),
-      sessionMissing ? props.onRetry !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: props.onRetry, variant: sessionRetryVariant, children: "Retry" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: handleOpenDaemon, children: "Repair" }),
-      sessionMissing ? null : props.onRepair !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: handleRepair, disabled: repairing, variant: "outline", children: repairing ? "Repairing..." : "Reconnect" }),
-      sessionMissing ? null : /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "inline-flex min-h-10 items-center rounded-lg border border-brand-purple/30 bg-slate-50 px-3 py-2 font-mono text-sm text-brand-purple select-all", children: "hol-guard start" }),
-      sessionMissing ? null : props.onRetry !== void 0 && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: props.onRetry, children: "Retry" }),
-      sessionMissing ? null : props.approvalUrl !== null && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { href: props.approvalUrl, variant: "outline", children: "Open dashboard" })
+      props.onRetry !== void 0 && // The Desktop button leads when it shows, so Retry steps back beside it.
+      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void props.onRetry?.(), variant: desktopUrl === null ? void 0 : "outline", children: "Retry" })
     ] }),
     openCommand !== null && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-purple/70", children: QUEUE_SESSION_COMMAND_INSTRUCTION }),
@@ -47636,7 +48433,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-CXDqgUIY.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-Bkh-i66N.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -47660,17 +48457,18 @@ function renderInboxContent(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-48 w-full" })
     ] });
   }
-  if (props.requests.kind === "error") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(
-      QueueConnectionError,
-      {
-        message: props.requests.message,
-        approvalUrl: props.runtime.kind === "ready" ? props.runtime.snapshot.approval_center_url : null,
-        requestId: props.activeRequestId,
-        onRetry: props.onRetry,
-        onRepair: props.onRepair
-      }
-    );
+  const connectionError = (message) => /* @__PURE__ */ jsxRuntimeExports.jsx(
+    QueueConnectionError,
+    {
+      message,
+      requestId: props.activeRequestId,
+      onRetry: props.onRetry,
+      onRepair: props.onRepair
+    }
+  );
+  if (props.requests.kind === "error") return connectionError(props.requests.message);
+  if (props.runtime.kind === "error" && props.requests.items.length === 0 && props.activeRequestId === null) {
+    return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -47910,14 +48708,14 @@ const ANSWER_ERRORS = {
   effect_review_not_pending: "This review was already answered or is no longer waiting. Refresh to see the current list.",
   effect_request_invalid: "Guard could not read this answer. Refresh and try again."
 };
-function isRecord$3(value) {
+function isRecord$2(value) {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 function isChoice(value) {
   return typeof value === "string" && CHOICES.includes(value);
 }
 function readEffectReview(value) {
-  if (!isRecord$3(value) || !isRecord$3(value.preview)) return null;
+  if (!isRecord$2(value) || !isRecord$2(value.preview)) return null;
   const { preview } = value;
   const items = preview.items;
   const choices = value.choices;
@@ -47943,13 +48741,13 @@ async function fetchEffectReviews() {
   const response = await fetchGuardApi("/v1/effects/reviews");
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.reviews)) {
+  if (!response.ok || !isRecord$2(payload) || !Array.isArray(payload.reviews)) {
     throw new Error("Effect reviews could not be loaded. Refresh to try again.");
   }
   return payload.reviews.map(readEffectReview).filter((review) => review != null);
 }
 function failure(response, payload, fallback = "Guard could not save this answer. Nothing was released.") {
-  const code = isRecord$3(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
+  const code = isRecord$2(payload) && typeof payload.error === "string" && Object.hasOwn(ANSWER_ERRORS, payload.error) ? payload.error : "effect_answer_failed";
   return new GuardHarnessActionError(response.status, { error: code, message: ANSWER_ERRORS[code] ?? fallback });
 }
 function needsFreshCode(error) {
@@ -47963,8 +48761,8 @@ async function openEffectChallenge(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload);
-  const challenge = isRecord$3(payload) ? payload.challenge : null;
-  if (!isRecord$3(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
+  const challenge = isRecord$2(payload) ? payload.challenge : null;
+  if (!isRecord$2(challenge) || typeof challenge.requestId !== "string" || challenge.requestId !== input.reviewId || typeof challenge.schema !== "string" || typeof challenge.purpose !== "string" || typeof challenge.subject !== "string" || typeof challenge.nonce !== "string" || typeof challenge.expiresAt !== "number") {
     throw new Error("Guard did not issue a confirmation for this answer. Refresh and try again.");
   }
   return {
@@ -47990,14 +48788,14 @@ async function answerEffectReview(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload);
-  const review = isRecord$3(payload) ? readEffectReview(payload.review) : null;
-  if (!isRecord$3(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
+  const review = isRecord$2(payload) ? readEffectReview(payload.review) : null;
+  if (!isRecord$2(payload) || payload.answered !== true || review == null || review.reviewId !== input.reviewId || typeof payload.released !== "boolean") {
     throw new Error("Guard did not confirm this answer. Refresh before trying again.");
   }
   return { released: payload.released, review };
 }
 function readEffectDecision(value) {
-  if (!isRecord$3(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
+  if (!isRecord$2(value) || typeof value.decisionId !== "string" || !isChoice(value.choice) || typeof value.effectClass !== "string" || typeof value.effectKey !== "string" || value.effectDigest != null && typeof value.effectDigest !== "string" || typeof value.createdAt !== "string") {
     return null;
   }
   return {
@@ -48013,7 +48811,7 @@ async function fetchEffectDecisions() {
   const response = await fetchGuardApi("/v1/effects/decisions");
   if (response.status === 404) return [];
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$3(payload) || !Array.isArray(payload.decisions)) {
+  if (!response.ok || !isRecord$2(payload) || !Array.isArray(payload.decisions)) {
     throw new Error("Saved effect answers could not be loaded. Try again.");
   }
   return payload.decisions.map(readEffectDecision).filter((decision) => decision != null);
@@ -48030,7 +48828,7 @@ async function removeEffectDecision(input) {
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok) throw failure(response, payload, "Guard could not remove this answer. It still applies.");
-  if (!isRecord$3(payload) || typeof payload.removed !== "boolean") {
+  if (!isRecord$2(payload) || typeof payload.removed !== "boolean") {
     throw new Error("Guard did not confirm the removal. Refresh before trying again.");
   }
   return payload.removed;
@@ -48338,7 +49136,7 @@ function EffectReviewsPanel(props) {
   ] });
 }
 const OUTCOMES = ["silent", "notify", "held", "denied"];
-function isRecord$2(value) {
+function isRecord$1(value) {
   return value != null && typeof value === "object" && !Array.isArray(value);
 }
 function outcome(value) {
@@ -48348,14 +49146,14 @@ function strings(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
 }
 function readRule(value) {
-  if (!isRecord$2(value) || typeof value.id !== "string") return null;
+  if (!isRecord$1(value) || typeof value.id !== "string") return null;
   const ruled = outcome(value.outcome);
   if (ruled == null) return null;
   const targets = typeof value.targets === "number" && Number.isSafeInteger(value.targets) && value.targets >= 0 ? value.targets : null;
   return { id: value.id, classes: strings(value.classes), selects: strings(value.selects), targets, outcome: ruled };
 }
 function readDocument(value) {
-  if (!isRecord$2(value) || typeof value.id !== "string") return null;
+  if (!isRecord$1(value) || typeof value.id !== "string") return null;
   const rules = Array.isArray(value.rules) ? value.rules.map(readRule) : [];
   return {
     id: value.id,
@@ -48364,7 +49162,7 @@ function readDocument(value) {
   };
 }
 function readClass(value) {
-  if (!isRecord$2(value) || typeof value.class !== "string") return null;
+  if (!isRecord$1(value) || typeof value.class !== "string") return null;
   const fallback = outcome(value.default);
   if (fallback == null) return null;
   return {
@@ -48377,7 +49175,7 @@ function readClass(value) {
   };
 }
 function readEffectPolicy(value) {
-  if (!isRecord$2(value)) return null;
+  if (!isRecord$1(value)) return null;
   const state = value.state === "loaded" || value.state === "invalid" ? value.state : "none";
   const policies = Array.isArray(value.policies) ? value.policies.map(readDocument) : [];
   const classes = Array.isArray(value.classes) ? value.classes.map(readClass) : [];
@@ -48566,113 +49364,6 @@ function localAppStatus(snapshot) {
   }
   return [...active].map((harness) => ({ harness, name: harnessDisplayName(harness), status: setupStatus(harness) }));
 }
-class ProtectionRepairFlowError extends Error {
-  failedHarnesses;
-  signature;
-  checkReasons;
-  constructor(message, failedHarnesses, signature = "", checkReasons = {}) {
-    super(message);
-    this.name = "ProtectionRepairFlowError";
-    this.failedHarnesses = failedHarnesses;
-    this.signature = signature;
-    this.checkReasons = checkReasons;
-  }
-}
-function protectionGapSignature(checks) {
-  return repairableProtectionGaps(checks).map((check) => `${check.check_id}:${check.status}:${check.reason_code}`).sort().join("|");
-}
-const RECHECK_UNAVAILABLE_SIGNATURE = "recheck_unavailable";
-function nextProtectionRepairOutcome(tracker, signature, healthSignature = signature) {
-  return tracker?.signature === signature ? { signature, count: tracker.count + 1, healthSignature } : { signature, count: 1, healthSignature };
-}
-function repairOutcomeIsStalled(tracker, currentSignature) {
-  return tracker !== null && tracker.count >= 2 && tracker.healthSignature === currentSignature;
-}
-function resetRepairOutcomeTracker(tracker, currentSignature) {
-  return tracker !== null && tracker.healthSignature !== currentSignature ? null : tracker;
-}
-function gapReasons(checks) {
-  const reasons2 = {};
-  for (const check of repairableProtectionGaps(checks)) {
-    reasons2[check.check_id] = check.reason_code;
-  }
-  return reasons2;
-}
-function activeFailedHarnesses(failedHarnesses, repairHarnesses) {
-  const repairable = new Set(repairHarnesses);
-  return Array.from(new Set(failedHarnesses)).filter((harness) => repairable.has(harness));
-}
-function protectionRepairUnfinishedDetail(checkReasons) {
-  const details = Object.entries(checkReasons).sort(([left], [right]) => left.localeCompare(right)).map(([, reason]) => protectionReasonText(reason) ?? `Reason code: ${reason}`);
-  return `Guard could not finish: ${details.join(" ")}`;
-}
-function protectionRepairFinishMessage(checkReasons) {
-  return `Protection checks pass, but ${protectionRepairUnfinishedDetail(checkReasons)}`;
-}
-async function runAutomaticProtectionRepair(input) {
-  const failures = [];
-  const failedHarnesses = /* @__PURE__ */ new Set();
-  let repairCheckReasons = {};
-  try {
-    await repairApprovalCenter();
-  } catch {
-    failures.push("local runtime");
-  }
-  for (const harness of input.harnesses) {
-    try {
-      await runHarnessAction({ harness, action: "repair", dryRun: false });
-    } catch (error) {
-      failedHarnesses.add(harness);
-      failures.push(
-        error instanceof Error && error.message.trim() ? error.message : `${input.displayName(harness)} hooks`
-      );
-    }
-  }
-  try {
-    await repairProtectionCheck("all");
-  } catch (error) {
-    if (error instanceof GuardProtectionRepairError) {
-      for (const harness of error.failedHarnesses) failedHarnesses.add(harness);
-      repairCheckReasons = error.checkReasons;
-    }
-    failures.push(error instanceof Error ? error.message : "integrity protection");
-  }
-  const refreshedSnapshot = await input.refreshStateAfterAction();
-  if (refreshedSnapshot === null) {
-    const detail = failures.length > 0 ? ` Repair reported: ${failures.join(", ")}.` : "";
-    throw new ProtectionRepairFlowError(
-      `Guard could not recheck protection. Check again in a moment.${detail}`,
-      [],
-      RECHECK_UNAVAILABLE_SIGNATURE,
-      repairCheckReasons
-    );
-  }
-  const remainingHealth = protectionHealthFor(refreshedSnapshot);
-  if (remainingHealth.state === "protected") {
-    if (Object.keys(repairCheckReasons).length > 0) {
-      return protectionRepairFinishMessage(repairCheckReasons);
-    }
-    return "Automatic repairs completed. Guard rechecked every protection layer below.";
-  }
-  if (!hasRepairableProtectionGap(remainingHealth.checks)) {
-    const hasUnsupportedGaps = remainingHealth.checks.some(isUnsupportedPlatformCheck);
-    if (hasUnsupportedGaps) {
-      const base = "Supported protection repairs completed. Containment remains unavailable on this platform; Guard remains fail-closed.";
-      return Object.keys(repairCheckReasons).length > 0 ? `${base} ${protectionRepairUnfinishedDetail(repairCheckReasons)}` : base;
-    }
-    if (Object.keys(repairCheckReasons).length > 0) {
-      return protectionRepairFinishMessage(repairCheckReasons);
-    }
-    return "Automatic repairs completed. Guard rechecked every repairable protection layer below.";
-  }
-  const remaining = remainingProtectionRepairMessage(remainingHealth, input.displayName);
-  throw new ProtectionRepairFlowError(
-    remaining.message,
-    [...failedHarnesses].filter((harness) => remaining.failedHookHarnesses.includes(harness)),
-    protectionGapSignature(remainingHealth.checks),
-    { ...repairCheckReasons, ...gapReasons(remainingHealth.checks) }
-  );
-}
 function useRouteFocus(view, mainSelector = "main#main-content") {
   const prevViewRef = reactExports.useRef(null);
   reactExports.useEffect(() => {
@@ -48719,7 +49410,7 @@ class BrowserConnectError extends Error {
     this.status = status;
   }
 }
-function isRecord$1(value) {
+function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function text(value) {
@@ -48730,7 +49421,7 @@ function texts(value) {
   return Array.isArray(value) ? value.flatMap((item) => text(item) === null ? [] : [item]) : [];
 }
 function normalizePin(value) {
-  if (!isRecord$1(value)) return null;
+  if (!isRecord(value)) return null;
   const version2 = text(value.version);
   if (version2 === null) return null;
   return {
@@ -48742,9 +49433,9 @@ function normalizePin(value) {
   };
 }
 function normalizePreview(payload) {
-  if (!isRecord$1(payload)) throw new BrowserConnectError("browser_answer_invalid", 200);
-  const driver = isRecord$1(payload.driver) ? payload.driver : {};
-  const harness = isRecord$1(payload.harness) ? payload.harness : {};
+  if (!isRecord(payload)) throw new BrowserConnectError("browser_answer_invalid", 200);
+  const driver = isRecord(payload.driver) ? payload.driver : {};
+  const harness = isRecord(payload.harness) ? payload.harness : {};
   const action = ACTIONS.find((candidate) => candidate === payload.action);
   const driverId = text(driver.id);
   const harnessId = text(harness.id);
@@ -48782,9 +49473,9 @@ async function post(path, body) {
     body: JSON.stringify(body)
   });
   const payload = await response.json().catch(() => null);
-  if (!response.ok || !isRecord$1(payload)) {
-    const code = isRecord$1(payload) && typeof payload.error === "string" ? payload.error : "browser_request_failed";
-    const message = isRecord$1(payload) ? text(payload.message) ?? void 0 : void 0;
+  if (!response.ok || !isRecord(payload)) {
+    const code = isRecord(payload) && typeof payload.error === "string" ? payload.error : "browser_request_failed";
+    const message = isRecord(payload) ? text(payload.message) ?? void 0 : void 0;
     throw new BrowserConnectError(code, response.status, message);
   }
   return payload;
@@ -48802,16 +49493,16 @@ async function confirmBrowserConnect(preview, version2) {
     proof: preview.challenge,
     ...version2 ? { version: version2 } : {}
   });
-  const wrote = isRecord$1(answer2.wrote) ? texts(answer2.wrote.lines) : [];
+  const wrote = isRecord(answer2.wrote) ? texts(answer2.wrote.lines) : [];
   return { driverRecorded: answer2.driver_recorded === true, wrote };
 }
 const UPDATE_STATES = ["current", "waiting", "available", "publisher_changed", "publisher_unknown", "unknown"];
 function normalizeUpdates(payload) {
-  if (!isRecord$1(payload) || !Array.isArray(payload.updates)) return [];
+  if (!isRecord(payload) || !Array.isArray(payload.updates)) return [];
   return payload.updates.flatMap((row) => {
-    if (!isRecord$1(row)) return [];
+    if (!isRecord(row)) return [];
     const driver = text(row.driver);
-    const update = isRecord$1(row.update) ? row.update : {};
+    const update = isRecord(row.update) ? row.update : {};
     const state = UPDATE_STATES.find((candidate) => candidate === update.state) ?? "unknown";
     if (driver === null) return [];
     return [{
@@ -48832,9 +49523,9 @@ async function fetchBrowserDriverUpdates() {
   return normalizeUpdates(await response.json().catch(() => null));
 }
 function normalizeRestarts(payload) {
-  if (!isRecord$1(payload) || !Array.isArray(payload.connections)) return [];
+  if (!isRecord(payload) || !Array.isArray(payload.connections)) return [];
   return payload.connections.flatMap((row) => {
-    if (!isRecord$1(row) || !isRecord$1(row.restart) || row.restart.restart_required !== true) return [];
+    if (!isRecord(row) || !isRecord(row.restart) || row.restart.restart_required !== true) return [];
     const driver = text(row.driver);
     const harness = text(row.harness);
     const message = text(row.restart.message);
@@ -48852,259 +49543,56 @@ async function fetchBrowserDriverRestarts() {
   const response = await fetchBrowserProtectionApi("/v1/browser/drivers/connections");
   if (!response.ok) throw new Error("Guard could not read the browser connections");
   const payload = await response.json();
-  if (!isRecord$1(payload) || !Array.isArray(payload.connections)) {
+  if (!isRecord(payload) || !Array.isArray(payload.connections)) {
     throw new Error("Guard returned an unexpected list of browser connections");
   }
   return normalizeRestarts(payload);
 }
-const SERVICE_RECOVERY_PROTOCOL = "hol-guard-recovery.v1";
-const SERVICE_RECOVERY_BRIDGE_SCHEMA = "hol-guard-dashboard-recovery.v1";
-const SERVICE_RECOVERY_BRIDGE_CAPABILITY = "open_recovery";
-const RECOVERY_CAPABILITY_NAMES = /* @__PURE__ */ new Set([
-  SERVICE_RECOVERY_BRIDGE_CAPABILITY,
-  "recovery_view",
-  "desktop_recovery_view"
-]);
-function isRecord(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
+const AUTOMATIC_SIGN_IN_INTERVAL_MS = 6e4;
+let lastAutomaticSignIn = null;
+function automaticSignInDue(now2, last) {
+  return last === null || now2 - last >= AUTOMATIC_SIGN_IN_INTERVAL_MS;
 }
-function hasOwn(value, key) {
-  return Object.prototype.hasOwnProperty.call(value, key);
-}
-const RECOVERY_BRIDGE_GLOBAL_NAMES = [
-  "__HOL_GUARD_RECOVERY_BRIDGE__"
-];
-function hostInjectedRecoveryBridge() {
-  try {
-    if (typeof window === "undefined") return null;
-    const globals = window;
-    for (const name of RECOVERY_BRIDGE_GLOBAL_NAMES) {
-      const descriptor = Object.getOwnPropertyDescriptor(globals, name);
-      if (!descriptor || descriptor.configurable || descriptor.writable || !("value" in descriptor) || !Object.isFrozen(descriptor.value)) {
-        continue;
-      }
-      const bridge = readRecoveryBridge(descriptor.value);
-      if (bridge) return bridge;
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-function normalizeRecoveryInstallMode(value) {
-  if (typeof value !== "string") return "unknown";
-  const normalized = value.trim().toLowerCase();
-  if (["desktop-bundled", "bundled", "desktop", "appimage"].includes(normalized)) {
-    return "desktop-bundled";
-  }
-  if (["desktop-external", "external", "desktop-cli"].includes(normalized)) {
-    return "desktop-external";
-  }
-  if (["cli", "local-cli", "standalone-cli"].includes(normalized)) return "cli";
-  if (["browser", "browser-only", "web"].includes(normalized)) return "browser-only";
-  return "unknown";
-}
-function defaultInstallMode() {
-  try {
-    return dashboardEmbedsInDesktop() ? "desktop-bundled" : "browser-only";
-  } catch {
-    return "browser-only";
-  }
-}
-function bridgeInstallMode(value) {
-  const explicit = normalizeRecoveryInstallMode(value.installMode ?? value.install_mode);
-  return explicit === "unknown" ? defaultInstallMode() : explicit;
-}
-function bridgeSchemaSupported(value) {
-  return value.schema === SERVICE_RECOVERY_BRIDGE_SCHEMA && value.protocol === SERVICE_RECOVERY_PROTOCOL;
-}
-function bridgeHasRecoveryCapability(value) {
-  return Array.isArray(value.capabilities) && value.capabilities.some((entry) => typeof entry === "string" && RECOVERY_CAPABILITY_NAMES.has(entry));
-}
-function readRecoveryBridge(source) {
-  const candidate = source;
-  if (!isRecord(candidate)) return null;
-  if (!bridgeSchemaSupported(candidate) || !bridgeHasRecoveryCapability(candidate)) return null;
-  if (typeof candidate.openRecovery !== "function") return null;
-  const capabilities = candidate.capabilities;
-  if (!Array.isArray(capabilities)) return null;
-  return {
-    schema: SERVICE_RECOVERY_BRIDGE_SCHEMA,
-    protocol: SERVICE_RECOVERY_PROTOCOL,
-    capabilities: capabilities.filter((entry) => typeof entry === "string"),
-    installMode: bridgeInstallMode(candidate),
-    openRecovery: candidate.openRecovery
-  };
-}
-function getRecoveryCapabilities(options) {
-  const optionRecord = isRecord(options) && (hasOwn(options, "bridge") || hasOwn(options, "installMode")) ? options : null;
-  const candidate = optionRecord ? optionRecord.bridge : options;
-  const rawCandidate = candidate;
-  const bridge = readRecoveryBridge(rawCandidate) ?? (rawCandidate === void 0 ? hostInjectedRecoveryBridge() : null);
-  const installMode = normalizeRecoveryInstallMode(
-    optionRecord?.installMode ?? (isRecord(rawCandidate) ? rawCandidate.installMode : void 0)
+function SessionLostState({ onReconnectSession }) {
+  const [reconnecting, setReconnecting] = reactExports.useState(
+    () => onReconnectSession !== void 0 && automaticSignInDue(Date.now(), lastAutomaticSignIn)
   );
-  const resolvedInstallMode = installMode === "unknown" ? bridge?.installMode ?? defaultInstallMode() : installMode;
-  if (bridge) {
-    return {
-      kind: "native",
-      installMode: resolvedInstallMode,
-      bridge: { ...bridge, installMode: resolvedInstallMode }
-    };
-  }
-  let reason = "bridge_missing";
-  if (rawCandidate !== void 0 && rawCandidate !== null) {
-    reason = isRecord(rawCandidate) && !bridgeSchemaSupported(rawCandidate) ? "unsupported_protocol" : "invalid_bridge";
-  }
-  return { kind: "fallback", installMode: resolvedInstallMode, reason };
-}
-const DESKTOP_WINDOW_RECOVERY_MESSAGE = "The HOL Guard recovery screen is not reachable from this page. Use the HOL Guard icon instead.";
-function recoveryRunsInDesktopWindow(capability) {
-  if (capability.kind !== "fallback" || capability.reason !== "bridge_missing") return false;
-  if (capability.installMode !== "desktop-bundled" && capability.installMode !== "desktop-external") return false;
-  try {
-    return dashboardEmbedsInDesktop();
-  } catch {
-    return false;
-  }
-}
-function resolveDesktopWindowRecoveryInstructions() {
-  return {
-    installMode: "desktop-bundled",
-    title: "Restart Guard from the HOL Guard icon",
-    body: "Guard cannot be restarted from this page. The HOL Guard icon in the system tray or menu bar can restart it.",
-    steps: [
-      "Open the HOL Guard icon in the system tray or menu bar and choose Troubleshoot Guard.",
-      "Choose Restart Guard, then return here and choose Retry connection.",
-      "If the restart does not help, quit HOL Guard from the icon, then open it again from your applications menu.",
-      "If there is no HOL Guard icon, HOL Guard is not running. Open it from your applications menu."
-    ],
-    command: null
-  };
-}
-function resolveRecoveryInstructions(installMode) {
-  switch (installMode) {
-    case "cli":
-      return {
-        installMode,
-        title: "Use the installed Guard CLI",
-        body: "A browser tab cannot restart a local service through its unavailable HTTP connection.",
-        steps: [
-          "Open a terminal on the same device where Guard is installed.",
-          "Run the recovery command shipped with that Guard installation.",
-          "Return here and choose Retry connection after the command finishes."
-        ],
-        command: "hol-guard daemon recovery restart"
-      };
-    case "desktop-bundled":
-      return {
-        installMode,
-        title: "Open Guard Desktop",
-        body: "This browser tab cannot restart a bundled Desktop service. Use the trusted Desktop recovery screen instead.",
-        steps: [
-          "Open HOL Guard Desktop from the installed application.",
-          "Choose Troubleshoot Guard.",
-          "Choose Restart Guard in the native recovery screen, then return here and retry the connection."
-        ],
-        command: null
-      };
-    case "desktop-external":
-      return {
-        installMode,
-        title: "Open the installed Guard Desktop",
-        body: "The browser cannot control the local service. Use the installed Desktop recovery screen for this device.",
-        steps: [
-          "Open the installed HOL Guard Desktop application.",
-          "Choose Troubleshoot Guard, then Restart Guard.",
-          "Return here and choose Retry connection after recovery completes."
-        ],
-        command: null
-      };
-    case "browser-only":
-      return {
-        installMode,
-        title: "Use a local recovery path",
-        body: "A browser tab cannot restart Guard through a service that is not responding.",
-        steps: [
-          "Open HOL Guard Desktop on this device if it is installed, then choose Troubleshoot Guard.",
-          "If this device uses the Guard CLI, use the command shipped with that installation rather than a different runtime.",
-          "Return here and choose Retry connection after the local recovery finishes."
-        ],
-        command: null
-      };
-    case "unknown":
-    default:
-      return {
-        installMode: "unknown",
-        title: "Use the supported local recovery path",
-        body: "This browser tab cannot safely identify an installed local recovery path.",
-        steps: [
-          "Open the Guard Desktop or Guard CLI installation that owns this device.",
-          "Use its supported Troubleshoot Guard or recovery action.",
-          "Return here and choose Retry connection after recovery completes."
-        ],
-        command: null
-      };
-  }
-}
-async function openRecoveryView(options) {
-  const capability = getRecoveryCapabilities(options);
-  if (capability.kind !== "native") {
-    return { kind: "fallback", capability };
-  }
-  try {
-    await capability.bridge.openRecovery();
-    return { kind: "opened" };
-  } catch {
-    return {
-      kind: "failed",
-      capability,
-      message: "The trusted Recovery view could not be opened. Use the local recovery steps below."
-    };
-  }
-}
-function buildDaemonErrorCopy() {
-  return {
-    title: "We can't connect to Guard.",
-    body: "Retry the connection, or troubleshoot the local service without changing your protection settings.",
-    primaryCta: "Retry connection",
-    secondaryCta: "Troubleshoot"
-  };
-}
-function buildHomeRuntimeErrorCopy(message) {
-  if (queueErrorIsUnauthorizedSession(message)) {
-    return {
-      kind: "session",
-      title: "This window needs a signed session",
-      body: "Guard is still running on this device. Reconnect this window so the dashboard and local protection stay in sync.",
-      primaryCta: "Reconnect",
-      secondaryCta: "Open review queue"
-    };
-  }
-  return { kind: "daemon", ...buildDaemonErrorCopy() };
-}
-function RuntimeErrorState(props) {
-  const errorCopy = buildHomeRuntimeErrorCopy(props.message);
-  const handlePrimary = () => {
-    if (errorCopy.kind === "session") {
-      void props.onReconnectSession?.();
-      return;
+  const mounted = reactExports.useRef(true);
+  const reconnect = async () => {
+    setReconnecting(true);
+    try {
+      await withDeadline(Promise.resolve(onReconnectSession?.()));
+    } catch {
+    } finally {
+      if (mounted.current) setReconnecting(false);
     }
-    void props.onRefreshRuntime?.();
   };
-  const handleSecondary = errorCopy.kind === "session" ? props.onOpenInbox : props.onOpenSettings;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(
+  reactExports.useEffect(() => {
+    mounted.current = true;
+    if (reconnecting && automaticSignInDue(Date.now(), lastAutomaticSignIn)) {
+      lastAutomaticSignIn = Date.now();
+      void reconnect();
+    }
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const copy = sessionLostCopy(reconnecting);
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "aria-live": "polite", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
     EmptyState,
     {
-      title: errorCopy.title,
-      body: errorCopy.body,
-      action: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-2 sm:flex-row", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: handlePrimary, children: errorCopy.primaryCta }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: handleSecondary, children: errorCopy.secondaryCta })
-      ] }),
+      title: copy.title,
+      body: copy.body,
+      action: reconnecting || onReconnectSession === void 0 ? void 0 : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void reconnect(), children: "Reconnect" }),
       tone: "teach"
     }
-  );
+  ) });
+}
+function RuntimeErrorState(props) {
+  if (runtimeErrorKind(props.message) === "session") {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(SessionLostState, { onReconnectSession: props.onReconnectSession });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceRecoveryPanel, { onRetryConnection: props.onRefreshRuntime });
 }
 function RuntimeGate(props) {
   if (props.runtime.kind === "ready") return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: props.children(props.runtime.snapshot) });
@@ -49114,9 +49602,7 @@ function RuntimeGate(props) {
     {
       message: props.runtime.message,
       onReconnectSession: props.onReconnectSession,
-      onRefreshRuntime: props.onRefreshRuntime,
-      onOpenInbox: props.onOpenInbox,
-      onOpenSettings: props.onOpenSettings
+      onRefreshRuntime: props.onRefreshRuntime
     }
   );
 }
@@ -49183,41 +49669,41 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
   );
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-CFCrKBLo.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-9NnVJnYL.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-C4uepTvm.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-BMVAnYPk.js"), true ? __vite__mapDeps([15,16,6,7,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-FWlBhRAI.js"), true ? __vite__mapDeps([18,17,7,8,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-BUn0Wqje.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-kfjEr9-b.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-ChJl5Ucg.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-B0lfdz7E.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DM0w-HNc.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CDKplF0H.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-DdO0fZgf.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BuDp4_4a.js"), true ? __vite__mapDeps([21,18,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-ClYc4pA2.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
-const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-jmnXaLCf.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-D1mDo_Ru.js"), true ? __vite__mapDeps([22,23,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-vZI7Q2Ii.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-wrECMsRv.js").then((n) => n.d), true ? __vite__mapDeps([25,24]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-0GVNC3VX.js").then((n) => n.d), true ? __vite__mapDeps([24,23]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-CzkVY0IN.js"), true ? __vite__mapDeps([26,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-DXAv0Yfw.js"), true ? __vite__mapDeps([25,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-DRCq6OBu.js"), true ? __vite__mapDeps([27,13,14,28]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-CmIvQ0_p.js"), true ? __vite__mapDeps([26,13,14,27]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-DQS7yA9S.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-GOnENhy9.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-B1V9RX5U.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-DsTlN80v.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-DvvOrU_y.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-BVCdRAZj.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -49395,6 +49881,8 @@ function App() {
   const [detailRefreshKey, setDetailRefreshKey] = reactExports.useState(0);
   const [receipts, setReceipts] = reactExports.useState({ kind: "loading" });
   const [runtime2, setRuntime] = reactExports.useState({ kind: "loading" });
+  const [runtimeOrder] = reactExports.useState(createAnswerOrder);
+  const [queueOrder] = reactExports.useState(createAnswerOrder);
   const [policies, setPolicies] = reactExports.useState({ kind: "loading" });
   const [inventory, setInventory] = reactExports.useState({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = reactExports.useState(null);
@@ -49519,52 +50007,54 @@ function App() {
       const queueErrorMessage = "Unable to load the local approval queue.";
       const runtimeErrorMessage = "Unable to load the local runtime snapshot.";
       let pendingRequests;
+      const isNewestQueue = queueOrder.begin();
       if (needsFullQueue) {
         pendingRequests = fetchAllPendingRequests().then((items) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items });
           }
         }).catch((error) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             const message = error instanceof Error ? error.message : queueErrorMessage;
             setRequests({ kind: "error", message });
           }
         });
       } else if (needsQueuePage) {
         pendingRequests = fetchApprovalPage({ status: "pending", limit: 200 }).then((page) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items: page.items });
           }
         }).catch((error) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             const message = error instanceof Error ? error.message : queueErrorMessage;
             setRequests({ kind: "error", message });
           }
         });
       } else if (needsHomePreview) {
         pendingRequests = fetchApprovalPage({ status: "pending", limit: HOME_QUEUE_PREVIEW_LIMIT }).then((page) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items: page.items });
           }
         }).catch(() => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items: [] });
           }
         });
       } else {
         pendingRequests = Promise.resolve().then(() => {
-          if (!cancelled && !resolutionInFlight.current && !clearedQueue) {
+          if (!cancelled && !resolutionInFlight.current && !clearedQueue && isNewestQueue()) {
             setRequests({ kind: "ready", items: [] });
             clearedQueue = true;
           }
         });
       }
+      const isNewestRuntime = runtimeOrder.begin();
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts }).then((snapshot) => {
-        if (!cancelled && !resolutionInFlight.current) {
+        if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
           setRuntime({ kind: "ready", snapshot });
         }
       }).catch((error) => {
-        if (!cancelled && !resolutionInFlight.current) {
+        if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
           const message = error instanceof Error ? error.message : runtimeErrorMessage;
           setRuntime({ kind: "error", message });
         }
@@ -49720,6 +50210,8 @@ function App() {
   }, []);
   const refreshStateAfterAction = reactExports.useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -49730,13 +50222,15 @@ function App() {
       if (sequence !== refreshSequence.current) {
         return latestRefresh.current;
       }
+      const runtimeIsNewest = isNewestRuntime();
+      const queueIsNewest = isNewestQueue();
       if (inboxResult.status === "fulfilled") {
-        setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
-        setRequests({ kind: "ready", items: inboxResult.value.items });
+        if (runtimeIsNewest) setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
+        if (queueIsNewest) setRequests({ kind: "ready", items: inboxResult.value.items });
       } else if (!requireComplete) {
         const message = inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (runtimeIsNewest) setRuntime({ kind: "error", message });
+        if (queueIsNewest) setRequests({ kind: "error", message });
       }
       if (receiptsResult.status === "fulfilled") {
         setReceipts({ kind: "ready", items: receiptsResult.value });
@@ -49780,13 +50274,13 @@ function App() {
     await refreshStateAfterAction(requireComplete);
   }, [refreshStateAfterAction]);
   const handleReconnectSession = reactExports.useCallback(async () => {
-    setRuntime({ kind: "loading" });
-    setRequests({ kind: "loading" });
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     const reminted = await ensureGuardDashboardSession();
     if (!reminted) {
       const message = "unauthorized (401)";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
       return;
     }
     await refreshStateAfterAction();
@@ -49976,35 +50470,40 @@ function App() {
     }
   }, [refreshStateAfterAction, requests, setResolutionMessage]);
   const handleRetry = reactExports.useCallback(() => {
-    setRuntime({ kind: "loading" });
-    setRequests({ kind: "loading" });
-    fetchInboxState().then(({ snapshot, items }) => {
-      setRuntime({ kind: "ready", snapshot });
-      setRequests({ kind: "ready", items });
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
+    return fetchInboxState().then(({ snapshot, items }) => {
+      if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+      if (isNewestQueue()) setRequests({ kind: "ready", items });
     }).catch((error) => {
       const message = error instanceof Error ? error.message : "Unable to load the local approval queue.";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
     });
   }, []);
   const refreshHubRuntime = reactExports.useCallback(async () => {
+    const isNewestRuntime = runtimeOrder.begin();
     try {
       const snapshot = await fetchRuntimeSnapshot({ includeItems: false, includeReceipts: true });
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "ready", snapshot });
     } catch (error) {
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "error", message: error instanceof Error ? error.message : "Unable to reach Guard." });
     }
   }, []);
   const handleRepair = reactExports.useCallback(async () => {
     await repairApprovalCenter();
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    fetchInboxState().then(({ snapshot, items }) => {
-      setRuntime({ kind: "ready", snapshot });
-      setRequests({ kind: "ready", items });
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
+    await fetchInboxState().then(({ snapshot, items }) => {
+      if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+      if (isNewestQueue()) setRequests({ kind: "ready", items });
     }).catch((error) => {
       const message = error instanceof Error ? error.message : "Unable to reconnect to Guard daemon.";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
     });
   }, []);
   const handleConnectHarness = reactExports.useCallback((harness) => {
@@ -50118,8 +50617,10 @@ function App() {
           } : void 0, onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) })
         ] }),
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, {}),
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: runtime2.kind === "error" ? "hidden" : "contents", children: [
+            /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, {})
+          ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             HomeWorkspace,
             {
@@ -50214,8 +50715,6 @@ function App() {
             loading: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}),
             onReconnectSession: handleReconnectSession,
             onRefreshRuntime: refreshHubRuntime,
-            onOpenInbox: handleOpenInbox,
-            onOpenSettings: handleOpenSettings,
             children: (snapshot) => /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
               SupplyChainHubWorkspace,
               {
@@ -50291,7 +50790,7 @@ export {
   HiMiniBeaker as Z,
   __vitePreload as _,
   HiMiniCommandLine as a,
-  buildDaemonErrorCopy as a$,
+  protectionReasonText as a$,
   acknowledgeAgentNetworkRecovery as a0,
   createAgentNetwork as a1,
   updateAgentNetworkAgent as a2,
@@ -50302,33 +50801,33 @@ export {
   formatNumber as a7,
   HiMiniChevronUp as a8,
   HiMiniChevronDown as a9,
-  useReceiptAnalytics as aA,
-  approvalProofUsesPulse as aB,
-  useProtectionPresentationState as aC,
-  protectionHealthFor as aD,
-  unavailableProtectionHealth as aE,
-  buildHomeRuntimeErrorCopy as aF,
-  RuntimeErrorState as aG,
-  watchBannerModel as aH,
-  WatchProtectionBanner as aI,
-  EvidenceInsightsShareModal as aJ,
-  OperatorHealthCard as aK,
-  HiMiniShieldCheck as aL,
-  DeviceProofCard as aM,
-  guardActionDisposition as aN,
-  approvalLeftActionStopped as aO,
-  guardActionActivityCopy as aP,
-  approvalProofRequiresPassword as aQ,
-  HiMiniSparkles as aR,
-  HiMiniXMark as aS,
-  EmptyState as aT,
-  resolveCloudIntelCopy as aU,
-  HiMiniCloud as aV,
-  HiMiniQuestionMarkCircle as aW,
-  useFocusTrap as aX,
-  HiMiniExclamationTriangle as aY,
-  HiMiniBolt as aZ,
-  HiMiniMinusCircle as a_,
+  watchBannerModel as aA,
+  WatchProtectionBanner as aB,
+  EvidenceInsightsShareModal as aC,
+  OperatorHealthCard as aD,
+  HiMiniShieldCheck as aE,
+  DeviceProofCard as aF,
+  guardActionDisposition as aG,
+  approvalLeftActionStopped as aH,
+  guardActionActivityCopy as aI,
+  approvalProofRequiresPassword as aJ,
+  HiMiniSparkles as aK,
+  HiMiniXMark as aL,
+  EmptyState as aM,
+  resolveCloudIntelCopy as aN,
+  HiMiniCloud as aO,
+  HiMiniQuestionMarkCircle as aP,
+  useFocusTrap as aQ,
+  HiMiniExclamationTriangle as aR,
+  HiMiniBolt as aS,
+  HiMiniMinusCircle as aT,
+  waitForAuthorizeUrl as aU,
+  startOrRecoverCloudConnect as aV,
+  safeCloudConnectUrl as aW,
+  openPackageFirewallAuthorizeFallback as aX,
+  waitForCloudConnection as aY,
+  isUnsupportedPlatformCheck as aZ,
+  RECHECK_UNAVAILABLE_SIGNATURE as a_,
   HiMiniCheck as aa,
   HiMiniNoSymbol as ab,
   HiMiniHandRaised as ac,
@@ -50347,389 +50846,393 @@ export {
   homeCommandActivityModel as ap,
   createCommandActivityClient as aq,
   fetchCommandActivityApi as ar,
-  getRecoveryCapabilities as as,
-  recoveryRunsInDesktopWindow as at,
-  resolveDesktopWindowRecoveryInstructions as au,
-  resolveRecoveryInstructions as av,
-  HiMiniShieldExclamation as aw,
-  DESKTOP_WINDOW_RECOVERY_MESSAGE as ax,
-  HiMiniClipboardDocument as ay,
-  openRecoveryView as az,
+  useReceiptAnalytics as as,
+  approvalProofUsesPulse as at,
+  useProtectionPresentationState as au,
+  protectionHealthFor as av,
+  unavailableProtectionHealth as aw,
+  runtimeErrorKind as ax,
+  ServiceRecoveryPanel as ay,
+  RuntimeErrorState as az,
   HiMiniFolder as b,
-  HiMiniArrowTopRightOnSquare as b$,
-  isUnsupportedPlatformCheck as b0,
-  RECHECK_UNAVAILABLE_SIGNATURE as b1,
-  protectionReasonText as b2,
-  HiMiniExclamationCircle as b3,
-  hasRepairableProtectionGap as b4,
-  remainingProtectionRepairParts as b5,
-  protectionGapSignature as b6,
-  repairOutcomeIsStalled as b7,
-  ProtectionRepairFlowError as b8,
-  nextProtectionRepairOutcome as b9,
-  sortHarnessRows as bA,
-  globalPosture as bB,
-  selectHarnessPosture as bC,
-  restartHarnessWatch as bD,
-  harnessWatchPrompt as bE,
-  harnessPostureOptions as bF,
-  canRestartHarnessWatch as bG,
-  PULSE_FACE_SCAN_OPTIONS as bH,
-  authorizeApprovalGatePulseSetup as bI,
-  confirmApprovalGatePulseEnrollment as bJ,
-  waitForPulseApproval as bK,
-  beginApprovalGatePulseEnrollment as bL,
-  GuardModalLayer as bM,
-  SelectMenu as bN,
-  disableApprovalGatePulse as bO,
-  setApprovalGatePulseShowCommand as bP,
-  recoverApprovalGatePulse as bQ,
-  HiMiniBellAlert as bR,
-  HiMiniAdjustmentsHorizontal as bS,
-  HiMiniGlobeAlt as bT,
-  TabBar as bU,
-  fetchCloudReviewSettings as bV,
-  ApprovalProofFieldInputs as bW,
-  isApprovalProofSubmitDisabled as bX,
-  buildApprovalProofCredentials as bY,
-  changeCloudReviewSettings as bZ,
-  isRecord$8 as b_,
-  waitForAuthorizeUrl as ba,
-  startOrRecoverCloudConnect as bb,
-  safeCloudConnectUrl as bc,
-  openPackageFirewallAuthorizeFallback as bd,
-  waitForCloudConnection as be,
-  activeFailedHarnesses as bf,
-  resetRepairOutcomeTracker as bg,
-  HiMiniWrenchScrewdriver as bh,
-  useFleetAppPosture as bi,
-  harnessRowTone as bj,
-  appModesNote as bk,
-  harnessRowStatus as bl,
-  HiMiniEye as bm,
-  HiMiniXCircle as bn,
-  GuardHero as bo,
-  ProofStrip as bp,
-  HiMiniClipboardDocumentCheck as bq,
-  HiMiniClipboard as br,
-  fetchResolvedApprovalGate as bs,
-  ApprovalProofModal as bt,
-  PROTECTION_POSTURE_COPY as bu,
-  POSTURE_OUTCOME_COLUMNS as bv,
-  harnessPostureRows as bw,
-  overrideRows as bx,
-  harnessPostureSummary as by,
-  joinNames as bz,
+  isApprovalProofSubmitDisabled as b$,
+  HiMiniExclamationCircle as b0,
+  hasRepairableProtectionGap as b1,
+  remainingProtectionRepairParts as b2,
+  protectionGapSignature as b3,
+  repairOutcomeIsStalled as b4,
+  automaticRepairDue as b5,
+  recordAutomaticRepair as b6,
+  repairUntilSettled as b7,
+  repairProofRejected as b8,
+  ProtectionRepairFlowError as b9,
+  harnessPostureRows as bA,
+  overrideRows as bB,
+  harnessPostureSummary as bC,
+  joinNames as bD,
+  sortHarnessRows as bE,
+  globalPosture as bF,
+  selectHarnessPosture as bG,
+  restartHarnessWatch as bH,
+  harnessWatchPrompt as bI,
+  harnessPostureOptions as bJ,
+  canRestartHarnessWatch as bK,
+  PULSE_FACE_SCAN_OPTIONS as bL,
+  authorizeApprovalGatePulseSetup as bM,
+  confirmApprovalGatePulseEnrollment as bN,
+  waitForPulseApproval as bO,
+  beginApprovalGatePulseEnrollment as bP,
+  GuardModalLayer as bQ,
+  SelectMenu as bR,
+  disableApprovalGatePulse as bS,
+  setApprovalGatePulseShowCommand as bT,
+  recoverApprovalGatePulse as bU,
+  HiMiniBellAlert as bV,
+  HiMiniAdjustmentsHorizontal as bW,
+  HiMiniGlobeAlt as bX,
+  TabBar as bY,
+  fetchCloudReviewSettings as bZ,
+  ApprovalProofFieldInputs as b_,
+  nextProtectionRepairOutcome as ba,
+  fetchResolvedApprovalGate as bb,
+  automaticRepairAllowed as bc,
+  AUTOMATIC_REPAIR_DELAY_MS as bd,
+  activeFailedHarnesses as be,
+  resetRepairOutcomeTracker as bf,
+  ApprovalProofModal as bg,
+  claimAutomaticRepair as bh,
+  HiMiniWrenchScrewdriver as bi,
+  useFleetAppPosture as bj,
+  harnessRowTone as bk,
+  appModesNote as bl,
+  harnessRowStatus as bm,
+  HiMiniEye as bn,
+  HiMiniXCircle as bo,
+  GuardHero as bp,
+  ProofStrip as bq,
+  HiMiniClipboardDocumentCheck as br,
+  HiMiniClipboard as bs,
+  planGuardHookRemoval as bt,
+  removeAllGuardHooks as bu,
+  GuardRepairRequestError as bv,
+  runGuardRepair as bw,
+  repairApprovalCenter as bx,
+  PROTECTION_POSTURE_COPY as by,
+  POSTURE_OUTCOME_COLUMNS as bz,
   HiMiniCircleStack as c,
-  deriveProtectionPosture as c$,
-  engineLabel as c0,
-  HiMiniPauseCircle as c1,
-  commitDashboardLocation as c2,
-  HiMiniCodeBracketSquare as c3,
-  HiMiniFolderPlus as c4,
-  HiMiniClock as c5,
-  HiMiniFolderOpen as c6,
-  refusal as c7,
-  grantContextWorkspace as c8,
-  manageContextWorkspace as c9,
-  forgetSavedEvidence as cA,
-  resolveProtectionLevelCopy as cB,
-  useConfirmDialog as cC,
-  fetchRuntimeSnapshot as cD,
-  clearHarnessWatchOverrides as cE,
-  withHarnessPosturePatch as cF,
-  updateSettings as cG,
-  clearPolicy as cH,
-  clearReviewQueue as cI,
-  revokeApprovalGateCooldown as cJ,
-  disableApprovalGateTotp as cK,
-  importSettings as cL,
-  resetSettings as cM,
-  resolveSettingsSaveProofKind as cN,
-  requiresSettingsSaveProof as cO,
-  enrollApprovalGateTotp as cP,
-  verifyApprovalGateTotp as cQ,
-  clearEvidence as cR,
-  exportDiagnostics as cS,
-  repairApprovalCenter as cT,
-  exportSettings as cU,
-  setupDesktopNotifications as cV,
-  settingsWatchBannerModel as cW,
-  navigateFromAnchor as cX,
-  resolveSettingsSaveProofModalCopy as cY,
-  humanizeList as cZ,
-  isProtectionPosture as c_,
-  compileWorkspaceContext as ca,
-  HiMiniChatBubbleLeftEllipsis as cb,
-  HiMiniDocumentMagnifyingGlass as cc,
-  HiMiniPower as cd,
-  HiMiniEyeSlash as ce,
-  HiMiniCpuChip as cf,
-  HiMiniAcademicCap as cg,
-  isGuardDemoMode as ch,
-  HiMiniArrowLeft as ci,
-  subscribeDashboardLocation as cj,
-  HiMiniChatBubbleLeftRight as ck,
-  turnOnJob as cl,
-  shouldResumeTurnOn as cm,
-  turnOnRequestedAt as cn,
-  forgetTurnOn as co,
-  rememberTurnOn as cp,
-  forgetTurnOnClick as cq,
-  rememberTurnOnJob as cr,
-  fetchContextInstallations as cs,
-  HiMiniArrowDownTray as ct,
-  downloadBlob as cu,
-  savedEvidenceCopy as cv,
-  guardAwareHref as cw,
-  ConfirmDialog as cx,
-  fetchContextData as cy,
-  forgetContextHistory as cz,
+  navigateFromAnchor as c$,
+  buildApprovalProofCredentials as c0,
+  changeCloudReviewSettings as c1,
+  isRecord$8 as c2,
+  HiMiniArrowTopRightOnSquare as c3,
+  engineLabel as c4,
+  HiMiniPauseCircle as c5,
+  commitDashboardLocation as c6,
+  HiMiniCodeBracketSquare as c7,
+  HiMiniFolderPlus as c8,
+  HiMiniClock as c9,
+  savedEvidenceCopy as cA,
+  guardAwareHref as cB,
+  ConfirmDialog as cC,
+  fetchContextData as cD,
+  forgetContextHistory as cE,
+  forgetSavedEvidence as cF,
+  resolveProtectionLevelCopy as cG,
+  useConfirmDialog as cH,
+  fetchRuntimeSnapshot as cI,
+  clearHarnessWatchOverrides as cJ,
+  withHarnessPosturePatch as cK,
+  updateSettings as cL,
+  clearPolicy as cM,
+  clearReviewQueue as cN,
+  revokeApprovalGateCooldown as cO,
+  disableApprovalGateTotp as cP,
+  importSettings as cQ,
+  resetSettings as cR,
+  resolveSettingsSaveProofKind as cS,
+  requiresSettingsSaveProof as cT,
+  enrollApprovalGateTotp as cU,
+  verifyApprovalGateTotp as cV,
+  clearEvidence as cW,
+  exportDiagnostics as cX,
+  exportSettings as cY,
+  setupDesktopNotifications as cZ,
+  settingsWatchBannerModel as c_,
+  HiMiniFolderOpen as ca,
+  refusal as cb,
+  grantContextWorkspace as cc,
+  manageContextWorkspace as cd,
+  compileWorkspaceContext as ce,
+  HiMiniChatBubbleLeftEllipsis as cf,
+  HiMiniDocumentMagnifyingGlass as cg,
+  HiMiniPower as ch,
+  HiMiniEyeSlash as ci,
+  HiMiniCpuChip as cj,
+  HiMiniAcademicCap as ck,
+  isGuardDemoMode as cl,
+  HiMiniClipboardDocument as cm,
+  HiMiniArrowLeft as cn,
+  subscribeDashboardLocation as co,
+  HiMiniChatBubbleLeftRight as cp,
+  turnOnJob as cq,
+  shouldResumeTurnOn as cr,
+  turnOnRequestedAt as cs,
+  forgetTurnOn as ct,
+  rememberTurnOn as cu,
+  forgetTurnOnClick as cv,
+  rememberTurnOnJob as cw,
+  fetchContextInstallations as cx,
+  HiMiniArrowDownTray as cy,
+  downloadBlob as cz,
   HiMiniSquares2X2 as d,
-  keepsPackageScriptCatalog as d$,
-  normalizeHarnessPostures as d0,
-  approvalGateCooldownLabel as d1,
-  parseContextScope as d2,
-  validContextBrokerRevision as d3,
-  getDefaultExportFromCjs as d4,
-  React as d5,
-  HiMiniHome as d6,
-  HiMiniArrowUp as d7,
-  HiMiniTrash as d8,
-  HiMiniKey as d9,
-  HiMiniInformationCircle as dA,
-  LocalCliApiError as dB,
-  hasSuggestedRules as dC,
-  approvalProofRecentlySatisfied as dD,
-  StyledSelect as dE,
-  bulkCommandState as dF,
-  fetchLocalCliApi as dG,
-  ExtensionBrandMark as dH,
-  fetchMcpProviderActions as dI,
-  connectorSetupReady as dJ,
-  shortIdentity as dK,
-  customExtensionDisplayName as dL,
-  previewLocalCliMutation as dM,
-  applyLocalCliMutation as dN,
-  LOCAL_CLI_CAPABILITIES as dO,
-  loadLocalCliCommands as dP,
-  DiscoveryFailure as dQ,
-  readJson as dR,
-  enrollablePackageScriptCommands as dS,
-  seenSuggestionMeta as dT,
-  looksLikeProjectRelocatePaste as dU,
-  packageScriptFilterNeedle as dV,
-  initialAddCommand as dW,
-  suggestedPackageScriptExtensions as dX,
-  filterExtensionSuggestions as dY,
-  suggestedHarnessExtensions as dZ,
-  suggestedSeenExtensions as d_,
-  fetchExtensionCatalog as da,
-  ExtensionControlApiError as db,
-  normalizeExtensionCatalogSummary as dc,
-  normalizeExtensionPermission as dd,
-  ExtensionControlProtocolError as de,
-  normalizeExtensionCatalogItem as df,
-  guardApiCacheScope as dg,
-  fetchExtensionCatalogV2Api as dh,
-  localPermissionDraftState as di,
-  setLocalPermissionDraftState as dj,
-  extensionPolicyAuthorityUnchanged as dk,
-  newExtensionPolicyDraftIdentity as dl,
-  extensionPolicyDraftIsDirty as dm,
-  setLocalPermissionDraftStates as dn,
-  buildExtensionPolicyDraftMutation as dp,
-  fetchEffectiveExtensionControls as dq,
-  previewExtensionMutation as dr,
-  isCurrentExtensionPolicyDraft as ds,
-  applyExtensionMutation as dt,
-  fetchExtensionControlHistory as du,
-  managedPermissionState as dv,
-  controlProvenance as dw,
-  treatmentLabel as dx,
-  useResolvedApprovalGate as dy,
-  groupPermissionsByFamily as dz,
+  filterExtensionSuggestions as d$,
+  resolveSettingsSaveProofModalCopy as d0,
+  isProtectionPosture as d1,
+  deriveProtectionPosture as d2,
+  normalizeHarnessPostures as d3,
+  approvalGateCooldownLabel as d4,
+  parseContextScope as d5,
+  validContextBrokerRevision as d6,
+  getDefaultExportFromCjs as d7,
+  React as d8,
+  HiMiniHome as d9,
+  treatmentLabel as dA,
+  useResolvedApprovalGate as dB,
+  groupPermissionsByFamily as dC,
+  HiMiniInformationCircle as dD,
+  LocalCliApiError as dE,
+  hasSuggestedRules as dF,
+  approvalProofRecentlySatisfied as dG,
+  StyledSelect as dH,
+  bulkCommandState as dI,
+  fetchLocalCliApi as dJ,
+  ExtensionBrandMark as dK,
+  fetchMcpProviderActions as dL,
+  connectorSetupReady as dM,
+  shortIdentity as dN,
+  customExtensionDisplayName as dO,
+  previewLocalCliMutation as dP,
+  applyLocalCliMutation as dQ,
+  LOCAL_CLI_CAPABILITIES as dR,
+  loadLocalCliCommands as dS,
+  DiscoveryFailure as dT,
+  readJson as dU,
+  enrollablePackageScriptCommands as dV,
+  seenSuggestionMeta as dW,
+  looksLikeProjectRelocatePaste as dX,
+  packageScriptFilterNeedle as dY,
+  initialAddCommand as dZ,
+  suggestedPackageScriptExtensions as d_,
+  HiMiniArrowUp as da,
+  HiMiniTrash as db,
+  HiMiniKey as dc,
+  fetchExtensionCatalog as dd,
+  ExtensionControlApiError as de,
+  normalizeExtensionCatalogSummary as df,
+  normalizeExtensionPermission as dg,
+  ExtensionControlProtocolError as dh,
+  normalizeExtensionCatalogItem as di,
+  guardApiCacheScope as dj,
+  fetchExtensionCatalogV2Api as dk,
+  localPermissionDraftState as dl,
+  setLocalPermissionDraftState as dm,
+  extensionPolicyAuthorityUnchanged as dn,
+  newExtensionPolicyDraftIdentity as dp,
+  extensionPolicyDraftIsDirty as dq,
+  setLocalPermissionDraftStates as dr,
+  buildExtensionPolicyDraftMutation as ds,
+  fetchEffectiveExtensionControls as dt,
+  previewExtensionMutation as du,
+  isCurrentExtensionPolicyDraft as dv,
+  applyExtensionMutation as dw,
+  fetchExtensionControlHistory as dx,
+  managedPermissionState as dy,
+  controlProvenance as dz,
   HiMiniComputerDesktop as e,
-  fetchBrowserDriverUpdates as e$,
-  prefillSuggestedStates as e0,
-  recognizeLocalCli as e1,
-  preferredPackageScriptExtension as e2,
-  looksLikePackageScriptPaste as e3,
-  enrollmentCommandStates as e4,
-  isBulkApproveGateReady as e5,
-  fetchLocalCliList as e6,
-  normalizeLocalCliList as e7,
-  unreviewedToolChangeCount as e8,
-  connectorSetupMatch as e9,
-  customExtensionBadge as eA,
-  extensionDisplayName as eB,
-  catalogRowSecondLine as eC,
-  extensionStateLabel as eD,
-  HiMiniFunnel as eE,
-  discoveryFailureMessage as eF,
-  orderCatalogRows as eG,
-  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eH,
-  inFeedSlotIndexes as eI,
-  fetchDiscoveryPlacements as eJ,
-  refreshCodexHostInventory as eK,
-  CODEX_HOST_FALLBACK as eL,
-  CONFIGURED_CONNECTIONS_FALLBACK as eM,
-  readExtensionDetailUrlState as eN,
-  parseProtectionRoute as eO,
-  canonicalExtensionId as eP,
-  extensionDetailHref as eQ,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as eR,
-  addCustomExtensionPrefillHref as eS,
-  acknowledgeDegradedExtensionControlAuthority as eT,
-  recoverExtensionControlAuthority as eU,
-  connectorSetupLinkFromSearch as eV,
-  addCustomExtensionHref as eW,
-  HiMiniCog6Tooth as eX,
-  fetchBrowserProtectionApi as eY,
-  HiMiniLink as eZ,
-  fetchBrowserDriverRestarts as e_,
-  refreshMcpInventory as ea,
-  connectorGroupOutcome as eb,
-  allowedEarlierVersion as ec,
-  startGuardCloudConnect as ed,
-  extensionEffectiveState as ee,
-  permissionEffectiveState as ef,
-  fetchExtensionControlApi as eg,
-  permissionForRule as eh,
-  refreshEffectiveExtensionControls as ei,
-  discoveryFamily as ej,
-  fetchExtensionDiscoveryApi as ek,
-  discoveryMeasurementPath as el,
-  featuredWindowLabel as em,
-  sponsoredCardLabel as en,
-  useProviderPlacements as eo,
-  shelfCells as ep,
-  advertiseUrl as eq,
-  startCancelableDiscoveryJob as er,
-  waitForMcpDiscoveryJob as es,
-  isLocalCliId as et,
-  localCliHref as eu,
-  fetchPluginUpdatesApi as ev,
-  filterCodexHostApps as ew,
-  connectorWorkspaceItems as ex,
-  customExtensionNeedsReview as ey,
-  profileSetupCommand as ez,
+  fetchBrowserProtectionApi as e$,
+  suggestedHarnessExtensions as e0,
+  suggestedSeenExtensions as e1,
+  keepsPackageScriptCatalog as e2,
+  prefillSuggestedStates as e3,
+  recognizeLocalCli as e4,
+  preferredPackageScriptExtension as e5,
+  looksLikePackageScriptPaste as e6,
+  enrollmentCommandStates as e7,
+  isBulkApproveGateReady as e8,
+  fetchLocalCliList as e9,
+  connectorWorkspaceItems as eA,
+  customExtensionNeedsReview as eB,
+  profileSetupCommand as eC,
+  customExtensionBadge as eD,
+  extensionDisplayName as eE,
+  catalogRowSecondLine as eF,
+  extensionStateLabel as eG,
+  HiMiniFunnel as eH,
+  discoveryFailureMessage as eI,
+  orderCatalogRows as eJ,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eK,
+  inFeedSlotIndexes as eL,
+  fetchDiscoveryPlacements as eM,
+  refreshCodexHostInventory as eN,
+  CODEX_HOST_FALLBACK as eO,
+  CONFIGURED_CONNECTIONS_FALLBACK as eP,
+  readExtensionDetailUrlState as eQ,
+  parseProtectionRoute as eR,
+  canonicalExtensionId as eS,
+  extensionDetailHref as eT,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as eU,
+  addCustomExtensionPrefillHref as eV,
+  acknowledgeDegradedExtensionControlAuthority as eW,
+  recoverExtensionControlAuthority as eX,
+  connectorSetupLinkFromSearch as eY,
+  addCustomExtensionHref as eZ,
+  HiMiniCog6Tooth as e_,
+  normalizeLocalCliList as ea,
+  unreviewedToolChangeCount as eb,
+  connectorSetupMatch as ec,
+  refreshMcpInventory as ed,
+  connectorGroupOutcome as ee,
+  allowedEarlierVersion as ef,
+  startGuardCloudConnect as eg,
+  extensionEffectiveState as eh,
+  permissionEffectiveState as ei,
+  fetchExtensionControlApi as ej,
+  permissionForRule as ek,
+  refreshEffectiveExtensionControls as el,
+  discoveryFamily as em,
+  fetchExtensionDiscoveryApi as en,
+  discoveryMeasurementPath as eo,
+  featuredWindowLabel as ep,
+  sponsoredCardLabel as eq,
+  useProviderPlacements as er,
+  shelfCells as es,
+  advertiseUrl as et,
+  startCancelableDiscoveryJob as eu,
+  waitForMcpDiscoveryJob as ev,
+  isLocalCliId as ew,
+  localCliHref as ex,
+  fetchPluginUpdatesApi as ey,
+  filterCodexHostApps as ez,
   fetchContextAssistance as f,
-  resolveSupplyChainAuditFailure as f$,
-  HiMiniArrowUpCircle as f0,
-  browserConnectPath as f1,
-  CONNECT_HARNESSES as f2,
-  HiMiniWindow as f3,
-  HiMiniSignal as f4,
-  HiMiniUserCircle as f5,
-  HiMiniStop as f6,
-  runsAtText as f7,
-  HiMiniPause as f8,
-  HiMiniPlay as f9,
-  DEFAULT_FILTER_STATE as fA,
-  filterEvidence as fB,
-  sortEvidence as fC,
-  computeMetrics as fD,
-  CommandActivityWorkspace as fE,
-  EvidenceFilterBar as fF,
-  EvidenceInsightStrip as fG,
-  EvidenceActionList as fH,
-  EvidenceActionDetail as fI,
-  policyIdentityKey as fJ,
-  clearLabelForScope as fK,
-  HiMiniChartBar as fL,
-  isSupplyChainAuditIncomplete as fM,
-  isSupplyChainAuditEvidence as fN,
-  readString$1 as fO,
-  IconActionButton as fP,
-  HiMiniBugAnt as fQ,
-  ActivationSummary as fR,
-  ActionResultPanel as fS,
-  fetchSupplyChainBundle as fT,
-  closeOnEscape as fU,
-  ConnectFlowCard as fV,
-  ApprovalProofInline as fW,
-  HiMiniCloudArrowDown as fX,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fY,
-  fetchPackageFirewallStatus as fZ,
-  runPackageAudit as f_,
-  LoggedActionPanel as fa,
-  loadCurrentDashboardBuild as fb,
-  isProviderId as fc,
-  DASHBOARD_LOCATION_EVENT as fd,
-  parseDiscoveryProjection as fe,
-  joinDiscoveryPlacements as ff,
-  ProviderIntegrationApiError as fg,
-  safeHttpsUrl as fh,
-  previewProviderConnect as fi,
-  connectProvider as fj,
-  undoProviderQuiet as fk,
-  sponsoredProviderIds as fl,
-  joinProviderPlacements as fm,
-  fetchProviderDetail as fn,
-  fetchProviderList as fo,
-  HiMiniCheckBadge as fp,
-  runHarnessAction as fq,
-  GuardHarnessActionError as fr,
-  HiMiniRocketLaunch as fs,
-  fetchGuardApi as ft,
-  formatHarnessCommand as fu,
-  appModes as fv,
-  fetchApprovalPage as fw,
-  fetchPolicy as fx,
-  appSetupTarget as fy,
-  guardActionPresentation as fz,
+  HiMiniCloudArrowDown as f$,
+  HiMiniLink as f0,
+  HiMiniShieldExclamation as f1,
+  fetchBrowserDriverRestarts as f2,
+  fetchBrowserDriverUpdates as f3,
+  HiMiniArrowUpCircle as f4,
+  browserConnectPath as f5,
+  CONNECT_HARNESSES as f6,
+  HiMiniWindow as f7,
+  HiMiniSignal as f8,
+  HiMiniUserCircle as f9,
+  fetchApprovalPage as fA,
+  fetchPolicy as fB,
+  appSetupTarget as fC,
+  guardActionPresentation as fD,
+  DEFAULT_FILTER_STATE as fE,
+  filterEvidence as fF,
+  sortEvidence as fG,
+  computeMetrics as fH,
+  CommandActivityWorkspace as fI,
+  EvidenceFilterBar as fJ,
+  EvidenceInsightStrip as fK,
+  EvidenceActionList as fL,
+  EvidenceActionDetail as fM,
+  policyIdentityKey as fN,
+  clearLabelForScope as fO,
+  HiMiniChartBar as fP,
+  isSupplyChainAuditIncomplete as fQ,
+  isSupplyChainAuditEvidence as fR,
+  readString$1 as fS,
+  IconActionButton as fT,
+  HiMiniBugAnt as fU,
+  ActivationSummary as fV,
+  ActionResultPanel as fW,
+  fetchSupplyChainBundle as fX,
+  closeOnEscape as fY,
+  ConnectFlowCard as fZ,
+  ApprovalProofInline as f_,
+  HiMiniStop as fa,
+  runsAtText as fb,
+  HiMiniPause as fc,
+  HiMiniPlay as fd,
+  LoggedActionPanel as fe,
+  loadCurrentDashboardBuild as ff,
+  isProviderId as fg,
+  DASHBOARD_LOCATION_EVENT as fh,
+  parseDiscoveryProjection as fi,
+  joinDiscoveryPlacements as fj,
+  ProviderIntegrationApiError as fk,
+  safeHttpsUrl as fl,
+  previewProviderConnect as fm,
+  connectProvider as fn,
+  undoProviderQuiet as fo,
+  sponsoredProviderIds as fp,
+  joinProviderPlacements as fq,
+  fetchProviderDetail as fr,
+  fetchProviderList as fs,
+  HiMiniCheckBadge as ft,
+  runHarnessAction as fu,
+  GuardHarnessActionError as fv,
+  HiMiniRocketLaunch as fw,
+  fetchGuardApi as fx,
+  formatHarnessCommand as fy,
+  appModes as fz,
   HiMiniMagnifyingGlass as g,
-  runPackageSync as g0,
-  GuardOperationTimeoutError as g1,
-  startPackageFirewallConnect as g2,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as g3,
-  repairSupplyChainProtection as g4,
-  runPackageFirewallAction as g5,
-  parseInterceptProofSnapshot as g6,
-  activatePackageFirewallRuntime as g7,
-  EntitlementNotice as g8,
-  chooseSupplyChainAuditFolder as g9,
-  readGuardToken as gA,
-  fetchMcpPolicyRequest as gB,
-  resolveMcpPolicyRequest as gC,
-  HiMiniDocumentPlus as gD,
-  HiMiniArrowUpRight as gE,
-  revokeContextAgentSession as gF,
-  authorizeContextAgentSession as gG,
-  HiMiniArrowUturnLeft as gH,
-  parseContextAssistanceStatus as gI,
-  HiMiniChevronLeft as gJ,
-  HiMiniArrowDown as gK,
-  runAuditRemediation as gL,
-  isBlockedGuardAction as gM,
-  isSupplyChainScannerEvidence as gN,
-  fetchReceipts as ga,
-  scopeLabel as gb,
-  HiMiniCloudArrowUp as gc,
-  HiMiniCodeBracket as gd,
-  HiMiniUsers as ge,
-  HiMiniIdentification as gf,
-  policyActionLabel as gg,
-  createCloudExceptionRequest as gh,
-  HiMiniPuzzlePiece as gi,
-  fetchCloudExceptions as gj,
-  fetchCloudExceptionRequests as gk,
-  PaginationControls as gl,
-  PolicyStatField as gm,
-  HiMiniInbox as gn,
-  HiMiniQueueList as go,
-  startNetworkConsent as gp,
-  Surface as gq,
-  HiMiniEllipsisHorizontal as gr,
-  HiMiniMinus as gs,
-  HiMiniWrench as gt,
-  HiMiniArrowLongRight as gu,
-  fetchReleaseFeedApi as gv,
-  previewBrowserConnect as gw,
-  confirmBrowserConnect as gx,
-  BrowserConnectError as gy,
-  dashboardSessionScope as gz,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as g0,
+  fetchPackageFirewallStatus as g1,
+  runPackageAudit as g2,
+  resolveSupplyChainAuditFailure as g3,
+  runPackageSync as g4,
+  GuardOperationTimeoutError as g5,
+  startPackageFirewallConnect as g6,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as g7,
+  repairSupplyChainProtection as g8,
+  runPackageFirewallAction as g9,
+  previewBrowserConnect as gA,
+  confirmBrowserConnect as gB,
+  BrowserConnectError as gC,
+  dashboardSessionScope as gD,
+  readGuardToken as gE,
+  fetchMcpPolicyRequest as gF,
+  resolveMcpPolicyRequest as gG,
+  HiMiniDocumentPlus as gH,
+  HiMiniArrowUpRight as gI,
+  revokeContextAgentSession as gJ,
+  authorizeContextAgentSession as gK,
+  HiMiniArrowUturnLeft as gL,
+  parseContextAssistanceStatus as gM,
+  HiMiniChevronLeft as gN,
+  HiMiniArrowDown as gO,
+  runAuditRemediation as gP,
+  isBlockedGuardAction as gQ,
+  isSupplyChainScannerEvidence as gR,
+  parseInterceptProofSnapshot as ga,
+  activatePackageFirewallRuntime as gb,
+  EntitlementNotice as gc,
+  chooseSupplyChainAuditFolder as gd,
+  fetchReceipts as ge,
+  scopeLabel as gf,
+  HiMiniCloudArrowUp as gg,
+  HiMiniCodeBracket as gh,
+  HiMiniUsers as gi,
+  HiMiniIdentification as gj,
+  policyActionLabel as gk,
+  createCloudExceptionRequest as gl,
+  HiMiniPuzzlePiece as gm,
+  fetchCloudExceptions as gn,
+  fetchCloudExceptionRequests as go,
+  PaginationControls as gp,
+  PolicyStatField as gq,
+  HiMiniInbox as gr,
+  HiMiniQueueList as gs,
+  startNetworkConsent as gt,
+  Surface as gu,
+  HiMiniEllipsisHorizontal as gv,
+  HiMiniMinus as gw,
+  HiMiniWrench as gx,
+  HiMiniArrowLongRight as gy,
+  fetchReleaseFeedApi as gz,
   HiMiniListBullet as h,
   HiMiniArrowPath as i,
   jsxRuntimeExports as j,

@@ -112,10 +112,24 @@ assert(
   "T06: incompatible daemon protocol callbacks are never invoked",
 );
 
-const nativeMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
+const firstTries = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
   bridge: nativeBridge,
   onRetryConnection: () => undefined,
 }));
+assert(firstTries.includes("Reconnecting to Guard"), "T06: the panel says it reconnects by itself");
+assert(firstTries.includes("You don&#x27;t need to do anything"), "T06: the first tries ask nothing of the person");
+assert(
+  !firstTries.includes("Open recovery") && !firstTries.includes("Try now"),
+  "T06: no action shows until several tries have failed",
+);
+assert(firstTries.includes('aria-expanded="false"'), "T06: restart steps stay closed during the first tries");
+
+const nativeMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
+  bridge: nativeBridge,
+  triesBeforeHelp: 0,
+  onRetryConnection: () => undefined,
+}));
+assert(!nativeMarkup.includes("Try now"), "T06: a page that can open recovery shows one action, not two");
 assert(nativeMarkup.includes("Open recovery"), "T06: native-capable panel renders the handoff action");
 assert(!nativeMarkup.includes("Restart Guard</button>"), "T06: dashboard handoff is not labeled as the native restart action");
 
@@ -130,9 +144,11 @@ assert(!bundledMarkup.includes("hol-guard daemon recovery restart"), "T06/R13: b
 const cliMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
   bridge: null,
   installMode: "cli",
+  triesBeforeHelp: 0,
   onRetryConnection: () => undefined,
 }));
 assert(cliMarkup.includes("hol-guard daemon recovery restart"), "T06/R13: CLI fallback shows the supported local command");
-assert(cliMarkup.includes("Retry connection"), "T06: fallback retains a connection-only retry action");
+assert(cliMarkup.includes("Try now"), "T06: fallback retains a connection-only retry action");
+assert(cliMarkup.includes('aria-expanded="true"'), "T06: a page without native recovery opens the restart steps");
 
 console.log("service-recovery.test.ts: all assertions passed");
