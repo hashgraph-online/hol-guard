@@ -257,7 +257,7 @@ fn bounded_read_target_with_brackets(
     {
         std::path::Path::new(&root).join(expanded_path)
     } else {
-        return !parent_component && safe_read_target(path);
+        return !parent_component && !literal_name && safe_read_target(path);
     };
     if let Ok(canonical) = std::fs::canonicalize(&candidate) {
         // A hard link is a second name for a credential that the path rules

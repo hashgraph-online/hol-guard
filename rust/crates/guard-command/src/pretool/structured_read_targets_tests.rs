@@ -132,3 +132,20 @@ fn a_route_name_that_links_out_of_the_project_stays_unproven() {
     std::os::unix::fs::symlink(root.join("private/.env"), project.join("app/$postId.tsx")).unwrap();
     assert!(!reads(&project, "app/$postId.tsx"));
 }
+
+#[test]
+fn a_route_name_without_a_folder_to_look_in_stays_unproven() {
+    for cwd in [None, Some("project")] {
+        for name in ROUTES {
+            assert!(
+                !bounded_structured_file_read_target(name, None, cwd),
+                "{name} in {cwd:?}"
+            );
+        }
+        assert!(bounded_structured_file_read_target(
+            "app/page.tsx",
+            None,
+            cwd
+        ));
+    }
+}
