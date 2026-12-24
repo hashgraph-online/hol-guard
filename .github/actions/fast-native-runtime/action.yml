@@ -7,6 +7,9 @@ inputs:
   evaluators:
     description: Set to true for both optimized Linux evaluators instead of the unoptimized runtime.
     default: "false"
+  darwin:
+    description: Set to true on Linux to compile the macOS runtime for a Mac to link.
+    default: "false"
   save-state:
     description: Set to true only in main's warm workflow, which builds the state and saves it.
     default: "false"
@@ -16,73 +19,97 @@ inputs:
   build-sha:
     description: Commit the runtime reports; empty leaves it unset.
     default: ""
+  source-snapshot:
+    description: Exact source scope identity retained by the platform caller.
+    default: ""
+  source-digest:
+    description: Original exact cache source digest.
+    default: ""
 runs:
   using: composite
   steps:
-    - name: Stage trust bindings the native build embeds
+    - name: Stage trust bindings and choose the compiler state
       id: tools
       shell: bash
+      env:
+        EVALUATORS: ${{ inputs.evaluators }}
+        DARWIN: ${{ inputs.darwin }}
       run: |
         python=$(command -v python || command -v python3)
-        echo "python=$python" >> "$GITHUB_OUTPUT"
+        family=runtime
+        directory=rust/target/release
+        if [ "$EVALUATORS" = true ]; then family=evaluators; fi
+        if [ "$DARWIN" = true ]; then
+          family=macos-runtime
+          directory=rust/target/aarch64-apple-darwin/release
+        fi
+        {
+          echo "python=$python"
+          echo "family=$family"
+          echo "directory=$directory"
+        } >> "$GITHUB_OUTPUT"
         "$python" scripts/refresh_extension_artifacts.py --trust-only
-    - name: Identify the saved compiler state
-      id: identity
-      shell: bash
-      env:
-        PYTHON: ${{ steps.tools.outputs.python }}
-      run: |
-        echo "image=${ImageOS:?}" >> "$GITHUB_OUTPUT"
-        "$PYTHON" scripts/ci/fast_native_runtime.py period >> "$GITHUB_OUTPUT"
+    # The compiler checks what it reuses, so older state is safe. Main builds its
+    # state from nothing, so files for removed dependencies never pile up.
+    # The macOS runtime is not for the machine that compiles it, so Cargo keeps the
+    # build tools in a second directory with a state of its own.
     - name: Restore main's compiler state
-      id: state
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      if: inputs.save-state != 'true'
+      uses: ./.github/actions/restore-compiler-state
       with:
-        path: |
-          rust/target/release/.fingerprint
-          rust/target/release/build
-          rust/target/release/deps
-          rust/target/release/incremental
-        key: fast-native-${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ hashFiles('rust/Cargo.lock', '.github/actions/fast-native-runtime/action.yml', 'scripts/ci/fast_native_runtime.py') }}-${{ steps.identity.outputs.period }}
-        # The compiler checks what it reuses, so older state is safe. State from
-        # another lockfile still covers most crates, but main starts afresh then
-        # so that files for removed dependencies never pile up.
-        restore-keys: |
-          fast-native-${{ inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.identity.outputs.image }}-${{ hashFiles('rust/Cargo.lock', '.github/actions/fast-native-runtime/action.yml', 'scripts/ci/fast_native_runtime.py') }}-
-          ${{ inputs.save-state != 'true' && format('fast-native-{0}-v1-{1}-{2}-{3}-', inputs.evaluators == 'true' && 'evaluators' || 'runtime', runner.os, runner.arch, steps.identity.outputs.image) || '' }}
+        family: ${{ steps.tools.outputs.family }}
+        directory: ${{ steps.tools.outputs.directory }}
+        second-family: ${{ inputs.darwin == 'true' && 'macos-runtime-build-tools' || '' }}
+        second-directory: ${{ inputs.darwin == 'true' && 'rust/target/release' || '' }}
     - name: Install pinned Rust toolchain
-      if: inputs.save-state != 'true' || steps.state.outputs.cache-hit != 'true'
       shell: bash
       run: |
         rustup toolchain install 1.89.0 --profile minimal
         rustup default 1.89.0
+    - name: Install what compiles for macOS
+      if: inputs.darwin == 'true'
+      shell: bash
+      env:
+        PYTHON: ${{ steps.tools.outputs.python }}
+      run: |
+        rustup target add aarch64-apple-darwin
+        "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps --only-binary :all: \
+          --require-hashes -r scripts/ci/zig-requirements.txt --target "$RUNNER_TEMP/zig"
+        echo "HOL_GUARD_CI_ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
+    - name: Verify native source identity after final trust and toolchain staging
+      if: inputs.source-snapshot != ''
+      shell: bash
+      env:
+        SOURCE_SNAPSHOT: ${{ inputs.source-snapshot }}
+        SOURCE_DIGEST: ${{ inputs.source-digest }}
+        PYTHON: ${{ steps.tools.outputs.python }}
+      run: '"$PYTHON" -m scripts.ci.source_ids --verify-snapshot "$SOURCE_SNAPSHOT" --expected-digest "$SOURCE_DIGEST"'
     - name: Build from the saved compiler state
-      if: inputs.save-state != 'true' || steps.state.outputs.cache-hit != 'true'
       shell: bash
       env:
         PACKAGE_VERSION: ${{ inputs.package-version }}
         BUILD_SHA: ${{ inputs.build-sha }}
         PYTHON: ${{ steps.tools.outputs.python }}
-        BUILD_OPTIONS: ${{ inputs.evaluators == 'true' && '--evaluators' || '' }}
+        EVALUATORS: ${{ inputs.evaluators }}
+        DARWIN: ${{ inputs.darwin }}
       run: |
         if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
         if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
-        "$PYTHON" scripts/ci/fast_native_runtime.py build $BUILD_OPTIONS
-    # The ordinary build that follows a failed fast one leaves no state to save.
-    - name: Trim the compiler state
-      id: trim
-      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true'
-      shell: bash
-      env:
-        PYTHON: ${{ steps.tools.outputs.python }}
-      run: '"$PYTHON" scripts/ci/fast_native_runtime.py trim >> "$GITHUB_OUTPUT"'
+        options=()
+        if [ "$EVALUATORS" = true ]; then options+=(--evaluators); fi
+        if [ "$DARWIN" = true ]; then options+=(--darwin); fi
+        "$PYTHON" scripts/ci/fast_native_runtime.py build ${options[@]+"${options[@]}"}
+    # The ordinary build that follows a failed fast one leaves no state, which
+    # fails this step so that main notices.
     - name: Save the compiler state for pull requests
-      if: inputs.save-state == 'true' && steps.state.outputs.cache-hit != 'true' && steps.trim.outputs.saved == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      if: inputs.save-state == 'true'
+      uses: ./.github/actions/save-compiler-state
       with:
-        path: |
-          rust/target/release/.fingerprint
-          rust/target/release/build
-          rust/target/release/deps
-          rust/target/release/incremental
-        key: ${{ steps.state.outputs.cache-primary-key }}
+        family: ${{ steps.tools.outputs.family }}
+        directory: ${{ steps.tools.outputs.directory }}
+    - name: Save the compiler state of the macOS build tools
+      if: inputs.save-state == 'true' && inputs.darwin == 'true'
+      uses: ./.github/actions/save-compiler-state
+      with:
+        family: macos-runtime-build-tools
+        directory: rust/target/release

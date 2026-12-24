@@ -59,18 +59,37 @@ def _matches_receipt(compiler: Path) -> bool:
     return True
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Reconcile downloaded projections before running the assigned tests once."""
+def _parse(argv: Sequence[str]) -> argparse.Namespace:
+    """Split this script's own options from the pytest arguments after ``--``."""
+    own = list(argv)
+    pytest_args: list[str] = []
+    if "--" in own:
+        separator = own.index("--")
+        own, pytest_args = own[:separator], own[separator + 1 :]
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--coverage-resources", action="store_true")
-    parser.add_argument("shard_file", type=Path)
-    parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
-    args = parser.parse_args(argv)
-    # Fail early for a missing plan; pytest still validates its complete node list.
-    args.shard_file.read_text(encoding="utf-8")
+    parser.add_argument(
+        "--select-in-pytest",
+        action="store_true",
+        help="run without a shard file because a pytest plugin selects this shard's tests",
+    )
+    parser.add_argument("shard_file", type=Path, nargs="?")
+    args = parser.parse_args(own)
+    if args.select_in_pytest != (args.shard_file is None):
+        parser.error("name a shard file, or use --select-in-pytest without one")
+    if args.select_in_pytest and args.coverage_resources:
+        parser.error("--coverage-resources needs a shard file")
+    args.pytest_args = pytest_args
+    return args
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Reconcile downloaded projections before running the assigned tests once."""
+    args = _parse(sys.argv[1:] if argv is None else argv)
     pytest_args = args.pytest_args
-    if pytest_args[:1] == ["--"]:
-        pytest_args = pytest_args[1:]
+    if args.shard_file is not None:
+        # Fail early for a missing plan; pytest still validates its complete node list.
+        args.shard_file.read_text(encoding="utf-8")
     if args.coverage_resources:
         workers = coverage_worker_count(args.shard_file, pytest_args)
         pytest_args = ["-n", str(workers), *pytest_args]

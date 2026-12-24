@@ -1,4 +1,5 @@
 import { BrowserProtectionApiError } from "./browser-area-api";
+import { isRecord, text } from "./browser-area-fields";
 
 /** Mirrors `protocol_protection.state` in `browser_driver_connect_protocol.rs`. */
 export type ProtocolProtectionState = "on" | "off" | "not_available";
@@ -14,16 +15,6 @@ export type BrowserConnectionRow = {
   otherBrowser?: boolean;
   reason: string;
 };
-
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
 
 const STATES: readonly ProtocolProtectionState[] = ["on", "off", "not_available"];
 

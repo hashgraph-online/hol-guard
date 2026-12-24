@@ -79,11 +79,21 @@ def test_every_original_windows_selection_still_runs() -> None:
                     "occupied_backup_root_skips_and_acknowledged_finish_retires_only_receipt_data",
                 ),
             ),
-            (runtime, ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser")),
+            (
+                runtime,
+                (
+                    "browser_relay",
+                    "mcp_relay_started_browser",
+                    "mcp_relay_browser",
+                    "secret_store_platform",
+                    "browser_secret",
+                ),
+            ),
         ],
         "command": [
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),
             (integration, ("pretool_python_heredoc_workspace_path", "--nocapture")),
+            (integration, ("browser_launch_gate_rows", "portable_command_source_fixtures")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-browser-relay", "--lib"), ()),
         ],

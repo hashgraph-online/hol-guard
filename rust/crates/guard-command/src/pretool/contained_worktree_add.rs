@@ -288,7 +288,7 @@ fn runs_git(checks: &str) -> bool {
 /// permission may contribute, such as the Git worktree control or a package
 /// extension for the checks, because each part is judged again with the same
 /// controls and keeps the answer it gets on its own.
-fn characterised(result: &PreToolResultV1) -> bool {
+pub(super) fn characterised(result: &PreToolResultV1) -> bool {
     result
         .command_extensions
         .as_ref()

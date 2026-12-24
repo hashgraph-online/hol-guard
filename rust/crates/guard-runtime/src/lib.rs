@@ -131,6 +131,7 @@ mod browser_driver_connect_receipt;
 mod browser_driver_connect_routes;
 mod browser_driver_gate_rows;
 pub mod browser_driver_ledger;
+mod browser_driver_live_draft;
 mod browser_driver_other_reason;
 mod browser_driver_page_load;
 mod browser_driver_pin;
@@ -147,6 +148,7 @@ mod browser_grant_shape;
 mod browser_hold_text;
 mod browser_live;
 mod browser_live_routes;
+mod browser_memory_routes;
 mod browser_open;
 mod browser_own_gate;
 mod browser_page_scope;
@@ -163,6 +165,7 @@ mod browser_report_prompt_command;
 mod browser_routes;
 mod browser_secrets;
 mod browser_secrets_cli;
+mod browser_session_end;
 mod browser_session_schema;
 pub mod browser_session_store;
 mod browser_site_block_routes;
@@ -170,6 +173,7 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_unlisted_tools;
 mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
@@ -403,6 +407,8 @@ mod contained_output_match;
 #[cfg(windows)]
 mod contained_output_match_windows;
 #[cfg(unix)]
+mod contained_overlay_box;
+#[cfg(unix)]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod contained_pin_check;
 #[cfg(unix)]
@@ -514,6 +520,7 @@ mod custom_extension_suggestion;
 mod daemon_cli_reply;
 mod daemon_client;
 mod daemon_edge;
+mod daemon_edge_request_offers;
 mod daemon_handler_digits;
 mod daemon_handler_fields;
 mod daemon_handler_headless;
@@ -1097,6 +1104,7 @@ mod hook_evidence_store_wire;
 mod hook_evidence_writer_op;
 mod hook_launch_approval;
 mod hook_launch_cli;
+mod hook_launch_groups;
 mod hook_package_review_settlement;
 mod hook_path_rules;
 mod hook_payload_facts_op;
@@ -1361,6 +1369,7 @@ mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
 mod relay_approved_call;
+mod relay_row_browser_call;
 mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
@@ -1822,6 +1831,12 @@ pub fn launch() {
     #[cfg(unix)]
     if contained_pin_check::is_command(&arguments) {
         std::process::exit(contained_pin_check::main(&arguments));
+    }
+    // So does the step that mounts a run's overlays for an older bubblewrap,
+    // while this process still has one thread, as a new namespace needs.
+    #[cfg(unix)]
+    if contained_overlay_box::is_command(&arguments) {
+        std::process::exit(contained_overlay_box::main(&arguments));
     }
     // The session envelope's conformance probe runs the same way, as the
     // harness of the envelope it checks.

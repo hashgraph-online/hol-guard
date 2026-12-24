@@ -225,3 +225,72 @@ fn a_download_into_a_temporary_working_directory_keeps_its_review() {
     );
     assert_ne!(action(&root, &command), "allow", "{command}");
 }
+
+/// Git prints objects, history and status and puts nothing in the working
+/// tree, so its output may be reshaped like any other: agents read
+/// `git show HEAD:package.json | python3 -c ...` all day.
+#[test]
+fn a_git_read_may_feed_the_filter() {
+    let (root, _cleanup) = checkout("git-reads", &[]);
+    let project = root.join("project");
+    fixture::git(&root, &project, &["add", "data.json"]);
+    fixture::git(
+        &root,
+        &project,
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "--quiet",
+            "-m",
+            "one",
+        ],
+    );
+    let filter = "python3 -c 'import json,sys; print(len(sys.stdin.read()))'";
+    for read in [
+        "git show HEAD:data.json",
+        "git show HEAD:data.json 2>/dev/null",
+        "git log --oneline -5",
+        "git log -3 --format='%h <%an>'",
+        "git -C . log -5",
+        "git diff --stat",
+        "git status --short",
+        "git grep -n ready",
+        "git blame data.json",
+        "git ls-files",
+    ] {
+        for command in [
+            format!("{read} | {filter}"),
+            format!("{read} | head -5 | {filter}"),
+            format!("{read}; {FILTER}"),
+        ] {
+            assert_eq!(action(&root, &command), "allow", "{command}");
+        }
+    }
+}
+
+/// A Git step that may put a file beside the interpreter keeps the stop:
+/// `import json` would load the `json.py` it wrote.
+#[test]
+fn a_git_step_that_may_write_a_module_keeps_its_stop() {
+    let (root, _cleanup) = checkout("git-writes", &[]);
+    let filter = "python3 -c 'import json,sys; print(len(sys.stdin.read()))'";
+    for step in [
+        "git show HEAD:x.txt > json.py",
+        "git diff --output=json.py",
+        "git diff --outp=json.py",
+        "git log --output json.py",
+        "git checkout topic -- json.py",
+        "git switch topic",
+        "git pull",
+        "git stash pop",
+        "git archive -o json.py HEAD",
+        "PYTHONPATH=. git log -1",
+    ] {
+        for command in [format!("{step} | {filter}"), format!("{step}; {filter}")] {
+            assert_ne!(action(&root, &command), "allow", "{command}");
+        }
+    }
+}

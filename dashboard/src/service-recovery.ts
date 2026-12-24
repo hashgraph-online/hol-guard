@@ -217,7 +217,7 @@ export function resolveDesktopWindowRecoveryInstructions(): RecoveryInstructions
     body: "Guard cannot be restarted from this page. The HOL Guard icon in the system tray or menu bar can restart it.",
     steps: [
       "Open the HOL Guard icon in the system tray or menu bar and choose Troubleshoot Guard.",
-      "Choose Restart Guard, then return here and choose Retry connection.",
+      "Choose Restart Guard, then return here. This page reconnects on its own.",
       "If the restart does not help, quit HOL Guard from the icon, then open it again from your applications menu.",
       "If there is no HOL Guard icon, HOL Guard is not running. Open it from your applications menu.",
     ],
@@ -235,7 +235,7 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open a terminal on the same device where Guard is installed.",
           "Run the recovery command shipped with that Guard installation.",
-          "Return here and choose Retry connection after the command finishes.",
+          "Return here. This page reconnects on its own once the command finishes.",
         ],
         command: "hol-guard daemon recovery restart",
       };
@@ -247,7 +247,7 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open HOL Guard Desktop from the installed application.",
           "Choose Troubleshoot Guard.",
-          "Choose Restart Guard in the native recovery screen, then return here and retry the connection.",
+          "Choose Restart Guard in the native recovery screen, then return here. This page reconnects on its own.",
         ],
         command: null,
       };
@@ -259,7 +259,7 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open the installed HOL Guard Desktop application.",
           "Choose Troubleshoot Guard, then Restart Guard.",
-          "Return here and choose Retry connection after recovery completes.",
+          "Return here. This page reconnects on its own once Guard is back.",
         ],
         command: null,
       };
@@ -271,7 +271,7 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open HOL Guard Desktop on this device if it is installed, then choose Troubleshoot Guard.",
           "If this device uses the Guard CLI, use the command shipped with that installation rather than a different runtime.",
-          "Return here and choose Retry connection after the local recovery finishes.",
+          "Return here. This page reconnects on its own once Guard is back.",
         ],
         command: null,
       };
@@ -284,7 +284,7 @@ export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): R
         steps: [
           "Open the Guard Desktop or Guard CLI installation that owns this device.",
           "Use its supported Troubleshoot Guard or recovery action.",
-          "Return here and choose Retry connection after recovery completes.",
+          "Return here. This page reconnects on its own once Guard is back.",
         ],
         command: null,
       };

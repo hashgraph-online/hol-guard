@@ -4,7 +4,7 @@
 use super::super::ShellCommandSubstitution;
 
 #[path = "chain_literals_assigned_globs.rs"]
-mod globs;
+pub(super) mod globs;
 
 /// Words that open a group, a loop or a conditional, or negate a status.
 const COMPOUND_WORDS: &str = "! [[ case coproc do done elif else esac fi for foreach function if \

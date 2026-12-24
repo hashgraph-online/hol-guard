@@ -64,6 +64,7 @@ impl PageLoad {
             page_site: None,
             input_release: false,
             error_page: false,
+            moving: None,
         }
     }
 }

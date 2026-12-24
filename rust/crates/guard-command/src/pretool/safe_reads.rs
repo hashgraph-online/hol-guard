@@ -153,7 +153,7 @@ pub(super) fn safe_listing_arguments(
             || super::home_program_metadata::home_program_metadata(argument, context)
             || (super::search::skill_listing_root(argument, context, false)
                 && !super::search::skill_link_resolves_over_home(argument, context))
-            || super::listing_reads::absent_listing_operand(argument, context)
+            || super::listing_reads::absent_name_operand(argument, context)
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
             || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)

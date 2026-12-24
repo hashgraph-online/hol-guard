@@ -13,9 +13,6 @@ use super::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-use std::process::{Command, Stdio};
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
 
 /// System directories the command may read and execute from, as on macOS.
 const SYSTEM_ROOTS: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64"];
@@ -37,7 +34,6 @@ pub(crate) const OVERLAY_PARENT: &str = "/tmp";
 /// Workspace entries walked to find credentials to hide.
 const MAX_ENTRIES: usize = 500_000;
 const MAX_MASKS: usize = 256;
-const PROBE_SECONDS: u64 = 5;
 /// The runtime mode that relays the box's loopback port to the broker.
 pub const EGRESS_FORWARD_VERB: &str = "egress-forward";
 /// Where the box sees that relay, bound read-only over an empty name.
@@ -130,75 +126,15 @@ fn invalid() -> RestrictedPytestError {
     )
 }
 
-/// Whether this host can run the workspace sandbox: a trusted bubblewrap that
-/// can mount an overlay in an unprivileged user namespace, with whiteouts and
-/// opaque directories recorded in the upper layer. Probed once per process.
+/// Whether this host can run the workspace sandbox: a trusted bubblewrap, and
+/// an overlay mounted by it or by the runtime in an unprivileged user
+/// namespace, with whiteouts and opaque directories recorded in the upper
+/// layer. Probed once per process.
 pub(crate) fn available() -> bool {
-    static AVAILABLE: OnceLock<bool> = OnceLock::new();
-    *AVAILABLE.get_or_init(|| cfg!(target_os = "linux") && probe().is_some())
+    route::route().is_some()
 }
 
-fn probe() -> Option<()> {
-    let (_, bwrap) = select_backend("linux", None, "/usr/bin:/bin").ok()?;
-    let root = Path::new(OVERLAY_PARENT).join(format!(
-        "hol-guard-overlay-probe-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()?
-            .as_nanos()
-    ));
-    std::fs::DirBuilder::new().mode(0o700).create(&root).ok()?;
-    let result = run_probe(&bwrap, &root);
-    remove_overlay_root(&root);
-    result
-}
-
-fn run_probe(bwrap: &Path, root: &Path) -> Option<()> {
-    let (lower, upper, work) = (root.join("lower"), root.join("upper"), root.join("work"));
-    for directory in [&lower, &upper, &work, &lower.join("d")] {
-        std::fs::create_dir_all(directory).ok()?;
-    }
-    std::fs::write(lower.join("d/old"), b"").ok()?;
-    std::fs::write(lower.join("gone"), b"").ok()?;
-    let mut argv = base_argv(bwrap, &[]);
-    let lower_text = lower.to_string_lossy().into_owned();
-    argv.extend(overlay_argv(&lower_text, &upper, &work));
-    argv.extend(
-        [
-            "--chdir",
-            &lower_text,
-            "--",
-            "/bin/sh",
-            "-c",
-            "echo x > new && rm gone && rm -rf d && mkdir d",
-        ]
-        .map(str::to_owned),
-    );
-    let mut child = Command::new(&argv[0])
-        .args(&argv[1..])
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + Duration::from_secs(PROBE_SECONDS);
-    let status = loop {
-        if let Some(status) = child.try_wait().ok()? {
-            break status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return None;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let changes = super::workspace_overlay::probe_changes(&upper)?;
-    (status.success() && changes).then_some(())
-}
+pub(super) use route::backend;
 
 /// The namespace, filesystem and device arguments every launch shares.
 fn base_argv(bwrap: &Path, exec_roots: &[PathBuf]) -> Vec<String> {
@@ -254,26 +190,21 @@ fn base_argv(bwrap: &Path, exec_roots: &[PathBuf]) -> Vec<String> {
     argv
 }
 
-fn overlay_argv(lower: &str, upper: &Path, work: &Path) -> Vec<String> {
-    vec![
-        "--overlay-src".to_owned(),
-        lower.to_owned(),
-        "--overlay".to_owned(),
-        upper.to_string_lossy().into_owned(),
-        work.to_string_lossy().into_owned(),
-        lower.to_owned(),
-    ]
-}
-
 #[path = "workspace_linux_hooks.rs"]
 mod hooks;
 #[path = "workspace_linux_masks.rs"]
 mod masks;
 #[path = "workspace_linux_pins.rs"]
 mod pins;
+#[path = "workspace_linux_route.rs"]
+mod route;
 use super::profiles::workspace_profile::links::linked_protected_aliases;
 use masks::{credential_masks, credential_masks_listing, Unreadable};
 pub use pins::PIN_CHECK_VERB;
+pub use route::{
+    box_outage, is_overlay_backend, trusted_overlay_backend, BoxOutage, OVERLAY_BOX_VERB,
+};
+use route::{Overlays, Route};
 
 /// Whether the launch can list and hide every credential path under `root`.
 pub(super) fn masks_fit(root: &Path) -> bool {
@@ -281,6 +212,14 @@ pub(super) fn masks_fit(root: &Path) -> bool {
 }
 
 fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
+    workspace_argv_by(input, route::route())
+}
+
+/// The argv, with the overlays mounted the way `route` names.
+fn workspace_argv_by(
+    input: &Input,
+    route: Option<&Route>,
+) -> Result<Vec<String>, RestrictedPytestError> {
     let paths = [
         &input.workspace,
         &input.private_root,
@@ -419,6 +358,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         prompted.push(root);
     }
     let (masks, documents) = masks::settle(masks, &input.workspace, input.guard_home.as_deref());
+    let mut overlays = Overlays::new(route);
     let mut argv = base_argv(&backend, &exec_roots);
     for file in &input.read_files {
         let regular = std::fs::symlink_metadata(file).is_ok_and(|meta| meta.file_type().is_file());
@@ -457,10 +397,10 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
         // which the overlay check confines to objects, refs and the entry.
         let checkout = linked.checkout().to_string_lossy().into_owned();
         argv.extend(["--ro-bind".to_owned(), checkout.clone(), checkout]);
-        argv.extend(overlay_argv(&linked.common.to_string_lossy(), upper, work));
+        argv.extend(overlays.mount(&linked.common.to_string_lossy(), upper, work));
     }
     let workspace = input.workspace.to_string_lossy().into_owned();
-    argv.extend(overlay_argv(&workspace, &input.upper, &input.work));
+    argv.extend(overlays.mount(&workspace, &input.upper, &input.work));
     let masked: Vec<PathBuf> = masks.iter().map(|(path, _)| path.clone()).collect();
     argv.extend(masks::mount_argv(masks, documents));
     repositories.sort();
@@ -497,6 +437,7 @@ fn workspace_argv(input: &Input) -> Result<Vec<String>, RestrictedPytestError> {
     if !holds_no_host_network(&argv) {
         return Err(invalid());
     }
+    let argv = overlays.launched(argv);
     masks::fits(&argv)
         .then_some(argv)
         .ok_or_else(|| unavailable(masks::TOO_LONG))

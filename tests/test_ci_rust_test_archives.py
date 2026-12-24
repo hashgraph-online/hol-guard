@@ -18,7 +18,8 @@ PARTITION = (
     "startsWith(matrix.check, 'test-command-') && 'command' || (matrix.check == 'test-core' && 'core' || 'runtime')"
 )
 
-COMMAND_SHARDS = 3
+COMMAND_SHARDS = 2
+COMMAND_PROGRAM_SHARDS = 2
 RUNTIME_SHARDS = 4
 
 
@@ -36,7 +37,8 @@ def test_required_consumers_are_the_only_test_archive_producers():
     producers = {
         path.name
         for path in workflows.glob("*.yml")
-        if "scripts/ci/archive_rust_tests.sh" in path.read_text() or "ci-job-rust-workspace" in path.read_text()
+        if "scripts/ci/archive_rust_tests.sh" in path.read_text()
+        or "uses: ./.github/actions/ci-job-rust-workspace" in path.read_text()
     }
     assert producers == {"ci.yml"}
     ci = workflow("ci.yml")
@@ -62,8 +64,12 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
         "clippy",
         "test-core",
         *(f"test-command-{shard}" for shard in range(1, COMMAND_SHARDS + 1)),
+        *(f"test-command-programs-{shard}" for shard in range(1, COMMAND_PROGRAM_SHARDS + 1)),
     ]
-    assert runtime["strategy"]["matrix"]["check"] == [f"test-runtime-{shard}" for shard in range(1, RUNTIME_SHARDS + 1)]
+    assert runtime["strategy"]["matrix"]["check"] == [
+        *(f"test-runtime-{shard}" for shard in range(1, RUNTIME_SHARDS + 1)),
+        "test-runtime-programs",
+    ]
     assert ci["needs"] == ["plan"]
     # A runtime shard never waits for another job to build its tests.
     assert runtime["needs"] == ["plan"]
@@ -98,13 +104,11 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
     assert restore["with"]["partition"] == "${{ " + PARTITION + " }}"
     assert "|| format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check)" in group
     validate = named(ci["steps"], "Validate the locked Rust workspace")["run"]
-    # Every shard the matrix starts is one the script partitions, and no more.
-    assert f"test-core|test-command-[1-{COMMAND_SHARDS}]|test-runtime-[1-{RUNTIME_SHARDS}])" in validate
+    # tests/test_ci_rust_test_selection.py proves that the matrix starts exactly
+    # the checks this script knows, and that together they run every test once.
+    assert 'rust_test_selection.py --check "$CARGO_CHECK" "${archived[@]}")"' in validate
     # Every runtime shard fails, instead of passing early, when its sandbox is missing.
-    runtime_case = validate.split("test-runtime-*)", 1)[1].split(";;", 1)[0]
-    assert "export GUARD_REQUIRE_BOX=1" in runtime_case
-    for shards in (COMMAND_SHARDS, RUNTIME_SHARDS):
-        assert f'nextest_args+=(--partition "hash:${{CARGO_CHECK##*-}}/{shards}")' in validate
+    assert 'if [[ "$CARGO_CHECK" == test-runtime-* ]]; then export GUARD_REQUIRE_BOX=1; fi' in validate
     assert "--test-threads 4 --retries 0 --no-fail-fast" in validate
     assert "--workspace-remap" in validate and "--profile ci" in validate
 
@@ -137,10 +141,23 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
                 assert step.pop("shell") == "bash -e {0}"
             else:
                 assert "shell" not in step
+        # The source-cache guard is the one reviewed change to this recipe.
+        # Require the entire new condition before restoring its prior form
+        # for the full historical recipe pin below. No other step or shell
+        # can be changed by this normalization.
+        restore = named(steps, "Restore main's compiler state for these tests")
+        before_target = (
+            "matrix.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true' && "
+            "github.event_name == 'pull_request' && "
+        )
+        release_head = "!startsWith(github.head_ref, 'release-please--')"
+        assert restore["if"] == before_target + "github.base_ref == 'main' && " + release_head
+        restore["if"] = before_target + release_head
+        assert restore["with"].pop("dependency-cache") == "true"
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "f114898a845178900ef71ae82fd6cac4951bbf68a9e29c24803fe06a8638a742"
+            "9b7213845e6d58e9f1b8b3850a3773a21c86fdf3c0a074b3d82a4fc355c658ab"
         )
 
 
@@ -172,7 +189,7 @@ def test_consumers_keep_the_checked_profile_and_main_only_compiler_cache_writes(
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && "
         "'READ_WRITE' || 'READ_ONLY' }}"
     )
-    assert route["env"] == {"SCCACHE_MODE": expected_mode}
+    assert route["env"] == {"CARGO_CHECK": "${{ matrix.check }}", "SCCACHE_MODE": expected_mode}
     assert "SCCACHE_GHA_VERSION=ci-workspace-test" in route["run"]
     assert "RUSTC_WORKSPACE_WRAPPER=$wrapper" in route["run"]
     for name in (
@@ -253,11 +270,19 @@ def recipe(tmp_path):
         for aliases, selection in (
             (("core", "test-core"), ["--workspace", "--exclude", "guard-command", "--exclude", "hol-guard-runtime"]),
             (
-                ("command", *(f"test-command-{shard}" for shard in range(1, COMMAND_SHARDS + 1))),
+                (
+                    "command",
+                    *(f"test-command-{shard}" for shard in range(1, COMMAND_SHARDS + 1)),
+                    *(f"test-command-programs-{shard}" for shard in range(1, COMMAND_PROGRAM_SHARDS + 1)),
+                ),
                 ["--package", "guard-command"],
             ),
             (
-                ("runtime", *(f"test-runtime-{shard}" for shard in range(1, RUNTIME_SHARDS + 1))),
+                (
+                    "runtime",
+                    *(f"test-runtime-{shard}" for shard in range(1, RUNTIME_SHARDS + 1)),
+                    "test-runtime-programs",
+                ),
                 ["--package", "hol-guard-runtime"],
             ),
         )
@@ -288,7 +313,9 @@ def test_archive_recipe_builds_all_selected_targets_and_replaces_only_its_stagin
     assert archive.read_text() == "new" and unrelated.read_text() == "keep"
 
 
-@pytest.mark.parametrize("part", ["clippy", "unknown", "test-command", "test-command-4", "test-runtime-5"])
+@pytest.mark.parametrize(
+    "part", ["clippy", "unknown", "test-command", "test-command-3", "test-command-programs-3", "test-runtime-5"]
+)
 def test_archive_recipe_rejects_unsupported_selections_before_running_tools(recipe, part):
     temporary, run = recipe
     assert run(part).returncode == 64

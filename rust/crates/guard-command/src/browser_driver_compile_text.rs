@@ -235,37 +235,46 @@ fn is_dns_label(label: &str) -> bool {
             .all(|&byte| is_lower_alnum(byte) || byte == b'-')
 }
 
-/// Manifest verbs are PascalCase, matching the schema enum.
+/// Every verb a manifest may name, in PascalCase like the schema enum.
+const MANIFEST_VERBS: &[(&str, BrowserVerbV1)] = &[
+    ("Navigate", BrowserVerbV1::Navigate),
+    ("Read", BrowserVerbV1::Read),
+    ("Click", BrowserVerbV1::Click),
+    ("Type", BrowserVerbV1::Type),
+    ("Key", BrowserVerbV1::Key),
+    ("Select", BrowserVerbV1::Select),
+    ("Scroll", BrowserVerbV1::Scroll),
+    ("Screenshot", BrowserVerbV1::Screenshot),
+    ("Upload", BrowserVerbV1::Upload),
+    ("Download", BrowserVerbV1::Download),
+    ("Evaluate", BrowserVerbV1::Evaluate),
+    ("CookieRead", BrowserVerbV1::CookieRead),
+    ("CookieWrite", BrowserVerbV1::CookieWrite),
+    ("StorageRead", BrowserVerbV1::StorageRead),
+    ("StorageWrite", BrowserVerbV1::StorageWrite),
+    ("Intercept", BrowserVerbV1::Intercept),
+    ("Permission", BrowserVerbV1::Permission),
+    ("TabControl", BrowserVerbV1::TabControl),
+    ("Attach", BrowserVerbV1::Attach),
+    ("ExtensionManage", BrowserVerbV1::ExtensionManage),
+    ("ProfileManage", BrowserVerbV1::ProfileManage),
+    ("AuthenticatorManage", BrowserVerbV1::AuthenticatorManage),
+    ("AppInstall", BrowserVerbV1::AppInstall),
+    ("Record", BrowserVerbV1::Record),
+    ("Emulate", BrowserVerbV1::Emulate),
+    ("Delegate", BrowserVerbV1::Delegate),
+    ("DelegateRead", BrowserVerbV1::DelegateRead),
+    ("Other", BrowserVerbV1::Other),
+];
+
+/// The names in [`MANIFEST_VERBS`], for asking a person which one fits.
+pub fn manifest_verb_names() -> impl Iterator<Item = &'static str> {
+    MANIFEST_VERBS.iter().map(|(name, _)| *name)
+}
+
 pub(super) fn verb_from_manifest(value: &str) -> Option<BrowserVerbV1> {
-    Some(match value {
-        "Navigate" => BrowserVerbV1::Navigate,
-        "Read" => BrowserVerbV1::Read,
-        "Click" => BrowserVerbV1::Click,
-        "Type" => BrowserVerbV1::Type,
-        "Key" => BrowserVerbV1::Key,
-        "Select" => BrowserVerbV1::Select,
-        "Scroll" => BrowserVerbV1::Scroll,
-        "Screenshot" => BrowserVerbV1::Screenshot,
-        "Upload" => BrowserVerbV1::Upload,
-        "Download" => BrowserVerbV1::Download,
-        "Evaluate" => BrowserVerbV1::Evaluate,
-        "CookieRead" => BrowserVerbV1::CookieRead,
-        "CookieWrite" => BrowserVerbV1::CookieWrite,
-        "StorageRead" => BrowserVerbV1::StorageRead,
-        "StorageWrite" => BrowserVerbV1::StorageWrite,
-        "Intercept" => BrowserVerbV1::Intercept,
-        "Permission" => BrowserVerbV1::Permission,
-        "TabControl" => BrowserVerbV1::TabControl,
-        "Attach" => BrowserVerbV1::Attach,
-        "ExtensionManage" => BrowserVerbV1::ExtensionManage,
-        "ProfileManage" => BrowserVerbV1::ProfileManage,
-        "AuthenticatorManage" => BrowserVerbV1::AuthenticatorManage,
-        "AppInstall" => BrowserVerbV1::AppInstall,
-        "Record" => BrowserVerbV1::Record,
-        "Emulate" => BrowserVerbV1::Emulate,
-        "Delegate" => BrowserVerbV1::Delegate,
-        "DelegateRead" => BrowserVerbV1::DelegateRead,
-        "Other" => BrowserVerbV1::Other,
-        _ => return None,
-    })
+    MANIFEST_VERBS
+        .iter()
+        .find(|(name, _)| *name == value)
+        .map(|(_, verb)| *verb)
 }
