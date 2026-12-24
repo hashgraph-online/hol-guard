@@ -32,7 +32,8 @@ def test_macos_native_runtime_builds_early_and_publishes_the_binary() -> None:
     # The finished program, or what a Mac links on an ordinary pull request.
     assert upload["with"]["path"].split() == [
         "rust/target/release/hol-guard-runtime",
-        "rust/target/release/*.bundle.zst",
+        "rust/target/release/hol-guard-runtime.bundle.zst",
+        "rust/target/release/download-mark-tests.bundle.zst",
     ]
 
 
