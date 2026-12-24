@@ -16,6 +16,7 @@ on:
       - 'scripts/ci/fast_native_runtime.py'
       - 'scripts/ci/artifact_download.py'
       - 'scripts/ci/compiler_state.py'
+      - 'scripts/ci/source_ids.py'
       - 'scripts/ci/rust_test_state.py'
       - 'scripts/ci/rust_test_selection.py'
       - 'scripts/ci/rust_test_compiler.sh'

@@ -83,11 +83,15 @@ def test_main_saves_the_state_that_pull_requests_restore() -> None:
         [(step["if"], step["with"]) for step in steps if step.get("uses") == f"./.github/actions/{name}-compiler-state"]
         for name in ("restore", "save")
     )
-    assert [condition for condition, _ in restored] == [
-        "inputs.save-state != 'true'",
-        "inputs.save-state != 'true' && runner.os == 'macOS'",
-    ]
-    assert saved == [(condition.replace("!=", "==", 1), inputs) for condition, inputs in restored]
+    ((condition, inputs),) = restored
+    assert condition == "inputs.save-state != 'true'"
+    first = {name: inputs[name] for name in ("family", "directory")}
+    second = {name: inputs[f"second-{name}"] for name in first}
+    assert saved[0] == (condition.replace("!=", "=="), first)
+    assert saved[1][0] == "inputs.save-state == 'true' && runner.os == 'macOS'"
+    assert second == {
+        name: f"${{{{ runner.os == 'macOS' && '{value}' || '' }}}}" for name, value in saved[1][1].items()
+    }
     # The machines are the ones that ordinary pull requests build on.
     assert "runner: [ubuntu-24.04, windows-latest, macos-15-intel]" in warm
 

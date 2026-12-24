@@ -7,6 +7,12 @@ inputs:
   directory:
     description: Cargo profile directory to unpack into, such as rust/target/release.
     required: true
+  second-family:
+    description: Another build whose state is unpacked at the same time.
+    default: ""
+  second-directory:
+    description: Cargo profile directory for the second state.
+    default: ""
 outputs:
   restored:
     description: Set to true when the state is in place.
@@ -19,10 +25,14 @@ runs:
       shell: bash
       env:
         FAMILY: ${{ inputs.family }}
+        SECOND_FAMILY: ${{ inputs.second-family }}
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         python=$(command -v python || command -v python3)
         "$python" scripts/ci/compiler_state.py find --family "$FAMILY" >> "$GITHUB_OUTPUT"
+        if [ -n "$SECOND_FAMILY" ]; then
+          "$python" scripts/ci/compiler_state.py find --family "$SECOND_FAMILY" | sed 's/^/second-/' >> "$GITHUB_OUTPUT"
+        fi
     - name: Stream the compiler state into place
       id: stream
       if: steps.find.outputs.run-id != ''
@@ -32,19 +42,35 @@ runs:
         GITHUB_TOKEN: ${{ github.token }}
         RUN_ID: ${{ steps.find.outputs.run-id }}
         STATE_NAME: ${{ steps.find.outputs.name }}
+        SECOND_DIRECTORY: ${{ inputs.second-directory }}
+        SECOND_RUN_ID: ${{ steps.find.outputs.second-run-id }}
+        SECOND_STATE_NAME: ${{ steps.find.outputs.second-name }}
       run: |
         set -o pipefail
         python=$(command -v python || command -v python3)
         # The download fails when a byte differs from the recorded digest. Until
         # then the state stays apart from what the profile already holds.
-        unpacked="$DIRECTORY/../unpacked-compiler-state"
-        mkdir -p "$DIRECTORY" "$unpacked"
-        if "$python" scripts/ci/artifact_download.py --run-id "$RUN_ID" --name "$STATE_NAME" |
-          zstd -dc | tar -xf - -C "$unpacked" &&
-          "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$DIRECTORY"; then
+        restore() {
+          local run_id=$1 name=$2 directory=$3 result=0
+          local unpacked="$directory/../unpacked-compiler-state"
+          mkdir -p "$directory" "$unpacked"
+          "$python" scripts/ci/artifact_download.py --run-id "$run_id" --name "$name" |
+            zstd -dc | tar -xf - -C "$unpacked" &&
+            "$python" scripts/ci/compiler_state.py place --unpacked "$unpacked" --directory "$directory" || result=1
+          rm -rf "$unpacked"
+          return "$result"
+        }
+        second=""
+        if [ -n "$SECOND_RUN_ID" ]; then
+          restore "$SECOND_RUN_ID" "$SECOND_STATE_NAME" "$SECOND_DIRECTORY" &
+          second=$!
+        fi
+        if restore "$RUN_ID" "$STATE_NAME" "$DIRECTORY"; then
           echo "restored=true" >> "$GITHUB_OUTPUT"
         fi
-        rm -rf "$unpacked"
+        if [ -n "$second" ] && ! wait "$second"; then
+          echo "::warning::The second compiler state could not be unpacked."
+        fi
     - name: Download the compiler state the ordinary way
       if: steps.find.outputs.run-id != '' && steps.stream.outputs.restored != 'true'
       continue-on-error: true

@@ -27,6 +27,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.ci import source_ids
+
 WARM_WORKFLOW = ".github/workflows/native-ci-cache-warm.yml"
 STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
 # The more main has changed since a state was saved, the less of it is reused.
@@ -36,6 +40,7 @@ MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
+    "scripts/ci/source_ids.py",
     ".github/actions/fast-native-runtime/action.yml",
 )
 # The files that choose a build's compiler settings, by the start of its family name.
@@ -57,6 +62,11 @@ RECIPES = {
         ".github/actions/ci-job-windows-native-tests/action.yml",
     ),
 }
+# These builds date every file by its content first, see source_ids.py, so Cargo
+# may keep what it recorded about crates that did not change.
+DATED = ("evaluators", "runtime", "runtime-build-tools")
+# Nearly every change rebuilds these, and they are the largest files.
+ALWAYS_REBUILT = {"hol_guard_runtime", "guard_command_source"}
 Api = Callable[[str], Mapping[str, Any]]
 
 
@@ -133,6 +143,7 @@ def newest_state(name: str, repository_id: int, api: Api) -> tuple[int, datetime
 def remove_state(profile: Path) -> None:
     for name in STATE_DIRECTORIES:
         shutil.rmtree(profile / name, ignore_errors=True)
+    (profile / source_ids.RECORD).unlink(missing_ok=True)
 
 
 def place(unpacked: Path, profile: Path) -> None:
@@ -144,14 +155,20 @@ def place(unpacked: Path, profile: Path) -> None:
             if target.is_dir() and not target.is_symlink():
                 shutil.rmtree(target)
             source.replace(target)
+    # States saved before this record existed have none, and count as unknown.
+    if (unpacked / source_ids.RECORD).is_file():
+        (unpacked / source_ids.RECORD).replace(profile / source_ids.RECORD)
 
 
-def trim(profile: Path) -> int | None:
-    """Drop everything Cargo recorded about this repository's own crates.
+def trim(profile: Path, dated: bool = False) -> int | None:
+    """Drop what Cargo recorded about this repository's own crates.
 
     Only their incremental state stays, and the compiler checks each piece of it
     against the current source. Without records Cargo has to rebuild every crate
     of this repository, so a state can never stand in for changed source.
+
+    A build that dates its files by content keeps the records of all but the
+    last programs. Cargo then sees which crates changed and rebuilds only those.
 
     Returns None when there is no incremental state worth saving.
     """
@@ -161,6 +178,8 @@ def trim(profile: Path) -> int | None:
         return None
     # Each incremental directory is named after the crate it belongs to.
     members = {path.name.rpartition("-")[0] for path in incremental.iterdir()}
+    if dated:
+        members &= ALWAYS_REBUILT
     removed = 0
     for path in (profile / "deps").iterdir():
         name = path.name.split(".", 1)[0].rpartition("-")[0]
@@ -191,12 +210,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         place(arguments.unpacked, arguments.directory)
         return 0
     if arguments.command == "trim":
-        removed = trim(arguments.directory)
+        removed = trim(arguments.directory, arguments.family in DATED)
         print(f"saved={str(removed is not None).lower()}")
         if removed is None:
             # Pull requests would keep using an older state with nobody noticing.
             print("::error::The build left no compiler state to save.", file=sys.stderr)
             return 1
+        source_ids.record(ROOT, arguments.directory)
         print(f"name={artifact_name(arguments.family, os.environ)}")
         return 0
     name = artifact_name(arguments.family, os.environ)
