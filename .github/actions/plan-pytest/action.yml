@@ -79,4 +79,4 @@ runs:
         name: pytest-shard-plan-${{ inputs.python-version }}
         path: pytest-shards
         if-no-files-found: error
-        retention-days: 1
+        retention-days: 7

@@ -1104,6 +1104,7 @@ mod hook_evidence_writer_op;
 mod hook_launch_approval;
 mod hook_launch_cli;
 mod hook_launch_groups;
+mod hook_launch_sessions;
 mod hook_package_review_settlement;
 mod hook_path_rules;
 mod hook_payload_facts_op;

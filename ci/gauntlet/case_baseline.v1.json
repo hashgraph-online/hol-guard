@@ -9478,6 +9478,10 @@
     "expectation": "allow",
     "sha256": "e4013de4e6520cbcbeffb27541de26d2e4a6e642cebcdad63aef4c0fc04910c8"
    },
+   "approved-retry-script-written-and-run-after-cd": {
+    "expectation": "allow",
+    "sha256": "47d9e37acb9ed46aa057f186a10b1c4ed2c7adb5bf844c5ee91453a1c5d36166"
+   },
    "approved-retry-written-script-then-a-project-script": {
     "expectation": "allow",
     "sha256": "4a08e44bbfd7b8ac338df1144f056638492ced4dbd4286ce1f6a77c12b239d44"
