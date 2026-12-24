@@ -20,6 +20,7 @@ pub(crate) mod worktree_chain_fixture;
 #[path = "../../../test_support/unique_nanos.rs"]
 pub(crate) mod unique_nanos;
 
+pub mod box_layer_paths;
 pub mod browser_launch_gate_rows;
 pub mod business_command_properties;
 pub mod business_gmail_plain;
@@ -518,6 +519,9 @@ pub mod pretool_wait_loop_tails;
 pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
 pub mod pretool_windows_compound_shapes_home_globs;
+pub mod pretool_windows_contained_entry;
+pub mod pretool_windows_contained_entry_wide;
+pub mod pretool_windows_container_probe;
 pub mod pretool_windows_digest_check_list;
 pub mod pretool_windows_drive_cwd;
 pub mod pretool_windows_git_quiet_steps;

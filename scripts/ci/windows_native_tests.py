@@ -87,6 +87,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                     "secret_store_platform",
                     "browser_secret",
                 ),
+                # Workspace box: one copy for the whole list, one copy-back, undo.
+                ("windows_box", "--nocapture"),
             ),
         ),
     ),
@@ -101,13 +103,26 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_python_heredoc_workspace_path", "--nocapture"),
                 # Browser launch rows and the shipped command source fixtures.
                 ("browser_launch_gate_rows", "portable_command_source_fixtures"),
+                # Review kept where the container cannot start.
+                ("pretool_windows_container_probe", "--nocapture"),
+                # An unproven list enters the box whole, or keeps its review.
+                ("pretool_windows_contained_entry", "--nocapture"),
+                # Absolute paths the box layer cannot move.
+                ("box_layer_paths", "--nocapture"),
             ),
         ),
-        # Restricted test launch budget and pipe merge.
+        # Restricted test launch budget and pipe merge; private desktop probe.
         Target(
             "guard-runtime-windows-process",
             ("-p", "guard-runtime-windows-process", "--lib"),
-            (("restricted_output_launch", "--nocapture"),),
+            (("restricted_output_launch", "--nocapture"), ("private_desktop", "--nocapture")),
+        ),
+        # Box layer: undo record, copy-back and restore.
+        Target("guard-undo-journal", ("-p", "guard-undo-journal", "--lib"), (("write_ahead", "--nocapture"),)),
+        Target(
+            "guard-contained-process",
+            ("-p", "guard-contained-process", "--lib"),
+            (("box_layer", "withheld_left", "--nocapture"),),
         ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
     ),

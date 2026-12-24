@@ -54,14 +54,12 @@ use crate::CanonicalCommandV1;
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolActionTypeV1, PreToolResultV1};
 use serde_json::Value;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// The review a command with no narrower rule receives.
 const GENERIC_REVIEW: &str = "native_command_review_required";
 /// The review a command receives when its check ran out of time.
 const TIMED_OUT_REVIEW: &str = "native_command_extension_evaluation_timed_out";
-/// How long the entry screens may run once the decision's own budget is spent.
-const UNFINISHED_SCREEN_BUDGET: Duration = Duration::from_millis(250);
 /// The receipt's reason sentence for a command that entered as issued.
 pub(crate) const ENTRY_REASON_TEXT: &str = concat!(
     "HOL Guard runs this command as issued in its workspace sandbox, ",
@@ -95,8 +93,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             crate::contained_box_fit::prime_session(guard_home, &workspace, home);
         }
     }
-    if !cfg!(unix)
-        || result.minimum_action != "review"
+    if result.minimum_action != "review"
         || !matches!(
             result.reason_code.as_str(),
             GENERIC_REVIEW | EXTENSION_REVIEW | TIMED_OUT_REVIEW
@@ -119,9 +116,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     };
     // The call's own directory is the sandbox root, as on the classifier
     // route; a broad or sensitive directory is never one.
-    let Some(workspace) =
-        workspace_admissible(Path::new(cwd), call.context.home_dir.map(Path::new))
-    else {
+    let Some(workspace) = windows::workspace(cwd, call.context.home_dir) else {
         return;
     };
     let _screens = budget::begin();
@@ -251,6 +246,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         // A command not read in full is also judged by its words.
         || unread_parts::keeps_review(result, call, model, controls, Path::new(cwd))
         || budget::spent()
+        || windows::steps_keep_review(result, model, text, issued.context, call.execution_environment)
+        || budget::spent()
         // Last, since it may ask Git what a command would replace.
         || harm::keeps_review(call, model, &workspace)
     {
@@ -301,22 +298,6 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
-}
-
-/// The deadline the entry screens run under. A review that stands because
-/// its check ran out of time arrives with the budget spent, and a screen
-/// with no time left keeps the review, so the screens get a short budget of
-/// their own.
-pub(in crate::pretool) fn screen_deadline(
-    result: &PreToolResultV1,
-    deadline: Option<Instant>,
-) -> Option<Instant> {
-    let now = Instant::now();
-    if result.reason_code == TIMED_OUT_REVIEW && deadline.is_some_and(|limit| limit <= now) {
-        Some(now + UNFINISHED_SCREEN_BUDGET)
-    } else {
-        deadline
-    }
 }
 
 /// The checks that read only the command's text and the workspace. The sink
@@ -462,6 +443,8 @@ pub(super) mod unread;
 #[path = "workspace_contained_entry_unread_judged.rs"]
 mod unread_parts;
 
+#[path = "workspace_contained_entry_windows.rs"]
+pub(crate) mod windows;
 #[path = "workspace_contained_entry_worktree_hooks.rs"]
 mod worktree_hooks;
 
@@ -470,6 +453,7 @@ mod protected;
 
 #[path = "workspace_contained_entry_mutation.rs"]
 mod mutation;
+pub(in crate::pretool) use budget::screen_deadline;
 use mutation::{
     unfinished, visibly_mutates, DISCARDING_REDIRECTIONS, GUARD_PROGRAMS, MUTATING_PROGRAMS,
     OUTPUT_OPTION_PROGRAMS,

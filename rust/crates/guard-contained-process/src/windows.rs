@@ -54,11 +54,12 @@ struct SecurityCapabilities {
 
 mod app_container;
 pub use app_container::AppContainer;
-mod desktop;
+pub mod box_layer;
 mod publish;
 pub(crate) mod publish_changes;
 pub(crate) mod readonly;
 mod restricted;
+pub(crate) mod withheld_left;
 use restricted::{create_process, restricted_token};
 
 /// Builds and releases the activation context of a DLL's embedded manifest
@@ -279,9 +280,15 @@ fn capture_native(
         ));
     }
     let mut env = environment_block(&command.environment)?;
-    // Held until the child exits; see `desktop` for why a container needs it.
+    // Held until the child exits; see `PrivateDesktop` for why a container
+    // needs it.
     let mut desktop = container
-        .map(|container| desktop::PrivateDesktop::create(container.sid, container.run_sid))
+        .map(|container| {
+            guard_runtime_windows_process::PrivateDesktop::create(
+                &app_container::sid_string(container.sid)?,
+                &app_container::sid_string(container.run_sid)?,
+            )
+        })
         .transpose()?;
     let mut startup: STARTUPINFOEXW = unsafe { zeroed() };
     startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
@@ -291,7 +298,7 @@ fn capture_native(
     startup.StartupInfo.hStdError = handles[2];
     startup.lpAttributeList = attributes.storage.as_mut_ptr().cast();
     if let Some(desktop) = desktop.as_mut() {
-        startup.StartupInfo.lpDesktop = desktop.path.as_mut_ptr();
+        startup.StartupInfo.lpDesktop = desktop.startup_name();
     }
     let mut process: PROCESS_INFORMATION = unsafe { zeroed() };
     if Instant::now() >= deadline || cancel.load(std::sync::atomic::Ordering::Acquire) {

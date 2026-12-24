@@ -387,6 +387,14 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         if let (Some(writes), Some(manifest)) = (&build.workspace_writes, &manifest) {
             // A failing run keeps the writes it made, as it does on Unix, so
             // they are copied back whatever the exit status.
+            if writes.refuse_withheld {
+                super::withheld_left::refuse(
+                    &snapshot,
+                    run.withhold,
+                    build.dependencies,
+                    build.max_dependency_entries,
+                )?;
+            }
             super::publish_changes::publish_changes(
                 run.workspace,
                 &snapshot,

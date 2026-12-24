@@ -134,15 +134,17 @@ pub(super) fn launch_folder(
     let root = workspace_admissible(&root, Some(home))?;
     // A folder a launch refused is not searched for again: its review stands,
     // and an answer from now would be used after the folder has changed.
-    if !crate::contained_box_fit::refused(call.context.guard_home.map(Path::new), &root) {
+    if !crate::contained_box_refusal::refused(call.context.guard_home.map(Path::new), &root) {
         crate::contained_box_fit::prime(&root, Some(home));
     }
     Some(root)
 }
 
+/// The sink reads its steps from the payload, so the folder is read from it.
 #[cfg(not(unix))]
-pub(super) fn launch_folder(_: &Call<'_>, _: Option<&str>, workspace: PathBuf) -> Option<PathBuf> {
-    Some(workspace)
+pub(super) fn launch_folder(call: &Call<'_>, _: Option<&str>, _: PathBuf) -> Option<PathBuf> {
+    let command = call.payload.pointer("/tool_input/command")?.as_str()?;
+    super::windows::launch_root(call.context, command)
 }
 
 /// The directory the command starts in: the call's own when the box is

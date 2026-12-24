@@ -314,6 +314,25 @@ fn workspace_evidence_binds_both_the_command_and_the_host_boundary() {
     assert_eq!(recheck(&partial, &partial), "changed");
     assert_eq!(recheck(&partial, &receipts[1]), "changed");
     assert_eq!(recheck(&partial, &receipts[2]), "changed");
+    // Only Windows can also step a list on the live tree, so only there does a
+    // receipt that entered unproven name the private copy as its boundary.
+    let mut entered = receipts[0].clone();
+    entered["reason_sha256"] = json!(format!(
+        "{:x}",
+        Sha256::digest(crate::pretool::ENTRY_REASON_TEXT.as_bytes())
+    ));
+    let (kind, crossed) = if cfg!(windows) {
+        ("boxed", "changed")
+    } else {
+        ("sandbox", "same")
+    };
+    for current in [&entered, &partial] {
+        let request = json!({"evidence":{"role":"chain","current":current}});
+        assert_eq!(expectation(&request).unwrap()["evidence"], kind);
+    }
+    assert_eq!(recheck(&partial, &entered), "same");
+    assert_eq!(recheck(&entered, &receipts[0]), crossed);
+    assert_eq!(recheck(&receipts[0], &entered), crossed);
     for bad in [
         json!({"reason":"anything"}),
         json!({"reason_sha256":"partial"}),

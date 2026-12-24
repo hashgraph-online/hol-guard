@@ -415,6 +415,7 @@ pub fn evaluate_pre_tool_envelope_with_execution_context(
         )
     };
     let _entry = super::workspace_contained::entry::budget::open_call();
+    let _refused = super::workspace_contained::entry::windows::open_call(context, harness, payload);
     let expired = || deadline.is_some_and(|limit| Instant::now() >= limit);
     redirect_free::keep_blocks(evaluate(payload), payload, expired, |payload| {
         let _block = super::workspace_contained::entry::budget::read_for_block();
@@ -1759,7 +1760,8 @@ fn evaluate_envelope(
                             ..context
                         },
                     )
-                }));
+                }))
+            && super::windows_container::available();
     // Linux runs the same read-only profiles under a bubblewrap mount, from
     // the same POSIX sink command, so no harness is narrowed out here the way
     // Windows narrows the shells whose quoting the sink command is written
@@ -1995,7 +1997,7 @@ fn evaluate_envelope(
                 _ => cwd.to_path_buf(),
             };
             let guard_home = context.guard_home.map(std::path::Path::new);
-            let refused = crate::contained_box_fit::refused(guard_home, &root);
+            let refused = crate::contained_box_refusal::refused(guard_home, &root);
             // A command that needs no box is not worth another search.
             if refused && result.minimum_action != "allow" {
                 let home = context.home_dir.map(std::path::Path::new);
@@ -2004,7 +2006,15 @@ fn evaluate_envelope(
             refused
         });
         #[cfg(not(unix))]
-        let refused = false;
+        let refused = super::workspace_contained::entry::windows::launch_refused(
+            super::PathContext {
+                home_dir,
+                cwd,
+                ..context
+            },
+            harness,
+            payload,
+        );
         if !refused {
             super::workspace_contained::convert(
                 &mut result,

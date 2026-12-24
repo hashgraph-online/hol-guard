@@ -31,6 +31,7 @@ from .host_steps import run_git_on_host
 from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, _reject
+from .restricted_workspace_windows_box import box_launch, switch_fields
 from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
 # The runner stages a private copy of the root before the run's own deadline
@@ -449,6 +450,9 @@ def _prepare(fields: dict[str, object]) -> dict[str, object] | None:
             return restricted_native("prepare_workspace_contained", fields, dict)
         except RestrictedPytestError as error:
             if not str(error).startswith(_NO_ANSWER):
+                if fields.get("boxed"):
+                    # It entered unproven, so no other route may run it.
+                    raise
                 return None
             if attempt:
                 raise _reject(
@@ -469,12 +473,20 @@ def run_windows_chain(
     """Run the command list the workspace receipt names, or `None` when native
     authority reads no list there and the caller's other routes apply."""
     first_receipt = dict(first_receipt)
-    if sys.platform != "win32" or workspace_evidence("chain", first_receipt) != "sandbox":
+    chain = workspace_evidence("chain", first_receipt) if sys.platform == "win32" else None
+    if chain not in ("sandbox", "boxed"):
         return None
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return None
-    planned = _prepare({"text": tool_input["command"], "workspace": workspace, "home": home_dir or Path.home()})
+    fields: dict[str, object] = {
+        "text": tool_input["command"],
+        "workspace": workspace,
+        "home": home_dir or Path.home(),
+        **switch_fields(timeout_seconds),
+        **({"boxed": True} if chain == "boxed" else {}),
+    }
+    planned = _prepare(fields)
     if planned is None:
         return None
     steps = planned.get("steps")
@@ -487,6 +499,12 @@ def run_windows_chain(
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
     if result != "same":
         raise _reject("The command evidence changed before launch.")
+    if "box" in planned:
+        # One copy for the whole list; nothing here runs the steps on the live tree instead.
+        argv, bound = box_launch(planned["box"])
+        return _run_backend_process(argv, env=dict(os.environ), timeout_seconds=bound, cwd=workspace)
+    if chain == "boxed":
+        raise _reject("Invalid workspace sandbox plan.")
     current = Path(str(planned["root"]))
     status = 0
     # The status a `NAME=$?` step kept, for the `exit $NAME` that ends the list.
