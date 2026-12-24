@@ -226,6 +226,12 @@ fn a_write_or_a_private_read_beside_a_loan_keeps_its_stop() {
         "mv HOME/work/other/data/rows.csv rows.csv",
         "sed -i s/a/b/ HOME/work/other/data/rows.csv",
         "rm HOME/work/other/data/rows.csv",
+        // `jq` reads the environment, and following a file never ends.
+        "jq -n env HOME/work/other/data/rows.csv",
+        "jq -n '[inputs]' HOME/work/other/data/rows.csv",
+        "tail -F HOME/work/other/data/rows.csv",
+        "tail -f --retry HOME/work/other/data/rows.csv",
+        "tail -qF HOME/work/other/data/rows.csv",
     ] {
         let before = place.decide(command, &off);
         assert_ne!(before.0, "allow", "{command}");
@@ -248,6 +254,7 @@ fn harmless_code_in_a_heredoc_runs_contained_wherever_it_starts() {
         "cd docs && python3 - <<'EOF'\nx = open('table.csv').read()\nprint(len(x))\nEOF",
         "cd docs; python3 - <<'EOF' | head -3\nx = open('table.csv').read()\nprint(len(x))\nEOF",
         "node - <<'EOF'\nconsole.log(1 + 1)\nEOF",
+        "python3 - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF\nls docs; echo done",
     ] {
         assert_eq!(place.decide(command, &on).1, CONTAINED, "{command}");
     }
@@ -263,6 +270,13 @@ fn harmless_code_in_a_heredoc_runs_contained_wherever_it_starts() {
         "cd docs && python3 - <<'EOF' > ../tool.py\nx = 1\nEOF",
         "cd docs && python3 - <<'EOF' | bash\nprint('ls')\nEOF",
         "cd docs && bash <<'EOF'\nrm table.csv\nEOF",
+        // Python reads these otherwise than they look.
+        "python3 - <<'EOF'\nｅｘｅｃ('print(1)')\nEOF",
+        "python3 - <<'EOF'\n# -*- coding: utf-7 -*-\nimport json\nprint(json.dumps({}))\nEOF",
+        "python3 - <<'EOF'\nprint(f\"{ｅｘｅｃ('import os')}\")\nEOF",
+        // What stands before could write a module, and what follows runs one.
+        "sed -n '1p;w helper.py' docs/table.csv; python3 - <<'EOF'\nimport textwrap\nprint(1)\nEOF",
+        "python3 - <<'EOF'\nprint(1)\nEOF\nbash run.sh",
     ] {
         let before = place.decide(command, &off);
         assert_ne!(before.0, "allow", "{command}");

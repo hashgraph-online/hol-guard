@@ -9,8 +9,9 @@
 use crate::CommandSegmentV1;
 use std::path::{Path, PathBuf};
 
-/// Programs that only read the files they are handed, in every form.
-const READERS: [&str; 17] = [
+/// Programs that only read the files they are handed, in every form. `jq` is
+/// not one: its filter can read the environment and other inputs.
+const READERS: [&str; 14] = [
     "cat",
     "cmp",
     "cut",
@@ -18,15 +19,12 @@ const READERS: [&str; 17] = [
     "egrep",
     "fgrep",
     "grep",
-    "head",
-    "jq",
     "md5",
     "md5sum",
     "nl",
     "sha1sum",
     "sha256sum",
     "shasum",
-    "tail",
     "wc",
 ];
 
@@ -35,6 +33,8 @@ pub(super) fn of(segment: &CommandSegmentV1) -> Vec<(String, PathBuf)> {
     let name = super::program_name(segment);
     let operands = if READERS.contains(&name.as_str()) {
         &segment.arguments[..]
+    } else if ["head", "tail"].contains(&name.as_str()) {
+        after_a_count(&segment.arguments)
     } else if name == "node" || name.starts_with("python") {
         after_the_script(&segment.arguments)
     } else {
@@ -49,6 +49,32 @@ pub(super) fn of(segment: &CommandSegmentV1) -> Vec<(String, PathBuf)> {
         .filter(|word| word.starts_with('/') && crate::contained_box_view::lends(word))
         .map(|word| (word.to_owned(), PathBuf::from(word)))
         .collect()
+}
+
+/// The files `head` or `tail` prints a counted part of. Empty when any other
+/// option is given: following a file never ends.
+fn after_a_count(arguments: &[String]) -> &[String] {
+    let counts = |text: &str| {
+        let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+        !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    let counted = match arguments {
+        [option, count, ..] if matches!(option.as_str(), "-n" | "-c") && counts(count) => 2,
+        [option, ..]
+            if option.strip_prefix('-').is_some_and(|rest| {
+                !rest.starts_with(['+', '-'])
+                    && counts(rest.strip_prefix(['n', 'c']).unwrap_or(rest))
+            }) =>
+        {
+            1
+        }
+        _ => 0,
+    };
+    let files = &arguments[counted..];
+    if files.iter().any(|word| word.starts_with('-')) {
+        return &[];
+    }
+    files
 }
 
 /// What a script of the workspace is handed. Empty when the script is itself

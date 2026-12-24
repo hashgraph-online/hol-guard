@@ -202,9 +202,11 @@ def run_authorized_contained_test(
         # A call with no `cwd` of its own is asked from the workspace, so
         # asking it again as issued asks from the session folder either way.
         inside = _path_is_within(directory, workspace.resolve(strict=True))
+        # Only the workspace sandbox is rooted at one project of the session folder.
+        # A read-only test run keeps the session folder, as its receipt was given for.
         nested = (
             nested_project_root(tool_input["command"], workspace=workspace, home=home_dir)
-            if inside and directory != workspace.resolve(strict=True)
+            if route == "workspace" and inside and directory != workspace.resolve(strict=True)
             else None
         )
         if nested is not None:

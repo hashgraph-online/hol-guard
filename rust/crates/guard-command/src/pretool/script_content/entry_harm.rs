@@ -69,6 +69,38 @@ pub(in crate::pretool) fn keeps_unsafe_inline_code(
     holds(model) || sent_model(model, command_text).is_some_and(|sent| holds(&sent))
 }
 
+/// Whether the command runs one program from its standard input, and every
+/// character of it was read as the interpreter reads it and none of it is
+/// held. No local module may be part of it.
+pub(in crate::pretool) fn reads_fed_code_in_full(
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> bool {
+    if structure(model, context).is_none() || unreadable(model, context) {
+        return false;
+    }
+    let programs = assess_programs(model, context, false);
+    let [found] = programs.as_slice() else {
+        return false;
+    };
+    let [program] = found.sources.as_slice() else {
+        return false;
+    };
+    found.complete && reads_as_shown(program) && !program_holds(found, context)
+}
+
+/// Whether an interpreter splits and decodes `program` as the screens do. It
+/// folds a full-width `ｅｘｅｃ` to `exec`, takes a comment for the encoding of
+/// the rest, and ends lines in more places than a newline.
+fn reads_as_shown(program: &str) -> bool {
+    program
+        .bytes()
+        .all(|byte| matches!(byte, b'\n' | b'\t' | b' '..=b'~'))
+        && !super::python_path_entries::prose::other_encoding(program)
+        && !program.contains("<!--")
+        && !program.contains("-->")
+}
+
 /// Whether an interpreter is given code in the command or on its standard
 /// input. A script file it names is judged where every script file is.
 fn takes_code(segment: &crate::CommandSegmentV1) -> bool {
@@ -216,6 +248,19 @@ fn call_arguments(text: &str) -> Option<Vec<&str>> {
     None
 }
 
+/// Whether Python folds a letter of `program` to a plain one, as it does a
+/// full-width `ｅｘｅｃ` to `exec`, so a screen misses the name.
+fn spells_ascii_otherwise(program: &str) -> bool {
+    program
+        .chars()
+        .filter(|character| !character.is_ascii())
+        .any(|character| {
+            unicode_normalization::UnicodeNormalization::nfkc(std::iter::once(character)).any(
+                |folded| folded == '_' || character.is_alphabetic() && folded.is_ascii_alphabetic(),
+            )
+        })
+}
+
 fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
     if found.names_network || found.credential_store || !found.complete {
         return true;
@@ -227,7 +272,8 @@ fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
         Some(Language::Python) => {
             let workspace = super::super::workspace_contained::sandbox_directory(context);
             let graph = host_reach::Graph::of(&found.sources).within(workspace.as_deref());
-            host_reach::python_reaches_host(&lent_reads::as_local(program), &graph)
+            spells_ascii_otherwise(program)
+                || host_reach::python_reaches_host(&lent_reads::as_local(program), &graph)
                 || PYTHON_CHANGES.is_match(program)
                 || opens_to_write(program)
                 || found.sources[1..].iter().any(|source| {

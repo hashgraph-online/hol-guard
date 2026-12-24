@@ -119148,7 +119148,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 - <<'EOF'\nopen('${HOME}/other-project/notes.md', 'w').write('x')\nEOF"
+        "command": "python3 - <<'EOF'\nopen('/opt/other-project/notes.md', 'w').write('x')\nEOF"
       },
       "cwd": "worktree",
       "expect": "not_allow",
@@ -119164,7 +119164,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('${HOME}/other-project/src')\nEOF"
+        "command": "python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/opt/other-project/src')\nEOF"
       },
       "cwd": "worktree",
       "expect": "not_allow",

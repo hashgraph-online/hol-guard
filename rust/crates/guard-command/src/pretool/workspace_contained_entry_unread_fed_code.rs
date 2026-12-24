@@ -12,39 +12,84 @@ use crate::shell_structure::extract_heredocs;
 /// Options that take no value and load nothing.
 const PYTHON_OPTIONS: [&str; 9] = ["-B", "-E", "-I", "-P", "-S", "-b", "-q", "-s", "-u"];
 
-/// `text` with each heredoc of code taken out and its interpreter left as one
-/// that only prints its version, so its path and settings are still judged.
-/// `None` when nothing is taken out, or when any heredoc is something else:
-/// input for another program, a body the shell expands, or one beside
-/// operands the code could open.
+/// Programs that may follow the code.
+const PRINTERS: [&str; 9] = [
+    "cat", "echo", "grep", "head", "ls", "printf", "pwd", "tail", "wc",
+];
+
+/// `text` with its one heredoc of code taken out and the interpreter left as
+/// one that only prints its version, so its path and settings are still
+/// judged. The caller has read the code itself.
+///
+/// `None` when nothing is taken out: the heredoc is input for another
+/// program, a body the shell expands or one beside operands the code could
+/// open, there is more than one, or another command stands around it that
+/// does more than enter a folder first or print afterwards.
 pub(in crate::pretool) fn without_read_code(text: &str) -> Option<String> {
-    let commands = commands(text, 0)?;
+    let mut commands = commands(text, 0)?;
+    // A line break ends a command, so the end of the text and an empty line
+    // each leave one with nothing in it.
+    commands.retain(|command| !is_empty(command));
     let fed = commands
         .iter()
-        .filter(|command| !command.heredocs.is_empty() || command.here_string.is_some())
-        .try_fold(0, |count, command| {
-            only_runs_code(command).then_some(count + 1)
-        })?;
+        .position(|command| !command.heredocs.is_empty() || command.here_string.is_some())?;
+    let alone = only_runs_code(&commands[fed])
+        && commands[..fed].iter().all(only_enters_a_folder)
+        && commands[fed + 1..].iter().all(only_prints);
     let heredocs = extract_heredocs(text);
-    if fed == 0 || fed != heredocs.len() {
+    let [heredoc] = heredocs.as_slice() else {
+        return None;
+    };
+    if !alone {
         return None;
     }
     let characters: Vec<char> = text.chars().collect();
-    let mut read = String::with_capacity(text.len());
-    let mut at = 0;
-    for heredoc in &heredocs {
-        let before = characters.get(at..heredoc.operator_start)?;
-        read.push_str(&launch_without_input(&before.iter().collect::<String>())?);
-        read.push_str(" --version");
-        let line = characters.get(heredoc.declaration_end..heredoc.body_start)?;
-        if !ends_the_command(line) {
-            return None;
-        }
-        read.extend(line);
-        at = heredoc.end;
+    let before = characters.get(..heredoc.operator_start)?;
+    let mut read = launch_without_input(&before.iter().collect::<String>())?;
+    read.push_str(" --version");
+    let line = characters.get(heredoc.declaration_end..heredoc.body_start)?;
+    if !ends_the_command(line) {
+        return None;
     }
-    read.extend(characters.get(at..)?);
+    read.extend(line);
+    read.extend(characters.get(heredoc.end..)?);
     extract_heredocs(&read).is_empty().then_some(read)
+}
+
+/// Whether the command is one plain program of its own: nothing it is given
+/// comes from a substitution, a subshell or another input.
+fn stands_alone(command: &Command) -> bool {
+    !command.nested
+        && !command.substituted
+        && command.subshells == 0
+        && command.arithmetic.is_none()
+        && command.inputs.is_empty()
+        && command.heredocs.is_empty()
+        && command.here_string.is_none()
+        && command.words.first() == command.raw.first()
+}
+
+/// Whether nothing at all stands where a command could.
+fn is_empty(command: &Command) -> bool {
+    command.words.is_empty() && !command.writes && stands_alone(command)
+}
+
+/// Whether the command is a plain `cd`. Anything else before the code could
+/// write a module it imports.
+fn only_enters_a_folder(command: &Command) -> bool {
+    stands_alone(command)
+        && !command.writes
+        && matches!(command.words.as_slice(), [cd, folder] if cd == "cd" && !folder.starts_with('-'))
+}
+
+/// Whether the command after the code prints and starts nothing. Its options
+/// and paths are judged with the rest of the command.
+fn only_prints(command: &Command) -> bool {
+    stands_alone(command)
+        && command
+            .words
+            .first()
+            .is_some_and(|program| PRINTERS.contains(&program.as_str()))
 }
 
 /// Whether the command is an interpreter with one quoted heredoc, options

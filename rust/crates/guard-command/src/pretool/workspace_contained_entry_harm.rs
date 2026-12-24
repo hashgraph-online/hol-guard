@@ -11,6 +11,7 @@
 //! The program lists here are deny lists. A program on none of them runs in
 //! the sandbox, with no network and no home directory.
 
+use super::super::super::script_content;
 use super::super::started;
 use super::Call;
 use crate::pretool::PathContext;
@@ -94,8 +95,11 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
         let text = variables::piped_inputs(&model.normalized_text)
             .unwrap_or_else(|| model.normalized_text.clone());
         let text = super::reach_screens::reach::without_xargs(&text).unwrap_or(text);
-        // The code in a heredoc was judged above, so the rest is read alone.
-        let text = super::unread::without_read_code(&text).unwrap_or(text);
+        // Code in a heredoc that was read whole above is set aside, so the
+        // rest is read alone. Any other keeps the command as it was written.
+        let text = super::unread::without_read_code(&text)
+            .filter(|_| script_content::reads_fed_code_in_full(model, call.context))
+            .unwrap_or(text);
         let read = match parsed(&text).filter(read_in_full) {
             Some(read) => read,
             // The rest is judged by its parts, once every name in it is known.
@@ -256,7 +260,7 @@ fn runs_unsafe_code(
     command_text: Option<&str>,
     context: PathContext<'_>,
 ) -> bool {
-    super::super::super::script_content::keeps_unsafe_inline_code(model, command_text, context)
+    script_content::keeps_unsafe_inline_code(model, command_text, context)
 }
 
 fn read_in_full(model: &CanonicalCommandV1) -> bool {

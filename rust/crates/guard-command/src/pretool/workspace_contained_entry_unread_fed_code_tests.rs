@@ -12,6 +12,7 @@ fn code_in_a_quoted_heredoc_is_read_as_the_interpreter_alone() {
         (fed("python3 -", ""), "python3 --version\n"),
         (fed("python3", ""), "python3 --version\n"),
         (fed("node", ""), "node --version\n"),
+        (fed("node -", "") + "\n\n", "node --version\n\n"),
         (
             fed("python3 -I -u -", " | head -3"),
             "python3 -I -u --version | head -3\n",
@@ -25,12 +26,8 @@ fn code_in_a_quoted_heredoc_is_read_as_the_interpreter_alone() {
             "/opt/sample/bin/python --version\n",
         ),
         (
-            fed("ls; python3 -", "") + "\nls docs",
-            "ls; python3 --version\nls docs",
-        ),
-        (
-            fed("python3 -", "") + "\n" + &fed("node -", ""),
-            "python3 --version\nnode --version\n",
+            fed("cd docs; python3 -", "") + "\nls docs | head -3; echo done",
+            "cd docs; python3 --version\nls docs | head -3; echo done",
         ),
     ] {
         assert_eq!(
@@ -72,6 +69,23 @@ fn any_other_heredoc_leaves_the_command_as_it_was() {
         // Input from elsewhere stands beside the heredoc.
         fed("python3 - < data.csv", ""),
         "python3 - <<< 'print(1)'".to_owned(),
+        // What runs before the code could write a module it imports.
+        fed("ls; python3 -", ""),
+        fed("sed -n '1p;w helper.py' README.md; python3 -", ""),
+        fed("rg --hostname-bin=./helper TODO .; python3 -", ""),
+        fed("cd docs > json.py; python3 -", ""),
+        fed("root=$PWD\npython3 -", ""),
+        fed("cd - && python3 -", ""),
+        fed("for f in a b; do python3 -", "") + "\ndone",
+        // What runs after it starts something.
+        fed("python3 -", "") + "\nbash run.sh",
+        fed("python3 -", "") + "\nmake",
+        fed("python3 -", "") + "\necho \"$(bash run.sh)\"",
+        fed("python3 -", "") + "\nX=1 ls",
+        fed("python3 -", "") + "\n> notes.txt",
+        fed("python3 -", "") + "\n\n(ls)",
+        fed("python3 -", " | bash"),
+        fed("python3 -", "") + "\n" + &fed("node -", ""),
         // A quote left open on the line.
         fed("python3 -", "; echo 'a"),
         String::new(),
