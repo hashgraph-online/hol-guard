@@ -1,8 +1,9 @@
 """Installed-wheel proof of retired Python contained-runner clients.
 
 The selected runtime exposes the contained operations on Unix only. Missing
-shim identity returns no execution result; the Windows capability boundary
-refuses before dispatch. Neither path launches a manager or falls back.
+shim identity returns no execution result on both installed runtimes; the
+Windows capability boundary refuses before dispatch. The Rust run_runner
+closure-spy test independently proves that an absent shim prevents flow entry.
 """
 
 from __future__ import annotations
@@ -102,7 +103,8 @@ def test_installed_runner_operations_refuse_without_shim_identity(
         }
         if name == "node":
             expected["refusal"] = None
-        # Absent shim_directory means native run_runner never invokes the flow.
+        # Wire parity for absence; the Rust closure-spy test proves that
+        # this return comes before runner flow entry.
         actual = native_execution._resident_request(
             operation=f"contained_{name}_execute",
             request=request,
