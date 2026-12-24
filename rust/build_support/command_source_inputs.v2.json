@@ -467,6 +467,7 @@
       "src/pretool/agent_qoder_tools.rs",
       "src/pretool/agent_task_tools.rs",
       "src/pretool/apple_developer_tools.rs",
+      "src/pretool/apply_patch_moves.rs",
       "src/pretool/apply_patch_split.rs",
       "src/pretool/apply_patch_writes.rs",
       "src/pretool/archive_listing.rs",
