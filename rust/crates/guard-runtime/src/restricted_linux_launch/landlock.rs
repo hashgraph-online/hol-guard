@@ -209,8 +209,10 @@ mod tests {
     // granting a production run; an available host must still pass every
     // original HardRequirement and /proc assertion below.
     fn test_abi3_available() -> bool {
-        use super::{Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr,
-            RulesetCreatedAttr, RulesetStatus, ABI};
+        use super::{
+            Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreatedAttr,
+            RulesetStatus, ABI,
+        };
         if !matches!(std::env::consts::ARCH, "x86_64" | "aarch64") {
             return false;
         }
@@ -221,7 +223,11 @@ mod tests {
                 .and_then(|ruleset| ruleset.create())
                 .and_then(|ruleset| ruleset.restrict_self());
             match result {
-                Ok(status) if status.ruleset == RulesetStatus::FullyEnforced && status.no_new_privs => true,
+                Ok(status)
+                    if status.ruleset == RulesetStatus::FullyEnforced && status.no_new_privs =>
+                {
+                    true
+                }
                 Ok(status) if status.ruleset == RulesetStatus::NotEnforced => false,
                 Err(error) if unavailable_landlock_call(&error) => false,
                 other => panic!("Unexpected Landlock availability result: {other:?}"),
@@ -271,10 +277,12 @@ mod tests {
                 .expect("boundary refusal");
             assert!(matches!(
                 refusal,
-                Err("Landlock ABI 3 or later is required; execution was not started."
-                    | "Could not create the Linux access boundary."
-                    | "Could not enforce the Linux access boundary."
-                    | "Unsupported Linux syscall architecture; execution was not started.")
+                Err(
+                    "Landlock ABI 3 or later is required; execution was not started."
+                        | "Could not create the Linux access boundary."
+                        | "Could not enforce the Linux access boundary."
+                        | "Unsupported Linux syscall architecture; execution was not started."
+                )
             ));
             return;
         }
