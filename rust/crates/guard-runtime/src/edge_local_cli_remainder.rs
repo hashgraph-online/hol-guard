@@ -24,6 +24,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use guard_command::command_model::{parse_shell_command, CanonicalCommand, CommandSegment};
+use guard_command::pretool::printf_assigns;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{Map, Value};
 
@@ -80,6 +81,8 @@ const GIT_AFTER_PROGRAM: &str = "native_git_execution_context_review";
 
 /// One command of the line, as the grant and the rest of the line read it.
 struct Launch {
+    /// The program, with quotes removed and variables replaced.
+    program: String,
     /// The launch alone: no environment, redirect, substitution or prose.
     alone: String,
     /// The `NAME=value` words before it that hold no expansion.
@@ -293,7 +296,20 @@ fn read(command: &str, envelope: &GuardHookEnvelopeV2) -> Option<Line> {
         let directory = change.as_ref().map(|change| change.directory.as_str());
         let bases = [directory, cwd, Some(envelope.source.home_dir.as_str())];
         let names_file = |value: &str| names_file(value, &bases);
-        launches.extend(read_segment(&model, &text, segment, &known, &names_file)?);
+        let launch = read_segment(&model, &text, segment, &known, &names_file)?;
+        // If the change fails, a relative program is looked up where the line
+        // started, so that directory must not hold another one.
+        if change.as_ref().is_some_and(|change| change.unconditional)
+            && launch.as_ref().is_some_and(|launch| {
+                let program = launch.program.as_str();
+                program.contains('/')
+                    && !program.starts_with('/')
+                    && cwd.is_none_or(|cwd| Path::new(cwd).join(program).symlink_metadata().is_ok())
+            })
+        {
+            return None;
+        }
+        launches.extend(launch);
     }
     Some(Line {
         text,
@@ -372,11 +388,7 @@ fn read_segment(
     let program = resolved.as_deref().unwrap_or(&program.value);
     if compound::STATE_STEPS.contains(&program)
         || UNREAD_STEPS.contains(&program)
-        || (program == "printf"
-            && (found.iter().any(|word| word.value.starts_with("-v"))
-                || found
-                    .get(1)
-                    .is_some_and(|word| word.raw.trim_start_matches('"').starts_with('$'))))
+        || (program == "printf" && printf_assigns(&segment.text))
     {
         return None;
     }
@@ -423,6 +435,7 @@ fn read_segment(
         }
     }
     Some(Some(Launch {
+        program: program.to_owned(),
         alone: alone.join(" "),
         settings,
         stand_in: stand_in.join(" "),

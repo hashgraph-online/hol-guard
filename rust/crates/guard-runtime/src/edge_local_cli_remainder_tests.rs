@@ -348,6 +348,36 @@ fn a_blocked_script_stops_the_line_it_would_pass_in_under_the_warn_default() {
 }
 
 #[test]
+fn a_failed_change_cannot_reach_another_script_of_the_same_name() {
+    let fixture = fixture("allowed", &ALL);
+    let lines = [
+        "cd ~/tools; ./tool.sh 12",
+        "cd ~/tools; \"./tool.sh\" 12",
+        "cd ~/tools\n./tool.sh 12",
+        "T=./tool.sh; cd ~/tools; $T 12",
+    ];
+    for line in lines {
+        assert!(settles(&fixture, line).1, "{line}");
+    }
+    let cwd = fixture.envelope.source.cwd.as_deref().unwrap();
+    fs::write(Path::new(cwd).join("tool.sh"), "#!/bin/bash\n").unwrap();
+    for line in lines {
+        assert!(!settles(&fixture, line).1, "{line}");
+    }
+    assert!(settles(&fixture, "cd ~/tools && ./tool.sh 12 | tail -3").1);
+}
+
+#[test]
+fn another_home_than_guards_keeps_the_review() {
+    let mut fixture = fixture("allowed", &ALL);
+    let command = "cd ~/other && @TOOL@ 12";
+    assert!(settles(&fixture, command).1);
+    let stamp = fixture.envelope.source.execution_environment.as_mut();
+    stamp.unwrap().home = Some("/tmp/another-home".to_owned());
+    assert!(!settles(&fixture, command).1);
+}
+
+#[test]
 fn a_grant_for_an_earlier_version_keeps_the_review() {
     let fixture = fixture("allowed", &ALL);
     fs::write(Path::new(&fixture.tool), "#!/bin/bash\necho changed\n").unwrap();

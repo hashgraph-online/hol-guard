@@ -8,7 +8,7 @@ use guard_command::command_model::{CanonicalCommand, CommandSegment};
 use guard_contracts::GuardHookEnvelopeV2;
 
 use super::words::{self, Word};
-use super::NO_OP;
+use super::{environment, NO_OP};
 
 /// What the shell expands to a value the line itself shows.
 #[derive(Default)]
@@ -26,6 +26,8 @@ pub(super) struct Change {
     pub(super) assignments: String,
     /// The directory it leaves the later commands in.
     pub(super) directory: String,
+    /// The later commands run even when the change fails.
+    pub(super) unconditional: bool,
     /// Where its segment starts.
     pub(super) start: usize,
     /// Where the first command after it starts.
@@ -45,9 +47,11 @@ impl Known {
         let mut path = String::with_capacity(raw.len());
         let mut rest = raw;
         // A quoted tilde is a file name.
-        if let Some(below) = raw.strip_prefix("~/") {
+        if let Some(below) = raw.strip_prefix('~') {
+            if !(below.is_empty() || below.starts_with('/')) {
+                return None;
+            }
             path.push_str(self.home.as_deref()?);
-            path.push('/');
             rest = below;
         }
         let mut characters = rest.chars().peekable();
@@ -90,11 +94,16 @@ pub(super) fn leading(
 ) -> Option<(Known, Option<Change>)> {
     let home = envelope.source.home_dir.as_str();
     let rules = envelope.local_cli_rules.as_ref()?;
+    let stamp = envelope.source.execution_environment.as_ref();
+    let homes = [
+        rules.env.get("HOME"),
+        stamp.and_then(|stamp| stamp.home.as_ref()),
+    ];
     let mut known = Known {
-        home: rules
-            .env
-            .get("HOME")
-            .is_none_or(|set| set == home)
+        home: homes
+            .into_iter()
+            .flatten()
+            .all(|set| set == home)
             .then(|| home.trim_end_matches('/').to_owned()),
         ..Known::default()
     };
@@ -115,10 +124,15 @@ pub(super) fn leading(
             if !runs_after(text, segment.end, next.start) {
                 return None;
             }
+            let unconditional = !text.get(segment.end..next.start)?.contains(&'&');
+            // A substitution before the change could remove the directory.
+            if unconditional && substituted {
+                return None;
+            }
             let [command, operand] = found.as_slice() else {
                 return None;
             };
-            if command.raw != "cd" {
+            if command.value != "cd" || command.expands {
                 return None;
             }
             let operand = known.path(operand).unwrap_or_else(|| operand.raw.clone());
@@ -142,6 +156,7 @@ pub(super) fn leading(
                 enter,
                 assignments,
                 directory,
+                unconditional,
                 start: segment.start,
                 next: next.start,
             };
@@ -156,7 +171,10 @@ pub(super) fn leading(
             let Some((name, value)) = word.raw.split_once('=') else {
                 continue;
             };
-            if word.substitutions.is_empty() && set_once(text, name) {
+            if word.substitutions.is_empty()
+                && !environment::kept_by_shell(name)
+                && set_once(text, name)
+            {
                 if let Some(value) = known.expand(value) {
                     known.values.insert(name.to_owned(), value);
                 }
@@ -218,9 +236,29 @@ fn runs_after(text: &[char], end: usize, start: usize) -> bool {
     }
 }
 
+/// Whether the name that ends at `end` is part of a path (`./name.sh`,
+/// `~/bin/name`), which no builtin takes as a variable. Arithmetic does read
+/// `1/name++`, so an operator after it counts as a new value.
+fn in_path(text: &[char], before: Option<&char>, end: usize) -> bool {
+    let after = |at: usize| text.get(at).copied();
+    let word = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric());
+    if after(end) == Some('.') && word(after(end + 1)) {
+        return true;
+    }
+    let next = text[end..]
+        .iter()
+        .find(|c| !(c.is_whitespace() || "\"'\\".contains(**c)));
+    before == Some(&'/')
+        && match next {
+            None | Some(';' | '&' | '|') => true,
+            Some('-' | '/') => word(after(end + 1)),
+            Some(c) => c.is_ascii_alphanumeric() || "$~.".contains(*c),
+        }
+}
+
 /// Whether `name` stands in the line once to be set and otherwise only as
-/// `$name` or `${name}`, so no loop, builtin or expansion gives it another
-/// value.
+/// `$name`, `${name}` or part of a path, so no loop, builtin or expansion
+/// gives it another value.
 fn set_once(text: &[char], name: &str) -> bool {
     let name: Vec<char> = name.chars().collect();
     let part = |c: Option<&char>| c.is_some_and(|c| *c == '_' || c.is_ascii_alphanumeric());
@@ -234,7 +272,7 @@ fn set_once(text: &[char], name: &str) -> bool {
         let read = match before {
             Some('$') => true,
             Some('{') => at >= 2 && text[at - 2] == '$' && text.get(end) == Some(&'}'),
-            _ => false,
+            _ => in_path(text, before, end),
         };
         set += usize::from(!read);
     }

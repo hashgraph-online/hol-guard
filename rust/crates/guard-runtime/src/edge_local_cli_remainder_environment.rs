@@ -119,6 +119,46 @@ fn picks_identity(name: &str) -> bool {
                 .any(|part| CREDENTIAL_PARTS.contains(&part) || ENDPOINT_PARTS.contains(&part)))
 }
 
+/// Names a shell gives a value of its own, whatever the line sets them to.
+const KEPT_BY_SHELL: [&str; 27] = [
+    "_",
+    "PWD",
+    "OLDPWD",
+    "DIRSTACK",
+    "RANDOM",
+    "SRANDOM",
+    "SECONDS",
+    "LINENO",
+    "REPLY",
+    "OPTARG",
+    "OPTIND",
+    "OPTERR",
+    "PIPESTATUS",
+    "STATUS",
+    "ARGV",
+    "ARGC",
+    "FUNCNAME",
+    "GROUPS",
+    "UID",
+    "EUID",
+    "GID",
+    "EGID",
+    "PPID",
+    "HISTCMD",
+    "LINES",
+    "COLUMNS",
+    "USERNAME",
+];
+
+/// Whether the shell can give `name` a value the line does not show.
+pub(super) fn kept_by_shell(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    KEPT_BY_SHELL.contains(&upper.as_str())
+        || ["BASH", "ZSH", "EPOCH", "COMP_", "TTY"]
+            .iter()
+            .any(|prefix| upper.starts_with(prefix))
+}
+
 /// Whether setting `name` leaves the program a later step runs, and the
 /// identity it runs under, as they were.
 pub(super) fn ordinary(name: &str) -> bool {

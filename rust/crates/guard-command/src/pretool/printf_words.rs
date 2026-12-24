@@ -18,7 +18,7 @@ pub(super) fn printf_sets_variable(segment: &CommandSegmentV1) -> bool {
 /// Whether the `printf` in `text` may assign a variable: `-v NAME` before the format or `--`,
 /// or a `%n` conversion. Quotes are removed (`"-"v` is `-v`) and redirections dropped wherever
 /// they stand; another leading option, an expanded format or a mixed redirect word counts.
-pub(super) fn printf_assigns(text: &str) -> bool {
+pub fn printf_assigns(text: &str) -> bool {
     let words = shell_words(text);
     let Some(at) = words
         .iter()

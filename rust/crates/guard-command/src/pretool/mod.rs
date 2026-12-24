@@ -116,6 +116,7 @@ mod cursor_session_outputs;
 mod in_process_scope;
 pub mod package_broker;
 pub use curl_reads::bound_curl_read_destinations;
+pub use printf_words::printf_assigns;
 
 /// Whether this host runs Guard's contained execution sink for a read-only
 /// profile. macOS always does; a Linux host only where the bubblewrap probe

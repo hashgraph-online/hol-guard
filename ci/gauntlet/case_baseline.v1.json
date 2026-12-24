@@ -9453,7 +9453,7 @@
    },
    "connector-granted-script-cd-and-variable": {
     "expectation": "allow",
-    "sha256": "42d53878ae1bca340a71a9373c1e781839b2bfa299394e79eb9c86fb4b8e7c06"
+    "sha256": "3ab6a5a56f85e856349c710a0d97222e0ba097e1d09360f5df03be143476b9e2"
    },
    "connector-granted-script-cd-and-variable-reads-secret": {
     "expectation": "block",
