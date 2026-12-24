@@ -350,6 +350,9 @@ export function App() {
   const [queueOrder] = useState(createAnswerOrder);
   const [policyOrder] = useState(createAnswerOrder);
   const [receiptOrder] = useState(createAnswerOrder);
+  /** Goes up when a refresh after a change failed, so the lists are read again without a click. */
+  const [listRetry, setListRetry] = useState(0);
+  const [cigarStopFailed, setCigarStopFailed] = useState(false);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = useState<string | null>(null);
@@ -622,26 +625,22 @@ export function App() {
       view === "policy";
     // Each list has its own retries, so a slow or failing one never holds back the other.
     const stopReceipts = needsReceipts ? keepLoading({
-      load: async (signal) => {
-        const isNewest = receiptOrder.begin();
-        return { items: await fetchReceipts(signal), isNewest };
-      },
-      onLoaded: ({ items, isNewest }) => { if (isNewest()) setReceipts({ kind: "ready", items }); },
+      load: fetchReceipts,
+      order: receiptOrder,
+      onLoaded: (items) => setReceipts({ kind: "ready", items }),
       onFailing: (reason) => { if (reason !== null) setReceipts({ kind: "error", message: reason }); },
     }) : undefined;
     const stopPolicies = needsPolicies ? keepLoading({
-      load: async (signal) => {
-        const isNewest = policyOrder.begin();
-        return { items: await fetchPolicies(signal), isNewest };
-      },
-      onLoaded: ({ items, isNewest }) => { if (isNewest()) setPolicies({ kind: "ready", items }); },
+      load: fetchPolicies,
+      order: policyOrder,
+      onLoaded: (items) => setPolicies({ kind: "ready", items }),
       onFailing: (reason) => { if (reason !== null) setPolicies({ kind: "error", message: reason }); },
     }) : undefined;
     return () => {
       stopReceipts?.();
       stopPolicies?.();
     };
-  }, [view, guardReturns]);
+  }, [view, guardReturns, listRetry]);
 
   useEffect(() => {
     if (view !== "fleet") {
@@ -685,7 +684,9 @@ export function App() {
       const items = await fetchPolicies();
       if (isNewest()) setPolicies({ kind: "ready", items });
     } catch (error) {
-      if (isNewest()) setPolicies({ kind: "error", message: error instanceof Error ? error.message : "Unable to load saved approvals." });
+      if (!isNewest()) return;
+      setPolicies({ kind: "error", message: error instanceof Error ? error.message : "Unable to load saved approvals." });
+      setListRetry((count) => count + 1);
     }
   }, [policyOrder]);
 
@@ -716,21 +717,21 @@ export function App() {
         if (runtimeIsNewest) setRuntime({ kind: "error", message });
         if (queueIsNewest) setRequests({ kind: "error", message });
       }
-      if (!isNewestReceipts()) {
-        // A newer read or a clear already decided what the list shows.
-      } else if (receiptsResult.status === "fulfilled") {
-        setReceipts({ kind: "ready", items: receiptsResult.value });
-      } else if (!requireComplete) {
+      // Only a result that is going to be shown may outdate an older read.
+      if (receiptsResult.status === "fulfilled") {
+        if (isNewestReceipts()) setReceipts({ kind: "ready", items: receiptsResult.value });
+      } else if (!requireComplete && isNewestReceipts()) {
+        setListRetry((count) => count + 1);
         setReceipts({
           kind: "error",
           message: receiptsResult.reason instanceof Error ? receiptsResult.reason.message : "Unable to load local approval history.",
         });
       }
-      if (!isNewestPolicies()) {
-        // A newer read already decided what the list shows.
-      } else if (policiesResult.status === "fulfilled") {
-        setPolicies({ kind: "ready", items: policiesResult.value });
-      } else if (!requireComplete) {
+      // Only a result that is going to be shown may outdate an older read.
+      if (policiesResult.status === "fulfilled") {
+        if (isNewestPolicies()) setPolicies({ kind: "ready", items: policiesResult.value });
+      } else if (!requireComplete && isNewestPolicies()) {
+        setListRetry((count) => count + 1);
         setPolicies({
           kind: "error",
           message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load remembered decisions.",
@@ -1155,6 +1156,8 @@ export function App() {
           </div>
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
+            cigarStopFailed={cigarStopFailed}
+            onCigarStopFailed={setCigarStopFailed}
             requests={requests}
             runtime={runtime}
             receipts={receipts.kind === "ready" ? receipts.items : undefined}

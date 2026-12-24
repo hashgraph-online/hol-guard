@@ -35,12 +35,11 @@ function ContextHomeStatusView(props) {
     ] })
   ] });
 }
-function ContextHomeStatus({ onOpenSettings }) {
+function ContextHomeStatus({ onOpenSettings, stopFailed, onStopFailed }) {
   const [status, setStatus] = reactExports.useState(null);
   const [loading, setLoading] = reactExports.useState(true);
   const [stopping, setStopping] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(false);
-  const [stopFailed, setStopFailed] = reactExports.useState(false);
   const [stopAvailable, setStopAvailable] = reactExports.useState(false);
   const request = reactExports.useRef(null);
   const revision = reactExports.useRef(0);
@@ -59,7 +58,7 @@ function ContextHomeStatus({ onOpenSettings }) {
         setStatus(result);
         setError(false);
         setStopAvailable(running);
-        if (!running) setStopFailed(false);
+        if (!running) onStopFailed(false);
       }
     } catch {
       if (generation === revision.current) {
@@ -69,7 +68,7 @@ function ContextHomeStatus({ onOpenSettings }) {
     } finally {
       if (generation === revision.current) setLoading(false);
     }
-  }, []);
+  }, [onStopFailed]);
   reactExports.useEffect(() => {
     void refresh();
     const visible = () => {
@@ -85,12 +84,12 @@ function ContextHomeStatus({ onOpenSettings }) {
     };
   }, [refresh]);
   reactExports.useEffect(() => {
-    if (!status?.effective_enabled && !status?.job) return;
+    if (!status || !status.effective_enabled && !status.job && !stopFailed) return;
     const timer = window.setTimeout(() => {
       if (!document.hidden) void refresh();
     }, status.job ? 1e3 : 1e4);
     return () => window.clearTimeout(timer);
-  }, [refresh, status]);
+  }, [refresh, status, stopFailed]);
   reactExports.useEffect(() => {
     if (!error || loading || stopping) return;
     const timer = window.setInterval(() => {
@@ -108,7 +107,7 @@ function ContextHomeStatus({ onOpenSettings }) {
     setStopping(true);
     setLoading(false);
     setError(false);
-    setStopFailed(false);
+    onStopFailed(false);
     try {
       const result = await controlContextAssistance("stop", controller.signal);
       if (generation === revision.current) {
@@ -116,10 +115,10 @@ function ContextHomeStatus({ onOpenSettings }) {
         setStopAvailable(Boolean(result.requested_enabled || result.effective_enabled || result.job));
       }
     } catch {
+      onStopFailed(true);
       if (generation === revision.current) {
         setStatus(null);
         setError(true);
-        setStopFailed(true);
       }
     } finally {
       pendingStop.current = false;
@@ -1259,7 +1258,14 @@ function HomeWorkspace(props) {
             onOpenSupplyChain: props.onOpenSupplyChain
           }
         ),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ContextHomeStatus, { onOpenSettings: props.onOpenCigar ?? props.onOpenSettings }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx(
+          ContextHomeStatus,
+          {
+            onOpenSettings: props.onOpenCigar ?? props.onOpenSettings,
+            stopFailed: props.cigarStopFailed,
+            onStopFailed: props.onCigarStopFailed
+          }
+        ),
         dailyStory && /* @__PURE__ */ jsxRuntimeExports.jsxs(
           CollapsibleCard,
           {

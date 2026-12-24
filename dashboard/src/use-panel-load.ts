@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RETRIES_BEFORE_HELP, retryDelaySeconds, withDeadline } from "./use-automatic-retry";
+import { createAnswerOrder, RETRIES_BEFORE_HELP, retryDelaySeconds, withDeadline } from "./use-automatic-retry";
 
 /** A read that has not answered by now is cancelled and counts as failed, so a hung request never stops the loop. */
 const READ_TIMEOUT_MS = 30_000;
@@ -21,12 +21,16 @@ export function failureReason(error: unknown): string {
  * set, and on a growing delay after a failure. `onFailing` hears the reason
  * only once several reads in a row went wrong, and `null` when it is over. At
  * most one read is open at a time: a late or unwanted one is cancelled.
+ *
+ * Share `order` with everything else that fills the same list. An answer or a
+ * failure older than what is shown is then dropped, and the list is read again.
  */
 export function keepLoading<T>(options: {
   load: (signal: AbortSignal) => Promise<T>;
   onLoaded: (value: T) => void;
   onFailing: (reason: string | null) => void;
   everyMs?: number;
+  order?: ReturnType<typeof createAnswerOrder>;
   wait?: Wait;
 }): () => void {
   const wait = options.wait ?? timeouts;
@@ -37,10 +41,15 @@ export function keepLoading<T>(options: {
   const read = async () => {
     const current = new AbortController();
     request = current;
+    const isNewest = options.order?.begin() ?? (() => true);
     try {
       const value = await withDeadline(options.load(current.signal), READ_TIMEOUT_MS);
       if (!alive) return;
       failed = 0;
+      if (!isNewest()) {
+        cancel = wait(() => void read(), retryDelaySeconds(0) * 1000);
+        return;
+      }
       options.onLoaded(value);
       options.onFailing(null);
       if (options.everyMs !== undefined) cancel = wait(() => void read(), options.everyMs);
@@ -48,7 +57,7 @@ export function keepLoading<T>(options: {
       current.abort();
       if (!alive) return;
       failed += 1;
-      if (failed >= RETRIES_BEFORE_HELP) options.onFailing(failureReason(error));
+      if (failed >= RETRIES_BEFORE_HELP && isNewest()) options.onFailing(failureReason(error));
       cancel = wait(() => void read(), retryDelaySeconds(failed - 1) * 1000);
     }
   };

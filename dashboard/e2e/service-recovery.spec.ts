@@ -171,3 +171,21 @@ test("Rules heals by itself when only its own list keeps failing", async ({ page
   await expect(page.getByText(/Request failed with 500/)).toHaveCount(0, { timeout: 15_000 });
   expect(reads).toBe(4);
 });
+
+test("the warning that CIGAR may still be on outlives an outage", async ({ page }) => {
+  test.setTimeout(120_000);
+  let away = false;
+  await routeGuard(page, () => away);
+  await page.route("**/v1/context-assistance/stop", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await page.goto(`/?${DAEMON}`);
+  const warning = page.getByText("Guard could not confirm that CIGAR is off.");
+  await page.getByRole("button", { name: "Turn off CIGAR" }).click({ timeout: 20_000 });
+  await expect(warning).toBeVisible();
+
+  away = true;
+  await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 45_000 });
+  await expect(warning).toHaveCount(0);
+  away = false;
+  await expect(page.getByTestId("service-recovery-panel")).toHaveCount(0, { timeout: 35_000 });
+  await expect(warning).toBeVisible({ timeout: 15_000 });
+});
