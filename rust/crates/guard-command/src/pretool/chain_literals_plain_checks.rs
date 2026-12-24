@@ -110,3 +110,96 @@ pub(super) fn spells_files(word: &str) -> bool {
         (None, _) => matches!(character, '?' | '*' | '['),
     })
 }
+
+/// Whether a line of an unquoted heredoc body, which the shell expands before
+/// the program reads it, can set no name: it reads names as `$name` or
+/// `${name}`, or runs commands, whose settings stay in a shell of their own.
+/// `${name:=value}`, `$((name=1))` and zsh's `$other[name=1]` set one. A line
+/// that ends in a backslash takes in the next, the delimiter included.
+pub(super) fn only_reads_names(line: &str) -> bool {
+    let name = |character: char| character.is_ascii_alphanumeric() || character == '_';
+    let mut left = line;
+    while let Some(at) = left.find(['\\', '$']) {
+        let after = &left[at + 1..];
+        if left[at..].starts_with('\\') {
+            let Some(escaped) = after.chars().next() else {
+                return false;
+            };
+            left = &after[escaped.len_utf8()..];
+            continue;
+        }
+        let (braced, inside) = match after.strip_prefix('{') {
+            Some(inside) => (true, inside),
+            None => (false, after),
+        };
+        let read = inside.trim_start_matches(name);
+        let rest = match read.strip_prefix('}') {
+            Some(rest) if braced && read.len() < inside.len() => rest,
+            _ if braced => return false,
+            _ if read.len() < inside.len() => read,
+            // `$?`, `$#`, `$@` and the like read a value the shell keeps.
+            _ if read.starts_with(['?', '#', '@', '*', '!', '$', '-']) => {
+                let rest = &read[1..];
+                if rest.starts_with(name) {
+                    return false;
+                }
+                rest
+            }
+            _ if read.is_empty()
+                || read.starts_with([' ', '\t', '"', '\'', '.', ',', '/', ')']) =>
+            {
+                read
+            }
+            _ if read.starts_with('(') && !read.starts_with("((") => read,
+            _ => return false,
+        };
+        if rest.starts_with('[') {
+            return false;
+        }
+        left = rest;
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::only_reads_names;
+
+    #[test]
+    fn a_heredoc_line_may_read_names_and_run_commands() {
+        for line in [
+            "plain text",
+            "cost: $5.00, $ 5 and $",
+            "at $DIR/a and ${DIR}/b",
+            "$(date) and `date`",
+            "\\${D:=x} and \\\\",
+            "status $? of $# in $$",
+            "a[1] and {b}",
+        ] {
+            assert!(only_reads_names(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_heredoc_line_that_may_set_a_name_is_refused() {
+        for line in [
+            "${D:=x}",
+            "${(P)N::=x}",
+            "${!N:=x}",
+            "$((D=6))",
+            "$[D=6]",
+            "$a[D=6]",
+            "${a}[D=6]",
+            "$1[D=6]",
+            "$*[D=6]",
+            "$#a[D=6]",
+            "$=a[D=6]",
+            "$+a[D=6]",
+            "\\\\${D:=x}",
+            "$(printf ${D:=x})",
+            "ends in \\",
+        ] {
+            assert!(!only_reads_names(line), "{line}");
+        }
+    }
+}

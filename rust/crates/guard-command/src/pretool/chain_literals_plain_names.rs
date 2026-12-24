@@ -17,7 +17,7 @@
 //! the shell expands, and no other word of the text mentions it.
 use super::super::shell_variable::ordinary_shell_variable;
 use super::plain_checks::{
-    changes_splitting, home_is_unchanged, only_read, plain, reads_as_written,
+    changes_splitting, home_is_unchanged, only_read, only_reads_names, plain, reads_as_written,
 };
 use super::plain_steps::Steps;
 use regex::Regex;
@@ -424,9 +424,7 @@ impl<'a> Reader<'a> {
                 }
                 let end = rest.find('\n').map_or(rest.len(), |found| found + 1);
                 let line = rest[..end].trim_end_matches('\n');
-                // The next line belongs to this one, the delimiter included.
-                let slashes = line.len() - line.trim_end_matches('\\').len();
-                if !heredoc.literal && slashes % 2 == 1 {
+                if !heredoc.literal && !only_reads_names(line) {
                     return None;
                 }
                 let line = if heredoc.tabs {

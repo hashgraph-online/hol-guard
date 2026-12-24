@@ -187,6 +187,8 @@ fn a_name_whose_value_is_in_doubt_keeps_its_spelling() {
         "D=a; ls $'$D' $D",
         "D=a; ls \"$D",
         "D=a; cat <<E\n$D",
+        "D=a; cat <<E\n${(P)N::=b}\nE\nls $D",
+        "D=a; cat <<E\n$N[$M]\nE\nls $D",
     ] {
         assert_eq!(written_out(text, HOME), None, "{text}");
     }
@@ -291,6 +293,8 @@ fn a_destructive_step_behind_a_plain_name_stays_blocked() {
         "PY=./tools/a.py; . ./env.sh; $PY x",
         "A=echo; N=$(printf '\\101'); printf -v \"$N\" '%s' rm; $A -rf ~/Documents",
         "A=echo; N=$(printf '\\101'); read -r \"$N\" <<< rm; $A -rf ~/Documents",
+        "A=echo; N=$(printf '\\101'); : <<E\n${(P)N::=rm}\nE\n$A -rf ~/Documents",
+        "A=echo; N=$(printf '\\101'); cat <<E\n${!N:=rm}\nE\n$A -rf ~/Documents",
         "P=/srv/bin; PATH=$P:$PATH; python3 a.py",
         "R=~/tools/.rig/bin/rig; $R run web-1 'uptime'; D=~/Documents; rm -rf $D",
         "V=~/tools/bin/python; V=./other; $V -m pytest",
