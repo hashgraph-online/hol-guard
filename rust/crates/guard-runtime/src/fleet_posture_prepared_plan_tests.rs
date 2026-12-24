@@ -323,3 +323,144 @@ fn nonstarting_wire_requires_removal_for_new_key_replacement() {
     bad["gone"] = json!([]);
     assert!(decode(&bad).is_err());
 }
+
+fn sorted_prior_rows(count: usize) -> BTreeMap<String, Map<String, Value>> {
+    (0..count)
+        .map(|index| {
+            let row = item(index, index);
+            (item_key(&row), row)
+        })
+        .collect()
+}
+
+fn changed_sources<'a>(
+    rows: impl Iterator<Item = (&'a String, &'a Map<String, Value>)>,
+) -> BTreeMap<String, Map<String, Value>> {
+    rows.map(|(key, row)| {
+        let mut row = row.clone();
+        row.insert("source".to_owned(), json!("user"));
+        assert_eq!(item_key(&row), *key);
+        (key.clone(), row)
+    })
+    .collect()
+}
+
+#[test]
+fn nonstarting_wire_rejects_a_removal_suffix_that_cannot_follow_its_prefix() {
+    let rows = sorted_prior_rows(MAX_ITEMS_PER_SYNC + 2);
+    let prior: Map<String, Value> = rows
+        .iter()
+        .map(|(key, row)| (key.clone(), tracked(row)))
+        .collect();
+    let current = changed_sources(rows.iter().take(1));
+    let last = json!({"fullStreaming":false,"fullSentAt":iso(NOW).unwrap()});
+    let last = last.as_object().unwrap();
+    let request = Request {
+        current: &current,
+        previous: Some(prior.clone()),
+        last: Some(last),
+        force_full: false,
+        detail: true,
+        now: NOW,
+    };
+    let wire = request.prepare().to_wire().unwrap();
+    let decode = |value: &Value| {
+        PreparedPlan::from_wire(value, Some(last), Some(prior.clone()), false, true, NOW)
+    };
+    let prepared = decode(&wire).unwrap();
+    assert_same(
+        &request.plan(MAX_ITEMS_PER_SYNC),
+        &prepared.plan(MAX_ITEMS_PER_SYNC),
+        Some(&prior),
+    );
+    assert_eq!(wire["gone_count"], json!(MAX_ITEMS_PER_SYNC + 1));
+
+    let mut bad = wire;
+    // Carry indices 2..=251 instead of the real 1..=250. There is
+    // no possible omitted removal after the carried prefix.
+    for entry in bad["gone"].as_array_mut().unwrap() {
+        entry["prior_index"] = json!(entry["prior_index"].as_u64().unwrap() + 1);
+    }
+    assert!(decode(&bad).is_err());
+}
+
+#[test]
+fn nonstarting_wire_rejects_a_retained_change_suffix_that_cannot_follow_its_prefix() {
+    let rows = sorted_prior_rows(MAX_ITEMS_PER_SYNC + 1);
+    let prior: Map<String, Value> = rows
+        .iter()
+        .map(|(key, row)| (key.clone(), tracked(row)))
+        .collect();
+    let current = changed_sources(rows.iter());
+    let last = json!({"fullStreaming":false,"fullSentAt":iso(NOW).unwrap()});
+    let last = last.as_object().unwrap();
+    let request = Request {
+        current: &current,
+        previous: Some(prior.clone()),
+        last: Some(last),
+        force_full: false,
+        detail: true,
+        now: NOW,
+    };
+    let wire = request.prepare().to_wire().unwrap();
+    let decode = |value: &Value| {
+        PreparedPlan::from_wire(value, Some(last), Some(prior.clone()), false, true, NOW)
+    };
+    let prepared = decode(&wire).unwrap();
+    assert_same(
+        &request.plan(MAX_ITEMS_PER_SYNC),
+        &prepared.plan(MAX_ITEMS_PER_SYNC),
+        Some(&prior),
+    );
+    assert_eq!(wire["changed_count"], json!(MAX_ITEMS_PER_SYNC + 1));
+
+    let mut bad = wire;
+    // The missing retained change sorts before this carried prefix.
+    bad["changed"] = json!(current
+        .iter()
+        .skip(1)
+        .map(|(key, row)| json!({"key":key,"item":row}))
+        .collect::<Vec<_>>());
+    assert!(decode(&bad).is_err());
+}
+
+#[test]
+fn nonstarting_wire_rejects_suffixes_that_require_the_same_last_prior_key() {
+    let rows = sorted_prior_rows(2 * (MAX_ITEMS_PER_SYNC + 1));
+    let prior: Map<String, Value> = rows
+        .iter()
+        .map(|(key, row)| (key.clone(), tracked(row)))
+        .collect();
+    let current = changed_sources(rows.iter().skip(MAX_ITEMS_PER_SYNC + 1));
+    let last = json!({"fullStreaming":false,"fullSentAt":iso(NOW).unwrap()});
+    let last = last.as_object().unwrap();
+    let request = Request {
+        current: &current,
+        previous: Some(prior.clone()),
+        last: Some(last),
+        force_full: false,
+        detail: true,
+        now: NOW,
+    };
+    let wire = request.prepare().to_wire().unwrap();
+    let decode = |value: &Value| {
+        PreparedPlan::from_wire(value, Some(last), Some(prior.clone()), false, true, NOW)
+    };
+    let prepared = decode(&wire).unwrap();
+    assert_same(
+        &request.plan(MAX_ITEMS_PER_SYNC),
+        &prepared.plan(MAX_ITEMS_PER_SYNC),
+        Some(&prior),
+    );
+    assert_eq!(wire["changed_count"], json!(MAX_ITEMS_PER_SYNC + 1));
+    assert_eq!(wire["gone_count"], json!(MAX_ITEMS_PER_SYNC + 1));
+
+    let mut bad = wire;
+    // Move the carried gone prefix from 0..249 to 1..250.
+    // Both omitted entries can separately use the last prior key, but
+    // neither can use prior index zero. They cannot both use the last key.
+    for entry in bad["gone"].as_array_mut().unwrap() {
+        entry["prior_index"] = json!(entry["prior_index"].as_u64().unwrap() + 1);
+    }
+    assert!(decode(&bad).is_err());
+}

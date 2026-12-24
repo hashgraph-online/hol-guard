@@ -263,6 +263,7 @@ impl PreparedPlan {
         }
         let mut previous_key: Option<&str> = None;
         let mut new_keys = 0usize;
+        let mut changed_keys = HashSet::new();
         for entry in &wire.changed {
             let key = entry.key.as_str();
             if previous_key.is_some_and(|last| last >= key)
@@ -290,6 +291,7 @@ impl PreparedPlan {
             } else {
                 new_keys += 1;
             }
+            changed_keys.insert(key);
             previous_key = Some(key);
         }
         if wire.detail {
@@ -301,6 +303,35 @@ impl PreparedPlan {
                 || new_count - new_keys > wire.changed_count - wire.changed.len()
             {
                 return Err(INVALID);
+            }
+
+            // The omitted portions are sorted suffixes, not arbitrary slots.
+            // A prior key cannot supply both a removal and a retained change.
+            let omitted_gone = wire.gone_count - wire.gone.len();
+            let omitted_retained =
+                wire.changed_count - wire.changed.len() - (new_count - new_keys);
+            if omitted_gone != 0 || omitted_retained != 0 {
+                let (mut can_gone, mut can_change, mut either) = (0usize, 0usize, 0usize);
+                for (index, key) in self.prior_keys.iter().enumerate() {
+                    let key = key.as_str();
+                    let gone = previous_index.is_none_or(|last| last < index)
+                        && !reset.contains(&index)
+                        && !changed_keys.contains(key);
+                    let change = previous_key.is_none_or(|last| last < key)
+                        && !gone_keys.contains(key)
+                        && (!starting || reset.contains(&index));
+                    can_gone += usize::from(gone);
+                    can_change += usize::from(change);
+                    either += usize::from(gone || change);
+                }
+                // In addition to each separate capacity, the union must
+                // fit both suffixes without using any prior key twice.
+                if omitted_gone > can_gone
+                    || omitted_retained > can_change
+                    || omitted_gone + omitted_retained > either
+                {
+                    return Err(INVALID);
+                }
             }
         }
         Ok(())
