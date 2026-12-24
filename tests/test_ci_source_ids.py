@@ -463,6 +463,7 @@ def test_only_builds_that_date_their_files_keep_records(tmp_path: Path) -> None:
     assert not any((plain / "deps").iterdir())
     # The other builds do not date their files, so Cargo has to rebuild it all.
     assert set(compiler_state.DATED) == {
+        "clippy",
         "evaluators",
         "runtime",
         "macos-runtime",
