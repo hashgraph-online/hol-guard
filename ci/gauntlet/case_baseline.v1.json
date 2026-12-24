@@ -2796,6 +2796,10 @@
      }
     ]
    },
+   "omp-native-shell-missing-python-env-listing": {
+    "expectation": "allow",
+    "sha256": "4688e1a345559b21a869a3aba1d9a0604cc9f2e41efa2dd5d38809037cdb4d73"
+   },
    "omp-native-shell-grep-clone-local-config": {
     "expectation": "allow",
     "sha256": "d637aed7cdf4598dfc37fd44e815c3728b41a38b69df8c22526502a41e8c5f20",
@@ -9980,6 +9984,14 @@
    {
     "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
     "reason": "the plan and sibling reads compare the whole path, not its ending"
+   },
+   {
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
+    "reason": "say pytest cache in the prompt"
+   },
+   {
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
+    "reason": "say pytest cache in the prompt"
    }
   ]
  }
