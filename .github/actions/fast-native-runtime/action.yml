@@ -22,12 +22,26 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Stage trust bindings the native build embeds
+    - name: Stage trust bindings and choose the compiler state
       id: tools
       shell: bash
+      env:
+        EVALUATORS: ${{ inputs.evaluators }}
+        DARWIN: ${{ inputs.darwin }}
       run: |
         python=$(command -v python || command -v python3)
-        echo "python=$python" >> "$GITHUB_OUTPUT"
+        family=runtime
+        directory=rust/target/release
+        if [ "$EVALUATORS" = true ]; then family=evaluators; fi
+        if [ "$DARWIN" = true ]; then
+          family=macos-runtime
+          directory=rust/target/aarch64-apple-darwin/release
+        fi
+        {
+          echo "python=$python"
+          echo "family=$family"
+          echo "directory=$directory"
+        } >> "$GITHUB_OUTPUT"
         "$python" scripts/refresh_extension_artifacts.py --trust-only
     # The compiler checks what it reuses, so older state is safe. Main builds its
     # state from nothing, so files for removed dependencies never pile up.
@@ -37,8 +51,8 @@ runs:
       if: inputs.save-state != 'true'
       uses: ./.github/actions/restore-compiler-state
       with:
-        family: ${{ inputs.darwin == 'true' && 'macos-runtime' || inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
-        directory: ${{ inputs.darwin == 'true' && 'rust/target/aarch64-apple-darwin/release' || 'rust/target/release' }}
+        family: ${{ steps.tools.outputs.family }}
+        directory: ${{ steps.tools.outputs.directory }}
         second-family: ${{ inputs.darwin == 'true' && 'macos-runtime-build-tools' || '' }}
         second-directory: ${{ inputs.darwin == 'true' && 'rust/target/release' || '' }}
     - name: Install pinned Rust toolchain
@@ -77,8 +91,8 @@ runs:
       if: inputs.save-state == 'true'
       uses: ./.github/actions/save-compiler-state
       with:
-        family: ${{ inputs.darwin == 'true' && 'macos-runtime' || inputs.evaluators == 'true' && 'evaluators' || 'runtime' }}
-        directory: ${{ inputs.darwin == 'true' && 'rust/target/aarch64-apple-darwin/release' || 'rust/target/release' }}
+        family: ${{ steps.tools.outputs.family }}
+        directory: ${{ steps.tools.outputs.directory }}
     - name: Save the compiler state of the macOS build tools
       if: inputs.save-state == 'true' && inputs.darwin == 'true'
       uses: ./.github/actions/save-compiler-state

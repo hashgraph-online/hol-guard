@@ -138,7 +138,7 @@ def build_from_state(
 def bundle_for_a_mac(root: Path, environment: Mapping[str, str]) -> int:
     """Compile the mark tests too, and put both bundles where a host build leaves the runtime."""
     with tempfile.TemporaryFile("w+", encoding="utf-8") as messages:
-        outcome = run(mark_tests_command(), root, environment, messages)
+        outcome = build_from_state(mark_tests_command(), root, environment, messages)
         if outcome.code != 0:
             return outcome.code
         messages.seek(0)

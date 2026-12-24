@@ -66,10 +66,28 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
     assert not any("OPT_LEVEL" in name or "opt-level" in value for name, value in changed.items())
 
 
+@pytest.mark.parametrize(
+    ("evaluators", "darwin", "family", "directory"),
+    [
+        ("false", "false", "runtime", "rust/target/release"),
+        ("true", "false", "evaluators", "rust/target/release"),
+        ("false", "true", "macos-runtime", "rust/target/aarch64-apple-darwin/release"),
+    ],
+)
+def test_each_build_has_its_own_compiler_state(
+    tmp_path: Path, evaluators: str, darwin: str, family: str, directory: str
+) -> None:
+    step = next(step for step in composite_action_steps("fast-native-runtime") if step.get("id") == "tools")
+    assert step["env"] == {"EVALUATORS": "${{ inputs.evaluators }}", "DARWIN": "${{ inputs.darwin }}"}
+    script = step["run"].replace('"$python" scripts/refresh_extension_artifacts.py --trust-only', "")
+    output = tmp_path / "output"
+    environment = {**os.environ, "EVALUATORS": evaluators, "DARWIN": darwin, "GITHUB_OUTPUT": str(output)}
+    subprocess.run(["bash", "-euo", "pipefail", "-c", script], env=environment, check=True)
+    chosen = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+    assert (chosen["family"], chosen["directory"]) == (family, directory)
+
+
 def test_main_saves_the_state_that_pull_requests_restore() -> None:
-    family = "== 'true' && 'evaluators' || 'runtime' }}"
-    action = (ROOT / ".github/actions/fast-native-runtime/action.yml").read_text(encoding="utf-8")
-    assert action.count(family) == 2
     steps = composite_action_steps("fast-native-runtime")
     # The macOS runtime's build tools have a second state.
     restored, saved = (
@@ -79,6 +97,7 @@ def test_main_saves_the_state_that_pull_requests_restore() -> None:
     ((condition, inputs),) = restored
     assert condition == "inputs.save-state != 'true'"
     first = {name: inputs[name] for name in ("family", "directory")}
+    assert first == {name: f"${{{{ steps.tools.outputs.{name} }}}}" for name in first}
     second = {name: inputs[f"second-{name}"] for name in first}
     assert saved[0] == (condition.replace("!=", "=="), first)
     assert saved[1][0] == "inputs.save-state == 'true' && inputs.darwin == 'true'"
