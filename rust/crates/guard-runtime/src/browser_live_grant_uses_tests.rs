@@ -125,3 +125,13 @@ fn a_grant_saved_again_does_not_take_the_older_ones_time() {
         1
     );
 }
+
+/// The table and its first row are two writes, so a stop between them leaves a table with no row.
+#[test]
+fn a_start_that_was_never_noted_is_noted_later() {
+    let store = Connection::open_in_memory().expect("store");
+    store.execute_batch(CREATE).expect("table");
+    assert!(!super::started(&store).expect("started"));
+    super::super::prepare(&store).expect("prepare");
+    assert!(super::started(&store).expect("started"));
+}

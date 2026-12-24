@@ -99,3 +99,20 @@ fn numbers_and_flags_stay_plain_json() {
         Some(arguments)
     );
 }
+
+/// An address on an approval card names the page, not what its values carry.
+#[test]
+fn an_address_keeps_no_user_name_query_value_or_fragment() {
+    let arguments = serde_json::json!({
+        "url": "https://ann:blue@shop.example.test/orders?state=heron#at-heron",
+        "tabs": ["https://shop.example.test/a?q=heron"],
+        "note": "see the orders page",
+    });
+    let kept =
+        guard_command::redacted_tool_input(arguments.as_object().unwrap(), &PathEnv::default())
+            .expect("redacted");
+    let text = kept.to_string();
+    assert!(!text.contains("heron") && !text.contains("blue"), "{text}");
+    assert!(text.contains("shop.example.test/orders"), "{text}");
+    assert_eq!(kept["note"], "see the orders page");
+}

@@ -224,8 +224,8 @@ Guard keeps a short record of each browser session on this computer for 30 days:
 browser, the first and last time, and how often each step happened on each site. It keeps no page
 address beyond the site, no page text, no file name and nothing that was typed. Guard sends none of it.
 
-**History as text** holds the whole list for you to copy, and **Forget this history** removes it. A
-session driven by shell commands, such as a Playwright script, has no record.
+**History as text** holds the 100 latest sessions for you to copy, and **Forget this history** removes
+all of it. Guard keeps at most 2,000 sessions, and at most 500 different steps in each. A session driven by shell commands, such as a Playwright script, has no record.
 
 ### When a session ends
 

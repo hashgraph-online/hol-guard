@@ -3,7 +3,7 @@ use serde_json::Value;
 
 use super::{
     add, count, drop_expired, forget, forgotten_ms, sessions, Outcome, Session, KEPT_SECONDS,
-    MAX_LISTED,
+    MAX_LISTED, MAX_SESSIONS, MAX_STEPS,
 };
 
 const NOW: i64 = 1_900_000_000;
@@ -193,4 +193,55 @@ fn forgetting_leaves_when_it_happened() {
     forget(&store, NOW).expect("forget");
     forget(&store, NOW + 5).expect("again");
     assert_eq!(forgotten_ms(&store).expect("marker"), Some(NOW + 5));
+}
+
+#[test]
+fn a_session_keeps_a_bounded_number_of_steps() {
+    let store = store();
+    let own = session("s", "mcp");
+    for number in 0..MAX_STEPS + 5 {
+        took(&store, own, "open", &format!("s{number}.example"), NOW);
+    }
+    // A step already listed is still counted.
+    took(&store, own, "open", "s0.example", NOW + 1);
+    let rows: i64 = store
+        .query_row("select count(*) from browser_session_steps", [], |row| {
+            row.get(0)
+        })
+        .expect("steps");
+    assert_eq!(rows, MAX_STEPS);
+    let times: i64 = store
+        .query_row(
+            "select times from browser_session_steps where site = 's0.example'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("times");
+    assert_eq!(times, 2);
+}
+
+#[test]
+fn the_sessions_used_longest_ago_make_room() {
+    let store = store();
+    for number in 0..MAX_SESSIONS + 3 {
+        let key = format!("s{number}");
+        took(
+            &store,
+            session(&key, "mcp"),
+            "open",
+            "a.example",
+            NOW + number,
+        );
+    }
+    let kept = |table: &str| -> (i64, i64) {
+        store
+            .query_row(
+                &format!("select count(*), sum(session_key in ('s0', 's1', 's2')) from {table}"),
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("rows")
+    };
+    assert_eq!(kept("browser_session_history"), (MAX_SESSIONS, 0));
+    assert_eq!(kept("browser_session_steps"), (MAX_SESSIONS, 0));
 }

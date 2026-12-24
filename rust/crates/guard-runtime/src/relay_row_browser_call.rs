@@ -5,8 +5,9 @@
 //! envelope (`approval_browser_card.rs`); without them a relayed browser call had no card, and
 //! `hol-guard browser asks` never listed it. Prompted and silent rows both go through here.
 //!
-//! The arguments are redacted as a hook payload's are. A value typed into a field the decision
-//! named as secret is dropped whole, since its text need not look like a secret.
+//! The arguments are redacted as a hook payload's are, and an address keeps no user name, query
+//! value or fragment. The value a typing step enters is dropped whole: its text need not look like
+//! a secret, and a call can name a password field by nothing but a reference.
 
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
@@ -41,7 +42,10 @@ pub(crate) fn name_call(
         return;
     };
     let mut arguments = arguments.clone();
-    if intent.get("secret_kind").is_some_and(Value::is_string) {
+    let filed = driver_server(&server, &tool, metadata).to_owned();
+    if intent.get("secret_kind").is_some_and(Value::is_string)
+        || crate::browser_live::call::step(Some(&filed), &tool, &arguments, "act") == "type"
+    {
         arguments.values_mut().for_each(drop_typed_values);
         drop_typed_keys(&mut arguments);
     }
@@ -53,10 +57,7 @@ pub(crate) fn name_call(
         return;
     };
     envelope.insert("tool_name".to_owned(), json!(tool));
-    envelope.insert(
-        "mcp_server".to_owned(),
-        json!(driver_server(&server, &tool, metadata)),
-    );
+    envelope.insert("mcp_server".to_owned(), json!(filed));
     envelope.insert("mcp_tool".to_owned(), json!(tool));
     // Arguments that cannot be redacted are not stored.
     if let Some(redacted) = redacted {

@@ -40,12 +40,12 @@ pub(super) fn silent_review(
         risk_summary: "MCP tool call requires review.".to_owned(),
         browser_intent: None,
     });
-    let arguments = plain
-        .params
-        .get("arguments")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let arguments = match plain.params.get("arguments") {
+        Some(Value::Object(arguments)) => arguments.clone(),
+        // Some clients send the arguments as JSON text, which the decision reads too.
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
+        _ => Map::new(),
+    };
     match filed.browser_intent {
         // The decision already scoped it to the page and session it judged.
         Some(intent) => projection.browser_intent = Some(intent.clone()),

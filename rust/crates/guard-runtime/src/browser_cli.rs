@@ -91,7 +91,9 @@ fn state_command(argv: &[String]) -> bool {
         // `browser-state` reads these flags anywhere, so skip them to find the command word.
         if word == "--guard-home" {
             words.next();
-        } else if !(word.starts_with("--guard-home=") || word == "--json" || word == "--yes") {
+        } else if !(word.starts_with("--guard-home=")
+            || matches!(word.as_str(), "--json" | "--yes" | "--forget"))
+        {
             return STATE_COMMANDS.contains(&word.as_str());
         }
     }

@@ -126,6 +126,9 @@ pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
     }
     if !has_table(connection, "browser_grant_uses")? {
         connection.execute_batch(grant_uses::CREATE)?;
+    }
+    // On its own, so a start that failed once is noted by the next caller.
+    if !grant_uses::started(connection)? {
         grant_uses::start(connection, now_unix())?;
     }
     Ok(())

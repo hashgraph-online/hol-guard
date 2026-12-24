@@ -96,3 +96,21 @@ fn a_silent_row_keeps_the_risk_only_the_decision_found() {
         assert_eq!(count, 1, "{wanted} in {filed:?}");
     }
 }
+
+/// Some clients send a call's arguments as JSON text. The row names them as it does an object's.
+#[test]
+fn arguments_sent_as_json_text_are_named_on_the_row() {
+    let mut blocked = blocked_click(Some(json!({
+        "mcp_server_name": "playwright",
+        "mcp_tool_name": "browser_click",
+        "target_origin": "https://shop.example.test",
+    })));
+    let text = json!({"element": "Add to cart", "ref": "e4"}).to_string();
+    blocked["params"]["arguments"] = json!(text);
+    blocked["arguments"] = json!({"format": "json", "text": text});
+    let item = composed(&blocked).unwrap().expect("a row");
+    assert_eq!(
+        item["action_envelope_json"]["raw_payload_redacted"]["tool_input"]["element"],
+        "Add to cart"
+    );
+}

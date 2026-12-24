@@ -304,7 +304,9 @@ impl GuardBrowser {
 
     fn launch(&self) -> io::Result<Running> {
         let profile = Profile::create(&self.root)?;
-        crate::cloud_actions_host_apply::files::private_dir(&profile.folder.join(HOLDING))?;
+        let holding = profile.folder.join(HOLDING);
+        crate::cloud_actions_host_apply::files::private_dir(&holding)?;
+        crate::browser_relay_download::holding(&holding);
         let arguments = chrome_arguments(&profile.folder, has_display(&self.environment));
         let mut process = process::Chrome::spawn(&self.chrome, &arguments, &self.environment)?;
         match wait_for_socket(&profile.folder, &mut process) {

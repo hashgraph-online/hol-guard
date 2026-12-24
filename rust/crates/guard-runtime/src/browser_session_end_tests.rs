@@ -116,3 +116,9 @@ fn the_ended_session_leaves_the_strip_and_its_pairing() {
         .expect("count");
     assert_eq!(paused, 1);
 }
+
+#[test]
+fn an_ended_session_says_which_grants_are_left() {
+    let answer = crate::browser_session_end::ended(&[Some(1), None, Some(1)]);
+    assert_eq!(answer.body, json!({"grants_removed": 2, "grants_left": 1}));
+}

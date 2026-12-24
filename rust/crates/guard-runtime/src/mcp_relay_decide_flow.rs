@@ -91,6 +91,7 @@ fn decide_once(
         .map(Connection::unchecked_transaction)
         .transpose()
         .map_err(|_| store::STORE_UNREADABLE)?;
+    live::forget_lists(connection.as_deref())?;
     let mut audit = Vec::new();
     let resolved = resolve(
         request,

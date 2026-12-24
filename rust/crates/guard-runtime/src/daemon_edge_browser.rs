@@ -215,10 +215,11 @@ pub(super) fn serve(
             live::stopped(&stop, &cleared)
         }
         Some(Some(Step::SessionEnded(grants))) => {
-            let cleared = grants
+            let cleared: Vec<_> = grants
                 .iter()
-                .map(|grant| clear(&routes::clear_filters(grant)));
-            crate::browser_session_end::ended(cleared.flatten().sum())
+                .map(|grant| clear(&routes::clear_filters(grant)))
+                .collect();
+            crate::browser_session_end::ended(&cleared)
         }
         Some(Some(Step::ForgetDevice(forget))) => {
             let cleared: Vec<_> = forget

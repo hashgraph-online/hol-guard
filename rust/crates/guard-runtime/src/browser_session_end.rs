@@ -8,7 +8,7 @@
 //!
 //! | Route                       | Method | Body                   | Answer                 |
 //! | --------------------------- | ------ | ---------------------- | ---------------------- |
-//! | `/v1/browser/session/ended` | POST   | `{"session": "<id>"}`  | `{"grants_removed": n}` |
+//! | `/v1/browser/session/ended` | POST   | `{"session": "<id>"}`  | `{"grants_removed": n, "grants_left": n}` |
 //!
 //! It needs no proof: it only takes permissions away, and only the session's own relay knows its
 //! random id. A relay that is killed never says goodbye. Its grants then stay listed until they
@@ -57,9 +57,13 @@ pub(crate) fn grants(
     Ok(grants)
 }
 
-/// The answer once the edge has cleared them.
-pub(crate) fn ended(removed: i64) -> RouteAnswer {
-    ok(json!({ "grants_removed": removed }))
+/// The answer once the edge has tried to clear them. A grant that could not be cleared is counted
+/// as left; it covers no later session.
+pub(crate) fn ended(cleared: &[Option<i64>]) -> RouteAnswer {
+    ok(json!({
+        "grants_removed": cleared.iter().flatten().sum::<i64>(),
+        "grants_left": cleared.iter().filter(|cleared| cleared.is_none()).count(),
+    }))
 }
 
 fn of_session(context: &BrowserContext<'_>, session: &str) -> Result<Vec<LiveGrant>, RouteAnswer> {

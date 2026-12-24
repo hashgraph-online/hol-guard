@@ -364,7 +364,7 @@ fn an_ended_session_loses_its_own_grants_only() {
     let path = "/v1/browser/session/ended";
     let answer = edge.call("POST", path, json!({"session": session}), &clear);
     assert_eq!(answer.status, 200);
-    assert_eq!(answer.body, json!({"grants_removed": 1}));
+    assert_eq!(answer.body, json!({"grants_removed": 1, "grants_left": 0}));
     assert_eq!(*cleared.borrow(), [json!([ended])]);
     for wrong in [
         json!({}),

@@ -70,6 +70,15 @@ pub(crate) fn used_soon<S: Into<String>>(
     });
 }
 
+/// Whether the row that says since when uses are kept is there.
+pub(super) fn started(connection: &Connection) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "select exists (select 1 from browser_grant_uses where harness = '' and selector = '')",
+        [],
+        |row| row.get(0),
+    )
+}
+
 /// Notes since when uses are kept, once.
 pub(super) fn start(connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
     connection.execute(

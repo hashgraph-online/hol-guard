@@ -25,6 +25,12 @@ use serde_json::{json, Value};
 pub(crate) const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
 /// The most sessions one answer lists.
 pub(crate) const MAX_LISTED: usize = 100;
+/// The most sessions kept. The page an agent opens decides none of it, but an agent can start any
+/// number of sessions.
+pub(crate) const MAX_SESSIONS: i64 = 2_000;
+/// The most different steps one session keeps. A step past it is not listed; one already listed is
+/// still counted.
+pub(crate) const MAX_STEPS: i64 = 500;
 
 pub(super) const CREATE: &str = "create table if not exists browser_session_history (
     session_key text primary key,
@@ -90,6 +96,7 @@ pub(crate) fn add(
     now_unix: i64,
 ) -> rusqlite::Result<()> {
     drop_expired(connection, now_unix)?;
+    drop_oldest(connection, session.key)?;
     let blocked = matches!(outcome, Outcome::Blocked);
     connection.execute(
         "insert into browser_session_history \
@@ -110,10 +117,18 @@ pub(crate) fn add(
     if let Outcome::Took { step, site } = outcome {
         connection.execute(
             "insert into browser_session_steps (session_key, step, site, times, last_unix) \
-             values (?1, ?2, ?3, 1, ?4) \
+             select ?1, ?2, ?3, 1, ?4 where exists (select 1 from browser_session_steps \
+             where session_key = ?1 and step = ?2 and site = ?3) or \
+             (select count(*) from browser_session_steps where session_key = ?1) < ?5 \
              on conflict (session_key, step, site) do update set times = times + 1, \
              last_unix = excluded.last_unix",
-            params![session.key, step, site.unwrap_or_default(), now_unix],
+            params![
+                session.key,
+                step,
+                site.unwrap_or_default(),
+                now_unix,
+                MAX_STEPS
+            ],
         )?;
     }
     join(connection, session.key, now_unix)
@@ -141,6 +156,29 @@ fn join(connection: &Connection, key: &str, now_unix: i64) -> rusqlite::Result<(
         connection.execute(
             "update browser_session_history set joined = ?1 where joined = ?2",
             params![shared, group],
+        )?;
+    }
+    Ok(())
+}
+
+/// Makes room for the session `key`: past [`MAX_SESSIONS`], the sessions used longest ago go.
+fn drop_oldest(connection: &Connection, key: &str) -> rusqlite::Result<()> {
+    let others: i64 = connection.query_row(
+        "select count(*) from browser_session_history where session_key <> ?1",
+        params![key],
+        |row| row.get(0),
+    )?;
+    if others < MAX_SESSIONS {
+        return Ok(());
+    }
+    for table in ["browser_session_steps", "browser_session_history"] {
+        connection.execute(
+            &format!(
+                "delete from {table} where session_key in \
+                 (select session_key from browser_session_history where session_key <> ?1 \
+                 order by last_unix desc, session_key limit -1 offset ?2)"
+            ),
+            params![key, MAX_SESSIONS - 1],
         )?;
     }
     Ok(())

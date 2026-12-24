@@ -107,3 +107,18 @@ fn a_browser_server_under_a_name_of_the_users_own_still_gets_its_card() {
     let other = launched("example-notes");
     assert_eq!(other["action_envelope_json"]["mcp_server"], "shop-pages");
 }
+
+/// A call can name a password field by nothing but a reference, so no typed text is stored.
+#[test]
+fn typed_text_is_not_stored_when_nothing_says_what_the_field_is() {
+    let mut item = row(intent("browser_type"));
+    name_call(
+        &mut item,
+        &arguments(json!({"element": "field", "ref": "e4", "text": "blue heron"})),
+        &Map::new(),
+    );
+    let input = &item["action_envelope_json"]["raw_payload_redacted"]["tool_input"];
+    assert_eq!(input["text"], REMOVED);
+    assert_eq!(input["element"], "field");
+    assert_eq!(input["ref"], "e4");
+}

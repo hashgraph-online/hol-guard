@@ -187,7 +187,7 @@ pub(crate) fn verb(intent: &Value) -> &'static str {
 
 /// The word the history counts `tool` under: what its driver's profile says the call does, or
 /// `verb` for a high-stakes step and for a tool no profile lists.
-fn step(
+pub(crate) fn step(
     server: Option<&str>,
     tool: &str,
     arguments: &Map<String, Value>,
@@ -196,13 +196,21 @@ fn step(
     if !matches!(verb, "open" | "read" | "act" | "transfer" | "control") {
         return verb;
     }
-    let identity = BrowserToolCallIdentity {
+    let named = BrowserToolCallIdentity {
         harness_tool_name: tool,
         mcp_server_name: server,
         mcp_tool_name: server.is_some().then_some(tool),
         package: None,
     };
-    let projected = match_browser_driver(first_party_browser_drivers(), &identity).map(|matched| {
+    // Cursor's hook names a server by the package its launch runs.
+    let launched = BrowserToolCallIdentity {
+        package: server,
+        ..named
+    };
+    let drivers = first_party_browser_drivers();
+    let matched =
+        match_browser_driver(drivers, &named).or_else(|| match_browser_driver(drivers, &launched));
+    let projected = matched.map(|matched| {
         project_browser_action(&matched, arguments, &BrowserProjectionContext::default())
     });
     let Some(BrowserProjection::Classified(action)) = projected else {
