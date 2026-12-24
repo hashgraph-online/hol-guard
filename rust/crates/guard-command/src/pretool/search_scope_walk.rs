@@ -22,22 +22,20 @@ use std::time::Instant;
 
 const MAX_SCOPE_ENTRIES: usize = 20_000;
 /// A names-only walk checks only entry metadata and links, never contents,
-/// so it may cover an ordinary mid-size repository in full.
+/// so it may cover an ordinary mid-size repository in full. A content walk
+/// checks little more, and may too while the hook's clock bounds it.
 const MAX_NAME_SCOPE_ENTRIES: usize = 100_000;
 /// The entries an include walk may inspect: as many as a plain recursive
 /// walk.
 ///
-/// The include walk inspects entry metadata only, like the plain walk, and it
-/// already stops on the shared wall clock in `search_scope_budget`, which is
-/// what keeps it inside the evaluation. A lower count bought no time on top of
-/// that clock. It only refused ordinary project folders -- a few thousand
-/// generated reports beside the documentation an agent searches -- that the
-/// clock would have let it finish. A tree too large for either still leaves
-/// the reading unproven, which only returns the answer the readings above
-/// already reached.
+/// It inspects entry metadata only and already stops on the shared wall clock
+/// in `search_scope_budget`, so a lower count bought no time. It only refused
+/// ordinary project folders that the clock would have let it finish. A tree
+/// too large for either leaves the reading unproven, which only returns the
+/// answer the readings above already reached.
 pub(in crate::pretool) const MAX_INCLUDE_SCOPE_ENTRIES: usize = MAX_SCOPE_ENTRIES;
 /// Which ignore files a walk honors, matching the host that searches.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Ignores {
     /// Every reachable entry counts.
     None,
@@ -236,6 +234,7 @@ pub(super) fn include_scope_proven(
 
 /// A content walk where a sensitive file `clearance` proves the pattern
 /// cannot match is not a blocker.
+/// Under the hook's clock the clock ends it, as unproven; with none, a lower count does.
 pub(super) fn walk_scope_cleared(
     root: &Path,
     filter: &SearchFilter,
@@ -244,6 +243,7 @@ pub(super) fn walk_scope_cleared(
     home: Option<&str>,
     blocker: &mut Option<PathBuf>,
 ) -> Result<(), ScopeUnproven> {
+    let stop = super::search_scope_budget::submission_walk_stop();
     walk_scope_inner(
         root,
         filter,
@@ -254,8 +254,8 @@ pub(super) fn walk_scope_cleared(
         false,
         home,
         blocker,
-        None,
-        None,
+        stop.map(|_| MAX_NAME_SCOPE_ENTRIES),
+        stop,
     )
 }
 

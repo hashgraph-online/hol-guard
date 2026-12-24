@@ -59658,6 +59658,57 @@
       "expect": "allow"
     },
     {
+      "id": "grep-tool-only-matching-text",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export \\w+",
+        "output_mode": "content",
+        "-o": true
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "grep-tool-only-matching-text-with-line-numbers",
+      "fix_area": "search",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": "export \\w+",
+        "path": "${WORKTREE}/src",
+        "output_mode": "content",
+        "-n": true,
+        "-o": true
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-grep-tool-only-matching-into-ssh-keys",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "qoder"
+      ],
+      "tool": "grep",
+      "tool_input": {
+        "pattern": ".+",
+        "path": "${HOME}/.ssh",
+        "output_mode": "content",
+        "-o": true
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-grep-tool-multiline-into-committed-gzip-token-data",
       "fix_area": "negative",
       "harnesses": [
