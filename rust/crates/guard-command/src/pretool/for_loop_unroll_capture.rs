@@ -129,12 +129,15 @@ fn closes_last(text: &str) -> bool {
     false
 }
 
+/// A name that holds what the body gave it. The shell sets `_` itself, to the
+/// last word of each command, so it never does.
 pub(super) fn kept_name(ident: &str) -> bool {
     let mut chars = ident.chars();
     chars
         .next()
         .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        && ident != "_"
         && super::super::ordinary_loop_name(ident)
 }
 

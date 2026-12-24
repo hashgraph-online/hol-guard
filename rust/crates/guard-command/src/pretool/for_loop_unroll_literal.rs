@@ -26,6 +26,10 @@ pub(super) struct Values<'a> {
     /// How many `if`, `while` and `until` statements are open.
     open: usize,
     held: Vec<(String, String)>,
+    /// The other items read so far. One that names a variable may have given
+    /// it an attribute, as `declare -i n` does, and the shell then stores
+    /// something else than the text a later `n=010` gives it.
+    others: Vec<String>,
 }
 
 impl<'a> Values<'a> {
@@ -34,6 +38,7 @@ impl<'a> Values<'a> {
             loop_name: (follows && !loop_name.is_empty()).then_some(loop_name),
             open: 0,
             held: Vec::new(),
+            others: Vec::new(),
         }
     }
 
@@ -46,6 +51,9 @@ impl<'a> Values<'a> {
         let assigned = plain_assignment(item, loop_name);
         if let Some((ident, value)) = assigned.filter(|_| self.open == 0 && !joined) {
             if captured.iter().any(|kept| kept == ident) {
+                return None;
+            }
+            if self.others.iter().any(|other| rebinds(other, ident)) {
                 return None;
             }
             if value.len() > MAX_VALUE_BYTES {
@@ -69,6 +77,7 @@ impl<'a> Values<'a> {
         {
             self.open = self.open.saturating_sub(1);
         }
+        self.others.push(item.to_owned());
         Some(())
     }
 

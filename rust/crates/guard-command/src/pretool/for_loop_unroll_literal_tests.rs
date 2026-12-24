@@ -1,7 +1,21 @@
 use crate::pretool::for_loop_unroll::unroll;
-use crate::pretool::workspace_contained_tests::{reason, workspace};
+use crate::pretool::workspace_contained_tests::{controls, reason, workspace};
 
 const ALLOWED: &str = "native_exact_safe_command";
+
+/// The answer to `command`, whatever reason it carries.
+fn action(command: &str, cwd: &std::path::Path) -> String {
+    crate::pretool::evaluate_pre_tool_envelope_with_context(
+        "claude-code",
+        "PreToolUse",
+        &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+        Some(&controls()),
+        None,
+        Some("/Users/nobody"),
+        cwd.to_str(),
+    )
+    .minimum_action
+}
 
 #[test]
 fn a_loop_that_names_parts_of_its_word_is_judged_as_the_steps_it_runs() {
@@ -27,11 +41,7 @@ fn a_loop_that_names_parts_of_its_word_is_judged_as_the_steps_it_runs() {
         "for p in http://a.example/x; do npm_config_registry=$p; npm install; done",
         "for p in a:sh; do n=${p##*:}; cat docs/a.md | $n; done",
     ] {
-        assert_ne!(
-            reason("claude-code", looped, &ws, true),
-            ALLOWED,
-            "{looped}"
-        );
+        assert_ne!(action(looped, &ws), "allow", "{looped}");
     }
     let _ = std::fs::remove_dir_all(&ws);
 }
@@ -97,6 +107,12 @@ fn a_value_the_list_cannot_vouch_for_keeps_the_loop() {
         "for p in a b; do n=$(cat x); n=5; echo $n $p; done",
         // The name is read before it is given a value.
         "for p in a b; do echo $n; n=$p; done",
+        // The shell sets `$_` itself, to the last word of each command.
+        "for p in a b; do _=$p; echo docs/a.md; cat $_; done",
+        // The name has an attribute that changes what it stores.
+        "for p in a b; do declare -i n; n=010; echo $n $p; done",
+        "for p in a b; do typeset -l n; n=A; echo $n $p; done",
+        "for p in a b; do readonly n; n=A; echo $n $p; done",
         // Names that steer the shell, and values that are not plain words.
         "for p in a b; do PATH=$p; ls $PATH; done",
         "for p in a b; do https_proxy=$p; echo $https_proxy; done",
