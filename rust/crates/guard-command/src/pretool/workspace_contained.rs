@@ -61,6 +61,8 @@ mod git_metadata;
 pub(super) mod home_cd;
 #[path = "workspace_contained_home_exec.rs"]
 pub(super) mod home_exec;
+#[path = "workspace_contained_host_triggers.rs"]
+pub(in crate::pretool) mod host_triggers;
 #[path = "workspace_git_keeps_work.rs"]
 mod keeps_work;
 #[path = "workspace_contained_kill.rs"]
@@ -287,7 +289,10 @@ pub(crate) fn command_shape(
     let mut bootstrap = None;
     let mut read_files = Vec::new();
     let mut named = Vec::new();
-    if links::unbounded_linked_writes(model, workspace) {
+    if links::unbounded_linked_writes(model, workspace)
+        // The sandbox would only deny these writes, so they keep a review.
+        || host_triggers::steps_write(model, workspace)
+    {
         return None;
     }
     let linked = super::worktree_writes::linked_worktree_common_dir(workspace).is_some();

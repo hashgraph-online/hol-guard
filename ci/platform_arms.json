@@ -860,6 +860,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows has no workspace shell to recognise, so only the plain `/bin/sh -c` form is read. No sink runs that sandbox there, and any other form grants no loopback port, which withholds the network whole. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/script_content/loopback.rs",
+   "item": "fn launched_text(command: &[String]) -> Option<&str>",
+   "cfg": "not(unix)",
+   "body": "4484f14c3e36"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows has no owner-and-mode check for the folders between a tool's home and a linked skill folder, so a link in the search root keeps its review and only an unlinked skill folder is searched without one. Conservative: the same search reviews as it did before this rule.",
    "file": "rust/crates/guard-command/src/pretool/search/agent_root.rs",
    "item": "fn owner_only_folder(_folder: &Path, _home: &Path) -> bool",
@@ -961,6 +969,14 @@
    "item": "mod named_reads",
    "cfg": "not(unix)",
    "body": "98cfde19fa1d"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "No sink runs a workspace shell on Windows, so a command that asks for the status of one pipeline stage is taken as unreadable there and keeps its review. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_dollar.rs",
+   "item": "fn box_shell(_text: &str) -> Option<Vec<String>>",
+   "cfg": "not(unix)",
+   "body": "ae9fd63f8ba3"
   },
   {
    "verdict": "windows-unsupported",

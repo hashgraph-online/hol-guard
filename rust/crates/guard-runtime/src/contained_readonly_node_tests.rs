@@ -268,3 +268,33 @@ fn settling_a_run_is_what_carries_the_written_options() {
     assert_eq!(environment.get("NODE_PATH"), None);
     assert_eq!(environment.get("CI").map(String::as_str), Some("1"));
 }
+
+#[test]
+fn bun_is_never_asked_for_a_node_option() {
+    // Bun has no V8 option to offer. Asking it for one is a second launch the
+    // command's own approval does not cover, so the run would be refused.
+    let arguments = arguments();
+    let authority = Authority {
+        arguments: &arguments,
+        workspace: "/work".to_owned(),
+        diagnosis: Default::default(),
+        run_id: None,
+    };
+    let mut plan = plan(NODE_TOOL_PROFILE, &[]);
+    plan.backend = backend::BUBBLEWRAP.to_owned();
+    plan.executable = "/work/none/bun".to_owned();
+    let mut environment = BTreeMap::new();
+
+    settle(
+        &Map::new(),
+        std::path::Path::new("/work"),
+        &authority,
+        &plan,
+        &mut environment,
+        &process::Signals::install(),
+        5,
+    )
+    .expect("a Bun run settles without a probe");
+
+    assert_eq!(environment.get("NODE_OPTIONS"), None);
+}
