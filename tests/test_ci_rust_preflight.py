@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci.rust_test_selection import COMMAND_LIBRARY_TESTS, RUNTIME_LIBRARY_TESTS
 from tests.support.ci_workflow import expand_ci_job_actions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -139,14 +140,39 @@ def test_fast_rust_workspace_profile(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("check", "packages", "partition"),
     [
-        ("test-core", ["--workspace", "--exclude", "guard-command", "--exclude", "hol-guard-runtime"], []),
-        *(
-            (f"test-command-{shard}", ["--package", "guard-command"], ["--partition", f"hash:{shard}/3"])
-            for shard in range(1, 4)
+        (
+            "test-core",
+            ["--all-targets", "--workspace", "--exclude", "guard-command", "--exclude", "hol-guard-runtime"],
+            [],
         ),
         *(
-            (f"test-runtime-{shard}", ["--package", "hol-guard-runtime"], ["--partition", f"hash:{shard}/4"])
+            (
+                f"test-command-{shard}",
+                ["--lib", "--package", "guard-command"],
+                ["--filterset", COMMAND_LIBRARY_TESTS, "--partition", f"hash:{shard}/2"],
+            )
+            for shard in range(1, 3)
+        ),
+        *(
+            (
+                f"test-command-programs-{shard}",
+                ["--bins", "--examples", "--test", "*", "--package", "guard-command"],
+                ["--filterset", f"!({COMMAND_LIBRARY_TESTS})", "--partition", f"hash:{shard}/2"],
+            )
+            for shard in range(1, 3)
+        ),
+        *(
+            (
+                f"test-runtime-{shard}",
+                ["--lib", "--package", "hol-guard-runtime"],
+                ["--filterset", RUNTIME_LIBRARY_TESTS, "--partition", f"hash:{shard}/4"],
+            )
             for shard in range(1, 5)
+        ),
+        (
+            "test-runtime-programs",
+            ["--all-targets", "--package", "hol-guard-runtime"],
+            ["--filterset", f"!({RUNTIME_LIBRARY_TESTS})"],
         ),
     ],
 )
@@ -165,7 +191,11 @@ def test_rust_shards_preserve_full_target_selection(
     bindir = tmp_path / "bin"
     bindir.mkdir()
     installer = bindir / "python3"
-    installer.write_text('#!/bin/sh\nprintf "%s\\n" "$FAKE_BIN"\n', encoding="utf-8")
+    installer.write_text(
+        '#!/bin/bash\n[[ "$1" == scripts/ci/rust_test_selection.py ]] && exec "$REAL_PYTHON" "$@"\n'
+        'printf "%s\\n" "$FAKE_BIN"\n',
+        encoding="utf-8",
+    )
     installer.chmod(0o755)
     cargo = bindir / "cargo"
     cargo.write_text(
@@ -187,6 +217,7 @@ def test_rust_shards_preserve_full_target_selection(
             "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}",
             "CARGO_CHECK": check,
             "FAKE_BIN": str(bindir),
+            "REAL_PYTHON": sys.executable,
             "CAPTURE": str(capture),
             "CARGO_PROFILE_TEST_OPT_LEVEL": "1",
             "RUNTIME_ARCHIVE_HIT": str(archive_hit).lower(),
@@ -210,13 +241,14 @@ def test_rust_shards_preserve_full_target_selection(
             str(workspace / "rust"),
         ]
     else:
-        build_args = ["--manifest-path", "rust/Cargo.toml", "--locked", "--all-targets", *packages]
+        build_args = ["--manifest-path", "rust/Cargo.toml", "--locked"]
     assert invocation["args"] == [
         "nextest",
         "run",
         *build_args,
         "--profile",
         "ci",
+        *([] if archive_hit else packages),
         *partition,
         *([] if archive_hit else ["--timings"]),
         "--test-threads",

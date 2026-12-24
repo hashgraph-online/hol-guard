@@ -5,9 +5,33 @@
 //! run and remembers what it found, so a command read again under another
 //! spelling is not walked twice.
 
+use super::search_pattern_clearance::PatternClearance;
+use super::search_scope_filter::SearchFilter;
+use super::search_scope_walk::{walk_scope_cleared, Ignores};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+/// The entries a content walk may inspect with no clock to bound it.
+pub(super) const MAX_SCOPE_ENTRIES: usize = 20_000;
+/// A names-only walk checks only entry metadata and links, never contents,
+/// so it may cover an ordinary mid-size repository in full. A content walk
+/// checks little more, and may too while the hook's clock bounds it.
+pub(super) const MAX_NAME_SCOPE_ENTRIES: usize = 100_000;
+
+/// The entries a walk may inspect once it has entered `nested` checkouts.
+///
+/// Each checkout brings a plain count of its own. A count the caller raised,
+/// `raised`, is a total: checkouts below the root lift it only when their
+/// plain counts add up to more.
+pub(super) fn entry_allowance(raised: Option<usize>, names: bool, nested: usize) -> usize {
+    let plain = if names {
+        MAX_NAME_SCOPE_ENTRIES
+    } else {
+        MAX_SCOPE_ENTRIES
+    };
+    raised.unwrap_or(plain).max(plain * (nested + 1))
+}
 
 /// The wall clock every include walk in one evaluation may spend between
 /// them.
@@ -161,6 +185,30 @@ pub(in crate::pretool) fn submission_walk_stop() -> Option<Instant> {
         })
 }
 
+/// Whether a content walk below `root` reaches nothing sensitive.
+///
+/// Every reading of a submission asks the same tree the same question, so the
+/// walk runs once. A refusal is kept too: one that ran out of time would run
+/// out again for every later reading.
+pub(in crate::pretool) fn content_walk_proven(
+    root: &Path,
+    filter: &SearchFilter,
+    ignores: Ignores,
+    clearance: Option<&PatternClearance>,
+    home: Option<&str>,
+) -> bool {
+    let key = format!("content-walk\0{ignores:?}\0{root:?}\0{filter:?}\0{home:?}");
+    let walk = || {
+        #[cfg(test)]
+        super::search::count_walk("content-walk", root);
+        walk_scope_cleared(root, filter, ignores, clearance, home, &mut None).is_ok()
+    };
+    match clearance {
+        Some(clearance) => super::search::memoized_cleared(key, clearance, walk),
+        None => super::search::memoized_keyed(key, walk),
+    }
+}
+
 /// When an include walk starting now has to stop: what is left of the
 /// evaluation's shared budget, never past its ceiling, or a budget of its own
 /// outside one.
@@ -222,3 +270,7 @@ pub(super) fn charged_include_walk(
 #[cfg(test)]
 #[path = "search_scope_budget_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "search_scope_large_tree_tests.rs"]
+mod large_tree_tests;

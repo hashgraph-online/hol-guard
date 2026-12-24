@@ -108,6 +108,8 @@ on:
       - 'rust/crates/guard-runtime/src/daemon_lifecycle*.rs'
       - 'rust/crates/guard-runtime/src/daemon_manage*.rs'
       - 'tests/benign_fp_gate_mcp.py'
+      - 'tests/benign_fp_gate_mcp_outcome.py'
+      - 'tests/benign_fp_gate_mcp_servers.py'
       - 'rust/crates/guard-runtime/src/hook_launch_cli.rs'
       - 'rust/crates/guard-runtime/src/hook_process_spawn.rs'
       - 'scripts/ci/verify_extension_builder_install.py'
