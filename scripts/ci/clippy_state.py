@@ -36,6 +36,27 @@ def lint_settings(ids: Mapping[str, str]) -> dict[str, str]:
     return {name: content for name, content in ids.items() if name.rpartition("/")[2] in SETTINGS}
 
 
+def relint_crates_with_new_files(root: Path, saved: Mapping[str, str], ids: Mapping[str, str]) -> set[str]:
+    """Date the crates that gained a file as changed, and return their directories.
+
+    Cargo compares only the files a crate read last time. A new one can still
+    change how the crate compiles, such as a second file for the same module.
+    """
+    crates = {name.rpartition("/")[0] for name in ids if name.endswith("/Cargo.toml")}
+
+    def crate(name: str) -> str | None:
+        folder = name.rpartition("/")[0]
+        while folder and folder not in crates:
+            folder = folder.rpartition("/")[0]
+        return folder or None
+
+    changed = {found for name in ids if name not in saved and (found := crate(name)) is not None}
+    for name in ids:
+        if name.endswith(".rs") and crate(name) in changed:
+            os.utime(root / name, follow_symlinks=False)
+    return changed
+
+
 def prepare(root: Path, profile: Path, before: Mapping[str, str] | None) -> None:
     """Date the files by the saved state, or drop a state that may not be used."""
     if not (profile / RECORD).exists():
@@ -44,12 +65,15 @@ def prepare(root: Path, profile: Path, before: Mapping[str, str] | None) -> None
     try:
         if before is None:
             raise SourceIdentityError("source identity unavailable")
-        if lint_settings(read_record(profile / RECORD)["ids"]) != lint_settings(before):
+        saved = read_record(profile / RECORD)["ids"]
+        if lint_settings(saved) != lint_settings(before):
             raise SourceIdentityError("lint settings changed")
         unchanged = date_sources(root, [profile], expected=before)
+        gained = relint_crates_with_new_files(root, saved, before)
         if capture(root) != before:
             raise SourceIdentityError("source changed after dating")
         print(f"Files unchanged since main saved its state: {unchanged}", flush=True)
+        print(f"Crates with new files, linted in full: {len(gained)}", flush=True)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"::warning::The saved lint state was not used ({type(error).__name__}).", flush=True)
         remove_state(profile)

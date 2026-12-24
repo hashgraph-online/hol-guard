@@ -164,6 +164,16 @@ def test_a_restored_state_still_finds_a_new_problem(tmp_path: Path, monkeypatch:
     assert clippy_state.main(["--report", str(report)]) != 0
     assert "needless_return" in report.read_text(encoding="utf-8")
 
+    # Cargo never read this second file for the module, but a clean run refuses it.
+    source.write_text("pub mod part;\n", encoding="utf-8")
+    (rust / "second/src/part.rs").write_text("pub fn one() {}\n", encoding="utf-8")
+    assert clippy_state.main(["--report", str(report)]) == 0
+    (rust / "second/src/part").mkdir()
+    (rust / "second/src/part/mod.rs").write_text("pub fn one() {}\n", encoding="utf-8")
+    assert clippy_state.main(["--report", str(report)]) != 0
+    assert "E0761" in report.read_text(encoding="utf-8")
+    assert fresh() == {"first": True}
+
 
 def test_main_saves_what_the_required_lint_job_restores() -> None:
     saver = yaml.safe_load((ROOT / compiler_state.WARM_WORKFLOW).read_text(encoding="utf-8"))
@@ -171,6 +181,8 @@ def test_main_saves_what_the_required_lint_job_restores() -> None:
     commands = "\n".join(step.get("run", "") for step in job["steps"])
     assert f"rustup toolchain install {TOOLCHAIN} --profile minimal --component clippy" in commands
     assert "python scripts/ci/clippy_state.py --report" in commands
+    refresh = "python scripts/refresh_extension_artifacts.py --trust-only"
+    assert commands.index(refresh) < commands.index("scripts/ci/clippy_state.py")
     save = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/save-compiler-state")
     assert save["with"] == {"family": "clippy", "directory": str(clippy_state.DEBUG)}
     assert "clippy" in compiler_state.DATED
