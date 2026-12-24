@@ -78,6 +78,18 @@ fn unary_tests_count_operands_not_unquoted_quiet_redirects() {
             "! test -s '2>/dev/null' && echo ok",
             "test -s '2>/dev/null'; echo ok",
         ),
+        (
+            "! test -s 'a.md' 2>/dev/null && echo ok",
+            "test -s 'a.md' 2>/dev/null; echo ok",
+        ),
+        (
+            "! test -s \"a b.md\" 2>/dev/null && echo ok",
+            "test -s \"a b.md\" 2>/dev/null; echo ok",
+        ),
+        (
+            "! test -s '2>/dev/null' 2>&1 && echo ok",
+            "test -s '2>/dev/null' 2>&1; echo ok",
+        ),
     ] {
         assert_eq!(unnegated(command).as_deref(), Some(list), "{command}");
     }
@@ -86,12 +98,25 @@ fn unary_tests_count_operands_not_unquoted_quiet_redirects() {
         "! test -s a.md extra 2>/dev/null && echo ok",
         "! test -s a.md \"2>/dev/null\" && echo ok",
         "! test -s a.md 2>/dev/null '2>&1' && echo ok",
+        "! test -s a.md '2>/dev/null' 2>/dev/null && echo ok",
+        "! test -s a.md 2\\>/dev/null && echo ok",
+        "! test -s \"a.md\" 2>/dev/null-extra && echo ok",
+        "! test \"-s\" a.md 2>/dev/null && echo ok",
+        "! test -s 'a b.md' extra 2>/dev/null && echo ok",
         "! test -s a.md 2> \"/dev/null\" && echo ok",
         "! test -v 'a[x=1]' 2>/dev/null && echo ok",
         "! test $op a.md 2>/dev/null && echo ok",
     ] {
         assert_eq!(unnegated(command), None, "{command}");
     }
+}
+
+#[test]
+fn a_quoted_unary_test_with_a_quiet_redirect_keeps_its_plain_decision() {
+    let plain = "test -s 'Cargo.toml' 2>/dev/null; echo ok";
+    let negated = "! test -s 'Cargo.toml' 2>/dev/null && echo ok";
+    assert_eq!(decide(plain).0, "allow");
+    assert_eq!(decide(negated).0, decide(plain).0);
 }
 
 #[test]

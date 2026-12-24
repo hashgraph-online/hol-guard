@@ -114,16 +114,21 @@ fn leaves_nothing(step: &str) -> bool {
                     let Some(operator) = words.next() else {
                         return false;
                     };
-                    // Count operands, not literal standalone redirects. When
-                    // quotes or escapes are present, keep every raw word:
-                    // a quoted redirect is an argument, not a shell operator.
-                    let quoted = stage.contains(['\'', '"', '\\']);
-                    let mut operands = words.filter(|word| {
-                        quoted || !word.contains('>') || !quiet_redirects_only(word)
-                    });
-                    matches!(operator, "-s" | "-f" | "-e" | "-d" | "-n" | "-z")
-                        && operands.next().is_some()
-                        && operands.next().is_none()
+                    if !matches!(operator, "-s" | "-f" | "-e" | "-d" | "-n" | "-z") {
+                        return false;
+                    }
+                    // writes_no_file already refused expansions and all but
+                    // the three compact quiet redirects. Count the program's
+                    // actual words using the same quote/escape-aware parser
+                    // as the command model. A literal redirect-like word
+                    // remains an operand, even beside a real redirection.
+                    crate::parser_segments::received_words(stage, false).is_ok_and(|received| {
+                        let mut argv = received.iter().filter_map(|(_, word)| word.as_deref());
+                        argv.next() == Some("test")
+                            && argv.next() == Some(operator)
+                            && argv.next().is_some()
+                            && argv.next().is_none()
+                    })
                 } else {
                     // Git questions can refresh the index or invoke configured
                     // programs. Ripgrep can prepend a configured preprocessor.
