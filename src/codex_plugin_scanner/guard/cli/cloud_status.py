@@ -9,7 +9,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from ..config import GuardConfig
-from ..native_guard_store import CLOUD_CLI_STATUS_FEATURE, GUARD_STORE_FEATURE, _unavailable
+from ..native_guard_store import CLOUD_CLI_STATUS_FEATURE, GUARD_STORE_FEATURE, _validated_cloud_cli_status
 from ..native_runtime import native_runtime_status
 from ..runtime.fleet_posture import fleet_posture_managed
 from ..store import GuardStore
@@ -111,44 +111,7 @@ def _native_local_status(store: GuardStore, *, managed: bool, now: str) -> dict[
         "cloud_cli_status",
         {"managed": managed, "generated_at": now},
     )
-    if (
-        not isinstance(result, dict)
-        or set(result) != {"generated_at", "last_sync_at", "fleet_posture"}
-        or result["generated_at"] != now
-        or (result["last_sync_at"] is not None and not isinstance(result["last_sync_at"], str))
-    ):
-        raise _unavailable("native_guard_store_cloud_cli_status_invalid")
-    posture = result["fleet_posture"]
-    if (
-        not isinstance(posture, dict)
-        or set(posture) != {"reporting", "managed", "opt_out_ignored", "full_inventory_requested", "last_sent"}
-        or posture["reporting"] not in ("full", "minimal")
-        or posture["managed"] is not managed
-        or type(posture["opt_out_ignored"]) is not bool
-        or type(posture["full_inventory_requested"]) is not bool
-        or (managed and posture["reporting"] != "full")
-        or (not managed and posture["opt_out_ignored"])
-    ):
-        raise _unavailable("native_guard_store_cloud_cli_status_invalid")
-    last = posture["last_sent"]
-    if last is not None and (
-        not isinstance(last, dict)
-        or set(last)
-        != {
-            "sent_at",
-            "inventory_mode",
-            "inventory_digest",
-            "inventory_items_tracked",
-            "payload_bytes",
-            "client_version",
-            "tools",
-            "policy_status",
-            "policy_bundle_version",
-        }
-        or not isinstance(last["tools"], dict)
-    ):
-        raise _unavailable("native_guard_store_cloud_cli_status_invalid")
-    return result
+    return _validated_cloud_cli_status(result, managed=managed, now=now)
 
 
 def _legacy_local_status(store: GuardStore, *, managed: bool, now: str) -> dict[str, object]:
