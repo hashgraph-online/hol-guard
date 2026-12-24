@@ -394,7 +394,7 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     assert install["run"].count("uv pip install --python") == 2
     # Every lane uses the packages, and every retirement proof runs in one lane.
     proofs = {name: step["if"] for name, step in steps.items() if (name or "").startswith("Prove installed Windows")}
-    assert len(proofs) == 13
+    assert len(proofs) == 15
     for name, condition in proofs.items():
         if "MCP relays" in name:
             lane = lanes[0]
@@ -403,8 +403,8 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
         else:
             lane = lanes[1]
         assert condition == f"matrix.discovery-shard == '{lane}'", name
-    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[1]}'") == 6
-    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[2]}'") == 6
+    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[1]}'") == 7
+    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[2]}'") == 7
     assert retirement["if"] == "matrix.discovery-shard == 'mcp-retirement'"
     assert "continue-on-error" not in retirement
     assert "test_installed_mcp_relay_uses_real_native_decisions" in retirement["run"]
