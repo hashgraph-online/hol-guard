@@ -34,6 +34,24 @@ pub(super) fn programs(name: &str, value: &str) -> Option<&'static [&'static str
     .then_some(*programs)
 }
 
+/// Whether [`programs`] accepts `value` and every entry is `$PWD`, a folder
+/// below it or the setting's own inherited value. A relative entry such as
+/// `src` names another folder after a later `cd`, and any other full path can
+/// hold modules from outside the project.
+pub(super) fn below_this_folder(name: &str, value: &str) -> bool {
+    programs(name, value).is_some()
+        && value.split(':').all(|entry| {
+            inherited_entry(name, entry)
+                || ["$PWD", "${PWD}"].iter().any(|folder| {
+                    entry.strip_prefix(folder).is_some_and(|rest| {
+                        (rest.is_empty() || rest.starts_with('/'))
+                            && !rest.contains('$')
+                            && !rest.split('/').any(|part| part == "..")
+                    })
+                })
+        })
+}
+
 /// Whether `entry` is the setting's own inherited value (`$PYTHONPATH` in
 /// `PYTHONPATH=src:$PYTHONPATH`). The program would run with that value if
 /// the setting were left out, so it adds nothing the command without the

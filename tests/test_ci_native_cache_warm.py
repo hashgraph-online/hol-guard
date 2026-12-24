@@ -19,6 +19,7 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         assert source in paths
     for action in (
         "setup-rust",
+        "fast-native-runtime",
         "ci-job-native-command-build",
         "ci-job-macos-native-runtime",
         "ci-job-windows-native-runtime",
@@ -26,11 +27,22 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
     ):
         assert f".github/actions/{action}/**" in paths
     assert ".github/workflows/ci.yml" in paths
+    assert "scripts/ci/fast_native_runtime.py" in paths
     assert warm["permissions"] == {"contents": "read"}
     assert warm["concurrency"]["group"] != ci["concurrency"]["group"]
     assert warm["concurrency"]["cancel-in-progress"] is False
-    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests"}
+    assert set(warm["jobs"]) == {"linux", "macos", "windows", "windows-tests", "pull-request-state"}
     assert all("needs" not in job and "secrets" not in job for job in warm["jobs"].values())
+
+
+def test_only_the_warmer_saves_compiler_state_for_pull_requests() -> None:
+    warm = yaml.safe_load((ROOT / ".github/workflows/native-ci-cache-warm.yml").read_text())
+    job = warm["jobs"]["pull-request-state"]
+    assert set(job["strategy"]["matrix"]["runner"]) == {"ubuntu-24.04", "macos-latest", "windows-latest"}
+    state = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/fast-native-runtime")
+    assert state["with"]["save-state"] == "true"
+    assert state["with"]["evaluators"] == "${{ matrix.runner == 'ubuntu-24.04' }}"
+    assert "save-state" not in str(load_ci_workflow())
 
 
 def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> None:

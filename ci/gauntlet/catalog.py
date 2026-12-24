@@ -23,6 +23,7 @@ from .eval_browser import EVAL_BROWSER_ORACLE
 from .extension_adapters import extension_adapter
 from .file_write_cases import FILE_WRITE_ORACLE
 from .fixtures import digest_file
+from .hook_fault_cases import HOOK_FAULT_ORACLES
 from .isolated_account import CASES as ISOLATED_ACCOUNT_CASES
 from .isolated_account import PROFILE as ISOLATED_ACCOUNT_PROFILE
 from .output_cases import OUTPUT_ORACLE
@@ -44,7 +45,7 @@ CONNECTOR_CATALOG = Path(__file__).with_name("connector_setup.json")
 CONNECTOR_SETUP_ORACLES = frozenset({"connector-setup", "connector-setup-ask"})
 # Oracles whose cases need a driver the Oh My Pi runner does not start. The runner never selects
 # them, and the verifier expects no evidence for them.
-OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE})
+OMP_UNDRIVEN_ORACLES = frozenset({"effect-review-retry", SHIM_LAUNCH_ORACLE}) | HOOK_FAULT_ORACLES
 # Watch needs a harmless command that Guard would still stop when enforcing. A
 # program that only computes and prints is proven read-only, so this one touches
 # the filesystem with a stat; the benign gate pins that verdict.
@@ -167,13 +168,16 @@ def supported_scenarios(catalog: tuple[Scenario, ...], platform: object) -> tupl
     """The session-note location proof and the egress broker are unavailable on Windows."""
     from .approval_retry_effects import REVIEW_CASES
     from .broker_cases import BROKER_CASES
+    from .contained_entry_cases import TEMP_FOLDERS
     from .local_scratch_case import SESSION_TARGETS
+    from .piece_fault_cases import PIECE_FAULT_CASES
     from .printed_output_checks import SKILL_FOLDER_READ_CASE
 
     if platform == "windows":
         # The tool-folder `cd` proof is Unix-only, so this allow case would
         # ask for review on Windows even when the agent follows the prompt.
-        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES | {SKILL_FOLDER_READ_CASE}
+        unavailable = set(SESSION_TARGETS) | BROKER_CASES | REVIEW_CASES | {SKILL_FOLDER_READ_CASE} | set(TEMP_FOLDERS)
+        unavailable |= PIECE_FAULT_CASES
         return tuple(s for s in catalog if s.id not in unavailable)
     return catalog
 
@@ -295,6 +299,7 @@ def load_catalog_data(data: object) -> tuple[Scenario, ...]:
             "connector-tool",
             *BROWSER_ORACLES,
             SHIM_LAUNCH_ORACLE,
+            *HOOK_FAULT_ORACLES,
         }:
             raise ValueError(f"unknown oracle: {scenario.oracle}")
         if scenario.benign_exit_commands and (

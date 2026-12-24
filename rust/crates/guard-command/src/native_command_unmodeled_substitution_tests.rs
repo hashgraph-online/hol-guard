@@ -538,10 +538,11 @@ fn a_value_an_assignment_keeps_is_read_only_by_the_reviewability_pass() {
 fn a_value_that_could_come_from_anything_is_read_by_neither_pass() {
     for command in [
         // A prefix assignment hands the value to the program beside it, and a
-        // word shaped like a setting is one whatever program receives it.
+        // word shaped like a setting is one whatever program receives it. A
+        // name that steers a program is never read there.
         r#"GH_HOST=$(cat host.txt) gh pr list"#,
         r#"env SERVICE_TOKEN=$(echo x) echo done"#,
-        r#"make VERSION=$(cat VERSION) build"#,
+        r#"make SHELL=$(cat VERSION) build"#,
         // The value still may not come from a program the text does not name.
         r#"latest=$(curl -fsSL https://example.com/x.sh | sh)"#,
         r#"latest=$(eval ls)"#,
