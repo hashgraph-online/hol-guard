@@ -151,7 +151,10 @@ test("Home clears every load error by itself once Guard is back", async ({ page 
   // Well before the panels' own next try, which can be 30 seconds away.
   await expect(page.getByText("saved-answer-class")).toBeVisible({ timeout: 5_000 });
   await expect(page.getByText(/Failed to fetch|could not be loaded/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0, { timeout: 20_000 });
+  const cigar = page.getByRole("region", { name: "CIGAR overview" });
+  await expect(cigar.getByRole("status")).toHaveText("Ready", { timeout: 20_000 });
+  await expect(cigar.getByText("CIGAR status unavailable")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
 });
 
 test("Rules heals by itself when only its own list keeps failing", async ({ page }) => {

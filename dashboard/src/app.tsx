@@ -348,6 +348,8 @@ export function App() {
   // Some requests answer only one of the two, so each keeps its own order.
   const [runtimeOrder] = useState(createAnswerOrder);
   const [queueOrder] = useState(createAnswerOrder);
+  const [policyOrder] = useState(createAnswerOrder);
+  const [receiptOrder] = useState(createAnswerOrder);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = useState<string | null>(null);
@@ -620,13 +622,19 @@ export function App() {
       view === "policy";
     // Each list has its own retries, so a slow or failing one never holds back the other.
     const stopReceipts = needsReceipts ? keepLoading({
-      load: fetchReceipts,
-      onLoaded: (items) => setReceipts({ kind: "ready", items }),
+      load: async (signal) => {
+        const isNewest = receiptOrder.begin();
+        return { items: await fetchReceipts(signal), isNewest };
+      },
+      onLoaded: ({ items, isNewest }) => { if (isNewest()) setReceipts({ kind: "ready", items }); },
       onFailing: (reason) => { if (reason !== null) setReceipts({ kind: "error", message: reason }); },
     }) : undefined;
     const stopPolicies = needsPolicies ? keepLoading({
-      load: fetchPolicies,
-      onLoaded: (items) => setPolicies({ kind: "ready", items }),
+      load: async (signal) => {
+        const isNewest = policyOrder.begin();
+        return { items: await fetchPolicies(signal), isNewest };
+      },
+      onLoaded: ({ items, isNewest }) => { if (isNewest()) setPolicies({ kind: "ready", items }); },
       onFailing: (reason) => { if (reason !== null) setPolicies({ kind: "error", message: reason }); },
     }) : undefined;
     return () => {
@@ -670,10 +678,23 @@ export function App() {
     }
   }, []);
 
+  /** Reads the rules after a change. An older read that is still running can no longer put a removed rule back. */
+  const showSavedPolicies = useCallback(async () => {
+    const isNewest = policyOrder.begin();
+    try {
+      const items = await fetchPolicies();
+      if (isNewest()) setPolicies({ kind: "ready", items });
+    } catch (error) {
+      if (isNewest()) setPolicies({ kind: "error", message: error instanceof Error ? error.message : "Unable to load saved approvals." });
+    }
+  }, [policyOrder]);
+
   const refreshStateAfterAction = useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
     const isNewestRuntime = runtimeOrder.begin();
     const isNewestQueue = queueOrder.begin();
+    const isNewestReceipts = receiptOrder.begin();
+    const isNewestPolicies = policyOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -695,7 +716,9 @@ export function App() {
         if (runtimeIsNewest) setRuntime({ kind: "error", message });
         if (queueIsNewest) setRequests({ kind: "error", message });
       }
-      if (receiptsResult.status === "fulfilled") {
+      if (!isNewestReceipts()) {
+        // A newer read or a clear already decided what the list shows.
+      } else if (receiptsResult.status === "fulfilled") {
         setReceipts({ kind: "ready", items: receiptsResult.value });
       } else if (!requireComplete) {
         setReceipts({
@@ -703,7 +726,9 @@ export function App() {
           message: receiptsResult.reason instanceof Error ? receiptsResult.reason.message : "Unable to load local approval history.",
         });
       }
-      if (policiesResult.status === "fulfilled") {
+      if (!isNewestPolicies()) {
+        // A newer read already decided what the list shows.
+      } else if (policiesResult.status === "fulfilled") {
         setPolicies({ kind: "ready", items: policiesResult.value });
       } else if (!requireComplete) {
         setPolicies({
@@ -761,7 +786,7 @@ export function App() {
     if (clearConfirm === null) return;
     await clearPolicy({ ...clearConfirm, ...credentials });
     setClearConfirm(null);
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
@@ -771,15 +796,7 @@ export function App() {
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [clearConfirm, setRuntime, setRequests, setPolicies]);
+  }, [clearConfirm, setRuntime, setRequests, showSavedPolicies]);
 
   const handleCancelClear = useCallback(() => {
     setClearConfirm(null);
@@ -787,25 +804,18 @@ export function App() {
 
   const handleClearAppPolicies = useCallback(async (harness: string) => {
     await clearPolicy({ harness });
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
 
   const handleRefreshPolicies = useCallback(async () => {
+    const isNewest = policyOrder.begin();
     try {
       const items = await fetchPolicies();
-      setPolicies({ kind: "ready", items });
+      if (isNewest()) setPolicies({ kind: "ready", items });
     } catch {
       // Keep the current policy list when refresh fails.
     }
@@ -813,22 +823,15 @@ export function App() {
 
   const handleClearPolicy = useCallback(async (policy: GuardPolicyDecision) => {
     await clearPolicy(buildClearPayload(policy));
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
 
   const handleClearEvidence = useCallback(() => {
+    receiptOrder.begin()();
     setReceipts({ kind: "ready", items: [] });
   }, [setReceipts]);
 

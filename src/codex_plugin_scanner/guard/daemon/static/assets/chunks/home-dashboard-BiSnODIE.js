@@ -30,7 +30,7 @@ function ContextHomeStatusView(props) {
     props.stopFailed && !props.stopping ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "text-sm text-slate-600", children: "Guard could not confirm that CIGAR is off. Try turning it off again." }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", onClick: props.onOpenSettings, children: "Open CIGAR" }),
-      props.error && !props.loading ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", onClick: props.onRefresh, children: "Try again" }) : null,
+      props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", onClick: props.onRefresh, children: "Try again" }) : null,
       canStop ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { className: button, type: "button", disabled: props.stopping, onClick: props.onStop, children: "Turn off CIGAR" }) : null
     ] })
   ] });

@@ -24,6 +24,7 @@ assert.match(render(null, { loading: true }), /Checking CIGAR/);
 assert.match(render(null, { error: true }), /role="alert"/);
 assert.match(render(null, { error: true }), /Protection keeps working/);
 assert.match(render(null, { error: true }), /Try again/);
+assert.match(render(null, { error: true, loading: true }), /Try again/, "a background read does not take the button away");
 assert.doesNotMatch(render(null, { error: true }), /Turn off CIGAR/);
 assert.match(render(null, { error: true, stopAvailable: true }), /Turn off CIGAR/);
 assert.match(render(ready, { stopFailed: true }), /could not confirm that CIGAR is off/, "a later good read keeps the failed stop visible");

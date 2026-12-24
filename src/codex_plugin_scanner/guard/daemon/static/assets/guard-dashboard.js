@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-kfjEr9-b.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-ChJl5Ucg.js","assets/chunks/connect-guard-cloud-button-dSTkeTII.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-BDAT_tw4.js","assets/chunks/home-protection-module-D3nZptGy.js","assets/chunks/supply-chain-protection-stats-B_ICOpob.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DM0w-HNc.js","assets/chunks/harness-version-label-CXyWmQwA.js","assets/chunks/settings-workspace-CDKplF0H.js","assets/chunks/integrations-workspace-DCZLDLOS.js","assets/chunks/selection-settings-Bi9enOcx.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BuDp4_4a.js","assets/chunks/app-detail-workspace-D1mDo_Ru.js","assets/chunks/harness-action-errors-B0tCudIM.js","assets/chunks/supply-chain-hub-workspace-0GVNC3VX.js","assets/chunks/policy-workspace-page-DXAv0Yfw.js","assets/chunks/about-workspace-CmIvQ0_p.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-kfjEr9-b.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-ChJl5Ucg.js","assets/chunks/connect-guard-cloud-button-dSTkeTII.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-BiSnODIE.js","assets/chunks/home-protection-module-D3nZptGy.js","assets/chunks/supply-chain-protection-stats-B_ICOpob.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DM0w-HNc.js","assets/chunks/harness-version-label-CXyWmQwA.js","assets/chunks/settings-workspace-CDKplF0H.js","assets/chunks/integrations-workspace-DCZLDLOS.js","assets/chunks/selection-settings-Bi9enOcx.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BuDp4_4a.js","assets/chunks/app-detail-workspace-D1mDo_Ru.js","assets/chunks/harness-action-errors-B0tCudIM.js","assets/chunks/supply-chain-hub-workspace-0GVNC3VX.js","assets/chunks/policy-workspace-page-DXAv0Yfw.js","assets/chunks/about-workspace-CmIvQ0_p.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -49692,7 +49692,7 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-kfjEr9-b.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-ChJl5Ucg.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-BDAT_tw4.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-BiSnODIE.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DM0w-HNc.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CDKplF0H.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
@@ -49905,6 +49905,8 @@ function App() {
   const guardReturns = useGuardReturns(runtime2.kind);
   const [runtimeOrder] = reactExports.useState(createAnswerOrder);
   const [queueOrder] = reactExports.useState(createAnswerOrder);
+  const [policyOrder] = reactExports.useState(createAnswerOrder);
+  const [receiptOrder] = reactExports.useState(createAnswerOrder);
   const [policies, setPolicies] = reactExports.useState({ kind: "loading" });
   const [inventory, setInventory] = reactExports.useState({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = reactExports.useState(null);
@@ -50143,15 +50145,25 @@ function App() {
     const needsReceipts = view === "home" || view === "evidence" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health";
     const needsPolicies = view === "home" || view === "fleet" || view === "app-detail" || view === "supply-chain" || view === "audit" || view === "feed-health" || view === "policy";
     const stopReceipts = needsReceipts ? keepLoading({
-      load: fetchReceipts,
-      onLoaded: (items) => setReceipts({ kind: "ready", items }),
+      load: async (signal) => {
+        const isNewest = receiptOrder.begin();
+        return { items: await fetchReceipts(signal), isNewest };
+      },
+      onLoaded: ({ items, isNewest }) => {
+        if (isNewest()) setReceipts({ kind: "ready", items });
+      },
       onFailing: (reason) => {
         if (reason !== null) setReceipts({ kind: "error", message: reason });
       }
     }) : void 0;
     const stopPolicies = needsPolicies ? keepLoading({
-      load: fetchPolicies,
-      onLoaded: (items) => setPolicies({ kind: "ready", items }),
+      load: async (signal) => {
+        const isNewest = policyOrder.begin();
+        return { items: await fetchPolicies(signal), isNewest };
+      },
+      onLoaded: ({ items, isNewest }) => {
+        if (isNewest()) setPolicies({ kind: "ready", items });
+      },
       onFailing: (reason) => {
         if (reason !== null) setPolicies({ kind: "error", message: reason });
       }
@@ -50196,10 +50208,21 @@ function App() {
       navigate(`/apps/${encodeURIComponent(slug)}`);
     }
   }, []);
+  const showSavedPolicies = reactExports.useCallback(async () => {
+    const isNewest = policyOrder.begin();
+    try {
+      const items = await fetchPolicies();
+      if (isNewest()) setPolicies({ kind: "ready", items });
+    } catch (error) {
+      if (isNewest()) setPolicies({ kind: "error", message: error instanceof Error ? error.message : "Unable to load saved approvals." });
+    }
+  }, [policyOrder]);
   const refreshStateAfterAction = reactExports.useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
     const isNewestRuntime = runtimeOrder.begin();
     const isNewestQueue = queueOrder.begin();
+    const isNewestReceipts = receiptOrder.begin();
+    const isNewestPolicies = policyOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -50220,7 +50243,8 @@ function App() {
         if (runtimeIsNewest) setRuntime({ kind: "error", message });
         if (queueIsNewest) setRequests({ kind: "error", message });
       }
-      if (receiptsResult.status === "fulfilled") {
+      if (!isNewestReceipts()) ;
+      else if (receiptsResult.status === "fulfilled") {
         setReceipts({ kind: "ready", items: receiptsResult.value });
       } else if (!requireComplete) {
         setReceipts({
@@ -50228,7 +50252,8 @@ function App() {
           message: receiptsResult.reason instanceof Error ? receiptsResult.reason.message : "Unable to load local approval history."
         });
       }
-      if (policiesResult.status === "fulfilled") {
+      if (!isNewestPolicies()) ;
+      else if (policiesResult.status === "fulfilled") {
         setPolicies({ kind: "ready", items: policiesResult.value });
       } else if (!requireComplete) {
         setPolicies({
@@ -50280,7 +50305,7 @@ function App() {
     if (clearConfirm === null) return;
     await clearPolicy({ ...clearConfirm, ...credentials });
     setClearConfirm(null);
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
@@ -50289,58 +50314,36 @@ function App() {
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals."
-      });
-    }
-  }, [clearConfirm, setRuntime, setRequests, setPolicies]);
+  }, [clearConfirm, setRuntime, setRequests, showSavedPolicies]);
   const handleCancelClear = reactExports.useCallback(() => {
     setClearConfirm(null);
   }, []);
   const handleClearAppPolicies = reactExports.useCallback(async (harness) => {
     await clearPolicy({ harness });
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals."
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
   const handleRefreshPolicies = reactExports.useCallback(async () => {
+    const isNewest = policyOrder.begin();
     try {
       const items = await fetchPolicies();
-      setPolicies({ kind: "ready", items });
+      if (isNewest()) setPolicies({ kind: "ready", items });
     } catch {
     }
   }, []);
   const handleClearPolicy = reactExports.useCallback(async (policy) => {
     await clearPolicy(buildClearPayload(policy));
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals."
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
   const handleClearEvidence = reactExports.useCallback(() => {
+    receiptOrder.begin()();
     setReceipts({ kind: "ready", items: [] });
   }, [setReceipts]);
   const handleResolve = reactExports.useCallback(async (payload) => {

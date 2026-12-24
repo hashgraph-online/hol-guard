@@ -44,7 +44,7 @@ export function ContextHomeStatusView(props: ViewProps) {
     {props.stopFailed && !props.stopping ? <p role="alert" className="text-sm text-slate-600">Guard could not confirm that CIGAR is off. Try turning it off again.</p> : null}
     <div className="flex flex-wrap gap-2">
       <button className={button} type="button" onClick={props.onOpenSettings}>Open CIGAR</button>
-      {props.error && !props.loading ? <button className={button} type="button" onClick={props.onRefresh}>Try again</button> : null}
+      {props.error ? <button className={button} type="button" onClick={props.onRefresh}>Try again</button> : null}
       {canStop ? <button className={button} type="button" disabled={props.stopping} onClick={props.onStop}>Turn off CIGAR</button> : null}
     </div>
   </section>;
