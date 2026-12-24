@@ -58,3 +58,21 @@ fn a_chain_the_sink_cannot_split_or_prove_again_writes_nothing() {
     );
     assert!(!root.path().join("s.py").exists());
 }
+
+/// A command that timed out, or ran and then failed to hand its changes back,
+/// may have done part of its work, so nothing suggests running it again.
+#[test]
+fn only_a_refusal_before_the_launch_suggests_a_retry() {
+    let rest = "python3 /tmp/own/s.py";
+    let said = |failure| after_the_write(failure, rest).message;
+    let refused = said(Failure::unauthorized_at("written_chain_authorize"));
+    assert!(refused.contains("written first") && refused.contains(rest));
+    for failure in [
+        Failure::invalid("The command ran, but its changes were not kept."),
+        Failure::with_exit("pytest_restricted_timeout", "It ran out of time.", 124),
+    ] {
+        let message = said(failure);
+        assert!(message.contains("written first"), "{message}");
+        assert!(!message.contains(rest), "{message}");
+    }
+}

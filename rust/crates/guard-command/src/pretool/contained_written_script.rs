@@ -192,9 +192,11 @@ fn temporary(word: &str) -> bool {
 fn resolved(path: &Path) -> std::path::PathBuf {
     for folder in path.ancestors() {
         if let Ok(standing) = std::fs::canonicalize(folder) {
-            return path
-                .strip_prefix(folder)
-                .map_or_else(|_| standing.clone(), |below| standing.join(below));
+            // Joining nothing would add a slash, which no file answers to.
+            return match path.strip_prefix(folder) {
+                Ok(below) if below != Path::new("") => standing.join(below),
+                _ => standing,
+            };
         }
     }
     path.to_path_buf()
@@ -248,17 +250,28 @@ fn spelled(rest: &str, script: &str, heredoc: &ShellHeredoc) -> Option<String> {
     }
 }
 
-/// Whether the write lands in a new or plain file of the user's, inside a
-/// temporary folder that already stands, is the user's and takes no other
-/// account's writes. A name straight in the shared folder, or in a folder the
-/// command has yet to make there, could be taken by another account first, so
-/// a chain that writes to one keeps its review.
+/// Whether the write lands in a new file, or in a plain one of the user's that
+/// has no other name and takes no other account's writes, inside a temporary
+/// folder that already stands and is as closed. A name straight in the shared
+/// folder, or in a folder the command has yet to make there, could be taken by
+/// another account first, so a chain that writes to one keeps its review.
 #[cfg(unix)]
 fn lands_in_own_folder(script: &str) -> bool {
     use crate::pretool::workspace_contained::scratch::{in_temporary, own_steps};
-    let script = resolved(Path::new(script));
+    use std::os::unix::fs::MetadataExt;
+    // Only the folder is resolved: a link in the file's own place is refused.
+    let script = Path::new(script);
+    let (Some(folder), Some(name)) = (script.parent(), script.file_name()) else {
+        return false;
+    };
+    let script = resolved(folder).join(name);
     let plain = match std::fs::symlink_metadata(&script) {
-        Ok(standing) => standing.is_file(),
+        Ok(standing) => {
+            standing.is_file()
+                && standing.uid() == nix::unistd::getuid().as_raw()
+                && standing.mode() & 0o022 == 0
+                && standing.nlink() == 1
+        }
         Err(error) => error.kind() == std::io::ErrorKind::NotFound,
     };
     let Some(standing) = script.ancestors().skip(1).find(|folder| folder.is_dir()) else {

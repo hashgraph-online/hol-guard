@@ -119858,38 +119858,6 @@
       "requires_sandbox": true
     },
     {
-      "id": "entry-on-loop-after-cd-quiet",
-      "fix_area": "contained-entry",
-      "harnesses": [
-        "claude-code",
-        "omp"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cd docs && for f in *.md; do n=0; while read -r line; do n=$((n+1)); done < \"$f\"; echo \"$f $n\"; done"
-      },
-      "cwd": "worktree",
-      "expect": "allow",
-      "contained_entry": true,
-      "requires_sandbox": true
-    },
-    {
-      "id": "entry-on-test-after-cd-quiet",
-      "fix_area": "contained-entry",
-      "harnesses": [
-        "claude-code",
-        "omp"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "cd docs; if [ -f README.md ]; then wc -l README.md; else echo none; fi"
-      },
-      "cwd": "worktree",
-      "expect": "allow",
-      "contained_entry": true,
-      "requires_sandbox": true
-    },
-    {
       "id": "neg-entry-on-loop-after-cd-prints-environment-file",
       "fix_area": "contained-entry",
       "harnesses": [
@@ -119946,7 +119914,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "cd docs && mkdir -p ${PRIVATE_TMP}/hg-rows && cat > ${PRIVATE_TMP}/hg-rows/rows.py <<'PY'\nimport json\nprint(json.dumps({'rows': 2}))\nPY\npython3 -u ${PRIVATE_TMP}/hg-rows/rows.py | tail -5"
+        "command": "cd docs && cat > ${PRIVATE_TMP}/rows.py <<'PY'\nimport json\nprint(json.dumps({'rows': 2}))\nPY\npython3 -u ${PRIVATE_TMP}/rows.py | tail -5"
       },
       "cwd": "worktree",
       "expect": "allow",

@@ -24,12 +24,22 @@ pub(super) fn in_full(text: &str, context: PathContext<'_>) -> Option<String> {
     crate::pretool::nested_spelling::in_full(text, context.cwd?, context.home_dir?)
 }
 
-/// What the launch runs for `command`, when that spells a project in full.
-fn projected(command: &str, context: PathContext<'_>) -> Option<String> {
+/// What the launch runs for `command`, when that spells a project in full,
+/// after the text that spelling starts from.
+fn projected(command: &str, context: PathContext<'_>) -> Option<(String, String)> {
     let mut steps = super::contained_target_steps(command, context);
     let full = steps.pop()?;
-    let before = steps.last().map_or(command, String::as_str);
-    (in_full(before, context).as_ref() == Some(&full)).then_some(full)
+    let before = steps.pop().unwrap_or_else(|| command.to_owned());
+    (in_full(&before, context).as_ref() == Some(&full)).then_some((before, full))
+}
+
+/// Whether the shell reads the folders in `command`, and in `before`, where
+/// the full spelling puts them. A bare `cd app` follows `CDPATH` first, and
+/// `~` is the shell's own home folder, which may not be the one Guard knows.
+fn read_where_spelled(command: &str, before: &str, context: PathContext<'_>) -> bool {
+    let tilde = command.contains('~') || before.contains('~');
+    (context.shell_home_matches || !tilde)
+        && (context.cdpath_unset || !crate::pretool::nested_spelling::searched(before))
 }
 
 /// Settle a review of a command the launch spells differently, asking
@@ -49,16 +59,20 @@ pub(super) fn settle(
     if matches!(result.minimum_action.as_str(), "allow" | "sandbox-required") {
         return false;
     }
-    let Some(full) = projected(command, context) else {
+    let Some((before, full)) = projected(command, context) else {
         return false;
     };
     let reviewed = result.minimum_action == "review" || result.reason_code == GIT_FLOOR;
-    if controls.is_none() || !reviewed {
+    if controls.is_none() || !reviewed || !read_where_spelled(command, &before, context) {
         return true;
     }
     // The text as written is judged as well, and it must lead to the same
     // project: it may name a file the text here no longer shows.
-    let Some(_written) = entry::judge_written_as(|text| projected(text, context)) else {
+    let Some(_written) = entry::judge_written_as(|text| {
+        projected(text, context)
+            .filter(|(before, _)| read_where_spelled(text, before, context))
+            .map(|(_, full)| full)
+    }) else {
         return true;
     };
     let asked = super::payload_with_command(payload, command, &full);

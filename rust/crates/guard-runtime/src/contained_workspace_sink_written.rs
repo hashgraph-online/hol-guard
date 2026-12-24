@@ -54,6 +54,8 @@ pub(super) fn run(
         &[],
         signals,
     )?;
+    // A write that failed leaves what stood there before, which nothing here
+    // has judged, so the rest does not run even where the shell would go on.
     if exit_code != 0 {
         return Ok(exit_code);
     }
@@ -73,13 +75,24 @@ pub(super) fn run(
                 wrapper::contained(&rest, workspace, authority, &answer, signals)
             }
         })
-        .map_err(|failure| Failure {
-            message: format!(
-                "{} The script was written first; run `{}` as a command of its own to retry the rest.",
-                failure.message, parts.rest
-            ),
-            ..failure
-        })
+        .map_err(|failure| after_the_write(failure, &parts.rest))
+}
+
+/// `failure` of `rest`, which came after the script was written. Every refused
+/// authorization comes before `rest` starts, so only then is it safe to say
+/// that `rest` can be run again: after anything else it may have run in part.
+fn after_the_write(failure: Failure, rest: &str) -> Failure {
+    let written = if failure.reason == AUTHORIZATION_FAILED {
+        format!(
+            "The script was written first; run `{rest}` as a command of its own to retry the rest."
+        )
+    } else {
+        "The script was written first.".to_owned()
+    };
+    Failure {
+        message: format!("{} {written}", failure.message),
+        ..failure
+    }
 }
 
 #[cfg(test)]

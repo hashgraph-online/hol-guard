@@ -6,6 +6,7 @@ use std::path::Path;
 use super::tests::{decide, guard_home};
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use crate::restricted_pytest::test_bounds::limited;
+use guard_contracts::GuardExecutionEnvironmentV1;
 
 const COMMAND: &str = "rg --no-ignore kept docs";
 
@@ -17,6 +18,17 @@ fn same_as_off(ws: &Path, name: &str, on: &Path) {
     assert_eq!(after.reason_code, before.reason_code, "{name}");
     assert_eq!(after.minimum_action, before.minimum_action, "{name}");
     assert_eq!(after.reason, before.reason, "{name}");
+}
+
+/// The environment a hook reports for a shell with these variables set.
+fn shell(home: &Path, names: &[&str]) -> GuardExecutionEnvironmentV1 {
+    GuardExecutionEnvironmentV1 {
+        home: Some(home.to_string_lossy().into_owned()),
+        path: "/usr/bin:/bin".to_owned(),
+        environment_digest: "0".repeat(64),
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        ..Default::default()
+    }
 }
 
 fn files(folder: &Path, count: usize) {
@@ -180,10 +192,10 @@ fn a_project_in_a_large_folder_of_projects_gets_its_own_box() {
     std::fs::hard_link(projects.join("other/.env"), projects.join("linked/.env")).unwrap();
     let on = guard_home("fit-parent-on", &["omp"]);
     let app = projects.join("app").display().to_string();
-    let evaluate = |command: String| {
+    let evaluate_in = |command: String, shell: Option<&GuardExecutionEnvironmentV1>| {
         let context = crate::pretool::PathContext {
             guard_home: on.to_str(),
-            ..crate::pretool::PathContext::for_session(home.to_str(), projects.to_str(), None)
+            ..crate::pretool::PathContext::for_session(home.to_str(), projects.to_str(), shell)
         };
         limited(300, || {
             crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
@@ -193,11 +205,13 @@ fn a_project_in_a_large_folder_of_projects_gets_its_own_box() {
                 Some(&controls()),
                 None,
                 context,
-                None,
+                shell,
             )
             .reason_code
         })
     };
+    let usual = shell(&home, &["HOME", "PATH"]);
+    let evaluate = |command: String| evaluate_in(command, Some(&usual));
     for command in [
         format!("cd {app} && rg --no-ignore kept"),
         "cd app && rg --no-ignore kept".to_owned(),
@@ -225,6 +239,31 @@ fn a_project_in_a_large_folder_of_projects_gets_its_own_box() {
         "rg --no-ignore kept ~/projects/app ~/projects/other".to_owned(),
     ] {
         assert_ne!(evaluate(command.clone()), CONTAINED, "{command}");
+    }
+    // A shell that may look for `app` elsewhere first, or whose own home folder
+    // is another one, may not enter the project the full spelling names.
+    let searching = shell(&home, &["CDPATH", "HOME", "PATH"]);
+    let elsewhere = shell(&projects, &["HOME", "PATH"]);
+    let bare = "cd app && rg --no-ignore kept";
+    let tilde = "rg --no-ignore kept ~/projects/app";
+    for (command, shell) in [
+        (bare, Some(&searching)),
+        (bare, None),
+        ("(cd app && rg --no-ignore kept)", Some(&searching)),
+        (tilde, Some(&elsewhere)),
+    ] {
+        let reason = evaluate_in(command.to_owned(), shell);
+        assert_ne!(reason, CONTAINED, "{command}");
+    }
+    for (command, shell) in [
+        ("cd ./app && rg --no-ignore kept", &searching),
+        (tilde, &searching),
+        (bare, &elsewhere),
+    ] {
+        let reason = evaluate_in(command.to_owned(), Some(shell));
+        if host() {
+            assert_eq!(reason, CONTAINED, "{command}");
+        }
     }
     // A neighbor reached through a link inside the project.
     std::os::unix::fs::symlink(projects.join("other"), projects.join("app/near")).unwrap();

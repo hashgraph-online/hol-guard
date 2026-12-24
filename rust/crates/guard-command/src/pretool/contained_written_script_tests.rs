@@ -1,7 +1,7 @@
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use super::{split, REASON_TEXT};
+use super::{lands_in_own_folder, split, REASON_TEXT};
 use crate::pretool::workspace_contained::entry::tests::guard_home;
 use crate::pretool::workspace_contained_tests::{controls, workspace, CONTAINED};
 use crate::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
@@ -247,6 +247,37 @@ fn a_part_that_would_not_pass_alone_keeps_the_decision() {
         assert_eq!(after.minimum_action, before.minimum_action, "{command}");
     }
     std::fs::remove_dir_all(&open).unwrap();
+}
+
+/// A command that writes over a script and then runs it is stopped earlier
+/// today, so what may stand under the name is asked of the rule itself.
+#[test]
+fn only_a_plain_file_of_the_users_may_be_written_over() {
+    let ws = workspace("written-over", true);
+    let scratch = folder(&ws);
+    let place = |name: &str, mode: u32| {
+        let file = scratch.join(name);
+        std::fs::write(&file, "").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
+        file
+    };
+    let lands = |file: &Path| lands_in_own_folder(file.to_str().unwrap());
+    assert!(lands(&scratch.join("new.py")));
+    assert!(lands(&place("own.py", 0o644)));
+    // One other accounts can write to.
+    assert!(!lands(&place("loose.py", 0o666)));
+    assert!(!lands(&place("group.py", 0o664)));
+    // One with a second name.
+    std::fs::hard_link(place("first.py", 0o644), scratch.join("second.py")).unwrap();
+    assert!(!lands(&scratch.join("second.py")));
+    // A folder, and a link that leads nowhere.
+    std::fs::create_dir(scratch.join("folder.py")).unwrap();
+    assert!(!lands(&scratch.join("folder.py")));
+    symlink(scratch.join("gone"), scratch.join("dangling.py")).unwrap();
+    assert!(!lands(&scratch.join("dangling.py")));
+    // A link, though the file behind it is the user's own.
+    symlink(scratch.join("own.py"), scratch.join("link.py")).unwrap();
+    assert!(!lands(&scratch.join("link.py")));
 }
 
 /// macOS keeps every account's temporary folder two levels down in one place.

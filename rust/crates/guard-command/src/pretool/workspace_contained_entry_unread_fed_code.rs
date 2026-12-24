@@ -157,9 +157,9 @@ fn stays_below(operand: &str) -> bool {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "/._-+=:,@".contains(c))
         && operand.split(['=', ':', ',', '@']).all(|part| {
-            !part.starts_with('/')
-                // `-o/etc/x` names a path right after its option.
-                && !(part.starts_with('-') && part.contains('/'))
+            // `-o/etc/x` names a path right after its option.
+            let absolute = part.starts_with('/') || (part.starts_with('-') && part.contains('/'));
+            !absolute
                 && part
                     .split('/')
                     .all(|step| step == "." || !step.starts_with('.'))

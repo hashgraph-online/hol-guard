@@ -109,6 +109,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.event,
             call.payload,
         )
+        || crate::contained_entry::drives_a_browser(call.payload)
     {
         return;
     }

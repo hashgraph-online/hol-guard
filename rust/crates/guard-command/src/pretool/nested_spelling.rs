@@ -48,14 +48,25 @@ fn below(word: &str, workspace: &str) -> Option<String> {
     })
 }
 
-/// `cd app …` as `cd <workspace>/app …`.
-fn relative_cd(command: &str, workspace: &str) -> Option<String> {
+/// What follows a leading `cd`, from its first word on.
+fn after_cd(command: &str) -> Option<&str> {
     let blank = [' ', '\t'];
     let rest = command
         .trim_start_matches([' ', '\t', '\n'])
         .strip_prefix("cd")?
-        .strip_prefix(blank)?
-        .trim_start_matches(blank);
+        .strip_prefix(blank)?;
+    Some(rest.trim_start_matches(blank))
+}
+
+/// Whether `command` enters a folder the shell looks for along `CDPATH`: a
+/// relative one that does not say it starts here.
+pub(in crate::pretool) fn searched(command: &str) -> bool {
+    after_cd(command).is_some_and(|rest| !rest.starts_with(['/', '~']) && !rest.starts_with("./"))
+}
+
+/// `cd app …` as `cd <workspace>/app …`.
+fn relative_cd(command: &str, workspace: &str) -> Option<String> {
+    let rest = after_cd(command)?;
     let end = rest.find(|c| !plain(c)).unwrap_or(rest.len());
     let directory = below(&rest[..end], workspace)?;
     Some(format!("cd {directory}{}", &rest[end..]))
