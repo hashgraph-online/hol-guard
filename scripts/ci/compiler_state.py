@@ -32,6 +32,7 @@ STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
 # The more main has changed since a state was saved, the less of it is reused.
 FRESH_HOURS = 1
 ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
@@ -59,12 +60,29 @@ RECIPES = {
 Api = Callable[[str], Mapping[str, Any]]
 
 
+def profile_settings(manifest: str) -> str:
+    """Return the profile tables of a Cargo manifest.
+
+    The manifest also lists dependencies, which Cargo checks one by one. Changing
+    one of those must not cost a pull request the whole saved state.
+    """
+    kept = []
+    inside = False
+    for line in map(str.strip, manifest.splitlines()):
+        if line.startswith("["):
+            inside = line.startswith("[profile.")
+        if inside and line and not line.startswith("#"):
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def recipe(family: str, root: Path = ROOT) -> str:
-    """Digest the files that choose one build's compiler settings."""
+    """Digest everything that chooses one build's compiler settings."""
     files = next(files for start, files in RECIPES.items() if family.startswith(start))
     digest = hashlib.sha256()
     for name in files:
         digest.update(hashlib.sha256((root / name).read_bytes()).digest())
+    digest.update(profile_settings((root / MANIFEST).read_text(encoding="utf-8")).encode())
     return digest.hexdigest()[:12]
 
 

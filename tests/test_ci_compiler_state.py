@@ -146,7 +146,7 @@ def test_the_warmer_fails_when_a_build_leaves_no_state(
 @pytest.mark.parametrize("family", ["evaluators", "runtime", "rust-tests-core", "windows-tests-command"])
 def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, family: str) -> None:
     files = next(files for start, files in compiler_state.RECIPES.items() if family.startswith(start))
-    for name in files:
+    for name in (*files, compiler_state.MANIFEST):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_bytes((ROOT / name).read_bytes())
     before = compiler_state.recipe(family, tmp_path)
@@ -157,12 +157,28 @@ def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, fami
             recipe.write("# changed\n")
         seen.add(compiler_state.recipe(family, tmp_path))
     assert len(seen) == len(files) + 1
+    # The manifest counts only where it sets compiler options, so a pull request
+    # that adds a dependency or a version still finds main's state.
+    manifest = tmp_path / compiler_state.MANIFEST
+    text = manifest.read_text(encoding="utf-8")
+    current = compiler_state.recipe(family, tmp_path)
+    manifest.write_text(text + '\n[workspace.dependencies.example]\nversion = "1"\n', encoding="utf-8")
+    assert compiler_state.recipe(family, tmp_path) == current
+    manifest.write_text(text + '\n[profile.release.package.example]\nopt-level = "z"\n', encoding="utf-8")
+    assert compiler_state.recipe(family, tmp_path) not in seen
+
+
+def test_every_profile_table_of_the_manifest_is_part_of_the_name() -> None:
+    text = (ROOT / compiler_state.MANIFEST).read_text(encoding="utf-8")
+    kept = compiler_state.profile_settings(text)
+    assert kept.count("[profile.") == text.count("\n[profile.") > 1
+    assert 'opt-level = "s"' in kept and "[workspace" not in kept
 
 
 def test_main_saves_a_new_state_as_soon_as_a_build_setting_changes() -> None:
     # PyYAML reads the workflow key "on" as True.
     paths = yaml.safe_load(WARM.read_text(encoding="utf-8"))[True]["push"]["paths"]
-    for name in {name for files in compiler_state.RECIPES.values() for name in files}:
+    for name in {compiler_state.MANIFEST, *(name for files in compiler_state.RECIPES.values() for name in files)}:
         assert any(name == path or (path.endswith("/**") and name.startswith(path[:-2])) for path in paths), name
 
 
