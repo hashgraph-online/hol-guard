@@ -8,6 +8,7 @@
 //! keeps the review. So does a file with a second name, which may be one the
 //! hook would stop.
 use super::super::safe_writes::screens::regenerated_hidden_names;
+use super::super::workspace_contained::entry::budget;
 use super::remove::{git_name, linked};
 use super::run_step::device_name;
 use super::{operator, plain, print, python_resolved, word, Action, Chain, Program, Token};
@@ -219,12 +220,23 @@ fn inside(operand: &str, current: &Path, root: &Path) -> Option<PathBuf> {
             if linked(&found)
                 || (index + 1 < names.len() && !found.is_dir())
                 || !single_link_file(&place, &found)
+                || !stored_as(&place, name)
             {
                 return None;
             }
         }
     }
     Some(spelled)
+}
+
+/// Whether the entry at `place` is stored as `name` but for its letter case. A
+/// short 8.3 name leads to an entry here that the copy knows by another name.
+fn stored_as(place: &Path, name: &str) -> bool {
+    std::fs::canonicalize(place).is_ok_and(|stored| {
+        stored
+            .file_name()
+            .is_some_and(|stored| stored.eq_ignore_ascii_case(name))
+    })
 }
 
 /// Whether a tool may act on what `name` holds without being asked: Git's own
@@ -236,7 +248,7 @@ fn hidden(name: &str) -> bool {
 
 /// Whether nothing below `path` is a link, a file with a second name, a
 /// [`hidden`] name or one `allowed` refuses, within a bounded walk. A path that
-/// is not there holds nothing.
+/// is not there holds nothing. A walk that outlasts the hook's time is refused.
 fn whole_tree(path: &Path, allowed: &dyn Fn(&Path) -> bool) -> bool {
     let Ok(found) = std::fs::symlink_metadata(path) else {
         return true;
@@ -264,6 +276,7 @@ fn whole_tree(path: &Path, allowed: &dyn Fn(&Path) -> bool) -> bool {
                 return false;
             };
             if seen > MAX_TREE_ENTRIES
+                || budget::spent()
                 || hidden(&entry.file_name().to_string_lossy())
                 || linked(&found)
                 || !single_link_file(&child, &found)

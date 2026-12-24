@@ -8,18 +8,22 @@ use std::collections::BTreeSet;
 const HARNESS: &str = "claude-code";
 /// One thing a fixture program does. `OUTSIDE` in a text is a folder beside
 /// the workspace, and `LIVE` the workspace itself.
-enum Act<'a> {
+pub(super) enum Act<'a> {
     Write(&'a str, &'a str),
     Append(&'a str, &'a str),
     Folder(&'a str),
     Shell(&'a str),
     Print(&'a str),
     Exit(i32),
+    /// Removes a folder and all it holds.
+    Drop(&'a str),
+    /// Waits this many seconds.
+    Wait(u32),
 }
 
 pub(super) struct Bench {
-    workspace: tempfile::TempDir,
-    guard_home: tempfile::TempDir,
+    pub(super) workspace: tempfile::TempDir,
+    pub(super) guard_home: tempfile::TempDir,
     outside: tempfile::TempDir,
 }
 
@@ -64,7 +68,7 @@ impl Bench {
     /// Writes a program of the workspace that does `acts`, and returns the
     /// command that starts it: Node.js where the machine has it, else an
     /// all-users Python. `None` skips the test on a machine with neither.
-    fn program(&self, name: &str, acts: &[Act<'_>]) -> Option<String> {
+    pub(super) fn program(&self, name: &str, acts: &[Act<'_>]) -> Option<String> {
         let live = canonical(self.workspace.path()).unwrap();
         let quoted = |text: &str| {
             let text = text.replace("OUTSIDE", &self.outside.path().to_string_lossy());
@@ -86,6 +90,10 @@ impl Bench {
                 }
                 Act::Print(text) => format!("console.log({});\n", quoted(text)),
                 Act::Exit(status) => format!("process.exit({status});\n"),
+                Act::Drop(path) => format!("fs.rmSync({}, {{recursive: true}});\n", quoted(path)),
+                Act::Wait(seconds) => format!(
+                    "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, {seconds}000);\n"
+                ),
             });
             let program = "const fs = require('fs');\n".to_owned() + &lines.collect::<String>();
             let entry = format!("node_modules/fixture-tool/{name}.js");
@@ -110,8 +118,11 @@ impl Bench {
             }
             Act::Print(text) => format!("print({})\n", quoted(text)),
             Act::Exit(status) => format!("sys.exit({status})\n"),
+            Act::Drop(path) => format!("shutil.rmtree({})\n", quoted(path)),
+            Act::Wait(seconds) => format!("time.sleep({seconds})\n"),
         });
-        let program = "import os, subprocess, sys\n".to_owned() + &lines.collect::<String>();
+        let program =
+            "import os, shutil, subprocess, sys, time\n".to_owned() + &lines.collect::<String>();
         let script = format!("tools/{name}.py");
         self.put(&script, &program);
         Some(format!("python3 {script}"))
@@ -140,7 +151,7 @@ impl Bench {
     }
 
     /// Runs `text` from the words the sink would start.
-    fn run(&self, text: &str) -> Outcome {
+    pub(super) fn run(&self, text: &str) -> Outcome {
         let planned = self.planned(text);
         let argv = &planned["value"]["box"]["argv"];
         assert!(argv.is_array(), "{text}: {planned}");
@@ -166,7 +177,7 @@ impl Bench {
     }
 
     /// Whether a refusal left a note that sends `text` back to its review.
-    fn asks(&self, text: &str) -> bool {
+    pub(super) fn asks(&self, text: &str) -> bool {
         let root = canonical(self.workspace.path()).unwrap();
         let guard_home = self.guard_home.path();
         contained_box_refusal::refused(Some(guard_home), &root)

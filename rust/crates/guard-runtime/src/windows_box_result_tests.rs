@@ -1,0 +1,186 @@
+//! What a list answers when a step cannot be done, and what is left of it.
+use super::files_tests::{run_wide, wide};
+use super::refusal::ASK_AGAIN;
+use super::tests::{Act, Bench};
+use super::*;
+use crate::undo_journal_cli::journal as undo;
+
+fn requested(planned: &Value) -> Request {
+    let argv = &planned["value"]["box"]["argv"];
+    assert!(argv.is_array(), "{planned}");
+    let argv: Vec<String> = serde_json::from_value(argv.clone()).unwrap();
+    request(&argv[2..]).unwrap()
+}
+
+#[test]
+fn a_cd_into_a_folder_a_program_removed_fails() {
+    let bench = Bench::new(true);
+    bench.put("src/one.ts", "one");
+    let Some(tool) = bench.program("tool", &[Act::Drop("src")]) else {
+        return;
+    };
+    // The steps after it were read for that folder, so none of them runs.
+    let outcome = bench.start(&requested(&wide(
+        &bench,
+        &format!("{tool}; cd src; touch made.txt"),
+    )));
+    let refusal = outcome.result.unwrap_err();
+    assert_eq!(refusal.reason, NOT_APPLIED, "{refusal:?}");
+    assert!(outcome.stderr.contains("bash: cd: "), "{}", outcome.stderr);
+    assert_eq!(bench.has("src/one.ts").as_deref(), Some("one"));
+    bench.untouched();
+    // With `&&` the shell stops there too, and what ran before it counts.
+    let (stdout, stderr, status) = run_wide(&bench, &format!("{tool} && cd src && ls"));
+    assert_eq!((stdout.as_str(), status), ("", 1));
+    assert!(stderr.contains("No such file or directory"), "{stderr}");
+    assert_eq!(bench.has("src/one.ts"), None);
+}
+
+#[test]
+fn a_folder_the_list_moved_is_not_entered() {
+    let bench = Bench::new(true);
+    bench.put("src/one.ts", "one");
+    let planned = wide(&bench, "mv src lib && cd src && ls");
+    assert!(planned["value"].is_null(), "{planned}");
+    assert!(wide(&bench, "mv src lib && ls")["value"]["box"].is_object());
+}
+
+#[test]
+fn a_folder_the_copy_leaves_out_is_not_entered_or_listed() {
+    let bench = Bench::new(true);
+    bench.put("node_modules/tool/index.js", "x");
+    for text in [
+        "mkdir made && ls node_modules",
+        "mkdir made && cd node_modules && ls",
+    ] {
+        let planned = wide(&bench, text);
+        assert!(planned["value"].is_null(), "{text}: {planned}");
+    }
+    bench.untouched();
+}
+
+/// `rename` puts a folder in the place of an empty one and of no other.
+#[test]
+fn a_folder_moves_onto_an_empty_one_only() {
+    let bench = Bench::new(true);
+    bench.put("src/one.ts", "one");
+    bench.put("full/src/two.ts", "two");
+    bench.put("file/src", "a file");
+    bench.put("held/src/.env", "KEEP=2");
+    std::fs::create_dir_all(bench.workspace.path().join("out/src")).unwrap();
+    for (to, message) in [("full", "Directory not empty"), ("file", "File exists")] {
+        let (_, stderr, status) = run_wide(&bench, &format!("mv src {to}"));
+        assert_eq!(status, 1, "{to}: {stderr}");
+        assert!(stderr.contains(message), "{to}: {stderr}");
+    }
+    // The copy of this one looks empty, because it leaves `.env` out.
+    let planned = wide(&bench, "mv src held");
+    if planned["value"]["box"].is_object() {
+        let (_, stderr, status) = run_wide(&bench, "mv src held");
+        assert_eq!(status, 1);
+        assert!(stderr.contains("Directory not empty"), "{stderr}");
+    }
+    assert_eq!(bench.has("src/one.ts").as_deref(), Some("one"));
+    assert_eq!(bench.has("held/src/.env").as_deref(), Some("KEEP=2"));
+    assert_eq!(bench.has("full/src/two.ts").as_deref(), Some("two"));
+    let (_, stderr, status) = run_wide(&bench, "mv src out");
+    assert_eq!((stderr.as_str(), status), ("", 0));
+    assert_eq!(bench.has("out/src/one.ts").as_deref(), Some("one"));
+    assert_eq!(bench.has("src/one.ts"), None);
+}
+
+#[test]
+fn output_that_cannot_be_saved_is_a_failure() {
+    let folder = tempfile::tempdir().unwrap();
+    let (plain, taken) = (folder.path().join("a.txt"), folder.path().join("taken"));
+    std::fs::create_dir(&taken).unwrap();
+    for (entry, ran, expected) in [(&plain, 0, 0), (&plain, 3, 3), (&taken, 0, 1)] {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let mut sinks = output::Sinks {
+            stdout: &mut out,
+            stderr: &mut err,
+        };
+        let status = steps::saved(Path::new("a.txt"), entry, b"result", ran, &mut sinks);
+        assert_eq!(status, expected);
+        assert!(out.is_empty());
+        assert_eq!(err.starts_with(b"bash: a.txt: "), expected == 1);
+    }
+    assert_eq!(std::fs::read(&plain).unwrap(), b"result");
+}
+
+/// What a program wrote before it was stopped is not its result.
+#[test]
+fn a_program_that_ran_out_of_time_applies_nothing() {
+    let bench = Bench::new(true);
+    let acts = [Act::Write("made.txt", "half"), Act::Wait(60)];
+    let Some(tool) = bench.program("tool", &acts) else {
+        return;
+    };
+    let mut input = bench.input(&tool);
+    input["timeout_seconds"] = json!(5);
+    let planned = crate::windows_workspace::prepare(&input);
+    let refusal = bench.start(&requested(&planned)).result.unwrap_err();
+    assert_eq!(refusal.reason, NOT_APPLIED, "{refusal:?}");
+    assert!(refusal.message.contains("out of time"), "{refusal:?}");
+    bench.untouched();
+}
+
+/// A program Windows cannot start leaves the list as it was, so it may be
+/// asked about. Once one program of the list has run, it may not.
+#[test]
+fn only_a_list_that_started_nothing_is_asked_about_again() {
+    let bench = Bench::new(true);
+    bench.put("node_modules/fixture-tool/package.json", "{}");
+    bench.put("node_modules/fixture-tool/a.js", "");
+    let text = "node node_modules/fixture-tool/a.js";
+    let programs = tempfile::tempdir().unwrap();
+    // It passes for a runtime until Windows is asked to start it.
+    let mut image = vec![0; crate::windows_node_build::MINIMUM_RUNTIME_BYTES as usize];
+    image[..2].copy_from_slice(b"MZ");
+    std::fs::write(programs.path().join("node.exe"), image).unwrap();
+    let mut input = bench.input(text);
+    input["search_path"] = json!(canonical(programs.path()).unwrap());
+    let mut asked = requested(&crate::windows_workspace::prepare(&input));
+    asked.input["search_path"] = input["search_path"].clone();
+    let refusal = bench.start(&asked).result.unwrap_err();
+    assert_eq!(refusal.reason, UNAVAILABLE, "{refusal:?}");
+    // The launch itself failed, not a check before it.
+    let launch = "execution was not completed";
+    assert!(refusal.message.contains(launch), "{refusal:?}");
+    assert!(refusal.message.ends_with(ASK_AGAIN), "{refusal:?}");
+    assert!(bench.asks(text));
+    bench.untouched();
+}
+
+#[test]
+fn the_undo_list_counts_what_landed_and_can_be_restored() {
+    let bench = Bench::new(true);
+    bench.put("a.txt", "aaaa");
+    bench.put("b.txt", "bb");
+    run_wide(&bench, "rm a.txt b.txt && ls");
+    let call = bench.records().remove(0);
+    let folder = bench.guard_home.path().join(JOURNAL).join(call);
+    let counts = || {
+        let answer = undo::list(bench.guard_home.path(), None).unwrap();
+        let session = &answer["sessions"][0];
+        let kept = &session["calls"][0];
+        (
+            session["run_paths"].as_u64().unwrap(),
+            kept["restore_paths"].as_u64().unwrap(),
+            session["run_bytes"].as_u64().unwrap(),
+        )
+    };
+    assert_eq!(counts(), (2, 2, 6));
+    // The copy-back stopped after its first step.
+    let log = std::fs::read(folder.join("applied")).unwrap();
+    let stopped = [&log[..11], &log[22..]].concat();
+    std::fs::write(folder.join("applied"), stopped).unwrap();
+    assert_eq!(counts(), (1, 1, 4));
+    std::fs::write(folder.join("applied"), &log).unwrap();
+    // A build makes this one again, so a restore leaves it out.
+    let record = folder.join("record.json");
+    let mut text: Value = serde_json::from_slice(&std::fs::read(&record).unwrap()).unwrap();
+    text["steps"][0]["rebuildable"] = json!(true);
+    std::fs::write(&record, text.to_string()).unwrap();
+    assert_eq!(counts(), (2, 1, 2));
+}

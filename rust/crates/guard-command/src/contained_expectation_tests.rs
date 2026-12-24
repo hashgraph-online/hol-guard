@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use super::expectation;
+use super::{expectation, same_chain, workspace_chain};
 
 fn ask(kind: &str, plan_profile: Value, command: &[&str]) -> (String, String) {
     let answer = expectation(&json!({
@@ -355,4 +355,32 @@ fn host_steps_require_explicit_active_permission() {
         let request = json!({"evidence":{"role":role,"current":current}});
         assert_eq!(expectation(&request).unwrap()["evidence"], expected);
     }
+}
+
+#[test]
+fn a_finished_boxed_first_answer_never_matches_the_sandbox() {
+    use crate::contained_entry::UNFINISHED_ENTRY_REASON;
+    let receipt = |reason: &str| {
+        let value = json!({
+            "decision":"deny", "policy_action":"sandbox-required",
+            "reason_code":"native_workspace_containment_required",
+            "required_execution_profile":"workspace-contained-v1",
+            "command_binding_digest":"a",
+            "reason":reason,
+        });
+        value.as_object().unwrap().clone()
+    };
+    let entered = receipt(crate::pretool::ENTRY_REASON_TEXT);
+    let unfinished = receipt(UNFINISHED_ENTRY_REASON);
+    let sandbox = receipt("ordinary");
+    assert_eq!(workspace_chain(&sandbox), Some("sandbox"));
+    assert!(same_chain(&sandbox, &unfinished));
+    // The two boundaries differ only on Windows, where a list can also be
+    // stepped on the live tree.
+    if cfg!(windows) {
+        assert_eq!(workspace_chain(&entered), Some("boxed"));
+        assert!(!same_chain(&sandbox, &entered));
+    }
+    assert!(!same_chain(&unfinished, &entered));
+    assert!(same_chain(&entered, &entered));
 }

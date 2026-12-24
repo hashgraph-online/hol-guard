@@ -31,7 +31,6 @@ pub(super) struct Filter {
     merge: bool,
     stages: Vec<Vec<String>>,
     status_label: Option<String>,
-    status_from_core: bool,
     success_label: Option<String>,
     failure_label: Option<String>,
 }
@@ -65,7 +64,6 @@ impl Filter {
             merge: flag("merge_stderr"),
             stages,
             status_label: label("status_label"),
-            status_from_core: flag("status_from_core"),
             success_label: label("success_label"),
             failure_label: label("failure_label"),
         }))
@@ -77,11 +75,16 @@ impl Filter {
 
     /// Whether this is no more than a report's labels.
     pub(super) fn report_only(&self) -> bool {
-        self.kind == "all" && !self.merge && self.status_label.is_none() && !self.status_from_core
+        self.kind == "all" && !self.merge
     }
 
     /// Prints the report's arm for `status` and returns the shell's status.
     pub(super) fn report(&self, status: i32, sinks: &mut Sinks<'_>) -> i32 {
+        // No filter ran, so the run's status is what `$?` reads here too.
+        if let Some(label) = &self.status_label {
+            sinks.out(format!("{label}{status}\n").as_bytes());
+            return 0;
+        }
         let label = if status == 0 {
             &self.success_label
         } else {
@@ -170,6 +173,7 @@ mod tests {
             stdout: b"one\ntwo\n".to_vec(),
             stderr: b"bad\n".to_vec(),
             status,
+            cut_short: None,
         };
         let code = print(ended, stderr, filter.as_ref(), &mut sinks);
         let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
@@ -193,6 +197,28 @@ mod tests {
             printed(Value::Null, "merge", 0),
             ("one\ntwo\nbad\n".into(), "".into(), 0)
         );
+    }
+
+    /// `run > file; echo "EXIT: $?"`: the run's output went to the file, and
+    /// the line after it says how the run ended.
+    #[test]
+    fn a_report_after_a_redirect_prints_the_status_of_the_run() {
+        let encoded = json!({"kind": "all", "merge_stderr": false, "file": null,
+            "status_label": "EXIT: ", "status_from_core": true});
+        let filter = Filter::read(Some(&encoded)).unwrap().unwrap();
+        assert!(filter.report_only());
+        for status in [0, 3] {
+            let (mut out, mut err) = (Vec::new(), Vec::new());
+            let mut sinks = Sinks {
+                stdout: &mut out,
+                stderr: &mut err,
+            };
+            assert_eq!(filter.report(status, &mut sinks), 0);
+            assert_eq!(out, format!("EXIT: {status}\n").into_bytes());
+        }
+        // A filter that reads the output is still more than a report.
+        let tail = json!({"kind": "tail", "count": 1, "file": null, "status_label": "EXIT: "});
+        assert!(!Filter::read(Some(&tail)).unwrap().unwrap().report_only());
     }
 
     #[test]

@@ -93,7 +93,7 @@ fn survey(
     Ok(walk.nodes)
 }
 
-fn linked(metadata: &std::fs::Metadata) -> bool {
+pub(super) fn linked(metadata: &std::fs::Metadata) -> bool {
     metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0
 }
 

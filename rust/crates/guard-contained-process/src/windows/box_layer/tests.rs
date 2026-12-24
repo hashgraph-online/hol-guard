@@ -11,6 +11,8 @@ use std::process::Command;
 mod bench;
 #[path = "root_tests.rs"]
 mod roots;
+#[path = "safety_tests.rs"]
+mod safety;
 
 use bench::*;
 

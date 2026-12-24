@@ -1,20 +1,13 @@
 //! What a run changed in one root's copy, as ordered steps.
 use super::{git_data, Hold, Result, Withhold};
 use crate::bound_fs::{Directory, ReadFile};
-use crate::windows::publish_changes::aliased;
+use crate::windows::publish_changes::{aliased, linked};
 use guard_undo_journal::write_ahead::State;
 use guard_undo_journal::{Budget, Limit};
 use std::collections::BTreeMap;
 use std::io;
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
-
-const REPARSE_POINT: u32 = 0x400;
-
-pub(super) fn linked(metadata: &std::fs::Metadata) -> bool {
-    metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0
-}
 
 /// The key two spellings of one Windows name share.
 pub(super) fn folded(path: &Path) -> String {

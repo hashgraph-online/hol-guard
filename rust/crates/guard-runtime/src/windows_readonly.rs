@@ -789,6 +789,7 @@ fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + 
 fn capture(
     launch: &Launch,
     refuse_withheld: bool,
+    started: &std::cell::Cell<bool>,
 ) -> Result<guard_contained_process::CapturedOutput, RestrictedPytestError> {
     let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
         .iter()
@@ -924,7 +925,7 @@ fn capture(
             // needs the libraries installed beside it.
             executable_in_place: !launch.node,
         });
-    guard_contained_process::run_readonly_snapshot(guard_contained_process::ReadonlySnapshotRun {
+    let run = guard_contained_process::ReadonlySnapshotRun {
         workspace: &launch.workspace,
         cwd: &launch.cwd,
         executable: &launch.executable,
@@ -946,8 +947,8 @@ fn capture(
         staged_environment: outside,
         git_metadata,
         winsock: winsock(&launch.executable),
-    })
-    .map_err(|failure| {
+    };
+    guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
         error(
             UNAVAILABLE,
             &format!("Protected evaluation could not run; execution was not completed: {failure}"),
@@ -957,7 +958,7 @@ fn capture(
 
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
-    let output = capture(&launch, false)?;
+    let output = capture(&launch, false, &std::cell::Cell::new(false))?;
     let _ = std::io::stdout().write_all(&output.stdout);
     let _ = std::io::stderr().write_all(&output.stderr);
     if output.output_limited {

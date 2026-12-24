@@ -409,8 +409,8 @@ pub use windows::box_layer;
 pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
-    run_readonly_snapshot, BuildRun, GitMetadata, ReadonlySnapshotRun, StagedEnvironment,
-    ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
+    run_readonly_snapshot, run_readonly_snapshot_noted, BuildRun, GitMetadata, ReadonlySnapshotRun,
+    StagedEnvironment, ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
 pub use windows::withheld_left::WITHHELD_LEFT;

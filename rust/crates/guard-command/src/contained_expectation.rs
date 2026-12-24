@@ -94,8 +94,9 @@ pub fn evidence_changed(first: &Map<String, Value>, current: &Map<String, Value>
 /// Recheck both receipts, including the boundary around any host steps.
 pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> bool {
     let (kind, now) = (workspace_chain(first), workspace_chain(current));
-    // A check cut short does not know which of the two a finished one answers.
-    // The launch still follows the first receipt, the stricter one.
+    // An unfinished first check only ran out of time before it could prove the
+    // classifier's own route; the finished one here proves it, and the launch
+    // still runs under the first receipt's stricter boundary.
     let settled = unfinished(first) && kind == Some("boxed") && now == Some("sandbox");
     kind.is_some()
         && (kind == now || settled)

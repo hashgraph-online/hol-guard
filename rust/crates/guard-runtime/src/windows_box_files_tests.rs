@@ -4,13 +4,13 @@ use super::tests::Bench;
 use super::*;
 
 /// The words the sink would start for a list the hook let in.
-fn wide(bench: &Bench, text: &str) -> Value {
+pub(super) fn wide(bench: &Bench, text: &str) -> Value {
     let mut input = bench.input(text);
     input["boxed"] = json!(true);
     crate::windows_workspace::prepare(&input)
 }
 
-fn run_wide(bench: &Bench, text: &str) -> (String, String, i32) {
+pub(super) fn run_wide(bench: &Bench, text: &str) -> (String, String, i32) {
     let planned = wide(bench, text);
     let argv = &planned["value"]["box"]["argv"];
     assert!(argv.is_array(), "{text}: {planned}");

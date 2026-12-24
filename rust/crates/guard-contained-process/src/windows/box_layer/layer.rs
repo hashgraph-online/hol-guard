@@ -1,8 +1,9 @@
 //! Copying the live roots into a private directory.
-use super::change_set::{linked, survey, Meter, Tree};
+use super::change_set::{survey, Meter, Tree};
+use super::stale::{self, Held};
 use super::{git_data, Hold, Result, Withhold};
 use crate::bound_fs::{identity, Directory, Identity};
-use crate::windows::publish_changes::aliased;
+use crate::windows::publish_changes::{aliased, linked};
 use guard_runtime_windows_process::{create_owner_only_directory, is_single_link_handle};
 use guard_undo_journal::Budget;
 use std::ffi::OsString;
@@ -19,15 +20,20 @@ pub(super) struct Root {
     pub(super) before: Tree,
 }
 
-/// Private copies of a run's writable roots. Dropping it deletes them.
+/// Private copies of a run's writable roots. Dropping it deletes them. A
+/// process that ends without dropping it leaves them for the next
+/// [`Layer::stage`] to delete.
 pub struct Layer {
     directory: PathBuf,
+    held: Option<Held>,
     pub(super) roots: Vec<Root>,
     pub(super) budget: Budget,
 }
 
 impl Drop for Layer {
     fn drop(&mut self) {
+        // An open file would keep its folder.
+        drop(self.held.take());
         // Removes a link itself, never what it leads to.
         let _ = std::fs::remove_dir_all(&self.directory);
     }
@@ -47,17 +53,20 @@ impl Layer {
         if live.is_empty() || live.iter().any(|root| below(scratch, root).is_some()) {
             return Err(Hold::NotLayerable);
         }
-        let mut entropy = [0u8; 12];
+        stale::sweep(scratch, stale::AGE);
+        let mut entropy = [0u8; stale::ENTROPY];
         getrandom::fill(&mut entropy).map_err(io::Error::other)?;
-        let directory = scratch.join(format!("hol-guard-box-{}", hex::encode(entropy)));
+        let directory = scratch.join(stale::name(&entropy));
         if !create_owner_only_directory(&directory)? {
             return Err(Hold::NotLayerable);
         }
         let mut layer = Layer {
             directory,
+            held: None,
             roots: Vec::new(),
             budget,
         };
+        layer.held = Some(Held::new(&layer.directory)?);
         let mut meter = Meter::new(&budget);
         for (index, root) in live.iter().enumerate() {
             let inside_another = live.iter().enumerate().any(|(other, outer)| {

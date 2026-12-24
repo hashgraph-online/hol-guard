@@ -1,12 +1,13 @@
 //! Applying a run's changes to the live roots, each kept in the journal
 //! before the first is written.
 use super::change_set::{changes, Change};
-use super::live::{apply, View, Weight, FILE_LIMIT};
+use super::live::{apply, Seen, View, Weight, FILE_LIMIT};
+use super::streams::carries_more;
 use super::{Hold, Layer, Result, Withhold};
 use crate::bound_fs::{identity, Directory};
 use guard_undo_journal::catalog::Catalog;
 use guard_undo_journal::record::{encode, Origin};
-use guard_undo_journal::write_ahead::{State, Step, WriteAhead};
+use guard_undo_journal::write_ahead::{Roots, State, Step, WriteAhead};
 use guard_undo_journal::{Budget, JournalError, Limit};
 use std::io;
 use std::os::windows::ffi::OsStrExt;
@@ -18,8 +19,8 @@ pub struct CopiedBack {
     /// The journal record, absent when there was nothing to write.
     pub call: Option<String>,
     pub applied: usize,
-    /// Live directories the run removed that still hold something it did not
-    /// see. They stay.
+    /// Live directories the run removed that still hold a name Guard
+    /// withheld from it. They stay.
     pub kept_directories: Vec<PathBuf>,
 }
 
@@ -51,6 +52,9 @@ pub(super) enum Moment {
     /// Everything is weighed and nothing is kept yet.
     Weighed,
     Before(usize),
+    /// On disk, before the write's own last checks. An error here is one the
+    /// write itself ends with.
+    Written(usize),
     /// On disk, not marked yet.
     Landed(usize),
 }
@@ -99,7 +103,7 @@ impl Layer {
             {
                 return Err(Hold::LiveChanged(root.live.clone()).into());
             }
-            let mut view = View::new(&directory);
+            let mut view = View::without(&directory, withhold);
             for change in changes(&root.before, &after, withhold)? {
                 // Found here, not halfway through the writes.
                 if [&change.before, &change.after]
@@ -109,11 +113,18 @@ impl Layer {
                     return Err(Hold::OverBudget(Limit::Bytes).into());
                 }
                 match view.weigh(&change) {
-                    Weight::Apply => planned.push(Planned {
-                        root: index,
-                        rebuildable: rebuildable(&root.live, &change),
-                        change,
-                    }),
+                    Weight::Apply => {
+                        if change.before != State::Absent
+                            && carries_more(&directory, &change).map_err(Hold::from)?
+                        {
+                            return Err(Hold::MoreThanContent(root.live.join(&change.path)).into());
+                        }
+                        planned.push(Planned {
+                            root: index,
+                            rebuildable: rebuildable(&root.live, &change),
+                            change,
+                        });
+                    }
                     Weight::Done => {}
                     Weight::Keep => result.kept_directories.push(root.live.join(&change.path)),
                     Weight::Conflict => {
@@ -209,10 +220,11 @@ pub(super) fn perform(
     if planned.is_empty() {
         return Ok(None);
     }
-    let roots = live
-        .iter()
-        .map(|(path, _)| text(path))
-        .collect::<Result<Vec<_>>>()?;
+    let mut roots = Roots::default();
+    for (path, directory) in live {
+        roots.paths.push(text(path)?);
+        roots.identities.push(folder_identity(directory)?);
+    }
     let steps = planned.iter().map(step).collect::<Result<Vec<_>>>()?;
     let mut log = WriteAhead::begin(
         journal,
@@ -239,20 +251,38 @@ pub(super) fn perform(
     };
     for (index, step) in planned.iter().enumerate() {
         watch(Moment::Before(index)).map_err(|hold| stopped(hold, index))?;
-        let written = new_content(&step.change, index, content)
-            .and_then(|bytes| apply(&live[step.root].1, &step.change, bytes.as_deref()));
+        let root = &live[step.root].1;
+        let bytes = match new_content(&step.change, index, content) {
+            Ok(bytes) => bytes,
+            Err(hold) => {
+                let _ = log.end();
+                return Err(stopped(hold, index));
+            }
+        };
+        let written = apply(root, &step.change, bytes.as_deref())
+            .and_then(|()| watch(Moment::Written(index)));
         if let Err(hold) = written {
-            // Without this last mark the stop reads as a crash, which only
-            // makes a restore compare more paths.
-            let _ = log.end();
-            return Err(stopped(hold, index));
+            // A write can fail after it changed the path. The last mark says
+            // it did not, so it is made only while the path still holds what
+            // it held before. Without it a restore compares this one path.
+            let seen = View::new(root).state(&step.change.path);
+            let unchanged = seen == Seen::Known(step.change.before.clone());
+            if unchanged {
+                let _ = log.end();
+            }
+            return Err(stopped(hold, index + usize::from(!unchanged)));
         }
-        watch(Moment::Landed(index)).map_err(|hold| stopped(hold, index))?;
+        watch(Moment::Landed(index)).map_err(|hold| stopped(hold, index + 1))?;
         log.applied(index)
-            .map_err(|error| stopped(error.into(), index))?;
+            .map_err(|error| stopped(error.into(), index + 1))?;
     }
     let _ = log.end();
     Ok(Some(call))
+}
+
+/// Which folder a root is, whatever path leads to it.
+pub(super) fn folder_identity(root: &Directory) -> Result<String> {
+    Ok(guard_runtime_windows_process::handle_file_id(root.handle())?.to_hex())
 }
 
 fn new_content(

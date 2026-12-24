@@ -11,6 +11,7 @@
 
 use super::super::super::windows_workspace::{self, Action, Chain, Program};
 use super::super::super::{workspace_contained, PathContext};
+use super::budget;
 use crate::{contained_box_refusal, contained_entry, CanonicalCommandV1};
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
 use serde_json::Value;
@@ -38,15 +39,21 @@ pub fn fits_command_line(text: &str) -> bool {
     text.encode_utf16().count() + text.matches(['"', '\\']).count() <= MAX_TEXT_UNITS
 }
 
-/// Whether a reader's word names something the private copy does not hold: a
-/// path from the drive's root, or a folder that is left out of the copy.
-pub fn reads_past_the_copy(word: &str) -> bool {
-    let word = word.to_ascii_lowercase();
-    word.starts_with(['/', '\\'])
-        || word.contains(":/")
-        || word.contains(":\\")
-        || word.contains("target")
-        || NOT_COPIED[1..].iter().any(|name| word.contains(name))
+/// Whether a read names something the private copy does not hold: a path from
+/// the drive's root, a folder that is left out of the copy, or a short 8.3 name.
+/// A folder's name counts only in a word that names a file, and only as a whole
+/// part of it: `grep target notes.txt` reads `notes.txt`.
+pub fn reads_past_the_copy(stages: &[Vec<String>]) -> bool {
+    let live = |word: &String| {
+        word.starts_with(['/', '\\']) || word.contains(":/") || word.contains(":\\")
+    };
+    let left_out = |word: &str| {
+        word.to_ascii_lowercase()
+            .split('/')
+            .any(|name| name == "target" || name.contains('~') || NOT_COPIED.contains(&name))
+    };
+    stages.iter().flatten().any(live)
+        || !windows_workspace::reader_step::admits(stages, |word| !left_out(word))
 }
 
 /// Whether one private copy can run all of `chain`. The runtime asks the same
@@ -60,13 +67,7 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
     let mut changed = false;
     let fits = chain.steps.iter().all(|step| match &step.action {
         Action::Run(run) => match &run.program {
-            Program::Reader { stages } => {
-                !changed
-                    || !stages
-                        .iter()
-                        .flatten()
-                        .any(|word| reads_past_the_copy(word))
-            }
+            Program::Reader { stages } => !changed || !reads_past_the_copy(stages),
             // It is started from the environment the workspace holds.
             Program::Pytest { .. } => false,
             _ => {
@@ -84,9 +85,13 @@ fn boxable(chain: &Chain, guard_home: &Path) -> bool {
         }
         // It would see the live files, not the copy.
         Action::Host(_) => false,
+        // A folder the copy leaves out is missing there.
+        Action::Enter { directory, .. } | Action::List { directory } => {
+            copied(&chain.root, directory)
+        }
         _ => true,
     });
-    fits && changed
+    fits && changed && windows_workspace::one_copy_runs(chain)
 }
 
 fn copied(root: &Path, path: &Path) -> bool {
@@ -169,10 +174,16 @@ pub(in crate::pretool) fn launch_refused(
     ) else {
         return false;
     };
-    cfg!(windows)
-        && contained_entry::enabled(Some(guard_home), harness)
-        && boxed(text, cwd, context.home_dir, guard_home)
-            .is_some_and(|chain| refused(guard_home, &chain.root, text))
+    // With the switch off the gate in the Guard home is all that is read.
+    if !cfg!(windows) || !contained_entry::enabled(Some(guard_home), harness) {
+        return false;
+    }
+    // This runs before the call is judged, so it shares the screens' time. A
+    // list it could not finish reading may have a note, and keeps its review.
+    let _screens = budget::begin();
+    let refused = boxed(text, cwd, context.home_dir, guard_home)
+        .is_some_and(|chain| refused(guard_home, &chain.root, text));
+    refused || budget::spent()
 }
 
 pub(in crate::pretool) fn call_refused() -> bool {
@@ -271,6 +282,126 @@ mod tests {
         for word in ["/etc/a", "C:/a", "c:\\a", "node_modules/a", "target/a"] {
             assert!(!fits(vec![run(Program::Go), read(word)]), "{word}");
         }
+    }
+
+    #[test]
+    fn a_word_is_a_folder_the_copy_lacks_only_as_a_whole_part_of_a_name() {
+        let grep = |words: [&str; 2]| {
+            let words = ["grep"].into_iter().chain(words);
+            run(Program::Reader {
+                stages: vec![words.map(str::to_owned).collect()],
+            })
+        };
+        for words in [["target", "notes.txt"], ["x", "target-notes.txt"]] {
+            assert!(fits(vec![run(Program::Go), grep(words)]), "{words:?}");
+        }
+        for words in [
+            ["target", "target/a"],
+            ["x", "src/target/a"],
+            ["x", "NODE_M~1/a"],
+        ] {
+            assert!(!fits(vec![run(Program::Go), grep(words)]), "{words:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_the_copy_lacks_is_neither_entered_nor_listed() {
+        for (name, whole) in [("src", true), ("node_modules/a", false), (".git", false)] {
+            let directory = Path::new("/w").join(name);
+            let entered = Action::Enter {
+                directory: directory.clone(),
+                announce: false,
+            };
+            for step in [entered, Action::List { directory }] {
+                assert_eq!(fits(vec![run(Program::Go), step]), whole, "{name}");
+            }
+        }
+    }
+
+    fn payload(text: &str) -> Value {
+        serde_json::json!({"tool_name": "Bash", "tool_input": {"command": text}})
+    }
+
+    /// With the switch off the folder and the notes are not even looked at: a
+    /// note that names the list changes nothing, and with no time left the
+    /// answer is still the one the call always got.
+    #[test]
+    fn a_call_with_the_switch_off_is_not_looked_up() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let (app, guard) = (home.join("app"), home.join("guard"));
+        std::fs::create_dir_all(app.join("docs")).unwrap();
+        std::fs::create_dir_all(&guard).unwrap();
+        std::fs::write(app.join("package.json"), "{}").unwrap();
+        std::fs::write(app.join("a.txt"), "a").unwrap();
+        let text = "rm a.txt && ls docs";
+        let context = PathContext {
+            cwd: app.to_str(),
+            home_dir: home.to_str(),
+            guard_home: guard.to_str(),
+            ..Default::default()
+        };
+        let asked = || {
+            let _call = open_call(context, "claude-code", &payload(text));
+            call_refused()
+        };
+        let switch = |names: &[&str]| {
+            let names = names.iter().map(|name| (*name).to_owned()).collect();
+            let gate = contained_entry::Gate::new(names).unwrap();
+            contained_entry::write(&guard, &gate).unwrap();
+        };
+        let root = windows_workspace::split_boxed(text, &app, home.to_str())
+            .unwrap()
+            .root;
+        assert!(contained_box_refusal::record_command(&guard, &root, text));
+        switch(&[]);
+        assert!(!asked());
+        budget::with_left(std::time::Duration::ZERO, || assert!(!asked()));
+        // Only Windows has a box to look up.
+        switch(&["claude-code"]);
+        assert_eq!(asked(), cfg!(windows));
+    }
+
+    #[test]
+    fn a_walk_that_outlasts_the_hooks_time_is_refused() {
+        let home = tempfile::tempdir().unwrap();
+        let app = home.path().canonicalize().unwrap().join("app");
+        let guard = home.path().join("guard");
+        std::fs::create_dir_all(app.join("docs")).unwrap();
+        std::fs::write(app.join("package.json"), "{}").unwrap();
+        std::fs::write(app.join("docs/guide.md"), "x").unwrap();
+        for text in ["cp -r docs copy", "rm -r docs && ls"] {
+            let read = || boxed(text, app.to_str().unwrap(), home.path().to_str(), &guard);
+            assert!(read().is_some(), "{text}");
+            budget::with_left(std::time::Duration::ZERO, || {
+                let _screens = budget::begin();
+                assert!(read().is_none(), "{text}");
+            });
+        }
+    }
+
+    /// A lookup that ran out of time says nothing about a note, so the call
+    /// keeps its review.
+    #[cfg(windows)]
+    #[test]
+    fn a_lookup_out_of_time_keeps_the_review() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let (app, guard) = (home.join("app"), home.join("guard"));
+        std::fs::create_dir_all(app.join("docs")).unwrap();
+        std::fs::create_dir_all(&guard).unwrap();
+        std::fs::write(app.join("package.json"), "{}").unwrap();
+        let names = std::iter::once("claude-code".to_owned()).collect();
+        contained_entry::write(&guard, &contained_entry::Gate::new(names).unwrap()).unwrap();
+        let context = PathContext {
+            cwd: app.to_str(),
+            home_dir: home.to_str(),
+            guard_home: guard.to_str(),
+            ..Default::default()
+        };
+        let asked = || launch_refused(context, "claude-code", &payload("cp -r docs copy"));
+        assert!(!asked());
+        budget::with_left(std::time::Duration::ZERO, || assert!(asked()));
     }
 
     #[test]

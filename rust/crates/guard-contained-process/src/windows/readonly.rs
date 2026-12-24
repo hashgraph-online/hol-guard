@@ -186,6 +186,15 @@ struct Budget {
 }
 
 pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<CapturedOutput> {
+    run_readonly_snapshot_noted(run, &std::cell::Cell::new(false))
+}
+
+/// [`run_readonly_snapshot`], which also sets `started` once the program may
+/// have run, so a caller can tell a launch that failed from a run that did.
+pub fn run_readonly_snapshot_noted(
+    run: ReadonlySnapshotRun<'_>,
+    started: &std::cell::Cell<bool>,
+) -> io::Result<CapturedOutput> {
     let workspace = Directory::open(run.workspace)?;
     let cwd = run
         .cwd
@@ -371,7 +380,8 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
         None => None,
     };
     let command = PinnedCommand::new(&executable, &arguments, &snapshot.join(&cwd), &environment)?;
-    let output = command.capture(
+    let output = crate::windows::capture_noted(
+        command,
         &[],
         run.output_cap,
         run.deadline,
@@ -382,15 +392,17 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
             output_per_stream: true,
             ..Isolation::default()
         },
+        started,
     )?;
     if let Some(build) = &run.build {
         if let (Some(writes), Some(manifest)) = (&build.workspace_writes, &manifest) {
             // A failing run keeps the writes it made, as it does on Unix, so
             // they are copied back whatever the exit status.
             if writes.refuse_withheld {
-                super::withheld_left::refuse(
+                super::withheld_left::refuse_all(
                     &snapshot,
                     run.withhold,
+                    build.withhold_dependency,
                     build.dependencies,
                     build.max_dependency_entries,
                 )?;

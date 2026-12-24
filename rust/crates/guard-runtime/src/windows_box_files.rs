@@ -41,11 +41,14 @@ impl Steps<'_> {
                 recursive,
                 folder,
             } => {
-                let copy = |from: &Path, to: &Path| copied(from, to, *recursive);
+                let copy = |from: &Path, to: &Path, _: &Path| copied(from, to, *recursive);
                 failed = self.transfer("cp", from, to, *folder, &copy)?;
             }
             FileStep::Move { from, to, folder } => {
-                failed = self.transfer("mv", from, to, *folder, &moved)?;
+                let carry = |from: &Path, to: &Path, live: &Path| {
+                    moved(from, to, &|| self.holds_withheld(live))
+                };
+                failed = self.transfer("mv", from, to, *folder, &carry)?;
             }
             FileStep::Write { to, text, append } => {
                 let written = match self.place(to)? {
@@ -105,14 +108,30 @@ impl Steps<'_> {
         Ok(Ok(()))
     }
 
-    /// Brings each of `from` to `to`, or into it when it is a folder.
+    /// Whether the live folder has a name the copy leaves out. The copy of
+    /// such a folder looks emptier than it is.
+    fn holds_withheld(&self, live: &Path) -> bool {
+        let Ok(relative) = self.relative(live) else {
+            return true;
+        };
+        fs::read_dir(live).is_ok_and(|entries| {
+            entries.into_iter().any(|entry| {
+                entry.map_or(true, |entry| {
+                    self.withholding.names(&relative.join(entry.file_name()))
+                })
+            })
+        })
+    }
+
+    /// Brings each of `from` to `to`, or into it when it is a folder. `carry`
+    /// gets both places in the copy and the live path of the second.
     fn transfer(
         &self,
         verb: &str,
         from: &[PathBuf],
         to: &Path,
         folder: bool,
-        carry: &dyn Fn(&Path, &Path) -> Result<(), &'static str>,
+        carry: &dyn Fn(&Path, &Path, &Path) -> Result<(), &'static str>,
     ) -> Result<Vec<Failed>, Refusal> {
         let target = self.place(to)?;
         let into = target.as_deref().is_some_and(Path::is_dir);
@@ -140,9 +159,9 @@ impl Steps<'_> {
                 Some(_) if into => {
                     let below = to.join(live.file_name().ok_or_else(invalid)?);
                     let entry = self.place(&below)?.ok_or_else(invalid)?;
-                    carry(&source, &entry)
+                    carry(&source, &entry, &below)
                 }
-                Some(entry) => carry(&source, entry),
+                Some(entry) => carry(&source, entry, to),
             };
             if let Err(error) = carried {
                 let (name, to) = (shown(live), shown(to));
@@ -219,13 +238,20 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn moved(from: &Path, to: &Path) -> Result<(), &'static str> {
+/// `withheld` tells whether the live folder at `to` has names its copy lacks.
+fn moved(from: &Path, to: &Path, withheld: &dyn Fn() -> bool) -> Result<(), &'static str> {
     if holds(from, to) {
         return Err("It is the same entry or lies inside it");
     }
     if from.is_dir() {
-        if fs::symlink_metadata(to).is_ok() {
-            return Err("File exists");
+        // A folder takes the place of an empty one, as `rename` has it.
+        if let Ok(taken) = fs::symlink_metadata(to) {
+            if !taken.is_dir() || linked(&taken) {
+                return Err("File exists");
+            }
+            if withheld() || fs::remove_dir(to).is_err() {
+                return Err("Directory not empty");
+            }
         }
     } else {
         free(to).map_err(|error| reason(&error))?;

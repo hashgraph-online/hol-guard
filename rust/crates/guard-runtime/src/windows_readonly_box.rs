@@ -41,6 +41,16 @@ pub(crate) struct Ended {
     pub(crate) stdout: Vec<u8>,
     pub(crate) stderr: Vec<u8>,
     pub(crate) status: i32,
+    /// Why Guard ended the run before it was done, when it did.
+    pub(crate) cut_short: Option<&'static str>,
+}
+
+/// A run that has no answer. Only one that was not started may be asked about
+/// as if nothing had happened.
+#[derive(Debug)]
+pub(crate) enum Unran {
+    NotStarted(RestrictedPytestError),
+    Ended(RestrictedPytestError),
 }
 
 /// A run read against the live workspace and not yet started.
@@ -66,12 +76,13 @@ impl Prepared {
 
     /// Runs against `copy`, the layer's copy of `live`, and copies the run's
     /// changes into it. A run that left a withheld name is an error.
-    pub(crate) fn run_on(
-        mut self,
-        live: &Path,
-        copy: &Path,
-    ) -> Result<Ended, RestrictedPytestError> {
-        let moved = || error(REASON, "The run is not in the workspace that was copied.");
+    pub(crate) fn run_on(mut self, live: &Path, copy: &Path) -> Result<Ended, Unran> {
+        let moved = || {
+            Unran::NotStarted(error(
+                REASON,
+                "The run is not in the workspace that was copied.",
+            ))
+        };
         let live = canonical(live).ok_or_else(moved)?;
         let copy = canonical(copy).ok_or_else(moved)?;
         if self.0.workspace != live {
@@ -80,13 +91,22 @@ impl Prepared {
         let folder = self.0.cwd.strip_prefix(&live).map_err(|_| moved())?;
         self.0.cwd = canonical(&copy.join(folder)).ok_or_else(moved)?;
         self.0.workspace = copy;
-        let output = capture(&self.0, true)?;
+        let started = std::cell::Cell::new(false);
+        let output = capture(&self.0, true, &started).map_err(|error| {
+            if started.get() {
+                Unran::Ended(error)
+            } else {
+                Unran::NotStarted(error)
+            }
+        })?;
         let mut ended = Ended {
             stdout: output.stdout,
             stderr: output.stderr,
             status: output.exit_code.unwrap_or(1),
+            cut_short: None,
         };
         if output.output_limited {
+            ended.cut_short = Some("A program of the command printed more than Guard keeps");
             ended
                 .stderr
                 .extend_from_slice(b"\n[HOL Guard truncated protected evaluation output]\n");
@@ -100,6 +120,7 @@ impl Prepared {
                 .as_bytes(),
             );
             ended.status = 124;
+            ended.cut_short = Some("A program of the command ran out of time");
         }
         Ok(ended)
     }

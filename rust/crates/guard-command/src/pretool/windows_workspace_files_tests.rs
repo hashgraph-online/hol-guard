@@ -237,6 +237,9 @@ fn a_tree_is_carried_only_when_the_copy_holds_all_of_it() {
     }
 }
 
+// A script without a test name is started only on Windows; the twin below
+// that names one runs on every host.
+#[cfg(windows)]
 #[test]
 fn a_script_takes_arguments_that_stay_below_its_folder() {
     let fixture = fixture();
@@ -255,6 +258,9 @@ fn a_script_takes_arguments_that_stay_below_its_folder() {
     }
 }
 
+// A script without a test name is started only on Windows; the twin below
+// that names one runs on every host.
+#[cfg(windows)]
 #[test]
 fn a_script_the_list_wrote_is_not_started() {
     let fixture = fixture();
@@ -273,6 +279,9 @@ fn a_script_the_list_wrote_is_not_started() {
     }
 }
 
+// A script without a test name is started only on Windows; the twin below
+// that names one runs on every host.
+#[cfg(windows)]
 #[test]
 fn an_echo_prints_the_status_of_the_step_before_it() {
     let fixture = fixture();
@@ -294,6 +303,53 @@ fn an_echo_prints_the_status_of_the_step_before_it() {
         "python3 tools/report.py; echo a > rc$?",
         "python3 tools/report.py; echo __hol_guard_status__ $?",
         "python3 tools/report.py; exit $?",
+    ] {
+        assert!(fixture.wide(command).is_none(), "{command}");
+    }
+}
+
+/// The three tests above need Windows for their script; a test-named one is
+/// read on every host by the same rules.
+#[test]
+fn a_test_named_script_is_read_by_the_same_rules_on_every_host() {
+    let fixture = fixture();
+    fs::write(fixture.app.join("tools/test_report.py"), "x").unwrap();
+    let start = "python3 tools/test_report.py";
+    let steps = fixture.steps(&format!("{start} --kind short src/one.ts"));
+    let [Action::Run(run)] = steps.as_slice() else {
+        panic!("{steps:?}");
+    };
+    assert_eq!(run.arguments, ["--kind", "short", "src/one.ts"]);
+    let steps = fixture.steps(&format!("{start}; echo \"rc=$? done\""));
+    assert_eq!(
+        steps[1],
+        Action::PrintStatus {
+            parts: vec!["rc=".to_owned(), " done\n".to_owned()],
+        }
+    );
+    let copied = format!("cp src/one.ts src/two.ts && {start}");
+    assert!(fixture.wide(&copied).is_some());
+    for command in [
+        format!("{start} ../other/a.txt"),
+        format!("{start} --out=../a.txt"),
+        format!("{start} $?"),
+        format!("{start}; exit $?"),
+        format!("echo x > tools/test_report.py && {start}"),
+        format!("cp src/one.ts tools && {start}"),
+        format!("mv tools old && {start}"),
+    ] {
+        assert!(fixture.wide(&command).is_none(), "{command}");
+    }
+}
+
+#[test]
+fn a_short_name_is_not_a_file_a_step_takes() {
+    let fixture = fixture();
+    for command in [
+        "cp NOTES~1.TXT made.txt",
+        "echo x > GIT~1/config",
+        "mv SRC~1 made",
+        "touch NODE_M~1/a.js",
     ] {
         assert!(fixture.wide(command).is_none(), "{command}");
     }

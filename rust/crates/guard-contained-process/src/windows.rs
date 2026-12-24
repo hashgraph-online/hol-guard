@@ -172,7 +172,22 @@ pub(crate) fn capture(
     cap: usize,
     deadline: Instant,
     cancel: &AtomicBool,
+    isolation: Isolation,
+) -> io::Result<CapturedOutput> {
+    let started = std::cell::Cell::new(false);
+    capture_noted(command, input, cap, deadline, cancel, isolation, &started)
+}
+
+/// [`capture`], which also sets `started` once the program may have run. An
+/// error with it unset is one the launch itself ended with.
+pub(crate) fn capture_noted(
+    command: PinnedCommand,
+    input: &[u8],
+    cap: usize,
+    deadline: Instant,
+    cancel: &AtomicBool,
     mut isolation: Isolation,
+    started: &std::cell::Cell<bool>,
 ) -> io::Result<CapturedOutput> {
     if isolation.resources.is_some() {
         return Err(io::Error::new(
@@ -189,7 +204,7 @@ pub(crate) fn capture(
         ));
     }
     command.verify_bindings()?;
-    let result = capture_native(&command, &isolation, input, cap, deadline, cancel);
+    let result = capture_native(&command, &isolation, input, cap, deadline, cancel, started);
     let cleanup = isolation
         .app_container
         .as_mut()
@@ -217,6 +232,7 @@ fn capture_native(
     cap: usize,
     deadline: Instant,
     cancel: &AtomicBool,
+    started: &std::cell::Cell<bool>,
 ) -> io::Result<CapturedOutput> {
     let container = isolation.app_container.as_ref();
     let job_limits = isolation.job_limits;
@@ -339,6 +355,7 @@ fn capture_native(
     }
     let process_handle = unsafe { OwnedHandle::from_raw_handle(process.hProcess) };
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(process.hThread) };
+    started.set(true);
     let guard = guard_runtime_windows_process::attach_suspended_process(
         process_handle,
         thread_handle,

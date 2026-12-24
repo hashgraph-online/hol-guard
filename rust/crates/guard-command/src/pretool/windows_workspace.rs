@@ -35,10 +35,13 @@ mod control;
 mod files;
 #[path = "windows_workspace_inherited_pythonpath.rs"]
 mod inherited_pythonpath;
+#[path = "windows_workspace_order.rs"]
+mod order;
 #[path = "windows_workspace_status.rs"]
 mod status;
 pub use files::FileStep;
 use inherited_pythonpath::without_inherited_pythonpath;
+pub use order::one_copy_runs;
 
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;

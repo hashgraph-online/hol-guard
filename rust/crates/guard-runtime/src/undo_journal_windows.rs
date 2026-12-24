@@ -7,7 +7,7 @@
 use super::{Target, SCHEMA};
 use guard_contained_process::box_layer::{self, Hold};
 use guard_undo_journal::record::Origin;
-use guard_undo_journal::write_ahead::{calls, BoxRecord, Kept, State};
+use guard_undo_journal::write_ahead::{calls, Kept, State, Step};
 use guard_undo_journal::{Budget, JournalError};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -29,24 +29,33 @@ pub(crate) fn list(home: &Path, bound: Bound) -> Result<Value, &'static str> {
         for name in names.iter().take(most) {
             // A record that was not published has nothing to restore.
             if let Ok(kept) = Kept::load(&folder, name) {
-                sessions.push(session(&kept.record));
+                sessions.push(session(&kept));
             }
         }
     }
     Ok(json!({"schema": SCHEMA, "status": "ok", "sessions": sessions}))
 }
 
-fn session(record: &BoxRecord) -> Value {
-    let bytes: u64 = record
+/// Counts what landed: a copy-back that stopped planned more than it changed,
+/// and a restore leaves what a build makes again.
+fn session(kept: &Kept) -> Value {
+    let record = &kept.record;
+    let landed = kept.landed();
+    let landed: Vec<&Step> = record
         .steps
         .iter()
-        .filter(|step| !step.rebuildable)
+        .zip(landed)
+        .filter_map(|(step, landed)| landed.then_some(step))
+        .collect();
+    let paths = landed.len();
+    let restorable = landed.iter().filter(|step| !step.rebuildable);
+    let restore_paths = restorable.clone().count();
+    let bytes: u64 = restorable
         .map(|step| match &step.before {
             State::File { len, .. } => *len,
             _ => 0,
         })
         .sum();
-    let paths = record.steps.len();
     let ran = record.origin == Origin::Run;
     json!({
         "session": record.call,
@@ -59,7 +68,7 @@ fn session(record: &BoxRecord) -> Value {
             "created_at": record.created_at,
             "origin": if ran { "run" } else { "restore" },
             "paths": paths,
-            "restore_paths": paths,
+            "restore_paths": restore_paths,
             "bytes": bytes,
         }],
     })

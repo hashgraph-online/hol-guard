@@ -251,8 +251,19 @@ fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
 mod tests {
     use super::*;
 
+    /// The window station is one for the whole process, so a test that reads
+    /// it must not run while another one switches it.
+    static STATION: Mutex<()> = Mutex::new(());
+
+    fn station() -> std::sync::MutexGuard<'static, ()> {
+        STATION
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[test]
     fn a_probe_hands_the_process_back_its_own_window_station() {
+        let _alone = station();
         let before = unsafe { GetProcessWindowStation() };
         let first = private_desktop_available();
         assert_eq!(unsafe { GetProcessWindowStation() }, before);
@@ -267,6 +278,7 @@ mod tests {
 
     #[test]
     fn a_failed_creation_is_an_error_and_keeps_the_own_window_station() {
+        let _alone = station();
         let before = unsafe { GetProcessWindowStation() };
         assert!(PrivateDesktop::create("not a sid", PROBE_RUN).is_err());
         assert_eq!(unsafe { GetProcessWindowStation() }, before);

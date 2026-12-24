@@ -16,13 +16,16 @@
 //! the journal cannot keep leaves every live root as it was.
 //!
 //! What the copy does not carry: access lists, attributes and alternate data
-//! streams.
+//! streams. A live file or folder that holds such a stream is never replaced
+//! or removed: a change that needs it is refused whole.
 
 mod change_set;
 mod copy_back;
 mod layer;
 mod live;
 mod restore;
+mod stale;
+mod streams;
 
 use guard_undo_journal::{JournalError, Limit};
 use std::fmt;
@@ -52,6 +55,9 @@ pub enum Hold {
     WithheldName(PathBuf),
     /// A live path is no longer what the copy began from.
     LiveChanged(PathBuf),
+    /// A live path the run replaced or removed holds data beside its content
+    /// that the journal does not keep.
+    MoreThanContent(PathBuf),
     /// The record names a root that is not one the caller is restoring.
     OtherWorkspace,
     Journal(JournalError),
@@ -67,6 +73,9 @@ impl fmt::Display for Hold {
             Self::UnsafeEntry(_) => f.write_str("the box left an entry that cannot be copied back"),
             Self::WithheldName(_) => f.write_str("the box changed a withheld name"),
             Self::LiveChanged(_) => f.write_str("a live file changed during the run"),
+            Self::MoreThanContent(_) => {
+                f.write_str("a live file holds data the undo record cannot keep")
+            }
             Self::OtherWorkspace => f.write_str("the record is for another workspace"),
             Self::Journal(error) => error.fmt(f),
             Self::Io(error) => write!(f, "box layer unavailable: {}", error.kind()),

@@ -88,8 +88,28 @@ pub struct BoxRecord {
     pub origin: Origin,
     /// Hex of each live root's UTF-8 bytes.
     pub roots: Vec<String>,
+    /// Which folder each root was, so that another one put at its path later
+    /// is not mistaken for it.
+    #[serde(default)]
+    pub identities: Vec<String>,
     /// In the order they are applied.
     pub steps: Vec<Step>,
+}
+
+/// The live roots of a record, as [`BoxRecord`] writes them.
+#[derive(Clone, Debug, Default)]
+pub struct Roots {
+    pub paths: Vec<String>,
+    pub identities: Vec<String>,
+}
+
+impl From<Vec<String>> for Roots {
+    fn from(paths: Vec<String>) -> Self {
+        Self {
+            paths,
+            identities: Vec::new(),
+        }
+    }
 }
 
 /// A published record whose steps are being applied.
@@ -108,7 +128,7 @@ impl WriteAhead {
     pub fn begin(
         calls: &Path,
         origin: Origin,
-        roots: Vec<String>,
+        roots: impl Into<Roots>,
         steps: Vec<Step>,
         budget: &Budget,
         free: u64,
@@ -135,12 +155,14 @@ impl WriteAhead {
         let mut entropy = [0u8; 4];
         getrandom::fill(&mut entropy).map_err(unavailable("no randomness"))?;
         let call = format!("{:020}-{}", now.as_nanos(), hex::encode(entropy));
+        let roots = roots.into();
         let record = BoxRecord {
             schema: BOX_SCHEMA.to_owned(),
             call: call.clone(),
             created_at: now.as_secs(),
             origin,
-            roots,
+            roots: roots.paths,
+            identities: roots.identities,
             steps,
         };
         validate(&record, &call)?;
@@ -179,7 +201,8 @@ impl WriteAhead {
     }
 
     /// Says that the copy-back stopped on its own, whether or not it applied
-    /// every step. A step still pending was then never applied.
+    /// every step. A step still pending was then never applied. Leave it out
+    /// when a step failed and may have changed its path.
     pub fn end(mut self) -> Result<()> {
         self.append(END)
     }
@@ -282,6 +305,18 @@ impl Kept {
             ended,
             blobs: directory.join(BLOBS),
         })
+    }
+
+    /// One per step: whether it landed or may have. Each mark is synced before
+    /// the next step starts, so of the steps without one only the first can
+    /// have been reached, and only when the copy-back was cut off.
+    pub fn landed(&self) -> Vec<bool> {
+        let mut landed = self.applied.clone();
+        let next = landed.iter_mut().find(|applied| !**applied);
+        if let Some(next) = next.filter(|_| !self.ended) {
+            *next = true;
+        }
+        landed
     }
 
     /// The content a step's path held before, checked against the record.

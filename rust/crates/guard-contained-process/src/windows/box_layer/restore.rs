@@ -1,12 +1,13 @@
 //! Taking a copy-back back.
 use super::change_set::Change;
-use super::copy_back::{perform, Planned, Stopped, Watch};
+use super::copy_back::{folder_identity, perform, Planned, Stopped, Watch};
 use super::live::{Seen, View, Weight};
+use super::streams::carries_more;
 use super::{git_data, Hold, Result};
 use crate::bound_fs::{relative_components, Directory};
 use crate::windows::publish_changes::aliased;
 use guard_undo_journal::record::{decode, Origin};
-use guard_undo_journal::write_ahead::Kept;
+use guard_undo_journal::write_ahead::{Kept, State};
 use guard_undo_journal::{Budget, JournalError};
 use std::path::{Path, PathBuf};
 
@@ -19,7 +20,8 @@ pub struct Restored {
     /// Live paths put back as they were.
     pub restored: Vec<PathBuf>,
     /// Live paths that hold neither what they held before nor what the run
-    /// wrote, or a directory that has gained entries. They are not touched.
+    /// wrote, or a directory that has gained entries, or a path that holds
+    /// data beside its content. They are not touched.
     pub left_alone: Vec<PathBuf>,
     /// Changed live paths in directories a build recreates. What they held
     /// was not kept, so they stay as the run left them.
@@ -32,7 +34,8 @@ pub struct Restored {
 ///
 /// `roots` are the workspace roots the caller is restoring. The record says
 /// which roots it changed, but it is only a file: when it names any other
-/// directory, nothing is restored.
+/// directory, nothing is restored. The same goes for another folder that now
+/// stands at a recorded path.
 pub fn restore(
     journal: &Path,
     call: &str,
@@ -51,12 +54,23 @@ pub(super) fn restore_watched(
 ) -> std::result::Result<Restored, Stopped> {
     let kept = Kept::load(journal, call).map_err(Hold::from)?;
     let mut live = Vec::new();
-    for root in known_roots(&kept.record.roots, roots)? {
+    let identities = &kept.record.identities;
+    if identities.len() != kept.record.roots.len() {
+        return Err(Hold::OtherWorkspace.into());
+    }
+    for (root, recorded) in known_roots(&kept.record.roots, roots)?
+        .into_iter()
+        .zip(identities)
+    {
         let directory = Directory::open(&root).map_err(Hold::from)?;
+        if folder_identity(&directory)? != *recorded {
+            return Err(Hold::OtherWorkspace.into());
+        }
         live.push((root, directory));
     }
     let mut views: Vec<View<'_>> = live.iter().map(|(_, root)| View::new(root)).collect();
     let mut result = Restored::default();
+    let landed = kept.landed();
     let mut planned = Vec::new();
     let mut sources = Vec::new();
     for (index, step) in kept.record.steps.iter().enumerate().rev() {
@@ -77,10 +91,11 @@ pub(super) fn restore_watched(
             result.rebuildable.push(named);
             continue;
         }
-        // A step without its mark never landed, unless the copy-back was cut
-        // off; then only what the path holds can tell.
-        let landed = kept.applied[index] || !kept.ended;
-        if landed && view.weigh(&change) == Weight::Apply {
+        let restorable = landed[index]
+            && (change.before == State::Absent
+                || !carries_more(&live[step.root].1, &change).unwrap_or(true));
+        // Weighed last, because the view counts what it passes as done.
+        if restorable && view.weigh(&change) == Weight::Apply {
             result.restored.push(named);
             sources.push(index);
             planned.push(Planned {

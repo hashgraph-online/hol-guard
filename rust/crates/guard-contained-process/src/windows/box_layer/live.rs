@@ -1,10 +1,12 @@
 //! One live root as a list of changes would leave it, and the single checked
 //! write that applies one change.
-use super::change_set::{folded, linked, Change};
-use super::{Hold, Result};
+use super::change_set::{folded, Change};
+use super::streams::carries_more;
+use super::{git_data, Hold, Result, Withhold};
 use crate::bound_fs::{identity, Directory};
+use crate::windows::publish_changes::linked;
 use guard_undo_journal::write_ahead::State;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -26,8 +28,8 @@ pub(super) enum Weight {
     Apply,
     /// The live path already holds the outcome; there is nothing to undo.
     Done,
-    /// A removed directory still holds something the run did not see, such
-    /// as a withheld file. It stays.
+    /// A removed directory still holds a name Guard withholds, which the run
+    /// never saw. It stays.
     Keep,
     Conflict,
 }
@@ -36,6 +38,8 @@ pub(super) enum Weight {
 pub(super) struct View<'a> {
     live: &'a Directory,
     planned: BTreeMap<String, State>,
+    withhold: Option<Withhold<'a>>,
+    kept: BTreeSet<String>,
 }
 
 impl<'a> View<'a> {
@@ -43,6 +47,16 @@ impl<'a> View<'a> {
         Self {
             live,
             planned: BTreeMap::new(),
+            withhold: None,
+            kept: BTreeSet::new(),
+        }
+    }
+
+    /// A view that knows which names the copy was made without.
+    pub(super) fn without(live: &'a Directory, withhold: Withhold<'a>) -> Self {
+        Self {
+            withhold: Some(withhold),
+            ..Self::new(live)
         }
     }
 
@@ -56,10 +70,13 @@ impl<'a> View<'a> {
         }
         if change.after == State::Absent {
             if change.before == State::Directory {
-                match self.empties(&change.path) {
-                    Some(true) => {}
-                    Some(false) => return Weight::Keep,
-                    None => return Weight::Conflict,
+                match self.leftover(&change.path) {
+                    Some(Leftover::Nothing) => {}
+                    Some(Leftover::Withheld) => {
+                        self.kept.insert(folded(&change.path));
+                        return Weight::Keep;
+                    }
+                    Some(Leftover::Added) | None => return Weight::Conflict,
                 }
             }
         } else if parent(&change.path)
@@ -118,15 +135,34 @@ impl<'a> View<'a> {
         }
     }
 
-    /// Whether every entry of a live directory is planned to be gone.
-    fn empties(&self, directory: &Path) -> Option<bool> {
-        let names = self.live.entries(directory, usize::MAX).ok()?;
-        Some(
-            names.iter().all(|name| {
-                self.planned.get(&folded(&directory.join(name))) == Some(&State::Absent)
-            }),
-        )
+    /// What a live directory would still hold once the changes weighed so
+    /// far are made. An entry the copy never had was added by someone else
+    /// while the run was going.
+    fn leftover(&self, directory: &Path) -> Option<Leftover> {
+        let mut left = Leftover::Nothing;
+        for name in self.live.entries(directory, usize::MAX).ok()? {
+            let child = directory.join(name);
+            let key = folded(&child);
+            if self.planned.get(&key) == Some(&State::Absent) {
+                continue;
+            }
+            let withheld = self
+                .withhold
+                .is_some_and(|withhold| withhold(&child) || git_data(&child));
+            if !withheld && !self.kept.contains(&key) {
+                return Some(Leftover::Added);
+            }
+            left = Leftover::Withheld;
+        }
+        Some(left)
     }
+}
+
+enum Leftover {
+    Nothing,
+    /// Only names the copy was made without.
+    Withheld,
+    Added,
 }
 
 fn parent(path: &Path) -> Option<&Path> {
@@ -141,6 +177,11 @@ fn parent(path: &Path) -> Option<&Path> {
 pub(super) fn apply(live: &Directory, change: &Change, content: Option<&[u8]>) -> Result<()> {
     let path = &change.path;
     let changed = || Hold::LiveChanged(path.clone());
+    if change.before != State::Absent
+        && carries_more(live, change).map_err(|error| raced(error, path))?
+    {
+        return Err(changed());
+    }
     match (&change.before, &change.after) {
         (State::File { digest, .. }, after) => {
             let file = live

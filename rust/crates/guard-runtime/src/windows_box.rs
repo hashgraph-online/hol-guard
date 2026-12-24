@@ -13,7 +13,7 @@
 //! the command with an error and leaves the live files as they were.
 use crate::windows_readonly::box_run::{self, Withholding};
 use crate::windows_readonly::canonical;
-use guard_command::pretool::windows_workspace::{split_boxed, FileStep};
+use guard_command::pretool::windows_workspace::{one_copy_runs, split_boxed, FileStep};
 use guard_command::pretool::{fits_command_line, reads_past_the_copy};
 use guard_command::restricted_command::RestrictedPytestError;
 use guard_command::{contained_box_refusal, contained_entry};
@@ -30,6 +30,9 @@ mod files_tests;
 mod output;
 #[path = "windows_box_refusal.rs"]
 mod refusal;
+#[cfg(test)]
+#[path = "windows_box_result_tests.rs"]
+mod result_tests;
 #[path = "windows_box_steps.rs"]
 mod steps;
 #[cfg(test)]
@@ -82,6 +85,9 @@ fn entry(input: &Value, plan: &Value) -> Option<Value> {
         return None;
     }
     if !fits_command_line(text) || !eligible(plan, Path::new(guard_home)) {
+        return None;
+    }
+    if !split_boxed(text, Path::new(workspace), Some(home)).is_some_and(|c| one_copy_runs(&c)) {
         return None;
     }
     let count = runs(plan["steps"].as_array()?).count() as u64;
@@ -175,7 +181,17 @@ fn eligible(plan: &Value, guard_home: &Path) -> bool {
     let mut changed = false;
     for step in steps {
         match step["kind"].as_str() {
-            Some("enter" | "print" | "status" | "fail" | "save" | "exit" | "list") => {}
+            Some("print" | "status" | "fail" | "save" | "exit") => {}
+            // A folder the copy leaves out is missing there.
+            Some("enter" | "list") => {
+                let held = step["directory"]
+                    .as_str()
+                    .and_then(|folder| Path::new(folder).strip_prefix(root).ok())
+                    .is_some_and(|folder| !withholding.names(folder));
+                if !held {
+                    return false;
+                }
+            }
             Some("run") => {
                 changed = true;
                 if copies_environment(&step["plan"]) {
@@ -234,11 +250,8 @@ fn copies_environment(run: &Value) -> bool {
 }
 
 fn reaches_outside(stages: &Value) -> bool {
-    let words = stages.as_array().into_iter().flatten();
-    words
-        .flat_map(|stage| stage.as_array().into_iter().flatten())
-        .filter_map(Value::as_str)
-        .any(reads_past_the_copy)
+    serde_json::from_value::<Vec<Vec<String>>>(stages.clone())
+        .map_or(true, |stages| reads_past_the_copy(&stages))
 }
 
 /// The launch options of one run step, as the snapshot runner reads them.
@@ -419,6 +432,8 @@ fn execute(
         withholding: &withholding,
         runs: prepared.into_iter(),
         changed: false,
+        started: false,
+        lost: false,
     };
     let status = steps.run(list, sinks)?;
     let copied = layer.copy_back(&journal, &withhold).map_err(|stopped| {

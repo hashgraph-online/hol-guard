@@ -4,8 +4,8 @@
 //! scratch log in the profile's temporary folder is outside the workspace and
 //! is written where it is.
 use super::output::{print, Filter, Sinks};
-use super::{failed, invalid, Refusal};
-use crate::windows_readonly::box_run::{Ended, Prepared, Withholding};
+use super::{failed, invalid, unavailable, Refusal};
+use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding};
 use guard_contained_process::box_layer::Layer;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -27,6 +27,10 @@ pub(super) struct Steps<'a> {
     pub(super) runs: std::vec::IntoIter<Prepared>,
     /// Whether a step so far may have changed the copy.
     pub(super) changed: bool,
+    /// Whether a program of the list was started.
+    pub(super) started: bool,
+    /// Whether a `cd` found no folder. Every later step was planned for it.
+    pub(super) lost: bool,
 }
 
 impl Steps<'_> {
@@ -46,15 +50,12 @@ impl Steps<'_> {
                 Some("first" | "and" | "then") => {}
                 _ => return Err(invalid()),
             }
+            if self.lost {
+                return Err(failed("A folder the command changed to is not there"));
+            }
             let words = || step["text"].as_str().ok_or_else(invalid);
             status = match step["kind"].as_str() {
-                Some("enter") => {
-                    if step["announce"] == true {
-                        let folder = shown(&path(step, "directory")?).replace('\\', "/");
-                        sinks.out(format!("{folder}\n").as_bytes());
-                    }
-                    0
-                }
+                Some("enter") => self.enter(step, sinks)?,
                 Some("print") => {
                     sinks.out(words()?.as_bytes());
                     0
@@ -123,6 +124,21 @@ impl Steps<'_> {
             .map_err(|_| invalid())
     }
 
+    /// `cd`: whether the folder is still there after the steps before it.
+    fn enter(&mut self, step: &Value, sinks: &mut Sinks<'_>) -> Result<i32, Refusal> {
+        let live = path(step, "directory")?;
+        let folder = shown(&live).replace('\\', "/");
+        if !self.layer.inside(&live).is_some_and(|copy| copy.is_dir()) {
+            self.lost = true;
+            sinks.err(format!("bash: cd: {folder}: No such file or directory\n").as_bytes());
+            return Ok(1);
+        }
+        if step["announce"] == true {
+            sinks.out(format!("{folder}\n").as_bytes());
+        }
+        Ok(0)
+    }
+
     /// `ls` as it prints to a pipe. Names the copy leaves out are read from
     /// the live folder, so they are listed as they would be there.
     fn list(&self, live: &Path, sinks: &mut Sinks<'_>) -> Result<i32, Refusal> {
@@ -186,6 +202,7 @@ impl Steps<'_> {
             stdout: stdout.as_bytes().to_vec(),
             stderr: stderr.as_bytes().to_vec(),
             status: i32::try_from(status).unwrap_or(2),
+            cut_short: None,
         };
         let filter = Filter::read(step.get("output")).map_err(|()| invalid())?;
         Ok(print(ended, streams(step)?, filter.as_ref(), sinks))
@@ -219,8 +236,22 @@ impl Steps<'_> {
             }
         }
         let copy = self.layer.inside(self.root).ok_or_else(invalid)?;
-        let ended = with_settings(&plan["environment"], || prepared.run_on(self.root, &copy))?
-            .map_err(Refusal::from)?;
+        let ended = with_settings(&plan["environment"], || prepared.run_on(self.root, &copy))?;
+        let ended = match ended {
+            Ok(ended) => ended,
+            // The list may be asked about again: nothing of it has run.
+            Err(Unran::NotStarted(error)) if !self.started => {
+                return Err(unavailable(&error.message));
+            }
+            Err(Unran::NotStarted(error) | Unran::Ended(error)) => return Err(error.into()),
+        };
+        self.started = true;
+        // It was stopped halfway, so what it wrote so far is not its result.
+        if let Some(why) = ended.cut_short {
+            sinks.out(&ended.stdout);
+            sinks.err(&ended.stderr);
+            return Err(failed(why));
+        }
         let Some(file) = &redirect else {
             return Ok(print(ended, stderr, filter.as_ref(), sinks));
         };
@@ -237,9 +268,7 @@ impl Steps<'_> {
         );
         // Judged again: the run's changes are in the copy now.
         let entry = self.redirected(file, scratch)?;
-        if let Err(error) = std::fs::write(&entry, &text) {
-            complain(file, &error, sinks);
-        }
+        let status = saved(file, &entry, &text, status, sinks);
         Ok(filter.map_or(status, |filter| filter.report(status, sinks)))
     }
 
@@ -290,6 +319,24 @@ impl Steps<'_> {
             status = 1;
         }
         Ok(status)
+    }
+}
+
+/// Puts a run's output in the file it was redirected to. Output that is lost is
+/// a failure, whatever `status` the run had.
+pub(super) fn saved(
+    file: &Path,
+    entry: &Path,
+    text: &[u8],
+    status: i32,
+    sinks: &mut Sinks<'_>,
+) -> i32 {
+    match std::fs::write(entry, text) {
+        Ok(()) => status,
+        Err(error) => {
+            complain(file, &error, sinks);
+            1
+        }
     }
 }
 
