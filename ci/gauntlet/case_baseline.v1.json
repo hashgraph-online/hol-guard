@@ -4078,6 +4078,10 @@
     "sha256": "0933dc6ed6cb2fe7b8c80dbbb21e308e5c737c76e82d33d5e78294df7ac093f9",
     "original": true
    },
+   "omp-native-read-sibling-published-github-files": {
+    "expectation": "allow",
+    "sha256": "46ac476a446bb36f58d4c81010d969e06c935d09c9e9e01c0ce7f680ec76c3eb"
+   },
    "omp-native-grep-and-glob-in-a-home-skill-folder": {
     "expectation": "allow",
     "sha256": "81ce8f96563cfd0582a33e39080d1e207437805d96e4cc22b33cea3664f9e387",

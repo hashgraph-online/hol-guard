@@ -211,7 +211,8 @@ pub(in crate::pretool) fn repository_hidden_source_document(
 ) -> bool {
     canonical.is_file()
         && (guard_secure_fs::source_document_extension(canonical)
-            || build_text::committed_build_text(canonical))
+            || build_text::committed_build_text(canonical)
+            || published::owners_document(canonical))
         && repository_hidden_below(canonical, home_dir, cwd, true)
 }
 
@@ -219,6 +220,8 @@ pub(in crate::pretool) fn repository_hidden_source_document(
 pub(in crate::pretool) mod build_text;
 #[path = "hidden_listing_marker.rs"]
 mod marker;
+#[path = "hidden_listing_published.rs"]
+mod published;
 #[path = "hidden_listing_session.rs"]
 pub(in crate::pretool) mod session;
 
@@ -343,7 +346,10 @@ fn repository_hidden_below(
         return false;
     };
     let linked = plugin_manifest_names(leaf, parents) || marker::build_output_parents(parents);
-    if content_read && !working_in(repository, &home, home_dir, cwd, linked) {
+    if content_read
+        && !published::published_document(leaf, parents)
+        && !working_in(repository, &home, home_dir, cwd, linked)
+    {
         return false;
     }
     if names
@@ -380,7 +386,8 @@ fn repository_hidden_below(
 /// A content read opens the checkout the session is in. A sibling checkout's
 /// hidden tree keeps its review: a developer's own `.private` notes sit beside
 /// code exactly as a published manifest does, and nothing in the path tells
-/// the two apart. A listing is not held to this — it prints names, and reading
+/// the two apart. The folders [`published`] names are the exception, since
+/// they exist only to be published. A listing is not held to this — it prints names, and reading
 /// the entries of a sibling's `node_modules/.bin` is ordinary work.
 ///
 /// The test is the checkout the working directory itself belongs to, not mere
