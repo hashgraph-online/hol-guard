@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-QyNaKguc.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BpcBZ12K.js","assets/chunks/connect-guard-cloud-button-C6Om_4-m.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-CoenmFVY.js","assets/chunks/home-dashboard-Ckg88npC.js","assets/chunks/home-protection-module-BO0np9cU.js","assets/chunks/supply-chain-protection-stats-CfxcPkoR.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-JWOuah41.js","assets/chunks/harness-version-label-C-0BBN1g.js","assets/chunks/guard-repair-api-DojsYhby.js","assets/chunks/settings-workspace-D5v_jd5R.js","assets/chunks/integrations-workspace-BYBUThSx.js","assets/chunks/selection-settings-C5HOxvuH.js","assets/chunks/vault-workspace-DXXArD1a.js","assets/chunks/extensions-workspace-C9smPDAX.js","assets/chunks/app-detail-workspace-CyjF9eJK.js","assets/chunks/harness-action-errors--dH7xfUv.js","assets/chunks/supply-chain-hub-workspace-DGjtIPb4.js","assets/chunks/policy-workspace-page-DU4Hxmnn.js","assets/chunks/about-workspace-D1llDFju.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BPeKRRK0.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BRJbEeaS.js","assets/chunks/connect-guard-cloud-button-H9-eR4ag.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-xB0zCJTf.js","assets/chunks/home-protection-module-DxLK09J3.js","assets/chunks/supply-chain-protection-stats-Z8hRW-mV.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DCno4Mar.js","assets/chunks/harness-version-label-CtTwvA_U.js","assets/chunks/settings-workspace-CxSzJIln.js","assets/chunks/integrations-workspace-BInfQyvv.js","assets/chunks/selection-settings-1Yye8apE.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BsiRnoCQ.js","assets/chunks/app-detail-workspace-spqkxlbS.js","assets/chunks/harness-action-errors-BA8xpy0u.js","assets/chunks/supply-chain-hub-workspace-A2Oe0TAp.js","assets/chunks/policy-workspace-page-BNdjhQb_.js","assets/chunks/about-workspace-Dd9btC3v.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -15462,7 +15462,7 @@ function normalizeConnectPreview(value) {
     expiresAtMs
   };
 }
-function postJson(path, body) {
+function postJson$1(path, body) {
   return fetchProviderIntegrationApi(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -15471,12 +15471,12 @@ function postJson(path, body) {
 }
 async function previewProviderConnect(providerId) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/connect/preview`, {});
+  const response = await postJson$1(`/v1/integrations/providers/${providerId}/connect/preview`, {});
   return normalizeConnectPreview(await readProviderJson(response));
 }
 async function connectProvider(providerId, request2) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/connect`, {
+  const response = await postJson$1(`/v1/integrations/providers/${providerId}/connect`, {
     key: request2.key,
     proof: request2.proof,
     enabled_opt_in_facts: request2.enabledOptInFacts
@@ -15487,16 +15487,16 @@ async function quietProviderReason(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
   const base = `/v1/integrations/providers/${providerId}/quiet`;
-  const preview = await readProviderJson(await postJson(`${base}/preview`, { reason_code: reasonCode }));
+  const preview = await readProviderJson(await postJson$1(`${base}/preview`, { reason_code: reasonCode }));
   const challenge = isRecord$j(preview) ? text$6(preview.challenge) : "";
   if (!challenge) throw new ProviderIntegrationApiError("provider_request_failed", 502);
-  const payload = await readProviderJson(await postJson(base, { reason_code: reasonCode, proof: challenge }));
+  const payload = await readProviderJson(await postJson$1(base, { reason_code: reasonCode, proof: challenge }));
   return isRecord$j(payload) && payload.quieted === true;
 }
 async function undoProviderQuiet(providerId, reasonCode) {
   if (!isProviderId(providerId)) throw new ProviderIntegrationApiError("provider_not_found", 404);
   if (!isReasonCode(reasonCode)) throw new ProviderIntegrationApiError("invalid_request", 400);
-  const response = await postJson(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
+  const response = await postJson$1(`/v1/integrations/providers/${providerId}/quiet/undo`, { reason_code: reasonCode });
   const payload = await readProviderJson(response);
   return isRecord$j(payload) && payload.undone === true;
 }
@@ -21922,7 +21922,7 @@ function dashboardSessionExpired(scope, nowMs) {
 }
 const SESSION_KEY = "guard-token";
 const tabStorage = () => window.sessionStorage;
-const browserStorage = () => window.localStorage;
+const browserStorage$1 = () => window.localStorage;
 function readFrom(getStorage, key) {
   try {
     return getStorage().getItem(key);
@@ -21940,7 +21940,7 @@ function writeTo(getStorage, key, value) {
 }
 function writeBoth(key, value) {
   writeTo(tabStorage, key, value);
-  writeTo(browserStorage, key, value);
+  writeTo(browserStorage$1, key, value);
 }
 function requestSessionStorageKey(requestId) {
   return `${SESSION_KEY}:request:${requestId}`;
@@ -21973,20 +21973,20 @@ function rememberLinkedGuardSession(guardToken) {
       forgetExpiredRequestSessions(now2);
       writeBoth(requestSessionStorageKey(scope.requestId), guardToken);
     }
-    for (const stored of [readFrom(browserStorage, SESSION_KEY), readFrom(tabStorage, SESSION_KEY)]) {
+    for (const stored of [readFrom(browserStorage$1, SESSION_KEY), readFrom(tabStorage, SESSION_KEY)]) {
       if (stored !== guardToken && liveFullSession(stored, now2)) {
         if (firstSeen) writeTo(tabStorage, SESSION_KEY, stored);
         return stored;
       }
     }
   }
-  if (ended) return readFrom(tabStorage, SESSION_KEY) ?? readFrom(browserStorage, SESSION_KEY) ?? guardToken;
+  if (ended) return readFrom(tabStorage, SESSION_KEY) ?? readFrom(browserStorage$1, SESSION_KEY) ?? guardToken;
   if (firstSeen) writeBoth(SESSION_KEY, guardToken);
   return guardToken;
 }
 function forgetExpiredRequestSessions(nowMs) {
   const prefix = requestSessionStorageKey("");
-  for (const getStorage of [tabStorage, browserStorage]) {
+  for (const getStorage of [tabStorage, browserStorage$1]) {
     try {
       const storage2 = getStorage();
       const expired = [];
@@ -22018,9 +22018,9 @@ function decisionSessionCandidates(requestId, current) {
   const lapsed = [];
   const tokens = [
     current,
-    readFrom(browserStorage, SESSION_KEY),
+    readFrom(browserStorage$1, SESSION_KEY),
     readFrom(tabStorage, requestSessionStorageKey(requestId)),
-    readFrom(browserStorage, requestSessionStorageKey(requestId))
+    readFrom(browserStorage$1, requestSessionStorageKey(requestId))
   ];
   for (const token of tokens) {
     if (token === null || token === "" || seen2.has(token) || sessionRefused(token)) continue;
@@ -46370,6 +46370,437 @@ function ReviewWorkspace(props) {
     ] }) })
   ] });
 }
+const HOOK_REMOVAL_CONFIRMATION = "remove-guard-hooks";
+class GuardRepairRequestError extends Error {
+  status;
+  code;
+  constructor(status, code, message) {
+    super(message);
+    this.name = "GuardRepairRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+const STEP_STATUSES = /* @__PURE__ */ new Set(["ok", "changed", "planned", "skipped", "error"]);
+function normalizeRepairReport(payload) {
+  if (!isRecord$8(payload) || !Array.isArray(payload.steps) || typeof payload.status !== "string") {
+    throw new GuardRepairRequestError(502, "invalid_response", "Guard returned an invalid repair result.");
+  }
+  const steps = [];
+  for (const item of payload.steps) {
+    if (!isRecord$8(item) || typeof item.step !== "string") continue;
+    steps.push({
+      step: item.step,
+      title: typeof item.title === "string" ? item.title : item.step,
+      status: STEP_STATUSES.has(String(item.status)) ? item.status : "error",
+      summary: typeof item.summary === "string" ? item.summary : "",
+      needs_attention: Array.isArray(item.needs_attention) ? item.needs_attention.filter((entry) => typeof entry === "string") : [],
+      budget_exhausted: item.budget_exhausted === true
+    });
+  }
+  return {
+    dry_run: payload.dry_run === true,
+    status: payload.status,
+    summary: typeof payload.summary === "string" ? payload.summary : "",
+    steps
+  };
+}
+function normalizeHarnessRows(value) {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!isRecord$8(item) || typeof item.harness !== "string") return [];
+    return [
+      {
+        harness: item.harness,
+        scan_unavailable: Array.isArray(item.reasons) && item.reasons.includes("hook_scan_unavailable"),
+        hook_count: typeof item.hook_count === "number" ? item.hook_count : void 0,
+        files_with_hooks: Array.isArray(item.files_with_hooks) ? item.files_with_hooks.filter((entry) => typeof entry === "string") : void 0,
+        adapter_uninstall: typeof item.adapter_uninstall === "string" ? item.adapter_uninstall : void 0,
+        swept_hook_count: typeof item.swept_hook_count === "number" ? item.swept_hook_count : void 0
+      }
+    ];
+  });
+}
+function normalizeHookRemovalReport(payload) {
+  if (!isRecord$8(payload) || typeof payload.status !== "string") {
+    throw new GuardRepairRequestError(502, "invalid_response", "Guard returned an invalid removal result.");
+  }
+  const postState = isRecord$8(payload.post_state) ? {
+    clean: payload.post_state.clean === true && Array.isArray(payload.post_state.remaining_harnesses) && payload.post_state.remaining_harnesses.length === 0,
+    remaining_harnesses: normalizeHarnessRows(payload.post_state.remaining_harnesses)
+  } : void 0;
+  return {
+    dry_run: payload.dry_run === true,
+    status: payload.status,
+    harnesses: normalizeHarnessRows(payload.harnesses),
+    removed_hook_count: typeof payload.removed_hook_count === "number" ? payload.removed_hook_count : 0,
+    backup_dir: typeof payload.backup_dir === "string" ? payload.backup_dir : null,
+    possible_backup_dir: typeof payload.possible_backup_dir === "string" ? payload.possible_backup_dir : null,
+    outcome_unconfirmed: payload.outcome_unconfirmed === true,
+    reinstall_command: typeof payload.reinstall_command === "string" ? payload.reinstall_command : "hol-guard install --all",
+    post_state: postState
+  };
+}
+async function postJson(path, body) {
+  const response = await fetchWithGuardAuth(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    const code = isRecord$8(payload) && typeof payload.error === "string" ? payload.error : null;
+    const message = isRecord$8(payload) && typeof payload.message === "string" ? payload.message : `Guard request failed with ${response.status}.`;
+    throw new GuardRepairRequestError(response.status, code, message);
+  }
+  return payload;
+}
+function credentialFields(credentials) {
+  const fields2 = {};
+  if (credentials?.approval_password !== void 0) fields2.approval_password = credentials.approval_password;
+  if (credentials?.approval_totp_code !== void 0) fields2.approval_totp_code = credentials.approval_totp_code;
+  return fields2;
+}
+async function runGuardRepair(options = {}) {
+  if (isGuardDemoMode()) {
+    return {
+      dry_run: options.dryRun === true,
+      status: "healthy",
+      summary: "Nothing needed repair.",
+      steps: [
+        {
+          step: "hooks",
+          title: "Harness hooks",
+          status: "ok",
+          summary: "All managed hooks verified.",
+          needs_attention: [],
+          budget_exhausted: false
+        }
+      ]
+    };
+  }
+  return normalizeRepairReport(
+    await postJson("/v1/repair", {
+      dry_run: options.dryRun === true,
+      ...credentialFields(options.credentials)
+    })
+  );
+}
+async function planGuardHookRemoval() {
+  if (isGuardDemoMode()) {
+    return {
+      dry_run: true,
+      status: "planned",
+      harnesses: [{ harness: "codex", hook_count: 3 }],
+      removed_hook_count: 0,
+      reinstall_command: "hol-guard install --all"
+    };
+  }
+  return normalizeHookRemovalReport(await postJson("/v1/protection/remove-hooks", { dry_run: true }));
+}
+async function removeAllGuardHooks(credentials) {
+  if (isGuardDemoMode()) {
+    return {
+      dry_run: false,
+      status: "removed",
+      harnesses: [{ harness: "codex", hook_count: 3 }],
+      removed_hook_count: 3,
+      reinstall_command: "hol-guard install --all",
+      post_state: { clean: true, remaining_harnesses: [] }
+    };
+  }
+  return normalizeHookRemovalReport(
+    await postJson("/v1/protection/remove-hooks", {
+      confirm: HOOK_REMOVAL_CONFIRMATION,
+      ...credentialFields(credentials)
+    })
+  );
+}
+class ProtectionRepairFlowError extends Error {
+  failedHarnesses;
+  signature;
+  checkReasons;
+  constructor(message, failedHarnesses, signature = "", checkReasons = {}) {
+    super(message);
+    this.name = "ProtectionRepairFlowError";
+    this.failedHarnesses = failedHarnesses;
+    this.signature = signature;
+    this.checkReasons = checkReasons;
+  }
+}
+function protectionGapSignature(checks) {
+  return repairableProtectionGaps(checks).map((check) => `${check.check_id}:${check.status}:${check.reason_code}`).sort().join("|");
+}
+const RECHECK_UNAVAILABLE_SIGNATURE = "recheck_unavailable";
+function nextProtectionRepairOutcome(tracker, signature, healthSignature = signature) {
+  return tracker?.signature === signature ? { signature, count: tracker.count + 1, healthSignature } : { signature, count: 1, healthSignature };
+}
+function repairOutcomeIsStalled(tracker, currentSignature) {
+  return tracker !== null && tracker.count >= 2 && tracker.healthSignature === currentSignature;
+}
+function resetRepairOutcomeTracker(tracker, currentSignature) {
+  return tracker !== null && tracker.healthSignature !== currentSignature ? null : tracker;
+}
+function gapReasons(checks) {
+  const reasons2 = {};
+  for (const check of repairableProtectionGaps(checks)) {
+    reasons2[check.check_id] = check.reason_code;
+  }
+  return reasons2;
+}
+function activeFailedHarnesses(failedHarnesses, repairHarnesses) {
+  const repairable = new Set(repairHarnesses);
+  return Array.from(new Set(failedHarnesses)).filter((harness) => repairable.has(harness));
+}
+function protectionRepairUnfinishedDetail(checkReasons) {
+  const details = Object.entries(checkReasons).sort(([left], [right]) => left.localeCompare(right)).map(([, reason]) => protectionReasonText(reason) ?? `Reason code: ${reason}`);
+  return `Guard could not finish: ${details.join(" ")}`;
+}
+function protectionRepairFinishMessage(checkReasons) {
+  return `Protection checks pass, but ${protectionRepairUnfinishedDetail(checkReasons)}`;
+}
+async function runAutomaticProtectionRepair(input) {
+  const failures = [];
+  const failedHarnesses = /* @__PURE__ */ new Set();
+  let repairCheckReasons = {};
+  try {
+    await repairApprovalCenter();
+  } catch {
+    failures.push("local runtime");
+  }
+  for (const harness of input.harnesses) {
+    try {
+      await runHarnessAction({ harness, action: "repair", dryRun: false });
+    } catch (error) {
+      failedHarnesses.add(harness);
+      failures.push(
+        error instanceof Error && error.message.trim() ? error.message : `${input.displayName(harness)} hooks`
+      );
+    }
+  }
+  try {
+    await repairProtectionCheck("all");
+  } catch (error) {
+    if (error instanceof GuardProtectionRepairError) {
+      for (const harness of error.failedHarnesses) failedHarnesses.add(harness);
+      repairCheckReasons = error.checkReasons;
+    }
+    failures.push(error instanceof Error ? error.message : "integrity protection");
+  }
+  const refreshedSnapshot = await input.refreshStateAfterAction();
+  if (refreshedSnapshot === null) {
+    const detail = failures.length > 0 ? ` Repair reported: ${failures.join(", ")}.` : "";
+    throw new ProtectionRepairFlowError(
+      `Guard could not recheck protection. Check again in a moment.${detail}`,
+      [],
+      RECHECK_UNAVAILABLE_SIGNATURE,
+      repairCheckReasons
+    );
+  }
+  const remainingHealth = protectionHealthFor(refreshedSnapshot);
+  const unfinished = Object.keys(repairCheckReasons).length > 0;
+  if (remainingHealth.state === "protected") {
+    const message = unfinished ? protectionRepairFinishMessage(repairCheckReasons) : "Automatic repairs completed. Guard rechecked every protection layer below.";
+    return { message, unfinished };
+  }
+  if (!hasRepairableProtectionGap(remainingHealth.checks)) {
+    const hasUnsupportedGaps = remainingHealth.checks.some(isUnsupportedPlatformCheck);
+    if (hasUnsupportedGaps) {
+      const base = "Supported protection repairs completed. Containment remains unavailable on this platform; Guard remains fail-closed.";
+      const message2 = unfinished ? `${base} ${protectionRepairUnfinishedDetail(repairCheckReasons)}` : base;
+      return { message: message2, unfinished };
+    }
+    const message = unfinished ? protectionRepairFinishMessage(repairCheckReasons) : "Automatic repairs completed. Guard rechecked every repairable protection layer below.";
+    return { message, unfinished };
+  }
+  const remaining = remainingProtectionRepairMessage(remainingHealth, input.displayName);
+  throw new ProtectionRepairFlowError(
+    remaining.message,
+    [...failedHarnesses].filter((harness) => remaining.failedHookHarnesses.includes(harness)),
+    protectionGapSignature(remainingHealth.checks),
+    { ...repairCheckReasons, ...gapReasons(remainingHealth.checks) }
+  );
+}
+const RETRY_DELAYS_SECONDS = [2, 4, 8, 15, 30];
+const RETRIES_BEFORE_HELP = 3;
+const TRY_TIMEOUT_MS = 1e4;
+async function withDeadline(work, ms = TRY_TIMEOUT_MS) {
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function retryDelaySeconds(failedTries) {
+  const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
+  return RETRY_DELAYS_SECONDS[index];
+}
+function createAnswerOrder() {
+  let started = 0;
+  let newest = 0;
+  return {
+    /** Call before a request; the result says whether its answer may still be shown. */
+    begin() {
+      const turn = ++started;
+      return () => {
+        if (turn < newest) return false;
+        newest = turn;
+        return true;
+      };
+    }
+  };
+}
+function useAutomaticRetry(attempt) {
+  const [failedTries, setFailedTries] = reactExports.useState(0);
+  const [secondsLeft, setSecondsLeft] = reactExports.useState(retryDelaySeconds(0));
+  const [trying, setTrying] = reactExports.useState(false);
+  const attemptRef = reactExports.useRef(attempt);
+  const failedTriesRef = reactExports.useRef(0);
+  const runningRef = reactExports.useRef(false);
+  const mountedRef = reactExports.useRef(true);
+  attemptRef.current = attempt;
+  const tryNow = reactExports.useCallback(() => {
+    const run = attemptRef.current;
+    if (run === void 0 || runningRef.current) return;
+    runningRef.current = true;
+    setTrying(true);
+    void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current))).catch(() => void 0).finally(() => {
+      runningRef.current = false;
+      if (!mountedRef.current) return;
+      failedTriesRef.current += 1;
+      setFailedTries(failedTriesRef.current);
+      setSecondsLeft(retryDelaySeconds(failedTriesRef.current));
+      setTrying(false);
+    });
+  }, []);
+  const automatic = attempt !== void 0;
+  reactExports.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  reactExports.useEffect(() => {
+    if (!automatic || trying) return void 0;
+    if (secondsLeft <= 0) {
+      tryNow();
+      return void 0;
+    }
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") setSecondsLeft((seconds) => seconds - 1);
+    }, 1e3);
+    return () => clearInterval(timer);
+  }, [automatic, secondsLeft, tryNow, trying]);
+  reactExports.useEffect(() => {
+    if (!automatic) return void 0;
+    const handleReturn = () => {
+      if (document.visibilityState !== "hidden") tryNow();
+    };
+    document.addEventListener("visibilitychange", handleReturn);
+    window.addEventListener("online", handleReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", handleReturn);
+      window.removeEventListener("online", handleReturn);
+    };
+  }, [automatic, tryNow]);
+  return { failedTries, secondsLeft, trying, tryNow };
+}
+const AUTOMATIC_REPAIR_DELAY_MS = 2e3;
+const AUTOMATIC_REPAIR_INTERVAL_MS = 10 * 6e4;
+const STORAGE_KEY = "hol-guard.automatic-repair";
+const startedInThisPage = /* @__PURE__ */ new Map();
+function browserStorage() {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+function storedStarts(storage2) {
+  try {
+    const parsed = JSON.parse(storage2?.getItem(STORAGE_KEY) ?? "{}");
+    if (typeof parsed !== "object" || parsed === null) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry) => typeof entry[1] === "number")
+    );
+  } catch {
+    return {};
+  }
+}
+function startedRecently(startedAt, now2) {
+  return startedAt !== void 0 && Math.abs(now2 - startedAt) < AUTOMATIC_REPAIR_INTERVAL_MS;
+}
+function automaticRepairDue(signature, now2 = Date.now(), storage2 = browserStorage()) {
+  if (signature === "") return false;
+  return !startedRecently(startedInThisPage.get(signature), now2) && !startedRecently(storedStarts(storage2)[signature], now2);
+}
+function recordAutomaticRepair(signature, now2 = Date.now(), storage2 = browserStorage()) {
+  startedInThisPage.set(signature, now2);
+  try {
+    const recent = Object.entries(storedStarts(storage2)).filter(([, startedAt]) => startedRecently(startedAt, now2));
+    storage2?.setItem(STORAGE_KEY, JSON.stringify({ ...Object.fromEntries(recent), [signature]: now2 }));
+  } catch {
+  }
+}
+function browserLocks() {
+  return typeof navigator === "undefined" ? null : navigator.locks ?? null;
+}
+async function claimAutomaticRepair(signature, storage2 = browserStorage(), locks = browserLocks()) {
+  const claim = () => {
+    const now2 = Date.now();
+    if (!automaticRepairDue(signature, now2, storage2)) return false;
+    recordAutomaticRepair(signature, now2, storage2);
+    return true;
+  };
+  return locks === null ? claim() : locks.request(STORAGE_KEY, claim);
+}
+function repairProofRejected(error) {
+  return error instanceof GuardRepairRequestError && error.status >= 400 && error.status < 500;
+}
+async function automaticRepairAllowed(fetchGate = fetchResolvedApprovalGate) {
+  try {
+    return (await withDeadline(fetchGate()))?.enabled !== true;
+  } catch {
+    return false;
+  }
+}
+function fullRepairLeftovers(report) {
+  const titles = report.steps.filter((step) => step.status === "error" || step.needs_attention.length > 0 || step.budget_exhausted).map((step) => step.title);
+  if (titles.length === 0) return "";
+  return ` Not finished: ${titles.join(", ")}. Repair Guard in Settings shows why.`;
+}
+async function repairUntilSettled(input) {
+  const runFullRepair = input.runFullRepair ?? ((credentials) => runGuardRepair({ credentials }));
+  const recheckAfter = async (report2) => {
+    const { message } = await input.repairProtection();
+    return `${message}${fullRepairLeftovers(report2)}`;
+  };
+  if (input.credentials !== void 0) {
+    return recheckAfter(await runFullRepair(input.credentials));
+  }
+  let quick = null;
+  let failure2 = null;
+  try {
+    quick = await input.repairProtection();
+  } catch (error) {
+    failure2 = error;
+  }
+  if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick.message;
+  const recheckFailed = failure2 instanceof ProtectionRepairFlowError && failure2.signature === RECHECK_UNAVAILABLE_SIGNATURE;
+  if (quick === null && (!input.mayRunFullRepair || recheckFailed)) throw failure2;
+  let report;
+  try {
+    report = await runFullRepair();
+  } catch {
+    if (quick !== null) return quick.message;
+    throw failure2;
+  }
+  return recheckAfter(report);
+}
 const DESKTOP_REQUESTS_META = "guard-desktop-requests";
 const HANDOFF_KEY_PREFIX = "guard-desktop-handoff:";
 const EMBEDDED_KEY = "guard-desktop-embedded";
@@ -46700,73 +47131,6 @@ async function openRecoveryView(options) {
     };
   }
 }
-const RETRY_DELAYS_SECONDS = [2, 4, 8, 15, 30];
-const RETRIES_BEFORE_HELP = 3;
-const TRY_TIMEOUT_MS = 1e4;
-function retryDelaySeconds(failedTries) {
-  const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
-  return RETRY_DELAYS_SECONDS[index];
-}
-function useAutomaticRetry(attempt) {
-  const [failedTries, setFailedTries] = reactExports.useState(0);
-  const [secondsLeft, setSecondsLeft] = reactExports.useState(retryDelaySeconds(0));
-  const [trying, setTrying] = reactExports.useState(false);
-  const attemptRef = reactExports.useRef(attempt);
-  const failedTriesRef = reactExports.useRef(0);
-  const runningRef = reactExports.useRef(false);
-  const mountedRef = reactExports.useRef(true);
-  attemptRef.current = attempt;
-  const tryNow = reactExports.useCallback(() => {
-    const run = attemptRef.current;
-    if (run === void 0 || runningRef.current) return;
-    runningRef.current = true;
-    setTrying(true);
-    let timer;
-    const timeout = new Promise((resolve) => {
-      timer = setTimeout(resolve, TRY_TIMEOUT_MS);
-    });
-    void Promise.race([Promise.resolve().then(() => run(failedTriesRef.current)), timeout]).catch(() => void 0).finally(() => {
-      clearTimeout(timer);
-      runningRef.current = false;
-      if (!mountedRef.current) return;
-      failedTriesRef.current += 1;
-      setFailedTries(failedTriesRef.current);
-      setSecondsLeft(retryDelaySeconds(failedTriesRef.current));
-      setTrying(false);
-    });
-  }, []);
-  const automatic = attempt !== void 0;
-  reactExports.useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  reactExports.useEffect(() => {
-    if (!automatic || trying) return void 0;
-    if (secondsLeft <= 0) {
-      tryNow();
-      return void 0;
-    }
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") setSecondsLeft((seconds) => seconds - 1);
-    }, 1e3);
-    return () => clearInterval(timer);
-  }, [automatic, secondsLeft, tryNow, trying]);
-  reactExports.useEffect(() => {
-    if (!automatic) return void 0;
-    const handleReturn = () => {
-      if (document.visibilityState !== "hidden") tryNow();
-    };
-    document.addEventListener("visibilitychange", handleReturn);
-    window.addEventListener("online", handleReturn);
-    return () => {
-      document.removeEventListener("visibilitychange", handleReturn);
-      window.removeEventListener("online", handleReturn);
-    };
-  }, [automatic, tryNow]);
-  return { failedTries, secondsLeft, trying, tryNow };
-}
 function fallbackMessage(capability) {
   if (capability.reason === "unsupported_protocol") {
     return "This Desktop version does not expose the recovery handoff. Use the local recovery steps below.";
@@ -46775,6 +47139,11 @@ function fallbackMessage(capability) {
     return "The recovery handoff could not be verified. Use the local recovery steps below.";
   }
   return "This browser tab cannot control the local service. Use the local recovery steps below.";
+}
+function handoffFailureMessage(result) {
+  if (result.kind === "failed") return result.message;
+  if (result.capability.kind === "fallback") return fallbackMessage(result.capability);
+  return "The trusted Recovery view is unavailable. Use the local recovery steps below.";
 }
 function retryStatus(trying, secondsLeft) {
   if (trying || secondsLeft <= 0) return "Trying now…";
@@ -46801,6 +47170,10 @@ function ServiceRecoveryPanel(props) {
   const native = capability.kind === "native";
   const stepsOpen = stepsChoice ?? (handoffError !== null || needsHelp && !native);
   const copy = connectionLostCopy(needsHelp);
+  const reportHandoffFailure = (message) => {
+    setHandoffError(message);
+    setStepsChoice(null);
+  };
   const handleOpenRecovery = async () => {
     if (opening) return;
     setOpening(true);
@@ -46809,14 +47182,12 @@ function ServiceRecoveryPanel(props) {
     try {
       const result = props.onOpenRecovery ? await props.onOpenRecovery() : await openRecoveryView({ bridge: native ? capability.bridge : props.bridge, installMode: capability.installMode });
       if (result && result.kind !== "opened") {
-        setHandoffError(
-          result.kind === "failed" ? result.message : result.capability.kind === "fallback" ? fallbackMessage(result.capability) : "The trusted Recovery view is unavailable. Use the local recovery steps below."
-        );
+        reportHandoffFailure(handoffFailureMessage(result));
         return;
       }
       setHandoffStatus("Recovery opened in the trusted native view. Confirm Restart Guard there; this tab did not restart the service.");
     } catch {
-      setHandoffError("The trusted Recovery view could not be opened. Use the local recovery steps below.");
+      reportHandoffFailure("The trusted Recovery view could not be opened. Use the local recovery steps below.");
     } finally {
       setOpening(false);
     }
@@ -46894,8 +47265,10 @@ function QueueConnectionError(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(QueueConnectionLost, { ...props });
 }
 function QueueConnectionLost({ message, onRetry, onRepair }) {
+  const repairedRef = reactExports.useRef(false);
   const reconnect = reactExports.useCallback(async (failedTries) => {
-    if (failedTries === TRIES_BEFORE_REPAIR && onRepair !== void 0) {
+    if (failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== void 0 && await automaticRepairAllowed()) {
+      repairedRef.current = true;
       try {
         await onRepair();
         return;
@@ -48037,7 +48410,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-CqHhp2Hl.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-s6tUeo2x.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -48966,113 +49339,6 @@ function localAppStatus(snapshot) {
   }
   return [...active].map((harness) => ({ harness, name: harnessDisplayName(harness), status: setupStatus(harness) }));
 }
-class ProtectionRepairFlowError extends Error {
-  failedHarnesses;
-  signature;
-  checkReasons;
-  constructor(message, failedHarnesses, signature = "", checkReasons = {}) {
-    super(message);
-    this.name = "ProtectionRepairFlowError";
-    this.failedHarnesses = failedHarnesses;
-    this.signature = signature;
-    this.checkReasons = checkReasons;
-  }
-}
-function protectionGapSignature(checks) {
-  return repairableProtectionGaps(checks).map((check) => `${check.check_id}:${check.status}:${check.reason_code}`).sort().join("|");
-}
-const RECHECK_UNAVAILABLE_SIGNATURE = "recheck_unavailable";
-function nextProtectionRepairOutcome(tracker, signature, healthSignature = signature) {
-  return tracker?.signature === signature ? { signature, count: tracker.count + 1, healthSignature } : { signature, count: 1, healthSignature };
-}
-function repairOutcomeIsStalled(tracker, currentSignature) {
-  return tracker !== null && tracker.count >= 2 && tracker.healthSignature === currentSignature;
-}
-function resetRepairOutcomeTracker(tracker, currentSignature) {
-  return tracker !== null && tracker.healthSignature !== currentSignature ? null : tracker;
-}
-function gapReasons(checks) {
-  const reasons2 = {};
-  for (const check of repairableProtectionGaps(checks)) {
-    reasons2[check.check_id] = check.reason_code;
-  }
-  return reasons2;
-}
-function activeFailedHarnesses(failedHarnesses, repairHarnesses) {
-  const repairable = new Set(repairHarnesses);
-  return Array.from(new Set(failedHarnesses)).filter((harness) => repairable.has(harness));
-}
-function protectionRepairUnfinishedDetail(checkReasons) {
-  const details = Object.entries(checkReasons).sort(([left], [right]) => left.localeCompare(right)).map(([, reason]) => protectionReasonText(reason) ?? `Reason code: ${reason}`);
-  return `Guard could not finish: ${details.join(" ")}`;
-}
-function protectionRepairFinishMessage(checkReasons) {
-  return `Protection checks pass, but ${protectionRepairUnfinishedDetail(checkReasons)}`;
-}
-async function runAutomaticProtectionRepair(input) {
-  const failures = [];
-  const failedHarnesses = /* @__PURE__ */ new Set();
-  let repairCheckReasons = {};
-  try {
-    await repairApprovalCenter();
-  } catch {
-    failures.push("local runtime");
-  }
-  for (const harness of input.harnesses) {
-    try {
-      await runHarnessAction({ harness, action: "repair", dryRun: false });
-    } catch (error) {
-      failedHarnesses.add(harness);
-      failures.push(
-        error instanceof Error && error.message.trim() ? error.message : `${input.displayName(harness)} hooks`
-      );
-    }
-  }
-  try {
-    await repairProtectionCheck("all");
-  } catch (error) {
-    if (error instanceof GuardProtectionRepairError) {
-      for (const harness of error.failedHarnesses) failedHarnesses.add(harness);
-      repairCheckReasons = error.checkReasons;
-    }
-    failures.push(error instanceof Error ? error.message : "integrity protection");
-  }
-  const refreshedSnapshot = await input.refreshStateAfterAction();
-  if (refreshedSnapshot === null) {
-    const detail = failures.length > 0 ? ` Repair reported: ${failures.join(", ")}.` : "";
-    throw new ProtectionRepairFlowError(
-      `Guard could not recheck protection. Check again in a moment.${detail}`,
-      [],
-      RECHECK_UNAVAILABLE_SIGNATURE,
-      repairCheckReasons
-    );
-  }
-  const remainingHealth = protectionHealthFor(refreshedSnapshot);
-  if (remainingHealth.state === "protected") {
-    if (Object.keys(repairCheckReasons).length > 0) {
-      return protectionRepairFinishMessage(repairCheckReasons);
-    }
-    return "Automatic repairs completed. Guard rechecked every protection layer below.";
-  }
-  if (!hasRepairableProtectionGap(remainingHealth.checks)) {
-    const hasUnsupportedGaps = remainingHealth.checks.some(isUnsupportedPlatformCheck);
-    if (hasUnsupportedGaps) {
-      const base = "Supported protection repairs completed. Containment remains unavailable on this platform; Guard remains fail-closed.";
-      return Object.keys(repairCheckReasons).length > 0 ? `${base} ${protectionRepairUnfinishedDetail(repairCheckReasons)}` : base;
-    }
-    if (Object.keys(repairCheckReasons).length > 0) {
-      return protectionRepairFinishMessage(repairCheckReasons);
-    }
-    return "Automatic repairs completed. Guard rechecked every repairable protection layer below.";
-  }
-  const remaining = remainingProtectionRepairMessage(remainingHealth, input.displayName);
-  throw new ProtectionRepairFlowError(
-    remaining.message,
-    [...failedHarnesses].filter((harness) => remaining.failedHookHarnesses.includes(harness)),
-    protectionGapSignature(remainingHealth.checks),
-    { ...repairCheckReasons, ...gapReasons(remainingHealth.checks) }
-  );
-}
 function useRouteFocus(view, mainSelector = "main#main-content") {
   const prevViewRef = reactExports.useRef(null);
   reactExports.useEffect(() => {
@@ -49270,7 +49536,7 @@ function SessionLostState({ onReconnectSession }) {
   const reconnect = async () => {
     setReconnecting(true);
     try {
-      await onReconnectSession?.();
+      await withDeadline(Promise.resolve(onReconnectSession?.()));
     } catch {
     } finally {
       if (mounted.current) setReconnecting(false);
@@ -49378,41 +49644,41 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
   );
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-QyNaKguc.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BpcBZ12K.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-Ckg88npC.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-JWOuah41.js"), true ? __vite__mapDeps([15,16,6,7,17]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-D5v_jd5R.js"), true ? __vite__mapDeps([18,17,7,8,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-DXXArD1a.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-BPeKRRK0.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BRJbEeaS.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-xB0zCJTf.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DCno4Mar.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CxSzJIln.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-C9smPDAX.js"), true ? __vite__mapDeps([22,19,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-BsiRnoCQ.js"), true ? __vite__mapDeps([21,18,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-CyjF9eJK.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-spqkxlbS.js"), true ? __vite__mapDeps([22,23,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-vZI7Q2Ii.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-DGjtIPb4.js").then((n) => n.d), true ? __vite__mapDeps([25,24]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-A2Oe0TAp.js").then((n) => n.d), true ? __vite__mapDeps([24,23]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-DU4Hxmnn.js"), true ? __vite__mapDeps([26,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-BNdjhQb_.js"), true ? __vite__mapDeps([25,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-D1llDFju.js"), true ? __vite__mapDeps([27,13,14,28]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-Dd9btC3v.js"), true ? __vite__mapDeps([26,13,14,27]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-Nw4oqcPg.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-k5pvBZPM.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-x8o44X3R.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-82Y67AMx.js"), true ? [] : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-CQj2vgUP.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-BVCdRAZj.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -49590,6 +49856,7 @@ function App() {
   const [detailRefreshKey, setDetailRefreshKey] = reactExports.useState(0);
   const [receipts, setReceipts] = reactExports.useState({ kind: "loading" });
   const [runtime2, setRuntime] = reactExports.useState({ kind: "loading" });
+  const [answerOrder] = reactExports.useState(createAnswerOrder);
   const [policies, setPolicies] = reactExports.useState({ kind: "loading" });
   const [inventory, setInventory] = reactExports.useState({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = reactExports.useState(null);
@@ -49754,12 +50021,13 @@ function App() {
           }
         });
       }
+      const isNewest = answerOrder.begin();
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts }).then((snapshot) => {
-        if (!cancelled && !resolutionInFlight.current) {
+        if (!cancelled && !resolutionInFlight.current && isNewest()) {
           setRuntime({ kind: "ready", snapshot });
         }
       }).catch((error) => {
-        if (!cancelled && !resolutionInFlight.current) {
+        if (!cancelled && !resolutionInFlight.current && isNewest()) {
           const message = error instanceof Error ? error.message : runtimeErrorMessage;
           setRuntime({ kind: "error", message });
         }
@@ -49915,6 +50183,7 @@ function App() {
   }, []);
   const refreshStateAfterAction = reactExports.useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
+    const isNewest = answerOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -49925,10 +50194,11 @@ function App() {
       if (sequence !== refreshSequence.current) {
         return latestRefresh.current;
       }
+      const inboxIsNewest = isNewest();
       if (inboxResult.status === "fulfilled") {
         setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
         setRequests({ kind: "ready", items: inboxResult.value.items });
-      } else if (!requireComplete) {
+      } else if (!requireComplete && inboxIsNewest) {
         const message = inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
         setRuntime({ kind: "error", message });
         setRequests({ kind: "error", message });
@@ -49975,8 +50245,10 @@ function App() {
     await refreshStateAfterAction(requireComplete);
   }, [refreshStateAfterAction]);
   const handleReconnectSession = reactExports.useCallback(async () => {
+    const isNewest = answerOrder.begin();
     const reminted = await ensureGuardDashboardSession();
     if (!reminted) {
+      if (!isNewest()) return;
       const message = "unauthorized (401)";
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
@@ -50169,32 +50441,41 @@ function App() {
     }
   }, [refreshStateAfterAction, requests, setResolutionMessage]);
   const handleRetry = reactExports.useCallback(() => {
+    const isNewest = answerOrder.begin();
     setRuntime((current) => current.kind === "error" ? current : { kind: "loading" });
     setRequests((current) => current.kind === "error" ? current : { kind: "loading" });
     return fetchInboxState().then(({ snapshot, items }) => {
+      if (!isNewest()) return;
       setRuntime({ kind: "ready", snapshot });
       setRequests({ kind: "ready", items });
     }).catch((error) => {
+      if (!isNewest()) return;
       const message = error instanceof Error ? error.message : "Unable to load the local approval queue.";
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
     });
   }, []);
   const refreshHubRuntime = reactExports.useCallback(async () => {
+    const isNewest = answerOrder.begin();
     try {
       const snapshot = await fetchRuntimeSnapshot({ includeItems: false, includeReceipts: true });
+      if (!isNewest()) return;
       setRuntime({ kind: "ready", snapshot });
     } catch (error) {
+      if (!isNewest()) return;
       setRuntime({ kind: "error", message: error instanceof Error ? error.message : "Unable to reach Guard." });
     }
   }, []);
   const handleRepair = reactExports.useCallback(async () => {
     await repairApprovalCenter();
     await new Promise((resolve) => setTimeout(resolve, 1200));
+    const isNewest = answerOrder.begin();
     await fetchInboxState().then(({ snapshot, items }) => {
+      if (!isNewest()) return;
       setRuntime({ kind: "ready", snapshot });
       setRequests({ kind: "ready", items });
     }).catch((error) => {
+      if (!isNewest()) return;
       const message = error instanceof Error ? error.message : "Unable to reconnect to Guard daemon.";
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
@@ -50311,7 +50592,7 @@ function App() {
           } : void 0, onNavigate: navigate, onOpenRequest: handleOpenRequest, reviews: requests.kind === "ready" ? requests.items : null }) })
         ] }),
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: [
-          runtime2.kind === "error" ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: runtime2.kind === "error" ? "hidden" : "contents", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate }),
             /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, {})
           ] }),
@@ -50484,7 +50765,7 @@ export {
   HiMiniBeaker as Z,
   __vitePreload as _,
   HiMiniCommandLine as a,
-  isUnsupportedPlatformCheck as a$,
+  protectionReasonText as a$,
   acknowledgeAgentNetworkRecovery as a0,
   createAgentNetwork as a1,
   updateAgentNetworkAgent as a2,
@@ -50515,13 +50796,13 @@ export {
   HiMiniExclamationTriangle as aR,
   HiMiniBolt as aS,
   HiMiniMinusCircle as aT,
-  ProtectionRepairFlowError as aU,
-  RECHECK_UNAVAILABLE_SIGNATURE as aV,
-  waitForAuthorizeUrl as aW,
-  startOrRecoverCloudConnect as aX,
-  safeCloudConnectUrl as aY,
-  openPackageFirewallAuthorizeFallback as aZ,
-  waitForCloudConnection as a_,
+  waitForAuthorizeUrl as aU,
+  startOrRecoverCloudConnect as aV,
+  safeCloudConnectUrl as aW,
+  openPackageFirewallAuthorizeFallback as aX,
+  waitForCloudConnection as aY,
+  isUnsupportedPlatformCheck as aZ,
+  RECHECK_UNAVAILABLE_SIGNATURE as a_,
   HiMiniCheck as aa,
   HiMiniNoSymbol as ab,
   HiMiniHandRaised as ac,
@@ -50549,371 +50830,383 @@ export {
   ServiceRecoveryPanel as ay,
   RuntimeErrorState as az,
   HiMiniFolder as b,
-  refusal as b$,
-  protectionReasonText as b0,
-  HiMiniExclamationCircle as b1,
-  hasRepairableProtectionGap as b2,
-  remainingProtectionRepairParts as b3,
-  protectionGapSignature as b4,
-  repairOutcomeIsStalled as b5,
-  nextProtectionRepairOutcome as b6,
-  fetchResolvedApprovalGate as b7,
-  activeFailedHarnesses as b8,
-  resetRepairOutcomeTracker as b9,
-  authorizeApprovalGatePulseSetup as bA,
-  confirmApprovalGatePulseEnrollment as bB,
-  waitForPulseApproval as bC,
-  beginApprovalGatePulseEnrollment as bD,
-  GuardModalLayer as bE,
-  SelectMenu as bF,
-  disableApprovalGatePulse as bG,
-  setApprovalGatePulseShowCommand as bH,
-  recoverApprovalGatePulse as bI,
-  HiMiniBellAlert as bJ,
-  HiMiniAdjustmentsHorizontal as bK,
-  HiMiniGlobeAlt as bL,
-  TabBar as bM,
-  fetchCloudReviewSettings as bN,
-  ApprovalProofFieldInputs as bO,
-  isApprovalProofSubmitDisabled as bP,
-  buildApprovalProofCredentials as bQ,
-  changeCloudReviewSettings as bR,
-  isRecord$8 as bS,
-  HiMiniArrowTopRightOnSquare as bT,
-  engineLabel as bU,
-  HiMiniPauseCircle as bV,
-  commitDashboardLocation as bW,
-  HiMiniCodeBracketSquare as bX,
-  HiMiniFolderPlus as bY,
-  HiMiniClock as bZ,
-  HiMiniFolderOpen as b_,
-  HiMiniWrenchScrewdriver as ba,
-  ApprovalProofModal as bb,
-  useFleetAppPosture as bc,
-  harnessRowTone as bd,
-  appModesNote as be,
-  harnessRowStatus as bf,
-  HiMiniEye as bg,
-  HiMiniXCircle as bh,
-  GuardHero as bi,
-  ProofStrip as bj,
-  HiMiniClipboardDocumentCheck as bk,
-  HiMiniClipboard as bl,
-  PROTECTION_POSTURE_COPY as bm,
-  POSTURE_OUTCOME_COLUMNS as bn,
-  harnessPostureRows as bo,
-  overrideRows as bp,
-  harnessPostureSummary as bq,
-  joinNames as br,
-  sortHarnessRows as bs,
-  globalPosture as bt,
-  selectHarnessPosture as bu,
-  restartHarnessWatch as bv,
-  harnessWatchPrompt as bw,
-  harnessPostureOptions as bx,
-  canRestartHarnessWatch as by,
-  PULSE_FACE_SCAN_OPTIONS as bz,
+  isApprovalProofSubmitDisabled as b$,
+  HiMiniExclamationCircle as b0,
+  hasRepairableProtectionGap as b1,
+  remainingProtectionRepairParts as b2,
+  protectionGapSignature as b3,
+  repairOutcomeIsStalled as b4,
+  automaticRepairDue as b5,
+  recordAutomaticRepair as b6,
+  repairUntilSettled as b7,
+  repairProofRejected as b8,
+  ProtectionRepairFlowError as b9,
+  harnessPostureRows as bA,
+  overrideRows as bB,
+  harnessPostureSummary as bC,
+  joinNames as bD,
+  sortHarnessRows as bE,
+  globalPosture as bF,
+  selectHarnessPosture as bG,
+  restartHarnessWatch as bH,
+  harnessWatchPrompt as bI,
+  harnessPostureOptions as bJ,
+  canRestartHarnessWatch as bK,
+  PULSE_FACE_SCAN_OPTIONS as bL,
+  authorizeApprovalGatePulseSetup as bM,
+  confirmApprovalGatePulseEnrollment as bN,
+  waitForPulseApproval as bO,
+  beginApprovalGatePulseEnrollment as bP,
+  GuardModalLayer as bQ,
+  SelectMenu as bR,
+  disableApprovalGatePulse as bS,
+  setApprovalGatePulseShowCommand as bT,
+  recoverApprovalGatePulse as bU,
+  HiMiniBellAlert as bV,
+  HiMiniAdjustmentsHorizontal as bW,
+  HiMiniGlobeAlt as bX,
+  TabBar as bY,
+  fetchCloudReviewSettings as bZ,
+  ApprovalProofFieldInputs as b_,
+  nextProtectionRepairOutcome as ba,
+  fetchResolvedApprovalGate as bb,
+  automaticRepairAllowed as bc,
+  AUTOMATIC_REPAIR_DELAY_MS as bd,
+  activeFailedHarnesses as be,
+  resetRepairOutcomeTracker as bf,
+  ApprovalProofModal as bg,
+  claimAutomaticRepair as bh,
+  HiMiniWrenchScrewdriver as bi,
+  useFleetAppPosture as bj,
+  harnessRowTone as bk,
+  appModesNote as bl,
+  harnessRowStatus as bm,
+  HiMiniEye as bn,
+  HiMiniXCircle as bo,
+  GuardHero as bp,
+  ProofStrip as bq,
+  HiMiniClipboardDocumentCheck as br,
+  HiMiniClipboard as bs,
+  planGuardHookRemoval as bt,
+  removeAllGuardHooks as bu,
+  GuardRepairRequestError as bv,
+  runGuardRepair as bw,
+  repairApprovalCenter as bx,
+  PROTECTION_POSTURE_COPY as by,
+  POSTURE_OUTCOME_COLUMNS as bz,
   HiMiniCircleStack as c,
-  HiMiniTrash as c$,
-  grantContextWorkspace as c0,
-  manageContextWorkspace as c1,
-  compileWorkspaceContext as c2,
-  HiMiniChatBubbleLeftEllipsis as c3,
-  HiMiniDocumentMagnifyingGlass as c4,
-  HiMiniPower as c5,
-  HiMiniEyeSlash as c6,
-  HiMiniCpuChip as c7,
-  HiMiniAcademicCap as c8,
-  isGuardDemoMode as c9,
-  clearPolicy as cA,
-  clearReviewQueue as cB,
-  revokeApprovalGateCooldown as cC,
-  disableApprovalGateTotp as cD,
-  importSettings as cE,
-  resetSettings as cF,
-  resolveSettingsSaveProofKind as cG,
-  requiresSettingsSaveProof as cH,
-  enrollApprovalGateTotp as cI,
-  verifyApprovalGateTotp as cJ,
-  clearEvidence as cK,
-  exportDiagnostics as cL,
-  exportSettings as cM,
-  setupDesktopNotifications as cN,
-  settingsWatchBannerModel as cO,
-  navigateFromAnchor as cP,
-  resolveSettingsSaveProofModalCopy as cQ,
-  isProtectionPosture as cR,
-  deriveProtectionPosture as cS,
-  normalizeHarnessPostures as cT,
-  approvalGateCooldownLabel as cU,
-  parseContextScope as cV,
-  validContextBrokerRevision as cW,
-  getDefaultExportFromCjs as cX,
-  React as cY,
-  HiMiniHome as cZ,
-  HiMiniArrowUp as c_,
-  HiMiniClipboardDocument as ca,
-  HiMiniArrowLeft as cb,
-  subscribeDashboardLocation as cc,
-  HiMiniChatBubbleLeftRight as cd,
-  turnOnJob as ce,
-  shouldResumeTurnOn as cf,
-  turnOnRequestedAt as cg,
-  forgetTurnOn as ch,
-  rememberTurnOn as ci,
-  forgetTurnOnClick as cj,
-  rememberTurnOnJob as ck,
-  fetchContextInstallations as cl,
-  HiMiniArrowDownTray as cm,
-  downloadBlob as cn,
-  savedEvidenceCopy as co,
-  guardAwareHref as cp,
-  ConfirmDialog as cq,
-  fetchContextData as cr,
-  forgetContextHistory as cs,
-  forgetSavedEvidence as ct,
-  resolveProtectionLevelCopy as cu,
-  useConfirmDialog as cv,
-  fetchRuntimeSnapshot as cw,
-  clearHarnessWatchOverrides as cx,
-  withHarnessPosturePatch as cy,
-  updateSettings as cz,
+  navigateFromAnchor as c$,
+  buildApprovalProofCredentials as c0,
+  changeCloudReviewSettings as c1,
+  isRecord$8 as c2,
+  HiMiniArrowTopRightOnSquare as c3,
+  engineLabel as c4,
+  HiMiniPauseCircle as c5,
+  commitDashboardLocation as c6,
+  HiMiniCodeBracketSquare as c7,
+  HiMiniFolderPlus as c8,
+  HiMiniClock as c9,
+  savedEvidenceCopy as cA,
+  guardAwareHref as cB,
+  ConfirmDialog as cC,
+  fetchContextData as cD,
+  forgetContextHistory as cE,
+  forgetSavedEvidence as cF,
+  resolveProtectionLevelCopy as cG,
+  useConfirmDialog as cH,
+  fetchRuntimeSnapshot as cI,
+  clearHarnessWatchOverrides as cJ,
+  withHarnessPosturePatch as cK,
+  updateSettings as cL,
+  clearPolicy as cM,
+  clearReviewQueue as cN,
+  revokeApprovalGateCooldown as cO,
+  disableApprovalGateTotp as cP,
+  importSettings as cQ,
+  resetSettings as cR,
+  resolveSettingsSaveProofKind as cS,
+  requiresSettingsSaveProof as cT,
+  enrollApprovalGateTotp as cU,
+  verifyApprovalGateTotp as cV,
+  clearEvidence as cW,
+  exportDiagnostics as cX,
+  exportSettings as cY,
+  setupDesktopNotifications as cZ,
+  settingsWatchBannerModel as c_,
+  HiMiniFolderOpen as ca,
+  refusal as cb,
+  grantContextWorkspace as cc,
+  manageContextWorkspace as cd,
+  compileWorkspaceContext as ce,
+  HiMiniChatBubbleLeftEllipsis as cf,
+  HiMiniDocumentMagnifyingGlass as cg,
+  HiMiniPower as ch,
+  HiMiniEyeSlash as ci,
+  HiMiniCpuChip as cj,
+  HiMiniAcademicCap as ck,
+  isGuardDemoMode as cl,
+  HiMiniClipboardDocument as cm,
+  HiMiniArrowLeft as cn,
+  subscribeDashboardLocation as co,
+  HiMiniChatBubbleLeftRight as cp,
+  turnOnJob as cq,
+  shouldResumeTurnOn as cr,
+  turnOnRequestedAt as cs,
+  forgetTurnOn as ct,
+  rememberTurnOn as cu,
+  forgetTurnOnClick as cv,
+  rememberTurnOnJob as cw,
+  fetchContextInstallations as cx,
+  HiMiniArrowDownTray as cy,
+  downloadBlob as cz,
   HiMiniSquares2X2 as d,
-  unreviewedToolChangeCount as d$,
-  HiMiniKey as d0,
-  fetchExtensionCatalog as d1,
-  ExtensionControlApiError as d2,
-  normalizeExtensionCatalogSummary as d3,
-  normalizeExtensionPermission as d4,
-  ExtensionControlProtocolError as d5,
-  normalizeExtensionCatalogItem as d6,
-  guardApiCacheScope as d7,
-  fetchExtensionCatalogV2Api as d8,
-  localPermissionDraftState as d9,
-  connectorSetupReady as dA,
-  shortIdentity as dB,
-  customExtensionDisplayName as dC,
-  previewLocalCliMutation as dD,
-  applyLocalCliMutation as dE,
-  LOCAL_CLI_CAPABILITIES as dF,
-  loadLocalCliCommands as dG,
-  DiscoveryFailure as dH,
-  readJson as dI,
-  enrollablePackageScriptCommands as dJ,
-  seenSuggestionMeta as dK,
-  looksLikeProjectRelocatePaste as dL,
-  packageScriptFilterNeedle as dM,
-  initialAddCommand as dN,
-  suggestedPackageScriptExtensions as dO,
-  filterExtensionSuggestions as dP,
-  suggestedHarnessExtensions as dQ,
-  suggestedSeenExtensions as dR,
-  keepsPackageScriptCatalog as dS,
-  prefillSuggestedStates as dT,
-  recognizeLocalCli as dU,
-  preferredPackageScriptExtension as dV,
-  looksLikePackageScriptPaste as dW,
-  enrollmentCommandStates as dX,
-  isBulkApproveGateReady as dY,
-  fetchLocalCliList as dZ,
-  normalizeLocalCliList as d_,
-  setLocalPermissionDraftState as da,
-  extensionPolicyAuthorityUnchanged as db,
-  newExtensionPolicyDraftIdentity as dc,
-  extensionPolicyDraftIsDirty as dd,
-  setLocalPermissionDraftStates as de,
-  buildExtensionPolicyDraftMutation as df,
-  fetchEffectiveExtensionControls as dg,
-  previewExtensionMutation as dh,
-  isCurrentExtensionPolicyDraft as di,
-  applyExtensionMutation as dj,
-  fetchExtensionControlHistory as dk,
-  managedPermissionState as dl,
-  controlProvenance as dm,
-  treatmentLabel as dn,
-  useResolvedApprovalGate as dp,
-  groupPermissionsByFamily as dq,
-  HiMiniInformationCircle as dr,
-  LocalCliApiError as ds,
-  hasSuggestedRules as dt,
-  approvalProofRecentlySatisfied as du,
-  StyledSelect as dv,
-  bulkCommandState as dw,
-  fetchLocalCliApi as dx,
-  ExtensionBrandMark as dy,
-  fetchMcpProviderActions as dz,
+  filterExtensionSuggestions as d$,
+  resolveSettingsSaveProofModalCopy as d0,
+  isProtectionPosture as d1,
+  deriveProtectionPosture as d2,
+  normalizeHarnessPostures as d3,
+  approvalGateCooldownLabel as d4,
+  parseContextScope as d5,
+  validContextBrokerRevision as d6,
+  getDefaultExportFromCjs as d7,
+  React as d8,
+  HiMiniHome as d9,
+  treatmentLabel as dA,
+  useResolvedApprovalGate as dB,
+  groupPermissionsByFamily as dC,
+  HiMiniInformationCircle as dD,
+  LocalCliApiError as dE,
+  hasSuggestedRules as dF,
+  approvalProofRecentlySatisfied as dG,
+  StyledSelect as dH,
+  bulkCommandState as dI,
+  fetchLocalCliApi as dJ,
+  ExtensionBrandMark as dK,
+  fetchMcpProviderActions as dL,
+  connectorSetupReady as dM,
+  shortIdentity as dN,
+  customExtensionDisplayName as dO,
+  previewLocalCliMutation as dP,
+  applyLocalCliMutation as dQ,
+  LOCAL_CLI_CAPABILITIES as dR,
+  loadLocalCliCommands as dS,
+  DiscoveryFailure as dT,
+  readJson as dU,
+  enrollablePackageScriptCommands as dV,
+  seenSuggestionMeta as dW,
+  looksLikeProjectRelocatePaste as dX,
+  packageScriptFilterNeedle as dY,
+  initialAddCommand as dZ,
+  suggestedPackageScriptExtensions as d_,
+  HiMiniArrowUp as da,
+  HiMiniTrash as db,
+  HiMiniKey as dc,
+  fetchExtensionCatalog as dd,
+  ExtensionControlApiError as de,
+  normalizeExtensionCatalogSummary as df,
+  normalizeExtensionPermission as dg,
+  ExtensionControlProtocolError as dh,
+  normalizeExtensionCatalogItem as di,
+  guardApiCacheScope as dj,
+  fetchExtensionCatalogV2Api as dk,
+  localPermissionDraftState as dl,
+  setLocalPermissionDraftState as dm,
+  extensionPolicyAuthorityUnchanged as dn,
+  newExtensionPolicyDraftIdentity as dp,
+  extensionPolicyDraftIsDirty as dq,
+  setLocalPermissionDraftStates as dr,
+  buildExtensionPolicyDraftMutation as ds,
+  fetchEffectiveExtensionControls as dt,
+  previewExtensionMutation as du,
+  isCurrentExtensionPolicyDraft as dv,
+  applyExtensionMutation as dw,
+  fetchExtensionControlHistory as dx,
+  managedPermissionState as dy,
+  controlProvenance as dz,
   HiMiniComputerDesktop as e,
-  runsAtText as e$,
-  connectorSetupMatch as e0,
-  refreshMcpInventory as e1,
-  connectorGroupOutcome as e2,
-  allowedEarlierVersion as e3,
-  startGuardCloudConnect as e4,
-  extensionEffectiveState as e5,
-  permissionEffectiveState as e6,
-  fetchExtensionControlApi as e7,
-  permissionForRule as e8,
-  refreshEffectiveExtensionControls as e9,
-  fetchDiscoveryPlacements as eA,
-  refreshCodexHostInventory as eB,
-  CODEX_HOST_FALLBACK as eC,
-  CONFIGURED_CONNECTIONS_FALLBACK as eD,
-  readExtensionDetailUrlState as eE,
-  parseProtectionRoute as eF,
-  canonicalExtensionId as eG,
-  extensionDetailHref as eH,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as eI,
-  addCustomExtensionPrefillHref as eJ,
-  acknowledgeDegradedExtensionControlAuthority as eK,
-  recoverExtensionControlAuthority as eL,
-  connectorSetupLinkFromSearch as eM,
-  addCustomExtensionHref as eN,
-  HiMiniCog6Tooth as eO,
-  fetchBrowserProtectionApi as eP,
-  HiMiniLink as eQ,
-  HiMiniShieldExclamation as eR,
-  fetchBrowserDriverRestarts as eS,
-  fetchBrowserDriverUpdates as eT,
-  HiMiniArrowUpCircle as eU,
-  browserConnectPath as eV,
-  CONNECT_HARNESSES as eW,
-  HiMiniWindow as eX,
-  HiMiniSignal as eY,
-  HiMiniUserCircle as eZ,
-  HiMiniStop as e_,
-  discoveryFamily as ea,
-  fetchExtensionDiscoveryApi as eb,
-  discoveryMeasurementPath as ec,
-  featuredWindowLabel as ed,
-  sponsoredCardLabel as ee,
-  useProviderPlacements as ef,
-  shelfCells as eg,
-  advertiseUrl as eh,
-  startCancelableDiscoveryJob as ei,
-  waitForMcpDiscoveryJob as ej,
-  isLocalCliId as ek,
-  localCliHref as el,
-  fetchPluginUpdatesApi as em,
-  filterCodexHostApps as en,
-  connectorWorkspaceItems as eo,
-  customExtensionNeedsReview as ep,
-  profileSetupCommand as eq,
-  customExtensionBadge as er,
-  extensionDisplayName as es,
-  catalogRowSecondLine as et,
-  extensionStateLabel as eu,
-  HiMiniFunnel as ev,
-  discoveryFailureMessage as ew,
-  orderCatalogRows as ex,
-  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as ey,
-  inFeedSlotIndexes as ez,
+  fetchBrowserProtectionApi as e$,
+  suggestedHarnessExtensions as e0,
+  suggestedSeenExtensions as e1,
+  keepsPackageScriptCatalog as e2,
+  prefillSuggestedStates as e3,
+  recognizeLocalCli as e4,
+  preferredPackageScriptExtension as e5,
+  looksLikePackageScriptPaste as e6,
+  enrollmentCommandStates as e7,
+  isBulkApproveGateReady as e8,
+  fetchLocalCliList as e9,
+  connectorWorkspaceItems as eA,
+  customExtensionNeedsReview as eB,
+  profileSetupCommand as eC,
+  customExtensionBadge as eD,
+  extensionDisplayName as eE,
+  catalogRowSecondLine as eF,
+  extensionStateLabel as eG,
+  HiMiniFunnel as eH,
+  discoveryFailureMessage as eI,
+  orderCatalogRows as eJ,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eK,
+  inFeedSlotIndexes as eL,
+  fetchDiscoveryPlacements as eM,
+  refreshCodexHostInventory as eN,
+  CODEX_HOST_FALLBACK as eO,
+  CONFIGURED_CONNECTIONS_FALLBACK as eP,
+  readExtensionDetailUrlState as eQ,
+  parseProtectionRoute as eR,
+  canonicalExtensionId as eS,
+  extensionDetailHref as eT,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as eU,
+  addCustomExtensionPrefillHref as eV,
+  acknowledgeDegradedExtensionControlAuthority as eW,
+  recoverExtensionControlAuthority as eX,
+  connectorSetupLinkFromSearch as eY,
+  addCustomExtensionHref as eZ,
+  HiMiniCog6Tooth as e_,
+  normalizeLocalCliList as ea,
+  unreviewedToolChangeCount as eb,
+  connectorSetupMatch as ec,
+  refreshMcpInventory as ed,
+  connectorGroupOutcome as ee,
+  allowedEarlierVersion as ef,
+  startGuardCloudConnect as eg,
+  extensionEffectiveState as eh,
+  permissionEffectiveState as ei,
+  fetchExtensionControlApi as ej,
+  permissionForRule as ek,
+  refreshEffectiveExtensionControls as el,
+  discoveryFamily as em,
+  fetchExtensionDiscoveryApi as en,
+  discoveryMeasurementPath as eo,
+  featuredWindowLabel as ep,
+  sponsoredCardLabel as eq,
+  useProviderPlacements as er,
+  shelfCells as es,
+  advertiseUrl as et,
+  startCancelableDiscoveryJob as eu,
+  waitForMcpDiscoveryJob as ev,
+  isLocalCliId as ew,
+  localCliHref as ex,
+  fetchPluginUpdatesApi as ey,
+  filterCodexHostApps as ez,
   fetchContextAssistance as f,
-  EntitlementNotice as f$,
-  HiMiniPause as f0,
-  HiMiniPlay as f1,
-  loadCurrentDashboardBuild as f2,
-  isProviderId as f3,
-  DASHBOARD_LOCATION_EVENT as f4,
-  parseDiscoveryProjection as f5,
-  joinDiscoveryPlacements as f6,
-  ProviderIntegrationApiError as f7,
-  safeHttpsUrl as f8,
-  previewProviderConnect as f9,
-  policyIdentityKey as fA,
-  clearLabelForScope as fB,
-  HiMiniChartBar as fC,
-  isSupplyChainAuditIncomplete as fD,
-  isSupplyChainAuditEvidence as fE,
-  readString$1 as fF,
-  IconActionButton as fG,
-  HiMiniBugAnt as fH,
-  ActivationSummary as fI,
-  ActionResultPanel as fJ,
-  fetchSupplyChainBundle as fK,
-  closeOnEscape as fL,
-  ConnectFlowCard as fM,
-  ApprovalProofInline as fN,
-  HiMiniCloudArrowDown as fO,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as fP,
-  fetchPackageFirewallStatus as fQ,
-  runPackageAudit as fR,
-  resolveSupplyChainAuditFailure as fS,
-  runPackageSync as fT,
-  GuardOperationTimeoutError as fU,
-  startPackageFirewallConnect as fV,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as fW,
-  repairSupplyChainProtection as fX,
-  runPackageFirewallAction as fY,
-  parseInterceptProofSnapshot as fZ,
-  activatePackageFirewallRuntime as f_,
-  connectProvider as fa,
-  undoProviderQuiet as fb,
-  sponsoredProviderIds as fc,
-  joinProviderPlacements as fd,
-  fetchProviderDetail as fe,
-  fetchProviderList as ff,
-  HiMiniCheckBadge as fg,
-  runHarnessAction as fh,
-  GuardHarnessActionError as fi,
-  HiMiniRocketLaunch as fj,
-  fetchGuardApi as fk,
-  formatHarnessCommand as fl,
-  appModes as fm,
-  fetchApprovalPage as fn,
-  fetchPolicy as fo,
-  appSetupTarget as fp,
-  guardActionPresentation as fq,
-  DEFAULT_FILTER_STATE as fr,
-  filterEvidence as fs,
-  sortEvidence as ft,
-  computeMetrics as fu,
-  CommandActivityWorkspace as fv,
-  EvidenceFilterBar as fw,
-  EvidenceInsightStrip as fx,
-  EvidenceActionList as fy,
-  EvidenceActionDetail as fz,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as f$,
+  HiMiniLink as f0,
+  HiMiniShieldExclamation as f1,
+  fetchBrowserDriverRestarts as f2,
+  fetchBrowserDriverUpdates as f3,
+  HiMiniArrowUpCircle as f4,
+  browserConnectPath as f5,
+  CONNECT_HARNESSES as f6,
+  HiMiniWindow as f7,
+  HiMiniSignal as f8,
+  HiMiniUserCircle as f9,
+  fetchPolicy as fA,
+  appSetupTarget as fB,
+  guardActionPresentation as fC,
+  DEFAULT_FILTER_STATE as fD,
+  filterEvidence as fE,
+  sortEvidence as fF,
+  computeMetrics as fG,
+  CommandActivityWorkspace as fH,
+  EvidenceFilterBar as fI,
+  EvidenceInsightStrip as fJ,
+  EvidenceActionList as fK,
+  EvidenceActionDetail as fL,
+  policyIdentityKey as fM,
+  clearLabelForScope as fN,
+  HiMiniChartBar as fO,
+  isSupplyChainAuditIncomplete as fP,
+  isSupplyChainAuditEvidence as fQ,
+  readString$1 as fR,
+  IconActionButton as fS,
+  HiMiniBugAnt as fT,
+  ActivationSummary as fU,
+  ActionResultPanel as fV,
+  fetchSupplyChainBundle as fW,
+  closeOnEscape as fX,
+  ConnectFlowCard as fY,
+  ApprovalProofInline as fZ,
+  HiMiniCloudArrowDown as f_,
+  HiMiniStop as fa,
+  runsAtText as fb,
+  HiMiniPause as fc,
+  HiMiniPlay as fd,
+  loadCurrentDashboardBuild as fe,
+  isProviderId as ff,
+  DASHBOARD_LOCATION_EVENT as fg,
+  parseDiscoveryProjection as fh,
+  joinDiscoveryPlacements as fi,
+  ProviderIntegrationApiError as fj,
+  safeHttpsUrl as fk,
+  previewProviderConnect as fl,
+  connectProvider as fm,
+  undoProviderQuiet as fn,
+  sponsoredProviderIds as fo,
+  joinProviderPlacements as fp,
+  fetchProviderDetail as fq,
+  fetchProviderList as fr,
+  HiMiniCheckBadge as fs,
+  runHarnessAction as ft,
+  GuardHarnessActionError as fu,
+  HiMiniRocketLaunch as fv,
+  fetchGuardApi as fw,
+  formatHarnessCommand as fx,
+  appModes as fy,
+  fetchApprovalPage as fz,
   HiMiniMagnifyingGlass as g,
-  chooseSupplyChainAuditFolder as g0,
-  fetchReceipts as g1,
-  scopeLabel as g2,
-  HiMiniCloudArrowUp as g3,
-  HiMiniCodeBracket as g4,
-  HiMiniUsers as g5,
-  HiMiniIdentification as g6,
-  policyActionLabel as g7,
-  createCloudExceptionRequest as g8,
-  HiMiniPuzzlePiece as g9,
-  HiMiniChevronLeft as gA,
-  HiMiniArrowDown as gB,
-  runAuditRemediation as gC,
-  isBlockedGuardAction as gD,
-  isSupplyChainScannerEvidence as gE,
-  fetchCloudExceptions as ga,
-  fetchCloudExceptionRequests as gb,
-  PaginationControls as gc,
-  PolicyStatField as gd,
-  HiMiniInbox as ge,
-  HiMiniQueueList as gf,
-  startNetworkConsent as gg,
-  Surface as gh,
-  HiMiniEllipsisHorizontal as gi,
-  HiMiniMinus as gj,
-  HiMiniWrench as gk,
-  HiMiniArrowLongRight as gl,
-  fetchReleaseFeedApi as gm,
-  previewBrowserConnect as gn,
-  confirmBrowserConnect as go,
-  BrowserConnectError as gp,
-  dashboardSessionScope as gq,
-  readGuardToken as gr,
-  fetchMcpPolicyRequest as gs,
-  resolveMcpPolicyRequest as gt,
-  HiMiniDocumentPlus as gu,
-  HiMiniArrowUpRight as gv,
-  revokeContextAgentSession as gw,
-  authorizeContextAgentSession as gx,
-  HiMiniArrowUturnLeft as gy,
-  parseContextAssistanceStatus as gz,
+  fetchPackageFirewallStatus as g0,
+  runPackageAudit as g1,
+  resolveSupplyChainAuditFailure as g2,
+  runPackageSync as g3,
+  GuardOperationTimeoutError as g4,
+  startPackageFirewallConnect as g5,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as g6,
+  repairSupplyChainProtection as g7,
+  runPackageFirewallAction as g8,
+  parseInterceptProofSnapshot as g9,
+  confirmBrowserConnect as gA,
+  BrowserConnectError as gB,
+  dashboardSessionScope as gC,
+  readGuardToken as gD,
+  fetchMcpPolicyRequest as gE,
+  resolveMcpPolicyRequest as gF,
+  HiMiniDocumentPlus as gG,
+  HiMiniArrowUpRight as gH,
+  revokeContextAgentSession as gI,
+  authorizeContextAgentSession as gJ,
+  HiMiniArrowUturnLeft as gK,
+  parseContextAssistanceStatus as gL,
+  HiMiniChevronLeft as gM,
+  HiMiniArrowDown as gN,
+  runAuditRemediation as gO,
+  isBlockedGuardAction as gP,
+  isSupplyChainScannerEvidence as gQ,
+  activatePackageFirewallRuntime as ga,
+  EntitlementNotice as gb,
+  chooseSupplyChainAuditFolder as gc,
+  fetchReceipts as gd,
+  scopeLabel as ge,
+  HiMiniCloudArrowUp as gf,
+  HiMiniCodeBracket as gg,
+  HiMiniUsers as gh,
+  HiMiniIdentification as gi,
+  policyActionLabel as gj,
+  createCloudExceptionRequest as gk,
+  HiMiniPuzzlePiece as gl,
+  fetchCloudExceptions as gm,
+  fetchCloudExceptionRequests as gn,
+  PaginationControls as go,
+  PolicyStatField as gp,
+  HiMiniInbox as gq,
+  HiMiniQueueList as gr,
+  startNetworkConsent as gs,
+  Surface as gt,
+  HiMiniEllipsisHorizontal as gu,
+  HiMiniMinus as gv,
+  HiMiniWrench as gw,
+  HiMiniArrowLongRight as gx,
+  fetchReleaseFeedApi as gy,
+  previewBrowserConnect as gz,
   HiMiniListBullet as h,
   HiMiniArrowPath as i,
   jsxRuntimeExports as j,

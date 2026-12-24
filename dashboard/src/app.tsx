@@ -35,6 +35,7 @@ import { localAppStatus } from "./network-app-status";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import { runAutomaticProtectionRepair } from "./protection-repair-flow";
+import { createAnswerOrder } from "./use-automatic-retry";
 import { selectNextAfterResolution, type QueueGroup } from "./queue-state";
 import { BulkBlockError, blockRequestsOnce, bulkBlockFailureMessage, bulkBlockSummary } from "./bulk-block-requests";
 import { useRouteFocus } from "./use-route-focus";
@@ -341,6 +342,7 @@ export function App() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [receipts, setReceipts] = useState<ReceiptsState>({ kind: "loading" });
   const [runtime, setRuntime] = useState<RuntimeState>({ kind: "loading" });
+  const [answerOrder] = useState(createAnswerOrder);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = useState<string | null>(null);
@@ -521,14 +523,15 @@ export function App() {
           }
         });
       }
+      const isNewest = answerOrder.begin();
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts })
         .then((snapshot) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewest()) {
             setRuntime({ kind: "ready", snapshot });
           }
         })
         .catch((error: unknown) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewest()) {
             const message = error instanceof Error ? error.message : runtimeErrorMessage;
             setRuntime({ kind: "error", message });
           }
@@ -709,6 +712,7 @@ export function App() {
 
   const refreshStateAfterAction = useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
+    const isNewest = answerOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -719,10 +723,11 @@ export function App() {
       if (sequence !== refreshSequence.current) {
         return latestRefresh.current!;
       }
+      const inboxIsNewest = isNewest();
       if (inboxResult.status === "fulfilled") {
         setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
         setRequests({ kind: "ready", items: inboxResult.value.items });
-      } else if (!requireComplete) {
+      } else if (!requireComplete && inboxIsNewest) {
         const message =
           inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
         setRuntime({ kind: "error", message });
@@ -774,8 +779,10 @@ export function App() {
   // Reconnecting keeps the error state on screen until there is an answer:
   // that state shows the progress, and a loading flash would hide it.
   const handleReconnectSession = useCallback(async () => {
+    const isNewest = answerOrder.begin();
     const reminted = await ensureGuardDashboardSession();
     if (!reminted) {
+      if (!isNewest()) return;
       const message = "unauthorized (401)";
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
@@ -1004,14 +1011,17 @@ export function App() {
   }, [refreshStateAfterAction, requests, setResolutionMessage]);
 
   const handleRetry = useCallback(() => {
+    const isNewest = answerOrder.begin();
     setRuntime((current) => (current.kind === "error" ? current : { kind: "loading" }));
     setRequests((current) => (current.kind === "error" ? current : { kind: "loading" }));
     return fetchInboxState()
       .then(({ snapshot, items }) => {
+        if (!isNewest()) return;
         setRuntime({ kind: "ready", snapshot });
         setRequests({ kind: "ready", items });
       })
       .catch((error: unknown) => {
+        if (!isNewest()) return;
         const message =
           error instanceof Error ? error.message : "Unable to load the local approval queue.";
         setRuntime({ kind: "error", message });
@@ -1023,10 +1033,13 @@ export function App() {
   // Feed health. Their Retry must not wait on the approval queue, or a queue
   // failure would keep them behind the error state after Guard is back.
   const refreshHubRuntime = useCallback(async () => {
+    const isNewest = answerOrder.begin();
     try {
       const snapshot = await fetchRuntimeSnapshot({ includeItems: false, includeReceipts: true });
+      if (!isNewest()) return;
       setRuntime({ kind: "ready", snapshot });
     } catch (error: unknown) {
+      if (!isNewest()) return;
       setRuntime({ kind: "error", message: error instanceof Error ? error.message : "Unable to reach Guard." });
     }
   }, []);
@@ -1034,12 +1047,15 @@ export function App() {
   const handleRepair = useCallback(async () => {
     await repairApprovalCenter();
     await new Promise<void>((resolve) => setTimeout(resolve, 1200));
+    const isNewest = answerOrder.begin();
     await fetchInboxState()
       .then(({ snapshot, items }) => {
+        if (!isNewest()) return;
         setRuntime({ kind: "ready", snapshot });
         setRequests({ kind: "ready", items });
       })
       .catch((error: unknown) => {
+        if (!isNewest()) return;
         const message =
           error instanceof Error ? error.message : "Unable to reconnect to Guard daemon.";
         setRuntime({ kind: "error", message });
@@ -1168,13 +1184,12 @@ export function App() {
       </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
-          {/* Without Guard these can only fail; the reconnect card below speaks for all of them. */}
-          {runtime.kind === "error" ? null : (
-            <>
-              <EffectReviewsPanel approvalGate={approvalGate} />
-              <EffectPolicyPanel />
-            </>
-          )}
+          {/* The reconnect card below speaks for these while Guard is away. They stay
+              mounted, so an answer that is still saving can report how it ended. */}
+          <div className={runtime.kind === "error" ? "hidden" : "contents"}>
+            <EffectReviewsPanel approvalGate={approvalGate} />
+            <EffectPolicyPanel />
+          </div>
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
             requests={requests}

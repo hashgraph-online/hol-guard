@@ -262,6 +262,52 @@ test("failed protection checks repair themselves without leaving Protect", async
   await expect(page.locator("#protection-recovery").getByRole("link", { name: /settings/i })).toHaveCount(0);
 });
 
+function failedRulePacks() {
+  const snapshot = snapshotForState("partial");
+  snapshot.protection_health.checks = snapshot.protection_health.checks.map((check) =>
+    check.check_id === "rule_packs" ? { ...check, status: "fail" as const } : check
+  );
+  return snapshot;
+}
+
+test("an approval gate keeps repairs waiting for the person", async ({ page }) => {
+  await mountProtectionFixture(page, failedRulePacks());
+  await page.route("**/v1/settings", (route) => route.fulfill({
+    json: {
+      ...defaultSettingsPayload,
+      settings: { ...defaultSettingsPayload.settings, approval_gate: { enabled: true, configured: true } },
+    },
+  }));
+  const repairs: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("repair") && request.method() === "POST") repairs.push(request.url());
+  });
+  await page.goto(`/protect?${DAEMON}`);
+
+  await expect(page.locator("#protection-recovery").getByRole("button", { name: /repair/i }).first()).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(repairs).toEqual([]);
+});
+
+test("two open pages start one automatic repair", async ({ context, page }) => {
+  const second = await context.newPage();
+  const repairs: string[] = [];
+  for (const tab of [page, second]) {
+    await mountProtectionFixture(tab, failedRulePacks());
+    tab.on("request", (request) => {
+      if (request.url().endsWith("/protection/repair")) repairs.push(request.method());
+    });
+  }
+  await Promise.all([page, second].map((tab) => tab.goto(`/protect?${DAEMON}`)));
+
+  await expect.poll(() => repairs.length).toBeGreaterThan(0);
+  await page.waitForTimeout(3000);
+  expect(repairs).toEqual(["POST"]);
+  for (const tab of [page, second]) {
+    await expect(tab.getByRole("heading", { name: "Guard is repairing itself" })).toHaveCount(0);
+  }
+});
+
 for (const expected of [
   { state: "protected", heading: "All clear", badge: "Protected" },
   { state: "partial", heading: "Protection is partial", badge: "Partially protected" },

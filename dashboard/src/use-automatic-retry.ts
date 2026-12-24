@@ -8,9 +8,42 @@ export const RETRIES_BEFORE_HELP = 3;
 /** A try that has not answered by now counts as failed, so one hung request never stops the loop. */
 const TRY_TIMEOUT_MS = 10_000;
 
+/** Fails once `ms` have passed. The work itself goes on, so a late answer must still be checked for age. */
+export async function withDeadline<T>(work: Promise<T>, ms = TRY_TIMEOUT_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function retryDelaySeconds(failedTries: number): number {
   const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
   return RETRY_DELAYS_SECONDS[index];
+}
+
+/**
+ * Keeps answers in the order their requests started. A slow request can answer
+ * after a newer one did, and what it says is then out of date.
+ */
+export function createAnswerOrder() {
+  let started = 0;
+  let newest = 0;
+  return {
+    /** Call before a request; the result says whether its answer may still be shown. */
+    begin(): () => boolean {
+      const turn = ++started;
+      return () => {
+        if (turn < newest) return false;
+        newest = turn;
+        return true;
+      };
+    },
+  };
 }
 
 export type AutomaticRetry = {
@@ -42,14 +75,9 @@ export function useAutomaticRetry(
     if (run === undefined || runningRef.current) return;
     runningRef.current = true;
     setTrying(true);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, TRY_TIMEOUT_MS);
-    });
-    void Promise.race([Promise.resolve().then(() => run(failedTriesRef.current)), timeout])
+    void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current)))
       .catch(() => undefined)
       .finally(() => {
-        clearTimeout(timer);
         runningRef.current = false;
         if (!mountedRef.current) return;
         failedTriesRef.current += 1;

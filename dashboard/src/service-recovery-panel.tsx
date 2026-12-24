@@ -40,6 +40,12 @@ function fallbackMessage(capability: Extract<RecoveryCapabilityState, { kind: "f
   return "This browser tab cannot control the local service. Use the local recovery steps below.";
 }
 
+function handoffFailureMessage(result: Exclude<RecoveryHandoffResult, { kind: "opened" }>): string {
+  if (result.kind === "failed") return result.message;
+  if (result.capability.kind === "fallback") return fallbackMessage(result.capability);
+  return "The trusted Recovery view is unavailable. Use the local recovery steps below.";
+}
+
 function retryStatus(trying: boolean, secondsLeft: number): string {
   if (trying || secondsLeft <= 0) return "Trying now…";
   return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
@@ -75,6 +81,12 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
   const stepsOpen = stepsChoice ?? (handoffError !== null || (needsHelp && !native));
   const copy = connectionLostCopy(needsHelp);
 
+  // The message points at the steps, so it opens them even after someone closed them.
+  const reportHandoffFailure = (message: string) => {
+    setHandoffError(message);
+    setStepsChoice(null);
+  };
+
   const handleOpenRecovery = async () => {
     if (opening) return;
     setOpening(true);
@@ -85,18 +97,12 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
         ? await props.onOpenRecovery()
         : await openRecoveryView({ bridge: native ? capability.bridge : props.bridge, installMode: capability.installMode });
       if (result && result.kind !== "opened") {
-        setHandoffError(
-          result.kind === "failed"
-            ? result.message
-            : result.capability.kind === "fallback"
-              ? fallbackMessage(result.capability)
-              : "The trusted Recovery view is unavailable. Use the local recovery steps below.",
-        );
+        reportHandoffFailure(handoffFailureMessage(result));
         return;
       }
       setHandoffStatus("Recovery opened in the trusted native view. Confirm Restart Guard there; this tab did not restart the service.");
     } catch {
-      setHandoffError("The trusted Recovery view could not be opened. Use the local recovery steps below.");
+      reportHandoffFailure("The trusted Recovery view could not be opened. Use the local recovery steps below.");
     } finally {
       setOpening(false);
     }

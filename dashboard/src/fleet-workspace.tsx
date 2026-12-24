@@ -26,6 +26,7 @@ import { protectionHealthFor, useProtectionPresentationState } from "./protectio
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
 import { resolveFleetHeroCopy } from "./fleet-hero-copy";
 import { FleetProtectionRecovery } from "./fleet-protection-recovery";
+import type { ProtectionRepairResult } from "./protection-repair-flow";
 import type { FleetPostureApp } from "./fleet-app-protection";
 import { FleetAppCoverage, type FleetCoverageApp } from "./fleet-app-coverage";
 import type {
@@ -47,7 +48,7 @@ type FleetWorkspaceProps = {
   onConnectHarness?: (harness: string) => void;
   onTestHarness?: (harness: string) => void;
   onRepairHarness?: (harness: string) => void;
-  onRepairProtection: (harnesses: string[]) => Promise<string>;
+  onRepairProtection: (harnesses: string[]) => Promise<ProtectionRepairResult>;
   onOpenAppDetail?: (harness: string) => void;
   onRuntimeRefresh?: () => Promise<void> | void;
 };

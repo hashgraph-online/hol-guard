@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 
 import {
   AUTOMATIC_REPAIR_INTERVAL_MS,
+  automaticRepairAllowed,
   automaticRepairDue,
+  claimAutomaticRepair,
+  fullRepairLeftovers,
   recordAutomaticRepair,
   repairProofRejected,
   repairUntilSettled,
 } from "./automatic-protection-repair";
-import { GuardRepairRequestError } from "./guard-repair-api";
-import { ProtectionRepairFlowError, RECHECK_UNAVAILABLE_SIGNATURE } from "./protection-repair-flow";
-import { retryDelaySeconds } from "./use-automatic-retry";
+import { GuardRepairRequestError, normalizeRepairReport } from "./guard-repair-api";
+import { ProtectionRepairFlowError, RECHECK_UNAVAILABLE_SIGNATURE, type ProtectionRepairResult } from "./protection-repair-flow";
+import { createAnswerOrder, retryDelaySeconds, withDeadline } from "./use-automatic-retry";
 
 function memoryStorage(initial?: string) {
   const values = new Map<string, string>(initial === undefined ? [] : [["hol-guard.automatic-repair", initial]]);
@@ -37,9 +40,39 @@ assert.equal(repairProofRejected(new GuardRepairRequestError(403, null, "wrong")
 assert.equal(repairProofRejected(new GuardRepairRequestError(503, null, "down")), false);
 assert.equal(repairProofRejected(new Error("wrong")), false);
 
+// Pages share one claim. The second page waits for the lock and then finds it taken.
+const lockNames: string[] = [];
+const locks = {
+  request: async (name: string, callback: () => boolean) => {
+    lockNames.push(name);
+    return callback();
+  },
+};
+const shared = memoryStorage();
+assert.equal(await claimAutomaticRepair("f:fail:u", shared, locks), true);
+assert.equal(await claimAutomaticRepair("f:fail:u", shared, locks), false, "one problem is claimed once");
+assert.equal(lockNames.length, 2, "checking and recording happen inside the lock");
+assert.equal(await claimAutomaticRepair("g:fail:t", shared, null), true, "a browser without locks still repairs");
+
+assert.equal(await withDeadline(Promise.resolve("ok"), 5), "ok");
+await assert.rejects(withDeadline(new Promise(() => undefined), 5), /did not answer in time/);
+
+// Guard never repairs by itself past an approval gate, or when it cannot tell.
+assert.equal(await automaticRepairAllowed(async () => null), true);
+assert.equal(await automaticRepairAllowed(async () => ({ enabled: false })), true);
+assert.equal(await automaticRepairAllowed(async () => ({ enabled: true })), false);
+assert.equal(await automaticRepairAllowed(async () => Promise.reject(new Error("down"))), false);
+
+function report(steps: Array<Record<string, unknown>>) {
+  return normalizeRepairReport({ schema: "guard.repair.v1", dry_run: false, status: "repaired", summary: "x", steps });
+}
+
+const healthyReport = report([{ step: "hooks", title: "App hooks", status: "ok", summary: "Healthy." }]);
+assert.equal(fullRepairLeftovers(healthyReport), "");
+
 function run(options: {
-  protection: Array<string | Error>;
-  full?: Error;
+  protection: Array<string | Error | ProtectionRepairResult>;
+  full?: Error | ReturnType<typeof report>;
   mayRunFullRepair?: boolean;
   credentials?: { approval_password: string };
 }) {
@@ -52,11 +85,13 @@ function run(options: {
       calls.push("protection");
       const answer = answers.shift();
       if (answer instanceof Error) throw answer;
-      return answer ?? "done";
+      if (typeof answer === "object") return answer;
+      return { message: answer ?? "done", unfinished: false };
     },
     runFullRepair: async () => {
       calls.push("full");
-      if (options.full) throw options.full;
+      if (options.full instanceof Error) throw options.full;
+      return options.full ?? healthyReport;
     },
   });
   return { calls, done };
@@ -83,10 +118,38 @@ const proven = run({ protection: ["fixed"], credentials: { approval_password: "s
 assert.equal(await proven.done, "fixed");
 assert.deepEqual(proven.calls, ["full", "protection"]);
 
+const partly: ProtectionRepairResult = { message: "partly fixed", unfinished: true };
+const unfinished = run({ protection: [partly, "fixed"] });
+assert.equal(await unfinished.done, "fixed");
+assert.deepEqual(unfinished.calls, ["protection", "full", "protection"], "work left over goes on to the full repair");
+
+const unfinishedGated = run({ protection: [partly], mayRunFullRepair: false });
+assert.equal(await unfinishedGated.done, "partly fixed");
+assert.deepEqual(unfinishedGated.calls, ["protection"]);
+
+const unfinishedRefused = run({ protection: [partly], full: new Error("full repair refused") });
+assert.equal(await unfinishedRefused.done, "partly fixed");
+
+const leftover = run({
+  protection: [left, "fixed"],
+  full: report([
+    { step: "hooks", title: "App hooks", status: "error", summary: "No." },
+    { step: "leaks", title: "Leftover folders", status: "changed", summary: "More.", budget_exhausted: true },
+  ]),
+});
+assert.match(await leftover.done, /^fixed Not finished: App hooks, Leftover folders\./, "failed steps are never hidden");
+
 const recheck = new ProtectionRepairFlowError("recheck unavailable", [], RECHECK_UNAVAILABLE_SIGNATURE);
 const unavailable = run({ protection: [recheck] });
 await assert.rejects(unavailable.done, recheck);
 assert.deepEqual(unavailable.calls, ["protection"], "a failed recheck does not start a second repair");
+
+const order = createAnswerOrder();
+const slow = order.begin();
+const fast = order.begin();
+assert.equal(fast(), true);
+assert.equal(slow(), false, "a slow request never replaces a newer answer");
+assert.equal(order.begin()(), true);
 
 assert.deepEqual([0, 1, 2, 3, 4, 5, 99].map(retryDelaySeconds), [2, 4, 8, 15, 30, 30, 30]);
 

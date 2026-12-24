@@ -100,11 +100,17 @@ export function protectionRepairFinishMessage(checkReasons: Record<string, strin
   return `Protection checks pass, but ${protectionRepairUnfinishedDetail(checkReasons)}`;
 }
 
+export type ProtectionRepairResult = {
+  message: string;
+  /** Every check passes, but Guard reported work it could not finish. */
+  unfinished: boolean;
+};
+
 export async function runAutomaticProtectionRepair(input: {
   harnesses: string[];
   displayName: (harness: string) => string;
   refreshStateAfterAction: () => Promise<GuardRuntimeSnapshot | null>;
-}): Promise<string> {
+}): Promise<ProtectionRepairResult> {
   const failures: string[] = [];
   const failedHarnesses = new Set<string>();
   let repairCheckReasons: Record<string, string> = {};
@@ -145,24 +151,26 @@ export async function runAutomaticProtectionRepair(input: {
     );
   }
   const remainingHealth = protectionHealthFor(refreshedSnapshot);
+  const unfinished = Object.keys(repairCheckReasons).length > 0;
   if (remainingHealth.state === "protected") {
-    if (Object.keys(repairCheckReasons).length > 0) {
-      return protectionRepairFinishMessage(repairCheckReasons);
-    }
-    return "Automatic repairs completed. Guard rechecked every protection layer below.";
+    const message = unfinished
+      ? protectionRepairFinishMessage(repairCheckReasons)
+      : "Automatic repairs completed. Guard rechecked every protection layer below.";
+    return { message, unfinished };
   }
   if (!hasRepairableProtectionGap(remainingHealth.checks)) {
     const hasUnsupportedGaps = remainingHealth.checks.some(isUnsupportedPlatformCheck);
     if (hasUnsupportedGaps) {
       const base = "Supported protection repairs completed. Containment remains unavailable on this platform; Guard remains fail-closed.";
-      return Object.keys(repairCheckReasons).length > 0
+      const message = unfinished
         ? `${base} ${protectionRepairUnfinishedDetail(repairCheckReasons)}`
         : base;
+      return { message, unfinished };
     }
-    if (Object.keys(repairCheckReasons).length > 0) {
-      return protectionRepairFinishMessage(repairCheckReasons);
-    }
-    return "Automatic repairs completed. Guard rechecked every repairable protection layer below.";
+    const message = unfinished
+      ? protectionRepairFinishMessage(repairCheckReasons)
+      : "Automatic repairs completed. Guard rechecked every repairable protection layer below.";
+    return { message, unfinished };
   }
   const remaining = remainingProtectionRepairMessage(remainingHealth, input.displayName);
   throw new ProtectionRepairFlowError(

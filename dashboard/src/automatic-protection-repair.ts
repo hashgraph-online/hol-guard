@@ -1,5 +1,17 @@
-import { GuardRepairRequestError, runGuardRepair, type GuardRepairCredentials } from "./guard-repair-api";
-import { ProtectionRepairFlowError, RECHECK_UNAVAILABLE_SIGNATURE } from "./protection-repair-flow";
+import {
+  GuardRepairRequestError,
+  runGuardRepair,
+  type GuardRepairCredentials,
+  type GuardRepairReport,
+} from "./guard-repair-api";
+import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import {
+  ProtectionRepairFlowError,
+  RECHECK_UNAVAILABLE_SIGNATURE,
+  type ProtectionRepairResult,
+} from "./protection-repair-flow";
+import { withDeadline } from "./use-automatic-retry";
+import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 
 /** How long a problem must stay the same before Guard repairs it, so a normal restart settles first. */
 export const AUTOMATIC_REPAIR_DELAY_MS = 2000;
@@ -61,9 +73,59 @@ export function recordAutomaticRepair(
   }
 }
 
+type RepairLocks = {
+  request: (name: string, callback: () => boolean) => Promise<boolean>;
+};
+
+function browserLocks(): RepairLocks | null {
+  return typeof navigator === "undefined" ? null : navigator.locks ?? null;
+}
+
+/**
+ * Takes the one automatic repair a problem gets per interval. The browser lock
+ * makes checking and recording one step, so two open pages never both get it.
+ */
+export async function claimAutomaticRepair(
+  signature: string,
+  storage: RepairStorage | null = browserStorage(),
+  locks: RepairLocks | null = browserLocks(),
+): Promise<boolean> {
+  const claim = () => {
+    const now = Date.now();
+    if (!automaticRepairDue(signature, now, storage)) return false;
+    recordAutomaticRepair(signature, now, storage);
+    return true;
+  };
+  return locks === null ? claim() : locks.request(STORAGE_KEY, claim);
+}
+
 /** Guard refused the proof itself, so the person can correct it and try again. */
 export function repairProofRejected(error: unknown): error is GuardRepairRequestError {
   return error instanceof GuardRepairRequestError && error.status >= 400 && error.status < 500;
+}
+
+/**
+ * Whether Guard may repair without being asked. Someone who protects Guard with
+ * an approval gate decides when it changes, and the same holds when Guard cannot
+ * say whether there is a gate.
+ */
+export async function automaticRepairAllowed(
+  fetchGate: () => Promise<Pick<GuardApprovalGatePublicConfig, "enabled"> | null> = fetchResolvedApprovalGate,
+): Promise<boolean> {
+  try {
+    return (await withDeadline(fetchGate()))?.enabled !== true;
+  } catch {
+    return false;
+  }
+}
+
+/** Names what a full repair ran but did not finish, or "" when nothing is left. */
+export function fullRepairLeftovers(report: GuardRepairReport): string {
+  const titles = report.steps
+    .filter((step) => step.status === "error" || step.needs_attention.length > 0 || step.budget_exhausted)
+    .map((step) => step.title);
+  if (titles.length === 0) return "";
+  return ` Not finished: ${titles.join(", ")}. Repair Guard in Settings shows why.`;
 }
 
 /**
@@ -72,28 +134,37 @@ export function repairProofRejected(error: unknown): error is GuardRepairRequest
  * repair that cannot run never hides what the quick one reported.
  */
 export async function repairUntilSettled(input: {
-  repairProtection: () => Promise<string>;
+  repairProtection: () => Promise<ProtectionRepairResult>;
   credentials?: GuardRepairCredentials;
   mayRunFullRepair: boolean;
-  runFullRepair?: (credentials?: GuardRepairCredentials) => Promise<unknown>;
+  runFullRepair?: (credentials?: GuardRepairCredentials) => Promise<GuardRepairReport>;
 }): Promise<string> {
   const runFullRepair = input.runFullRepair
     ?? ((credentials?: GuardRepairCredentials) => runGuardRepair({ credentials }));
+  const recheckAfter = async (report: GuardRepairReport) => {
+    const { message } = await input.repairProtection();
+    return `${message}${fullRepairLeftovers(report)}`;
+  };
   if (input.credentials !== undefined) {
-    await runFullRepair(input.credentials);
-    return input.repairProtection();
+    return recheckAfter(await runFullRepair(input.credentials));
   }
+  let quick: ProtectionRepairResult | null = null;
+  let failure: unknown = null;
   try {
-    return await input.repairProtection();
+    quick = await input.repairProtection();
   } catch (error: unknown) {
-    const recheckFailed =
-      error instanceof ProtectionRepairFlowError && error.signature === RECHECK_UNAVAILABLE_SIGNATURE;
-    if (!input.mayRunFullRepair || recheckFailed) throw error;
-    try {
-      await runFullRepair();
-    } catch {
-      throw error;
-    }
-    return input.repairProtection();
+    failure = error;
   }
+  if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick.message;
+  const recheckFailed =
+    failure instanceof ProtectionRepairFlowError && failure.signature === RECHECK_UNAVAILABLE_SIGNATURE;
+  if (quick === null && (!input.mayRunFullRepair || recheckFailed)) throw failure;
+  let report: GuardRepairReport;
+  try {
+    report = await runFullRepair();
+  } catch {
+    if (quick !== null) return quick.message;
+    throw failure;
+  }
+  return recheckAfter(report);
 }

@@ -3,6 +3,7 @@ import { ActionButton, EmptyState } from "./approval-center-primitives";
 import { runtimeErrorKind, sessionLostCopy } from "./home-runtime-error";
 import type { GuardRuntimeSnapshot } from "./guard-types";
 import { ServiceRecoveryPanel } from "./service-recovery-panel";
+import { withDeadline } from "./use-automatic-retry";
 
 type RuntimeErrorActions = {
   onReconnectSession?: () => Promise<void> | void;
@@ -26,7 +27,8 @@ function SessionLostState({ onReconnectSession }: Pick<RuntimeErrorActions, "onR
   const reconnect = async () => {
     setReconnecting(true);
     try {
-      await onReconnectSession?.();
+      // One slow page must not keep the button away once signing in is done.
+      await withDeadline(Promise.resolve(onReconnectSession?.()));
     } catch {
       // The panel falls back to the Reconnect button below.
     } finally {

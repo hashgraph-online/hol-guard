@@ -9,7 +9,9 @@ import { ActionButton } from "./approval-center-primitives";
 import { ApprovalProofModal } from "./approval-proof-modal";
 import {
   AUTOMATIC_REPAIR_DELAY_MS,
+  automaticRepairAllowed,
   automaticRepairDue,
+  claimAutomaticRepair,
   recordAutomaticRepair,
   repairProofRejected,
   repairUntilSettled,
@@ -42,7 +44,7 @@ import {
   repairOutcomeIsStalled,
   resetRepairOutcomeTracker,
 } from "./protection-repair-flow";
-import type { ProtectionRepairOutcomeTracker } from "./protection-repair-flow";
+import type { ProtectionRepairOutcomeTracker, ProtectionRepairResult } from "./protection-repair-flow";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 
 export { cloudPolicyRecoveryHint } from "./cloud-policy-recovery";
@@ -52,7 +54,30 @@ type RepairState = {
   status: "working" | "success" | "error";
   message: string;
   failedHarnesses?: string[];
+  /** The gaps a failed attempt left, so a different problem is not mistaken for it. */
+  gapSignature?: string;
 };
+
+function RecoveryIcon({ working, succeeded }: { working: boolean; succeeded: boolean }) {
+  if (working) {
+    return (
+      <HiMiniArrowPath
+        className="h-4 w-4 shrink-0 animate-spin text-brand-blue motion-reduce:animate-none"
+        aria-hidden="true"
+      />
+    );
+  }
+  if (succeeded) {
+    return <HiMiniCheckCircle className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />;
+  }
+  return <HiMiniWrenchScrewdriver className="h-4 w-4 shrink-0 text-brand-attention" aria-hidden="true" />;
+}
+
+/** An attempt that has ended no longer speaks for a problem that showed up after it. */
+function attemptCovers(state: RepairState, gapSignature: string): boolean {
+  if (state.status === "working") return true;
+  return state.status === "error" && state.gapSignature === gapSignature;
+}
 
 type ProofRequest = {
   gate: GuardApprovalGatePublicConfig;
@@ -65,13 +90,15 @@ type FleetProtectionRecoveryProps = {
   repairHarness?: string;
   repairHarnesses: string[];
   connectHarness?: string;
-  onRepairProtection: (harnesses: string[]) => Promise<string>;
+  onRepairProtection: (harnesses: string[]) => Promise<ProtectionRepairResult>;
   onRepairHarness?: (harness: string) => void;
 };
 
 export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   const [repairState, setRepairState] = useState<RepairState | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // Once opened the details stay mounted, so closing them never drops a sign-in.
+  const [detailsUsed, setDetailsUsed] = useState(false);
   const [repairOutcomeTracker, setRepairOutcomeTracker] = useState<ProtectionRepairOutcomeTracker | null>(null);
   const [proofRequest, setProofRequest] = useState<ProofRequest | null>(null);
   const gaps = props.health.checks.filter((check) => check.status !== "pass");
@@ -105,6 +132,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   }) => {
     if (!hasRepairableGaps || runningRef.current) return;
     runningRef.current = true;
+    recordAutomaticRepair(protectionGapSignature(props.health.checks));
     setRepairState({
       status: "working",
       message: hasUnsupportedGaps
@@ -143,6 +171,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
       setRepairState({
         status: "error",
         message,
+        gapSignature: outcomeHealthSignature,
         failedHarnesses:
           error instanceof ProtectionRepairFlowError ? error.failedHarnesses : undefined,
       });
@@ -158,19 +187,23 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   ]);
   const connectHarness = props.connectHarness ?? defaultConnectHarness(props.repairHarness, props.repairHarnesses);
   const startRepair = useCallback(async () => {
-    let gate: GuardApprovalGatePublicConfig | null = null;
-    let gateKnown = true;
+    let gate: GuardApprovalGatePublicConfig | null;
     try {
       gate = await fetchResolvedApprovalGate();
     } catch {
-      gateKnown = false;
+      setRepairState({
+        status: "error",
+        message: "Guard could not check whether repairs need your approval, so nothing was changed. Try again in a moment.",
+        gapSignature: currentGapSignature,
+      });
+      return;
     }
     if (gate?.enabled) {
       setProofRequest({ gate, error: null });
       return;
     }
-    await handleRepair({ mayRunFullRepair: gateKnown });
-  }, [handleRepair]);
+    await handleRepair({ mayRunFullRepair: true });
+  }, [currentGapSignature, handleRepair]);
   const handleRepairClick = useCallback(() => {
     if (needsConnectedApp && props.onRepairHarness) {
       props.onRepairHarness(connectHarness);
@@ -188,7 +221,8 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
 
   const handleRepairRef = useRef(handleRepair);
   handleRepairRef.current = handleRepair;
-  const idle = repairState === null && proofRequest === null;
+  const idle = proofRequest === null
+    && (repairState === null || !attemptCovers(repairState, currentGapSignature));
   useEffect(() => {
     if (!repairsAutomatically || !idle || !automaticRepairDue(currentGapSignature)) {
       setAutomaticSignature(null);
@@ -197,24 +231,22 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
     setAutomaticSignature(currentGapSignature);
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Someone who protects Guard with an approval gate decides when it changes.
-    // The same holds when Guard cannot say whether there is a gate.
-    void fetchResolvedApprovalGate()
-      .then((gate) => {
-        if (cancelled) return;
-        if (gate?.enabled) {
-          setAutomaticSignature(null);
-          return;
-        }
-        timer = setTimeout(() => {
-          recordAutomaticRepair(currentGapSignature);
-          setAutomaticSignature(null);
-          void handleRepairRef.current({ mayRunFullRepair: true });
-        }, AUTOMATIC_REPAIR_DELAY_MS);
-      })
-      .catch(() => {
-        if (!cancelled) setAutomaticSignature(null);
-      });
+    const repairNow = async () => {
+      // The gate or another open page may have changed the answer during the delay.
+      const claimed = await automaticRepairAllowed() && !cancelled
+        && await claimAutomaticRepair(currentGapSignature).catch(() => false);
+      if (cancelled) return;
+      setAutomaticSignature(null);
+      if (claimed) await handleRepairRef.current({ mayRunFullRepair: true });
+    };
+    void automaticRepairAllowed().then((allowed) => {
+      if (cancelled) return;
+      if (allowed) {
+        timer = setTimeout(() => void repairNow(), AUTOMATIC_REPAIR_DELAY_MS);
+      } else {
+        setAutomaticSignature(null);
+      }
+    });
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -222,6 +254,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   }, [currentGapSignature, idle, repairsAutomatically]);
 
   const handleDetailsToggle = useCallback(() => {
+    setDetailsUsed(true);
     setDetailsOpen((open) => !open);
   }, []);
   useEffect(() => {
@@ -273,16 +306,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0" aria-live="polite">
           <div className="flex items-center gap-2">
-            {working ? (
-              <HiMiniArrowPath
-                className="h-4 w-4 shrink-0 animate-spin text-brand-blue motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-            ) : repairState?.status === "success" ? (
-              <HiMiniCheckCircle className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
-            ) : (
-              <HiMiniWrenchScrewdriver className="h-4 w-4 shrink-0 text-brand-attention" aria-hidden="true" />
-            )}
+            <RecoveryIcon working={working} succeeded={repairState?.status === "success"} />
             <h2 className="text-sm font-semibold text-brand-dark">
               {recoveryHeading}
             </h2>
@@ -314,8 +338,8 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
           aria-hidden="true"
         />
       </button>
-      {detailsOpen ? (
-        <div className="mt-2">
+      {detailsUsed ? (
+        <div className="mt-2" hidden={!detailsOpen}>
           <ul className="border-t border-brand-attention/10">
             {gaps.map((check) => (
               <ProtectionGapItem
