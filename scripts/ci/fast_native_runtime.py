@@ -41,6 +41,7 @@ TARGET_DIRECTORY = Path("rust/target")
 RELEASE = TARGET_DIRECTORY / "release"
 RUNTIME = "hol-guard-runtime"
 LOST_SESSION = "failed to create dependency graph"
+RETRY = Path(__file__).resolve().with_name("rustc_retry.py")
 
 
 def build_command(evaluators: bool = False, target: str = "") -> list[str]:
@@ -64,6 +65,10 @@ def build_environment(base: Mapping[str, str], evaluators: bool = False, target:
         # Smaller pieces mean a change recompiles less code. The programs run as
         # fast as with 256 pieces, which matters to checks that have time limits.
         environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS="1024", CARGO_PROFILE_RELEASE_LTO="off")
+    if target:
+        # Only macOS builds for another platform, and only there can the compiler
+        # lose its session.
+        environment["RUSTC_WORKSPACE_WRAPPER"] = str(RETRY)
     return environment
 
 

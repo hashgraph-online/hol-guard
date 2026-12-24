@@ -34,6 +34,7 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         "artifact_download.py",
         "compiler_state.py",
         "source_ids.py",
+        "rustc_retry.py",
         "rust_test_state.py",
         "rust_test_selection.py",
         "rust_test_compiler.sh",

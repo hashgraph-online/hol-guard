@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from scripts import build_native_hol_guard_wheel
-from scripts.ci.fast_native_runtime import build_command, build_environment
+from scripts.ci.fast_native_runtime import LOST_SESSION, RETRY, build_command, build_environment
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,6 +147,55 @@ def test_the_fast_compiler_falls_back_to_the_ordinary_one(tmp_path: Path, script
         f"--crate-name guard_command{flags}",
     ]
     assert subprocess.run([*command, "broken"], env=environment).returncode == 1
+
+
+def test_only_the_mac_build_repeats_a_crate_that_lost_its_session() -> None:
+    assert build_environment({}, target="aarch64-apple-darwin")["RUSTC_WORKSPACE_WRAPPER"] == str(RETRY)
+    assert "RUSTC_WORKSPACE_WRAPPER" not in build_environment({})
+    assert "RUSTC_WORKSPACE_WRAPPER" not in build_environment({}, evaluators=True)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="only macOS uses it")
+@pytest.mark.parametrize(
+    ("losses", "error", "runs", "code"),
+    [(0, 0, 1, 0), (2, 0, 3, 0), (0, 1, 1, 1), (1, 1, 2, 1), (9, 0, 5, 1)],
+)
+def test_a_crate_that_lost_its_session_is_compiled_again(
+    tmp_path: Path, losses: int, error: int, runs: int, code: int
+) -> None:
+    lost = json.dumps({"message": f"{LOST_SESSION} at `dep-graph.part.bin`"})
+    log = tmp_path / "runs"
+    compiler = tmp_path / "rustc"
+    # Cargo's job slots arrive as an open file, which every run has to inherit.
+    compiler.write_text(
+        f"""#!/bin/sh
+echo "$*" >> "{log}"
+echo slot >&"$2" || exit 9
+if [ "$(wc -l < "{log}")" -le {losses} ]; then
+  echo '{lost}' >&2; echo aborting >&2; exit 1
+fi
+echo metadata >&2
+exit {error}
+""",
+        encoding="utf-8",
+    )
+    compiler.chmod(0o755)
+    reader, writer = os.pipe()
+    try:
+        result = subprocess.run(
+            [sys.executable, str(RETRY), str(compiler), "--slots", str(writer)],
+            pass_fds=(writer,),
+            capture_output=True,
+            text=True,
+        )
+    finally:
+        os.close(reader)
+        os.close(writer)
+    assert result.returncode == code
+    assert log.read_text(encoding="utf-8").splitlines() == [f"--slots {writer}"] * runs
+    # Cargo hears of a lost session only if it never ends.
+    assert result.stderr == (f"{lost}\naborting\n" if losses == 9 else "metadata\n")
+    assert os.access(RETRY, os.X_OK)
 
 
 def test_pull_requests_and_main_share_the_dependency_cache_key() -> None:

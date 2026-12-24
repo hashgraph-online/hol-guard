@@ -40,6 +40,7 @@ MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
+    "scripts/ci/rustc_retry.py",
     "scripts/ci/source_ids.py",
     ".github/actions/fast-native-runtime/action.yml",
 )
