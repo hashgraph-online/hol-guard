@@ -143,7 +143,8 @@ def test_files_count_by_their_exact_bytes_whatever_their_name(main: Path, checko
     _saved_state(main, checkout)
     source_ids.date_sources(checkout, [checkout / PROFILE])
     assert "rust/a/data" in _dated(checkout)
-    assert not {*names, "rust/a", "rust/b"} & _dated(checkout)
+    changed = {*names, *(name.rpartition("/")[0] for name in names)}
+    assert not changed & _dated(checkout)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
