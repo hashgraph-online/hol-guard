@@ -24,7 +24,7 @@ from typing import Any
 
 WARM_WORKFLOW = ".github/workflows/native-ci-cache-warm.yml"
 STATE_DIRECTORIES = (".fingerprint", "build", "deps", "incremental")
-FRESH_HOURS = 6
+FRESH_HOURS = 3
 Api = Callable[[str], Mapping[str, Any]]
 
 

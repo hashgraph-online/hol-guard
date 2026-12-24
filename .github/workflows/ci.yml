@@ -202,6 +202,10 @@ jobs:
     # A change to guard-command misses the runtime test archive, and the cold
     # optimized runtime build alone takes about twelve minutes.
     timeout-minutes: 20
+    env:
+      # The same rule as the runtime tests below: ordinary pull requests skip
+      # optimizing the largest crates, main and the release pull request do not.
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
     # Required main consumers are the archive producers. Shards of one package
     # share an archive, so main runs them in turn; other work stays independent.
     concurrency:
@@ -211,7 +215,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [clippy, test-core, test-command-1, test-command-2, test-command-3]
+        check: [clippy, test-core, test-command-1, test-command-2, test-command-programs-1, test-command-programs-2]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -255,7 +259,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [test-runtime-1, test-runtime-2, test-runtime-3, test-runtime-4]
+        check: [test-runtime-1, test-runtime-2, test-runtime-3, test-runtime-4, test-runtime-programs]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -677,11 +681,11 @@ jobs:
                  tests/test_guard_gauntlet_replay_gate.py
                  tests/test_guard_cli_hook_rpc_budget.py
                  tests/test_guard_command_corpus_benign_allow.py)
-          # tests/native_gate_shard.py keeps every SHARD_COUNT-th case of the
-          # sorted collection, so the shards are disjoint and together cover
-          # the whole gate. It fails a truncated collection or an empty shard.
+          # tests/native_gate_shard.py keeps every SHARD_COUNT-th case of each
+          # test, so the shards are disjoint and together cover the whole gate.
+          # It fails a truncated collection or an empty shard.
           uv run --no-sync python scripts/ci/run_projection_shard.py --select-in-pytest -- \
-            -q --tb=short -n 4 --dist load --max-worker-restart 0 \
+            -q --tb=short --durations=15 -n 4 --dist worksteal --max-worker-restart 0 \
             -p tests.native_gate_shard -p tests.native_gate_failure_reporter "${gates[@]}"
           # The listing exists only when the plugin really selected this shard.
           test -s gate-shard.txt
