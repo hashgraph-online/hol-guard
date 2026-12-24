@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts.ci import compiler_state, rust_test_state
+from scripts.ci import compiler_state, rust_test_state, source_ids
 from scripts.ci.fast_native_runtime import Outcome
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
@@ -31,8 +31,6 @@ def test_a_placed_state_replaces_the_complete_generation(tmp_path: Path) -> None
     # A new source record must never date a fingerprint left over from an
     # unrelated earlier compiler state. Only entries outside the state remain.
     import json
-
-    from scripts.ci import source_ids
 
     unpacked, profile = _state(tmp_path / "unpacked"), _state(tmp_path / "release")
     record = json.dumps(
@@ -105,6 +103,7 @@ def test_state_from_another_kind_of_run_is_ignored(run: dict[str, str]) -> None:
 
 
 def test_find_reports_the_run_that_saved_the_state(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
     for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(compiler_state, "github_api", lambda _environment: None)
@@ -114,6 +113,7 @@ def test_find_reports_the_run_that_saved_the_state(monkeypatch, capsys) -> None:
 
 
 def test_a_failed_lookup_means_building_from_nothing(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
     for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
         monkeypatch.setenv(key, value)
 
@@ -123,6 +123,38 @@ def test_a_failed_lookup_means_building_from_nothing(monkeypatch, capsys) -> Non
     monkeypatch.setattr(compiler_state, "github_api", lambda _environment: unavailable)
     assert compiler_state.main(["find", "--family", "evaluators"]) == 0
     assert capsys.readouterr().out == f"name={NAME}\n"
+
+
+def test_unsupported_dating_neither_downloads_nor_publishes_dated_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    for key, value in {**ENVIRONMENT, "GITHUB_REPOSITORY_ID": "7"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: False)
+    monkeypatch.setattr(compiler_state, "newest_state", lambda *_args: pytest.fail("unusable dated lookup"))
+    assert compiler_state.main(["find", "--family", "evaluators"]) == 0
+    assert capsys.readouterr().out == f"name={NAME}\n"
+    monkeypatch.setattr(compiler_state, "trim", lambda *_args: pytest.fail("unusable dated archive"))
+    assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", "evaluators"]) == 0
+    assert capsys.readouterr().out == "saved=false\n"
+    # Non-dated Windows test state remains eligible, even without descriptor dating.
+    monkeypatch.setattr(compiler_state, "github_api", lambda _env: None)
+    monkeypatch.setattr(compiler_state, "newest_state", lambda *_args: 42)
+    assert compiler_state.main(["find", "--family", "windows-tests-command"]) == 0
+    assert "run-id=42\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("family", ["evaluators", "windows-tests-command"])
+def test_warmer_refuses_a_nonreusable_record(
+    family: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
+    monkeypatch.setattr(source_ids, "capture", lambda _root: None)
+    _state(tmp_path)
+    (tmp_path / "incremental/guard-1").mkdir()
+    source_ids._write_record(tmp_path, None)
+    assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", family]) == 1
+    assert capsys.readouterr().out == "saved=false\n"
 
 
 def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
@@ -151,6 +183,8 @@ def test_the_warmer_fails_when_a_build_leaves_no_state(
         _state(tmp_path)
         if built == "fast":
             (tmp_path / "incremental/guard-1").mkdir()
+            source_ids._write_record(tmp_path, {"rust/lib.rs": "file 420 " + "a" * 64})
+    monkeypatch.setattr(source_ids, "dating_supported", lambda: True)
     assert compiler_state.main(["trim", "--directory", str(tmp_path), "--family", "evaluators"]) == (
         0 if has_state else 1
     )
@@ -257,7 +291,10 @@ def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
     )
     assert reader["if"].endswith("env.HOL_GUARD_CI_FAST_NATIVE == 'true'")
     save = next(step for step in windows["steps"] if step.get("uses") == "./.github/actions/save-compiler-state")
-    assert reader["with"] == {key: value.replace("matrix.suite", "inputs.suite") for key, value in save["with"].items()}
+    assert reader["with"] == {
+        **{key: value.replace("matrix.suite", "inputs.suite") for key, value in save["with"].items()},
+        "dependency-cache": "true",
+    }
 
 
 @pytest.mark.parametrize(

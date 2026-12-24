@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts import build_native_hol_guard_wheel
 from scripts.ci.fast_native_runtime import build_command, build_environment
@@ -168,6 +170,101 @@ def test_each_of_two_states_is_restored_on_its_own() -> None:
     assert 'for status in "$first_status" "$second_status"' in run
     assert 'if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi' in run
     assert 'echo "restored=true"' in run and 'echo "second-restored=true"' in run
+    assert 'elif [ "$DEPENDENCY_CACHE" = true ]; then' in run
+    assert 'compiler_state.py dependency-fallback --directory "$directory" || return 2' in run
+    assert run.index('if [ "$status" != 3 ]; then return "$status"; fi') < run.index("dependency-fallback")
+    assert stream["env"]["DEPENDENCY_CACHE"] == "${{ inputs.dependency-cache }}"
+    action = yaml.safe_load((ROOT / ".github/actions/restore-compiler-state/action.yml").read_text())
+    assert action["inputs"]["dependency-cache"]["default"] == "false"
+    assert (
+        "dependency-cache"
+        not in next(
+            step
+            for step in composite_action_steps("fast-native-runtime")
+            if step.get("uses") == "./.github/actions/restore-compiler-state"
+        )["with"]
+    )
+    for caller in ("ci-job-rust-workspace", "ci-job-windows-native-tests"):
+        restore = next(
+            step
+            for step in composite_action_steps(caller)
+            if step.get("uses") == "./.github/actions/restore-compiler-state"
+        )
+        assert restore["with"]["dependency-cache"] == "true"
+
+
+@pytest.mark.parametrize(
+    ("dependency_cache", "failure", "expected", "status"),
+    [
+        ("true", "download", ["stage", "download", "extract", "dependency-fallback"], 0),
+        ("true", "extract", ["stage", "download", "extract", "dependency-fallback"], 0),
+        ("false", "download", ["stage", "download", "extract", "discard"], 0),
+        ("true", "stage", ["stage", "discard"], 0),
+        ("true", "rollback", ["stage", "download", "extract", "place", "discard"], 0),
+        ("true", "uncertain", ["stage", "download", "extract", "place"], 2),
+    ],
+)
+def test_restore_pipeline_distinguishes_preplacement_from_failed_placement(
+    tmp_path: Path, dependency_cache: str, failure: str, expected: list[str], status: int
+) -> None:
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("composite action requires bash")
+    stream = next(step for step in composite_action_steps("restore-compiler-state") if step.get("id") == "stream")
+    # All subprocess routes are local stubs. No artifact service or real compiler runs.
+    stub = r"""
+python() {
+  if [ "$1" = scripts/ci/artifact_download.py ]; then
+    echo download >> "$CALLS"
+    [ "$FAILURE" != download ]
+    return $?
+  fi
+  echo "$2" >> "$CALLS"
+  case "$2" in
+    stage)
+      if [ "$FAILURE" = stage ]; then return 1; fi
+      mkdir -p "$STAGE"
+      printf '%s\n' "$STAGE" ;;
+    extract)
+      cat >/dev/null
+      [ "$FAILURE" != extract ] ;;
+    place)
+      case "$FAILURE" in rollback) return 3 ;; uncertain) return 2 ;; esac ;;
+    dependency-fallback|discard) return 0 ;;
+    *) return 2 ;;
+  esac
+}
+zstd() { cat; }
+"""
+    calls, output, stage = (tmp_path / n for n in ("calls", "output", "stage"))
+    environment = {
+        **os.environ,
+        "CALLS": calls.as_posix(),
+        "FAILURE": failure,
+        "STAGE": stage.as_posix(),
+        "GITHUB_OUTPUT": output.as_posix(),
+        "DIRECTORY": "synthetic-profile",
+        "DEPENDENCY_CACHE": dependency_cache,
+        "RUN_ID": "1",
+        "STATE_NAME": "synthetic-state",
+        "SECOND_DIRECTORY": "",
+        "SECOND_RUN_ID": "",
+        "SECOND_STATE_NAME": "",
+    }
+    completed = subprocess.run(
+        [bash, "-e", "-c", stub + stream["run"]], env=environment, capture_output=True, text=True
+    )
+    assert completed.returncode == status, completed.stderr
+    # Download and extraction are separate pipe children and can log in either order.
+    actual = calls.read_text().splitlines()
+    if "download" in expected:
+        assert sorted(actual[1:3]) == ["download", "extract"]
+        actual[1:3] = ["download", "extract"]
+    assert actual == expected
+    if status == 0:
+        assert output.read_text().splitlines() == ["restored=false", "second-restored=false"]
+    else:
+        assert not output.exists()
 
 
 def test_pull_requests_compile_the_mac_runtime_on_linux_and_test_it_on_a_mac() -> None:

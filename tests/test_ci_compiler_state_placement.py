@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -55,6 +57,60 @@ def _profile(root: Path) -> Path:
     (profile / source_ids.RECORD).write_bytes(_record("old"))
     (profile / "unrelated").write_bytes(b"kept")
     return profile
+
+
+@pytest.mark.parametrize("prior_state", ["none", "record", "incremental", "complete"])
+def test_preplacement_failure_keeps_only_the_dependency_cache(
+    prior_state: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cs, "ROOT", tmp_path)
+    profile = tmp_path / "rust/target/release"
+    for name in (".fingerprint", "build", "deps"):
+        (profile / name).mkdir(parents=True)
+        (profile / name / "old").write_bytes(name.encode())
+    if prior_state in {"record", "complete"}:
+        (profile / source_ids.RECORD).write_bytes(_record("old"))
+    if prior_state in {"incremental", "complete"}:
+        (profile / "incremental").mkdir()
+    assert cs.main(["dependency-fallback", "--directory", str(profile)]) == 0
+    for name in (".fingerprint", "build", "deps"):
+        if prior_state == "none":
+            assert (profile / name / "old").read_bytes() == name.encode()
+        else:
+            assert not (profile / name).exists()
+    assert not (profile / "incremental").exists()
+    assert not (profile / source_ids.RECORD).exists()
+
+
+def test_dependency_fallback_refuses_a_linked_state_entry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cs, "ROOT", tmp_path)
+    profile = tmp_path / "rust/target/release"
+    profile.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "kept").write_bytes(b"unchanged")
+    try:
+        (profile / "deps").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are unavailable on this runner")
+    assert cs.main(["dependency-fallback", "--directory", str(profile)]) == 2
+    assert (outside / "kept").read_bytes() == b"unchanged"
+
+
+def test_archive_from_posix_tar_preserves_directory_members(tmp_path: Path) -> None:
+    tar = shutil.which("tar")
+    if tar is None:
+        pytest.skip("CI packing requires tar")
+    profile = _profile(tmp_path)
+    packed = subprocess.run(
+        [tar, "--format=posix", "-cf", "-", "-C", str(profile), *cs.STATE_ENTRIES],
+        check=True,
+        capture_output=True,
+    ).stdout
+    unpacked = tmp_path / "stage"
+    cs.extract(io.BytesIO(packed), unpacked)
+    assert (unpacked / "deps/libshared.rlib").read_bytes() == b"old"
+    assert (unpacked / source_ids.RECORD).read_bytes() == _record("old")
 
 
 def test_valid_state_keeps_the_file_and_cargo_mtime(tmp_path: Path) -> None:

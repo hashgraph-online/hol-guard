@@ -151,6 +151,24 @@ def bundle_for_a_mac(root: Path, environment: Mapping[str, str]) -> int:
     return 0
 
 
+def _reject_unproven_outputs(root: Path, profiles: list[Path], evaluators: bool, darwin: bool) -> int:
+    print("::error::Native compiler source identity changed or was unavailable.", flush=True)
+    for profile in profiles:
+        # A failed source proof must not publish any executable or link bundle.
+        expected = root.resolve() / profile.relative_to(root)
+        if profile.resolve() != expected:
+            raise SourceIdentityError("native output profile identity changed")
+        remove_state(profile)
+        for program in (RUNTIME, "guard-command-source") if evaluators else (RUNTIME,):
+            for suffix in ("", ".exe"):
+                (profile / (program + suffix)).unlink(missing_ok=True)
+        if darwin:
+            for bundle in (RUNTIME_BUNDLE, MARK_TESTS_BUNDLE):
+                for suffix in ("", ".zst"):
+                    (profile / (bundle + suffix)).unlink(missing_ok=True)
+    return 1
+
+
 def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, darwin: bool = False) -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
     command = build_command(evaluators, darwin)
@@ -172,6 +190,8 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
         for profile in profiles:
             remove_state(profile)
         before = capture(root)
+    if before is None:
+        return _reject_unproven_outputs(root, profiles, evaluators, darwin)
     chosen = build_environment(environment)
     outcome = build_from_state(command, root, chosen)
     if outcome.code != 0 and not outcome.rejected:
@@ -179,6 +199,8 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
         for profile in profiles:
             remove_state(profile)
         before = capture(root)
+        if before is None:
+            return _reject_unproven_outputs(root, profiles, evaluators, darwin)
         chosen = dict(environment)
         outcome = run(command, root, chosen)
     if outcome.code != 0:
@@ -195,21 +217,7 @@ def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, 
                 stable = False
                 break
     if not stable:
-        print("::error::Native compiler source identity changed or was unavailable.", flush=True)
-        for profile in profiles:
-            # A failed source proof must not publish any executable or link bundle.
-            expected = root.resolve() / profile.relative_to(root)
-            if profile.resolve() != expected:
-                raise SourceIdentityError("native output profile identity changed")
-            remove_state(profile)
-            for program in (RUNTIME, "guard-command-source") if evaluators else (RUNTIME,):
-                for suffix in ("", ".exe"):
-                    (profile / (program + suffix)).unlink(missing_ok=True)
-            if darwin:
-                for bundle in (RUNTIME_BUNDLE, MARK_TESTS_BUNDLE):
-                    for suffix in ("", ".zst"):
-                        (profile / (bundle + suffix)).unlink(missing_ok=True)
-        return 1
+        return _reject_unproven_outputs(root, profiles, evaluators, darwin)
     return 0
 
 

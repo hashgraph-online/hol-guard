@@ -240,11 +240,16 @@ def test_empty_generated_directory_changes_parent_identity(main: Path, checkout:
     assert "rust/a/lib.rs" in _dated(checkout)
 
 
-def test_build_record_requires_equal_before_after_sources(checkout: Path) -> None:
+def test_build_record_requires_equal_before_after_sources(checkout: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Python 3.10 has no file_digest; the same bounded descriptor read must work.
+    monkeypatch.delattr(source_ids.hashlib, "file_digest", raising=False)
+    content = b"synthetic source" * 50_000
+    (checkout / "rust/a/lib.rs").write_bytes(content)
     profile = checkout / PROFILE
     profile.mkdir(parents=True)
     before = source_ids.capture(checkout)
     assert before is not None
+    assert before["rust/a/lib.rs"].endswith(source_ids.hashlib.sha256(content).hexdigest())
     source_ids.record_verified(checkout, profile, before)
     assert source_ids.read_record(profile / source_ids.RECORD)["ids"] == before
     (checkout / "rust/a/lib.rs").write_text("new", encoding="utf-8")

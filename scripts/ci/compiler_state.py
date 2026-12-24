@@ -218,6 +218,20 @@ def remove_state(profile: Path) -> None:
         raise PlacementIncompleteError("compiler-state cleanup is incomplete")
 
 
+def dependency_fallback(profile: Path) -> None:
+    """Keep only the untouched dependency cache restored by setup-rust."""
+    _profile_parent(profile, ROOT)
+    if not _entry_present(profile):
+        return
+    # setup-rust disables workspace caches; its pinned action saves only these
+    # directories. A previous source record, incremental state, or anything
+    # ambiguous is not the dependency-only generation this route may retain.
+    dependencies = {".fingerprint", "build", "deps"}
+    if all(child.name in dependencies and plain(child, directory=True) for child in profile.iterdir()):
+        return
+    remove_state(profile)
+
+
 def prepare_stage(profile: Path) -> Path:
     """Create a unique private stage on the destination filesystem."""
     parent = _profile_parent(profile, ROOT, create=True)
@@ -343,6 +357,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     pair.add_argument("--second-directory", type=Path, required=True)
     cold = commands.add_parser("discard", help="remove all compiler state before a cold build")
     cold.add_argument("--directory", type=Path, required=True)
+    dependencies = commands.add_parser("dependency-fallback", help="keep untouched dependency-only state")
+    dependencies.add_argument("--directory", type=Path, required=True)
     put = commands.add_parser("place", help="replace the complete saved generation")
     put.add_argument("--unpacked", type=Path, required=True)
     put.add_argument("--directory", type=Path, required=True)
@@ -373,10 +389,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"::error::Compiler-state destinations refused ({type(error).__name__}).", file=sys.stderr)
             return 2
         return 0
-    if arguments.command == "discard":
+    if arguments.command in {"discard", "dependency-fallback"}:
         try:
             _profile_parent(arguments.directory, ROOT)
-            remove_state(arguments.directory)
+            if arguments.command == "dependency-fallback":
+                dependency_fallback(arguments.directory)
+            else:
+                remove_state(arguments.directory)
         except (OSError, ValueError, PlacementIncompleteError) as error:
             print(f"::error::Compiler-state cleanup failed ({type(error).__name__}).", file=sys.stderr)
             return 2
@@ -396,24 +415,39 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
             return PLACEMENT_COLD
         return 0
+    dated = arguments.family in DATED
     if arguments.command == "trim":
-        removed = trim(arguments.directory, arguments.family in DATED)
-        print(f"saved={str(removed is not None).lower()}")
+        if dated and not source_ids.dating_supported():
+            # This platform cannot reuse a dated generation. Do not publish
+            # an archive that would be downloaded only to be discarded.
+            print("saved=false")
+            return 0
+        removed = trim(arguments.directory, dated)
         if removed is None:
+            print("saved=false")
             # Pull requests would keep using an older state with nobody noticing.
             print("::error::The build left no compiler state to save.", file=sys.stderr)
             return 1
-        if arguments.family in DATED:
-            # The fast builder records its before/after physical input proof.
-            # A missing proof must not be created from a post-build snapshot.
-            if not _entry_present(arguments.directory / source_ids.RECORD):
-                source_ids.record_verified(ROOT, arguments.directory, None)
-        else:
-            source_ids.record(ROOT, arguments.directory)
+        try:
+            if dated:
+                # The fast builder records its before/after physical input proof.
+                # Never synthesize a missing dated record from a post-build snapshot.
+                if not _entry_present(arguments.directory / source_ids.RECORD):
+                    raise source_ids.SourceIdentityError("compiler state missing source record")
+            else:
+                source_ids.record(ROOT, arguments.directory)
+            source_ids.read_record(arguments.directory / source_ids.RECORD)
+        except (OSError, ValueError) as error:
+            print("saved=false")
+            print(f"::error::Compiler-state record refused ({type(error).__name__}).", file=sys.stderr)
+            return 1
+        print("saved=true")
         print(f"name={artifact_name(arguments.family, os.environ)}")
         return 0
     name = artifact_name(arguments.family, os.environ)
     print(f"name={name}")
+    if dated and not source_ids.dating_supported():
+        return 0
     try:
         found = newest_state(name, int(os.environ["GITHUB_REPOSITORY_ID"]), github_api(os.environ))
     except (OSError, urllib.error.URLError, KeyError, TypeError, ValueError) as error:

@@ -7,6 +7,9 @@ inputs:
   directory:
     description: Cargo profile directory to unpack into, such as rust/target/release.
     required: true
+  dependency-cache:
+    description: Set only by callers that just restored setup-rust's dependency-only cache.
+    default: "false"
   second-family:
     description: Another build whose state is unpacked at the same time.
     default: ""
@@ -39,6 +42,7 @@ runs:
       shell: bash
       env:
         DIRECTORY: ${{ inputs.directory }}
+        DEPENDENCY_CACHE: ${{ inputs.dependency-cache }}
         GITHUB_TOKEN: ${{ github.token }}
         RUN_ID: ${{ steps.find.outputs.run-id }}
         STATE_NAME: ${{ steps.find.outputs.name }}
@@ -68,6 +72,12 @@ runs:
             if [ "$status" = 0 ]; then return 0; fi
             # Only proven complete rollback is eligible for a cold build.
             if [ "$status" != 3 ]; then return "$status"; fi
+          elif [ "$DEPENDENCY_CACHE" = true ]; then
+            # Only the private stage was written. Keep the already trusted
+            # dependency-only cache; a saved generation or uncertain cleanup
+            # still takes the original cold or fail-closed path.
+            "$python" scripts/ci/compiler_state.py dependency-fallback --directory "$directory" || return 2
+            return 3
           fi
           cold "$directory"
         )

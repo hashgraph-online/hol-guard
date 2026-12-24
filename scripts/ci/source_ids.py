@@ -156,7 +156,6 @@ def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[tup
                     raise SourceIdentityError("source ancestor identity changed")
             fd = opened(parts[-1], directory if stat.S_ISDIR(info.st_mode) else flags, parent)
         else:
-            # Read-only hashing without dir_fd; check the entire observation before consuming bytes.
             fd = opened(str(root / name), flags)
         opened_info = os.fstat(fd)
         if _identity(opened_info, across_open=True) != _identity(info, across_open=True):
@@ -173,7 +172,9 @@ def _regular_id(root: Path, name: str, observed: Observation) -> str:
         raise SourceIdentityError("nonregular or shared source file")
     with _opened_source(root, name, observed) as (fd, opened_info):
         with os.fdopen(fd, "rb", closefd=False) as stream:
-            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(256 * 1024), b""):
+                digest.update(chunk)
         current, current_ancestors = _observe_path(root, name)
         if (
             _identity(os.fstat(fd)) != _identity(opened_info)
@@ -181,12 +182,11 @@ def _regular_id(root: Path, name: str, observed: Observation) -> str:
             or current_ancestors != ancestors
         ):
             raise SourceIdentityError("source identity changed")
-    return f"file {stat.S_IMODE(info.st_mode)} {digest}"
+    return f"file {stat.S_IMODE(info.st_mode)} {digest.hexdigest()}"
 
 
 def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
     root = root.resolve(strict=True)
-    # Require Git's own top level, including linked worktrees; samefile handles platform spelling.
     reported = Path(_git(root, "rev-parse", "--show-toplevel").rstrip("\r\n"))
     if not reported.is_absolute() or not reported.samefile(root):
         raise SourceIdentityError("checkout identity changed")

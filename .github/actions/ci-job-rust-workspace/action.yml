@@ -67,6 +67,7 @@ runs:
       with:
         family: ${{ steps.state-family.outputs.family }}
         directory: rust/target/debug
+        dependency-cache: "true"
     - name: Install content-addressed compiler cache
       if: >-
         inputs.check != 'clippy' &&

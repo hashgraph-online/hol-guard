@@ -175,9 +175,9 @@ def test_a_state_is_not_used_when_the_files_cannot_be_compared(
         tmp_path = tmp_path / "nested"
     release = _state(tmp_path)
     shutil.rmtree(tmp_path / ".git")
-    calls = _record(monkeypatch, [fast.Outcome(0)])
+    calls = _record(monkeypatch, [])
     assert fast.build(tmp_path, {}) == 1
-    assert len(calls) == 1
+    assert not calls
     assert not any((release / name).exists() for name in STATE_DIRECTORIES)
 
 
@@ -210,12 +210,12 @@ def test_unknown_link_clears_saved_state_before_compiler(tmp_path: Path, monkeyp
     release = _state(tmp_path)
     (tmp_path / "link").symlink_to(tmp_path / "source.rs")
 
-    def run(*_args, **_kwargs):
-        assert not any((release / name).exists() for name in STATE_DIRECTORIES)
-        return fast.Outcome(0)
-
-    monkeypatch.setattr(fast, "run", run)
+    output = release / "hol-guard-runtime"
+    output.write_bytes(b"unproven")
+    monkeypatch.setattr(fast, "run", lambda *_args, **_kwargs: pytest.fail("no source identity; must not compile"))
     assert fast.build(tmp_path, {}) == 1
+    assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+    assert not output.exists()
     with pytest.raises((OSError, source_ids.SourceIdentityError)):
         source_ids.read_record(release / source_ids.RECORD)
 
