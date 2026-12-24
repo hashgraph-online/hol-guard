@@ -1,8 +1,8 @@
 //! BPN-T089: a browser that an agent product ships and that asks the user about each site itself.
 //!
 //! Claude in Chrome and the browser pane of the Claude desktop app ask before an agent works on a
-//! site. This classifier identifies candidates for future duplicate-prompt suppression (PRD D2 and
-//! O3), not authorization. Guard must still enforce its own saved site decisions. The product
+//! site, so Guard does not ask a second time (PRD D2 and O3). This classifier names those calls; it
+//! authorizes nothing. The runtime first checks the user's saved blocks and settings. The product
 //! asks only in the modes where Claude Code asks before it acts; in the automatic and bypass
 //! modes it does not, and Guard's own review stays.
 //!

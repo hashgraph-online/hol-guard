@@ -491,6 +491,7 @@ fn compose(guard_home: &str, record: &Value, stamp: &Stamp) -> Option<Args> {
         &row::Filed {
             guard_home,
             risk_categories: &risk_categories,
+            browser_intent: record["review"].get("browser_intent"),
         },
     );
     let mut scanner_evidence = vec![firewall_evidence];

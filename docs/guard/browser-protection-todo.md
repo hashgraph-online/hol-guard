@@ -1238,7 +1238,7 @@ transcript in the pull request (after BP-T052).
   - `provider_integration_purge.rs` deletes every provider key, then every connection, setting and
     cached signal. `hol-guard uninstall --self` runs it before the package goes. A disconnect also
     drops the worker's pacing for that provider.
-  - [ ] Guard has no "forget this device" flow yet; when it lands it calls the same purge.
+  - [x] "Forget this device" calls the same purge. Tests: `browser_memory_routes_tests.rs` and `daemon_edge_browser_tests.rs`.
 
 ### Routes, CLI, dashboard
 

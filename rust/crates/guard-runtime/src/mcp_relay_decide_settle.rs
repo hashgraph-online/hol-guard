@@ -51,6 +51,7 @@ pub(super) fn settle(
     let mut opened = None;
     let mut acted = None;
     let mut filled = None;
+    let mut used = None;
     let (blocked, outcome, source, policy_action) = match routed {
         Routed::Forward {
             source,
@@ -67,6 +68,7 @@ pub(super) fn settle(
             opened = resolved.opened.as_ref().filter(|_| allowed);
             acted = resolved.live.as_ref();
             filled = resolved.fill.as_ref().filter(|_| allowed);
+            used = resolved.used.as_ref().filter(|_| allowed);
             (None, "forward", source, policy_action)
         }
         Routed::Terminal { policy_action } => {
@@ -113,6 +115,12 @@ pub(super) fn settle(
                 if let Some(group) = setup.get("queue_group_id").and_then(Value::as_str) {
                     fields["queue_group_id"] = json!(group);
                 }
+            }
+            // The silent row files the page and session the call was judged
+            // on, as a prompted row does, so its card can offer the site.
+            let projected = super::ask_row::project(request, &identity.artifact).ok();
+            if let Some(intent) = projected.and_then(|found| found.browser_intent) {
+                fields["browser_intent"] = intent;
             }
             review = Some(fields);
             let (message, data) = queue::safe_alternative_block(tool, server, &decision.signals);
@@ -225,6 +233,11 @@ pub(super) fn settle(
                 }
                 if let Some(acted) = acted {
                     acted.acted_soon();
+                }
+                if let Some(used) = used {
+                    policy_store
+                        .mcp_relay_pending()
+                        .note_use(&ticket, used.clone());
                 }
                 if let Some(filled) = filled {
                     filled.approved(Path::new(&request.guard_home));

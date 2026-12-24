@@ -80,6 +80,9 @@ impl Browser {
     }
 }
 
+/// How long closing waits for the listener to notice.
+const CLOSE_WAKE: Duration = Duration::from_millis(200);
+
 /// A bound listener and its capability.
 pub struct Relay {
     listener: TcpListener,
@@ -95,12 +98,26 @@ struct Shared {
     handlers: AtomicUsize,
     stop: OnceLock<Arc<StopCheck>>,
     fills: OnceLock<Arc<Fills>>,
+    closed: AtomicBool,
+}
+
+/// Closes a relay from outside the thread that serves it.
+pub struct Closer(Arc<Shared>);
+
+impl Closer {
+    /// Ends [`Relay::serve`]: no connection is accepted any more, and an open one is closed as a
+    /// stopped session's is. The port is free once `serve` returned and its relay is dropped.
+    pub fn close(&self) {
+        self.0.closed.store(true, Ordering::SeqCst);
+        // Wakes the listener, which waits for a connection.
+        let _ = TcpStream::connect_timeout(&self.0.local, CLOSE_WAKE);
+    }
 }
 
 impl Shared {
-    /// Whether the user stopped the session this relay serves.
+    /// Whether the user stopped the session this relay serves, or it ended.
     fn stopped(&self) -> bool {
-        self.stop.get().is_some_and(|stopped| stopped())
+        self.closed.load(Ordering::SeqCst) || self.stop.get().is_some_and(|stopped| stopped())
     }
 }
 
@@ -132,6 +149,7 @@ impl Relay {
             handlers: AtomicUsize::new(0),
             stop: OnceLock::new(),
             fills: OnceLock::new(),
+            closed: AtomicBool::new(false),
         };
         Ok(Self {
             listener,
@@ -167,11 +185,17 @@ impl Relay {
         )
     }
 
-    /// Accepts connections until the listener fails.
+    /// What closes this relay once its session ended.
+    pub fn closer(&self) -> Closer {
+        Closer(self.shared.clone())
+    }
+
+    /// Accepts connections until the relay is closed or the listener fails.
     pub fn serve(&self, decider: Arc<DeciderFactory>) -> io::Result<()> {
-        loop {
+        while !self.shared.closed.load(Ordering::SeqCst) {
             self.accept_one(decider.clone())?;
         }
+        Ok(())
     }
 
     /// Accepts one connection and hands it to its own thread.
@@ -202,7 +226,7 @@ impl Relay {
     }
 }
 
-fn handle(shared: &Shared, mut stream: TcpStream, decider: &Arc<DeciderFactory>) {
+fn handle(shared: &Arc<Shared>, mut stream: TcpStream, decider: &Arc<DeciderFactory>) {
     if stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT)).is_err()
         || stream.set_write_timeout(Some(WRITE_TIMEOUT)).is_err()
     {
@@ -277,7 +301,7 @@ fn discovery(shared: &Shared, stream: &mut TcpStream, kind: DiscoveryKind, path:
 }
 
 fn relay(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     mut client: TcpStream,
     leftover: Vec<u8>,
     path: &str,
@@ -330,13 +354,12 @@ fn relay(
         downloads,
         fills: shared.fills.get().cloned(),
     };
-    // Held until the connection ends. Without its watch, a stop could not close the connection.
-    let _watch = match shared.stop.get() {
-        Some(stopped) => match StopWatch::start(stopped.clone(), [&pump.client, &pump.upstream]) {
-            Ok(watch) => Some(watch),
-            Err(_) => return,
-        },
-        None => None,
+    // Held until the connection ends. Without its watch, neither a stop nor the end of the session
+    // could close the connection.
+    let watched = shared.clone();
+    let stopped: Arc<StopCheck> = Arc::new(move || watched.stopped());
+    let Ok(_watch) = StopWatch::start(stopped, [&pump.client, &pump.upstream]) else {
+        return;
     };
     match gate {
         Some(gate) => {
