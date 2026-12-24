@@ -258,8 +258,12 @@ mod workspace_linux;
 mod workspace_overlay;
 mod workspace_overlay_op;
 mod workspace_overlay_paths;
+mod workspace_shell;
 pub use workspace_linked::linked_git_journal_scope;
 pub use workspace_overlay_paths::{overlay_changes, OverlayChange};
+pub use workspace_shell::{
+    changes_the_shell, workspace_shell, workspace_shell_argv, workspace_shell_script,
+};
 pub fn evaluate_with_deadline(
     operation: &str,
     input: &serde_json::Value,

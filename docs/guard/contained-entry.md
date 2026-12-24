@@ -332,11 +332,16 @@ there.
 ### What Linux needs
 
 The Linux box is built by bubblewrap and mounts the workspace as an overlay, so a run writes to a
-private layer that Guard checks before it copies anything back. The system needs three things:
+private layer that Guard checks before it copies anything back. The system needs four things:
 
 - **bubblewrap** (`bwrap`) in `/usr/bin` or `/bin`, that only root can change;
 - **user namespaces** that an ordinary user may create;
-- **an overlay** mounted without root, which the kernel allows since version 5.11.
+- **an overlay** mounted without root, which the kernel allows since version 5.11;
+- **bash** in `/bin` or `/usr/bin`, that only root can change.
+
+The box reads a command with `bash --posix`, which is what `/bin/sh` is on macOS. Guard reads a
+command as bash does, and `/bin/sh` on Linux is often another shell that takes `[[ … ]]` or an array
+differently, so Guard never uses it for the box. In that mode bash also ignores `BASH_ENV`.
 
 Bubblewrap mounts the overlay itself since version 0.11.0 (`--overlay`), unless it is installed
 setuid. With one that cannot, Guard mounts it: a short step makes a user and a mount namespace,
@@ -356,8 +361,10 @@ in `--json`):
 | `blocked_by_apparmor` | AppArmor takes the rights from the namespace `bwrap` makes |
 | `user_namespaces_off` | the system lets no ordinary user make a user namespace |
 | `bubblewrap_without_overlay` | `bwrap` starts a box but has no `--overlay`, and AppArmor blocks Guard from mounting one |
-| `no_overlay` | the kernel does not let an ordinary user mount an overlay |
+| `no_overlay` | `bwrap` starts a box, but neither it nor Guard can mount a working overlay as an ordinary user |
 | `bubblewrap_failed` | `bwrap` could not start a box for another reason |
+| `bash_missing` | no `bash` in `/bin` or `/usr/bin` |
+| `bash_untrusted` | the `bash` there is not a system program that only root can change |
 
 #### Ubuntu 24.04 and later
 

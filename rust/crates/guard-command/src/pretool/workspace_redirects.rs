@@ -35,6 +35,14 @@ struct Named {
     written: Vec<String>,
 }
 
+impl Named {
+    /// Whether the command writes a file host tools act on.
+    fn writes_a_host_trigger(&self) -> bool {
+        use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
+        self.written.iter().any(|target| is_host_trigger(target))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quote {
     None,
@@ -201,8 +209,9 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
 pub(crate) fn contained_shape(raw: &str, projected: &str, workspace: &Path) -> Option<Shape> {
     // Projected the way `contained` projected it, so a fed program that
     // names the workspace by its absolute path projects the same here.
-    let (mapped, map, _, _) = project_scan(raw, Some(workspace))?;
-    if mapped != projected {
+    let (mapped, map, named, _) = project_scan(raw, Some(workspace))?;
+    // The projection no longer names the files the command writes.
+    if mapped != projected || named.writes_a_host_trigger() {
         return None;
     }
     let model = crate::parse_command(&CommandModelRequestV1 {
@@ -291,9 +300,7 @@ fn contained_here(
     let (stripped, _, named, entered) = project_scan(command, admitted.as_deref())?;
     // The sandbox would only deny a write to a file host tools act on, so it
     // keeps a review a person can approve.
-    if (named.written.iter())
-        .any(|target| crate::pretool::workspace_contained::host_triggers::is_host_trigger(target))
-    {
+    if named.writes_a_host_trigger() {
         return None;
     }
     if entered && !readers::lead_admitted(&stripped, command, context) {

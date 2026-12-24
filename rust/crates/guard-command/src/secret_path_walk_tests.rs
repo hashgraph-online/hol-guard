@@ -1,5 +1,12 @@
 use super::*;
 
+/// A root this system reads as absolute. The walk clears no other.
+const ROOT: &str = if cfg!(windows) {
+    "C:/work/example-repo"
+} else {
+    "/work/example-repo"
+};
+
 /// Every part of every table entry, so a new entry is covered when it is added.
 fn table_names() -> Vec<String> {
     let mut names: Vec<String> = sensitive_basename_labels()
@@ -77,22 +84,22 @@ fn compare(walk: &SecretPathWalk, parent: &str, names: &[String], depth: usize) 
 
 #[test]
 fn a_walk_answers_as_the_full_check_does() {
-    let root = Path::new("/work/example-repo");
+    let root = Path::new(ROOT);
     let walk = SecretPathWalk::new(root);
     assert!(walk.cleared);
     let every: Vec<String> = table_names().iter().flat_map(|n| spellings(n)).collect();
-    assert!(compare(&walk, "/work/example-repo", &every, 1) > 100);
+    assert!(compare(&walk, ROOT, &every, 1) > 100);
     // Rules of two and three names, each folder reached by the walk itself.
-    assert!(compare(&walk, "/work/example-repo", &table_names(), 3) > 1000);
+    assert!(compare(&walk, ROOT, &table_names(), 3) > 1000);
 }
 
 #[test]
 fn a_folder_spelled_another_way_is_answered_as_the_full_check_does() {
-    let root = Path::new("/work/example-repo");
+    let root = Path::new(ROOT);
     let walk = SecretPathWalk::new(root);
     let every: Vec<String> = table_names().iter().flat_map(|n| spellings(n)).collect();
     for folder in &every {
-        let path = format!("/work/example-repo/{folder}");
+        let path = format!("{ROOT}/{folder}");
         if !is_request_secret_path(&path, Some(root), Some(root)) {
             compare(&walk, &path, &table_names(), 1);
         }

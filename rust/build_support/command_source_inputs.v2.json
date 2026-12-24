@@ -1468,6 +1468,7 @@
       "src/restricted_pytest/workspace_profile_links_walk.rs",
       "src/restricted_pytest/workspace_profile_signal_tests.rs",
       "src/restricted_pytest/workspace_script_reads_tests.rs",
+      "src/restricted_pytest/workspace_shell.rs",
       "src/reviewed_invocation_bindings.rs",
       "src/runtime_read_paths.rs",
       "src/safe_decode/codecs.rs",

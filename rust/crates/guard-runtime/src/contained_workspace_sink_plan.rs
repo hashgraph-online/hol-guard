@@ -32,6 +32,12 @@ pub(super) struct Plan {
     pub(super) scratch_root: Value,
 }
 
+/// The argv that runs `text` with the shell the plan's own command has.
+pub(super) fn shell_argv(text: &str) -> Outcome<Vec<String>> {
+    guard_command::restricted_pytest::workspace_shell_argv(text)
+        .ok_or_else(|| Failure::invalid(PLAN_MISMATCH))
+}
+
 /// With `publish`, the plan runs only the checks before the Git steps it
 /// names, and neither bootstraps nor prefixes them.
 pub(super) fn validated_plan(
@@ -78,10 +84,8 @@ pub(super) fn validated_plan(
             .ok_or_else(mismatch)?,
         _ => return Err(mismatch()),
     };
-    if argv.len() != 3 || argv[0] != "/bin/sh" || argv[1] != "-c" {
-        return Err(mismatch());
-    }
-    let script = argv[2].as_str();
+    let script =
+        guard_command::restricted_pytest::workspace_shell_script(&argv).ok_or_else(mismatch)?;
     let bootstrap = match plan.remove("bootstrap_git") {
         Some(Value::Null) | None => None,
         Some(value) => Some(value),

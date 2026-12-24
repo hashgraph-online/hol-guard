@@ -582,7 +582,7 @@ fn run_in_box(
     self_check::gate(&mut launch, authority.arguments, session, &root)?;
     if let Some(prefix) = &plan.prefix {
         // `prefix && git init && rest`: a failed prefix ends the command.
-        let exit_code = launch.contained(&["/bin/sh".into(), "-c".into(), prefix.clone()])?;
+        let exit_code = launch.contained(&plan_check::shell_argv(prefix)?)?;
         if exit_code != 0 {
             return Ok(exit_code);
         }
@@ -592,7 +592,7 @@ fn run_in_box(
     }
     if let Some(arguments) = &plan.bootstrap {
         bootstrap_init(arguments, workspace, &private)?;
-        if plan.argv[2].is_empty() {
+        if plan.argv.last().is_none_or(String::is_empty) {
             return Ok(0);
         }
     }

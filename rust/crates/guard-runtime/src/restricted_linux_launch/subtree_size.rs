@@ -31,6 +31,7 @@ pub(super) fn exceeds(
             return Ok(false);
         };
         for entry in directory.iter() {
+            super::index_snapshot::check(deadline)?;
             let Ok(entry) = entry else {
                 return Ok(false);
             };
@@ -57,6 +58,7 @@ pub(super) fn exceeds(
             }
         }
     }
+    super::index_snapshot::check(deadline)?;
     Ok(false)
 }
 

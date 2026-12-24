@@ -40,3 +40,21 @@ fn a_spent_deadline_stops_the_count() {
     let file = File::open(root.path()).unwrap();
     assert!(exceeds(&file, root.path(), 1, Instant::now(), |_, _| false).is_err());
 }
+
+#[test]
+fn a_deadline_that_passes_inside_one_folder_stops_the_count_there() {
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a", "b", "c"] {
+        fs::create_dir(root.path().join(name)).unwrap();
+    }
+    let file = File::open(root.path()).unwrap();
+    let deadline = Instant::now() + Duration::from_millis(200);
+    let asked = std::cell::Cell::new(0);
+    let answer = exceeds(&file, root.path(), 9, deadline, |_, _| {
+        asked.set(asked.get() + 1);
+        std::thread::sleep(Duration::from_millis(250));
+        true
+    });
+    assert!(answer.is_err());
+    assert_eq!(asked.get(), 1);
+}

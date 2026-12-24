@@ -120,7 +120,7 @@ pub(super) fn names_protected_object(
 ) -> bool {
     let text = command_text.unwrap_or(&model.normalized_text);
     let writes = !only_reads(model);
-    super::super::host_triggers::writes(model, text)
+    super::super::host_triggers::writes(model, text, cwd)
         || (writes
             && (names_git_metadata(text)
                 || names_git_metadata(&model.normalized_text)

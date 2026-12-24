@@ -31,9 +31,18 @@ _GIT_LOCATION = frozenset(
 )
 
 
+def _changes_the_shell(name: str) -> bool:
+    """Whether bash takes `name` from the environment as a function or as options.
+
+    An exported function named `git` would stand in for the Git that Guard judged.
+    """
+    return sys.platform == "linux" and (name.startswith("BASH_FUNC_") or name in {"SHELLOPTS", "BASHOPTS"})
+
+
 def run_on_host(
     command: str,
     *,
+    shell: list[str],
     cwd: Path,
     workspace: Path,
     timeout_seconds: int,
@@ -41,7 +50,7 @@ def run_on_host(
     label: str,
     excluded: tuple[Path, ...] = (),
 ) -> int:
-    """Run `command` with `/bin/sh` in `cwd` and return its exit status.
+    """Run `command` with `shell`, the sandbox's own, in `cwd` and return its exit status.
 
     `label` names the step in the timeout error. The search path drops every
     entry inside `workspace` or `excluded`, which hold files the step's own
@@ -50,10 +59,12 @@ def run_on_host(
     """
     sys.stdout.flush()
     sys.stderr.flush()
-    environment = {name: value for name, value in os.environ.items() if name not in _GIT_LOCATION}
+    environment = {
+        name: value for name, value in os.environ.items() if name not in _GIT_LOCATION and not _changes_the_shell(name)
+    }
     environment["PATH"] = outside_search_path(os.environ.get("PATH", ""), workspace, *excluded)
     process = subprocess.Popen(
-        ["/bin/sh", "-c", command],
+        [*shell, command],
         cwd=cwd,
         env=environment,
         stdin=subprocess.DEVNULL,

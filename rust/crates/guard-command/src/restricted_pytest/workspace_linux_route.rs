@@ -42,6 +42,9 @@ pub enum BoxOutage {
     OverlayNeedsBackend,
     NoOverlay,
     BackendFailed,
+    /// No bash to read the approved text with, or one that others can change.
+    ShellMissing,
+    ShellUntrusted,
 }
 
 impl BoxOutage {
@@ -54,6 +57,8 @@ impl BoxOutage {
             Self::OverlayNeedsBackend => "bubblewrap_without_overlay",
             Self::NoOverlay => "no_overlay",
             Self::BackendFailed => "bubblewrap_failed",
+            Self::ShellMissing => "bash_missing",
+            Self::ShellUntrusted => "bash_untrusted",
         }
     }
 
@@ -74,6 +79,8 @@ impl BoxOutage {
             }
             Self::NoOverlay => "this system does not let an ordinary user mount an overlay",
             Self::BackendFailed => "bubblewrap could not start a box on this system",
+            Self::ShellMissing => "bash is not installed in /bin or /usr/bin",
+            Self::ShellUntrusted => "bash is not a system program that only root can change",
         }
     }
 }
@@ -86,8 +93,7 @@ pub(super) fn route() -> Option<&'static Route> {
             if !cfg!(target_os = "linux") {
                 return None;
             }
-            let (_, bwrap) = select_backend("linux", None, "/usr/bin:/bin").ok()?;
-            probe(&bwrap, runtime().as_deref())
+            probe(&backend()?, runtime().as_deref())
         })
         .as_ref()
 }
@@ -98,6 +104,26 @@ const OVERLAY_BACKENDS: [&str; 2] = ["/usr/bin/bwrap", "/bin/bwrap"];
 /// Whether `program` is spelled as a backend a box may be started with.
 pub fn is_overlay_backend(program: &str) -> bool {
     OVERLAY_BACKENDS.contains(&program)
+}
+
+/// The backend every workspace box starts, and the one `route` was probed with:
+/// the first spelling with a trusted file behind it, which may be a link to
+/// another system folder. The caller's search path has no say, since a program
+/// found there could differ from the probed one in what it can mount.
+pub(crate) fn backend() -> Option<PathBuf> {
+    OVERLAY_BACKENDS
+        .iter()
+        .find_map(|program| trusted_overlay_backend(program))
+}
+
+/// The spelling [`OVERLAY_BOX_VERB`] takes for `program`, the file behind one.
+fn overlay_spelling(
+    program: &str,
+    behind: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<&'static str> {
+    OVERLAY_BACKENDS
+        .into_iter()
+        .find(|spelling| behind(spelling).as_deref() == Some(Path::new(program)))
 }
 
 /// The file behind such a spelling, under the check every backend passes: a
@@ -114,7 +140,7 @@ pub fn box_outage() -> Option<BoxOutage> {
     if route().is_some() {
         return None;
     }
-    let Ok((_, bwrap)) = select_backend("linux", None, "/usr/bin:/bin") else {
+    let Some(bwrap) = backend() else {
         let present = OVERLAY_BACKENDS
             .iter()
             .any(|path| Path::new(path).symlink_metadata().is_ok());
@@ -124,19 +150,45 @@ pub fn box_outage() -> Option<BoxOutage> {
             BoxOutage::BackendMissing
         });
     };
+    let Some(shell) = workspace_shell_argv(":") else {
+        return Some(shell_outage());
+    };
     let mut bare = base_argv(&bwrap, &[]);
-    bare.extend(["--", "/bin/sh", "-c", ":"].map(str::to_owned));
+    bare.push("--".to_owned());
+    bare.extend(shell);
     let setting = |path: &str| {
         fs::read_to_string(path)
             .ok()
             .and_then(|text| text.trim().parse::<u64>().ok())
     };
-    Some(cause(succeeds(&bare) == Some(true), setting))
+    // Older releases stop at an option they do not know.
+    let mounts = [
+        bwrap.to_string_lossy().into_owned(),
+        "--overlay-src".to_owned(),
+        "/".to_owned(),
+        "--help".to_owned(),
+    ];
+    let knows_overlay = succeeds(&mounts) == Some(true);
+    Some(cause(succeeds(&bare) == Some(true), knows_overlay, setting))
 }
 
-/// The cause, from whether the backend starts a box with no overlay and from
-/// what the kernel's settings say.
-fn cause(starts: bool, setting: impl Fn(&str) -> Option<u64>) -> BoxOutage {
+#[cfg(target_os = "linux")]
+fn shell_outage() -> BoxOutage {
+    if workspace_shell::any_shell_present() {
+        BoxOutage::ShellUntrusted
+    } else {
+        BoxOutage::ShellMissing
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn shell_outage() -> BoxOutage {
+    BoxOutage::ShellMissing
+}
+
+/// The cause, from whether the backend starts a box with no overlay, whether it
+/// has an option to mount one, and what the kernel's settings say.
+fn cause(starts: bool, knows_overlay: bool, setting: impl Fn(&str) -> Option<u64>) -> BoxOutage {
     let apparmor = setting("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == Some(1);
     let off = setting("/proc/sys/user/max_user_namespaces") == Some(0)
         || setting("/proc/sys/kernel/unprivileged_userns_clone") == Some(0);
@@ -144,8 +196,9 @@ fn cause(starts: bool, setting: impl Fn(&str) -> Option<u64>) -> BoxOutage {
         (false, true, _) => BoxOutage::NamespacesOff,
         (false, false, true) => BoxOutage::AppArmor,
         (false, false, false) => BoxOutage::BackendFailed,
-        (true, _, true) => BoxOutage::OverlayNeedsBackend,
-        (true, _, false) => BoxOutage::NoOverlay,
+        // A newer backend would help only one that has no such option.
+        (true, _, true) if !knows_overlay => BoxOutage::OverlayNeedsBackend,
+        (true, _, _) => BoxOutage::NoOverlay,
     }
 }
 
@@ -200,7 +253,9 @@ fn run_probe(bwrap: &Path, route: &Route, root: &Path) -> Option<bool> {
     let mut argv = base_argv(bwrap, &[]);
     let lower_text = lower.to_string_lossy().into_owned();
     argv.extend(overlays.mount(&lower_text, &upper, &work));
-    argv.extend(["--chdir", &lower_text, "--", "/bin/sh", "-c", PROBE_SCRIPT].map(str::to_owned));
+    argv.extend(["--chdir", &lower_text, "--"].map(str::to_owned));
+    // The shell every box starts: a host without it has no route.
+    argv.extend(workspace_shell_argv(PROBE_SCRIPT)?);
     let ran = succeeds(&overlays.launched(argv))?;
     Some(ran && workspace_overlay::probe_changes(&upper)?)
 }
@@ -282,10 +337,13 @@ impl Overlays {
     }
 
     /// The program to start for the backend's whole argv.
-    pub(super) fn launched(self, argv: Vec<String>) -> Vec<String> {
+    pub(super) fn launched(self, mut argv: Vec<String>) -> Vec<String> {
         let Some(runtime) = self.runtime.filter(|_| !self.mounts.is_empty()) else {
             return argv;
         };
+        if let Some(spelling) = overlay_spelling(&argv[0], trusted_overlay_backend) {
+            argv[0] = spelling.to_owned();
+        }
         let mut launched = vec![
             runtime.to_string_lossy().into_owned(),
             OVERLAY_BOX_VERB.to_owned(),

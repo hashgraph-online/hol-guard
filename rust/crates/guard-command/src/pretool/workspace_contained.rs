@@ -286,7 +286,10 @@ pub(crate) fn command_shape(
     let mut bootstrap = None;
     let mut read_files = Vec::new();
     let mut named = Vec::new();
-    if links::unbounded_linked_writes(model, workspace) {
+    if links::unbounded_linked_writes(model, workspace)
+        // The sandbox would only deny these writes, so they keep a review.
+        || host_triggers::steps_write(model, workspace)
+    {
         return None;
     }
     let linked = super::worktree_writes::linked_worktree_common_dir(workspace).is_some();
@@ -326,10 +329,7 @@ pub(crate) fn command_shape(
             return None;
         }
         let name = super::executable_basename(executable);
-        if !sed::segment_without_execution(name, &segment.arguments)
-            // The sandbox would only deny these writes, so they keep a review.
-            || host_triggers::segment_writes(segment)
-        {
+        if !sed::segment_without_execution(name, &segment.arguments) {
             return None;
         }
         if sed::xargs_edit_unbounded(

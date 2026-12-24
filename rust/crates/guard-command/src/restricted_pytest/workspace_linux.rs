@@ -134,6 +134,8 @@ pub(crate) fn available() -> bool {
     route::route().is_some()
 }
 
+pub(super) use route::backend;
+
 /// The namespace, filesystem and device arguments every launch shares.
 fn base_argv(bwrap: &Path, exec_roots: &[PathBuf]) -> Vec<String> {
     let mut argv = vec![bwrap.to_string_lossy().into_owned()];

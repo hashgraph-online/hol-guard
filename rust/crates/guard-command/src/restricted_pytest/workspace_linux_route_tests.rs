@@ -75,6 +75,47 @@ fn no_program_but_a_system_bubblewrap_is_a_backend_to_mount_for() {
 }
 
 #[test]
+fn a_backend_behind_a_link_keeps_the_spelling_the_runtime_takes() {
+    let linked = |spelling: &str| {
+        (spelling == "/usr/bin/bwrap").then(|| PathBuf::from("/usr/local/bin/bwrap"))
+    };
+    assert_eq!(
+        overlay_spelling("/usr/local/bin/bwrap", linked),
+        Some("/usr/bin/bwrap")
+    );
+    assert_eq!(overlay_spelling("/usr/bin/other", linked), None);
+    assert_eq!(overlay_spelling("/usr/local/bin/bwrap", |_| None), None);
+}
+
+#[test]
+fn the_runtime_takes_the_backend_the_probe_used() {
+    let Some(backend) = backend() else {
+        return;
+    };
+    let mut overlays = Overlays::new(Some(&runtime_route()));
+    overlays.mount("/ws", Path::new("/tmp/o/upper"), Path::new("/tmp/o/work"));
+    let argv = overlays.launched(vec![backend.to_string_lossy().into_owned()]);
+    let named = argv.last().unwrap();
+    assert!(is_overlay_backend(named), "{named}");
+    assert_eq!(trusted_overlay_backend(named), Some(backend));
+}
+
+#[test]
+fn a_plan_names_the_backend_the_probe_used_or_none() {
+    use crate::restricted_pytest::workspace::plan_backend;
+    let search = "/usr/local/bin:/usr/bin:/bin";
+    assert_eq!(
+        plan_backend("linux", None, search)
+            .ok()
+            .map(|found| found.1),
+        backend()
+    );
+    // A trusted system program, and not the one the probe used.
+    let other = Path::new("/bin/sh");
+    assert!(plan_backend("linux", Some(other), search).is_err());
+}
+
+#[test]
 fn a_host_that_has_a_route_has_no_outage_and_another_names_one() {
     assert_eq!(box_outage().is_none(), route().is_some());
 }
@@ -105,19 +146,23 @@ fn each_cause_is_told_apart() {
     const APPARMOR: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
     const CLONE: &str = "/proc/sys/kernel/unprivileged_userns_clone";
     const LIMIT: &str = "/proc/sys/user/max_user_namespaces";
-    let told = |starts: bool, set: &[(&str, u64)]| {
-        cause(starts, |path| {
+    let with = |starts: bool, knows_overlay: bool, set: &[(&str, u64)]| {
+        cause(starts, knows_overlay, |path| {
             set.iter()
                 .find(|(name, _)| *name == path)
                 .map(|(_, value)| *value)
         })
     };
+    let told = |starts: bool, set: &[(&str, u64)]| with(starts, false, set);
     let usual = [(APPARMOR, 0), (CLONE, 1), (LIMIT, 60_000)];
     assert_eq!(told(false, &usual), BoxOutage::BackendFailed);
     assert_eq!(told(true, &usual), BoxOutage::NoOverlay);
     let restricted = [(APPARMOR, 1), (CLONE, 1)];
     assert_eq!(told(false, &restricted), BoxOutage::AppArmor);
     assert_eq!(told(true, &restricted), BoxOutage::OverlayNeedsBackend);
+    // It has the option already, so a newer one is no help.
+    assert_eq!(with(true, true, &restricted), BoxOutage::NoOverlay);
+    assert_eq!(with(false, true, &restricted), BoxOutage::AppArmor);
     assert_eq!(told(false, &[(LIMIT, 0)]), BoxOutage::NamespacesOff);
     assert_eq!(
         told(false, &[(CLONE, 0), (APPARMOR, 1)]),
