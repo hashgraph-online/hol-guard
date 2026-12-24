@@ -213,3 +213,26 @@ fn values_that_keep_doubling_keep_the_loop() {
     looped.push_str("; echo $n59; done");
     assert_eq!(unroll(&looped), None);
 }
+
+/// zsh reads `$n:P` as the file `n` leads to once its links are followed.
+#[test]
+fn a_name_with_a_modifier_behind_it_keeps_the_loop() {
+    for looped in [
+        r#"for p in safe; do n=$p; cat "$n:P"; done"#,
+        r#"for p in safe; do n=$p; cat $n:A; done"#,
+        r#"for p in safe; do n=$p; cat "$n:h"; done"#,
+        r#"for p in safe; do n=$p; cat "$n:s/safe/other/"; done"#,
+        r#"for p in safe; do cat "$p:P"; done"#,
+        r#"for p in safe; do cat $p:A; done"#,
+    ] {
+        assert_eq!(unroll(looped), None, "{looped}");
+    }
+    for looped in [
+        r#"for p in safe; do n=$p; echo "$n: done"; done"#,
+        r#"for p in safe; do n=$p; echo "${n}:P"; done"#,
+        r#"for p in safe; do n=$p; echo "$n:1"; done"#,
+        r#"for c in a1 b2; do git show $c:notes.md; done"#,
+    ] {
+        assert!(unroll(looped).is_some(), "{looped}");
+    }
+}

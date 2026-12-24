@@ -29,6 +29,16 @@ fn element_stores(after: &str) -> bool {
             .any(|(at, _)| stores(after[at + 1..].trim_start()))
 }
 
+/// Whether zsh reads the text after an unbraced name as a modifier of its
+/// value: in `cat "$n:P"` it opens the file a link leads to, not `n` with
+/// `:P` behind it. For the loop's own word, where `git show $c:notes.md` is
+/// everyday bash, only the modifiers that follow links count.
+pub(super) fn modified(after: &[(usize, char)], loop_word: bool) -> bool {
+    matches!(after, [(_, ':'), (_, next), ..]
+        if matches!(next, 'A' | 'P')
+            || !loop_word && (next.is_ascii_alphabetic() || *next == '&'))
+}
+
 /// Whether the shell reads an array element somewhere in `item`, so that a
 /// bracket there may open a subscript. In `awk -F'[<>]' '{print $3}' page=x`
 /// and `grep 'x[a-z]' notes.md` it belongs to text another program reads.

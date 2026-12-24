@@ -603,6 +603,9 @@ fn reference(
             format!("${ident}")
         });
     }
+    if !braced && subscript::modified(&chars[*i..], ident == name) {
+        return None;
+    }
     if ident != name {
         // Inside double quotes a `>` is text, so nothing after the read counts.
         let rest = if quoted { &[] } else { &chars[*i..] };
