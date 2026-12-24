@@ -2,7 +2,8 @@
 //! GitHub CLI read asks about.
 
 use super::{
-    basename, expands_nothing, git_read_ignores_shell_variable, github, prefix_values_pass,
+    basename, environment, expands_nothing, git, git_ignores_shell_variable,
+    git_read_ignores_shell_variable, github, prefix_values_pass,
 };
 use crate::CommandSegmentV1;
 
@@ -49,4 +50,70 @@ pub(super) fn github_ignores_shell_variable(name: &str) -> bool {
         || SCRIPT_PLACE_NAMES
             .split_ascii_whitespace()
             .any(|place| place == name)
+}
+
+/// Track whether preceding standalone assignments can affect a later command.
+pub(super) struct AssignmentSteering {
+    // Set once a list item assigns a non-inert shell variable, which every
+    // later command inherits when the session had already exported it.
+    assigned: bool,
+    git_blind: bool,
+    read_blind: bool,
+    github_blind: bool,
+}
+
+impl AssignmentSteering {
+    pub(super) fn new() -> Self {
+        Self {
+            assigned: false,
+            git_blind: true,
+            read_blind: true,
+            github_blind: true,
+        }
+    }
+
+    /// A later program retains the uncertainty of preceding assignments
+    /// unless its existing proof says it ignores every one.
+    pub(super) fn affects(&self, segment: &CommandSegmentV1) -> bool {
+        self.assigned
+            && !match basename(segment).as_str() {
+                "git" => {
+                    self.git_blind
+                        || self.read_blind && git::starts_no_user_program(&segment.arguments)
+                }
+                "gh" => self.github_blind,
+                _ => false,
+            }
+    }
+
+    /// Record a non-inert standalone assignment, including a quiet setting.
+    pub(super) fn record(&mut self, segment: &CommandSegmentV1, quiet: bool) {
+        // Quieting the setting itself does not make this exported
+        // environment change invisible to every later program.
+        self.assigned = true;
+        // Git's own settings, proxy names and shell state remain steering.
+        self.git_blind &= segment
+            .environment_names
+            .iter()
+            .all(|name| git_ignores_shell_variable(name));
+        // A hook or credential helper reads arbitrary names, so the broader
+        // name proof is usable only before reads that start neither.
+        self.read_blind &= segment
+            .environment_names
+            .iter()
+            .all(|name| git_read_ignores_shell_variable(name));
+        // GH_PAGER is the GitHub CLI's own quiet pager setting.
+        // Other programs may use these names to choose their editor,
+        // pager or another user program, so retain their uncertainty.
+        let github_quiet = quiet
+            && segment
+                .environment_names
+                .iter()
+                .all(|name| name == "GH_PAGER" || environment::inert_environment_name(name));
+        self.github_blind &= github_quiet
+            || segment
+                .environment_names
+                .iter()
+                .all(|name| github_ignores_shell_variable(name));
+    }
 }

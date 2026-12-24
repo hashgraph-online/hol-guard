@@ -509,34 +509,10 @@ pub(crate) fn compatibility_observations_in(
     // Native proofs run a segment after a verified leading `cd` in the
     // directory it enters, so their results are looked up there too.
     let entered = git_entered::Entered::new(command, context);
-    // Set once a list item assigns a non-inert shell variable, which every
-    // later command inherits when the session had already exported it.
-    let mut assigned = false;
-    // Whether every such list item named only a lowercase shell variable that
-    // Git never reads (`dir=`, `out_dir=`). Git's own settings, the proxy
-    // names curl reads and the names a shell ties to its state stay steering.
-    let mut git_blind = true;
-    // The same, also counting a plain capitalised name (`REF=`). One the
-    // session already exported reaches every hook and credential helper Git
-    // starts, which read any name they like, so it is ignored only before a
-    // Git read that starts neither.
-    let mut read_blind = true;
-    let mut github_blind = true;
+    let mut steering = quiet_settings::AssignmentSteering::new();
     for (index, segment) in command.segments.iter().enumerate() {
         deadline_check(deadline)?;
-        // The GitHub CLI reads its own settings under capitalised names of
-        // their own family, so it never sees a plain name (`n=11`, `PR=11`).
-        // `PR=11 gh pr view` and `export PR=11; gh pr view` are read that way
-        // already. Without this the weaker `PR=11; gh pr view` stays uncertain,
-        // and a permission with no rule turns that into a block no approval
-        // can answer.
-        if assigned
-            && !match basename(segment).as_str() {
-                "git" => git_blind || read_blind && git::starts_no_user_program(&segment.arguments),
-                "gh" => github_blind,
-                _ => false,
-            }
-        {
+        if steering.affects(segment) {
             steered.push(index);
         }
         let quiet = quiet_settings::sets_quiet_variables(segment);
@@ -570,28 +546,16 @@ pub(crate) fn compatibility_observations_in(
         // The commit identity only names who Git records; it steers no other
         // program.
         let git = basename(segment) == "git";
-        if !quiet
-            && segment.environment_names.iter().any(|name| {
-                !(environment::inert_environment_name(name)
-                    || git && environment::git_identity_environment_name(name)
-                    || name == "GH_REPO" && quiet_settings::names_repository_to_read(segment))
-            })
-        {
-            steered.push(index);
+        if segment.environment_names.iter().any(|name| {
+            !(environment::inert_environment_name(name)
+                || git && environment::git_identity_environment_name(name)
+                || name == "GH_REPO" && quiet_settings::names_repository_to_read(segment))
+        }) {
+            if !quiet {
+                steered.push(index);
+            }
             if segment.executable.is_none() {
-                assigned = true;
-                git_blind &= segment
-                    .environment_names
-                    .iter()
-                    .all(|name| git_ignores_shell_variable(name));
-                read_blind &= segment
-                    .environment_names
-                    .iter()
-                    .all(|name| git_read_ignores_shell_variable(name));
-                github_blind &= segment
-                    .environment_names
-                    .iter()
-                    .all(|name| quiet_settings::github_ignores_shell_variable(name));
+                steering.record(segment, quiet);
             }
         }
         // A trailing `2>&1` only joins stderr to the segment's own stdout. It
