@@ -2,7 +2,7 @@
 
 use guard_contracts::PreToolResultV1;
 
-const REVIEW_CODE: &str = "native_shell_deferred_text_review";
+pub(super) const REVIEW_CODE: &str = "native_shell_deferred_text_review";
 const REVIEW_REASON: &str =
     "HOL Guard requires review because this command gives the shell text to run \
      later (`trap`, `alias` or a callback option) that cannot be checked in advance. Run that \
@@ -10,6 +10,11 @@ const REVIEW_REASON: &str =
 pub(super) const CONFLICT_CODE: &str = "native_shell_deferred_text_containment_conflict";
 const CONFLICT_REASON: &str = "HOL Guard blocked this command because its deferred shell text \
      cannot be checked under the mandatory containment floor. Run the deferred step separately.";
+const EXTENSION_TIMEOUT: &str = "native_command_extension_evaluation_timed_out";
+const CONTAINMENT_TIMEOUT: &str = "native_shell_deferred_text_containment_timed_out";
+const TIMEOUT_REASON: &str = "HOL Guard blocked this command because checking its deferred shell \
+     text ran out of time under mandatory containment. Retry the same command when the check \
+     can finish.";
 
 const REVIEW: usize = 2;
 const REAPPROVAL: usize = 3;
@@ -50,13 +55,27 @@ pub(super) fn compose(
 ) -> PreToolResultV1 {
     let old = strictness(&raw);
     let new = strictness(&judged);
+    if old == SANDBOXED && new == REVIEW && judged.reason_code == EXTENSION_TIMEOUT {
+        let mut denied = containment_conflict(raw);
+        denied.reason_code = CONTAINMENT_TIMEOUT.into();
+        denied.reason = TIMEOUT_REASON.into();
+        return denied;
+    }
+    // A later real review conflict is not just a spent budget. Keep it final.
+    if raw.reason_code == CONTAINMENT_TIMEOUT
+        && matches!(new, REVIEW | REAPPROVAL)
+        && judged.reason_code != EXTENSION_TIMEOUT
+    {
+        return containment_conflict(raw);
+    }
     if (old == SANDBOXED && matches!(new, REVIEW | REAPPROVAL))
         || (new == SANDBOXED && matches!(old, REVIEW | REAPPROVAL))
         || (new == SANDBOXED && old < SANDBOXED && !launches)
     {
         return containment_conflict(raw);
     }
-    if new <= old && !(raw.reason_code == CONFLICT_CODE && judged.minimum_action == "block") {
+    let deferred_refusal = matches!(raw.reason_code.as_str(), CONFLICT_CODE | CONTAINMENT_TIMEOUT);
+    if new <= old && !(deferred_refusal && judged.minimum_action == "block") {
         return raw;
     }
     // Keep the original action identity, not that of a projected command.
@@ -144,6 +163,34 @@ mod tests {
             assert_eq!(result.minimum_action, "review");
             assert_eq!(result.reason_code, REVIEW_CODE);
         }
+    }
+
+    #[test]
+    fn projection_timeout_preserves_a_terminal_floor_and_cannot_mask_a_real_refusal() {
+        let timed_out = || {
+            compose(
+                verdict("sandbox-required", "raw-sandbox"),
+                verdict("review", EXTENSION_TIMEOUT),
+                false,
+            )
+        };
+        assert_hard(&timed_out(), CONTAINMENT_TIMEOUT);
+        assert_hard(
+            &compose(timed_out(), verdict("block", "later-hard"), false),
+            "later-hard",
+        );
+        assert_hard(
+            &compose(timed_out(), verdict("review", "later-review"), false),
+            CONFLICT_CODE,
+        );
+        assert_hard(
+            &compose(
+                verdict("block", "raw-hard"),
+                verdict("review", EXTENSION_TIMEOUT),
+                false,
+            ),
+            "raw-hard",
+        );
     }
 
     #[test]

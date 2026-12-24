@@ -325,7 +325,7 @@ fn a_brace_list_that_spells_a_trap_is_read_as_the_shell_reads_it() {
     }
     assert_ne!(
         project.reason("tr{a,}p 'cat .git/config' EXIT; ls"),
-        super::REASON_CODE
+        super::floor::REVIEW_CODE
     );
 }
 
