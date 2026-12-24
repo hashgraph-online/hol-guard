@@ -1,0 +1,339 @@
+use super::{call, finished_run, proposal, state_of, store};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+fn verify(connection: &Connection) -> Value {
+    connection.execute_batch("BEGIN IMMEDIATE").expect("begin");
+    let result = call(
+        connection,
+        "verify_workspace_fix_proposals",
+        json!({"codebase_key": "c", "worktree_key": "w", "now_ms": 40}),
+    )
+    .expect("verification");
+    connection.execute_batch("COMMIT").expect("commit");
+    result
+}
+
+fn assessed(connection: &Connection, id: &str, finished: i64, coverage: Value, findings: Value) {
+    finished_run(connection, id, finished);
+    connection
+        .execute(
+            "update workspace_assessment_runs set coverage_json = ?1, findings_json = ?2, \
+             started_at_ms = 10 where run_id = ?3",
+            rusqlite::params![coverage.to_string(), findings.to_string(), id],
+        )
+        .expect("assessment");
+}
+
+fn complete() -> Value {
+    json!({"detectors": {"supply_chain": "complete"}, "reasons": ["detector_not_run:secrets"]})
+}
+
+#[test]
+fn native_verification_is_scoped_and_uses_the_newest_fully_assessed_run() {
+    let connection = store();
+    proposal(&connection, "fixed", "applied", 1, "");
+    proposal(&connection, "still", "still_present", 1, "");
+    proposal(&connection, "future", "applied", 20, "");
+    proposal(&connection, "prepared", "prepared", 1, "");
+    proposal(&connection, "other", "applied", 1, "");
+    connection
+        .execute(
+            "update workspace_fix_proposals set worktree_key = 'other' where proposal_id = 'other'",
+            [],
+        )
+        .expect("other worktree");
+    connection
+        .execute(
+            "update workspace_fix_proposals set package_name = 'other-pkg' where proposal_id = 'still'",
+            [],
+        )
+        .expect("other package");
+    assert_eq!(verify(&connection), Value::Bool(true));
+    assert_eq!(state_of(&connection, "fixed").0, "applied");
+
+    // A partial supply-chain run cannot prove the finding is gone.
+    assessed(
+        &connection,
+        "partial",
+        15,
+        json!({"detectors":{"supply_chain":"incomplete"},"reasons":[]}),
+        json!([]),
+    );
+    assert_eq!(verify(&connection), Value::Bool(true));
+    assert_eq!(state_of(&connection, "fixed").0, "applied");
+
+    assessed(&connection, "older", 20, complete(), json!([]));
+    // At the same completion millisecond the newest rowid decides, not its
+    // lexical id. The still-present proposal keeps its exact advisory match.
+    assessed(
+        &connection,
+        "newer",
+        20,
+        complete(),
+        json!([{
+            "ecosystem": "npm", "package_name": "other-pkg",
+            "package_version": "1.0.0", "advisory_ids": ["GHSA-1"]
+        }]),
+    );
+    assert_eq!(verify(&connection), Value::Bool(true));
+    assert_eq!(
+        state_of(&connection, "fixed"),
+        ("verified_fixed".to_owned(), Some("newer".to_owned()))
+    );
+    assert_eq!(
+        state_of(&connection, "still"),
+        ("still_present".to_owned(), Some("newer".to_owned()))
+    );
+    assert_eq!(
+        state_of(&connection, "future"),
+        ("applied".to_owned(), None)
+    );
+    assert_eq!(
+        state_of(&connection, "prepared"),
+        ("prepared".to_owned(), None)
+    );
+    assert_eq!(state_of(&connection, "other"), ("applied".to_owned(), None));
+    assert_eq!(verify(&connection), Value::Bool(true));
+}
+
+#[test]
+fn an_oversized_native_verification_refuses_before_mutating_any_row() {
+    let connection = store();
+    for index in 0..4097 {
+        proposal(&connection, &format!("p{index:05}"), "applied", 1, "");
+    }
+    assessed(&connection, "newer", 20, complete(), json!([]));
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "p00000"),
+        ("applied".to_owned(), None)
+    );
+    assert_eq!(
+        state_of(&connection, "p04096"),
+        ("applied".to_owned(), None)
+    );
+}
+
+#[test]
+fn expensive_verification_preserves_the_legacy_path_without_partial_settlement() {
+    let connection = store();
+    for index in 0..600 {
+        proposal(&connection, &format!("p{index:05}"), "applied", 1, "");
+    }
+    let findings = vec![json!({"ecosystem":"npm","package_name":"unrelated"}); 500];
+    assessed(&connection, "newer", 20, complete(), Value::Array(findings));
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "p00000"),
+        ("applied".to_owned(), None)
+    );
+    assert_eq!(
+        state_of(&connection, "p00599"),
+        ("applied".to_owned(), None)
+    );
+}
+
+#[test]
+fn a_malformed_full_run_row_never_settles_a_proposal() {
+    let connection = store();
+    proposal(&connection, "pending", "applied", 1, "");
+    assessed(&connection, "newer", 20, complete(), json!([]));
+    // SQLite INTEGER affinity can still store a fractional REAL. The prior
+    // Python row decoder refuses the full row before reading the verdict.
+    connection
+        .execute(
+            "update workspace_assessment_runs set dirty_generation = 0.5",
+            [],
+        )
+        .expect("malformed generation");
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "pending"),
+        ("applied".to_owned(), None)
+    );
+}
+
+#[test]
+fn nested_id_comparisons_are_bounded_before_any_settlement() {
+    let connection = store();
+    let proposal_ids: Vec<_> = (0..50).map(|i| format!("old-{i:02}")).collect();
+    let finding_ids: Vec<_> = (0..50).map(|i| format!("new-{i:02}")).collect();
+    for index in 0..100 {
+        proposal(&connection, &format!("p{index:05}"), "applied", 1, "");
+    }
+    connection
+        .execute(
+            "update workspace_fix_proposals set advisory_ids_json = ?1",
+            [json!(proposal_ids).to_string()],
+        )
+        .expect("proposal id lists");
+    let findings = vec![
+        json!({
+            "ecosystem":"npm", "package_name":"left-pad", "package_version":"1.3.0",
+            "advisory_ids":finding_ids,
+        });
+        100
+    ];
+    assessed(&connection, "newer", 20, complete(), Value::Array(findings));
+    // 10,000 row pairs are below the old pair cap, but 25 million ID
+    // comparisons are not safe while a writer blocks the store.
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "p00000"),
+        ("applied".to_owned(), None)
+    );
+    assert_eq!(
+        state_of(&connection, "p00099"),
+        ("applied".to_owned(), None)
+    );
+}
+
+#[test]
+fn native_writer_uses_limited_scope_indexes_without_a_sort() {
+    let connection = store();
+    for (query, index) in [
+        (
+            super::super::verify::RUN_SCOPE_SQL,
+            "workspace_assessment_recent",
+        ),
+        (
+            super::super::verify::PROPOSAL_SCOPE_SQL,
+            "workspace_fix_proposals_recent",
+        ),
+        (
+            super::super::verify::PROPOSALS_SQL,
+            "workspace_fix_proposals_recent",
+        ),
+    ] {
+        let sql = format!("explain query plan {query}");
+        let mut statement = connection.prepare(&sql).expect("query plan");
+        let plan = statement
+            .query_map(rusqlite::params!["c", "w", 4097], |row| {
+                row.get::<_, String>(3)
+            })
+            .expect("query plan rows")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("query plan text");
+        assert!(
+            plan.iter().any(|entry| entry.contains("SEARCH")
+                && entry.contains(index)
+                && entry.contains("codebase_key=? AND worktree_key=?")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|entry| entry.contains("TEMP B-TREE")),
+            "{plan:?}"
+        );
+    }
+}
+
+#[test]
+fn a_long_noneligible_history_also_defers_before_writing() {
+    let connection = store();
+    for index in 0..4097 {
+        proposal(
+            &connection,
+            &format!("history{index:05}"),
+            "prepared",
+            1,
+            "",
+        );
+    }
+    proposal(&connection, "eligible", "applied", 1, "");
+    assessed(&connection, "newer", 20, complete(), json!([]));
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "eligible"),
+        ("applied".to_owned(), None)
+    );
+}
+
+#[test]
+fn a_missing_or_wrong_scope_index_defers_without_mutation() {
+    let connection = store();
+    proposal(&connection, "eligible", "applied", 1, "");
+    assessed(&connection, "newer", 20, complete(), json!([]));
+    connection
+        .execute_batch("drop index workspace_fix_proposals_recent")
+        .expect("drop");
+    assert_eq!(verify(&connection), Value::Bool(false));
+    connection
+        .execute_batch(
+            "create index workspace_fix_proposals_recent on workspace_fix_proposals (state)",
+        )
+        .expect("wrong index");
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "eligible"),
+        ("applied".to_owned(), None)
+    );
+}
+
+#[test]
+fn a_long_assessed_run_history_defers_before_either_newest_sort() {
+    let connection = store();
+    proposal(&connection, "pending", "applied", 1, "");
+    for index in 0..4097 {
+        finished_run(&connection, &format!("r{index:05}"), 20);
+    }
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "pending"),
+        ("applied".to_owned(), None)
+    );
+}
+
+#[test]
+fn excluded_proposal_fields_are_not_decoded_by_the_bounded_writer() {
+    let connection = store();
+    proposal(&connection, "prepared", "prepared", 1, "");
+    proposal(&connection, "pending", "applied", 1, "");
+    connection
+        .execute(
+            "update workspace_fix_proposals set advisory_ids_json = x'ff'
+                  where proposal_id = 'prepared'",
+            [],
+        )
+        .expect("malformed excluded row");
+    assessed(&connection, "newer", 20, complete(), json!([]));
+    assert_eq!(verify(&connection), Value::Bool(true));
+    assert_eq!(
+        state_of(&connection, "prepared"),
+        ("prepared".to_owned(), None)
+    );
+    assert_eq!(
+        state_of(&connection, "pending"),
+        ("verified_fixed".to_owned(), Some("newer".to_owned()))
+    );
+}
+
+#[test]
+fn frame_limit_defers_large_eligible_rows_before_settlement() {
+    let connection = store();
+    // Fewer than MAX_ROWS and no findings to compare. Only the canonical
+    // row-byte budget can stop this proposal set. The SQL query streams
+    // eligible rows without a temporary B-tree and never projects all of
+    // them before the bound.
+    let ids = vec!["x".repeat(1000); 16];
+    let encoded = json!(ids).to_string();
+    for index in 0..300 {
+        proposal(&connection, &format!("p{index:05}"), "applied", 1, "");
+    }
+    connection
+        .execute(
+            "update workspace_fix_proposals set advisory_ids_json = ?1, rule_ids_json = ?1",
+            [encoded],
+        )
+        .expect("large synthetic ID fields");
+    assessed(&connection, "newer", 20, complete(), json!([]));
+    assert_eq!(verify(&connection), Value::Bool(false));
+    assert_eq!(
+        state_of(&connection, "p00000"),
+        ("applied".to_owned(), None)
+    );
+    assert_eq!(
+        state_of(&connection, "p00299"),
+        ("applied".to_owned(), None)
+    );
+}

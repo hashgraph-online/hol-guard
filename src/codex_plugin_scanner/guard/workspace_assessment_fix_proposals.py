@@ -31,6 +31,7 @@ from typing import Any, Final
 
 from . import native_workspace_fix as native
 from . import workspace_assessment_store as assessments
+from .native_context import _native_runtime_status_memo
 from .store_workspace_assessment_schema import MAX_FIX_DIFF_BYTES
 from .workspace_assessment_worker import queue_manual_run
 from .workspace_fix_proposal_pages import native_pages as _pages
@@ -54,6 +55,7 @@ _ROOT_UNAVAILABLE: Final = frozenset(
 _MAX_FIELD_CHARS: Final = 128
 # Newer runs finishing during each native call can only delay settling.
 _VERIFY_ATTEMPTS: Final = 3
+_VERIFY_STORE_FEATURE: Final = "workspace-fix-verification-store-v1"
 _VERIFY_RUN_KEYS: Final = ("run_id", "snapshot_digest", "started_at_ms", "coverage", "findings")
 _VERIFY_PROPOSAL_KEYS: Final = (
     "proposal_id",
@@ -225,12 +227,34 @@ def verify_proposals(store: Any, keys: assessments.WorktreeKeys, *, now_ms: int)
     native runtime decides each verdict: a run that cannot vouch for the whole
     supply-chain input leaves a proposal as it is, and nothing but such a run
     can mark one fixed. An unavailable native runtime also changes nothing.
-    A run that finishes while the native runtime answers is consulted next.
+    The current store selects and settles the latest run in one transaction.
+    The prior compatibility path retries if a newer run finishes between calls.
     """
 
+    if _native_verification_available():
+        settled = store._native_store_call("verify_workspace_fix_proposals", {**_key_args(keys), "now_ms": now_ms})
+        if settled is True:
+            return
+        if settled is not False:
+            raise RuntimeError("native verify_workspace_fix_proposals returned no answer")
+        # False proves no proposal mutation: the native owner hit a bound
+        # or the foreign resident gave an exact bound unknown-method refusal.
+        # Older-runtime selection before dispatch also permits compatibility;
+        # uncertain transport never retries.
     for _ in range(_VERIFY_ATTEMPTS):
         if _settle_against_newest(store, keys, now_ms=now_ms):
             return
+
+
+def _native_verification_available() -> bool:
+    status = _native_runtime_status_memo()
+    return bool(
+        status.available
+        and status.compatible
+        and status.identity is not None
+        and status.capabilities is not None
+        and _VERIFY_STORE_FEATURE in status.capabilities.features
+    )
 
 
 def _settle_against_newest(store: Any, keys: assessments.WorktreeKeys, *, now_ms: int) -> bool:

@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
-
+from codex_plugin_scanner.guard import workspace_assessment_fix_proposals as fixes
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
 from codex_plugin_scanner.guard.store import GuardStore
 
@@ -164,3 +164,19 @@ def get_run(store: GuardStore, run_id: str) -> dict[str, object] | None:
     run["coverage"] = json.loads(str(run["coverage"]))
     run["findings"] = json.loads(str(run["findings"]))
     return run
+
+
+NOW = T0 + 10_000
+
+
+def prepared_fixture(tmp_path: Path, *, spec: str | None = None, finding_overrides: dict[str, object] | None = None):
+    root = tmp_path / "work"
+    text = MANIFEST if spec is None else f'{{"dependencies": {{"minimist": "{spec}"}}}}'
+    manifest = write_manifest(root, text)
+    store = seeded_store(tmp_path, root)
+    assess(store, snapshot="before", at=T0 + 100, findings=[finding(**(finding_overrides or {}))])
+    return store, root, manifest
+
+
+def prepare_fixture(store, **kwargs):
+    return fixes.prepare(store, KEYS, FINDING_ID, now_ms=NOW, **kwargs)

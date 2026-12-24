@@ -13,9 +13,8 @@ from contextlib import closing
 from pathlib import Path
 from zipfile import ZipFile
 
-import pytest
-
 import codex_plugin_scanner
+import pytest
 from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.runtime import surface_server as surface
@@ -100,6 +99,126 @@ def _state(store: GuardStore):
                 ("guard_client_attachments", "client_id"),
             )
         )
+
+
+def test_installed_workspace_fix_verification_uses_current_transaction_or_pinned_prior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections.abc import Mapping
+    from typing import Any
+
+    from codex_plugin_scanner.guard import native_runner_authority as runner
+    from codex_plugin_scanner.guard import workspace_assessment_fix_proposals as fixes
+    from tests.workspace_fix_support import FINDING_ID, KEYS, T0, assess, finding, seeded_store
+
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    assert Path(fixes.__file__).resolve().is_relative_to(package)
+    with ZipFile(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]) as archive:
+        assert Path(fixes.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/workspace_assessment_fix_proposals.py"
+        )
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    assert (fixes._VERIFY_STORE_FEATURE in status.capabilities.features) == (kind == "current")
+    assert fixes._native_verification_available() == (kind == "current")
+
+    root = tmp_path / "worktree"
+    root.mkdir()
+    store = seeded_store(tmp_path, root)
+    source_run = assess(store, snapshot="before", at=T0 + 100, findings=[finding()])
+    # Seed an already applied proposal through the real prior/current store
+    # methods. This fixture isolates verification from platform-specific
+    # file replacement; the prepare/apply integration tests retain that check.
+    run = store._native_store_call(
+        "latest_workspace_assessment_run",
+        {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key},
+    )
+    assert run["run_id"] == source_run
+    [proposal] = fixes._store_prepared(
+        store,
+        KEYS,
+        FINDING_ID,
+        run,
+        [
+            {
+                "manifest_path": "package.json",
+                "base_sha256": "b" * 64,
+                "new_sha256": "n" * 64,
+                "diff": "synthetic diff",
+                "edits": [
+                    {
+                        "section": "dependencies",
+                        "start": 1,
+                        "end": 2,
+                        "from_spec": "1.2.0",
+                        "to_spec": "1.2.9",
+                    }
+                ],
+            }
+        ],
+        {
+            "ecosystem": "npm",
+            "package_name": "minimist",
+            "fix_version": "1.2.9",
+            "advisory_ids": ["GHSA-demo-0001"],
+            "rule_ids": ["known-malicious"],
+        },
+        now_ms=T0 + 200,
+    )
+    proposal_id = str(proposal["proposal_id"])
+    fixes._set_state(store, proposal_id, "applied", now_ms=T0 + 300, applied=True)
+
+    store_calls: list[str] = []
+    authority_calls: list[str] = []
+    real_store = store._native_store_call
+    real_authority = runner.native_runner_authority
+
+    def observe_store(method: str, args: Mapping[str, object], **kwargs: Any) -> Any:
+        store_calls.append(method)
+        return real_store(method, args, **kwargs)
+
+    def observe_authority(operation: str, args: Mapping[str, Any], **kwargs: Any) -> Any:
+        authority_calls.append(operation)
+        return real_authority(operation, args, **kwargs)
+
+    def verify(now: int, state: str, run_id: str | None) -> None:
+        store_calls.clear()
+        authority_calls.clear()
+        with monkeypatch.context() as patches:
+            patches.setattr(store, "_native_store_call", observe_store)
+            patches.setattr(runner, "native_runner_authority", observe_authority)
+            fixes.verify_proposals(store, KEYS, now_ms=now)
+        if kind == "current":
+            assert store_calls == ["verify_workspace_fix_proposals"]
+            assert authority_calls == []
+        else:
+            assert store_calls == [
+                "latest_workspace_assessment_run",
+                "list_workspace_fix_proposals_to_verify",
+                "settle_workspace_fix_proposals",
+            ]
+            assert authority_calls == ["workspace_fix_verify"]
+        [listed] = fixes.list_proposals(store, KEYS, now_ms=now)
+        assert listed["proposal_id"] == proposal_id and listed["state"] == state
+        assert listed["verification_run_id"] == run_id
+        assert listed["verified_at_ms"] == (now if run_id is not None else None)
+        assert listed["diff"] is None
+
+    assess(
+        store,
+        snapshot="partial",
+        at=T0 + 400,
+        findings=[],
+        coverage={"detectors": {"supply_chain": "incomplete"}, "reasons": ["supply_chain_incomplete"]},
+    )
+    verify(T0 + 500, "applied", None)
+    still = assess(store, snapshot="still", at=T0 + 600, findings=[finding()])
+    verify(T0 + 700, "still_present", still)
+    fixed = assess(store, snapshot="fixed", at=T0 + 800, findings=[])
+    verify(T0 + 900, "verified_fixed", fixed)
+    assert _selected_identity(kind) == selected
 
 
 def test_installed_surface_reads_match_legacy_without_switching_runtime(tmp_path: Path) -> None:

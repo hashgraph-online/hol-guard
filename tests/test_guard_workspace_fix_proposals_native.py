@@ -8,7 +8,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from codex_plugin_scanner.guard import workspace_assessment_fix_proposals as fixes
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
 
@@ -247,3 +246,58 @@ def test_verdicts_are_settled_by_the_native_store(monkeypatch: pytest.MonkeyPatc
             "prior_verification_run_id": None,
         }
     ]
+
+
+@pytest.mark.parametrize("answer", [True, False, None, 1])
+def test_single_transaction_verification_dispatch(monkeypatch: pytest.MonkeyPatch, answer: object) -> None:
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
+    legacy: list[str] = []
+
+    def old(*_args: object, **_kwargs: object) -> bool:
+        legacy.append("old")
+        return True
+
+    monkeypatch.setattr(fixes, "_settle_against_newest", old)
+    store = _Store([answer])
+    if answer is True or answer is False:
+        fixes.verify_proposals(store, KEYS, now_ms=40)
+    else:
+        with pytest.raises(RuntimeError, match="verify_workspace_fix_proposals"):
+            fixes.verify_proposals(store, KEYS, now_ms=40)
+    assert store.calls == [
+        (
+            "verify_workspace_fix_proposals",
+            {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key, "now_ms": 40},
+        )
+    ]
+    assert legacy == (["old"] if answer is False else [])
+
+
+def test_older_verifier_remains_available_before_dispatch(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: False)
+    legacy: list[str] = []
+
+    def old(*_args: object, **_kwargs: object) -> bool:
+        legacy.append("old")
+        return True
+
+    monkeypatch.setattr(fixes, "_settle_against_newest", old)
+    store = _Store([])
+    fixes.verify_proposals(store, KEYS, now_ms=40)
+    assert store.calls == []
+    assert legacy == ["old"]
+
+
+def test_lost_verification_reply_never_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
+
+    def denied(*_args: object, **_kwargs: object) -> bool:
+        raise AssertionError("uncertain native mutation must not retry")
+
+    class _LostStore:
+        def _native_store_call(self, *_args: object, **_kwargs: object) -> object:
+            raise TimeoutError("reply lost")
+
+    monkeypatch.setattr(fixes, "_settle_against_newest", denied)
+    with pytest.raises(TimeoutError, match="reply lost"):
+        fixes.verify_proposals(_LostStore(), KEYS, now_ms=40)

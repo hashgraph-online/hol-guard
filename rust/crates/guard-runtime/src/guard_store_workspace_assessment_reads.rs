@@ -198,6 +198,17 @@ fn run_cursor(before: &Value, latest: bool) -> StoreResult<(Value, Value, Option
     Ok((created.clone(), run_id.clone(), saw))
 }
 
+// The native verification writer first selects the newest run using only
+// its id and bounded scope. Fetch large coverage/findings JSON from the
+// selected primary-key row, not from every historical candidate.
+pub(super) fn assessed_by_id_sql() -> String {
+    format!(
+        "select {RUN_COLUMNS}, r.findings_json from workspace_assessment_runs r \
+         where r.run_id = ? and r.codebase_key = ? and r.worktree_key = ? \
+           and r.state in ('completed', 'partial')"
+    )
+}
+
 /// `latest_assessed_run(keys)`: the newest completed or partial run of one
 /// worktree, with its stored findings text, or `null`. Runs finished in the
 /// same millisecond keep the order they were queued in.

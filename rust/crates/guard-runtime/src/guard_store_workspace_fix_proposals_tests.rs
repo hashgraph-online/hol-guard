@@ -17,8 +17,14 @@ create table workspace_assessment_state (
 );
 create table workspace_assessment_runs (
     run_id text not null primary key, codebase_key text not null, worktree_key text not null,
-    state text not null, finished_at_ms integer
+    state text not null, finished_at_ms integer,
+    snapshot_digest text not null default 'd1', started_at_ms integer not null default 10,
+    kind text not null default 'verification', trigger_kind text not null default 'fix_verification',
+    dirty_generation integer not null default 1, created_at_ms integer not null default 1,
+    error_code text, coverage_json text not null default '{}', findings_json text not null default '[]'
 );
+create index workspace_assessment_recent
+    on workspace_assessment_runs (codebase_key, worktree_key, created_at_ms desc);
 create table workspace_fix_proposals (
     proposal_id text not null primary key, codebase_key text not null, worktree_key text not null,
     finding_id text not null, ecosystem text not null, package_name text not null,
@@ -29,6 +35,8 @@ create table workspace_fix_proposals (
     updated_at_ms integer not null check (updated_at_ms >= created_at_ms),
     applied_at_ms integer, verified_at_ms integer, verification_run_id text
 );
+create index workspace_fix_proposals_recent
+    on workspace_fix_proposals (codebase_key, worktree_key, created_at_ms desc);
 ";
 
 fn store() -> Connection {
@@ -65,7 +73,8 @@ fn proposal(connection: &Connection, id: &str, state: &str, created: i64, diff: 
 fn finished_run(connection: &Connection, run_id: &str, finished: i64) {
     connection
         .execute(
-            "insert into workspace_assessment_runs values (?1, 'c', 'w', 'completed', ?2)",
+            "insert into workspace_assessment_runs (run_id, codebase_key, worktree_key, state, finished_at_ms) \
+             values (?1, 'c', 'w', 'completed', ?2)",
             rusqlite::params![run_id, finished],
         )
         .expect("run");
@@ -83,12 +92,14 @@ fn state_of(connection: &Connection, id: &str) -> (String, Option<String>) {
 
 #[test]
 fn every_method_is_routed_with_its_transaction_kind() {
+    assert!(crate::resident_op_features::RESIDENT_OP_FEATURES.contains(&super::VERIFY_FEATURE));
     for (method, kind) in [
         ("workspace_assessment_worktree_root", Kind::Read),
         ("list_workspace_fix_proposals", Kind::Read),
         ("get_workspace_fix_proposal", Kind::Read),
         ("list_workspace_fix_proposals_to_verify", Kind::Read),
         ("settle_workspace_fix_proposals", Kind::Write),
+        ("verify_workspace_fix_proposals", Kind::Write),
         ("store_prepared_workspace_fix_proposals", Kind::Write),
         ("set_workspace_fix_proposal_state", Kind::Write),
     ] {
@@ -420,3 +431,6 @@ fn only_a_prepared_proposal_changes_state() {
     assert_eq!(applied, ("applied".to_owned(), Some(9)));
     assert_eq!(state_of(&connection, "b").0, "stale");
 }
+
+#[path = "guard_store_workspace_fix_verify_tests.rs"]
+mod verify;

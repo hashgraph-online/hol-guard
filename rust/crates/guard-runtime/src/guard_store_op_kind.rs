@@ -361,6 +361,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "record_repair_self_check"
         | "commit_workspace_assessment_sent"
         | "settle_workspace_fix_proposals"
+        | "verify_workspace_fix_proposals"
         | "store_prepared_workspace_fix_proposals"
         | "set_workspace_fix_proposal_state"
         | "record_policy_bundle_failure_ack"
