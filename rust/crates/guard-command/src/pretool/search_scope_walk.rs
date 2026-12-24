@@ -57,29 +57,51 @@ const MAX_NESTED_REPOSITORIES: usize = 8;
 
 /// Locate the enclosing repository so its `.gitignore` files apply, as
 /// ripgrep honors them only inside a Git repository.
-fn repository_root(root: &Path) -> Option<PathBuf> {
-    root.ancestors()
-        .take(MAX_ANCESTORS)
-        .find(|directory| std::fs::symlink_metadata(directory.join(".git")).is_ok())
-        .map(Path::to_path_buf)
+fn check_clock(stop: Option<Instant>) -> Result<(), ScopeUnproven> {
+    if out_of_time(stop) {
+        return Err(ScopeUnproven);
+    }
+    Ok(())
+}
+
+fn repository_root(root: &Path, stop: Option<Instant>) -> Result<Option<PathBuf>, ScopeUnproven> {
+    for directory in root.ancestors().take(MAX_ANCESTORS) {
+        check_clock(stop)?;
+        if std::fs::symlink_metadata(directory.join(".git")).is_ok() {
+            check_clock(stop)?;
+            return Ok(Some(directory.to_path_buf()));
+        }
+    }
+    check_clock(stop)?;
+    Ok(None)
 }
 
 /// `.ignore` and `.rgignore` rules from every ancestor above the search
 /// root, outermost first. ripgrep reads these with or without a repository.
-fn ancestor_custom_rules(root: &Path, tiers: &mut IgnoreTiers) -> Result<(), ScopeUnproven> {
+fn ancestor_custom_rules(
+    root: &Path,
+    tiers: &mut IgnoreTiers,
+    stop: Option<Instant>,
+) -> Result<(), ScopeUnproven> {
     let ancestors: Vec<&Path> = root.ancestors().skip(1).take(MAX_ANCESTORS).collect();
     if root.ancestors().skip(1).nth(MAX_ANCESTORS).is_some() {
         return Err(ScopeUnproven);
     }
     for directory in ancestors.into_iter().rev() {
+        check_clock(stop)?;
         load_custom_rules(directory, tiers)?;
     }
-    Ok(())
+    check_clock(stop)
 }
 
 /// Repository exclude rules and `.gitignore` files from the repository root
 /// down to the search root's parent.
-fn ancestor_git_rules(root: &Path, repository: &Path) -> Result<Vec<IgnoreRule>, ScopeUnproven> {
+fn ancestor_git_rules(
+    root: &Path,
+    repository: &Path,
+    stop: Option<Instant>,
+) -> Result<Vec<IgnoreRule>, ScopeUnproven> {
+    check_clock(stop)?;
     let mut rules = Vec::new();
     let git_directory = repository.join(".git");
     if std::fs::symlink_metadata(&git_directory).is_ok_and(|metadata| metadata.is_dir()) {
@@ -97,9 +119,11 @@ fn ancestor_git_rules(root: &Path, repository: &Path) -> Result<Vec<IgnoreRule>,
         .collect();
     chain.reverse();
     for directory in chain {
+        check_clock(stop)?;
         let base = slash_path(directory).ok_or(ScopeUnproven)?;
         load_ignore_file(&directory.join(".gitignore"), &base, &mut rules)?;
     }
+    check_clock(stop)?;
     Ok(rules)
 }
 
@@ -322,25 +346,27 @@ fn walk_scope_inner(
     entries: Option<usize>,
     budget: Option<Instant>,
 ) -> Result<(), ScopeUnproven> {
-    let repository = repository_root(root).filter(|_| ignores != Ignores::None);
+    let repository = repository_root(root, budget)?.filter(|_| ignores != Ignores::None);
     let mut tiers = IgnoreTiers::default();
     let ripgrep = matches!(ignores, Ignores::Ripgrep | Ignores::RipgrepGlob);
     if ripgrep {
         if let Some(repository) = &repository {
-            tiers.git = ancestor_git_rules(root, repository)?;
+            tiers.git = ancestor_git_rules(root, repository, budget)?;
         }
-        ancestor_custom_rules(root, &mut tiers)?;
+        ancestor_custom_rules(root, &mut tiers, budget)?;
     }
+    check_clock(budget)?;
     let mut skips = (ignores == Ignores::RipgrepGlob)
         .then(|| PlainSkips::load(root, repository.as_deref(), home));
-    if ignores == Ignores::Gitignore
-        && root
-            .ancestors()
-            .take(MAX_ANCESTORS)
-            .any(holds_custom_ignore_file)
-    {
-        return Err(ScopeUnproven);
+    if ignores == Ignores::Gitignore {
+        for ancestor in root.ancestors().take(MAX_ANCESTORS) {
+            check_clock(budget)?;
+            if holds_custom_ignore_file(ancestor) {
+                return Err(ScopeUnproven);
+            }
+        }
     }
+    check_clock(budget)?;
     let mut pending = vec![PendingDirectory {
         path: root.to_path_buf(),
         relative: filter.base().to_owned(),
@@ -378,7 +404,12 @@ fn walk_scope_inner(
         {
             continue;
         }
-        let holds = |wanted: &str| listing_may_hold(children, wanted);
+        let holds = |wanted: &str| -> Result<bool, ScopeUnproven> {
+            check_clock(budget)?;
+            let found = listing_may_hold(children, wanted);
+            check_clock(budget)?;
+            Ok(found)
+        };
         // Most directories add no rules, so they share their parent's tiers
         // rather than copying every inherited rule.
         let mut nested = false;
@@ -387,7 +418,7 @@ fn walk_scope_inner(
             // A nested repository may not inherit outer git rules. Dropping
             // them can only widen the modeled scope.
             if directory.depth > 0
-                && holds(".git")
+                && holds(".git")?
                 && std::fs::symlink_metadata(directory.path.join(".git")).is_ok()
             {
                 nested = true;
@@ -400,11 +431,11 @@ fn walk_scope_inner(
                 }
                 entry_limit = entry_allowance(entries, names, nested_repositories);
             }
-            if holds(".gitignore") {
+            if holds(".gitignore")? {
                 load_ignore_file(&directory.path.join(".gitignore"), &base, &mut added.git)?;
             }
         }
-        let custom = holds(".ignore") || holds(".rgignore");
+        let custom = holds(".ignore")? || holds(".rgignore")?;
         if ignores == Ignores::Gitignore && custom && holds_custom_ignore_file(&directory.path) {
             return Err(ScopeUnproven);
         }
@@ -412,6 +443,7 @@ fn walk_scope_inner(
             load_custom_rules(&directory.path, &mut added)?;
         }
         let tiers = inherited_tiers(&directory.tiers, nested, added)?;
+        check_clock(budget)?;
         for entry in children {
             inspected += 1;
             if inspected > entry_limit || out_of_time(budget) {
@@ -587,5 +619,5 @@ fn walk_scope_inner(
             }
         }
     }
-    Ok(())
+    check_clock(budget)
 }
