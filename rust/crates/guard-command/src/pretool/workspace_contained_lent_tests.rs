@@ -194,7 +194,11 @@ fn a_read_of_a_named_path_in_another_project_runs_contained() {
     ] {
         assert_eq!(place.decide(command, &off).0, "review", "{command}");
         let after = place.decide(command, &on);
-        if cfg!(unix) && host() {
+        // An argument that names Guard keeps its review, and the path does when
+        // the checkout is called `hol-guard`. The gate runs this from elsewhere.
+        let names_guard = command.starts_with("python3 tool.py")
+            && place.home.to_string_lossy().contains("hol-guard");
+        if cfg!(unix) && host() && !names_guard {
             assert_eq!(after.1, CONTAINED, "{command}");
         } else {
             assert_eq!(after.0, "review", "{command}");

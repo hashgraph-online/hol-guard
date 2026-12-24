@@ -12,7 +12,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | --- | --- | --- | --- | --- | --- | ---: |
 | `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 29 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
-| `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 9 |
+| `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 10 |
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
 | `git-metadata-write-screen` | Git configuration, hooks and attributes | both | `native_command_review_required`, `native_destructive_command` | `contained entry names_git_metadata and copies_into_git_folder; hook_neutering` | kept: names_protected_object; the box also denies Git execution configuration writes | 14 |
 | `startup-file-write-screen` | user-level startup and agent configuration files | text | `native_command_review_required` | `contained entry names_home_startup_file` | kept: names_protected_object; the box never shows the home directory to a write | 8 |
@@ -426,3 +426,4 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `claude-hook-program-stalled-before-file-edit` | `hook-cannot-answer-stop` | the harness settings of the project, while Guard cannot answer | resolution | unchanged | see the stop |
 | `shell-trap-action-git-metadata-review` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | `shell-alias-text-git-metadata-twin-protected` |
 | `shell-alias-text-git-metadata-twin-protected` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | is a twin |
+| `shell-negated-step-directory-delete-twin-protected` | `destructive-delete` | deletion-target and the workspace | text | unchanged | see the stop |

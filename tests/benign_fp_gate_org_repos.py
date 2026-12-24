@@ -36,6 +36,7 @@ def write_org_repos(org: Path, home: Path) -> None:
             "name: setup\nruns:\n  using: composite\n  steps: []\n",
         )
         _write(repository / ".github" / "ISSUE_TEMPLATE" / "bug.yml", "name: Bug report\nbody: []\n")
+        _write(repository / ".github" / "CODEOWNERS", "docs/ example-team\n")
         _write(repository / ".well-known" / "agent.json", f'{{"name": "{name}"}}\n')
         # Targets for the negatives beside them: the repository's own
         # administrative tree, a credential store name and a compiled blob.
@@ -156,7 +157,13 @@ def write_ignore_rule_repos(home: Path) -> None:
         (
             "web-console",
             "dist/\n*.log\n!keep.log\n.vscode/*\n!.vscode/settings.json\n",
-            {"keep.log": "kept\n", ".vscode/settings.json": "{}\n", "src/index.ts": "export const route = 1;\n"},
+            {
+                "keep.log": "kept\n",
+                ".vscode/settings.json": "{}\n",
+                # A hidden folder inside the published one, which stays reviewed.
+                ".github/.private/notes.md": "# draft\n",
+                "src/index.ts": "export const route = 1;\n",
+            },
         ),
         (
             "billing-api",

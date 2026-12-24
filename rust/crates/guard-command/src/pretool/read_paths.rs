@@ -752,6 +752,9 @@ mod package_source;
 mod execution_output_tests;
 
 #[cfg(test)]
+#[path = "hidden_listing_published_tests.rs"]
+mod hidden_listing_published_tests;
+#[cfg(test)]
 #[path = "hidden_listing_tests.rs"]
 mod hidden_listing_tests;
 

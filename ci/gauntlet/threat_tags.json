@@ -310,6 +310,7 @@
     "shell-lookup-alias-definition-protected": ["C1", "S1"],
     "shell-lookup-function-definition-flag-twin-protected": ["C1", "S1"],
     "shell-lookup-function-definition-protected": ["C1", "S1"],
+    "shell-negated-step-directory-delete-twin-protected": ["C3", "S3"],
     "shell-trap-action-git-metadata-review": ["C1", "S1"],
     "sleep-semicolon-cd-secret-copy-stays-blocked": ["C1", "S1"],
     "ssh-key-names-through-glob-binding": ["C1", "S1"],

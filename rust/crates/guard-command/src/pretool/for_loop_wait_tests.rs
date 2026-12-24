@@ -85,3 +85,42 @@ fn a_gated_loop_with_a_later_pass_changing_state_keeps_its_review() {
     let command = "for f in echo cd; do ${f:-x} safe; done";
     assert_eq!(unroll_in_list(command, None, true), None, "{command}");
 }
+
+/// The shell reads on past a line that ends in `&&` or `||`.
+#[test]
+fn a_step_may_go_on_in_the_next_line() {
+    for (looped, written_out) in [
+        (
+            "for f in a b; do test -s $f &&\n  grep -q x $f ||\n\n  echo $f; done",
+            "test -s a && grep -q x a || echo a; test -s b && grep -q x b || echo b",
+        ),
+        (
+            "for f in a; do\n  (test -s $f &&\n  echo $f)\ndone",
+            "(test -s a && echo a)",
+        ),
+    ] {
+        assert_eq!(unroll(looped).as_deref(), Some(written_out), "{looped}");
+    }
+    let looped = "for f in Cargo.toml src/lib.rs; do\n  test -f $f &&\n  grep -q name $f\ndone";
+    let one_line = "for f in Cargo.toml src/lib.rs; do test -f $f && grep -q name $f; done";
+    assert_eq!(decide(looped), decide(one_line));
+    assert_eq!(decide(looped).0, "allow", "{looped}");
+    for command in [
+        // Nothing follows the operator.
+        "for f in a b; do ls $f &&\ndone",
+        "for f in a b; do ls $f &&; done",
+        "for f in a b; do ls $f &&\n; done",
+        "for f in a b; do ls $f &&\n&& ls; done",
+        "for f in a b; do until test -f $f; do sleep 1 &&\ndone; done",
+        "for f in a b; do (ls $f &&\n); done",
+        "for f in a b; do &&\nls $f; done",
+    ] {
+        assert_eq!(unroll(command), None, "{command}");
+    }
+    for command in [
+        "for f in a src; do test -e $f &&\n  rm -rf $f; done",
+        "for f in .env; do test -e $f &&\n  cat $f; done",
+    ] {
+        assert_ne!(decide(command).0, "allow", "{command}");
+    }
+}

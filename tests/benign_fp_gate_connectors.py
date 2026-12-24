@@ -33,7 +33,7 @@ from codex_plugin_scanner.guard.native_context import bound_context_digest_home,
 from codex_plugin_scanner.guard.native_local_cli_identity import track_local_cli_identity_failures
 from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity, identify_unlisted_cli
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_mcp import mcp_config, write_server
+from tests.benign_fp_gate_mcp_servers import mcp_config, write_server
 from tests.benign_fp_gate_projects import _write
 
 UNSET_CLI = "lanectl"

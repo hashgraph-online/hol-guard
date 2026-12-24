@@ -1703,6 +1703,12 @@
    "fires_on": "both",
    "label": "unchanged",
    "is_twin": true
+  },
+  "shell-negated-step-directory-delete-twin-protected": {
+   "stop": "destructive-delete",
+   "object": "deletion-target and the workspace",
+   "fires_on": "text",
+   "label": "unchanged"
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

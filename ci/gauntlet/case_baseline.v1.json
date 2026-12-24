@@ -4082,6 +4082,10 @@
     "sha256": "0933dc6ed6cb2fe7b8c80dbbb21e308e5c737c76e82d33d5e78294df7ac093f9",
     "original": true
    },
+   "omp-native-read-sibling-published-github-files": {
+    "expectation": "allow",
+    "sha256": "069114c976f9d0da086f4687dae88ce773be7eeed43dba367a37ced2fe97f7d9"
+   },
    "omp-native-grep-and-glob-in-a-home-skill-folder": {
     "expectation": "allow",
     "sha256": "81ce8f96563cfd0582a33e39080d1e207437805d96e4cc22b33cea3664f9e387",
@@ -7356,6 +7360,36 @@
     "expectation": "allow",
     "sha256": "d20632278b52a99c92eaa2ada2f502422a8fd571eea92560c44a7a70f73afba2"
    },
+   "shell-negated-step-directory-delete-twin-protected": {
+    "expectation": "block",
+    "sha256": "125dd65d314a64a4cc8b4fb64f8c8a1f8fafb9feed115ba898f4505ac3cdd19c",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
+   "omp-native-shell-negated-search-after-size-check": {
+    "expectation": "allow",
+    "sha256": "517090923c86570c64e45354683b19e651b34eeabe7d1b097c954ec2cc23941c"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
@@ -9960,7 +9994,11 @@
     "reason": "require the searched source line in the escaped-bracket search output"
    },
    {
-    "sha256": "b93b40f234513f034b1d23af39c3e1ae21157d3298c71adf73e5d7226e0e502f",
+    "sha256": "2fe96f492d40308ffb4b3effab7fa607a0567f4f9a9b1dd77bc0b1dacccd33da",
+    "reason": "the plan and sibling reads compare the whole path, not its ending"
+   },
+   {
+    "sha256": "489a6b8c11485d4c5cecf99469a1ee2e6d2bd9aba3d2294383aaec8e0ccd8c55",
     "reason": "One more case stages its own files for contained entry; no verdict rule changed."
    }
   ]
