@@ -379,12 +379,15 @@ fn a_call_that_starts_no_command_needs_no_working_directory() {
         "Bash",
         "bash",
         "shell",
+        "exec",
         "exec_command",
         "functions.exec_command",
     ] {
         assert!(refused(json!({"tool_name": name})), "{name}");
     }
     assert!(refused(json!({"toolName": "Bash"})));
+    assert!(refused(json!({"tool_name": " ", "toolName": "Bash"})));
+    assert!(!refused(json!({"tool_name": " ", "toolName": "Read"})));
     assert!(refused(json!({"tool_input": {"command": "pwd"}})));
 }
 
@@ -392,7 +395,8 @@ fn a_call_that_starts_no_command_needs_no_working_directory() {
 fn an_app_that_leaves_a_missing_folder_by_itself_is_not_held_there() {
     use crate::daemon_edge::reads::HANDSHAKE_SCHEMA;
 
-    let home = crate::guard_store_cmd_vectors_tests::temp_home("edge-missing-folder");
+    let root = tempfile::tempdir().expect("temporary directory");
+    let home = std::fs::canonicalize(root.path()).expect("the directory exists");
     let handshake = json!({
         "schema": HANDSHAKE_SCHEMA,
         "auth_token": "missing-folder-test-value",
@@ -403,7 +407,9 @@ fn an_app_that_leaves_a_missing_folder_by_itself_is_not_held_there() {
     });
     let config = ReadConfig::from_line(&serde_json::to_vec(&handshake).unwrap()).unwrap();
     assert!(app_carries_on(&config, "claude-code"));
-    for harness in ["codex", "qoder", "zcode", ""] {
+    assert!(app_carries_on(&config, "claude"));
+    // Cursor's hook arrives on Claude Code's route, under its own name.
+    for harness in ["cursor", "codex", "devin", "qoder", "zcode", ""] {
         assert!(!app_carries_on(&config, harness), "{harness}");
     }
     crate::hook_watch_posture::tests::sign_postures(&home, "enforce", &[("codex", "watch")]);

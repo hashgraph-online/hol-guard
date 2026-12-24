@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use guard_command::harness_identity::canonical_harness_id;
 use guard_command::hook_adapter_envelope::is_shell_tool;
 use guard_command::package_intent_parser::shell_tool_name;
 use serde_json::{json, Map, Value};
@@ -13,7 +14,7 @@ use crate::claude_hook_bridge_render::py_strip;
 use crate::directory_trust::{
     evaluate, DirectoryTrustCandidateV1, DirectoryTrustRequestV1, DIRECTORY_TRUST_REQUEST_SCHEMA,
 };
-use crate::hook_payload_facts_op::hook_budget_seconds;
+use crate::hook_payload_facts_op::{hook_budget_seconds, tool_name, UNNAMED_TOOL};
 use crate::hook_watch_posture::harness_in_watch;
 
 /// A tool hook's admission window, and the longer one a prompt gets: the
@@ -207,29 +208,27 @@ pub(super) fn missing_workdir(
 /// Whether a tool call runs a shell command. A call that names no tool counts
 /// as one.
 fn starts_a_command(payload: &Map<String, Value>) -> bool {
-    let Some(name) = ["tool_name", "toolName", "name", "tool"]
-        .iter()
-        .find_map(|key| payload.get(*key).and_then(Value::as_str))
-    else {
-        return true;
-    };
-    is_shell_tool(Some(name))
-        || shell_tool_name(name)
+    let name = tool_name(payload);
+    is_shell_tool(Some(&name))
+        || shell_tool_name(&name)
         || matches!(
-            py_strip(name).to_lowercase().as_str(),
-            "exec_command" | "functions.exec_command"
+            name.to_lowercase().as_str(),
+            "exec" | "exec_command" | "functions.exec_command" | UNNAMED_TOOL
         )
 }
 
 /// Whether a call from a folder that is gone goes to the ordinary review
-/// instead of being refused at once.
+/// instead of being refused at once. `app` is the app that made the call,
+/// which is not always the one whose route carried it: Cursor uses Claude
+/// Code's.
 ///
 /// Claude Code does not run such a command. It moves to a folder that exists
 /// and tells the agent, and the next call works. A refusal here comes before
 /// that, so the app never moves and every later command is refused too. An
 /// app in Watch is recorded and never stopped.
-pub(super) fn app_carries_on(config: &ReadConfig, harness: &str) -> bool {
-    harness == "claude-code" || harness_in_watch(std::path::Path::new(&config.guard_home), harness)
+pub(super) fn app_carries_on(config: &ReadConfig, app: &str) -> bool {
+    let app = canonical_harness_id(app).unwrap_or(app);
+    app == "claude-code" || harness_in_watch(std::path::Path::new(&config.guard_home), app)
 }
 
 /// The reservation a referenced payload takes before it is read.

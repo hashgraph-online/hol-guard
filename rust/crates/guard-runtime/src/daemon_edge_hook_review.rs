@@ -449,7 +449,7 @@ impl Hook<'_> {
         }
         // A command whose working directory does not exist cannot run; say so
         // now rather than send it for approval with no workspace.
-        if let Some(reason) = missing.filter(|_| !app_carries_on(self.config, &managed_harness)) {
+        if let Some(reason) = missing.filter(|_| !app_carries_on(self.config, &reply_harness)) {
             return fail(&reason, MISSING_WORKDIR_CODE);
         }
         // A referenced payload is read only where Guard's own writer could
