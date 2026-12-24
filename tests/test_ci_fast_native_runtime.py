@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -16,6 +18,8 @@ def _state(root: Path) -> Path:
     release = root / fast.RELEASE
     for name in STATE_DIRECTORIES:
         (release / name).mkdir(parents=True)
+    # The build compares the files of a checkout with those main built from.
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
     return release
 
 
@@ -83,6 +87,15 @@ def test_a_failed_fast_build_starts_over_without_the_saved_state(
     calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
     assert fast.build(tmp_path, {"PATH": "/bin"}) == 0
     assert [environment.get("CARGO_INCREMENTAL") for _, environment in calls] == ["1", None]
+    assert not any((release / name).exists() for name in STATE_DIRECTORIES)
+
+
+def test_a_state_is_not_used_when_the_files_cannot_be_compared(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    release = _state(tmp_path)
+    shutil.rmtree(tmp_path / ".git")
+    calls = _record(monkeypatch, [fast.Outcome(0)])
+    assert fast.build(tmp_path, {}) == 0
+    assert len(calls) == 1
     assert not any((release / name).exists() for name in STATE_DIRECTORIES)
 
 

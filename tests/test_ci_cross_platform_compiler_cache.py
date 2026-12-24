@@ -54,10 +54,15 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     assert "scripts.ci.native_cache_environment" in platform["run"]
     assert "restore-keys" not in restore["with"]
     for token in (
-        "macos-hol-guard-runtime-v3-arm64-",
+        "macos-hol-guard-runtime-v4-arm64-",
         "steps.runtime-platform.outputs.compiler-env",
         "env.CARGO_PROFILE_RELEASE_LTO",
         "env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS",
+        "steps.runtime-platform.outputs.sources",
+    ):
+        assert token in restore["with"]["key"]
+    assert "python -m scripts.ci.source_ids " in platform["run"]
+    for token in (
         "'rust/**'",
         "'contributions/**'",
         "'contracts/**'",
@@ -68,9 +73,10 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         "'.cargo/**'",
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
+        "'scripts/ci/source_ids.py'",
     ):
-        assert token in restore["with"]["key"]
-    assert "'.github/workflows/ci.yml'" not in restore["with"]["key"]
+        assert token in platform["run"]
+    assert "ci.yml" not in platform["run"]
     miss = "steps.runtime-cache.outputs.cache-hit != 'true'"
     optimized = f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     assert setup["if"] == optimized
