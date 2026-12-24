@@ -81,12 +81,22 @@ fn full_inventory_requested(connection: &Connection) -> StoreResult<bool> {
     Ok(object_row(connection, FORCE_FULL_KEY)?.is_some_and(|row| !row.is_empty()))
 }
 
-fn state_values(connection: &Connection) -> StoreResult<(bool, Option<Map<String, Value>>, bool)> {
+struct FleetState {
+    opted_out: bool,
+    last_sent: Option<Map<String, Value>>,
+    full: bool,
+}
+
+fn state_values(connection: &Connection) -> StoreResult<FleetState> {
     let opted_out = object_row(connection, SETTINGS_KEY)?
         .is_some_and(|row| row.get("enabled") == Some(&Value::Bool(false)));
     let last_sent = object_row(connection, LAST_SENT_KEY)?;
     let full = full_inventory_requested(connection)?;
-    Ok((opted_out, last_sent, full))
+    Ok(FleetState {
+        opted_out,
+        last_sent,
+        full,
+    })
 }
 
 /// `fleet_posture_state`: whether the user opted out of detailed reports,
@@ -96,7 +106,11 @@ fn state_values(connection: &Connection) -> StoreResult<(bool, Option<Map<String
 /// `last_sent` is the stored object, possibly empty, or `null`. The passive
 /// status projection omits inventory items it does not display.
 pub(crate) fn state_method(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
-    let (opted_out, last_sent, full) = state_values(connection)?;
+    let FleetState {
+        opted_out,
+        last_sent,
+        full,
+    } = state_values(connection)?;
     let mut state = Map::new();
     state.insert("opted_out".into(), json!(opted_out));
     state.insert("full_inventory_requested".into(), json!(full));
@@ -127,7 +141,11 @@ fn cli_status_method(connection: &Connection, args: &Args<'_>) -> StoreResult<Va
     ) else {
         return value_error("invalid_cli_status");
     };
-    let (opted_out, last_sent, full) = state_values(connection)?;
+    let FleetState {
+        opted_out,
+        last_sent,
+        full,
+    } = state_values(connection)?;
     // Reuse the existing Cloud row reader inside this same deferred
     // transaction. Its malformed/missing-row behavior is unchanged;
     // unrelated status rows never leave the resident in this view.

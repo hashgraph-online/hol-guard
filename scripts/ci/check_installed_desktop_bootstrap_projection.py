@@ -181,7 +181,10 @@ def _check_installed_projection() -> None:
             assert launcher == identity.path
             trace["stage"] = "operation"
             assert operation.keys() == {"op", "payload"} and operation["op"] == "desktop_bootstrap_projection"
-            assert 0 < deadline - time.monotonic() <= native._BUDGET
+            # Compare absolute timestamps: subtracting an identical monotonic
+            # tick can round a 150 ms budget just above its own value.
+            now = time.monotonic()
+            assert now < deadline <= now + native._BUDGET
             trace["stage"] = "wire"
             wire = operation["payload"]
             assert isinstance(wire, str)
