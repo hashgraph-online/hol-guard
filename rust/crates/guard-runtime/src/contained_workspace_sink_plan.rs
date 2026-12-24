@@ -305,7 +305,7 @@ pub(crate) fn entered_sibling(command: &str, workspace: &str, home: &str) -> Opt
     if plan.anchored_sibling_root.is_some() {
         return None;
     }
-    guard_command::contained_box_fit::entered_sibling(&plan.plan?.directory, workspace, home)
+    guard_command::contained_box_fit::entered_sibling(&plan, workspace, home)
 }
 
 #[cfg(test)]

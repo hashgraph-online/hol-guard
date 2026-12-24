@@ -165,6 +165,15 @@ def sibling_project_root(directory: Path, *, home: Path | None) -> Path | None:
     return _root(answer, "project_root")
 
 
+def nested_project_root(command: str, *, workspace: Path, home: Path | None) -> Path | None:
+    """The project inside the workspace that `command` enters, when native authority roots its run there."""
+    try:
+        answer = _answer(command, workspace=workspace, cwd=None, home=home)
+    except ContainedWrapperPlanUnavailableError:
+        return None
+    return _root(answer, "nested_project")
+
+
 def anchored_sibling_root(command: str, *, workspace: Path, cwd: Path, home: Path | None) -> Path | None:
     """The sibling repository an absolute script or tool names, as native authority anchors it.
 

@@ -32,6 +32,7 @@ from .contained_test_request import read_contained_test_request as read_containe
 from .contained_wrapper import (
     anchored_sibling_root,
     bounded_output,
+    nested_project_root,
     peel_contained_wrapper,
     peels_contained_wrapper,
     sibling_project_root,
@@ -201,7 +202,14 @@ def run_authorized_contained_test(
         # A call with no `cwd` of its own is asked from the workspace, so
         # asking it again as issued asks from the session folder either way.
         inside = _path_is_within(directory, workspace.resolve(strict=True))
-        if not _path_is_within(directory, workspace.resolve(strict=True)):
+        nested = (
+            nested_project_root(tool_input["command"], workspace=workspace, home=home_dir)
+            if inside and directory != workspace.resolve(strict=True)
+            else None
+        )
+        if nested is not None:
+            workspace, inside = nested, False
+        elif not inside:
             sibling = sibling_project_root(directory, home=home_dir)
             if sibling is None:
                 raise _reject()

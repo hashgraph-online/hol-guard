@@ -92,6 +92,7 @@ mod contained_wrapper_plan;
 mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
+mod nested_project;
 mod readonly_sink_shape;
 #[cfg(target_os = "linux")]
 mod venv_links;

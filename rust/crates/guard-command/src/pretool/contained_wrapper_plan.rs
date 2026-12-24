@@ -6,6 +6,7 @@
 //! it peeled checkouts the classifier had refused and handed the sandbox a
 //! core no receipt covered. The grammar lives in `sink_peel` now, beside the
 //! classifier's own, and both read the same sibling-repository rule.
+use super::nested_project::nested_project;
 use super::{contained_wrapper, workspace_contained, PathContext};
 use crate::{parse_command, CommandModelRequestV1};
 use std::path::PathBuf;
@@ -85,6 +86,10 @@ pub struct ContainedWrapperPlan {
     /// The sibling repository holding the directory the caller asked about,
     /// independently of the command.
     pub project_root: Option<PathBuf>,
+    /// The repository inside the workspace the command enters and stays in,
+    /// when the workspace only holds projects. It roots the run as a sibling
+    /// repository does.
+    pub nested_project: Option<PathBuf>,
     /// For `git worktree add <checkout> && cd <checkout> && <checks>`, the
     /// add, the `cd <checkout> && <checks>` that follows it, and the checkout
     /// both of them name.
@@ -127,6 +132,7 @@ pub fn contained_wrapper_plan(
     });
     ContainedWrapperPlan {
         project_root,
+        nested_project: home_dir.and_then(|home| nested_project(command, workspace.as_ref(), home)),
         worktree_add,
         ..wrapper_plan(
             command,
@@ -208,7 +214,10 @@ fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<Pa
     // Only Unix hosts have a workspace sandbox to root.
     let home = home_dir.filter(|_| cfg!(unix))?;
     let target = std::fs::canonicalize(leading_cd_target(command, home)?).ok()?;
-    if !target.is_dir() || target.starts_with(std::fs::canonicalize(workspace).ok()?) {
+    if !target.is_dir()
+        || (target.starts_with(std::fs::canonicalize(workspace).ok()?)
+            && nested_project(command, workspace.as_ref(), home).is_none())
+    {
         return None;
     }
     let root = contained_wrapper::sibling_project_root(&target, home)?;

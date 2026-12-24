@@ -1961,7 +1961,13 @@ fn evaluate_envelope(
                 }
                 _ => cwd.to_path_buf(),
             };
-            crate::contained_box_fit::refused(context.guard_home.map(std::path::Path::new), &root)
+            let guard_home = context.guard_home.map(std::path::Path::new);
+            let refused = crate::contained_box_fit::refused(guard_home, &root);
+            if refused {
+                let home = context.home_dir.map(std::path::Path::new);
+                crate::contained_box_fit::recheck(guard_home, &root, home);
+            }
+            refused
         });
         #[cfg(not(unix))]
         let refused = false;
