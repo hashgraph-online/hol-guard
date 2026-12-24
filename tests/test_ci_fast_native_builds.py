@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FLAG = "HOL_GUARD_CI_FAST_NATIVE"
 PLATFORM_RUNTIMES = ("macos-native-runtime", "windows-native-runtime")
 FAST_JOBS = {
+    "native-workspace",
     "native-workspace-runtime",
     "windows-native-tests",
     "native-command-evaluators",
@@ -72,6 +73,14 @@ def test_main_saves_the_state_that_pull_requests_restore() -> None:
     action = (ROOT / ".github/actions/fast-native-runtime/action.yml").read_text(encoding="utf-8")
     assert warm.count(family) == 1
     assert action.count(family.replace("'ubuntu-24.04'", "'true'")) == 2
+    restore = next(
+        step
+        for step in composite_action_steps("fast-native-runtime")
+        if step.get("uses") == "./.github/actions/restore-compiler-state"
+    )
+    # Main saves no macOS state: building without it is faster there.
+    assert restore["if"] == "inputs.save-state != 'true' && runner.os != 'macOS'"
+    assert "runner: [ubuntu-24.04, windows-latest]" in warm
 
 
 @pytest.mark.parametrize(
