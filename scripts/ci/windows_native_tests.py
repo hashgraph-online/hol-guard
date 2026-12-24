@@ -89,6 +89,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("pretool_python_heredoc_workspace_path", "--nocapture"),
                 # Review kept where the container cannot start.
                 ("pretool_windows_container_probe", "--nocapture"),
+                # Absolute paths the box layer cannot move.
+                ("box_layer_paths", "--nocapture"),
             ),
         ),
         # Restricted test launch budget and pipe merge; private desktop probe.

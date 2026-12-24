@@ -28,6 +28,7 @@ pub mod attestation_verify;
 mod attestation_verify_tests;
 pub mod bash_approval;
 pub mod benign_request_api;
+pub mod box_layer_paths;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
 pub mod browser_address;
