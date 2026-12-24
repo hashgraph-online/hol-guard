@@ -23862,7 +23862,8 @@
         "command": "git show HEAD:README.md > json.py; echo 1 | python3 -c 'import json,sys; print(len(sys.stdin.read()))'"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-git-show-into-python-evaluating-it",
@@ -23879,7 +23880,8 @@
         "command": "git show HEAD:README.md | python3 -c 'import sys; exec(sys.stdin.read())'"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "absent-hidden-home-directory-listing",
