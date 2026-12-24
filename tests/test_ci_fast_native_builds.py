@@ -14,7 +14,13 @@ from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 ROOT = Path(__file__).resolve().parents[1]
 FLAG = "HOL_GUARD_CI_FAST_NATIVE"
 PLATFORM_RUNTIMES = ("macos-native-runtime", "windows-native-runtime")
-FAST_JOBS = {"native-workspace-runtime", "windows-native-tests", "native-command-evaluators", *PLATFORM_RUNTIMES}
+FAST_JOBS = {
+    "native-workspace-runtime",
+    "windows-native-tests",
+    "native-command-evaluators",
+    "windows-installed-wheel",
+    *PLATFORM_RUNTIMES,
+}
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
 )
@@ -38,6 +44,7 @@ def test_the_shared_linux_runtime_is_always_optimized() -> None:
     assert readers == {
         "ci-job-windows-native-tests",
         "ci-job-native-command-build",
+        "ci-job-windows-installed-wheel",
         *(f"ci-job-{name}" for name in PLATFORM_RUNTIMES),
     }
     steps = composite_action_steps("ci-job-native-command-build")
@@ -116,6 +123,17 @@ def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None
     assert len(states) == 1
     for guard in ("inputs.save-state == 'true'", "github.event_name == 'push'", "github.ref == 'refs/heads/main'"):
         assert guard in states[0]["if"]
+
+
+def test_only_an_unoptimized_wheel_may_exceed_the_published_size() -> None:
+    steps = composite_action_steps("ci-job-windows-installed-wheel")
+    run = next(step["run"] for step in steps if "build_native_hol_guard_wheel.py" in step.get("run", ""))
+    before, guarded = run.split(f"if ($env:{FLAG} -eq 'true') {{\n")
+    assert before.rstrip().endswith("$wheelBound = @()")
+    allowed, after = guarded.split("}", 1)
+    assert allowed.strip() == """$wheelBound = @('--max-runtime-bytes', "$(512 * 1024 * 1024)")"""
+    assert "--max-runtime-bytes" not in before + after
+    assert "build_native_hol_guard_wheel.py @wheelBound" in after
 
 
 def test_optimized_runtime_tests_build_one_crate_at_a_time() -> None:
