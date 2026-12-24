@@ -104,3 +104,82 @@ fn refuses_a_duplicate_group_too_large_to_report_before_writing() {
     assert_eq!(states(&path), before);
     let _ = std::fs::remove_dir_all(&home);
 }
+
+#[test]
+fn duplicate_selection_keeps_order_and_uses_the_group_index() {
+    let connection = rusqlite::Connection::open_in_memory().unwrap();
+    connection
+        .execute_batch(
+            "create table approval_requests (
+                request_id text primary key, policy_action text not null,
+                decision_v2_json text, action_envelope_json text,
+                oauth_source text, queue_group_id text, status text not null,
+                last_seen_at text
+             );
+             create index idx_approval_source_group_status
+                 on approval_requests(oauth_source, queue_group_id, status);
+             create index idx_approval_status_last_seen
+                 on approval_requests(status, last_seen_at desc, request_id desc);
+             with recursive n(i) as (values(0) union all select i + 1 from n where i < 999)
+             insert into approval_requests
+                 select printf('other-%04d', i), 'require-reapproval', null, null,
+                        null, printf('group-%04d', i), 'pending', 'z' from n;
+             insert into approval_requests values
+                 ('current', 'require-reapproval', null, null, null, 'group', 'pending', 'z'),
+                 ('first', 'require-reapproval', null, null, null, 'group', 'pending', 'z'),
+                 ('a', 'require-reapproval', null, null, null, 'group', 'pending', 'a'),
+                 ('b', 'require-reapproval', null, null, null, 'group', 'pending', 'a'),
+                 ('empty', 'require-reapproval', null, null, null, 'group', 'pending', ''),
+                 ('null', 'require-reapproval', null, null, null, 'group', 'pending', null),
+                 ('foreign', 'require-reapproval', null, null, 'source', 'group', 'pending', 'z'),
+                 ('resolved', 'require-reapproval', null, null, null, 'group', 'resolved', 'z');",
+        )
+        .unwrap();
+    let params = [json!("group"), Value::Null, json!("current")];
+    let plan = crate::guard_store_db::query_all(
+        &connection,
+        &format!("explain query plan {}", super::DUPLICATE_QUERY),
+        &params,
+    )
+    .unwrap();
+    assert!(plan
+        .iter()
+        .any(|row| row["detail"].as_str().is_some_and(|detail| {
+            detail.contains("idx_approval_source_group_status")
+                && detail.contains("oauth_source=?")
+                && detail.contains("queue_group_id=?")
+        })));
+    let original = super::DUPLICATE_QUERY.replace("+last_seen_at", "last_seen_at");
+    for indexed in [true, false] {
+        if !indexed {
+            connection
+                .execute_batch("drop index idx_approval_source_group_status;")
+                .unwrap();
+        }
+        let before = crate::guard_store_db::query_all(&connection, &original, &params).unwrap();
+        let after =
+            crate::guard_store_db::query_all(&connection, super::DUPLICATE_QUERY, &params).unwrap();
+        assert_eq!(before, after);
+        assert_eq!(
+            after
+                .iter()
+                .map(|row| row["request_id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["first", "b", "a", "empty", "null"]
+        );
+        let source_params = [json!("group"), json!("source"), json!("current")];
+        let source_before =
+            crate::guard_store_db::query_all(&connection, &original, &source_params).unwrap();
+        let source_after =
+            crate::guard_store_db::query_all(&connection, super::DUPLICATE_QUERY, &source_params)
+                .unwrap();
+        assert_eq!(source_before, source_after);
+        assert_eq!(
+            source_after
+                .iter()
+                .map(|row| row["request_id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["foreign"]
+        );
+    }
+}

@@ -152,6 +152,7 @@ on:
       - 'src/codex_plugin_scanner/guard/extension_builder/io.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/models.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/native_executable_root.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/native_compiler_protocol.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/native_source_compiler.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/offline_authoring_native.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/schemas.py'

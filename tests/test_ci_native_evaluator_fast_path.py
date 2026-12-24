@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 
-from tests.native_gate_shard import SHARD_LISTING
+from tests.native_gate_shard import HALF_SHARE, SHARD_LISTING
 from tests.support.ci_workflow import expand_ci_job_actions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,7 +83,7 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     assert "test_managed_extension_fails_safe_on_ambiguous_success_payloads" in contracts["run"]
     # Exactly one shard runs the real box, and not the one with the groups above.
     box = next(step for step in steps if step.get("name") == "Start the real Linux box as an unprivileged user")
-    assert box["if"] == "matrix.shard-index == 1"
+    assert box["if"] == f"matrix.shard-index == {HALF_SHARE}"
     assert box["env"]["HOL_GUARD_REQUIRE_LINUX_BOX"] == "1"
     assert "tests/test_guard_restricted_linux_box.py" in box["run"]
 
@@ -119,11 +119,12 @@ def test_native_replay_shards_are_complete_and_required() -> None:
 def test_dashboard_wheel_consumes_verified_linux_evaluator_artifacts() -> None:
     jobs = _jobs()
     job = jobs["dashboard-integration-wheel"]
-    assert "native-command-evaluators" in job["needs"]
-    assert "needs.native-command-evaluators.result == 'success'" in job["if"]
+    # The job starts beside the evaluators and waits for their success.
+    wait = next(i for i, step in enumerate(job["steps"]) if "wait_for_run_job" in step.get("run", ""))
+    assert "wait_for_run_job native-command-evaluators " in job["steps"][wait]["run"]
     downloads = [
         step.get("with", {}).get("name")
-        for step in job["steps"]
+        for step in job["steps"][wait:]
         if step.get("uses", "").startswith("actions/download-artifact@")
     ]
     assert "pytest-native-command-evaluators" in downloads

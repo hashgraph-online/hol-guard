@@ -11,6 +11,7 @@
 //! command word binds that command's environment rather than the shell's.
 
 use super::{plain_substitution, Mode};
+use crate::pretool::generic::chain_literals::inert::assigned::names_a_part;
 
 /// Reads `NAME=$( … )` at the top of the body when `item`, the text read so
 /// far, is `NAME=` alone and `chars[*i]` opens the substitution. `Some(false)`
@@ -56,14 +57,36 @@ pub(super) fn read(
     })
 }
 
+/// A part of a kept value, `${NAME:0:9}`, with the reader standing past the
+/// name. It is written back as it stands, so the written-out list prints the
+/// part the loop printed.
+pub(super) fn read_part(
+    chars: &[(usize, char)],
+    i: &mut usize,
+    ident: &str,
+    captured: &[String],
+) -> Option<String> {
+    let rest = chars.get(*i..)?;
+    let close = rest.iter().position(|(_, c)| *c == '}')?;
+    let form: String = rest[..close].iter().map(|(_, c)| c).collect();
+    if !(captured.iter().any(|kept| kept == ident) && names_a_part(&form)) {
+        return None;
+    }
+    *i += close + 1;
+    Some(format!("${{{ident}{form}}}"))
+}
+
 /// The kept names a read in `item`, the text read so far, may take: all of
-/// them in an `echo` or `printf` stage, which only prints the value, and none
-/// anywhere else. A value handed to a launcher, an interpreter, a `trap` or a
-/// test that ends a poll keeps the loop refused.
+/// them in an `echo` or `printf` stage, which only prints the value, and in a
+/// `git` or `gh` stage, as in `h=$(gh pr view $n …); gh run list --commit $h`,
+/// and none anywhere else. The written-out list holds the same two steps once
+/// per word, so the operand meets the proofs those steps meet outside a loop.
+/// A value handed to a launcher, an interpreter, a `trap` or a test that ends
+/// a poll keeps the loop refused.
 pub(super) fn readable<'a>(item: &str, captured: &'a [String]) -> &'a [String] {
     if matches!(
         stage(item).split_whitespace().next(),
-        Some("echo" | "printf")
+        Some("echo" | "printf" | "git" | "gh")
     ) {
         captured
     } else {

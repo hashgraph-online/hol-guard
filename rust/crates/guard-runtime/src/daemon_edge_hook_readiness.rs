@@ -43,6 +43,7 @@ impl Hook<'_> {
                 let args = request_readiness_proof(args);
                 self.call_within("hook.prepare", args, reply_wait)
             });
+        let failing = prepared.as_ref().and_then(|prepared| prepared.failing);
         let failure = prepared
             .as_mut()
             .map(|prepared| prepared.reply.get_mut("fail_safe"));
@@ -55,7 +56,7 @@ impl Hook<'_> {
                     .as_ref()
                     .and_then(|failure| failure.get("last_error"))
                     .and_then(Value::as_str);
-                self.observe(Outcome::Refused(error));
+                self.observe(Outcome::Refused(error, failing));
                 if publication_watch::shared().repairing(Instant::now()) {
                     if let Some(Value::Object(failure)) = failure {
                         failure.insert("repairing".to_owned(), Value::Bool(true));
@@ -161,7 +162,9 @@ impl Hook<'_> {
         if !already_ready {
             if let Err(unready) = self.prepare_workspace(&workspace, deadline) {
                 self.observe(match &unready {
-                    Unready::Refused(error) => Outcome::Refused(error.as_deref()),
+                    Unready::Refused(error, failing) => {
+                        Outcome::Refused(error.as_deref(), *failing)
+                    }
                     Unready::Unanswered => Outcome::Unanswered,
                 });
                 return not_ready;

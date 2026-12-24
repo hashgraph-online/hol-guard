@@ -103,11 +103,15 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("browser_launch_gate_rows", "portable_command_source_fixtures"),
             ),
         ),
-        # Restricted test launch budget and pipe merge.
+        # Restricted test launch budget and pipe merge, and first use of a new
+        # private directory by several callers at once.
         Target(
             "guard-runtime-windows-process",
             ("-p", "guard-runtime-windows-process", "--lib"),
-            (("restricted_output_launch", "--nocapture"),),
+            (
+                ("restricted_output_launch", "--nocapture"),
+                ("created_directory",),
+            ),
         ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
     ),

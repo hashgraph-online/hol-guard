@@ -103,6 +103,33 @@ fn a_route_probe_for_another_directory_is_a_plain_allow_with_no_record() {
     );
 }
 
+/// A probe whose Git read could not be settled goes to the daemon's longer
+/// budget like any other call. Its plain allow would be final, because the
+/// shell check after it cannot send the call to the sandbox.
+#[test]
+fn a_route_probe_held_for_want_of_time_goes_to_the_daemon() {
+    let probed = lane(
+        "cursor-probe-held",
+        json!({ "contained_sink_command": ["/opt/guard/bin/python", "-I"] }),
+    );
+    let git = |arguments: &[&str]| {
+        let status = std::process::Command::new("git")
+            .args(arguments)
+            .current_dir(&probed.workspace)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {arguments:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["config", "core.fsmonitor", "/usr/bin/true"]);
+    let mut probe = route_probe(&probed, "");
+    probe["tool_input"] = json!({ "command": "git status" });
+    let result = run_as(&probed, "cursor", Some(HOME), probe);
+    assert_eq!(deferred(&result), "direct_hook_git_context_review");
+}
+
 #[test]
 fn a_route_probe_without_its_sink_or_its_name_keeps_the_daemon() {
     let unbound = lane("cursor-probe-unbound", json!({}));
