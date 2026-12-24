@@ -102,10 +102,14 @@ def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
     assert len(list((release / "incremental").iterdir())) == 2
 
 
-@pytest.mark.parametrize("has_state", [True, False])
-def test_trim_reports_whether_there_is_state_to_save(tmp_path: Path, monkeypatch, capsys, has_state: bool) -> None:
-    if has_state:
-        _state(tmp_path)
+@pytest.mark.parametrize(("built", "has_state"), [("fast", True), ("ordinary", False), ("nothing", False)])
+def test_trim_reports_whether_there_is_state_to_save(
+    tmp_path: Path, monkeypatch, capsys, built: str, has_state: bool
+) -> None:
+    if built != "nothing":
+        release = _state(tmp_path)
+        if built == "fast":
+            (release / "incremental/guard-1").mkdir()
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(sys, "argv", ["fast_native_runtime.py", "trim"])
     assert fast.main() == 0

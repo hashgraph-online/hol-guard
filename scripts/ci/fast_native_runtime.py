@@ -91,7 +91,9 @@ def trim(release: Path) -> int | None:
 
     Returns None when the ordinary build ran instead and left no state to save.
     """
-    if not (release / "incremental").is_dir():
+    incremental = release / "incremental"
+    # Cargo creates the directory for an ordinary build too, but leaves it empty.
+    if not incremental.is_dir() or not any(incremental.iterdir()):
         return None
     # Each incremental directory is named after the crate it belongs to.
     members = {path.name.rpartition("-")[0] for path in (release / "incremental").iterdir()}
