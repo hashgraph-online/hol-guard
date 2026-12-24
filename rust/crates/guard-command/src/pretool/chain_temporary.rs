@@ -16,7 +16,7 @@ pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
 mod readers;
 pub(super) use readers::{gh_read, git_read, temporary_peers};
 
-use crate::CanonicalCommandV1;
+use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path, PathBuf};
 
 /// Segments that print, filter or copy a file, or set a limit or a
@@ -104,10 +104,22 @@ const PIPE_FILTERS: &[&str] = &[
 ];
 
 /// Commands that may only start the pipeline: they print text or fetched
-/// content. `gh` qualifies only for `gh api`, which never touches the tree.
-fn pipe_source(executable: &str, arguments: &[String]) -> bool {
-    matches!(executable, "curl" | "echo" | "printf")
-        || (executable == "gh" && arguments.first().is_some_and(|value| value == "api"))
+/// content. `gh` qualifies only for its reads, which never touch the tree.
+fn pipe_source(executable: &str, segment: &CommandSegmentV1) -> bool {
+    matches!(executable, "curl" | "echo" | "printf") || (executable == "gh" && gh_read(segment))
+}
+
+/// A [`final_pipeline_write`] that starts with a GitHub read, as in
+/// `gh pr view 7 --json files | jq .files > files.json`. The read saved
+/// without a filter may go to a file in the project, and a stream filter adds
+/// nothing the target check has to know, so the filtered copy may go there
+/// too. A page `curl` fetched stays limited to temporary files.
+pub(super) fn github_pipeline_write(model: &CanonicalCommandV1) -> bool {
+    model
+        .segments
+        .first()
+        .is_some_and(|first| first.executable.as_deref() == Some("gh"))
+        && final_pipeline_write(model)
 }
 
 /// One pipeline, `a | b | c`, whose last command alone carries the file
@@ -131,7 +143,7 @@ pub(super) fn final_pipeline_write(model: &CanonicalCommandV1) -> bool {
                 && !segment.path_overridden
                 && segment.executable.as_deref().is_some_and(|executable| {
                     PIPE_FILTERS.contains(&executable)
-                        || (index == 0 && pipe_source(executable, &segment.arguments))
+                        || (index == 0 && pipe_source(executable, segment))
                 })
         })
 }
