@@ -9,6 +9,7 @@ import { initialWork, validWork, workDocument, WorkFields } from "./network-work
 import { deviceProfiles, type DeviceProfilePage } from "./network-enrollment-api";
 import { profileLabels } from "./network-choice-labels";
 import { noteByteLimit, noteSize } from "./network-note-draft";
+import { LocalClusterNoteDraft } from "./network-local-note-draft";
 import { useNetworkDraft } from "./use-network-draft";
 import type { NetworkSenderSelection } from "./guard-api";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
@@ -369,11 +370,8 @@ export function NetworkContextComposer({ replyRef, fromApp, networkId, epoch, re
       {fromApp && !binding && !busy && !confirm && !text && !work && !envelope &&
         <ActionButton variant="quiet" onClick={() => { setImportFailed(false); setImporting(fromApp); }}>Check note again</ActionButton>}
     </div>}
-    {!binding && !recipients.length && text && <div className="space-y-2">
-      <p role="status">No verified recipient yet. This draft stays here until you leave this screen. Set up messaging before sending.</p>
-      <textarea aria-label="Unsent note" className="w-full rounded-lg border p-3" rows={4} value={text} readOnly />
-      <ActionButton variant="quiet" onClick={() => setText("")}>Discard draft</ActionButton>
-    </div>}
+    {!binding && !recipients.length && text &&
+      <LocalClusterNoteDraft key={fromApp?.suggestion.proposalId} text={text} discard={() => setText("")} />}
     {incomplete && <p role="alert">Guard couldn’t match some pending sends to this Cluster. Refresh to check again.</p>}
     {!binding && recoverable.length > 0 && <ul aria-label="Pending context sends" className="space-y-2">
       {recoverable.map((send) => <li key={send.message_id} className="flex flex-wrap items-center gap-2 text-sm">

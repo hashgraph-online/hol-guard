@@ -5125,6 +5125,10 @@
     padding-block: 1.125rem;
   }
 
+  .ps-5 {
+    padding-inline-start: calc(var(--spacing) * 5);
+  }
+
   .pt-0\.5 {
     padding-top: calc(var(--spacing) * .5);
   }
