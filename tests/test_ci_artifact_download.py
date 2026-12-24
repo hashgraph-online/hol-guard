@@ -176,7 +176,7 @@ def test_a_refused_first_link_lookup_is_tried_again(service: _Service, monkeypat
 
 
 def test_nothing_from_a_failed_stream_reaches_the_profile() -> None:
-    find, stream, download, unpack = composite_action_steps("restore-compiler-state")
+    find, stream, download, _second_download, unpack = composite_action_steps("restore-compiler-state")
     assert find["id"] == "find"
     assert "set -o pipefail" in stream["run"]
     for step in (stream, unpack):

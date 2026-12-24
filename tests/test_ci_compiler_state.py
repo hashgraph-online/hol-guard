@@ -310,5 +310,5 @@ def test_the_ci_scripts_start_without_the_repository_on_the_path() -> None:
     import subprocess
 
     scripts = ("compiler_state.py", "rust_test_state.py", "fast_native_runtime.py", "windows_native_tests.py")
-    for script in (*scripts, "artifact_download.py"):
+    for script in (*scripts, "artifact_download.py", "source_ids.py"):
         subprocess.run([sys.executable, str(ROOT / "scripts/ci" / script), "--help"], check=True, capture_output=True)

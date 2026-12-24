@@ -326,11 +326,15 @@ pub(crate) fn command(
     None
 }
 
-fn tool_name(payload: &Map<String, Value>) -> String {
+/// The name [`tool_name`] gives a call that names no tool.
+pub(crate) const UNNAMED_TOOL: &str = "tool";
+
+/// The tool a hook payload names.
+pub(crate) fn tool_name(payload: &Map<String, Value>) -> String {
     ["tool_name", "toolName", "tool"]
         .iter()
         .find_map(|key| text(payload.get(*key)))
-        .unwrap_or_else(|| "tool".to_owned())
+        .unwrap_or_else(|| UNNAMED_TOOL.to_owned())
 }
 
 fn launch_target(
