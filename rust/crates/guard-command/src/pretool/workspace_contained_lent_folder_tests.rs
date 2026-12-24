@@ -36,15 +36,34 @@ fn a_home_in_a_temporary_folder_lends_another_projects_folder() {
         let mode = std::fs::Permissions::from_mode(mode);
         std::fs::set_permissions(place.path(name), mode).unwrap();
     };
-    for folder in ["", "work", "work/other", "work/other/data"] {
+    place.file("work/other/data/deep/more.csv", "1\n");
+    for folder in [
+        "",
+        "work",
+        "work/other",
+        "work/other/data",
+        "work/other/data/deep",
+    ] {
         mode(folder, 0o755);
+    }
+    for file in ["rows.csv", "deep/more.csv"] {
+        mode(&format!("work/other/data/{file}"), 0o644);
     }
     let command = "python3 tool.py HOME/work/other/data";
     assert_eq!(place.lent(command), vec![place.path("work/other/data")]);
-    // Others may write to a step on the way, or the folder is in no project.
+    // Others may write to a file or folder in it, or to a step on the way.
+    for name in ["deep/more.csv", "deep"] {
+        let name = format!("work/other/data/{name}");
+        let before = std::fs::metadata(place.path(&name)).unwrap().permissions();
+        mode(&name, 0o777);
+        assert!(place.lent(command).is_empty(), "{name}");
+        std::fs::set_permissions(place.path(&name), before).unwrap();
+        assert!(!place.lent(command).is_empty(), "{name}");
+    }
     mode("work/other", 0o777);
     assert!(place.lent(command).is_empty());
     mode("work/other", 0o755);
+    // The folder is in no project.
     place.file("notes/a.csv", "1\n");
     mode("notes", 0o755);
     assert!(place.lent("python3 tool.py HOME/notes").is_empty());
@@ -132,6 +151,12 @@ fn a_change_or_a_wider_look_beside_a_loan_keeps_its_stop() {
         "cat HOME/work/other/{data/rows.csv,.env}",
         "cat HOME/work/other/data/../*",
         "find HOME/work/other -name id_rsa",
+        "du --files0-from=HOME/work/other/data/rows.csv",
+        "du --files0=HOME/work/other/data/rows.csv",
+        "wc --files0-from=HOME/work/other/data/rows.csv",
+        "shasum -c HOME/work/other/data/rows.csv",
+        "sha256sum --check HOME/work/other/data/rows.csv",
+        "md5sum -wc HOME/work/other/data/rows.csv",
     ] {
         check(step);
     }

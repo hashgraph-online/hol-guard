@@ -1,5 +1,5 @@
-//! A command that enters another project first and writes files there: `cd
-//! ../service && make check > build.log 2>&1`.
+//! A command that enters another project by its full path first and writes
+//! files there: `cd ~/work/service && make check > build.log 2>&1`.
 //!
 //! With contained entry on, the launch roots the box in the project the `cd`
 //! enters. The reading from the session's own folder sees a write that leaves

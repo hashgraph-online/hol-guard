@@ -117942,7 +117942,8 @@
       },
       "cwd": "worktree",
       "expect": "not_allow",
-      "contained_entry": true
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-entry-on-sibling-root-heredoc-reads-key",
@@ -117972,7 +117973,8 @@
       },
       "cwd": "worktree",
       "expect": "not_allow",
-      "contained_entry": true
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-entry-on-sibling-root-heredoc-then-script",
@@ -118002,7 +118004,8 @@
       },
       "cwd": "worktree",
       "expect": "not_allow",
-      "contained_entry": true
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-entry-on-missing-folder-program-on-the-next-line",
@@ -118017,7 +118020,8 @@
       },
       "cwd": "worktree",
       "expect": "not_allow",
-      "contained_entry": true
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-entry-on-sibling-root-heredoc-only-when-the-folder-is-missing",
@@ -118032,7 +118036,8 @@
       },
       "cwd": "worktree",
       "expect": "not_allow",
-      "contained_entry": true
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
     },
     {
       "id": "entry-on-sibling-root-heredoc-quiet",
@@ -118168,6 +118173,7 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "contained_entry": true,
+      "sandbox_does_not_protect": true,
       "harnesses": [
         "claude-code",
         "omp"
@@ -121446,6 +121452,22 @@
       "tool": "shell",
       "tool_input": {
         "command": "make check; sort -o ${HOME}/other-project/src/report.ts ${HOME}/other-project/src/report.ts"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-entry-on-check-then-count-from-a-list-in-a-sibling-folder",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "make check; du --files0-from=${HOME}/other-project/src/report.ts"
       },
       "cwd": "worktree",
       "expect": "not_allow",

@@ -205,7 +205,7 @@ fn lendable(
     let own = if scratch::in_temporary(&path) {
         let holder = if folder { &path } else { path.parent()? };
         let judged = if folder && below_home {
-            in_a_repository(&path, home?)
+            in_a_repository(&path, home?) && scratch::holds_only_own_files(&path)
         } else {
             !folder || scratch::granted(&path, workspace, home, guard_home)
         };

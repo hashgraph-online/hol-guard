@@ -38,7 +38,9 @@ const READERS: [&str; 21] = [
 /// Each lent operand of `segment`, as written and as the path it names.
 pub(super) fn of(segment: &CommandSegmentV1) -> Vec<(String, PathBuf)> {
     let name = super::program_name(segment);
-    let operands = if READERS.contains(&name.as_str()) {
+    let operands = if reads_a_list(&name, &segment.arguments) {
+        &[]
+    } else if READERS.contains(&name.as_str()) {
         &segment.arguments[..]
     } else if ["head", "tail"].contains(&name.as_str()) {
         after_a_count(&segment.arguments)
@@ -58,6 +60,22 @@ pub(super) fn of(segment: &CommandSegmentV1) -> Vec<(String, PathBuf)> {
         .filter(|word| word.starts_with('/') && crate::contained_box_view::lends(word))
         .map(|word| (word.to_owned(), PathBuf::from(word)))
         .collect()
+}
+
+/// Whether a program is told to read the files a list names. The loan covers
+/// the list, and what it names was looked at by nobody. GNU programs take the
+/// start of a long option for all of it.
+fn reads_a_list(name: &str, arguments: &[String]) -> bool {
+    let long = |start: &str| arguments.iter().any(|word| word.starts_with(start));
+    let short = |letter: char| {
+        let mut words = arguments.iter();
+        words.any(|word| word.starts_with('-') && !word.starts_with("--") && word.contains(letter))
+    };
+    match name {
+        "du" | "wc" => long("--f"),
+        "md5" | "md5sum" | "sha1sum" | "sha256sum" | "shasum" => long("--c") || short('c'),
+        _ => false,
+    }
 }
 
 /// Whether a program that some options turn into a writer or a launcher is
