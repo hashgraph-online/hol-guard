@@ -212,10 +212,8 @@ def apply_desktop_core_update(
         raise DesktopCoreUpdateError("desktop_core_channel_unsupported") from error
     if not _version_matches_channel(parsed_target, include_alpha=include_alpha):
         raise DesktopCoreUpdateError("desktop_core_channel_unsupported")
-    target_is_alpha = parsed_target.pre is not None and parsed_target.pre[0] == "a"
-    channel = "alpha" if target_is_alpha else "stable"
-    tag = f"alpha/v{normalized_target}" if target_is_alpha else f"v{normalized_target}"
-    artifact = f"hol-guard-core-{normalized_target}-{target}"
+    tag, artifact = _core_release_names(normalized_target, parsed_target, target)
+    channel = "alpha" if tag.startswith("alpha/") else "stable"
 
     def _default_download(url: str, limit: int) -> bytes:
         return _download_bytes(url, limit, network_policy=network_policy)
@@ -255,6 +253,26 @@ def apply_desktop_core_update(
     except OSError as error:
         raise DesktopCoreUpdateError("desktop_core_install_failed") from error
     return DesktopCoreApplyResult(executable=installed, version=normalized_target, changed=True)
+
+
+def _core_release_names(version_text: str, version: Version, target: str) -> tuple[str, str]:
+    """The release tag and Core build file name for one platform target."""
+    is_alpha = version.pre is not None and version.pre[0] == "a"
+    tag = f"alpha/v{version_text}" if is_alpha else f"v{version_text}"
+    return tag, f"hol-guard-core-{version_text}-{target}"
+
+
+def core_build_url(version_text: str) -> str | None:
+    """Where this platform's signed Core build of a version is published."""
+    target = platform_target()
+    if target is None:
+        return None
+    normalized = _safe_version_component(version_text)
+    try:
+        parsed = Version(normalized)
+    except InvalidVersion as error:
+        raise DesktopCoreUpdateError("desktop_core_version_invalid") from error
+    return _release_url(*_core_release_names(normalized, parsed, target))
 
 
 def desktop_core_root() -> Path:
