@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ci import early_catalog_check as early
+from scripts.ci import verify_native_command_program as verify
 from tests.support.ci_workflow import composite_action_steps
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="The evaluator job runs on Linux")
@@ -19,7 +20,9 @@ CHECK = """
 import os, sys, time
 from pathlib import Path
 time.sleep(0.2)
-assert sys.argv[1:] == ["--compiler", "rust/target/release/guard-command-source", "--prepare-directory"]
+runtime = "rust/target/release/hol-guard-runtime"
+compiler = "rust/target/release/guard-command-source"
+assert sys.argv[1:] == ["--compiler", compiler, "--prepare-directory", "--wait-for-runtime", runtime]
 print("checked", Path(sys.argv[2]).read_text())
 with open(os.environ["GITHUB_ENV"], "a") as handle:
     handle.write("HOL_GUARD_BUILD_SOURCE_COMPILER=/compiler\\n")
@@ -37,6 +40,7 @@ def _root(tmp_path: Path, status: int = 0) -> Path:
 
 
 def _build(root: Path, content: str = "compiler") -> None:
+    (root / early.RUNTIME).write_text(content)
     (root / early.COMPILER).write_text(content)
 
 
@@ -75,14 +79,21 @@ def test_caller_checks_when_nothing_checked_this_compiler(tmp_path) -> None:
     assert early.start(directory, root) == 0
     assert not directory.exists()
     assert early.finish(directory, root) == early.NOT_CHECKED
-    # A result for another compiler is not a result for this one.
     (root / early.COMPILER).unlink()
+    assert early.start(directory, root) == 0
+    assert not directory.exists()
+    # A result for another program is not a result for this one.
+    (root / early.RUNTIME).unlink()
     early.start(directory, root)
     _build(root, "first")
     while not (directory / "ended").exists():
         time.sleep(0.05)
-    _build(root, "second")
-    assert early.finish(directory, root) == early.NOT_CHECKED
+    for program in (early.COMPILER, early.RUNTIME):
+        (root / program).write_text("second")
+        assert early.finish(directory, root) == early.NOT_CHECKED
+        (root / program).write_text("first")
+    assert early.finish(directory, root) == 0
+    (tmp_path / "step-environment").unlink()
     assert not (tmp_path / "step-environment").exists()
 
 
@@ -99,6 +110,14 @@ def test_wait_gives_up_without_a_compiler(tmp_path) -> None:
     directory.mkdir()
     assert early.wait(directory, root, seconds=0.1) == early.NOT_CHECKED
     assert not (directory / "began").exists()
+
+
+def test_directory_waits_for_the_runtime_the_build_is_still_making(tmp_path) -> None:
+    runtime = tmp_path / "runtime"
+    with pytest.raises(SystemExit, match="runtime was never built"):
+        verify._wait_for(runtime, seconds=0.1)
+    runtime.touch()
+    verify._wait_for(runtime, seconds=0.0)
 
 
 def test_action_starts_the_check_before_the_build_and_joins_it() -> None:

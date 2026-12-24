@@ -1,10 +1,11 @@
 """Check the generated catalogs while Cargo is still compiling the runtime.
 
-The check needs only guard-command-source, which Cargo finishes well before the
-runtime. `start` leaves a process behind that waits for that program and then
-runs the ordinary check. `finish` waits for it, prints its output and passes its
-result on. A check that never began, or one that used a different program from
-the one the build left, exits with NOT_CHECKED so the caller runs it itself.
+The command catalogs need only guard-command-source, which Cargo finishes well
+before the runtime. `start` leaves a process behind that waits for that program
+and then runs the ordinary check, which waits for the runtime before it reaches
+the extension directory. `finish` waits for it, prints its output and passes its
+result on. A check that never began, or one that used different programs from
+those the build left, exits with NOT_CHECKED so the caller runs it itself.
 """
 
 from __future__ import annotations
@@ -21,13 +22,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPILER = "rust/target/release/guard-command-source"
+RUNTIME = "rust/target/release/hol-guard-runtime"
 CHECK = "scripts/ci/verify_native_command_program.py"
 NOT_CHECKED = 3
 WAIT_SECONDS = 1200.0
 
 
-def _digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def _digest(path: Path) -> str | None:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
 def _write(path: Path, value: dict[str, object]) -> None:
@@ -38,9 +40,9 @@ def _write(path: Path, value: dict[str, object]) -> None:
 
 def start(directory: Path, root: Path = ROOT) -> int:
     """Leave the waiting check behind; the build in the next step feeds it."""
-    if (root / COMPILER).exists():
+    if (root / COMPILER).exists() or (root / RUNTIME).exists():
         # An older program is not the one this build is about to produce.
-        print("A source compiler is already there; the check runs after the build")
+        print("A built program is already there; the check runs after the build")
         return 0
     directory.mkdir(parents=True)
     with (directory / "log").open("wb") as log:
@@ -67,12 +69,12 @@ def wait(directory: Path, root: Path = ROOT, seconds: float = WAIT_SECONDS) -> i
     _write(directory / "began", {"compiler": digest})
     # The variables of this step are gone by the time the check ends.
     environment = {**os.environ, "GITHUB_ENV": str(directory / "environment")}
-    command = [sys.executable, CHECK, "--compiler", COMPILER, "--prepare-directory"]
+    command = [sys.executable, CHECK, "--compiler", COMPILER, "--prepare-directory", "--wait-for-runtime", RUNTIME]
     status = 1
     try:
         status = subprocess.run(command, cwd=root, env=environment, check=False).returncode
     finally:
-        _write(directory / "ended", {"compiler": digest, "status": status})
+        _write(directory / "ended", {"compiler": digest, "runtime": _digest(root / RUNTIME), "status": status})
     return status
 
 
@@ -95,8 +97,8 @@ def finish(directory: Path, root: Path = ROOT, seconds: float = 300.0) -> int:
         time.sleep(0.1)
     result = json.loads(ended.read_text(encoding="utf-8"))
     print((directory / "log").read_text(encoding="utf-8", errors="replace"), end="", flush=True)
-    if result["compiler"] != _digest(root / COMPILER):
-        print("The build replaced the source compiler after the check")
+    if (result["compiler"], result["runtime"]) != (_digest(root / COMPILER), _digest(root / RUNTIME)):
+        print("The build replaced a program after the check")
         return NOT_CHECKED
     if result["status"] != 0:
         return 1

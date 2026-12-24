@@ -163,6 +163,26 @@ fn a_reference_the_traversal_would_refuse_is_left_to_it() {
 }
 
 #[test]
+fn an_object_that_is_not_a_json_object_names_nothing() {
+    for odd in [
+        json!([1]),
+        json!(7),
+        json!("text"),
+        json!(null),
+        json!(true),
+    ] {
+        let mut release = Release::default();
+        let odd = release.put(&odd);
+        assert_eq!(answered(&release, &odd).1, [[odd.clone()]]);
+        let root = release.put(&json!({
+            "native": null, "records": [["command.example", odd]], "children": [["0", 1, odd]],
+        }));
+        let (_, asked) = answered(&release, &root);
+        assert_eq!(asked, [[root], [odd]]);
+    }
+}
+
+#[test]
 fn the_byte_budget_covers_what_is_read_ahead() {
     let mut release = Release::default();
     let root = release.tree(1);

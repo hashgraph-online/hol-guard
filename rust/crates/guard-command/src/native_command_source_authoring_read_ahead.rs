@@ -28,6 +28,10 @@ fn named(role: Role, bytes: &[u8]) -> Vec<(Role, Value)> {
     let Ok(mut value) = json::decode_value(bytes, json::MAX_PROGRAM_OBJECT_MEMBERS) else {
         return Vec::new();
     };
+    // Indexing anything else by a key panics.
+    if !value.is_object() {
+        return Vec::new();
+    }
     let mut rows = |key: &str, at: usize, role: Role| -> Vec<(Role, Value)> {
         value[key]
             .as_array_mut()

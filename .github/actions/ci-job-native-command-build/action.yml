@@ -42,8 +42,8 @@ runs:
         python-version: ${{ env.CI_PYTHON_VERSION }}
         cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
         save-cache: "true"
-    # The catalog check needs only the source compiler, which is ready about a
-    # minute before the runtime. The verify step below waits for its result.
+    # The command catalogs need only the source compiler, which is ready about a
+    # minute before the runtime. The verify step below waits for the result.
     - name: Check the catalogs as soon as the source compiler is built
       if: >-
         inputs.prepare-directory == 'true' &&
