@@ -8,6 +8,7 @@
 //! command that prints what is in a file, such as a recursive search, never
 //! asks for them: the folder could be put there before it runs.
 
+use std::ffi::OsStr;
 use std::path::{Component, Path};
 
 use crate::pretool::safe_writes::screens::regenerated_hidden_names;
@@ -26,22 +27,39 @@ const TOOL_OUTPUT_DIRECTORIES: [&str; 8] = [
 
 /// Whether every hidden name in `names`, a relative path below `above`, is
 /// regenerated build output or a language tool's own output. No part of an
-/// installed package is a project's tool output. Any other part than a plain
-/// name, such as `..`, fails.
+/// installed package is a project's tool output, however `node_modules` is
+/// capitalized, and neither is anything below a hidden folder of the
+/// repository that is there already and is not build output itself. Any other
+/// part than a plain name, such as `..`, fails.
 pub(super) fn rebuilt_hidden_names(above: &Path, names: &Path) -> bool {
     let mut parent = above.file_name();
     let installed = above
         .components()
         .chain(names.components())
-        .any(|part| part.as_os_str() == "node_modules");
+        .any(|part| part.as_os_str().eq_ignore_ascii_case("node_modules"));
+    let hidden_above = above
+        .ancestors()
+        .take_while(|folder| !folder.join(".git").exists())
+        .any(|folder| {
+            folder.file_name().is_some_and(|name| {
+                name.to_string_lossy().starts_with('.')
+                    && !regenerated_hidden_names(
+                        folder.parent().and_then(Path::file_name),
+                        Path::new(name),
+                    )
+                    && !tool_output(name)
+            })
+        });
     names.components().all(|part| {
         let Component::Normal(name) = part else {
             return false;
         };
         regenerated_hidden_names(parent.replace(name), Path::new(name))
-            || (!installed
-                && name
-                    .to_str()
-                    .is_some_and(|name| TOOL_OUTPUT_DIRECTORIES.contains(&name)))
+            || (!installed && !hidden_above && tool_output(name))
     })
+}
+
+fn tool_output(name: &OsStr) -> bool {
+    name.to_str()
+        .is_some_and(|name| TOOL_OUTPUT_DIRECTORIES.contains(&name))
 }
