@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use serde::Serialize;
 use serde_json::Value;
 
 use super::paths::{package_path_inside, read_inside, Read};
@@ -18,7 +19,13 @@ const EVENTS: [&str; 5] = [
     "Stop",
 ];
 
-pub(super) fn hook_counts(root: &Path, report: &mut Report) -> BTreeMap<String, usize> {
+#[derive(Default, Serialize)]
+pub(super) struct HookExecution {
+    pub bundled: usize,
+    pub host: usize,
+}
+
+pub(super) fn hook_execution(root: &Path, report: &mut Report) -> BTreeMap<String, HookExecution> {
     let disable = |report: &mut Report, code, section, message: &str| {
         report.error(code, PATH, section, Effect::DisableHooks, message);
         BTreeMap::new()
@@ -113,7 +120,7 @@ pub(super) fn hook_counts(root: &Path, report: &mut Report) -> BTreeMap<String, 
             );
             continue;
         };
-        let mut count = 0;
+        let mut execution = HookExecution::default();
         for (index, handler) in handlers.iter().enumerate() {
             if let Some((code, message)) = handler_problem(root, handler) {
                 report.error(
@@ -123,12 +130,17 @@ pub(super) fn hook_counts(root: &Path, report: &mut Report) -> BTreeMap<String, 
                     Effect::SkipHookHandler,
                     message,
                 );
+            } else if handler["command"]
+                .as_str()
+                .is_some_and(|command| command.starts_with("./"))
+            {
+                execution.bundled += 1;
             } else {
-                count += 1;
+                execution.host += 1;
             }
         }
-        if count > 0 {
-            loaded.insert(event.clone(), count);
+        if execution.bundled + execution.host > 0 {
+            loaded.insert(event.clone(), execution);
         }
     }
     loaded

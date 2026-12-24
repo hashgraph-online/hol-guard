@@ -123,6 +123,7 @@ fn portable_1_1_hooks_preserve_valid_siblings_and_other_components() {
             &hooks(hooks_schema, json!({
                 "PreToolUse": [
                     {"command": "./bin/hook", "args": ["${PLUGIN_ROOT}"], "extensions": {"com.example.client": {}}},
+                    {"command": "host-policy-review"},
                     {"command": "./../outside"}
                 ],
                 "OtherEvent": [{"command": "tool"}],
@@ -138,7 +139,8 @@ fn portable_1_1_hooks_preserve_valid_siblings_and_other_components() {
     assert_eq!(
         result["components"],
         json!({
-            "skills": ["fill-forms"], "mcp_servers": ["remote"], "hooks": {"PreToolUse": 1}
+            "skills": ["fill-forms"], "mcp_servers": ["remote"], "hooks": {"PreToolUse": 2},
+            "hook_execution": {"PreToolUse": {"bundled": 1, "host": 1}}
         })
     );
     assert_eq!(
@@ -162,7 +164,7 @@ fn portable_1_1_hooks_preserve_valid_siblings_and_other_components() {
     assert_eq!(
         result["components"],
         json!({
-            "skills": ["fill-forms"], "mcp_servers": ["remote"], "hooks": {}
+            "skills": ["fill-forms"], "mcp_servers": ["remote"], "hooks": {}, "hook_execution": {}
         })
     );
 

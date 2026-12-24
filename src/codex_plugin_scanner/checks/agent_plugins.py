@@ -12,6 +12,14 @@ PORTABLE_1_1_SCHEMA = "https://agent-plugins.org/schemas/1.1.0/plugin.schema.jso
 _DIAGNOSTIC_CODE = re.compile(r"[a-z][a-z0-9_]{0,79}")
 _SPEC_SECTION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 _UNSUPPORTED_VERSION = "spec_version_unsupported"
+_HOOK_INPUTS = {
+    "SessionStart": (),
+    "UserPromptSubmit": ("user_prompt",),
+    "PreToolUse": ("tool_input",),
+    "PostToolUse": ("tool_input", "tool_result"),
+    "Stop": ("continuation_state",),
+}
+_EXECUTION_KINDS = ("bundled", "host")
 
 
 def report_openai_settings_gaps(
@@ -63,6 +71,56 @@ def _diagnostic_location(path: object) -> str | None:
     if path.startswith("skills/") and path.endswith("/SKILL.md"):
         return "skills"
     return None
+
+
+def _hook_execution_metadata(components: object) -> dict[str, str] | None:
+    if not isinstance(components, dict):
+        return None
+    hooks = components.get("hooks")
+    execution = components.get("hook_execution")
+    if not isinstance(hooks, dict) or not isinstance(execution, dict) or hooks.keys() != execution.keys():
+        return None
+    if not hooks.keys() <= _HOOK_INPUTS.keys():
+        return None
+
+    metadata: dict[str, str] = {}
+    total = 0
+    for event, count in hooks.items():
+        modes = execution[event]
+        if type(count) is not int or count <= 0 or not isinstance(modes, dict) or modes.keys() != set(_EXECUTION_KINDS):
+            return None
+        if any(type(value) is not int or value < 0 for value in modes.values()) or sum(modes.values()) != count:
+            return None
+        total += count
+        for mode in _EXECUTION_KINDS:
+            if modes[mode]:
+                metadata[f"portable_hook_{mode}:{event}"] = str(modes[mode])
+    metadata["valid_hook_handlers"] = str(total)
+    return metadata
+
+
+def portable_hook_capabilities(metadata: dict[str, str]) -> dict[str, object]:
+    """Project spec-defined execution and input categories, without publishing handler data."""
+    execution = [
+        f"{event}/{mode}"
+        for event in _HOOK_INPUTS
+        for mode in _EXECUTION_KINDS
+        if f"portable_hook_{mode}:{event}" in metadata
+    ]
+    if not execution:
+        return {}
+    events = [
+        event for event in _HOOK_INPUTS if any(f"portable_hook_{mode}:{event}" in metadata for mode in _EXECUTION_KINDS)
+    ]
+    return {
+        "hooks": events,
+        "capabilities": {
+            "portable_hook_execution": execution,
+            "portable_hook_input": sorted(
+                {"session_context", *(value for event in events for value in _HOOK_INPUTS[event])}
+            ),
+        },
+    }
 
 
 def check_agent_plugins(root: Path, package_index: int, schema: object) -> tuple[CheckResult, IntegrationResult]:
@@ -140,13 +198,11 @@ def check_agent_plugins(root: Path, package_index: int, schema: object) -> tuple
             and summary["warnings"] == len(findings) - errors
         )
     if is_1_1:
-        components = report.get("components")
-        hooks = components.get("hooks") if isinstance(components, dict) else None
-        if isinstance(hooks, dict) and all(type(count) is int and count > 0 for count in hooks.values()):
-            if complete:
-                metadata["valid_hook_handlers"] = str(sum(hooks.values()))
-        else:
+        hook_metadata = _hook_execution_metadata(report.get("components"))
+        if hook_metadata is None:
             complete = False
+        elif complete:
+            metadata.update(hook_metadata)
     if unsupported_version:
         complete = False
         metadata = {"spec": "unsupported"}

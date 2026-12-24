@@ -175,11 +175,17 @@ pub fn check(root: &Path, strict: bool, spec: SpecVersion) -> Value {
     }
     let mut components = json!({"skills": skills, "mcp_servers": servers});
     if spec == SpecVersion::V1_1 {
-        let hooks = manifest
+        let execution = manifest
             .as_ref()
-            .map(|_| hooks::hook_counts(root, &mut report))
+            .map(|_| hooks::hook_execution(root, &mut report))
             .unwrap_or_default();
-        components["hooks"] = json!(hooks);
+        components["hooks"] = Value::Object(
+            execution
+                .iter()
+                .map(|(event, count)| (event.clone(), json!(count.bundled + count.host)))
+                .collect(),
+        );
+        components["hook_execution"] = json!(execution);
     }
     let errors = report
         .findings

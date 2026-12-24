@@ -12,6 +12,7 @@ from .capabilities import extract_declared_capabilities, limit_capabilities
 from .checks.agent_plugins import (
     PORTABLE_1_1_SCHEMA,
     check_agent_plugins,
+    portable_hook_capabilities,
     report_openai_settings_gaps,
     report_portable_hook_coverage_gap,
 )
@@ -761,6 +762,9 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 label = "Agent Plugin Compatibility"
                 schema = package.raw_manifest.get("$schema")
                 conformance, integration = check_agent_plugins(package_root, package_index, schema)
+                hook_capabilities = portable_hook_capabilities(integration.metadata)
+                if hook_capabilities:
+                    package = replace(package, component_manifests=(*package.component_manifests, hook_capabilities))
                 declared_checks = (conformance,)
                 integrations.append(integration)
                 if (

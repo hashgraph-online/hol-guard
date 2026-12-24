@@ -85,6 +85,8 @@ exclude_paths = ["distributions/*"]
 
 Use `hol-guard plugin check --spec agent-plugins-1.1` for a package that declares 1.1.0. The check validates manifest metadata, MCP configuration and portable hook declarations locally. It checks bundled executable paths and reports how many handlers each event declares after validation. Installation, subprocess behavior and MCP connections require separate verification.
 
+Scanner reports list the declared hook events, the types of input those events can receive, and whether their commands use a bundled executable or the host's executable search. Release comparisons can report changes to those declarations. Reports omit command names and argument values and keep the handler behavior review open.
+
 ## List the plugin
 
 `hol-guard plugin links` prints the install commands that work today and the steps still open, such as adding a Codex marketplace file or publishing to the MCP Registry. For a GitHub repository it also prints the HOL link that verifies ownership and claims the plugin's listing on HOL.
