@@ -395,7 +395,7 @@ def _build_cloud_context(store: GuardStore) -> tuple[dict[str, Any], dict[str, o
     cloud_user_profile = account.get("cloud_user_profile")
     context: dict[str, object] = {
         "cloud_plan_name": cloud_plan_name(cloud_user_profile, account.get("supply_chain_plan_id")),
-        "cloud_plan_credits": cloud_plan_credits(cloud_user_profile),
+        "cloud_plan_credits": None if status_rows.account_details_stale else cloud_plan_credits(cloud_user_profile),
         "connect_command": CONNECT_COMMAND,
         "connect_status_command": CONNECT_STATUS_COMMAND,
         "connect_repair_command": CONNECT_REPAIR_COMMAND,

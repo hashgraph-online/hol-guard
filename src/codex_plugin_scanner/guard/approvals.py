@@ -1512,7 +1512,7 @@ def _build_runtime_cloud_context(
             "plan_id": cloud_plan_id,
             "plan_name": cloud_plan_name(cloud_user_profile, cloud_plan_id),
             "plan_credits": None
-            if oauth_repair_required or connect_retry_required or status_rows.cloud_auth_expired
+            if oauth_repair_required or connect_retry_required or status_rows.account_details_stale
             else cloud_plan_credits(cloud_user_profile),
             **guard_urls,
         },
