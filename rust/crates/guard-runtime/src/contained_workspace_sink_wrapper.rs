@@ -26,7 +26,7 @@ enum Peel {
     /// A wrapper the sink does not peel.
     Refused,
     /// The core, and the project inside the workspace its `cd` enters.
-    Wrapped(ContainedWrapperCore, Option<PathBuf>),
+    Wrapped(Box<ContainedWrapperCore>, Option<PathBuf>),
 }
 
 /// Run the call `receipt` authorized for `payload` from `workspace`.
@@ -58,7 +58,7 @@ pub(super) fn contained(
     }
     match peel(payload, workspace, &authority.arguments.home) {
         Peel::Wrapped(peeled, nested) => {
-            let from = (&peeled, nested.as_deref());
+            let from = (&*peeled, nested.as_deref());
             wrapped(payload, workspace, authority, receipt, from, signals)
         }
         Peel::Refused if !receipt_matches(receipt) => {
@@ -103,7 +103,7 @@ fn peel(payload: &Map<String, Value>, workspace: &Path, home: &Path) -> Peel {
     let plan = contained_wrapper_plan(command, workspace, None, Some(home), None);
     match (plan.refusal, plan.plan) {
         (Some(_), _) => Peel::Refused,
-        (None, Some(peeled)) => Peel::Wrapped(peeled, plan.nested_project),
+        (None, Some(peeled)) => Peel::Wrapped(Box::new(peeled), plan.nested_project),
         (None, None) => Peel::Bare,
     }
 }
