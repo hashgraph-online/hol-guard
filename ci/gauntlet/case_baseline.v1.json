@@ -9560,6 +9560,10 @@
     "expectation": "allow",
     "sha256": "d1c95e52281f832a667ca144a56875705418456825d70023050812f4896c4de1"
    },
+   "approved-retry-nohup-script-with-a-log": {
+    "expectation": "allow",
+    "sha256": "d28fbb662672d5efe16064df7932c1939a9c2c21efc51c9ba626ddf8748fbcbe"
+   },
    "approved-retry-loop-built-value": {
     "expectation": "allow",
     "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"

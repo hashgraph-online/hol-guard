@@ -1056,6 +1056,7 @@
       "src/pretool/script_content/host_reach_signals.rs",
       "src/pretool/script_content/host_reach_workspace.rs",
       "src/pretool/script_content/launch.rs",
+      "src/pretool/script_content/launched_jobs.rs",
       "src/pretool/script_content/linked_modules.rs",
       "src/pretool/script_content/loopback.rs",
       "src/pretool/script_content/loopback_bases.rs",

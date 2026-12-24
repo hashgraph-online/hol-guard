@@ -67,6 +67,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-script-beside-a-lookup",
         "approved-retry-script-output-read-back",
         "approved-retry-loop-built-value",
+        "approved-retry-nohup-script-with-a-log",
         "approved-retry-exported-folder",
         "approved-retry-looped-script",
         "approved-retry-copy-then-status",
