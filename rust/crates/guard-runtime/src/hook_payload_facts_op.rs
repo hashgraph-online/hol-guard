@@ -269,6 +269,7 @@ pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
 
 /// Whether `payload` names its event and every name it carries asks about a
 /// tool call before the call runs.
+#[cfg(test)]
 pub(crate) fn names_only_tool_calls(payload: &Map<String, Value>) -> bool {
     let names = || CLI_EVENT_KEYS.iter().filter_map(|key| payload.get(*key));
     names().next().is_some()
