@@ -87,3 +87,26 @@ fn opens_a_brace(text: &str) -> bool {
         !text[..at].ends_with('$') && !text[at + 1..].starts_with(char::is_whitespace)
     })
 }
+
+/// Whether a word holds `?`, `*` or `[` outside quotes, so files give it.
+pub(super) fn spells_files(word: &str) -> bool {
+    let (mut quote, mut escaped) = (None, false);
+    word.chars().any(|character| match (quote, character) {
+        _ if std::mem::take(&mut escaped) => false,
+        (None | Some('"'), '\\') => {
+            escaped = true;
+            false
+        }
+        (None, '\'' | '"') => {
+            quote = Some(character);
+            false
+        }
+        (Some(open), _) => {
+            if open == character {
+                quote = None;
+            }
+            false
+        }
+        (None, _) => matches!(character, '?' | '*' | '['),
+    })
+}

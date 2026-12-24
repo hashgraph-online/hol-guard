@@ -464,7 +464,8 @@ pub(super) fn statement_rebinds(words: &[String]) -> bool {
             if listed(BINDERS, plain) {
                 rest.iter().any(|(word, plain)| {
                     // `read ?` sets the name a file of one letter spells.
-                    (word.contains(['$', '?', '*', '[']) && !assigns(word))
+                    ((word.contains('$') || super::plain_checks::spells_files(word))
+                        && !assigns(word))
                         || (plain.starts_with('-') && plain.contains('n'))
                 })
             } else if listed(OPTION_BINDERS, plain) {

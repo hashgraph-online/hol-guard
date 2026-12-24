@@ -76,6 +76,10 @@ fn a_name_set_once_is_written_out_wherever_it_is_read() {
             "D=a; while IFS=, read -r l; do ls $D; done",
             "D=a; while IFS=, read -r l; do ls a; done",
         ),
+        (
+            "D=a; read -r -p 'Next? ' l; read -p \\? l; ls $D",
+            "D=a; read -r -p 'Next? ' l; read -p \\? l; ls a",
+        ),
         ("D=é; E=b; ls é $E", "D=é; E=b; ls é b"),
         (
             "D=a; cat <<'E' > $D/b\nx $D it's\nE\nls $D",
@@ -110,6 +114,7 @@ fn a_name_whose_value_is_in_doubt_keeps_its_spelling() {
         "D=a; P=printf; $P -v $N b; ls $D",
         "D=a; read -r -p 'a; b' \"$N\" <<< b; ls $D",
         "D=a; read ? <<< b; ls $D",
+        "D=a; read '?'* <<< b; ls $D",
         "D=a; read -r [D] <<< b; ls $D",
         "D=a; read * <<< b; ls $D",
         "D=a; declare x=$(ls) \"$N=b\"; ls $D",
