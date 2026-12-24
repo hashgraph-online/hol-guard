@@ -16,7 +16,6 @@ from codex_plugin_scanner.guard.runtime import guard_run_evaluation as guard_run
 from codex_plugin_scanner.guard.runtime import local_mcp_stdio, runner
 from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
 from codex_plugin_scanner.guard.types import PromptRequest, PromptRequestClass
-from tests import contained_runner_native_client as historical_runner
 
 
 def _decision(**overrides):
@@ -243,49 +242,26 @@ def test_package_manager_protection_degrades_when_the_resident_cannot_answer(mon
     assert result["supported_managers"] == ["npm"]
 
 
-@pytest.mark.parametrize(
-    "translator",
-    [
-        historical_runner._contained_runner_result,
-        native_execution._contained_workspace_write_result,
-    ],
-)
 @pytest.mark.parametrize("proof", [None, "not-a-proof", []])
-def test_contained_result_requires_typed_positive_proof(translator, proof):
+def test_contained_workspace_write_result_requires_typed_positive_proof(proof):
     payload = _write_payload("patch-check")
     payload["proof"] = proof
     with pytest.raises(ValueError, match="proof"):
-        translator(payload)
+        native_execution._contained_workspace_write_result(payload)
 
 
-def test_package_script_native_returns_dataclass_not_unvalidated_dict(monkeypatch, tmp_path):
+def test_contained_workspace_write_returns_only_typed_result(monkeypatch, tmp_path):
+    from codex_plugin_scanner.guard.contained_workspace_write_execution import ContainedWorkspaceWriteResult
     from codex_plugin_scanner.guard.runtime.effect_decision import PositiveProof
 
-    payload = _write_payload("bun:test")
-    monkeypatch.setattr(historical_runner, "_contained_request", lambda **_: payload)
-    result = historical_runner.contained_package_script_execute_native(
-        tmp_path,
-        "bun",
-        ["run", "test"],
-        guard_home=tmp_path,
-        shim_directory=tmp_path,
-        environment={},
-    )
-    assert isinstance(result, historical_runner.ContainedRunnerResult)
+    payload = _write_payload("patch-check")
+    monkeypatch.setattr(native_execution, "_resident_request", lambda **_: {"result": payload})
+    result = native_execution.contained_workspace_write_execute_native(tmp_path, guard_home=tmp_path)
+    assert isinstance(result, ContainedWorkspaceWriteResult)
     assert isinstance(result.proof, PositiveProof)
-    assert result.operation_id == "bun:test"
+    assert result.operation_id == "patch-check"
     payload.pop("proof")
-    assert (
-        historical_runner.contained_package_script_execute_native(
-            tmp_path,
-            "bun",
-            ["run", "test"],
-            guard_home=tmp_path,
-            shim_directory=tmp_path,
-            environment={},
-        )
-        is None
-    )
+    assert native_execution.contained_workspace_write_execute_native(tmp_path, guard_home=tmp_path) is None
 
 
 @pytest.mark.parametrize("request_class", ["42", "unknown", None, 42])

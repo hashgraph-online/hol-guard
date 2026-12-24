@@ -18,7 +18,6 @@ on:
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
       - 'tests/test_installed_mcp_retirement.py'
       - 'tests/test_installed_contained_runner_retirement.py'
-      - 'tests/contained_runner_native_client.py'
       - 'tests/test_native_execution_transport_contract.py'
       - 'tests/test_native_execution_review_boundaries.py'
       - 'src/codex_plugin_scanner/guard/native_execution.py'

@@ -1,8 +1,8 @@
 """Installed-wheel proof of retired Python contained-runner clients.
 
-The selected runtime still supplies each old resident operation. Missing
-shim identity returns no execution result on either runtime, without launching
-a manager or creating a Python fallback.
+The selected runtime exposes the contained operations on Unix only. Missing
+shim identity returns no execution result; the Windows capability boundary
+refuses before dispatch. Neither path launches a manager or falls back.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def _selected_runtime():
         assert not hasattr(native_execution, name), name
     status = native_runtime_status()
     assert status.available and status.compatible and status.identity and status.capabilities
-    assert "contained-execution-v1" in status.capabilities.features
+    assert ("contained-execution-v1" in status.capabilities.features) == (os.name == "posix")
     assert status.identity.path.resolve() == Path(os.environ["HOL_GUARD_NATIVE_BINARY"]).resolve()
     kind = os.environ["HOL_GUARD_MCP_RUNTIME_KIND"]
     if kind == "current":
@@ -69,8 +69,18 @@ def _selected_runtime():
     return status.identity.path.resolve(), status.identity.sha256, status.capabilities.build_sha
 
 
-def test_installed_runner_operations_refuse_without_shim_identity(_native_context_home: Path, tmp_path: Path) -> None:
+def test_installed_runner_operations_refuse_without_shim_identity(
+    _native_context_home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     selected = _selected_runtime()
+    if os.name != "posix":
+        # The selected runtime genuinely lacks the Unix feature. No request
+        # may reach its resident transport even when the envelope is valid.
+        monkeypatch.setattr(
+            native_execution,
+            "native_resident_client_request",
+            lambda **_: pytest.fail("unavailable contained operation was dispatched"),
+        )
     workspace = tmp_path / "unlaunched-runner-workspace"
     workspace.mkdir()
     for name, request_version, result_version, manager, argv in (
@@ -100,6 +110,9 @@ def test_installed_runner_operations_refuse_without_shim_identity(_native_contex
             timeout_seconds=10.0,
             required_feature="contained-execution-v1",
         )
-        assert actual == expected, name
+        if os.name == "posix":
+            assert actual == expected, name
+        else:
+            assert actual is None, name
     assert not list(workspace.iterdir())
     assert _selected_runtime() == selected
