@@ -85,6 +85,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),
             (integration, ("pretool_python_heredoc_workspace_path", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
+            (("-p", "guard-undo-journal", "--lib"), ("write_ahead", "--nocapture")),
             (("-p", "guard-browser-relay", "--lib"), ()),
         ],
     }

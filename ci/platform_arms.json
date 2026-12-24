@@ -3985,6 +3985,14 @@
    "item": "fn finished -- non-Unix block",
    "cfg": "not(any(unix, windows))",
    "body": "4d0f5762038f"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Fsyncing a directory to make a new name durable is a POSIX primitive with no Windows counterpart. The record, each kept content and each applied mark are flushed with sync_all on all platforms, and NTFS logs the rename that publishes the record ahead of the later changes. The tests in `write_ahead_tests.rs` run this arm on Windows.",
+   "file": "rust/crates/guard-undo-journal/src/write_ahead.rs",
+   "item": "fn sync_directory -- cfg! expression",
+   "cfg": "unix",
+   "body": "41b01505eeb5"
   }
  ]
 }

@@ -95,6 +95,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
             ("-p", "guard-runtime-windows-process", "--lib"),
             (("restricted_output_launch", "--nocapture"),),
         ),
+        # Undo record written ahead of a copy-back.
+        Target("guard-undo-journal", ("-p", "guard-undo-journal", "--lib"), (("write_ahead", "--nocapture"),)),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
     ),
 }
