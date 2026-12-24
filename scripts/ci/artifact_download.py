@@ -1,12 +1,8 @@
-"""Stream the one file inside a workflow artifact to standard output.
+"""Download a compiler-state artifact, then read its verified ZIP member.
 
-The usual download action reads an artifact over a single connection and writes
-it to disk before anything can unpack it. For a saved compiler state of two
-gigabytes that takes longer than some of the builds it speeds up. This reads
-several parts at once and passes them on in order, so unpacking runs meanwhile.
-
-The exit code is zero only when every byte matched the digest GitHub recorded.
-A caller must discard what it unpacked after any other exit code.
+Parallel range reads keep the download fast. The complete artifact must match
+GitHub's recorded digest before the same private file is parsed as ZIP.
+Never give unverified output to the member reader.
 """
 
 from __future__ import annotations
@@ -17,27 +13,30 @@ import http.client
 import json
 import os
 import re
-import struct
+import shutil
+import stat
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
 from typing import Any, BinaryIO
 
 PART_BYTES = 16 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 8 * 1024**3
+MAX_ZIP_READ = 1024**2
 CONNECTIONS = 16
 ATTEMPTS = 4
 TIMEOUT_SECONDS = 30
 # GitHub signs a download link for about a minute.
 LINK_SECONDS = 30
-_LOCAL_HEADER = struct.Struct("<4s5H3I2H")
-_CENTRAL_HEADER = struct.Struct("<4s6H3I5H2I")
-_END_RECORD = struct.Struct("<4s4H2IH")
 
 
 class DownloadError(Exception):
@@ -117,7 +116,7 @@ def read_part(link: Link, start: int, stop: int) -> bytes:
             with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 if response.status != 206:
                     raise DownloadError("storage ignored the requested range")
-                data = response.read()
+                data = response.read(stop - start + 1)
             if len(data) == stop - start:
                 return data
         except (OSError, http.client.HTTPException) as error:
@@ -145,63 +144,105 @@ def read_in_order(link: Link, size: int) -> Iterator[bytes]:
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def stored_member(head: bytes, tail: bytes, size: int) -> tuple[int, int]:
-    """Return where the archive's only file begins and ends.
-
-    Only the layout the upload action gives an uncompressed artifact counts: one
-    file, stored as it is. Anything else is refused, and the caller falls back.
-    """
-    end = tail.rfind(b"PK\x05\x06")
-    if end < 0 or len(tail) - end < _END_RECORD.size:
-        raise DownloadError("the archive has no end record")
-    _, _, _, _, entries, _, directory, _ = _END_RECORD.unpack_from(tail, end)
-    position = directory - (size - len(tail))
-    if entries != 1 or not 0 <= position <= len(tail) - _CENTRAL_HEADER.size:
-        raise DownloadError("the archive does not hold exactly one file")
-    central = _CENTRAL_HEADER.unpack_from(tail, position)
-    local = _LOCAL_HEADER.unpack_from(head)
-    method, packed, unpacked, offset = central[4], central[8], central[9], central[16]
-    start = _LOCAL_HEADER.size + local[9] + local[10]
-    if (
-        central[0] != b"PK\x01\x02"
-        or local[0] != b"PK\x03\x04"
-        or method != 0
-        or packed != unpacked
-        or offset != 0
-        or start + packed > directory
-    ):
-        raise DownloadError("the archive's file is not stored as it is")
-    return start, start + packed
-
-
 def stream(link: Link, size: int, digest: str, output: BinaryIO) -> None:
-    """Write the artifact's file to `output`, then check everything that was read."""
-    if size < _LOCAL_HEADER.size + _CENTRAL_HEADER.size + _END_RECORD.size:
-        raise DownloadError("the artifact is too small to be an archive")
-    tail = read_part(link, max(0, size - 65536), size)
-    head = read_part(link, 0, min(size, 65536))
-    start, stop = stored_member(head, tail, size)
+    """Write and digest the whole raw ZIP, with no parsing before verification."""
+    if not 0 < size <= MAX_ARCHIVE_BYTES:
+        raise DownloadError("the compiler-state artifact exceeds its size limit")
     seen = hashlib.sha256()
     position = 0
     for part in read_in_order(link, size):
-        seen.update(part)
-        output.write(memoryview(part)[max(0, start - position) : max(0, stop - position)])
         position += len(part)
+        if position > size:
+            raise DownloadError("the artifact exceeds its recorded size")
+        seen.update(part)
+        output.write(part)
     output.flush()
-    if seen.hexdigest() != digest:
+    if position != size or seen.hexdigest() != digest:
         raise DownloadError("the artifact does not match its recorded digest")
+
+
+class BoundedZipInput:
+    """Reject large parser reads before ZipFile allocates metadata buffers."""
+
+    def __init__(self, source: BinaryIO, size: int) -> None:
+        self.source = source
+        self.size = size
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        return self.source.seek(offset, whence)
+
+    def tell(self) -> int:
+        return self.source.tell()
+
+    def seekable(self) -> bool:
+        return self.source.seekable()
+
+    def read(self, size: int = -1) -> bytes:
+        if size < 0:
+            size = max(0, self.size - self.source.tell())
+        if size > MAX_ZIP_READ:
+            raise DownloadError("compiler-state ZIP metadata exceeds its read limit")
+        return self.source.read(size)
+
+
+def _verified_member(source: BinaryIO, size: int, output: BinaryIO) -> None:
+    """Parse only the same complete private bytes whose digest was verified."""
+    if not 0 < size <= MAX_ARCHIVE_BYTES:
+        raise DownloadError("the compiler-state artifact exceeds its size limit")
+    source.seek(0)
+    with zipfile.ZipFile(BoundedZipInput(source, size)) as archive:
+        _read_member(archive, output)
+
+
+def verified_member(path: Path, output: BinaryIO) -> None:
+    """Test the ZIP layout parser on a fixture already considered verified."""
+    with path.open("rb") as source:
+        _verified_member(source, os.fstat(source.fileno()).st_size, output)
+
+
+def download_member(link: Link, size: int, digest: str, output: BinaryIO, scratch: Path | None) -> None:
+    # A private temporary file avoids parsing any bytes before full verification
+    # and avoids reopening a path that could name a different file.
+    with tempfile.TemporaryFile(mode="w+b", dir=scratch) as raw:
+        stream(link, size, digest, raw)
+        _verified_member(raw, size, output)
+
+
+def _read_member(archive: zipfile.ZipFile, output: BinaryIO) -> None:
+    members = archive.infolist()
+    if len(members) != 1:
+        raise DownloadError("the archive does not hold exactly one file")
+    member = members[0]
+    mode = member.external_attr >> 16
+    if (
+        member.filename != "state.tar.zst"
+        or member.orig_filename != member.filename
+        or member.is_dir()
+        or stat.S_IFMT(mode) not in {0, stat.S_IFREG}
+        or member.external_attr & 0x458
+        or member.flag_bits & 1
+        or member.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
+        or not 0 < member.file_size <= MAX_ARCHIVE_BYTES
+    ):
+        raise DownloadError("invalid compiler-state ZIP member")
+    # ZIP validates member CRC and local identity while streaming. The
+    # caller also checks the decompressor and strict tar parser exit codes.
+    with archive.open(member) as source:
+        shutil.copyfileobj(source, output)
+    output.flush()
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-id", type=int, required=True)
     parser.add_argument("--name", required=True)
+    parser.add_argument("--scratch", type=Path)
     arguments = parser.parse_args(argv)
     try:
         artifact_id, size, digest = find_artifact(os.environ, arguments.run_id, arguments.name)
         link = Link(lambda: resolve_link(os.environ, artifact_id))
         started = time.monotonic()
-        stream(link, size, digest, sys.stdout.buffer)
+        download_member(link, size, digest, sys.stdout.buffer, arguments.scratch)
     except (
         DownloadError,
         OSError,
@@ -209,7 +250,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         KeyError,
         TypeError,
         ValueError,
-        struct.error,
+        EOFError,
+        zipfile.BadZipFile,
+        RuntimeError,
     ) as error:
         # An address in the message could carry the signed link.
         detail = f": {error}" if isinstance(error, DownloadError) else ""
