@@ -20,34 +20,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.compiler_state import remove_state
 from scripts.ci.fast_native_runtime import MANIFEST, build_from_state
+from scripts.ci.rust_test_selection import PACKAGES, selection
 
 DEBUG = Path("rust/target/debug")
-PACKAGES = {
-    "core": ("--workspace", "--exclude", "guard-command", "--exclude", "hol-guard-runtime"),
-    "command": ("--package", "guard-command"),
-    "runtime": ("--package", "hol-guard-runtime"),
-}
 
 
-def partition(check: str) -> str:
-    """Name the partition a workspace check compiles; its shards share one build."""
-    name = check.removeprefix("test-")
-    head, _, shard = name.rpartition("-")
-    name = head if shard.isdigit() else name
-    if name not in PACKAGES:
-        raise ValueError(f"unsupported test partition: {check}")
-    return name
-
-
-def build_command(check: str) -> list[str]:
-    command = ["cargo", "nextest", "run", "--no-run", "--manifest-path", MANIFEST, "--locked", "--all-targets"]
-    return [*command, *PACKAGES[partition(check)], "--timings"]
+def build_commands(check: str) -> list[list[str]]:
+    chosen = selection(check)
+    command = ["cargo", "nextest", "run", "--no-run", "--manifest-path", MANIFEST, "--locked"]
+    return [[*command, *targets, *PACKAGES[chosen.partition], "--timings"] for targets in chosen.builds]
 
 
 def build(check: str, root: Path, environment: Mapping[str, str]) -> tuple[int, dict[str, str]]:
     """Compile the tests; return the exit code and settings for the job's later steps."""
     settings = {"CARGO_INCREMENTAL": "1", "HOL_GUARD_CI_SCCACHE": "off"}
-    outcome = build_from_state(build_command(check), root, {**environment, **settings})
+    # Each command compiles at most one of the runtime's two largest crates at a
+    # time, which leaves the memory that parallel type checking needs. A later
+    # build from nothing may compile both together, so it is not told to.
+    environment = {**environment, **settings, "HOL_GUARD_CI_RUNTIME_THREADS": "true"}
+    for command in build_commands(check):
+        outcome = build_from_state(command, root, environment)
+        if outcome.code != 0:
+            break
     if outcome.code == 0:
         return 0, {**settings, "HOL_GUARD_CI_TESTS_BUILT": "true"}
     if outcome.rejected:
