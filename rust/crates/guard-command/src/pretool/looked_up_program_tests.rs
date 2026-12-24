@@ -1,7 +1,8 @@
-use super::{rejudge, strictness_of, with_lookups, Read, EVALUATION_FAILED};
+use super::{rejudge, strictness_of, with_lookups, Read, EVALUATION_FAILED, LEFT_BY_A_LATE_CHECK};
 use crate::pretool::PathContext;
 use guard_contracts::PreToolResultV1;
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 #[test]
 fn a_lookup_reads_as_the_name_it_looks_up() {
@@ -118,13 +119,38 @@ fn verdict(action: &str, reason: &str) -> PreToolResultV1 {
 /// The answer for a lookup that may find `python3` or `python`, when the raw
 /// text and each named program have the given verdicts.
 fn settled(raw: (&str, &str), first: (&str, &str), fallback: (&str, &str)) -> (String, String) {
+    settled_by(None, raw, first, fallback)
+}
+
+fn settled_by(
+    deadline: Option<Instant>,
+    raw: (&str, &str),
+    first: (&str, &str),
+    fallback: (&str, &str),
+) -> (String, String) {
+    settled_after(deadline, "", raw, first, fallback)
+}
+
+/// Like [`settled_by`], where the time runs out during the judgement of the
+/// text that starts with `slow`.
+fn settled_after(
+    deadline: Option<Instant>,
+    slow: &str,
+    raw: (&str, &str),
+    first: (&str, &str),
+    fallback: (&str, &str),
+) -> (String, String) {
     let command = "P=$(which python3 || which python); $P tools/a.py";
     let judged = rejudge(
         verdict(raw.0, raw.1),
         &payload(command),
         PathContext::default(),
+        deadline,
         |payload| {
             let text = payload["tool_input"]["command"].as_str().unwrap();
+            if let Some(limit) = deadline.filter(|_| !slow.is_empty() && text.starts_with(slow)) {
+                std::thread::sleep(limit.saturating_duration_since(Instant::now()));
+            }
             let (action, reason) = match text {
                 "P=python3; $P tools/a.py" => first,
                 "P=python; $P tools/a.py" => fallback,
@@ -158,6 +184,139 @@ fn a_sandboxed_program_beside_one_that_asks_keeps_the_refusal() {
             "{asks:?}"
         );
     }
+}
+
+/// The program sits in a name, so the launcher cannot rebuild the command and
+/// no spelling of the lookup has a review of its own.
+#[test]
+fn a_program_judged_after_the_time_ran_out_asks_to_run_again() {
+    let refused = ("block", EVALUATION_FAILED);
+    let contained = ("sandbox-required", CONTAINED);
+    let spent = || Some(Instant::now());
+    for left in LEFT_BY_A_LATE_CHECK {
+        for (first, fallback) in [(("review", left), contained), (contained, ("review", left))] {
+            assert_eq!(
+                settled_by(spent(), refused, first, fallback),
+                ("review".into(), LEFT_BY_A_LATE_CHECK[0].into()),
+                "{left}"
+            );
+            // With time left both answers are final.
+            let ample = Instant::now() + Duration::from_secs(600);
+            assert_eq!(
+                settled_by(Some(ample), refused, first, fallback),
+                (refused.0.into(), refused.1.into()),
+                "{left}"
+            );
+        }
+    }
+    // A question or a sandbox with a cause of its own is no late check.
+    let other = ("sandbox-required", "native_other_containment_required");
+    for (first, fallback) in [
+        (contained, ("review", SENSITIVE)),
+        (contained, ("require-reapproval", GENERAL)),
+        (contained, ("block", EVALUATION_FAILED)),
+        (other, ("review", GENERAL)),
+    ] {
+        assert_eq!(
+            settled_by(spent(), refused, first, fallback),
+            (refused.0.into(), refused.1.into()),
+            "{first:?} {fallback:?}"
+        );
+    }
+    let stop = ("block", "native_stop");
+    assert_eq!(
+        settled_by(spent(), refused, contained, stop),
+        (stop.0.into(), stop.1.into())
+    );
+}
+
+/// Only the judgement of the program that asks counts. One reached in time is
+/// final, so the refusal holds although a later judgement used up the time.
+#[test]
+fn a_question_reached_in_time_keeps_the_refusal() {
+    let refused = ("block", EVALUATION_FAILED);
+    let contained = ("sandbox-required", CONTAINED);
+    let asks = ("review", GENERAL);
+    let late = ("review", LEFT_BY_A_LATE_CHECK[0]);
+    for (slow, first, fallback, answer) in [
+        ("P=env;", asks, contained, refused),
+        ("P=env;", contained, asks, refused),
+        ("P=python;", asks, contained, refused),
+        ("P=python;", contained, asks, late),
+        ("P=python3;", asks, contained, late),
+    ] {
+        let soon = Instant::now() + Duration::from_millis(900);
+        assert_eq!(
+            settled_after(Some(soon), slow, refused, first, fallback),
+            (answer.0.into(), answer.1.into()),
+            "{slow} {first:?} {fallback:?}"
+        );
+    }
+}
+
+#[test]
+fn a_lookup_with_no_fallback_is_judged_once() {
+    let calls = std::cell::Cell::new(0);
+    let judged = rejudge(
+        verdict("block", EVALUATION_FAILED),
+        &payload("N=$(which node); $N tools/a.mjs"),
+        PathContext::default(),
+        None,
+        |payload| match payload["tool_input"]["command"].as_str().unwrap() {
+            "N=node; $N tools/a.mjs" => {
+                calls.set(calls.get() + 1);
+                // A second look at the same text, taken too late to finish.
+                match calls.get() {
+                    1 => verdict("sandbox-required", CONTAINED),
+                    _ => verdict("review", LEFT_BY_A_LATE_CHECK[0]),
+                }
+            }
+            _ => verdict("block", EVALUATION_FAILED),
+        },
+    );
+    assert_eq!(calls.get(), 1);
+    assert_eq!(
+        (judged.minimum_action, judged.reason_code),
+        ("review".into(), GENERAL.into())
+    );
+}
+
+#[test]
+fn a_sandboxed_program_kept_in_a_name_is_reviewed() {
+    let refused = ("block", EVALUATION_FAILED);
+    let contained = ("sandbox-required", CONTAINED);
+    assert_eq!(
+        settled(refused, contained, contained),
+        ("review".into(), GENERAL.into())
+    );
+    // Only the workspace sandbox stands in for that review.
+    let other = ("sandbox-required", "native_other_containment_required");
+    assert_eq!(
+        settled(refused, other, other),
+        (refused.0.into(), refused.1.into())
+    );
+}
+
+/// Without its quotes the lookup is stopped for a reason of its own.
+#[test]
+fn a_stop_on_the_unquoted_lookup_keeps_the_refusal() {
+    let unquoted = |action: &str, reason: &str| {
+        rejudge(
+            verdict("block", EVALUATION_FAILED),
+            &payload("\"$(which python3)\" tools/a.py"),
+            PathContext::default(),
+            None,
+            |payload| match payload["tool_input"]["command"].as_str().unwrap() {
+                "$(which python3) tools/a.py" => verdict(action, reason),
+                "\"python3\" tools/a.py" => verdict("sandbox-required", CONTAINED),
+                _ => verdict("block", EVALUATION_FAILED),
+            },
+        )
+        .minimum_action
+    };
+    assert_eq!(unquoted("review", GENERAL), "review");
+    assert_eq!(unquoted("block", "native_stop"), "block");
+    assert_eq!(unquoted("block", EVALUATION_FAILED), "review");
 }
 
 #[test]
