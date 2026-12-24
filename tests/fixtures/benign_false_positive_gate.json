@@ -120743,7 +120743,8 @@
         "command": "for f in src; do\n  test -e \"$f\" &&\n  rm -rf \"$f\"\ndone"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "listing-then-negated-search-on-its-own-line",
@@ -120856,7 +120857,8 @@
         "command": "! printf 'ls' > s.sh; sh s.sh"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-name-set-only-when-negated-search-finds-nothing",
