@@ -399,7 +399,7 @@ fn clear_of(root: &Path, guard_home: Option<&Path>) -> bool {
 
 /// Every entry is this user's and closed to others' writes, every link stays
 /// inside and every file has one name.
-fn holds_only_own_files(root: &Path) -> bool {
+pub(super) fn holds_only_own_files(root: &Path) -> bool {
     let mut pending = vec![(root.to_path_buf(), 0usize)];
     let mut seen = 0usize;
     while let Some((directory, depth)) = pending.pop() {

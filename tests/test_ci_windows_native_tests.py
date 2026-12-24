@@ -95,6 +95,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("pretool_python_heredoc_workspace_path", "--nocapture")),
             (integration, ("browser_launch_gate_rows", "portable_command_source_fixtures")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
+            (("-p", "guard-runtime-windows-process", "--lib"), ("created_directory",)),
             (("-p", "guard-browser-relay", "--lib"), ()),
         ],
     }

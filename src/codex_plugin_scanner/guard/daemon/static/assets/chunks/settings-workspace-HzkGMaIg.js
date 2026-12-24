@@ -3963,7 +3963,7 @@ const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const count = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
 const text = (v) => v === null || typeof v === "string";
 function totals(v) {
-  return object(v) && USAGE_FIELDS.every((field) => count(v[field]));
+  return object(v) && USAGE_FIELDS.every((field) => count(v[field])) && (v.after_summary_tokens === void 0 || count(v.after_summary_tokens)) && (v.after_summary_requests === void 0 || count(v.after_summary_requests));
 }
 function tool(v) {
   return object(v) && typeof v.harness === "string" && count(v.sessions) && totals(v.totals) && Array.isArray(v.recent) && v.recent.every((s) => object(s) && typeof s.last_active === "string" && text(s.model) && text(s.folder) && totals(s.totals));
@@ -4063,6 +4063,15 @@ const compact = new Intl.NumberFormat(void 0, { notation: "compact", maximumFrac
 function usageNumber(value) {
   return value >= 1e6 ? compact.format(value) : exact.format(value);
 }
+function afterSummary(totals2) {
+  const tokens2 = totals2.after_summary_tokens ?? 0;
+  const requests = totals2.after_summary_requests ?? 0;
+  const input = totals2.uncached_input_tokens + totals2.cached_input_tokens + totals2.cache_write_tokens;
+  const share = input > 0 ? 100 * tokens2 / input : 0;
+  if (!requests || share < 1) return null;
+  const size = Math.floor(tokens2 / requests);
+  return { size: size < 1e4 ? size : Math.round(size / 1e3) * 1e3, share: Math.ceil(share) };
+}
 function listNames(names) {
   const shown = names.map((name) => NAMES[name] ?? name);
   return shown.length > 1 ? shown.slice(0, -1).join(", ") + " or " + shown[shown.length - 1] : shown.join("");
@@ -4086,6 +4095,7 @@ function ToolCard({ week, today, days }) {
       ] })
     ] });
   }
+  const restart = afterSummary(week.totals);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("article", { className: "cigar-card cigar-usage-card", "aria-label": name + " usage", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("h3", { children: [
       name,
@@ -4111,6 +4121,13 @@ function ToolCard({ week, today, days }) {
         /* @__PURE__ */ jsxRuntimeExports.jsx(Cell, { value: week.totals[field] })
       ] }, field)) })
     ] }),
+    restart ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "cigar-usage-foot", children: [
+      "After a summary, each request sent again what its chat went on with: about ",
+      exact.format(restart.size),
+      " tokens, at most ",
+      restart.share,
+      "% of all input. That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary."
+    ] }) : null,
     week.recent.length ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "cigar-usage-recent", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Latest sessions" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { children: week.recent.map((session, index) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
