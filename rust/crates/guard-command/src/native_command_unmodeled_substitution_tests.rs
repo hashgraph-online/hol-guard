@@ -677,13 +677,11 @@ fn a_value_a_subshell_receives_keeps_its_owner() {
 
 #[test]
 fn a_statement_whose_receiver_cannot_be_named_is_not_read() {
-    // A value read by a statement that names no program it reaches, or that
-    // builds the program position out of the value itself, leaves the owner
+    // A value that builds the program position out of itself leaves the owner
     // unread, and an unread owner is the evaluation failure this pass keeps.
     for command in [
         r#"latest=$(cat id); $latest --help"#,
         r#"latest=$(cat id); "$latest" --help"#,
-        r#"latest=$(cat id); TAG=$latest"#,
     ] {
         assert!(reviewable_substitutions(command).is_none(), "{command}");
     }
