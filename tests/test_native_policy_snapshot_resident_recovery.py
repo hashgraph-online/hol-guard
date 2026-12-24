@@ -473,3 +473,36 @@ def test_wait_gives_up_when_the_failures_repeat_midway(tmp_path: Path, monkeypat
 
     assert len(publisher.waits) == 1
     assert time.monotonic() - started < 2.0
+
+
+def test_only_a_published_policy_ends_a_publishers_fault(tmp_path: Path) -> None:
+    clock = _DeterministicClock()
+    publisher = _idle_publisher(tmp_path, clock)
+
+    def published() -> None:
+        with publisher._condition:
+            publisher._note_resident_acknowledged_locked()
+
+    try:
+        # A replacement that never published must not look like a recovery.
+        _record_recovery(publisher, 1)
+        assert publisher.failing_ms() is None
+
+        published()
+        _record_recovery(publisher, 1)
+        clock.monotonic += 30
+        # A queued republish clears the error, not the fault.
+        publisher.request_publish()
+        assert publisher.last_error is None
+        assert publisher.failing_ms() == 30_000
+        _record_recovery(publisher, 2)
+        clock.monotonic += 30
+        assert publisher.failing_ms() == 60_000
+
+        # A hook refused just before the recovery still learns when it began.
+        published()
+        assert publisher.failing_ms() == 60_000
+        _record_recovery(publisher, 1)
+        assert publisher.failing_ms() == 0
+    finally:
+        publisher.close()

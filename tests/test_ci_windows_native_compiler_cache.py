@@ -58,6 +58,7 @@ def test_only_trusted_main_pushes_write_windows_compiler_cache() -> None:
 
     saved = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert saved["if"] == (
+        "steps.runtime-platform.outputs.sources-reusable == 'true' && "
         f"steps.runtime-cache.outputs.cache-hit != 'true' && {OPTIMIZED} && "
         "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') "
         "&& github.ref == 'refs/heads/main'"

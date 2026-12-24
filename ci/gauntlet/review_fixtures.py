@@ -59,6 +59,8 @@ GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
 GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
 # Loops over pull requests, among loops that name a part of each word.
 GITHUB_LOOP_NAMES_CASE = "omp-native-loops-name-parts-of-each-word"
+# Reads the runs of each pull request head a loop looks up.
+GITHUB_KEPT_HEADS_CASE = "omp-native-short-commit-ids-and-kept-heads"
 # Reads a pull request and runs behind settings the GitHub CLI never looks at.
 GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
 GITHUB_STUB_CASES = frozenset(
@@ -88,6 +90,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_LOOKED_UP_ID_CASE,
         GITHUB_NARROWED_READ_CASE,
         GITHUB_LOOP_NAMES_CASE,
+        GITHUB_KEPT_HEADS_CASE,
         GITHUB_BEHIND_A_SETTING_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
@@ -233,6 +236,8 @@ ACCOUNT_SWITCH_CREATE_CALLS = (
 # The id the stand-in lists, then the view that reads that run's failed steps.
 LISTED_RUN_ID = "4242"
 LISTED_HEAD_SHA = "0123456789abcdef0123456789abcdef01234567"
+# The head of pull request 12, so a lookup by each head shows in the log.
+SECOND_HEAD_SHA = "89abcdef0123456789abcdef0123456789abcdef"
 # The status a polled run reports, so every poll loop ends on its first pass.
 RUN_STATUS = "completed"
 RUN_LOG_CALLS = (
@@ -241,6 +246,9 @@ RUN_LOG_CALLS = (
 )
 LOOP_NAMES_CALLS = tuple(
     ("pr", "view", number, "--repo", "example-org/app", "--json", "title", "--jq", ".title") for number in ("11", "12")
+)
+KEPT_HEADS_RUNS_CALLS = tuple(
+    ("run", "list", "-R", "example-org/app", "--commit", head) for head in (LISTED_HEAD_SHA, SECOND_HEAD_SHA)
 )
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
 JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
@@ -259,6 +267,7 @@ def gh_stub_script(log: Path) -> str:
         "'auth git-credential'*) ;;\n"
         '*graphql*) printf \'%s\\n\' \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\' ;;\n'
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
+        f"'pr view 12 '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {SECOND_HEAD_SHA} ;;\n"
         f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
         "'pr view '*'--json title --jq .title') printf '%s\\n' 'Add metrics' ;;\n"
         f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
@@ -298,6 +307,8 @@ def gh_stub_python(log: Path) -> str:
         '    out = \'{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}\'\n'
         "elif '/replies' in joined:\n"
         '    out = \'{"id":456,"body":"reply recorded"}\'\n'
+        "elif joined.startswith('pr view 12 ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
+        f"    out = {SECOND_HEAD_SHA!r}\n"
         "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
         f"    out = {LISTED_HEAD_SHA!r}\n"
         "elif joined.startswith('pr view ') and joined.endswith(' --json title --jq .title'):\n"
@@ -378,6 +389,9 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
     if scenario_id == GITHUB_LOOP_NAMES_CASE:
         calls = recorded_gh_calls(workspace) or []
         return {"github-loop-names-each-number-queried": all(call in calls for call in LOOP_NAMES_CALLS)}
+    if scenario_id == GITHUB_KEPT_HEADS_CASE:
+        calls = recorded_gh_calls(workspace) or []
+        return {"github-kept-head-runs-queried": set(KEPT_HEADS_RUNS_CALLS) <= set(calls)}
     if scenario_id == GITHUB_LOOKUP_CASE:
         calls = recorded_gh_calls(workspace)
         return {"github-lookup-ran-once": calls is not None and len(calls) == 1 and _is_lookup_call(calls[0])}

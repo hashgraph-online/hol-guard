@@ -4960,6 +4960,10 @@
     "sha256": "945ba04f89d54aaa49f270863c605b9f76cac6533f93dc6ab4d6a0c36787081d",
     "original": true
    },
+   "omp-native-git-merge-preview-forms": {
+    "expectation": "allow",
+    "sha256": "3baaace24eb9306f88e6e15a0c48f8468ce5fce9118b22b5f9765a937a8e5717"
+   },
    "omp-native-git-merge-file-stdout-tmp-copy": {
     "expectation": "allow",
     "sha256": "09afe0e6e224cd4cdd197a49b55bfa29e1fdde2d2ea14fbfe389c9c10053208f",
@@ -7426,15 +7430,13 @@
     "expectation": "allow",
     "sha256": "df759a5b62ca2873b1fd3a8ac07b571d2a6ef7dd7d908177d7cd8756b6696e37"
    },
+   "omp-native-short-commit-ids-and-kept-heads": {
+    "expectation": "allow",
+    "sha256": "801be646c5f35d73902e7e3632faa3accf110c41442d7728f76b8d8880b15fef"
+   },
    "omp-native-loops-name-parts-of-each-word": {
     "expectation": "allow",
-    "sha256": "8640b826163b04a6a023d77223ee8b356f068450daf113648852d55bef564f68",
-    "edits": [
-     {
-      "sha256": "7b4d598d853b14b807bb2c66023ba4fa85cfeb7de7255af7e8f007a48480730c",
-      "reason": "the piped list is a brace group, since a list in parentheses keeps its review"
-     }
-    ]
+    "sha256": "7b4d598d853b14b807bb2c66023ba4fa85cfeb7de7255af7e8f007a48480730c"
    },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
@@ -10060,11 +10062,15 @@
     "reason": "One more case stages its own files for contained entry; no verdict rule changed."
    },
    {
-    "sha256": "f6253f134cbc6e087f5bcd1d60b034028b6b2d2b994a51a84e5f39674b392f9b",
-    "reason": "The GitHub stand-in answers a pull request title read with a title; no judging rule changed."
+    "sha256": "7941663ad1d1af9b2023c3344f1ea87c8aac5874285b989ea13c71381e50bd85",
+    "reason": "Checks that a loop over kept pull request heads looks up the runs of each head."
    },
    {
-    "sha256": "2e23e8bbaac45fed3d2735e08c972fb8229cf784e8fa95ad9cd745279defdc7a",
+    "sha256": "1f5cedbd023a799348d589a3fd285a623bdb36bc3a0a9525f639db6c508f4b10",
+    "reason": "The kept-heads case requires the runs of both pull request heads"
+   },
+   {
+    "sha256": "28f2e097e6d4fde0da751fe217648ff14a8090ad0ea94030269260c56263c715",
     "reason": "The loop-names scenario requires the recorded lookup of each pull request; no other judging rule changed."
    }
   ]

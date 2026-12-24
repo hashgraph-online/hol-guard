@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Literal
+from typing import Literal, TypedDict
 from urllib.parse import urlsplit
 
 from .plugin_release_sbom import SbomSummary
@@ -60,6 +60,37 @@ class McpServerSurface:
 class RuntimeSupport:
     runtime: str
     supported: bool
+
+
+class PluginReleasePublicFacts(TypedDict):
+    """The exact, already-projected fields shared by both evidence composers."""
+
+    repository: str
+    commit_sha: str
+    ref: str
+    workflow_run_id: str
+    guard_version: str
+    plugin_name: str | None
+    plugin_version: str | None
+    scan_profile: str
+    score: int
+    grade: str
+    max_severity: str
+    findings_total: int
+    check_passed: bool
+    check_errors: int
+    check_warnings: int
+    check_codes: tuple[str, ...]
+    runtimes: tuple[RuntimeSupport, ...]
+    skills: int
+    commands: int
+    agents: int
+    hooks: bool
+    mcp_servers: tuple[McpServerSurface, ...]
+    generated_at: str
+    visibility: Visibility
+    weighted_score: int | None
+    score_dimensions: dict[str, dict[str, int | str]] | None
 
 
 @dataclass(frozen=True)
@@ -275,7 +306,7 @@ def mcp_server_surface(name: str, server: Mapping[str, object]) -> McpServerSurf
     )
 
 
-def build_plugin_release_evidence(
+def project_plugin_release_public_facts(
     *,
     repository: str,
     commit_sha: str,
@@ -292,8 +323,8 @@ def build_plugin_release_evidence(
     generated_at: datetime | None = None,
     weighted_score: int | None = None,
     score_dimensions: Mapping[str, object] | None = None,
-) -> PluginReleaseEvidence:
-    """Builds evidence from the scanner outputs and ``hol-guard plugin check --json``."""
+) -> PluginReleasePublicFacts:
+    """Reduce check output to existing public release fields; no raw input leaves this function."""
 
     if not _REPOSITORY_RE.fullmatch(repository):
         raise ValueError("repository must be owner/name")
@@ -361,8 +392,7 @@ def build_plugin_release_evidence(
     commands = plugin.get("commands")
     agents = plugin.get("agents")
 
-    return PluginReleaseEvidence(
-        schema_version=SCHEMA_VERSION,
+    return PluginReleasePublicFacts(
         repository=repository,
         commit_sha=commit_sha,
         ref=ref,
@@ -387,10 +417,53 @@ def build_plugin_release_evidence(
         mcp_servers=servers,
         generated_at=observed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z"),
         visibility=visibility,
-        claim=CLAIM,
-        sensitive_content_included=False,
         weighted_score=weighted_score,
         score_dimensions=_validated_score_dimensions(score_dimensions),
+    )
+
+
+def build_plugin_release_evidence(
+    *,
+    repository: str,
+    commit_sha: str,
+    ref: str,
+    workflow_run_id: str,
+    guard_version: str,
+    scan_profile: str,
+    score: int,
+    grade: str,
+    max_severity: str,
+    findings_total: int,
+    check_report: Mapping[str, object],
+    visibility: Visibility,
+    generated_at: datetime | None = None,
+    weighted_score: int | None = None,
+    score_dimensions: Mapping[str, object] | None = None,
+) -> PluginReleaseEvidence:
+    """Build evidence with the existing public Python compatibility API."""
+
+    facts = project_plugin_release_public_facts(
+        repository=repository,
+        commit_sha=commit_sha,
+        ref=ref,
+        workflow_run_id=workflow_run_id,
+        guard_version=guard_version,
+        scan_profile=scan_profile,
+        score=score,
+        grade=grade,
+        max_severity=max_severity,
+        findings_total=findings_total,
+        check_report=check_report,
+        visibility=visibility,
+        generated_at=generated_at,
+        weighted_score=weighted_score,
+        score_dimensions=score_dimensions,
+    )
+    return PluginReleaseEvidence(
+        schema_version=SCHEMA_VERSION,
+        claim=CLAIM,
+        sensitive_content_included=False,
+        **facts,
     )
 
 

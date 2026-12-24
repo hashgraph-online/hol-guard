@@ -29,11 +29,22 @@ pub(crate) struct Usage {
     /// Every token the app sent or got back, cached reads included.
     pub(crate) tokens: u64,
     pub(crate) requests: u64,
+    /// Requests that used any tokens. Apps also log messages they wrote
+    /// themselves, with a usage of zero.
+    pub(crate) sized: u64,
     /// Shown files a tool call named after they were shown.
     pub(crate) opened: Vec<String>,
     /// A line too long to read was passed over, so a file not seen opened
     /// may still have been opened there.
     pub(crate) skipped: bool,
+}
+
+impl Usage {
+    fn add(&mut self, tokens: u64) {
+        self.tokens += tokens;
+        self.requests += 1;
+        self.sized += u64::from(tokens > 0);
+    }
 }
 
 /// How far one record was read, and what it said up to there.
@@ -246,8 +257,7 @@ fn line_usage(record: &Value, usage: &mut Usage, ids: &mut Vec<String>) {
     if kind == Some("token_usage_record") {
         let used = &record["payload"]["usage"];
         // OpenAI counts cached reads and cache writes inside `input_tokens`.
-        usage.tokens += count(used.get("input_tokens")) + count(used.get("output_tokens"));
-        usage.requests += 1;
+        usage.add(count(used.get("input_tokens")) + count(used.get("output_tokens")));
         return;
     }
     let message = &record["message"];
@@ -264,11 +274,12 @@ fn line_usage(record: &Value, usage: &mut Usage, ids: &mut Vec<String>) {
         }
         ids.push(id.to_owned());
     }
-    usage.tokens += count(used.get("input_tokens"))
-        + count(used.get("cache_read_input_tokens"))
-        + count(used.get("cache_creation_input_tokens"))
-        + count(used.get("output_tokens"));
-    usage.requests += 1;
+    usage.add(
+        count(used.get("input_tokens"))
+            + count(used.get("cache_read_input_tokens"))
+            + count(used.get("cache_creation_input_tokens"))
+            + count(used.get("output_tokens")),
+    );
 }
 
 /// The text of each tool call on this line.
