@@ -105,9 +105,9 @@ pub(super) fn detail(answer: &Map<String, Value>) -> String {
 fn comparison_line(row: &Map<String, Value>) -> String {
     let (compared, needed) = (count(row.get("compared")), count(row.get("needed")));
     let progress = if compared < needed {
-        format!("{compared} of {needed} needed before it can ask")
+        format!("{compared} of {needed} needed for the trial")
     } else {
-        format!("{compared} compared, it can be set to ask")
+        format!("{compared} compared, the trial is complete")
     };
     format!(
         "  Trial of {}: {progress}; {} agreed with Guard, {} would add a question, {} it missed\n",

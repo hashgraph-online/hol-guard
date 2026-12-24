@@ -178,6 +178,14 @@ pub(crate) fn site_selectors(
         grant = site_grant_selectors(scoped, &risks);
     }
     let target = scoped.as_ref().unwrap_or(&intent);
+    // The page the session opened may be on a site the settings block since then. No grant answers
+    // that call: it keeps its review, or the relay refuses it.
+    if target
+        .as_object()
+        .is_some_and(|target| crate::browser_team_hook::site_blocked(guard_home, target))
+    {
+        grant.clear();
+    }
     let text = |key| target.get(key).and_then(Value::as_str);
     let deny = if grant.is_empty() {
         Vec::new()

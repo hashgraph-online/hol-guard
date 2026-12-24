@@ -27,9 +27,9 @@ fn status_shows_settings_and_the_week_of_noise() {
          Shares: origin\n  Opt-in facts shared: none\n  \
          browser.download: observe, fresh check required\n  \
          Key last verified: 2025-12-05 00:00:00 UTC\n  \
-         Trial of browser.download: 7 of 20 needed before it can ask; 5 agreed with Guard, \
+         Trial of browser.download: 7 of 20 needed for the trial; 5 agreed with Guard, \
          1 would add a question, 1 it missed\n  \
-         Trial of browser.origin-reputation: 20 compared, it can be set to ask; \
+         Trial of browser.origin-reputation: 20 compared, the trial is complete; \
          20 agreed with Guard, 0 would add a question, 0 it missed\n  \
          Last 7 days: 4 reviews (1 allowed through), 2 blocks, 3 held back by observe\n  \
          Quieted to findings: alpha (2), zeta (1)\n"

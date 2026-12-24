@@ -206,6 +206,15 @@ fn only_a_password_guard_did_not_save_is_typed_by_the_agent() {
         "secret_kind": "password"}));
     assert!(!types_password(&filled, &form("{{guard:shop-login}}")));
     assert!(types_password(&filled, &form("example words")));
+    // Text that is no whole placeholder is typed as it stands.
+    for text in [
+        "{{guard:}}",
+        "{{guard:shop-login}} words",
+        "{{guard:shop-login",
+    ] {
+        let map = map(json!({"element": "Password", "text": text}));
+        assert!(types_password(&password, &map), "{text}");
+    }
 
     let policy = BrowserTeamPolicy {
         site_bound_passwords: true,
@@ -214,4 +223,36 @@ fn only_a_password_guard_did_not_save_is_typed_by_the_agent() {
     let code = |typed| refusal(&policy, &password, typed, Launch::default).map(|(code, _)| code);
     assert_eq!(code(true), Some(TYPED_PASSWORD.0));
     assert_eq!(code(false), None);
+}
+
+/// A form is filed under its strongest secret, and a password beside a card number still counts.
+#[test]
+fn a_password_in_a_mixed_form_is_still_a_typed_password() {
+    for (kind, other) in [
+        ("payment", "Card number"),
+        ("one-time-code", "One-time code"),
+    ] {
+        let filled = fields(json!({"operation": "browser_fill_form", "verb": "type",
+            "secret_kind": kind}));
+        let form = |password: &str| {
+            json!({"fields": [
+                {"name": other, "type": "textbox", "value": "example digits"},
+                {"name": "Password", "type": "textbox", "value": password},
+            ]})
+            .as_object()
+            .cloned()
+            .unwrap()
+        };
+        assert!(types_password(&filled, &form("example words")), "{kind}");
+        assert!(
+            !types_password(&filled, &form("{{guard:shop-login}}")),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn a_refusal_is_found_again_by_its_line() {
+    assert_eq!(refusal_of(NOT_PINNED.1), Some(NOT_PINNED));
+    assert_eq!(refusal_of(ALWAYS_ASK), None);
 }

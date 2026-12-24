@@ -167,7 +167,7 @@ const trial = (compared: number) => renderToStaticMarkup(createElement(ProviderD
 }));
 assert.match(trial(7), /7 of 20 answers compared/);
 assert.match(trial(7), /Agreed with Guard<\/dt><dd[^>]*>7</);
-assert.match(trial(20), /You can let it ask now/);
+assert.match(trial(20), /20 answers compared\. The trial is complete\./);
 assert.doesNotMatch(trial(0), /Agreed with Guard/, "no counts before the first answer");
 
 // Quieted reasons (BP-T177): listed once each with Undo; nothing shows when none is quieted.

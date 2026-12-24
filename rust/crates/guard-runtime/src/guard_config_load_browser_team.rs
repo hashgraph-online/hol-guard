@@ -159,6 +159,26 @@ pub(super) fn settings(
     settings
 }
 
+/// The value a person's own setting and a managed one make together, for a key where neither side
+/// loosens the other. `None` for every other key.
+pub(crate) fn compose_managed(key: &str, local: Option<&Value>, managed: &Value) -> Option<Value> {
+    if let Some((_, default)) = BROWSER_TEAM_FLAGS.iter().find(|(name, _)| *name == key) {
+        let restricts =
+            managed.as_bool() != Some(*default) || local.and_then(Value::as_bool) == Some(!default);
+        return Some(Value::Bool(if restricts { !default } else { *default }));
+    }
+    if key != BLOCKED_SITES {
+        return None;
+    }
+    let mut listed = sites(key, local);
+    for site in sites(key, Some(managed)) {
+        if !listed.contains(&site) {
+            listed.push(site);
+        }
+    }
+    Some(Value::from(listed))
+}
+
 /// The effective team policy. When the person's settings cannot be read, the managed ones hold.
 pub(crate) fn browser_team_policy(guard_home: &Path) -> BrowserTeamPolicy {
     browser_team_policy_under(guard_home, &ManagedPolicySource::native())

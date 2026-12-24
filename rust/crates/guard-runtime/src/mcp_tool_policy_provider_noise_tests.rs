@@ -270,7 +270,13 @@ fn no_shipped_provider_leaves_the_call_as_guard_decided() {
         noise_session: None,
     };
     for action in [GuardAction::Allow, GuardAction::Review, GuardAction::Block] {
-        let result = with_provider_floor(&ctx, &subject, None, current(action));
+        let result = with_provider_floor(
+            &ctx,
+            &subject,
+            None,
+            current(action),
+            &mut AfterFloor::default(),
+        );
         unchanged(&result, action);
     }
     assert!(open_provider_store(None).is_none());
@@ -308,4 +314,72 @@ fn only_observe_compares_answers_with_guards_own_decision() {
     set_level(&silent, Level::Observe);
     run(&silent, SITE, NOW, GuardAction::Allow);
     assert_eq!(compared(&silent), (0, 0, 0), "unknown is no opinion");
+}
+
+/// The floor on `connection` as the relay runs it: what it leaves is written once the call has its
+/// answer.
+fn decided(connection: &Connection, action: GuardAction, allowed: bool) {
+    let providers = [provider()];
+    let (_, after) = floored(&Floor {
+        connection,
+        providers: &providers,
+        managed: Some(&ManagedProviderSettings::none()),
+        origin: SITE,
+        scripts: &[],
+        now_ms: NOW,
+        current: current(action),
+        noise: None,
+    });
+    after.write(connection, allowed);
+}
+
+#[test]
+fn a_stop_the_user_already_approved_is_no_comparison() {
+    use crate::provider_integration_compared::provider_comparison;
+    let connection = connected(V::Danger);
+    set_level(&connection, Level::Observe);
+    let compared = || {
+        let found = provider_comparison(&connection, SHIELD, Cap::OriginReputation).unwrap();
+        (found.compared, found.agreed, found.provider_only)
+    };
+    decided(&connection, GuardAction::Review, true);
+    assert_eq!(compared(), (0, 0, 0));
+    decided(&connection, GuardAction::Review, false);
+    assert_eq!(compared(), (1, 1, 0));
+}
+
+#[test]
+fn a_read_only_connection_still_gets_its_comparisons_and_lookups_written() {
+    use crate::provider_integration_compared::provider_comparison;
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("guard.db");
+    let seeded = connected(V::Danger);
+    set_level(&seeded, Level::Observe);
+    seeded
+        .execute("vacuum into ?1", [path.to_str().unwrap()])
+        .unwrap();
+    let reader =
+        Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    decided(&reader, GuardAction::Allow, true);
+    let found = provider_comparison(&reader, SHIELD, Cap::OriginReputation).unwrap();
+    assert_eq!((found.compared, found.provider_only), (1, 1));
+
+    let providers = [provider()];
+    let (_, after) = floored(&Floor {
+        connection: &reader,
+        providers: &providers,
+        managed: Some(&ManagedProviderSettings::none()),
+        origin: "https://unseen.example.com",
+        scripts: &[],
+        now_ms: NOW,
+        current: current(GuardAction::Allow),
+        noise: None,
+    });
+    after.write(&reader, true);
+    let queued: i64 = reader
+        .query_row("select count(*) from pending_provider_lookups", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(queued, 1);
 }

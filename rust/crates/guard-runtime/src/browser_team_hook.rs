@@ -11,9 +11,11 @@ use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
 use serde_json::{Map, Value};
 
-use crate::browser_team_policy::{always_asks, quiet, refusal, types_password, Launch, ALWAYS_ASK};
+use crate::browser_team_policy::{always_asks, blocks_site, quiet, refusal, types_password};
+use crate::browser_team_policy::{Launch, ALWAYS_ASK};
 use crate::guard_config_load::{browser_team_policy, BrowserTeamPolicy};
 use crate::hook_direct::saved_decision::review_request::browser::{browser_intent, HookLaunch};
+use crate::hook_direct::saved_decision::site_grant;
 use crate::policy_enforcement::{hook_launch_pinned, hook_launch_relayed, ActionFloor};
 
 /// The reason code of a browser call's ordinary review, so the card shows the call's own facts.
@@ -75,7 +77,9 @@ pub(crate) fn apply_to_envelope(
     }
     let weaker = ActionFloor::parse(&result.minimum_action)
         .is_some_and(|floor| floor <= ActionFloor::Review);
-    if weaker && always_asks(&policy, &fields) {
+    // The relay raises a saved secret's own ask, on the page it reads right before the value goes in.
+    let relay_asks = || saved_secret(harness, payload, &fields) && launch().relayed;
+    if weaker && always_asks(&policy, &fields) && !relay_asks() {
         return steered(result, "require-reapproval", BROWSER_REVIEW, ALWAYS_ASK);
     }
     result
@@ -94,6 +98,17 @@ fn steered(
     result.reason = reason.into();
     result.explicitly_benign = false;
     result
+}
+
+/// Whether the call types a saved secret, which only Guard's relay can put in.
+fn saved_secret(harness: &str, payload: &Map<String, Value>, fields: &Map<String, Value>) -> bool {
+    let intent = Value::Object(fields.clone());
+    site_grant::relay::types_saved_secret(harness, payload, &intent)
+}
+
+/// Whether the settings block the site the filed `intent` names.
+pub(crate) fn site_blocked(guard_home: &str, intent: &Map<String, Value>) -> bool {
+    blocks_site(&browser_team_policy(Path::new(guard_home)), intent)
 }
 
 /// Whether a listed site answers the ordinary review of the call the filed `intent` describes.

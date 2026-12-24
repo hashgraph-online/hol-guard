@@ -261,13 +261,17 @@ under **Settings → Browser → Browser rules**. Guard ignores all of them in a
 | `browser_ask_cap` | `5` | Pauses a session that asks for more approvals than this in ten minutes. |
 
 A site is a host name, such as `docs.example.com`, and covers its subdomains. The read and act lists hold
-up to 200 sites each. They apply to browsers started for the agent, never to the user's own browser.
+up to 200 sites each. They apply to browsers started for the agent, never to the user's own browser,
+and only to pages opened over HTTPS.
 
 When a managed policy and the settings file both set a key:
 
 - a switch takes the stricter of the two;
 - blocked sites from both apply;
 - a managed read or act list replaces the one in the settings file.
+
+If the managed policy locks a switch or the blocked sites, you can still save a stricter value of your
+own: turn a protection on, or block more sites.
 
 A refusal here beats every saved approval and grant, and it shows no card. It names the setting instead.
 

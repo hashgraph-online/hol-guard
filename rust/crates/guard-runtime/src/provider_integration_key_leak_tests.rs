@@ -157,7 +157,7 @@ fn the_key_never_leaves_the_secret_store_on_any_route() {
     ));
     let change = json!({
         "settings": [{"capability": "browser.origin-reputation", "effect": "observe",
-                      "require_fresh_check": true, "quieted_reason_codes": []}],
+                      "require_fresh_check": false, "quieted_reason_codes": []}],
         "enabled_opt_in_facts": [],
     });
     answers.extend(preview_and_apply(&mut fixture, "settings", change));

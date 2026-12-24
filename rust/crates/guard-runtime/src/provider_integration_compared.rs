@@ -1,12 +1,14 @@
 //! The shadow stage of a provider capability (BPN-T100): how often a provider's answers agree with
 //! Guard's own decision while the capability only records findings.
 //!
-//! A new connection starts every capability at `observe`. While it stays there, the decision path
-//! writes one row per provider, capability and subject: whether the provider's fresh answer warned,
-//! and whether Guard stopped the action without it. A later answer about the same subject replaces
-//! the row; the same answer adds nothing. A person can let the capability ask only once
-//! [`COMPARED_ANSWERS_NEEDED`] subjects are compared, so the counts are there to read first.
-//! Managed policy sets a level directly.
+//! A new connection starts every capability at `observe`, and the ones Guard can compare start a
+//! trial. While a capability stays at `observe`, the decision path writes one row per provider,
+//! capability and subject: whether the provider's fresh answer warned, and whether Guard stopped the
+//! action without it. A later answer about the same subject replaces the row; the same answer adds
+//! nothing. During the trial a person can let the capability ask only once
+//! [`COMPARED_ANSWERS_NEEDED`] subjects are compared, so the counts are there to read first. The
+//! trial ends with that change, so a capability turned down later goes back up at once. Managed
+//! policy sets a level directly.
 //!
 //! What a row holds: a provider id, a capability, a subject digest, the signal revision, two flags
 //! and a time. Never a URL, path or page text. At most [`MAX_COMPARED_PER_PROVIDER`] rows are kept
@@ -19,9 +21,10 @@ use guard_contracts::{
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::provider_integration_decide::ProviderDecision;
+use crate::provider_integration_quiet::table_exists;
 use crate::provider_integration_store::{
-    capability_settings, in_write_savepoint, put_capability_setting, CapabilitySetting,
-    ProviderStoreError, ProviderStoreResult,
+    in_write_savepoint, put_capability_setting, CapabilitySetting, ProviderStoreError,
+    ProviderStoreResult,
 };
 
 /// How many subjects a capability compares before a person can let it ask or block.
@@ -29,7 +32,21 @@ pub const COMPARED_ANSWERS_NEEDED: u64 = 20;
 /// Rows kept per provider; the oldest go first past this.
 pub const MAX_COMPARED_PER_PROVIDER: i64 = 2_048;
 
-const SCHEMA: &str = "create table if not exists compared_provider_answers (
+/// The capabilities the decision path asks about, so the only ones that gather comparisons. A trial
+/// of any other would never end.
+const COMPARED_CAPABILITIES: [ProviderCapabilityV1; 2] = [
+    ProviderCapabilityV1::OriginReputation,
+    ProviderCapabilityV1::ScriptIntegrity,
+];
+
+const TABLE: &str = "compared_provider_answers";
+const TRIALS: &str = "compared_provider_trials";
+const SCHEMA: &str = "create table if not exists compared_provider_trials (
+    provider_id text not null,
+    capability text not null,
+    primary key (provider_id, capability)
+);
+create table if not exists compared_provider_answers (
     provider_id text not null,
     capability text not null,
     subject_digest text not null,
@@ -86,20 +103,9 @@ pub(crate) fn compared_answers(
         .collect()
 }
 
-fn table_exists(connection: &Connection) -> ProviderStoreResult<bool> {
-    Ok(connection
-        .query_row(
-            "select 1 from sqlite_master where type = 'table' \
-             and name = 'compared_provider_answers'",
-            [],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
-}
-
 /// Records one comparison. Returns whether a row was written. An answer already compared is found
-/// by a read, so a repeated call takes no write lock.
+/// by a read, so a repeated call takes no write lock. A provider disconnected since it answered
+/// gets none: its rows went with the connection.
 pub fn record_compared_answer(
     connection: &Connection,
     answer: &ComparedAnswer,
@@ -116,7 +122,7 @@ pub fn record_compared_answer(
         .filter(|revision| *revision >= 1)
         .ok_or(ProviderStoreError::Invalid("revision"))?;
     let now = i64::try_from(now_ms).map_err(|_| ProviderStoreError::Invalid("time"))?;
-    if !table_exists(connection)? {
+    if !table_exists(connection, TABLE)? {
         return Ok(false);
     }
     let known: Option<i64> = connection
@@ -137,7 +143,8 @@ pub fn record_compared_answer(
     in_write_savepoint(connection, || {
         let written = connection.execute(
             "insert into compared_provider_answers (provider_id, capability, subject_digest, \
-                 revision, warned, guard_stopped, at_ms) values (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                 revision, warned, guard_stopped, at_ms) select ?1, ?2, ?3, ?4, ?5, ?6, ?7 \
+             where exists (select 1 from provider_connections where provider_id = ?1) \
              on conflict (provider_id, capability, subject_digest) do update set \
                  revision = excluded.revision, warned = excluded.warned, \
                  guard_stopped = excluded.guard_stopped, at_ms = excluded.at_ms \
@@ -176,7 +183,7 @@ pub fn provider_comparison(
         guard_only: 0,
         needed: COMPARED_ANSWERS_NEEDED,
     };
-    if !table_exists(connection)? {
+    if !table_exists(connection, TABLE)? {
         return Ok(comparison);
     }
     let mut statement = connection.prepare(
@@ -199,7 +206,7 @@ pub fn provider_comparison(
 
 /// Puts a new connection in the shadow stage: findings are recorded and no decision changes. Every
 /// capability gets a row, also one the manifest does not declare yet, so a later manifest cannot
-/// add one that starts out asking.
+/// add one that starts out asking. The ones Guard compares start their trial.
 pub(crate) fn start_shadow_stage(
     connection: &Connection,
     provider_id: &str,
@@ -216,33 +223,86 @@ pub(crate) fn start_shadow_stage(
                     require_fresh: false,
                 },
             )
+        })?;
+    if !table_exists(connection, TRIALS)? {
+        ensure_provider_compared_schema(connection)?;
+    }
+    COMPARED_CAPABILITIES
+        .into_iter()
+        .try_for_each(|capability| {
+            connection.execute(
+                "insert or ignore into compared_provider_trials (provider_id, capability) values (?1, ?2)",
+                params![provider_id, capability.as_str()],
+            )?;
+            Ok(())
         })
 }
 
-/// Whether moving `capability` to `requested` would end its shadow stage too early.
+/// Whether `capability` is still in the trial a new connection starts.
+pub(crate) fn in_trial(
+    connection: &Connection,
+    provider_id: &str,
+    capability: ProviderCapabilityV1,
+) -> ProviderStoreResult<bool> {
+    if !table_exists(connection, TRIALS)? {
+        return Ok(false);
+    }
+    Ok(connection
+        .query_row(
+            "select 1 from compared_provider_trials where provider_id = ?1 and capability = ?2",
+            params![provider_id, capability.as_str()],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Whether moving `capability` from `current` to `requested` would let it ask before its trial has
+/// enough comparisons. A setting that asks no more than `current` never does, also when managed
+/// policy already set the level it repeats.
 pub(crate) fn still_comparing(
     connection: &Connection,
     provider_id: &str,
     capability: ProviderCapabilityV1,
-    requested: ProviderEffectLevelV1,
+    current: CapabilitySetting,
+    requested: CapabilitySetting,
 ) -> ProviderStoreResult<bool> {
-    if requested == ProviderEffectLevelV1::Observe {
-        return Ok(false);
-    }
-    let observed = capability_settings(connection, provider_id)?
-        .get(&capability)
-        .is_some_and(|stored| stored.effect_level == ProviderEffectLevelV1::Observe);
-    Ok(observed
+    let asks_more = requested.effect_level > current.effect_level
+        || (requested.require_fresh && !current.require_fresh);
+    Ok(asks_more
+        && in_trial(connection, provider_id, capability)?
         && provider_comparison(connection, provider_id, capability)?.compared
             < COMPARED_ANSWERS_NEEDED)
 }
 
-/// Drops the comparisons of `provider_id` (disconnect), or all of them when `None` (purge).
+/// Ends the trial of `capability`, once a person let it ask.
+pub(crate) fn end_trial(
+    connection: &Connection,
+    provider_id: &str,
+    capability: ProviderCapabilityV1,
+) -> ProviderStoreResult<()> {
+    if table_exists(connection, TRIALS)? {
+        connection.execute(
+            "delete from compared_provider_trials where provider_id = ?1 and capability = ?2",
+            params![provider_id, capability.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Drops the comparisons and trials of `provider_id` (disconnect), or all of them when `None`
+/// (purge). Returns how many comparisons went.
 pub fn forget_compared_answers(
     connection: &Connection,
     provider_id: Option<&str>,
 ) -> ProviderStoreResult<usize> {
-    if !table_exists(connection)? {
+    if table_exists(connection, TRIALS)? {
+        connection.execute(
+            "delete from compared_provider_trials where ?1 is null or provider_id = ?1",
+            [provider_id],
+        )?;
+    }
+    if !table_exists(connection, TABLE)? {
         return Ok(0);
     }
     Ok(match provider_id {

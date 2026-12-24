@@ -5,12 +5,16 @@ use crate::guard_config_load::{BROWSER_TEAM_FLAGS, BROWSER_TEAM_LISTS, BROWSER_T
 use std::path::Path;
 
 fn save(home: &Path, values: Value) -> Value {
+    save_under(home, values, Value::Null)
+}
+
+fn save_under(home: &Path, values: Value, managed: Value) -> Value {
     let request = json!({
         "schema": SCHEMA,
         "guard_home": home,
         "kind": "settings",
         "value_text": values.to_string(),
-        "managed": null,
+        "managed": managed,
         "cloud_sync_entitled": false,
     });
     let response = run_command(request.to_string().as_bytes()).unwrap();
@@ -63,4 +67,53 @@ fn a_list_past_the_limit_is_refused() {
         .collect();
     let response = save(home.path(), json!({ "browser_read_sites": sites }));
     assert_ne!(response["ok"], json!(true), "{response}");
+}
+
+#[test]
+fn a_locked_key_takes_a_stricter_value_and_refuses_a_looser_one() {
+    let locked =
+        |key: &str, value: Value| json!({ "settings": { key: value }, "locked_settings": [key] });
+    for (key, default) in BROWSER_TEAM_FLAGS {
+        for (team, person, saved) in [
+            (default, !default, true),
+            (default, default, true),
+            (!default, !default, true),
+            (!default, default, false),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            let response = save_under(
+                home.path(),
+                json!({ key: person }),
+                locked(key, json!(team)),
+            );
+            assert_eq!(
+                response["ok"] == json!(true),
+                saved,
+                "{key} team {team} person {person}: {response}"
+            );
+        }
+    }
+    for (key, sites, saved) in [
+        (
+            "browser_blocked_sites",
+            json!(["own.example.com", "team.example.com"]),
+            true,
+        ),
+        ("browser_blocked_sites", json!(["own.example.com"]), false),
+        (
+            "browser_read_sites",
+            json!(["own.example.com", "team.example.com"]),
+            false,
+        ),
+        ("browser_read_sites", json!(["team.example.com"]), true),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let team = locked(key, json!(["team.example.com"]));
+        let response = save_under(home.path(), json!({ key: sites }), team);
+        assert_eq!(
+            response["ok"] == json!(true),
+            saved,
+            "{key} {sites}: {response}"
+        );
+    }
 }

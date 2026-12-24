@@ -3,7 +3,11 @@
 //! A refusal comes before any grant or extension choice. The keys belong to the home, not to one
 //! subject, so a revalidation's refreshed subject meets the same ones.
 
+use std::borrow::Cow;
+use std::path::Path;
+
 use guard_command::effect_decision::GuardAction;
+use guard_command::mcp_decision::build_mcp_server_identity;
 use guard_contracts::{BrowserAutomationIntentV1, McpToolPolicySubjectV1};
 use serde_json::{Map, Value};
 
@@ -12,7 +16,7 @@ use crate::browser_grant_scope::{arguments_map, filed_intent, scoped_intent};
 use crate::browser_read_sites as read_sites;
 use crate::browser_team_policy::{always_asks, quiet, refusal, types_password, Launch};
 use crate::browser_team_policy::{ALWAYS_ASK, LISTED};
-use crate::guard_config_load::BrowserTeamPolicy;
+use crate::guard_config_load::{browser_team_policy, BrowserTeamPolicy};
 use crate::mcp_tool_policy_decision::Current;
 
 /// The decision source of a refusal. The settings page is where it is changed, not a card.
@@ -25,14 +29,29 @@ pub(crate) struct Team {
     pub(crate) relayed: bool,
 }
 
-/// The facts of `subject` the keys read, for a browser call the memo holds a policy for.
+/// The policy of the call's home. A caller that shares no memo between passes reads it here, and
+/// cannot say that Guard's protocol relay covers the browser.
+fn team<'a>(ctx: &'a Ctx) -> Option<Cow<'a, Team>> {
+    if let Some(memo) = ctx.memo {
+        return memo.team().map(Cow::Borrowed);
+    }
+    let home = ctx.catalog.map(|catalog| catalog.guard_home)?;
+    (!home.is_empty()).then(|| {
+        Cow::Owned(Team {
+            policy: browser_team_policy(Path::new(home)),
+            relayed: false,
+        })
+    })
+}
+
+/// The facts of `subject` the keys read, for a browser call whose home has a policy.
 fn facts<'a>(
     ctx: &'a Ctx,
     subject: &McpToolPolicySubjectV1,
     intent: Option<&BrowserAutomationIntentV1>,
-) -> Option<(&'a Team, Map<String, Value>)> {
+) -> Option<(Cow<'a, Team>, Map<String, Value>)> {
     let filed = filed_intent(intent?)?;
-    let team = ctx.memo?.team()?;
+    let team = team(ctx)?;
     let arguments = arguments_map(&subject.arguments);
     match scoped_intent(&filed, None, &arguments, &subject.harness, ctx.page_url) {
         Value::Object(fields) => Some((team, fields)),
@@ -40,16 +59,27 @@ fn facts<'a>(
     }
 }
 
-/// Whether the launch names one exact stable version of its package.
+/// Whether the launch names one exact version of its package.
 fn pinned(subject: &McpToolPolicySubjectV1) -> bool {
-    subject
-        .artifact
-        .metadata
-        .get("mcp_server_identity")
-        .and_then(|identity| identity.get("package_version"))
-        .and_then(Value::as_str)
-        .and_then(crate::browser_driver_update::stable)
-        .is_some()
+    let Some(server) = subject.artifact.metadata.get("mcp_server_identity") else {
+        return false;
+    };
+    let text = |key| server.get(key).and_then(Value::as_str);
+    text("package_version").is_some_and(crate::browser_driver_update::exact_version)
+        || guards_relay(&subject.harness, text("command"), text("args_hash"))
+}
+
+/// Whether the launch is Guard's own protocol relay. It decides commands no tool call covers under
+/// its own identity, and the driver that sends them met the pin on its own server.
+fn guards_relay(harness: &str, command: Option<&str>, args_hash: Option<&str>) -> bool {
+    let Ok(own) = std::env::current_exe() else {
+        return false;
+    };
+    let args = crate::browser_relay_cli::relay_words(harness);
+    let relay = build_mcp_server_identity("", &own.to_string_lossy(), &args, "stdio", None, &[]);
+    let same_program =
+        command.is_some_and(|command| Path::new(command).file_name() == own.file_name());
+    same_program && args_hash == Some(relay.args_hash.as_str())
 }
 
 /// The block a key gives this call, if any.

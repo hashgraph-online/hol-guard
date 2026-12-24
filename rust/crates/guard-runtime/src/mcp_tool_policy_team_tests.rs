@@ -100,7 +100,12 @@ fn a_refusal_is_a_block_from_the_settings() {
 
 #[test]
 fn the_launch_version_decides_what_is_pinned() {
-    for (version, refused) in [("0.0.41", false), ("latest", true), ("^0.0.41", true)] {
+    for (version, refused) in [
+        ("0.0.41", false),
+        ("0.0.42-alpha.1", false),
+        ("latest", true),
+        ("^0.0.41", true),
+    ] {
         let policy = BrowserTeamPolicy {
             pinned_only: true,
             ..BrowserTeamPolicy::default()
@@ -145,4 +150,59 @@ fn a_call_no_policy_was_read_for_is_left_alone() {
     };
     let intent = crate::mcp_tool_policy_grants::browser_intent(&call).expect("normalizes");
     assert!(refused(&ctx, &call, intent.as_ref(), &current(GuardAction::Allow)).is_none());
+}
+
+/// Guard's protocol relay runs under its own launch, which names no package. The driver behind it
+/// met the pin on its own server.
+#[test]
+fn only_guards_own_relay_launch_is_free_of_the_pin() {
+    let own = std::env::current_exe().unwrap();
+    let words = crate::browser_relay_cli::relay_words("codex");
+    let launched = |command: &str, args: &[String]| {
+        let identity = build_mcp_server_identity("", command, args, "stdio", None, &[]);
+        let mut call = opens("latest");
+        call.artifact.metadata.insert(
+            "mcp_server_identity".to_owned(),
+            Value::Object(guard_command::mcp_decision::mcp_server_identity_metadata(
+                &identity,
+            )),
+        );
+        pinned(&call)
+    };
+    let own = own.to_string_lossy();
+    assert!(launched(&own, &words));
+    assert!(!launched("/opt/example/other-program", &words));
+    assert!(!launched(&own, &["browser".to_owned(), "other".to_owned()]));
+}
+
+/// A caller that shares no memo reads the policy of the catalog's home.
+#[test]
+fn a_pass_with_no_memo_still_reads_the_settings() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("config.toml"),
+        "browser_blocked_sites = [\"example.com\"]\n",
+    )
+    .unwrap();
+    let guard_home = home.path().to_string_lossy().into_owned();
+    let catalog = crate::contributed_mcp_decision_op::Catalog {
+        guard_home: &guard_home,
+        controls: None,
+    };
+    let call = opens("0.0.41");
+    let ctx = Ctx {
+        observations: &[],
+        lookup: None,
+        memo: None,
+        catalog: Some(&catalog),
+        provider_store: None,
+        page_url: None,
+        page_script_hashes: &[],
+    };
+    let intent = crate::mcp_tool_policy_grants::browser_intent(&call).expect("normalizes");
+    let held = refused(&ctx, &call, intent.as_ref(), &current(GuardAction::Allow));
+    assert_eq!(
+        held.expect("refused").summary,
+        crate::browser_team_policy::BLOCKED_SITE.1
+    );
 }

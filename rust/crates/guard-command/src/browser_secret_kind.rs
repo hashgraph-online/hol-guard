@@ -86,13 +86,39 @@ pub fn browser_secret_kind<'a>(
     if url.is_some_and(address_signs_in) {
         return Some(BrowserSecretKindV1::SignInDetails);
     }
+    let kinds = typed_kinds(intent, operation, argument);
+    [
+        BrowserSecretKindV1::Payment,
+        BrowserSecretKindV1::OneTimeCode,
+        BrowserSecretKindV1::Password,
+    ]
+    .into_iter()
+    .find(|kind| kinds.contains(kind))
+}
+
+/// Whether a call types into a password field, also when the same form holds payment details or a
+/// one-time code that [`browser_secret_kind`] reports first.
+pub fn types_into_password_field<'a>(
+    intent: BrowserIntentV1,
+    operation: &str,
+    argument: impl Fn(&str) -> Option<&'a Value>,
+) -> bool {
+    typed_kinds(intent, operation, argument).contains(&BrowserSecretKindV1::Password)
+}
+
+/// Every kind of secret the fields of one typing call name or hold.
+fn typed_kinds<'a>(
+    intent: BrowserIntentV1,
+    operation: &str,
+    argument: impl Fn(&str) -> Option<&'a Value>,
+) -> Vec<BrowserSecretKindV1> {
     let operation = operation.to_ascii_lowercase();
     if intent != BrowserIntentV1::Interact
         || POINTING_OPERATIONS
             .iter()
             .any(|pointing| operation.contains(pointing))
     {
-        return None;
+        return Vec::new();
     }
     let mut kinds = Vec::new();
     if TEXT_KEYS.iter().any(|key| argument(key).is_some()) {
@@ -111,13 +137,7 @@ pub fn browser_secret_kind<'a>(
                 .filter_map(|key| text_kind(field.get(key)?)),
         );
     }
-    [
-        BrowserSecretKindV1::Payment,
-        BrowserSecretKindV1::OneTimeCode,
-        BrowserSecretKindV1::Password,
-    ]
-    .into_iter()
-    .find(|kind| kinds.contains(kind))
+    kinds
 }
 
 /// The secret a protocol command moves: the answer to an address-bar sign-in prompt, or sign-in

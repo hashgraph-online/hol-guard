@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use super::settings::settings_baseline;
 use super::{error, fact_rank, ok, unavailable, RouteAnswer, RouteContext, NOT_FOUND};
-use crate::provider_integration_compared::provider_comparison;
+use crate::provider_integration_compared::{in_trial, provider_comparison};
 use crate::provider_integration_noise::{provider_noise_summary, NOISE_WINDOW_MS};
 use crate::provider_integration_quiet::{quiet_offers, quieted_reasons};
 use crate::provider_integration_store::{
@@ -118,7 +118,10 @@ pub(super) fn detail(context: &RouteContext<'_>, provider_id: &str) -> RouteAnsw
                 .collect::<Vec<_>>();
             let mut comparisons = Vec::new();
             for setting in &settings {
-                if stored.is_some() && setting.effect == ProviderEffectLevelV1::Observe {
+                if stored.is_some()
+                    && setting.effect == ProviderEffectLevelV1::Observe
+                    && in_trial(context.connection, provider_id, setting.capability)?
+                {
                     comparisons.push(provider_comparison(
                         context.connection,
                         provider_id,

@@ -7,7 +7,8 @@ use guard_contracts::{
 use super::*;
 use crate::provider_integration_purge::forget_all_providers;
 use crate::provider_integration_store::{
-    ensure_provider_integration_schema, forget_provider, put_connection, ProviderConnection,
+    capability_settings, ensure_provider_integration_schema, forget_provider, put_connection,
+    ProviderConnection,
 };
 
 const SHIELD: &str = "provider.exampleshield";
@@ -91,8 +92,23 @@ fn a_malformed_comparison_is_refused() {
 #[test]
 fn the_shadow_stage_ends_only_after_enough_subjects() {
     let connection = store();
-    let held = |level| still_comparing(&connection, SHIELD, Cap::OriginReputation, level).unwrap();
-    assert!(!held(Level::Enforce), "no stored level is tighten");
+    let setting = |effect_level, require_fresh| CapabilitySetting {
+        effect_level,
+        require_fresh,
+    };
+    let change = |current, requested| {
+        still_comparing(
+            &connection,
+            SHIELD,
+            Cap::OriginReputation,
+            current,
+            requested,
+        )
+        .unwrap()
+    };
+    let observing = setting(Level::Observe, false);
+    let held = |level| change(observing, setting(level, false));
+    assert!(!held(Level::Enforce), "an older connection has no trial");
 
     start_shadow_stage(&connection, SHIELD).unwrap();
     let settings = capability_settings(&connection, SHIELD).unwrap();
@@ -105,11 +121,45 @@ fn the_shadow_stage_ends_only_after_enough_subjects() {
         assert!(held(Level::Tighten) && held(Level::Enforce), "{subject}");
     }
     assert!(!held(Level::Observe), "staying is always allowed");
+    assert!(
+        change(observing, setting(Level::Observe, true)),
+        "a fresh check asks too"
+    );
+    let managed = setting(Level::Tighten, true);
+    assert!(!change(managed, managed), "a level that already applies");
+    assert!(change(managed, setting(Level::Enforce, true)));
     add(
         &connection,
         &answer(COMPARED_ANSWERS_NEEDED, 1, true, false),
     );
     assert!(!held(Level::Tighten) && !held(Level::Enforce));
+}
+
+#[test]
+fn only_a_compared_capability_has_a_trial_and_it_ends_for_good() {
+    let connection = store();
+    let trial = |capability| in_trial(&connection, SHIELD, capability).unwrap();
+    start_shadow_stage(&connection, SHIELD).unwrap();
+    for capability in Cap::ALL {
+        assert_eq!(
+            trial(capability),
+            COMPARED_CAPABILITIES.contains(&capability),
+            "{capability:?}"
+        );
+    }
+    end_trial(&connection, SHIELD, Cap::OriginReputation).unwrap();
+    assert!(!trial(Cap::OriginReputation) && trial(Cap::ScriptIntegrity));
+    forget_provider(&connection, SHIELD).unwrap();
+    assert!(!trial(Cap::ScriptIntegrity));
+}
+
+#[test]
+fn an_answer_that_lands_after_disconnect_is_not_kept() {
+    let connection = store();
+    assert!(add(&connection, &answer(1, 1, true, true)));
+    forget_provider(&connection, SHIELD).unwrap();
+    assert!(!add(&connection, &answer(1, 1, true, true)));
+    assert_eq!(counts(&connection, SHIELD).0, 0);
 }
 
 #[test]

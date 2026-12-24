@@ -13,7 +13,7 @@
 
 use super::quiet::QUIET_NOT_OFFERED;
 use super::*;
-use crate::provider_integration_compared::still_comparing;
+use crate::provider_integration_compared::{end_trial, still_comparing};
 use crate::provider_integration_quiet::{accept_quiet, quiet_offers, quieted_reasons};
 use crate::provider_integration_store::{capability_settings, ProviderStoreError};
 
@@ -111,6 +111,8 @@ fn checked_change(
             .iter()
             .any(|declared| declared.capability == capability)
     };
+    let stored =
+        capability_settings(context.connection, &provider.id).map_err(|_| unavailable())?;
     let mut seen = Vec::new();
     for setting in &change.settings {
         if !declared(setting.capability) {
@@ -132,18 +134,20 @@ fn checked_change(
             effect_level: setting.effect,
             require_fresh: setting.require_fresh_check,
         };
-        if context
-            .managed
-            .effective(&provider.id, setting.capability, requested)
-            != requested
-        {
+        let effective = |local| {
+            context
+                .managed
+                .effective(&provider.id, setting.capability, local)
+        };
+        if effective(requested) != requested {
             return Err(error(409, SETTING_MANAGED));
         }
         if still_comparing(
             context.connection,
             &provider.id,
             setting.capability,
-            setting.effect,
+            effective(stored.get(&setting.capability).copied().unwrap_or_default()),
+            requested,
         )
         .map_err(|_| unavailable())?
         {
@@ -265,16 +269,30 @@ pub(super) fn settings_apply(
         }
         stored.opt_in_facts = change.enabled_opt_in_facts.clone();
         stored.updated_at_ms = context.now_ms;
+        let local = capability_settings(context.connection, &provider.id)?;
         for setting in &change.settings {
-            put_capability_setting(
-                context.connection,
-                &provider.id,
-                setting.capability,
-                CapabilitySetting {
-                    effect_level: setting.effect,
-                    require_fresh: setting.require_fresh_check,
+            let stored = local.get(&setting.capability).copied().unwrap_or_default();
+            let effective = context
+                .managed
+                .effective(&provider.id, setting.capability, stored);
+            // A field that repeats what managed policy sets is not the person's own change, so the
+            // stored one stays for when the policy goes.
+            let kept = CapabilitySetting {
+                effect_level: if setting.effect == effective.effect_level {
+                    stored.effect_level
+                } else {
+                    setting.effect
                 },
-            )?;
+                require_fresh: if setting.require_fresh_check == effective.require_fresh {
+                    stored.require_fresh
+                } else {
+                    setting.require_fresh_check
+                },
+            };
+            put_capability_setting(context.connection, &provider.id, setting.capability, kept)?;
+            if kept.effect_level != guard_contracts::ProviderEffectLevelV1::Observe {
+                end_trial(context.connection, &provider.id, setting.capability)?;
+            }
         }
         put_connection(context.connection, &stored).map(Some)
     };

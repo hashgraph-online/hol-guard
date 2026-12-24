@@ -1183,7 +1183,7 @@ function ProviderNoiseSection(props) {
   ] });
 }
 function progress(row) {
-  return row.compared < row.needed ? `${row.compared} of ${row.needed} answers compared. It can start asking after ${row.needed}.` : `${row.compared} answers compared. You can let it ask now.`;
+  return row.compared < row.needed ? `${row.compared} of ${row.needed} answers compared so far.` : `${row.compared} answers compared. The trial is complete.`;
 }
 function ProviderTrialSection(props) {
   if (props.comparisons.length === 0) return null;

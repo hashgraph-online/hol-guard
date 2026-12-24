@@ -6,11 +6,11 @@
 //! site, in a browser that is not the user's own.
 
 use guard_command::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
-use guard_command::browser_secret_kind::browser_secret_kind;
-use guard_contracts::{BrowserIntentV1, BrowserSecretKindV1};
+use guard_command::browser_secret_kind::types_into_password_field;
+use guard_contracts::BrowserIntentV1;
 use serde_json::{Map, Value};
 
-use crate::browser_fill::{named, Refusal};
+use crate::browser_fill::Refusal;
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::browser_own_gate::in_own_browser;
 use crate::browser_read_sites::READING_VERBS;
@@ -76,6 +76,27 @@ fn listed(sites: &[String], address: &str) -> bool {
     })
 }
 
+/// Whether the policy blocks the site the scoped intent `fields` name.
+pub(crate) fn blocks_site(policy: &BrowserTeamPolicy, fields: &Map<String, Value>) -> bool {
+    ["target_url", "target_origin"]
+        .iter()
+        .filter_map(|key| text(fields, key))
+        .any(|address| listed(&policy.blocked_sites, address))
+}
+
+/// The refusal whose line a block carries, for a route that kept only the line.
+pub(crate) fn refusal_of(line: &str) -> Option<Refusal> {
+    [
+        BLOCKED_SITE,
+        OWN_BROWSER,
+        NO_RELAY,
+        NOT_PINNED,
+        TYPED_PASSWORD,
+    ]
+    .into_iter()
+    .find(|refusal| refusal.1 == line)
+}
+
 /// The refusal the policy gives the call the scoped intent `fields` describe. `types_password`
 /// says the call types a password that is not a saved one.
 pub(crate) fn refusal(
@@ -84,11 +105,7 @@ pub(crate) fn refusal(
     types_password: bool,
     launch: impl Fn() -> Launch,
 ) -> Option<Refusal> {
-    if ["target_url", "target_origin"]
-        .iter()
-        .filter_map(|key| text(fields, key))
-        .any(|address| listed(&policy.blocked_sites, address))
-    {
+    if blocks_site(policy, fields) {
         return Some(BLOCKED_SITE);
     }
     let own = in_own_browser(fields);
@@ -142,26 +159,31 @@ const FIELD_KEYS: [&str; 8] = [
     "element", "selector", "label", "name", "type", "text", "value", "values",
 ];
 
+/// Whether `value` holds the name of a saved password as its whole text. Text that only mentions
+/// a placeholder is not one: Guard would swap nothing into it, so it is the agent's own.
 fn holds_placeholder(value: &Value) -> bool {
     match value {
-        Value::Object(object) => named(object).is_some(),
-        Value::String(_) => named(&Map::from_iter([("text".to_owned(), value.clone())])).is_some(),
+        Value::Object(object) => FIELD_KEYS
+            .iter()
+            .any(|key| object.get(*key).is_some_and(holds_placeholder)),
+        Value::String(text) => crate::browser_secrets::named_by(text).is_some(),
         Value::Array(items) => items.iter().any(holds_placeholder),
         _ => false,
     }
 }
 
 /// Whether `arguments` type a password the agent holds, rather than one Guard saved. Each field
-/// that holds a saved one is set aside, so it does not excuse a password typed beside it.
+/// that holds a saved one is set aside, so it does not excuse a password typed beside it. A form
+/// may ask for a password beside payment details or a one-time code.
 pub(crate) fn types_password(fields: &Map<String, Value>, arguments: &Map<String, Value>) -> bool {
-    if text(fields, "secret_kind") != Some("password") {
+    let Some(kind) = text(fields, "secret_kind") else {
         return false;
-    }
+    };
     let intent = fields
         .get("intent")
         .and_then(|intent| serde_json::from_value::<BrowserIntentV1>(intent.clone()).ok());
-    let (Some(intent), true) = (intent, named(arguments).is_some()) else {
-        return true;
+    let Some(intent) = intent else {
+        return kind == "password";
     };
     let mut rest = arguments.clone();
     let whole = FIELD_KEYS
@@ -170,14 +192,17 @@ pub(crate) fn types_password(fields: &Map<String, Value>, arguments: &Map<String
     if whole {
         rest.retain(|key, _| !FIELD_KEYS.contains(&key.as_str()));
     }
+    let mut saved = whole;
     for value in rest.values_mut() {
         if let Value::Array(items) = value {
+            let typed = items.len();
             items.retain(|item| !holds_placeholder(item));
+            saved |= items.len() < typed;
         }
     }
     let operation = text(fields, "operation").unwrap_or_default();
-    browser_secret_kind(intent, operation, |key| rest.get(key), None)
-        == Some(BrowserSecretKindV1::Password)
+    (!saved && kind == "password")
+        || types_into_password_field(intent, operation, |key| rest.get(key))
 }
 
 #[cfg(test)]

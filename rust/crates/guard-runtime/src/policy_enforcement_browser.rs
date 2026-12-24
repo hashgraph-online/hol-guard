@@ -181,7 +181,7 @@ pub(crate) fn hook_launch_relayed(
 }
 
 /// Whether every launch the harness declares for a hook browser call's server names one exact
-/// stable version of its package. A bare command, a range, a tag, a remote server and a
+/// version of its package. A bare command, a range, a tag, a remote server and a
 /// command-line driver name none.
 pub(crate) fn hook_launch_pinned(
     payload: &Value,
@@ -200,7 +200,7 @@ pub(crate) fn hook_launch_pinned(
             pinned = !launches.is_empty()
                 && launches.iter().all(|launch| {
                     let version = launch.version.as_deref().unwrap_or_default();
-                    crate::browser_driver_update::stable(version).is_some()
+                    crate::browser_driver_update::exact_version(version)
                 });
             Some(launches)
         });

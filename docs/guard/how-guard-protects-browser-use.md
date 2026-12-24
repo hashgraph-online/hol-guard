@@ -60,8 +60,15 @@ tells an agent what to do, and a mismatch is how you notice it.
 ## Changing your mind
 
 Open the Browser area in Guard to see what each agent may do, stop a running session, or remove a
-choice. From a terminal, `hol-guard browser grants list` and `hol-guard browser grants revoke` do the
-same.
+choice. From a terminal:
+
+```bash
+hol-guard browser status
+hol-guard browser stop <session>
+hol-guard browser stop --all
+hol-guard browser grants list
+hol-guard browser grants revoke <decision-id>
+```
 
 ## Read more
 

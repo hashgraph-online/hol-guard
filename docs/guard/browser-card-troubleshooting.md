@@ -25,7 +25,8 @@ One answer can cover these for a while. Open **More choices** and pick the site.
 
 ## Secrets and sign-ins
 
-These ask every time. Check the site name letter by letter before you allow one.
+These ask every time, with one exception: a password you saved for a site and allowed there, which
+Guard types itself. Check the site name letter by letter before you allow one.
 
 | Headline | Why you see it | What to do |
 | --- | --- | --- |

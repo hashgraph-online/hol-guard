@@ -144,6 +144,8 @@ fn only_an_exact_version_counts_as_pinned() {
     let settings = "browser_pinned_drivers_only = true\n";
     let pinned = Home::new("pinned", &["-y", PINNED, "--isolated"], settings);
     untouched(&pinned.opens(PAGE, "allow"));
+    let alpha = ["-y", "@playwright/mcp@0.0.42-alpha.1", "--isolated"];
+    untouched(&Home::new("alpha", &alpha, settings).opens(PAGE, "allow"));
     for (index, loose) in [
         "@playwright/mcp",
         "@playwright/mcp@latest",

@@ -4,8 +4,8 @@ import type { ProviderComparison } from "./provider-integrations-api";
 
 function progress(row: ProviderComparison): string {
   return row.compared < row.needed
-    ? `${row.compared} of ${row.needed} answers compared. It can start asking after ${row.needed}.`
-    : `${row.compared} answers compared. You can let it ask now.`;
+    ? `${row.compared} of ${row.needed} answers compared so far.`
+    : `${row.compared} answers compared. The trial is complete.`;
 }
 
 /** The trial of a new provider (BPN-T100): its answers beside Guard's, before it may add a question. */

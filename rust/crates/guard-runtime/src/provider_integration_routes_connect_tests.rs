@@ -398,7 +398,7 @@ fn a_refused_settings_change_does_not_supersede_a_connect() {
     let base = format!("{PREFIX}/{SHIELD}/settings");
     let change = json!({
         "settings": [{"capability": "browser.origin-reputation", "effect": "observe",
-                      "require_fresh_check": true, "quieted_reason_codes": []}],
+                      "require_fresh_check": false, "quieted_reason_codes": []}],
         "enabled_opt_in_facts": [],
     });
     let mut ledger = std::mem::take(&mut fixture.ledger);
