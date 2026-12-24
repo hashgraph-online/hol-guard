@@ -363,10 +363,16 @@ def test_native_builds_stage_shared_trust_before_compilation(workflow_name, job_
     assert setup < build
     if "if" in steps[setup]:
         # Binary reuse may skip the toolchain, never fresh trust defaults.
-        assert steps[setup]["if"] == "steps.evaluator-cache.outputs.cache-hit != 'true'"
+        rebuild = "steps.evaluator-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE"
+        assert steps[setup]["if"] == f"{rebuild} != 'true'"
+        ordinary = next(
+            i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/fast-native-runtime"
+        )
+        assert steps[ordinary]["if"] == f"{rebuild} == 'true'"
+        assert "continue-on-error" not in steps[ordinary]
         trust = next(i for i, step in enumerate(steps) if "--trust-only" in step.get("run", ""))
         restore = next(i for i, step in enumerate(steps) if step.get("id") == "evaluator-cache")
-        assert trust < restore < setup
+        assert trust < restore < min(setup, ordinary)
         assert "if" not in steps[trust]
         assert "continue-on-error" not in steps[trust]
     assert "continue-on-error" not in steps[setup]
@@ -386,9 +392,9 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     assert "continue-on-error" not in retirement
     assert "test_installed_mcp_relay_uses_real_native_decisions" in retirement["run"]
     assert "test_windows_installed_mcp_session_watchdog_retires_child" in retirement["run"]
-    assert job["needs"] == ["plan", "cross-platform"]
+    assert job["needs"] == ["plan", "windows-installed-wheel"]
     required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
-    assert "windows-installed-discovery" in required["needs"]
+    assert {"windows-installed-discovery", "windows-installed-wheel", "cross-platform"} <= set(required["needs"])
     labels = [label for members in shards.values() for label in members]
     assert len(labels) == len(set(labels))
     assert set(labels) == {

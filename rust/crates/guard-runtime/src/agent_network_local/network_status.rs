@@ -93,13 +93,37 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
         {
             use super::mls_lifecycle::{restore_group, APPLICATION_SENDS_PER_EPOCH};
             let window = state.mls_send_windows.get(&network.network_id);
-            let current_epoch = window.map(|window| window.epoch).or_else(|| {
-                restore_group(&state, &network.network_id).ok().map(|group| group.current_epoch())
-            });
+            let inspect = window.is_none() || (local_dashboard && !state.recovery.required
+                && window.is_some_and(|w| w.epoch > 0)
+                && (recipients.is_empty() || !network.mls_received_updates.is_empty()));
+            let group = inspect.then(|| restore_group(&state, &network.network_id).ok()).flatten();
+            let current_epoch = window.map(|window| window.epoch)
+                .or_else(|| group.as_ref().map(|group| group.current_epoch()));
             let mut item = item;
             if local_dashboard && current_epoch.is_some() {
+                if group.as_ref().is_some_and(|g| g.membership_removed()) {
+                    return json!({
+                        "network_id": network.network_id,
+                        "display_name": network.display_name,
+                        "can_invite": false,
+                        "membership_removed": true,
+                        "messaging_setup": false,
+                        "mls_epoch": current_epoch,
+                    });
+                }
+                // A key update advances the epoch even when the owner is alone.
+                let has_peer = !state.recovery.required
+                    && current_epoch.is_some_and(|epoch| epoch > 0)
+                    && (!inspect || group.as_ref().is_some_and(|group| {
+                        group.require_active().is_ok() && group.has_peer()
+                    }));
+                item["messaging_setup"] = json!(has_peer);
                 if let Some(reference) = device_reference(&state, &network.network_id) {
                     item["device_enrollment_ref"] = json!(reference);
+                    #[cfg(target_os = "macos")]
+                    {
+                        item["local_app_setup"] = json!(true);
+                    }
                 }
             }
             if !state.recovery.required {
@@ -120,6 +144,7 @@ pub(crate) fn status(home: &Path, local_dashboard: bool) -> (u16, Value) {
         #[cfg(feature = "agent_network_mls")]
         {
             body["enrollment_provisioned"] = json!(capability(home).0 == 200);
+            body["enrollment_available"] = json!(true);
         }
         #[cfg(target_os = "macos")]
         let apps = desktop_apps(Path::new("/Applications"));

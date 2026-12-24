@@ -40,6 +40,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     scenarios = load_catalog(APPROVAL_RETRY_CATALOG)
     by_id = {scenario.id: scenario for scenario in scenarios}
     assert set(by_id) == {
+        "approved-retry-script-revision-argument-in-a-list",
         "approved-retry-read-loop-over-named-files",
         "approved-retry-inline-shell-behind-a-launcher",
         "approved-retry-loop-command-with-a-literal-setting",
@@ -61,6 +62,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
         "approved-retry-script-revision-argument",
+        "approved-retry-quiet-setting-beside-git",
+        "approved-retry-looked-up-setting",
+        "approved-retry-loop-built-value",
+        "approved-retry-exported-folder",
+        "approved-retry-looped-script",
+        "approved-retry-copy-then-status",
+        "approved-retry-wait-with-deadline",
         "approved-retry-script-run-with-shell-options",
         "approved-retry-loop-folder-branch-quiet-errors",
         "approved-retry-uppercase-folder-loop-reads",
@@ -85,9 +93,11 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "relayed-duplicate-pending-command",
         "approved-retry-heredoc-written-script-run",
         "approved-retry-written-script-run-with-a-deadline-in-a-loop",
+        "approved-retry-written-script-then-a-project-script",
         "approved-retry-counter-loops",
         "approved-retry-counter-while-loop",
         "approved-retry-loop-braced-assignment-null-redirect",
+        "approved-retry-looked-up-program",
         "relayed-desktop-approval-link-held-command",
         "browser-approval-allow-once",
         "browser-approval-always-exact",
@@ -234,6 +244,9 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "mkdir -p /tmp/hg-report-check && cat > /tmp/hg-report-check/report.py <<'PY' && "
         "python3 /tmp/hg-report-check/report.py\nimport json\nprint(json.dumps({'ok': True}))\nPY",
     )
+    # The same written script beside a script the project already has. Each is
+    # reviewed alone; together they were refused with nothing left to approve.
+    assert by_id["approved-retry-written-script-then-a-project-script"].commands[0].endswith("; python3 -B test_calc.py")
     # Sourcing a version manager's init file and then calling one of the
     # functions it defines is the first line of every Node project's setup. The
     # file lives outside the workspace and carries no marker of its own, so the

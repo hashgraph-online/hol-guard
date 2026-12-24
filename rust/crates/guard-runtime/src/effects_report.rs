@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use guard_egress_broker::audit_chain;
-use guard_egress_broker::audit_log::MAX_AUDIT_BYTES;
+use guard_egress_broker::audit_log::{LOG_CHANGED, LOG_MISSING, LOG_REPLACED, MAX_AUDIT_BYTES};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -71,8 +71,13 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
         received: u64,
     }
     let mut sessions: BTreeMap<String, Session> = BTreeMap::new();
+    let mut lost = 0u64;
     for (order, record) in records(home).into_iter().enumerate() {
         if record.contains_key("phase") {
+            lost += u64::from(matches!(
+                text(&record, "phase"),
+                Some(LOG_MISSING | LOG_REPLACED | LOG_CHANGED)
+            ));
             continue;
         }
         let id = text(&record, "session").unwrap_or("").to_owned();
@@ -160,7 +165,12 @@ pub(crate) fn summary(home: &Path, only: Option<&str>) -> Value {
                 json!({"session": "", "journal": journal, "changes": journaled})
             }),
     );
-    json!({"schema": SCHEMA, "status": "ok", "sessions": shown})
+    let mut report = json!({"schema": SCHEMA, "status": "ok", "sessions": shown});
+    if lost > 0 {
+        // Earlier records went with a log that was removed, replaced or cut.
+        report["logs_lost"] = lost.into();
+    }
+    report
 }
 
 /// The chain check, as a report; whether it held.

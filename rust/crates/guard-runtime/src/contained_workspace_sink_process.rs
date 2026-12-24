@@ -27,7 +27,7 @@ use guard_command::contained_stage_clock::{self as clock, Stage};
 
 use super::output::Shaping;
 use super::{envelope, Failure, Outcome, LAUNCH_COMMAND, SANDBOX_UNAVAILABLE};
-use crate::contained_workspace_sink_denial::{denial_note, loopback_denied};
+use crate::contained_workspace_sink_denial::{denial_note, hidden_packages_note, loopback_denied};
 
 const CEILING_BUDGET: Duration = Duration::from_secs(5);
 /// The launcher's `CEILING` for a host step, which runs without limits.
@@ -258,7 +258,7 @@ pub(super) fn run_backend(
         all => all,
     })?;
     let ceiling = ceiling()?;
-    let launcher = std::env::current_exe().map_err(|error| not_started(&error))?;
+    let launcher = super::launcher::path().map_err(|error| not_started(&error))?;
     let stdout = capture_file(scratch, "stdout")?;
     let stderr = capture_file(scratch, "stderr")?;
     // A merged run writes both streams to one file, in the order written.
@@ -317,13 +317,20 @@ pub(super) fn run_backend(
     }
     let code = status.map_or(1, exit_code);
     let errors = if merge { &stdout_text } else { &stderr_text };
+    if box_start::boundary_refused(code, errors) {
+        return Err(box_start::boundary_failure());
+    }
     if box_start::never_started(code, errors) {
         return Err(box_start::failure());
     }
     let outputs = [stdout_text.as_slice(), stderr_text.as_slice()];
     let note = match notes {
         Notes::Workspace(seen) => {
-            let note = (code != 0).then(|| denial_note(&outputs)).flatten();
+            let note = (code != 0)
+                .then(|| {
+                    hidden_packages_note(&outputs, workspace).or_else(|| denial_note(&outputs))
+                })
+                .flatten();
             if note.is_some() && loopback_denied(&outputs) {
                 seen(Seen::LoopbackDenied);
             }
@@ -362,7 +369,7 @@ fn ceiling() -> Outcome<u64> {
 /// The argv that starts `backend` through the launcher, under the
 /// sandbox's resource limits, for a caller that captures its output.
 pub(super) fn launcher_argv(backend: &[String]) -> Outcome<Vec<String>> {
-    let launcher = std::env::current_exe().map_err(|error| not_started(&error))?;
+    let launcher = super::launcher::path().map_err(|error| not_started(&error))?;
     let launcher = launcher
         .into_os_string()
         .into_string()
@@ -596,8 +603,14 @@ fn launch_failed(detail: &str) -> i32 {
 
 #[path = "contained_workspace_sink_box_start.rs"]
 mod box_start;
+
+/// The failure of a box that ended without reaching its own check.
+#[cfg(target_os = "linux")]
+pub(super) fn never_ran() -> Failure {
+    box_start::failure()
+}
 #[path = "contained_workspace_sink_limits.rs"]
-mod limits;
+pub(super) mod limits;
 #[path = "restricted_backend_unix.rs"]
 mod restricted_backend;
 pub(crate) use restricted_backend::supervise_backend;

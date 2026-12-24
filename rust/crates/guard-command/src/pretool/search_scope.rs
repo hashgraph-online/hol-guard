@@ -315,12 +315,13 @@ fn omp_glob_scope(
     // A linked worktree often borrows its gitignored dependencies through a
     // link into the main checkout. Without ignore rules the host may list
     // through it, so that target is held to the rules for a walk outside the
-    // workspace. Any other link out of the root still fails the proof.
+    // workspace, or passed over as the dependency or build folder a walk of the
+    // checkout itself would pass over. Any other link out still fails.
     let checkout = super::worktree_writes::linked_worktree_common_dir(&root)
         .and_then(|common| common.parent().map(Path::to_path_buf));
     let home = home_dir.and_then(|home| std::fs::canonicalize(home).ok());
     let walks = Cell::new(0_usize);
-    let checkout_link = |_: &Path, target: &Path| {
+    let checkout_link = |link: &Path, target: &Path| {
         walks.set(walks.get() + 1);
         walks.get() <= MAX_CHECKOUT_LINK_WALKS
             && checkout
@@ -334,10 +335,14 @@ fn omp_glob_scope(
             && target.to_str().is_some_and(|target| {
                 super::safe_reads::bounded_omp_directory_read_target(target, home_dir, cwd)
             })
-            && unfiltered_walk_proven(target, home_dir)
-            && SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
-                walk_scope(target, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
-            })
+            && (checkout.as_deref().is_some_and(|checkout| {
+                super::search_scope_cache_tag::borrowed_cache_directory(
+                    link, target, checkout, home_dir,
+                )
+            }) || unfiltered_walk_proven(target, home_dir)
+                && SearchFilter::from_input(&Map::new()).is_some_and(|filter| {
+                    walk_scope(target, &filter, Ignores::None, true, home_dir, &mut None).is_ok()
+                }))
     };
     // Without ignore rules the walk covers every entry the host can reach,
     // so it still proves the scope when a `.ignore` file stops the first.

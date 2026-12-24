@@ -33,6 +33,11 @@
 //! could not approve, while an `exec` in front of a command a registered
 //! extension governs never reached that extension's rule at all.
 //!
+//! `caffeinate -dims ssh web-1 uptime` reads the same way: it holds a power
+//! assertion while the named program runs, as this user and in this directory,
+//! and writes nothing. Its switches carry no value, `-t` takes seconds and
+//! `-w` a process number. `caffeinate -t 60` alone names no program.
+//!
 //! Two look-alikes are not here. `setsid` detaches the program into a session
 //! of its own rather than only scheduling it. `nohup` also keeps the program
 //! past a hangup, but when its standard output is a terminal it appends the
@@ -43,20 +48,30 @@
 //! a `PATH=` assignment in front of the command is tracked on the segment as
 //! it is for every other program.
 
-/// One prefix's option grammar: the short letters that carry a value, the long
-/// spellings that carry one, whether a bare number is its own option, and
+/// One prefix's option grammar: the short letters that stand alone and those
+/// that carry a value, the long spellings that carry one, whether a bare number is its own option, and
 /// whether the prefix refuses to run without at least one option.
 struct Grammar {
     prefix: &'static str,
+    short_flags: &'static str,
     short_values: &'static str,
     long_values: &'static [&'static str],
     numeric_flag: bool,
     option_required: bool,
 }
 
-const GRAMMARS: [Grammar; 3] = [
+const GRAMMARS: [Grammar; 4] = [
+    Grammar {
+        prefix: "caffeinate",
+        short_flags: "dimsu",
+        short_values: "tw",
+        long_values: &[],
+        numeric_flag: false,
+        option_required: false,
+    },
     Grammar {
         prefix: "exec",
+        short_flags: "",
         // `exec` documents no option that still runs the named program.
         short_values: "",
         long_values: &[],
@@ -65,6 +80,7 @@ const GRAMMARS: [Grammar; 3] = [
     },
     Grammar {
         prefix: "nice",
+        short_flags: "",
         short_values: "n",
         long_values: &["adjustment"],
         // `nice -10 cargo build` is the adjustment spelled on its own.
@@ -73,6 +89,7 @@ const GRAMMARS: [Grammar; 3] = [
     },
     Grammar {
         prefix: "stdbuf",
+        short_flags: "",
         short_values: "ioe",
         long_values: &["input", "output", "error"],
         numeric_flag: false,
@@ -114,7 +131,7 @@ pub(crate) fn launcher_program(tokens: &[String], index: usize) -> Option<usize>
         if !word.starts_with('-') {
             break;
         }
-        // A lone `-` is no option of these three.
+        // A lone `-` is no option of these launchers.
         if word == "-" {
             return None;
         }
@@ -157,8 +174,12 @@ fn option_words(grammar: &Grammar, tokens: &[String], index: usize) -> Option<us
     if grammar.numeric_flag && adjustment(cluster) {
         return Some(0);
     }
-    // Every short option here carries a value, so the letter is the whole
+    // Switches come first, then a letter that carries a value: it ends the
     // cluster or stands in front of the value glued to it.
+    let cluster = cluster.trim_start_matches(|letter| grammar.short_flags.contains(letter));
+    if cluster.is_empty() {
+        return Some(0);
+    }
     let letter = cluster.chars().next()?;
     if !grammar.short_values.contains(letter) {
         return None;
@@ -170,10 +191,25 @@ fn option_words(grammar: &Grammar, tokens: &[String], index: usize) -> Option<us
     value_safe(grammar, glued).then_some(0)
 }
 
+/// Whether this `caffeinate` option reads the next word as its value: `-t`,
+/// `-w`, or a cluster of switches that ends in one of them, as in `-it 60`.
+pub(crate) fn caffeinate_value_follows(option: &str) -> bool {
+    option.strip_prefix('-').is_some_and(|cluster| {
+        matches!(
+            cluster.trim_start_matches(|letter| "dimsu".contains(letter)),
+            "t" | "w"
+        )
+    })
+}
+
 /// Whether a value is the one its launcher documents: a scheduling adjustment
-/// for `nice`, a buffering mode for `stdbuf`.
+/// for `nice`, a buffering mode for `stdbuf`, seconds or a process number for
+/// `caffeinate`.
 fn value_safe(grammar: &Grammar, value: &str) -> bool {
     match grammar.prefix {
+        "caffeinate" => {
+            (1..=10).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+        }
         "nice" => adjustment(value.strip_prefix(['-', '+']).unwrap_or(value)),
         "stdbuf" => buffering_mode(value),
         // `exec` takes no value, so a word that looks like one is not its own.

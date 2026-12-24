@@ -17,6 +17,7 @@ mod quoted_operand;
 #[cfg(test)]
 use inline_sources::changes_directory;
 pub(super) use inline_sources::{listed_inline_sources, past_reserved_words};
+pub(super) use loadable::inert_output;
 
 /// Whether the only part of the command the parser could not read is a
 /// redirect into a literal path, so the launch it carries is the one the same
@@ -86,6 +87,31 @@ pub(super) fn substituted_launch_sources(
     })
 }
 
+/// Whether a launch whose script this scan does not read still only hands
+/// that script words, the way `bash run.sh $rev` does.
+///
+/// No expansion may land where a program reads code, as in `trap "$p" EXIT`
+/// or `bash "$p"`. A substitution may not read a file this same command
+/// writes either: that text is not here to be judged.
+pub(super) fn unread_script_takes_words(command: &CanonicalCommandV1) -> bool {
+    let text = &command.normalized_text;
+    let (Some(mut written), Some(copied), Some(bodies), Some(bounded)) = (
+        written_files(text),
+        super::substitution::copied_files(text),
+        super::substitution::substitution_bodies(text),
+        super::substitution::bounded_substitutions(text),
+    ) else {
+        return false;
+    };
+    written.extend(copied);
+    // A glob or an expansion in the body could spell the written file too.
+    let reads_one = |body: &String| {
+        !written.is_empty() && could_expand(body)
+            || written.iter().any(|file| body.contains(&file_name(file)))
+    };
+    !bodies.iter().any(reads_one) && super::substitution::expansions_are_arguments(&bounded.text)
+}
+
 fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
     let bare = without_redirections(text);
     let literal = unquoted_literal(text);
@@ -100,7 +126,7 @@ fn launch_models_exactly(text: &str, context: PathContext<'_>) -> bool {
 
 /// The words the output redirects of `text` write to, apart from
 /// `/dev/null`. `None` when the scan cannot pick one out.
-fn written_files(text: &str) -> Option<Vec<&str>> {
+pub(super) fn written_files(text: &str) -> Option<Vec<&str>> {
     let words = split_unquoted(text, char::is_whitespace)?;
     let words: Vec<&str> = words.into_iter().filter(|word| !word.is_empty()).collect();
     let mut targets = Vec::new();

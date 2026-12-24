@@ -163,6 +163,46 @@ fn a_session_with_no_seen_start_asks() {
 }
 
 #[test]
+fn a_cli_start_is_persisted_before_its_strip_observation_is_enqueued() {
+    let desk = Desk::new();
+    let guard = std::path::PathBuf::from(desk.folder("guard"));
+    let path = guard.join(crate::local_store_read::STORE_FILE_NAME);
+    let open = "playwright-cli open https://example.com";
+    let expected_digest = crate::browser_debug_ports::harness_session_digest(
+        "claude-code",
+        &Desk::payload("s1", open),
+    )
+    .expect("synthetic harness session digest");
+    let (verdict, observed) = crate::browser_live::call::observe_next_enqueue_for_test(
+        guard,
+        move |acted| {
+            assert!(acted, "an allowed start should be marked acted");
+            let connection = rusqlite::Connection::open_with_flags(
+                &path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )
+            .expect("authority store should exist before recording");
+            let count: i64 = connection
+                .query_row(
+                    "select count(*) from guard_browser_sessions \
+                     where harness = 'claude-code' and harness_session_digest = ? \
+                     and profile_mode = 'isolated'",
+                    [&expected_digest],
+                    |row| row.get(0),
+                )
+                .expect("read authoritative session rows");
+            assert_eq!(count, 1, "CLI session must be known before strip enqueue");
+        },
+        || desk.judge("s1", open),
+    );
+    assert_eq!(verdict.minimum_action, "allow", "{}", verdict.reason_code);
+    assert!(
+        observed,
+        "full hook must request the synthetic strip observation"
+    );
+}
+
+#[test]
 fn a_setting_that_makes_every_command_ask_stands() {
     let open = "playwright-cli open https://example.com";
     let mut subprocess = policy("allow");
@@ -176,6 +216,23 @@ fn a_setting_that_makes_every_command_ask_stands() {
         assert_ne!(desk.judge_under("s1", open, asking).minimum_action, "allow");
         // The held command started nothing, so the next one has no known browser.
         assert_ne!(desk.action("s1", "playwright-cli snapshot"), "allow");
+    }
+}
+
+#[test]
+fn a_warn_floor_keeps_the_browser_decision_s_own_reason() {
+    for open in [
+        "playwright-cli open http://127.0.0.1:3000",
+        "agent-browser open http://127.0.0.1:3000",
+    ] {
+        let result = Desk::new().judge_under("s1", open, policy("warn"));
+        assert_eq!(result.minimum_action, "warn", "{open}");
+        assert_eq!(result.decision, "allow", "{open}");
+        assert_eq!(result.reason_code, "native_browser_routine", "{open}");
+        // A stronger floor is the policy's own decision and names itself.
+        let held = Desk::new().judge_under("s1", open, policy("block"));
+        assert_eq!(held.minimum_action, "block", "{open}");
+        assert_ne!(held.reason_code, "native_browser_routine", "{open}");
     }
 }
 
@@ -201,7 +258,47 @@ fn the_persons_own_browser_asks_in_every_later_session() {
     );
     assert_ne!(desk.action("s1", "playwright-cli snapshot"), "allow");
     assert_ne!(desk.action("s2", "playwright-cli snapshot"), "allow");
+    // A held attach is still a shared mark for the same driver session name
+    // across harness sessions. A later open does not erase that authority.
+    assert_ne!(
+        desk.action("s2", "playwright-cli open http://127.0.0.1:3000"),
+        "allow"
+    );
+    // A different explicitly named browser is independent, as is a fresh
+    // synthetic Guard home. The same default-session payload may start fresh
+    // only when it has no earlier shared mark.
+    assert_eq!(
+        desk.action(
+            "s2",
+            "playwright-cli -s=independent open http://127.0.0.1:3000"
+        ),
+        "allow"
+    );
+    assert_eq!(
+        Desk::new().action("s2", "playwright-cli open http://127.0.0.1:3000"),
+        "allow"
+    );
     let own = desk.intent("s2", "playwright-cli snapshot");
+    let risks = own["risk_categories"].as_array().expect("risks");
+    assert!(risks.iter().any(|risk| risk == "browser_shared_profile"));
+}
+
+#[test]
+fn agent_browser_connect_keeps_its_shared_session_separate_from_fresh_ones() {
+    let desk = Desk::new();
+    let open = "agent-browser open http://127.0.0.1:3000";
+    assert_ne!(desk.action("s1", "agent-browser connect 9222"), "allow");
+    assert_ne!(desk.action("s1", open), "allow");
+    assert_ne!(desk.action("s2", open), "allow");
+    assert_eq!(
+        desk.action(
+            "s2",
+            "agent-browser --session=independent open http://127.0.0.1:3000"
+        ),
+        "allow"
+    );
+    assert_eq!(Desk::new().action("s2", open), "allow");
+    let own = desk.intent("s2", "agent-browser snapshot");
     let risks = own["risk_categories"].as_array().expect("risks");
     assert!(risks.iter().any(|risk| risk == "browser_shared_profile"));
 }

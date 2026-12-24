@@ -48,7 +48,7 @@ export function ConnectionsSection(props: {
                 <p className="break-words font-medium text-brand-dark">
                   {connectionDriverName(row.driver)} in {row.harnessLabel}
                 </p>
-                <p className={`mt-1 text-sm font-semibold ${visual.text}`}>{protectionLabel(row.protection)}</p>
+                <p className={`mt-1 text-sm font-semibold ${visual.text}`}>{protectionLabel(row.protection, row.otherBrowser)}</p>
                 {row.reason === "" ? null : <p className="mt-1 max-w-prose text-sm text-brand-dark/75">{row.reason}</p>}
                 <Details
                   density={props.density}

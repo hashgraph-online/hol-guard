@@ -24,7 +24,7 @@ const sessions = normalizeLiveSessions({
       asks: [{ verb: "pay", site: SHOP, at: "2026-12-20T10:00:00Z" }],
     },
     { session: "two", harness: "codex", browser: "shared", state: "paused", cause: "ask-cap", site: SHOP, actions: [], asks: [] },
-    { session: "three", harness: "gemini", browser: "provider", state: "paused", cause: "user", site: null },
+    { session: "three", harness: "gemini", browser: "provider", provider: "Browserbase", state: "paused", cause: "user", site: null },
     { session: "four", harness: "cursor", browser: "later-kind", state: "stopped" },
     { session: "five", harness: "codex", state: "later-state" },
     { harness: "codex", state: "running" },
@@ -51,6 +51,8 @@ function strip(state: Partial<LiveStripState>, busy = false): string {
   const full: LiveStripState = { sessions: [], loadError: null, busy: false, message: null, control: () => undefined, ...state };
   return renderToStaticMarkup(createElement(LiveStripSection, { state: full, busy, onChange: () => undefined }));
 }
+
+assert.match(strip({ sessions: [sessions[2]] }), /This browser runs at Browserbase, not on this computer\./);
 
 // A running session shows its browser, both lists, its steps and asks, and can be paused or stopped.
 const running = strip({ sessions: [sessions[0]] });

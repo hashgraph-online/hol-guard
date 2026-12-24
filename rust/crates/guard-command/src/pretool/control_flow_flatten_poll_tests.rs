@@ -42,7 +42,6 @@ fn other_polls_keep_their_review() {
         r#"while true; do t=/tmp/x/.ssh/id_rsa; test -f ready && break; t=README.md; sleep 1; done; cat "$t""#,
         r#"while true; do if test -f ready; then break; fi; t=README.md; sleep 1; done"#,
         // A loop whose test is not a constant is the wait shape, not a poll.
-        "while test -f lock; do if test -f a; then break; fi; sleep 1; done",
         // The body writes, runs work each pass, or reads a name it never bound.
         "while true; do date >> log.txt; if test -f a; then break; fi; sleep 1; done",
         "while true; do npm test; if test -f a; then break; fi; sleep 1; done",
@@ -382,6 +381,58 @@ fn other_exits_keep_their_review() {
         "for i in 1 2; do b=$(git branch --show-current); case \"$b\" in ?*) exit\u{3000}0;; esac; sleep 1; done",
         // A leaving arm that binds a name still hands the tail a value.
         r#"for i in 1 2; do b=$(git branch --show-current); case "$b" in ?*) n=1; exit 0;; esac; sleep 1; done; echo $n"#,
+    ] {
+        assert_eq!(flatten(command), None, "{command}");
+    }
+}
+
+/// A loop that asks a question of its own before each pass reads as that
+/// question and one pass.
+#[test]
+fn a_loop_with_its_own_question_flattens_behind_it() {
+    for (command, flat) in [
+        (
+            "while [ 5 -lt 1900000000 ]; do grep -q done out.log && break; sleep 5; done; tail -3 out.log",
+            "[ 5 -lt 1900000000 ]; grep -q done out.log; sleep 5; tail -3 out.log",
+        ),
+        (
+            "until [ -s out.log ]; do grep -q failed err.log && break; sleep 5; done",
+            "[ -s out.log ]; grep -q failed err.log; sleep 5",
+        ),
+        (
+            "while [ -s a.lock ]; do if grep -q done out.log; then echo ok; break; fi; sleep 5; done",
+            "[ -s a.lock ]; grep -q done out.log; echo ok; sleep 5",
+        ),
+        (
+            "while test -f lock; do if test -f a; then break; fi; sleep 1; done",
+            "test -f lock; test -f a; sleep 1",
+        ),
+        // The step is still in the list, where the ordinary proofs stop it.
+        (
+            "while [ -s a.lock ]; do git push && break; sleep 5; done",
+            "[ -s a.lock ]; git push; sleep 5",
+        ),
+    ] {
+        assert_eq!(flatten(command).as_deref(), Some(flat), "{command}");
+    }
+}
+
+/// A question that reads a name, opens a file or changes the shell, a body
+/// that never pauses, and a tail that reads a pass's own value stay unread.
+#[test]
+fn other_loops_with_a_question_keep_their_review() {
+    for command in [
+        "while [ $n -lt 12 ]; do grep -q done out.log && break; sleep 5; done",
+        "while read -r line; do grep -q done out.log && break; sleep 5; done",
+        "while cd ..; do grep -q done out.log && break; sleep 5; done",
+        "while echo x >> out.log; do grep -q done out.log && break; sleep 5; done",
+        "while [ -s a.lock ]; do grep -q done out.log && break; done",
+        // The pause is only on the way out, so the passes that stay spin.
+        "while test -f lock; do if test -f a; then echo ok; sleep 1; break; fi; echo tick; done",
+        "while [ -s a.lock ]; do rm -rf notes; sleep 5; done",
+        "while [ -s a.lock ]; do cd ..; sleep 5; done",
+        "while [ -s a.lock ]; do v=$(git status --short); sleep 5; done; echo $v",
+        "while [ -s a.lock ]; do grep -q done out.log && break; sleep 5; done < list",
     ] {
         assert_eq!(flatten(command), None, "{command}");
     }

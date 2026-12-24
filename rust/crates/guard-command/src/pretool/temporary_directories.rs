@@ -101,6 +101,37 @@ pub(super) fn nested_temporary_directory(value: &str, context: PathContext<'_>) 
         && temporary_target_allowed(&target, context)
 }
 
+/// A file below a private temporary directory that is not there yet, as in
+/// `mkdir -p /tmp/run && echo hi > /tmp/run/a.txt`.
+///
+/// Its folder passes the screen `mkdir -p` of that folder passes, and the
+/// file is named by the same rules. When nothing makes the folder first, the
+/// shell only reports that it is missing. An existing folder, whoever owns
+/// it, is left to the ordinary screen for a temporary file.
+///
+/// One race stays. In the shared temporary folder, another local user could
+/// create the first missing folder between this check and the command. `mkdir
+/// -p` alone already has the same exposure.
+pub(in crate::pretool) fn new_temporary_file(value: &str, context: PathContext<'_>) -> bool {
+    !value.ends_with('/')
+        && !super::super::sensitive_read_path_argument(value)
+        && nested_temporary_directory(value, context)
+}
+
+/// `chmod +x /tmp/check.sh`: one plain file of the user's own, in a temporary
+/// folder no one else can change. The mode only lets it be run; a command that
+/// runs it is judged on its own, and in one command line both are reviewed.
+/// Any other mode could open the file to other users, so it keeps its review.
+pub(super) fn made_runnable(mode: &str, file: &str, context: PathContext<'_>) -> bool {
+    matches!(mode, "+x" | "u+x")
+        && std::path::Path::new(file).is_absolute()
+        && std::path::Path::new(file)
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_file())
+        && !super::super::sensitive_read_path_argument(file)
+        && super::bounded_temporary_copy_target(file, context)
+}
+
 #[cfg(not(unix))]
 pub(super) fn nested_temporary_directory(_value: &str, _context: PathContext<'_>) -> bool {
     false

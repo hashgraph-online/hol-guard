@@ -15,6 +15,7 @@ const controls: Record<AgentNetworkWorkItem["state"], Control[]> = {
 };
 const labels = { pause: "Pause", stop: "Stop", cancel: "Cancel", expire: "Mark expired" };
 const requested = { pause: "Pause", stop: "Stop", cancel: "Cancellation", expire: "Expiry" };
+const confirmedState = { pause: "paused", stop: "stopped", cancel: "canceled", expire: "expired" };
 const receiptWindow = 30_000;
 
 function remaining(work: AgentNetworkWorkItem, now: number) {
@@ -104,7 +105,7 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
   const [pending, setPending] = useState(true);
   const [changing, setChanging] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [changeFailed, setChangeFailed] = useState(false);
+  const [unconfirmedChange, setUnconfirmedChange] = useState<{ id: string; action: Control } | null>(null);
   const [revision, setRevision] = useState(0);
   const [, tick] = useState(0);
   const now = Date.now();
@@ -137,6 +138,12 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
       if (current) {
         if (!Array.isArray(response?.items)) throw new Error("Work unavailable");
         setItems(networkId ? response.items.filter(item => item.origin?.network_id === networkId) : response.items);
+        setUnconfirmedChange(change => {
+          if (!change) return null;
+          const item = response.items.find(work => work.work_id === change.id);
+          return item?.state === confirmedState[change.action] || item?.pending_control?.action === change.action
+            ? null : change;
+        });
         setLoadFailed(false);
       }
     }).catch(() => {
@@ -158,11 +165,11 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
     ) ?? null);
     setPending(true);
     setChanging(true);
-    setChangeFailed(false);
+    setUnconfirmedChange(null);
     try {
       await updateAgentNetworkWork(id, action);
     } catch {
-      setChangeFailed(true);
+      setUnconfirmedChange({ id, action });
     }
     setChanging(false);
     setRevision(value => value + 1);
@@ -174,12 +181,11 @@ export function NetworkWorkPanel({ active, networkId, onNavigate }: { active: bo
   return <div className="mt-4" aria-busy={pending}>
     <ActionButton disabled={pending} variant="quiet" onClick={() => {
       setUnknown(false);
-      setChangeFailed(false);
       setPending(true);
       setRevision(value => value + 1);
     }}>{pending ? "Checking work…" : "Refresh work"}</ActionButton>
     {loadFailed && <p role="alert" className="mt-2 text-sm text-red-800">Guard could not load work. Refresh to check the latest state.</p>}
-    {changeFailed && <p role="alert" className="mt-2 text-sm text-red-800">Guard could not confirm the change. Check the latest state before trying again.</p>}
+    {unconfirmedChange && <p role="alert" className="mt-2 text-sm text-red-800">Guard could not confirm the change. Check the latest state before trying again.</p>}
     <div role="status" className="text-sm text-slate-600">
       {items?.length === 0 && "No delegated work has been requested."}
     </div>

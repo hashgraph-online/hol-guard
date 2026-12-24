@@ -125,6 +125,9 @@ fn an_entry_guard_does_not_start_is_off_or_not_available() {
             Some(Protection::NotAvailable(NotAvailable::Browser))
         );
     }
+    let row = |missing| Protection::NotAvailable(missing).to_json("codex");
+    assert_eq!(row(NotAvailable::Browser)["missing_for"], "browser");
+    assert!(row(NotAvailable::Tool).get("missing_for").is_none());
 }
 
 #[test]

@@ -130,7 +130,7 @@ fn the_rest_of_the_text_still_answers_for_itself() {
         "for n in 1 2; do DEBUG=$SECRET ls $n; done",
         "for n in 1 2; do PYTHONPATH=$OTHER python3 tool.py $n; done",
         "for n in 1 2; do $n=1 ls $n; done",
-        "for n in 1 2; do DEBUG=`cat id` ls $n; done",
+        "for n in 1 2; do PATH=`cat id` ls $n; done",
     ] {
         let (action, code) = settle(command);
         assert_eq!(action, "block", "{command:?}: {code}");

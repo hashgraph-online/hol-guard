@@ -50,7 +50,6 @@ if TYPE_CHECKING:
 from .artifact_identity import scoped_policy_artifact_key
 from .native_approval_proof import approval_reuse_claim_disposition as native_claim_disposition
 from .native_execution import _resident_request
-from .native_memory_pattern import memory_pattern_verdict
 from .native_policy_presence import (
     NativePolicyPresenceError,
     extension_control_authority_base,
@@ -61,10 +60,14 @@ from .native_policy_snapshot_windows_key import provision_native_policy_verifier
 from .native_policy_snapshot_windows_support import _runtime_state_directory
 from .native_store_policy import (
     ApprovalReuseDiagnosticUnavailableError,
+    NativePolicyClaimBindingUnavailable,
     claim_evidence_binding,
+    claim_integrity_evidence,
     encode_key,
     native_approval_reuse_miss,
     native_claim_approval_reuse_decisions,
+    native_claim_binding_available,
+    native_claim_bundle_binding,
 )
 from .store_base import *
 
@@ -141,32 +144,6 @@ def _degraded_lookup_evidence(
         degraded_trust_status=TrustStatus.from_policy_integrity_state(integrity_state).to_dict(),
         has_saved_rows=has_saved_rows,
     )
-
-
-def memory_lookup_candidates(
-    harness: str,
-    artifact_id: str | None,
-    *,
-    memory_command: str | None,
-    memory_artifact_type: str | None,
-    memory_artifact_name: str | None,
-    guard_home: Path | None = None,
-) -> tuple[tuple[str, ...], str | None]:
-    """Exact-command ids and the memory-pattern id probed after the direct artifact.
-
-    The resident builds both; a native failure raises rather than skipping the
-    remembered-decision probes.
-    """
-
-    verdict = memory_pattern_verdict(
-        command=memory_command,
-        artifact_type=memory_artifact_type,
-        artifact_id=artifact_id,
-        artifact_name=memory_artifact_name,
-        harness=harness,
-        guard_home=guard_home,
-    )
-    return verdict.exact_artifact_ids, verdict.memory_artifact_id
 
 
 def _approval_authority_revision(connection: sqlite3.Connection) -> int:
@@ -991,7 +968,13 @@ class StorePolicyMixin:
             has_remote_policy = False
         integrity_state: dict[str, Any] = {}
         evidence_binding: dict[str, Any] | None = None
-        if has_local_policy or claim_binding:
+        # The local refresh must retain its same-connection source read. Only
+        # a remote-only lookup with no shared scope can select the read-only
+        # native snapshot before the resident derives bundle identities.
+        use_native_binding = (
+            claim_binding and presence.policy_bundle and not has_local_policy and native_claim_binding_available(self)
+        )
+        if has_local_policy or (claim_binding and not use_native_binding):
             with self._connect() as connection:
                 if has_local_policy:
                     integrity_state = (
@@ -1011,6 +994,9 @@ class StorePolicyMixin:
                             self._cloud_workspace_id_from_connection(connection) if needs_bundle else None
                         ),
                     )
+
+        if use_native_binding:
+            evidence_binding = native_claim_bundle_binding(self)
 
         # The resident refuses to serve until the owner-private verifier key
         # exists under this guard home (consume_for_spawn gate). Publishers
@@ -1176,12 +1162,16 @@ class StorePolicyMixin:
         current_time = _canonical_utc_timestamp(now or _now())
         if not decisions:
             return True
+        try:
+            evidence = self._claim_integrity_evidence(decisions, current_time)
+        except NativePolicyClaimBindingUnavailable:
+            return False
         return native_claim_approval_reuse_decisions(
             store_path=self.path,
             guard_home=Path(self.guard_home),
             decisions=decisions,
             now=current_time,
-            evidence=self._claim_integrity_evidence(decisions, current_time),
+            evidence=evidence,
             consume_local_once=consume_local_once,
         )
 
@@ -1192,36 +1182,7 @@ class StorePolicyMixin:
     ) -> dict[str, object]:
         """Procure the integrity evidence the resident needs to claim ``decisions``."""
 
-        evidence: dict[str, object] = {}
-        needs_bundle = any(decision.get("source") == "policy-bundle" for decision in decisions)
-        if any(isinstance(decision.get("approval_id"), str) and decision.get("approval_id") for decision in decisions):
-            local_key, local_key_id = self._policy_integrity_secret_material(create=False)
-            evidence["local_once_integrity_key_b64"] = encode_key(local_key)
-            evidence["local_once_integrity_key_id"] = local_key_id
-        if any(
-            not (isinstance(decision.get("approval_id"), str) and decision.get("approval_id"))
-            and isinstance(decision.get("source"), str)
-            and not is_remote_policy_source(str(decision["source"]))
-            for decision in decisions
-        ):
-            with self._connect() as connection:
-                evidence["integrity_state"] = (
-                    self._refresh_policy_integrity_state(connection, now=current_time, create_key=True) or {}
-                )
-            key, key_id = self._policy_integrity_secret_material(create=True)
-            evidence["integrity_key_b64"] = encode_key(key)
-            evidence["integrity_key_id"] = key_id
-        # The evidence above is derived outside the claim's write lock. Name the
-        # store-resident sources it depends on *before* the resident derives the
-        # bundle identities, so anything that moves afterwards makes it refuse
-        # the claim when it re-reads them under the lock.
-        with self._connect() as connection:
-            evidence["evidence_binding"] = claim_evidence_binding(
-                connection,
-                bundle=needs_bundle,
-                cloud_workspace_id=self._cloud_workspace_id_from_connection(connection) if needs_bundle else None,
-            )
-        return evidence
+        return claim_integrity_evidence(self, decisions, current_time)
 
     def approval_reuse_validation_reason(
         self,
