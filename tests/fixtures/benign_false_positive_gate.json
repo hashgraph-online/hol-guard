@@ -5292,7 +5292,7 @@
       "sandbox_does_not_protect": true
     },
     {
-      "id": "script-beside-lookup-then-date",
+      "id": "script-beside-lookup-then-revision",
       "fix_area": "shell",
       "harnesses": [
         "claude-code",
@@ -5304,7 +5304,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 tools/report.py; echo \"$(date) done\""
+        "command": "python3 tools/report.py; echo \"$(git rev-parse HEAD) done\""
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
@@ -5340,7 +5340,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 tools/report.py\nprintf '%s\\n' \"$(wc -l README.md)\""
+        "command": "python3 tools/report.py\nprintf '%s\\n' \"$(git rev-parse HEAD)\""
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
@@ -5358,7 +5358,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "bash tools/check.sh one; echo \"$(date) done\""
+        "command": "bash tools/check.sh one; echo \"$(git rev-parse HEAD) done\""
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
@@ -5376,7 +5376,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 tools/report.py 2>&1 | tail -3; echo \"$(date) done\""
+        "command": "python3 tools/report.py 2>&1 | tail -3; echo \"$(git rev-parse HEAD) done\""
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
@@ -5412,7 +5412,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "for f in a b; do python3 tools/report.py $f; echo \"$(date)\"; done"
+        "command": "for f in a b; do python3 tools/report.py $f; echo \"$(git rev-parse HEAD)\"; done"
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
@@ -5430,7 +5430,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "if python3 tools/report.py; then echo \"$(date) passed\"; fi"
+        "command": "if python3 tools/report.py; then echo \"$(git rev-parse HEAD) passed\"; fi"
       },
       "cwd": "worktree",
       "expect": "allow_or_review"
