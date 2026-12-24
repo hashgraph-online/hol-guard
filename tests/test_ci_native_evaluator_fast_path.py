@@ -78,6 +78,11 @@ def test_native_replay_shards_are_complete_and_required() -> None:
     assert "test_native_contract_validates_every_authored_signature" in contracts["run"]
     assert "test_install_writes_managed_extension_that_denies_on_hook_errors" in contracts["run"]
     assert "test_managed_extension_fails_safe_on_ambiguous_success_payloads" in contracts["run"]
+    # Exactly one shard runs the real box, and not the one with the groups above.
+    box = next(step for step in steps if step.get("name") == "Start the real Linux box as an unprivileged user")
+    assert box["if"] == "matrix.shard-index == 1"
+    assert box["env"]["HOL_GUARD_REQUIRE_LINUX_BOX"] == "1"
+    assert "tests/test_guard_restricted_linux_box.py" in box["run"]
 
     replay = next(
         step

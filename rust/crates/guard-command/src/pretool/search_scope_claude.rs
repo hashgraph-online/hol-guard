@@ -151,6 +151,9 @@ fn selected_names_proven(
                         home_dir,
                         *stop.get_or_init(|| Instant::now() + LINKED_DIRECTORY_BUDGET),
                     )
+                    || super::super::search_scope_cache_tag::borrowed_dependencies(
+                        link, target, home_dir,
+                    )
             };
             walk_listing_scope(&root, &filter, home_dir, None).is_ok()
                 && walk_scope_with(

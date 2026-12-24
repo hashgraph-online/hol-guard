@@ -13,10 +13,12 @@ on:
       - 'src/codex_plugin_scanner/guard/contracts/**'
       - 'scripts/refresh_extension_artifacts.py'
       - 'scripts/ci/native_cache_environment.py'
+      - 'scripts/ci/fast_native_runtime.py'
       - 'scripts/build_native_command_program.py'
       - 'scripts/ci/verify_native_command_program.py'
       - '.github/actions/setup-rust/**'
       - '.github/actions/ci-job-native-command-build/**'
+      - '.github/actions/fast-native-runtime/**'
       - '.github/actions/ci-job-macos-native-runtime/**'
       - '.github/actions/ci-job-windows-native-runtime/**'
       - '.github/actions/ci-job-windows-native-tests/**'
@@ -41,7 +43,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 18
     concurrency:
       group: native-ci-build-${{ github.sha }}-linux
       queue: max
@@ -98,3 +100,25 @@ jobs:
       - uses: ./.github/actions/ci-job-windows-native-tests
         with:
           suite: ${{ matrix.suite }}
+
+  # Saves the compiler state that ordinary pull requests build their native
+  # programs from. At most one save per platform in six hours.
+  pull-request-state:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+      - uses: ./.github/actions/fast-native-runtime
+        with:
+          save-state: "true"
+          evaluators: ${{ matrix.runner == 'ubuntu-24.04' }}
+          build-sha: ${{ github.sha }}
