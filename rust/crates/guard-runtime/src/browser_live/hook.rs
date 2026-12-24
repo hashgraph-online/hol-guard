@@ -87,14 +87,16 @@ pub(crate) fn refused(result: &PreToolResultV1) -> bool {
 
 /// A best-effort strip write chosen at the policy boundary, but not yet queued.
 pub(crate) enum Observation {
-    Listed(Call),
+    Blocked(Call),
+    Refused(Call),
     Acted(Call),
 }
 
 impl Observation {
     pub(crate) fn enqueue(self) {
         match self {
-            Self::Listed(call) => call.listed_soon(),
+            Self::Blocked(call) => call.blocked_soon(),
+            Self::Refused(call) => call.refused_soon(),
             Self::Acted(call) => call.acted_soon(),
         }
     }
@@ -119,17 +121,18 @@ pub(crate) fn evaluate_for_envelope(
         home_dir: Some(&source.home_dir),
     };
     if result.minimum_action == "block" {
-        let observation = call(guard_home, harness, payload, launch).map(Observation::Listed);
+        let observation = call(guard_home, harness, payload, launch).map(Observation::Blocked);
         return (result, observation);
     }
     if let Some((reason_code, reason)) = held(guard_home, harness, payload) {
+        let observation = call(guard_home, harness, payload, launch).map(Observation::Refused);
         result.decision = "deny".into();
         result.minimum_action = "block".into();
         result.policy_action = "block".into();
         result.reason_code = reason_code.into();
         result.reason = reason.into();
         result.explicitly_benign = false;
-        return (result, None);
+        return (result, observation);
     }
     let observation = if result.decision == "allow" || envelope.recording_only {
         call(guard_home, harness, payload, launch).map(Observation::Acted)

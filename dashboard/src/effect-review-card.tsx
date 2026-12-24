@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { ApprovalProofFieldInputs, buildApprovalProofCredentials, isApprovalProofSubmitDisabled } from "./approval-proof-inline";
 import type { EffectChoice, EffectReview } from "./effect-review-api";
@@ -7,6 +7,8 @@ import { EffectDecisionsPanel } from "./effect-decisions-panel";
 import type { PresenceSigner } from "./presence-bridge";
 import { presenceSigner } from "./presence-bridge";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
+import { PanelTrouble } from "./panel-trouble";
+import { usePanelLoad } from "./use-panel-load";
 
 const DESKTOP_ONLY =
   "Held effects are answered in HOL Guard Desktop, which checks it is you before Guard releases anything. Open Desktop to answer this one.";
@@ -155,7 +157,7 @@ export function EffectReviewCard(props: {
 
 /**
  * Pending effect reviews, refreshed while Home stays open, then the saved answers.
- * Renders nothing while there are none. A failed load stops polling and offers a retry.
+ * Renders nothing while there are none. A failed load is retried without a click.
  */
 export function EffectReviewsPanel(props: {
   approvalGate?: GuardApprovalGatePublicConfig | null;
@@ -164,50 +166,28 @@ export function EffectReviewsPanel(props: {
   challenge?: typeof openEffectChallenge;
   signer?: PresenceSigner | null;
   initial?: EffectReview[];
+  /** Changes when Guard comes back, so the panel does not wait for its next try. */
+  refreshKey?: number;
 }) {
   const [reviews, setReviews] = useState<EffectReview[]>(props.initial ?? []);
-  const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [generation, setGeneration] = useState(0);
   const [answers, setAnswers] = useState(0);
-  const load = props.load ?? fetchEffectReviews;
-  useEffect(() => {
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const tick = async () => {
-      try {
-        const next = await load();
-        if (!alive) return;
-        setReviews(next);
-        setError(null);
-        timer = setTimeout(() => void tick(), POLL_MS);
-      } catch (failure) {
-        if (alive) setError(failure instanceof Error ? failure.message : "Effect reviews could not be loaded.");
-      }
-    };
-    void tick();
-    return () => {
-      alive = false;
-      if (timer !== undefined) clearTimeout(timer);
-    };
-  }, [load, generation]);
+  const refreshKey = props.refreshKey ?? 0;
+  const { failing } = usePanelLoad(props.load ?? fetchEffectReviews, setReviews, { everyMs: POLL_MS, refreshKey });
   function answered(reviewId: string, message: string) {
     // The answered review leaves the list now; its outcome stays on the panel.
     setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
     setNotice(message);
     setAnswers((value) => value + 1);
   }
-  const decisions = <EffectDecisionsPanel approvalGate={props.approvalGate} refreshKey={answers} />;
-  if (reviews.length === 0 && error == null && notice == null) return decisions;
+  const empty = reviews.length === 0 && failing == null && notice == null;
+  // The saved answers keep their place in the tree, so a half-filled removal form outlives a change above it.
   return (
     <>
-      <section className="space-y-3" aria-labelledby="effect-reviews-title">
+      {empty ? null : <section className="space-y-3" aria-labelledby="effect-reviews-title">
         <h2 id="effect-reviews-title" className="text-lg font-semibold text-brand-dark">Effects waiting for you</h2>
         {notice ? <p role="status" aria-live="polite" className="text-sm text-brand-dark">{notice}</p> : null}
-        {error ? <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-brand-dark">
-          <span>{error}</span>
-          <ActionButton variant="outline" onClick={() => setGeneration((value) => value + 1)}>Try again</ActionButton>
-        </div> : null}
+        {failing != null ? <PanelTrouble what="Waiting effects" reason={failing} /> : null}
         {reviews.map((review) => (
           <EffectReviewCard
             key={review.reviewId}
@@ -219,8 +199,8 @@ export function EffectReviewsPanel(props: {
             onAnswered={answered}
           />
         ))}
-      </section>
-      {decisions}
+      </section>}
+      <EffectDecisionsPanel approvalGate={props.approvalGate} refreshKey={answers + refreshKey} />
     </>
   );
 }

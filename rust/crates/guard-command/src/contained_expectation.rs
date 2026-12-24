@@ -61,10 +61,13 @@ pub fn workspace_receipt(receipt: &Map<String, Value>) -> bool {
 
 /// The execution boundary named by a live workspace receipt.
 pub fn workspace_chain(receipt: &Map<String, Value>) -> Option<&'static str> {
-    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+    };
     workspace_receipt(receipt).then(|| match receipt.get("reason").and_then(Value::as_str) {
         Some(CONTAINED_PUBLISH_REASON) => "publish",
         Some(CONTAINED_WORKTREE_ADD_REASON) => "worktree",
+        Some(CONTAINED_WRITTEN_SCRIPT_REASON) => "written",
         _ => "sandbox",
     })
 }
@@ -91,7 +94,9 @@ pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> b
 // The packaged client forwards a digest instead of arbitrary reason text.
 // Reconstruct only public constants affecting the launch decision.
 fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError> {
-    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+    };
     use sha2::{Digest, Sha256};
     let mut receipt = value.as_object().ok_or_else(invalid)?.clone();
     if receipt.contains_key("reason") {
@@ -109,6 +114,7 @@ fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError>
         for reason in [
             CONTAINED_PUBLISH_REASON,
             CONTAINED_WORKTREE_ADD_REASON,
+            CONTAINED_WRITTEN_SCRIPT_REASON,
             crate::contained_entry::UNFINISHED_ENTRY_REASON,
         ] {
             if hash == format!("{:x}", Sha256::digest(reason.as_bytes())) {

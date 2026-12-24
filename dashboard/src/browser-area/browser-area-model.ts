@@ -195,6 +195,10 @@ export function previewQuestion(preview: BrowserChangePreview): string {
       return `Forget ${preview.subject}? This removes ${preview.rowCount} remembered ${preview.rowCount === 1 ? "choice" : "choices"} and any grant there.`;
     case "block":
       return `Block ${preview.subject} for every agent and driver until you forget it?`;
+    case "history":
+      return "Forget the recent sessions? Your grants and blocked sites stay.";
+    case "device":
+      return `Forget this device? This removes ${plural(preview.rowCount, "live grant", "live grants")}, the recent sessions, and every connected browser provider with its key.`;
   }
 }
 

@@ -57,6 +57,10 @@ fn entry_is_the_only_launcher(text: &str, workspace: &Path, home: &str) -> bool 
     let Some(root) = workspace.to_str() else {
         return false;
     };
+    // Only the runtime's sink writes a script and then judges its run.
+    if super::generic::contained_publish::written::split(text).is_some() {
+        return true;
+    }
     let context = super::PathContext {
         home_dir: Some(home),
         cwd: Some(root),

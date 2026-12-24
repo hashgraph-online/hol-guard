@@ -43,6 +43,8 @@ import { commitDashboardLocation, useDashboardPathname } from "./dashboard-locat
 import { browserConnectPath, parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
 import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
+import { useGuardReturns } from "./use-guard-returns";
+import { keepLoading } from "./use-panel-load";
 
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then((m) => ({ default: m.SwarmWorkspace })));
@@ -342,9 +344,15 @@ export function App() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [receipts, setReceipts] = useState<ReceiptsState>({ kind: "loading" });
   const [runtime, setRuntime] = useState<RuntimeState>({ kind: "loading" });
+  const guardReturns = useGuardReturns(runtime.kind);
   // Some requests answer only one of the two, so each keeps its own order.
   const [runtimeOrder] = useState(createAnswerOrder);
   const [queueOrder] = useState(createAnswerOrder);
+  const [policyOrder] = useState(createAnswerOrder);
+  const [receiptOrder] = useState(createAnswerOrder);
+  /** Goes up when a refresh after a change failed, so the lists are read again without a click. */
+  const [listRetry, setListRetry] = useState(0);
+  const [cigarStopFailed, setCigarStopFailed] = useState(false);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = useState<string | null>(null);
@@ -558,22 +566,12 @@ export function App() {
     if (!needsInventory) {
       return;
     }
-    let cancelled = false;
-    fetchInventory()
-      .then((items) => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items });
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items: [] });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [view]);
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setInventory({ kind: "ready", items: [] }); },
+    });
+  }, [view, guardReturns]);
 
   useEffect(() => {
     let cancelled = false;
@@ -625,70 +623,36 @@ export function App() {
       view === "audit" ||
       view === "feed-health" ||
       view === "policy";
-    if (!needsReceipts && !needsPolicies) {
-      return;
-    }
-    let cancelled = false;
-    Promise.allSettled([
-      needsReceipts ? fetchReceipts() : Promise.resolve<GuardReceipt[] | null>(null),
-      needsPolicies ? fetchPolicies() : Promise.resolve<GuardPolicyDecision[] | null>(null),
-    ])
-      .then(([receiptsResult, policiesResult]) => {
-        if (cancelled) {
-          return;
-        }
-        if (needsReceipts) {
-          if (receiptsResult.status === "fulfilled" && receiptsResult.value !== null) {
-            setReceipts({ kind: "ready", items: receiptsResult.value });
-          } else {
-            const reason = receiptsResult.status === "rejected" ? receiptsResult.reason : null;
-            setReceipts({
-              kind: "error",
-              message: reason instanceof Error ? reason.message : "Unable to load local approval history."
-            });
-          }
-        }
-        if (needsPolicies) {
-          if (policiesResult.status === "fulfilled" && policiesResult.value !== null) {
-            setPolicies({ kind: "ready", items: policiesResult.value });
-          } else {
-            const reason = policiesResult.status === "rejected" ? policiesResult.reason : null;
-            setPolicies({
-              kind: "error",
-              message: reason instanceof Error ? reason.message : "Unable to load saved approvals."
-            });
-          }
-        }
-      });
+    // Each list has its own retries, so a slow or failing one never holds back the other.
+    const stopReceipts = needsReceipts ? keepLoading({
+      load: fetchReceipts,
+      order: receiptOrder,
+      onLoaded: (items) => setReceipts({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setReceipts({ kind: "error", message: reason }); },
+    }) : undefined;
+    const stopPolicies = needsPolicies ? keepLoading({
+      load: fetchPolicies,
+      order: policyOrder,
+      onLoaded: (items) => setPolicies({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setPolicies({ kind: "error", message: reason }); },
+    }) : undefined;
     return () => {
-      cancelled = true;
+      stopReceipts?.();
+      stopPolicies?.();
     };
-  }, [view]);
+  }, [view, guardReturns, listRetry]);
 
   useEffect(() => {
     if (view !== "fleet") {
       return;
     }
-    let cancelled = false;
     setInventory({ kind: "loading" });
-    fetchInventory()
-      .then((items) => {
-        if (!cancelled) {
-          setInventory({ kind: "ready", items });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setInventory({
-            kind: "error",
-            message: error instanceof Error ? error.message : "Unable to load watched app inventory."
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [view]);
+    return keepLoading({
+      load: fetchInventory,
+      onLoaded: (items) => setInventory({ kind: "ready", items }),
+      onFailing: (reason) => { if (reason !== null) setInventory({ kind: "error", message: reason }); },
+    });
+  }, [view, guardReturns]);
 
   const handleOpenInbox = useCallback(() => navigate("/inbox"), []);
   const handleOpenFleet = useCallback(() => navigate(PROTECT_ROUTE), []);
@@ -713,10 +677,25 @@ export function App() {
     }
   }, []);
 
+  /** Reads the rules after a change. An older read that is still running can no longer put a removed rule back. */
+  const showSavedPolicies = useCallback(async () => {
+    const isNewest = policyOrder.begin();
+    try {
+      const items = await fetchPolicies();
+      if (isNewest()) setPolicies({ kind: "ready", items });
+    } catch (error) {
+      if (!isNewest()) return;
+      setPolicies({ kind: "error", message: error instanceof Error ? error.message : "Unable to load saved approvals." });
+      setListRetry((count) => count + 1);
+    }
+  }, [policyOrder]);
+
   const refreshStateAfterAction = useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
     const isNewestRuntime = runtimeOrder.begin();
     const isNewestQueue = queueOrder.begin();
+    const isNewestReceipts = receiptOrder.begin();
+    const isNewestPolicies = policyOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -738,17 +717,21 @@ export function App() {
         if (runtimeIsNewest) setRuntime({ kind: "error", message });
         if (queueIsNewest) setRequests({ kind: "error", message });
       }
+      // Only a result that is going to be shown may outdate an older read.
       if (receiptsResult.status === "fulfilled") {
-        setReceipts({ kind: "ready", items: receiptsResult.value });
-      } else if (!requireComplete) {
+        if (isNewestReceipts()) setReceipts({ kind: "ready", items: receiptsResult.value });
+      } else if (!requireComplete && isNewestReceipts()) {
+        setListRetry((count) => count + 1);
         setReceipts({
           kind: "error",
           message: receiptsResult.reason instanceof Error ? receiptsResult.reason.message : "Unable to load local approval history.",
         });
       }
+      // Only a result that is going to be shown may outdate an older read.
       if (policiesResult.status === "fulfilled") {
-        setPolicies({ kind: "ready", items: policiesResult.value });
-      } else if (!requireComplete) {
+        if (isNewestPolicies()) setPolicies({ kind: "ready", items: policiesResult.value });
+      } else if (!requireComplete && isNewestPolicies()) {
+        setListRetry((count) => count + 1);
         setPolicies({
           kind: "error",
           message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load remembered decisions.",
@@ -804,7 +787,7 @@ export function App() {
     if (clearConfirm === null) return;
     await clearPolicy({ ...clearConfirm, ...credentials });
     setClearConfirm(null);
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
@@ -814,15 +797,7 @@ export function App() {
       setRuntime({ kind: "error", message });
       setRequests({ kind: "error", message });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [clearConfirm, setRuntime, setRequests, setPolicies]);
+  }, [clearConfirm, setRuntime, setRequests, showSavedPolicies]);
 
   const handleCancelClear = useCallback(() => {
     setClearConfirm(null);
@@ -830,25 +805,18 @@ export function App() {
 
   const handleClearAppPolicies = useCallback(async (harness: string) => {
     await clearPolicy({ harness });
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
 
   const handleRefreshPolicies = useCallback(async () => {
+    const isNewest = policyOrder.begin();
     try {
       const items = await fetchPolicies();
-      setPolicies({ kind: "ready", items });
+      if (isNewest()) setPolicies({ kind: "ready", items });
     } catch {
       // Keep the current policy list when refresh fails.
     }
@@ -856,22 +824,15 @@ export function App() {
 
   const handleClearPolicy = useCallback(async (policy: GuardPolicyDecision) => {
     await clearPolicy(buildClearPayload(policy));
-    const [inboxResult, policiesResult] = await Promise.allSettled([fetchInboxState(), fetchPolicies()]);
+    const [inboxResult] = await Promise.allSettled([fetchInboxState(), showSavedPolicies()]);
     if (inboxResult.status === "fulfilled") {
       setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
       setRequests({ kind: "ready", items: inboxResult.value.items });
     }
-    if (policiesResult.status === "fulfilled") {
-      setPolicies({ kind: "ready", items: policiesResult.value });
-    } else {
-      setPolicies({
-        kind: "error",
-        message: policiesResult.reason instanceof Error ? policiesResult.reason.message : "Unable to load saved approvals.",
-      });
-    }
-  }, [setRuntime, setRequests, setPolicies]);
+  }, [setRuntime, setRequests, showSavedPolicies]);
 
   const handleClearEvidence = useCallback(() => {
+    receiptOrder.begin()();
     setReceipts({ kind: "ready", items: [] });
   }, [setReceipts]);
 
@@ -1190,11 +1151,13 @@ export function App() {
           {/* The reconnect card below speaks for these while Guard is away. They stay
               mounted, so an answer that is still saving can report how it ended. */}
           <div className={runtime.kind === "error" ? "hidden" : "contents"}>
-            <EffectReviewsPanel approvalGate={approvalGate} />
-            <EffectPolicyPanel />
+            <EffectReviewsPanel approvalGate={approvalGate} refreshKey={guardReturns} />
+            <EffectPolicyPanel refreshKey={guardReturns} />
           </div>
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
+            cigarStopFailed={cigarStopFailed}
+            onCigarStopFailed={setCigarStopFailed}
             requests={requests}
             runtime={runtime}
             receipts={receipts.kind === "ready" ? receipts.items : undefined}
@@ -1234,26 +1197,40 @@ export function App() {
       onGuardReconnected={handleRetry}
       onClearEvidence={handleClearEvidence}
       fleetContent={
-        runtime.kind === "ready" ? (
-          <Suspense fallback={<LazyFallback />}>
-            <FleetWorkspace
-              runtime={runtime.snapshot}
-              policies={policies.kind === "ready" ? policies.items : []}
-              inventory={inventory}
-              onConnectHarness={handleConnectHarness}
-              onTestHarness={handleTestHarness}
-              onRepairHarness={handleRepairHarness}
-              onRepairProtection={handleRepairProtection}
-              onOpenAppDetail={handleOpenAppDetail}
-              onRuntimeRefresh={refreshStateWithoutResult}
-            />
-          </Suspense>
-        ) : null
+        <RuntimeGate
+          runtime={runtime}
+          loading={<LazyFallback />}
+          onReconnectSession={handleReconnectSession}
+          onRefreshRuntime={refreshHubRuntime}
+        >
+          {(snapshot) => (
+            <Suspense fallback={<LazyFallback />}>
+              <FleetWorkspace
+                runtime={snapshot}
+                policies={policies.kind === "ready" ? policies.items : []}
+                inventory={inventory}
+                onConnectHarness={handleConnectHarness}
+                onTestHarness={handleTestHarness}
+                onRepairHarness={handleRepairHarness}
+                onRepairProtection={handleRepairProtection}
+                onOpenAppDetail={handleOpenAppDetail}
+                onRuntimeRefresh={refreshStateWithoutResult}
+              />
+            </Suspense>
+          )}
+        </RuntimeGate>
       }
       appDetailContent={
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
-            {appDetailContent}
+            <RuntimeGate
+              runtime={runtime}
+              loading={<LazyFallback />}
+              onReconnectSession={handleReconnectSession}
+              onRefreshRuntime={refreshHubRuntime}
+            >
+              {() => appDetailContent}
+            </RuntimeGate>
           </Suspense>
         </ErrorBoundary>
       }
@@ -1321,7 +1298,16 @@ export function App() {
           )}
         </RuntimeGate>
       }
-      policyContent={policyContent}
+      policyContent={
+        <RuntimeGate
+          runtime={runtime}
+          loading={<LazyFallback />}
+          onReconnectSession={handleReconnectSession}
+          onRefreshRuntime={refreshHubRuntime}
+        >
+          {() => policyContent}
+        </RuntimeGate>
+      }
       releasesContent={
         view === "releases" ? (
           <Suspense fallback={<LazyFallback />}>

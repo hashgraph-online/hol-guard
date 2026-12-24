@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import IO
 
 import pytest
 
+from scripts.ci import darwin_cross
 from scripts.ci import fast_native_runtime as fast
 from scripts.ci.compiler_state import STATE_DIRECTORIES
 
@@ -67,29 +70,60 @@ def test_the_compiler_never_has_to_merge_units() -> None:
     assert int(fast.CODEGEN_UNITS) > 10 * largest
 
 
-def test_the_apple_silicon_runtime_lands_where_a_host_build_leaves_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _darwin_checkout(root: Path) -> tuple[Path, Path]:
+    built = root / "rust/target" / darwin_cross.TARGET / "release"
+    (built / "deps").mkdir(parents=True)
+    (built / "hol-guard-runtime").write_bytes(b"runtime parts")
+    tests = root / "relay-tests"
+    tests.write_bytes(b"test parts")
+    (root / fast.RELEASE / "deps").mkdir(parents=True)
+    return built, tests
+
+
+@pytest.mark.parametrize("fast_build_fails", [False, True])
+def test_the_mac_runtime_and_its_mark_tests_are_left_for_a_mac_to_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fast_build_fails: bool
 ) -> None:
-    target = "aarch64-apple-darwin"
-    built = tmp_path / "rust/target" / target / "release/hol-guard-runtime"
-    built.parent.mkdir(parents=True)
-    built.write_bytes(b"program")
-    for profile in (built.parent, tmp_path / fast.RELEASE):
-        (profile / "deps").mkdir(parents=True)
-    calls = _record(monkeypatch, [fast.Outcome(101), fast.Outcome(0)])
-    assert fast.build(tmp_path, {}, target=target) == 0
-    assert (tmp_path / fast.RELEASE / "hol-guard-runtime").read_bytes() == b"program"
-    # The ordinary build that follows a failed one compiles for the same target.
-    assert all(command[command.index("--target") + 1] == target for command, _ in calls)
+    built, tests = _darwin_checkout(tmp_path)
+    calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def run(
+        command: list[str], _root: Path, environment: dict[str, str], stdout: IO[str] | None = None
+    ) -> fast.Outcome:
+        calls.append((command, dict(environment)))
+        if stdout is not None:
+            stdout.write('note\n{"reason": "compiler-artifact", "executable": null}\n')
+            stdout.write(json.dumps({"reason": "compiler-artifact", "executable": str(tests)}) + "\n")
+        return fast.Outcome(101 if fast_build_fails and len(calls) == 1 else 0)
+
+    monkeypatch.setattr(fast, "run", run)
+    assert fast.build(tmp_path, {}, darwin=True) == 0
+    release = tmp_path / fast.RELEASE
+    assert (release / fast.RUNTIME_BUNDLE).read_bytes() == b"runtime parts"
+    assert (release / fast.MARK_TESTS_BUNDLE).read_bytes() == b"test parts"
+    # A file of this name would pass for a finished program.
+    assert not (release / "hol-guard-runtime").exists()
+    assert [command[1] for command, _ in calls] == ["build"] * (1 + fast_build_fails) + ["test"]
+    for command, environment in calls:
+        assert command[command.index("--target") + 1] == darwin_cross.TARGET
+        assert environment["CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER"].endswith("/darwin-tools/linker")
     assert calls[0][1]["CARGO_INCREMENTAL"] == "1"
-    # It keeps neither the program's saved state nor the build tools'.
-    assert not (built.parent / "deps").exists() and not (tmp_path / fast.RELEASE / "deps").exists()
+    # The tests reuse what the build that worked compiled. An ordinary build
+    # starts without the runtime's saved state and without the build tools'.
+    assert calls[-1][1] == calls[-2][1]
+    assert ("CARGO_INCREMENTAL" in calls[-1][1]) is not fast_build_fails
+    for profile in (built, release) if fast_build_fails else ():
+        assert not (profile / "deps").exists()
 
 
-def test_a_failed_target_build_publishes_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    _record(monkeypatch, [fast.Outcome(101, rejected=True)])
-    assert fast.build(tmp_path, {}, target="aarch64-apple-darwin") == 101
-    assert not (tmp_path / fast.RELEASE).exists()
+@pytest.mark.parametrize("results", [[fast.Outcome(101, rejected=True)], [fast.Outcome(0), fast.Outcome(101)]])
+def test_a_failed_mac_build_leaves_nothing_to_link(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, results: list[fast.Outcome]
+) -> None:
+    _darwin_checkout(tmp_path)
+    _record(monkeypatch, results)
+    assert fast.build(tmp_path, {}, darwin=True) == 101
+    assert not list((tmp_path / fast.RELEASE).glob("*.bundle"))
 
 
 def test_a_failed_fast_build_starts_over_without_the_saved_state(
