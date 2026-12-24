@@ -233,7 +233,7 @@ pub(super) fn app_carries_on(config: &ReadConfig, app: &str) -> bool {
 
 /// The reservation a referenced payload takes before it is read.
 pub(super) const MAX_PAYLOAD_REFERENCE_BYTES: u64 = 5 * 1024 * 1024;
-const PAYLOAD_REFERENCE_KEY: &str = "guard_payload_ref";
+pub(super) const PAYLOAD_REFERENCE_KEY: &str = "guard_payload_ref";
 
 /// The path an out-of-band payload reference names, once its metadata reads
 /// as Guard's writer left it: version 1, a path, and a sha256 digest. `None`

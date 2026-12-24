@@ -1742,6 +1742,9 @@ jobs:
           sudo chown -R root:root /usr/local/go
           sudo chmod -R go-w /usr/local/go
           echo "/usr/local/go/bin" >> "$GITHUB_PATH"
+          # Outside the checkout: pytest loads the repository's conftest even to
+          # print its version, and that needs a catalog this job never generates.
+          cd "$RUNNER_TEMP"
           /usr/bin/pytest --version
           /usr/local/go/bin/go version
       # The runner image leaves the global program and package folders open for
@@ -2428,15 +2431,14 @@ jobs:
       !cancelled() &&
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.platform_required != 'false'))
-    # Ordinary pull requests cross-compile for Apple silicon on an Intel machine.
-    # The largest crate needs more than the 7 GB an Apple silicon runner has, and
-    # swapping made that build take 20 minutes. The tests still run on Apple silicon.
-    runs-on: ${{ (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')) && 'macos-15-intel' || 'macos-latest' }}
+    # Ordinary pull requests compile the program on Linux, because the hosted Macs
+    # are slow and uneven: the same crate took from 2 to 8 minutes there. The next
+    # job links it on Apple silicon, where all of its tests run.
+    runs-on: ${{ (github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--')) && 'ubuntu-24.04' || 'macos-latest' }}
     # Raised 15 -> 25 for the one-time cold crate-graph compile on this branch:
     # the new catalog-data/host-build crates have no main-seeded sccache
     # entries and PR runs read the compiler cache read-only, so a PR build
-    # measures ~19 min until main seeds the namespace. The Intel build can take
-    # longer when main has no saved state for it. The cap stays a hang guard.
+    # measures ~19 min until main seeds the namespace. The cap stays a hang guard.
     timeout-minutes: 40
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-please--') }}
