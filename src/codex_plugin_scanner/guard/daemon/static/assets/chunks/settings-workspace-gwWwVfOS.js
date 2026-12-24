@@ -3809,8 +3809,8 @@ function period(days) {
   return days === 7 ? "this week" : "in the last " + days + " days";
 }
 function rates(apps) {
-  const named = apps.filter((app) => app.measured_sessions > 0).map((app) => (NAMES$1[app.app] ?? app.app) + " " + app.rate_percent + "%");
-  return named.length ? named.join(", ") : "about half";
+  const named = apps.filter((app) => app.measured_sessions > 0 && app.rate_percent > 0).map((app) => (NAMES$1[app.app] ?? app.app) + " " + app.rate_percent + "%");
+  return named.length ? " (" + named.join(", ") + ")" : "";
 }
 function AppRows({ apps }) {
   const measured = apps.filter((app) => app.measured_sessions > 0);
@@ -3825,10 +3825,10 @@ function AppRows({ apps }) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: measured.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "row", children: NAMES$1[app.app] ?? app.app }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("td", { title: exact$1.format(app.used_tokens) + " tokens", children: count$1(app.used_tokens) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { title: "About " + exact$1.format(app.estimated_saved_tokens) + " tokens, at " + app.rate_percent + "%", children: [
+      app.rate_percent > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { title: "About " + exact$1.format(app.estimated_saved_tokens) + " tokens, at most " + app.rate_percent + "% of the work", children: [
         "~",
         rough.format(app.estimated_saved_tokens)
-      ] })
+      ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: "Not tested" })
     ] }, app.app)) })
   ] });
 }
@@ -3856,7 +3856,7 @@ function CigarSavingsPanel({ savings }) {
     checked ? exact$1.format(skipped) + " of " + plural(checked, "file", "files") + " shown, the AI didn't need to open again" : null
   ].filter((fact) => fact !== null);
   const readable = total.measured_sessions > 0;
-  const measured = readable && used > 0;
+  const measured = readable && used > 0 && saved > 0;
   const share = measured ? Math.max(4, Math.round(used / (used + saved) * 100)) : 100;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "cigar-savings", "aria-labelledby": "cigar-savings-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { id: "cigar-savings-title", children: measured ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
@@ -3870,7 +3870,7 @@ function CigarSavingsPanel({ savings }) {
       " ",
       when2
     ] }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "cigar-savings-lede", children: measured ? "That's our best estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + "." : readable ? "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below." : "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "cigar-savings-lede", children: measured ? "That's a careful estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + "." : readable ? used > 0 ? "Guard has measured no saving for those sessions, so it gives no estimate. What it did measure is below." : "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below." : "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below." }),
     measured ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cigar-savings-bar", role: "img", "aria-label": "Used " + spoken.format(used) + " tokens. Without CIGAR, about " + spoken.format(saved) + " more.", style: { ["--used"]: share + "%" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "cigar-savings-used" }),
@@ -3901,9 +3901,9 @@ function CigarSavingsPanel({ savings }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "A token is a small piece of text, about ¾ of a word. AI apps read and write in tokens, and you pay for them." }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Guard counts the tokens each helped session really used, from the app's own records on this computer. Nothing leaves this computer." }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-        "Guard can't rerun your work without CIGAR, so the saved number comes from our own tests, where CIGAR cut tokens by ",
+        "Guard can't rerun your work without CIGAR, so the saved number comes from our own tests of ordinary work. It uses the lowest saving we measured for each app",
         rates(savings.apps),
-        ". Your real savings may be higher or lower."
+        " and counts a few model requests per prompt at most. Your real savings may be higher or lower."
       ] })
     ] })
   ] });

@@ -370,7 +370,8 @@ fn the_cli_text_names_the_tables_and_labels_the_estimate() {
     assert!(none.contains("Claude Code: no sessions in the last 7 days."));
     assert!(none.contains("Copilot, Cursor, Gemini, OpenCode or Pi"));
     assert!(none.contains("did not answer, so it cannot estimate"));
-    let report = json!({"window_days": 7, "apps": [{"app": "codex", "rate_percent": 60}],
+    let report = json!({"window_days": 7, "apps": [{"app": "codex", "rate_percent": 60},
+            {"app": "qoder", "rate_percent": 0}],
         "total": {"sessions": 3, "measured_sessions": 2, "used_tokens": 9000,
             "estimated_saved_tokens": 12345, "prompts": 1, "context_tokens": 800,
             "files_checked": 4, "files_opened_anyway": 1}});
@@ -381,5 +382,11 @@ fn the_cli_text_names_the_tables_and_labels_the_estimate() {
     assert!(text.contains("The estimate covers 2 of 3 sessions."));
     assert!(text.contains("It handed 1 prompt about 800 tokens of code."));
     assert!(text.contains("Of 4 files it showed, the agent opened 1 again anyway."));
-    assert!(text.contains("benchmark (Codex 60%)"));
+    assert!(text.contains("measured on ordinary work (Codex 60%), counted"));
+    let mut unmeasured = report;
+    unmeasured["apps"] = json!([{"app": "qoder", "rate_percent": 0}]);
+    unmeasured["total"]["estimated_saved_tokens"] = json!(0);
+    let text = render(&state, &unmeasured);
+    assert!(text.contains("it gives no estimate."));
+    assert!(!text.contains("saved about") && !text.contains("0%"));
 }

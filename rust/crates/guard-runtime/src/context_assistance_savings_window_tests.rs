@@ -70,8 +70,12 @@ fn rig(lines: &[String]) -> Rig {
 }
 
 fn help(rig: &Rig, files: &[&str], at: u64) {
+    help_in("codex", rig, files, at);
+}
+
+fn help_in(app: &'static str, rig: &Rig, files: &[&str], at: u64) {
     let added = Added {
-        app: "codex",
+        app,
         id: "s1",
         transcript: rig.record.to_str(),
         chars: 4_000,
@@ -93,7 +97,38 @@ fn a_resumed_session_counts_only_this_weeks_tokens_and_prompts() {
     let total = report(&rig, NOW + 5 * DAY);
     assert_eq!((total.prompts, total.context_tokens), (1, 1_000));
     assert_eq!(total.used_tokens, 1_000);
-    assert_eq!(total.estimated_saved_tokens, saved(1_000, 52));
+    assert_eq!(total.estimated_saved_tokens, saved("codex", 1_000, 1, 1));
+}
+
+#[test]
+fn a_long_run_after_one_prompt_saves_only_a_few_requests() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs", "src/b.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!((total.used_tokens, total.prompts), (100_000, 1));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn prompts_that_got_no_code_add_nothing_to_the_estimate() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs"], NOW);
+    help(&rig, &[], NOW);
+    help(&rig, &[], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!(total.prompts, 3);
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn an_app_guard_has_not_measured_gets_no_estimate() {
+    let rig = rig(&[tokens(NOW + 60, 5_000)]);
+    help_in("qoder", &rig, &["src/a.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!((total.measured_sessions, total.used_tokens), (1, 5_000));
+    assert_eq!(total.estimated_saved_tokens, 0);
 }
 
 #[test]

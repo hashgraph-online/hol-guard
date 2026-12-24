@@ -140,6 +140,11 @@ fn savings(report: &Value, lines: &mut Vec<String>) {
             "CIGAR helped, but those sessions' records show no tokens used, so Guard cannot estimate yet."
                 .to_owned(),
         );
+    } else if int(&total, "estimated_saved_tokens") == 0 {
+        lines.push(
+            "CIGAR helped, but Guard has measured no saving for those sessions, so it gives no estimate."
+                .to_owned(),
+        );
     } else {
         let saved = grouped(int(&total, "estimated_saved_tokens"));
         lines.push(format!(
@@ -170,17 +175,15 @@ fn savings(report: &Value, lines: &mut Vec<String>) {
     }
     let rates: Vec<String> = list(report, "apps")
         .iter()
-        .map(|app| {
-            let rate = app
-                .get("rate_percent")
-                .map_or(String::new(), Value::to_string);
-            format!("{} {rate}%", name(&text(app, "app")))
-        })
+        .filter(|app| int(app, "rate_percent") > 0)
+        .map(|app| format!("{} {}%", name(&text(app, "app")), int(app, "rate_percent")))
         .collect();
-    lines.push(format!(
-        "  How: the tokens those sessions used, and the share CIGAR saved on Guard's benchmark ({}).",
-        rates.join(", ")
-    ));
+    if !rates.is_empty() {
+        lines.push(format!(
+            "  How: the lowest saving Guard measured on ordinary work ({}), counted for a few model requests per prompt at most.",
+            rates.join(", ")
+        ));
+    }
 }
 
 /// The meter's totals, then the savings estimate (`null` when the resident
