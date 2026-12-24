@@ -415,6 +415,7 @@ pub(crate) fn rebinds(item: &str, name: &str) -> bool {
     let found = (
         binding::holds_a_binding_word(item),
         binding::rewritten(item),
+        subscript::reads_an_element(item),
     );
     may_rebind(item, name, found) || may_rebind(&unquoted(item), name, found)
 }
@@ -423,11 +424,14 @@ pub(crate) fn rebinds(item: &str, name: &str) -> bool {
 /// the word is an assignment, a builtin that takes a name is there, or the
 /// item opens an arithmetic command, which assigns without an `=` sign. An
 /// array subscript is arithmetic too, so `test -v a[n=6]` sets `n`. A name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
-fn may_rebind(text: &str, name: &str, (binding_word, rewritten): (bool, bool)) -> bool {
+fn may_rebind(
+    text: &str,
+    name: &str,
+    (binding_word, rewritten, element): (bool, bool, bool),
+) -> bool {
     let assigns = || binding::assigns(text, name, rewritten);
     names_a_target(text, name) && (assigns() || binding_word || text.contains("(("))
-        || subscript::sets(text, name)
-        || subscript::sets(text, "IFS")
+        || element && (subscript::sets(text, name) || subscript::sets(text, "IFS"))
 }
 
 /// The word the shell builds once it removes the quoting, which is the text

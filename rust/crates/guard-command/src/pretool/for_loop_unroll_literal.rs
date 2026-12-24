@@ -17,7 +17,7 @@
 /// without a bound a few items could double their way past any budget.
 const MAX_VALUE_BYTES: usize = 1024;
 
-use super::{binding, capture, rebinds, starts_with_keyword, MARKER};
+use super::{binding, capture, rebinds, starts_with_keyword, subscript, unquoted, MARKER};
 
 /// The plain values the body's names hold so far.
 pub(super) struct Values<'a> {
@@ -65,7 +65,7 @@ impl<'a> Values<'a> {
             return Some(());
         }
         let rebound = self.held.iter().any(|(ident, _)| rebinds(item, ident));
-        if rebound || (!self.held.is_empty() && binds_the_item(item)) {
+        if rebound || !self.held.is_empty() && (binds_the_item(item) || evaluates_a_name(item)) {
             return None;
         }
         if ["if", "while", "until"]
@@ -101,6 +101,14 @@ impl<'a> Values<'a> {
             .find(|(held, _)| held == ident)
             .map(|(_, value)| value.as_str())
     }
+}
+
+/// Whether an item reads a name as arithmetic, as written or once the shell
+/// removes its quotes.
+fn evaluates_a_name(item: &str) -> bool {
+    let element = subscript::reads_an_element(item);
+    subscript::evaluates_a_name(item, element)
+        || subscript::evaluates_a_name(&unquoted(item), element)
 }
 
 /// Whether an item may bind the name the loop variable spells, as
