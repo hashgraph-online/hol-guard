@@ -168,7 +168,9 @@ fn try_state(
     // An authenticated older resident may own the snapshot or launch.
     // Query it without retiring it, even if it rejects the lookup.
     let foreign_lookup = foreign_request.as_ref().is_some_and(swarm_lookup);
-    let foreign_watch = foreign_request.as_ref().is_some_and(super::context_tool_watch);
+    let foreign_watch = foreign_request
+        .as_ref()
+        .is_some_and(super::context_tool_watch);
     let preserve_owner = existing_only || foreign_lookup || foreign_watch;
     // Hand the home over from an older resident nothing of its runtime
     // still uses; this client then starts its own resident.
@@ -442,9 +444,13 @@ mod watch_delivery_tests {
         let denied = ResidentClientError::from("native_client_identity_mismatch".to_owned());
         assert!(watch_connect_retry(watch, &connect, || true));
         assert!(!watch_connect_retry(watch, &connect, || false));
-        assert!(!watch_connect_retry(watch, &denied, || panic!("not a connect failure")));
+        assert!(!watch_connect_retry(watch, &denied, || panic!(
+            "not a connect failure"
+        )));
         for payload in [status.as_slice(), other.as_slice(), b"invalid"] {
-            assert!(!watch_connect_retry(payload, &connect, || panic!("not a watch")));
+            assert!(!watch_connect_retry(payload, &connect, || panic!(
+                "not a watch"
+            )));
         }
     }
 }

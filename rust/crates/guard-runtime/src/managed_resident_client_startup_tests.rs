@@ -65,8 +65,12 @@ fn live_only_requests_do_not_prepare_a_replacement_resident() {
     let watch =
         br#"{"operation":"context_agent","request":{"query":{"input":{"action":"watch"}}}}"#
             .as_slice();
-    assert!(super::context_tool_watch(&crate::strict_json_value(watch).unwrap()));
-    for payload in [health, drain, config, policy, receipt, enrollment, sync, watch] {
+    assert!(super::context_tool_watch(
+        &crate::strict_json_value(watch).unwrap()
+    ));
+    for payload in [
+        health, drain, config, policy, receipt, enrollment, sync, watch,
+    ] {
         let result = client_request_with_deadline(
             &root,
             payload,
