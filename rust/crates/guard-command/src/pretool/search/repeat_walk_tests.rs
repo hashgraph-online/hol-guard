@@ -394,7 +394,7 @@ fn a_submission_proves_each_grep_segment_once() {
         std::fs::write(file, body).expect("fixture file");
     }
     let command = format!(
-        "grep -rn \"read_workspace_record\" {} 2>/dev/null | head -8",
+        "grep -rn \"read_workspace_record\" \"{}\" 2>/dev/null | head -8",
         worktree.display()
     );
     take_walks();
