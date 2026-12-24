@@ -19,7 +19,7 @@ import sqlite3
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
@@ -338,7 +338,7 @@ def native_guard_store_call(
         _raise_for_code(code, payload)
     if not valid_success:
         raise _unavailable("native_guard_store_response_invalid")
-    return payload, generation
+    return payload, cast(int | None, generation)
 
 
 __all__ = [
