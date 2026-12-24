@@ -12,6 +12,10 @@ use super::*;
 /// How often a routed `PostToolUse` looks for the lane to reopen.
 const REOPEN_POLL: Duration = Duration::from_millis(10);
 
+/// How long after it opened a store is still taken for a resident the daemon
+/// is publishing to for the first time.
+const FIRST_BIND_WINDOW: Duration = Duration::from_secs(10);
+
 /// A structured-output view and the acknowledged binding it was read under.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct StructuredLaneView {
@@ -27,17 +31,17 @@ impl PolicySnapshotStore {
     /// The view comes from the requested generation and digest, or from a
     /// newer binding once its republish is acknowledged: that binding carries
     /// the daemon's current structured view, and the caller rechecks against
-    /// the same binding before it releases content. Only a lane that last
-    /// admitted a hook at the requested generation and digest is waited on;
-    /// a lane that never opened there has nothing that will reopen it, so it
-    /// answers at once. A lane that is not back by `wait_until` answers
-    /// `None`, which withholds.
+    /// the same binding before it releases content. Only a lane something
+    /// marks as coming back is waited on (`direct_lane_reopens`); a lane that
+    /// never opened has nothing that will reopen it, so it answers at once. A
+    /// lane that is not back by `wait_until` answers `None`, which withholds.
     pub(crate) fn structured_output_binding_awaiting(
         &self,
         generation: u64,
         policy_digest: &str,
         wait_until: Instant,
     ) -> Option<StructuredLaneView> {
+        let mut reopens = false;
         loop {
             let bound = self.bound_lane();
             let candidate = match &bound {
@@ -58,15 +62,41 @@ impl PolicySnapshotStore {
                     });
                 }
             }
+            // Kept once seen: the daemon removes the old ACK and binds the
+            // lane before it acknowledges it, which would hide the mark again.
+            reopens =
+                reopens || self.direct_lane_reopens(generation, policy_digest, bound.as_ref());
             let now = Instant::now();
-            if bound.is_none()
-                || !self.direct_lane_was_admitted_at(generation, policy_digest)
-                || now >= wait_until
-            {
+            if !reopens || now >= wait_until {
                 return None;
             }
             std::thread::sleep(REOPEN_POLL.min(wait_until - now));
         }
+    }
+
+    /// Whether a lane that is closed now is one the daemon had open at
+    /// `generation`, or is about to open.
+    ///
+    /// A lane that admitted a hook there was open. So was one whose ACK the
+    /// daemon has not taken back: a resident that was stopped for a while
+    /// finds that ACK expired, and one that replaced a killed resident finds
+    /// it before any lane is bound. Without that ACK, a resident that has just
+    /// started is being published to while no lane is bound, or while the
+    /// bound one is newer than the generation the hook was routed under.
+    fn direct_lane_reopens(
+        &self,
+        generation: u64,
+        policy_digest: &str,
+        bound: Option<&(u64, String)>,
+    ) -> bool {
+        if bound.is_some() && self.direct_lane_was_admitted_at(generation, policy_digest) {
+            return true;
+        }
+        let publishing = bound.is_none_or(|(bound, _)| *bound > generation);
+        (publishing && self.opened_at.elapsed() < FIRST_BIND_WINDOW)
+            || self
+                .read_direct_lane_ack()
+                .is_ok_and(|ack| ack.generation == generation && ack.policy_digest == policy_digest)
     }
 
     /// Record that `binding` admitted a hook. Callers record only after

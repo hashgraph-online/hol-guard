@@ -214,9 +214,13 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
             .or_else(|| value.strip_prefix('$'));
         let ordinary =
             crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable;
+        // The shell sets `PWD` itself, so `root=$PWD` copies the folder the
+        // command runs in.
+        let from_bound =
+            |source: &str| source == "PWD" || ordinary(source) && bound.contains(source);
         (standalone || name.chars().any(|character| character.is_ascii_lowercase()))
             && ordinary(name)
-            && source.is_some_and(|source| {
+            && (source.is_some_and(|source| {
                 source.starts_with(|character: char| {
                     character.is_ascii_alphabetic() || character == '_'
                 }) && source
@@ -224,7 +228,7 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
                     .all(|character| character.is_ascii_alphanumeric() || character == '_')
                     && ordinary(source)
                     && (bound.contains(source) || source == name)
-            })
+            }) || glued::spells_a_value(value, from_bound))
     })
 }
 
@@ -239,7 +243,8 @@ pub(super) fn copies_a_parameter(word: &str, standalone: bool, bound: &BTreeSet<
 /// subshell, and between two plain statement separators, so it is neither the
 /// skippable side of `&&` or `||` nor part of a pipeline or a backgrounded
 /// list. `false && Y=dest; H=${Y}` or `for i in; do Y=dest; done; H=${Y}`
-/// still copies a value the text never spells.
+/// still copies a value the text never spells. An assignment that every pass
+/// of a loop runs binds to the end of that loop's body (see [`glued`]).
 ///
 /// `pieces` are the commands of `literal` as `command_pieces` splits them,
 /// slices of `literal` itself. An assignment in front of a program binds the
@@ -253,10 +258,12 @@ pub(super) fn names_the_text_binds<'text>(
     let text = without_comments(literal);
     let mut names = Vec::new();
     let mut depth = 0usize;
+    let mut open = Vec::new();
     for (index, piece) in pieces.iter().enumerate() {
         let words: Vec<&str> = piece.split_whitespace().collect();
         let top_level = depth == 0;
         depth = next_depth(depth, &words);
+        glued::track_openers(&mut open, &words);
         let (start, end) = (offset(piece), offset(piece) + piece.len());
         if text.get(start..end) == Some(*piece) {
             names.extend(super::read_names::bound(
@@ -292,11 +299,28 @@ pub(super) fn names_the_text_binds<'text>(
                     }
                 }
             }
+            // `do d=src/$l` and a later statement of the same body.
+            body if !top_level
+                && glued::runs_every_pass(&open, &words, body)
+                && text.as_bytes().get(start) == literal.as_bytes().get(start)
+                && !inside_braces(&text, start)
+                && stands_alone(&text, start, end) =>
+            {
+                if let Some(close) = loop_close(&pieces[index + 1..]) {
+                    names.extend(body.iter().filter_map(|word| {
+                        let (name, _) = word.split_once('=')?;
+                        Some((name, offset(word), offset(close)))
+                    }));
+                }
+            }
             _ => {}
         }
     }
     names
 }
+
+#[path = "native_command_unmodeled_glued.rs"]
+pub(super) mod glued;
 
 /// Keywords an assignment after them still runs in this shell. `command`,
 /// `builtin` and `nohup` are left out: each runs the next word as a program,

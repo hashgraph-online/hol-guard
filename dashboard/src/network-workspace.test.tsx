@@ -76,7 +76,7 @@ const enabled = renderToStaticMarkup(
   <NetworkWorkspace alphaEligible={true} enabled onNavigate={() => undefined} />,
 );
 assert(enabled.includes("Your Clusters"), "enabled alpha builds show the Cluster chooser");
-assert(!enabled.includes("Who do you want to work with?"), "wait for membership before showing first-use guidance");
+assert(!enabled.includes("Work together in Clusters"), "wait for membership before showing first-use guidance");
 assert(enabled.includes("Alpha"), "enabled alpha builds label the workspace as Alpha");
 assert(enabled.includes('aria-label="Cluster sections"'), "Cluster tabs expose a screen-reader label");
 assert(!enabled.includes("plaintext"), "the dashboard does not render plaintext Cluster content");
@@ -106,7 +106,7 @@ assert(unpairedContext === "", "context sharing is hidden until a recipient has 
 const pairedContext = renderToStaticMarkup(
   <NetworkContextComposer networkId="fixture-network" recipients={[{ key_id: "fixture-peer", uaid: "uaid:aid:fixture-peer" }]} workspaces={[]} gate={null} />,
 );
-assert(pairedContext.includes("Open a CIGAR project to approve a send"), "context sharing requires a CIGAR project");
+assert(pairedContext.includes("Choose a project for sending"), "context sharing requires a CIGAR project");
 assert(pairedContext.includes("uaid:aid:fixture-peer"), "the recipient address is visible for review");
 const pendingContext = renderToStaticMarkup(
   <NetworkContextComposer networkId="fixture-network" recipients={[]} workspaces={[]} gate={null}

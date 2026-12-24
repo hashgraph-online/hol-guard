@@ -7,7 +7,7 @@ import { useFocusTrap } from "../use-focus-trap";
 import { folderCrumbs, listFolders, type FolderListing, type FolderPlace } from "./folders-api";
 import { versionButton, versionPrimary } from "./versions-view";
 
-type Props = { open: boolean; initialPath: string | null; onCancel: () => void; onChoose: (path: string) => void };
+type Props = { open: boolean; initialPath: string | null; onCancel: () => void; onChoose: (path: string) => void; forCluster?: boolean };
 type Direction = "in" | "out" | "jump";
 
 const PLACE_ICONS: Record<string, typeof HiMiniFolder> = { Home: HiMiniHome, Desktop: HiMiniComputerDesktop, Documents: HiMiniDocumentText };
@@ -22,7 +22,7 @@ export function folderChoiceBlock(listing: FolderListing): string | null {
   return null;
 }
 
-export function FolderPickerDialog({ open, initialPath, onCancel, onChoose }: Props) {
+export function FolderPickerDialog({ open, initialPath, onCancel, onChoose, forCluster }: Props) {
   const id = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
@@ -108,7 +108,9 @@ export function FolderPickerDialog({ open, initialPath, onCancel, onChoose }: Pr
       <header className="flex items-start gap-3 border-b border-brand-dark/[0.07] px-5 pb-4 pt-5 sm:px-6">
         <div className="min-w-0 flex-1">
           <h2 id={`${id}-title`} className="text-lg font-semibold tracking-[-0.02em] text-brand-dark">Choose a project folder</h2>
-          <p id={`${id}-lead`} className="mt-0.5 text-sm text-brand-dark/65">Open folders until you reach your project, then use it. CIGAR only reads what you pick next.</p>
+          <p id={`${id}-lead`} className="mt-0.5 text-sm text-brand-dark/65">{forCluster
+            ? "Choose Use beside a folder or open it to look inside. You’ll review access next. No files are selected."
+            : "Open folders until you reach your project, then use it. CIGAR only reads what you pick next."}</p>
         </div>
         <button type="button" className="flex size-10 shrink-0 items-center justify-center rounded-full text-brand-dark/60 hover:bg-brand-dark/[0.06] hover:text-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40"
           onClick={onCancel} aria-label="Close"><HiMiniXMark aria-hidden="true" className="size-5" /></button>
@@ -176,7 +178,7 @@ export function FolderPickerDialog({ open, initialPath, onCancel, onChoose }: Pr
                   {entry.project ? <span className="rounded-full bg-brand-blue/10 px-2 py-0.5 text-xs font-semibold text-brand-blue">Project</span> : null}
                   <HiMiniChevronRight aria-hidden="true" className="size-4 shrink-0 text-brand-dark/25 transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
                 </button>
-                {entry.project ? <button type="button" disabled={loading} className="min-h-9 shrink-0 rounded-lg px-3 text-xs font-semibold text-brand-blue hover:bg-brand-blue/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-50"
+                {(entry.project || forCluster) && entry.path !== listing.home ? <button type="button" disabled={loading} className="min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold text-brand-blue hover:bg-brand-blue/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue/40 disabled:opacity-50"
                   onClick={() => onChoose(entry.path)} aria-label={`Use ${entry.name}`}>Use</button> : null}
               </li>)}
               {!entries.length && !loading ? <li className="px-3 py-10 text-center text-sm text-brand-dark/55">
