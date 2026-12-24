@@ -7414,7 +7414,13 @@
    },
    "omp-native-loops-name-parts-of-each-word": {
     "expectation": "allow",
-    "sha256": "6c40100ca2cbdedf4725c0e6b1acda2d349945b3d71db6a651051a6324d61701"
+    "sha256": "6c40100ca2cbdedf4725c0e6b1acda2d349945b3d71db6a651051a6324d61701",
+    "edits": [
+     {
+      "sha256": "8640b826163b04a6a023d77223ee8b356f068450daf113648852d55bef564f68",
+      "reason": "adds loops and a subshell whose joined output is piped into text filters"
+     }
+    ]
    },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",

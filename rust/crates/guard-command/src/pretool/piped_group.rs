@@ -1,6 +1,7 @@
 //! A command list piped as one stream into text filters:
 //! `{ rg -l a src/one.ts; rg -l a src/two.ts; } | head -100`, which is also
-//! what a loop piped the same way unrolls to.
+//! what a loop piped the same way unrolls to. `( cd docs && ls ) | head` is
+//! the same thing in a subshell.
 //!
 //! The filters only reshape what they read and print it, so the stream they
 //! read changes what is shown and nothing else. The group is therefore as safe
@@ -35,33 +36,59 @@ const FILTERS: &[&str] = &[
     "tac", "rev", "fold", "column", "jq", "awk", "sed",
 ];
 
-/// The list inside a leading brace group and the filter stages piped after
-/// it, or `None` unless the command is exactly `{ LIST; } | FILTER...`.
+/// The list inside a leading group and the filter stages piped after it, or
+/// `None` unless the command is exactly `{ LIST; } | FILTER...` or
+/// `( LIST ) | FILTER...`. A pipeline element runs in a shell of its own, so
+/// the filters start where the command did in both spellings, whatever folder
+/// the list moves to.
 pub(super) fn split(command: &str) -> Option<(String, String)> {
     let command = command.trim();
     if command.len() > MAX_COMMAND_BYTES || command.contains("<<") {
         return None;
     }
     let chars: Vec<char> = command.chars().collect();
-    let (open, close) = super::brace_group::unquoted_braces(&chars)?;
-    if open != 0 || !chars.get(1).is_some_and(|c| c.is_whitespace()) {
-        return None;
-    }
-    let inner: String = chars[1..close].iter().collect();
-    let body = inner.trim_end().strip_suffix(';')?.trim();
+    let (body, close) = if chars.first() == Some(&'(') {
+        let close = super::subshell_list::group_close(&chars, 1)?;
+        (chars[1..close].iter().collect::<String>(), close)
+    } else {
+        let (open, close) = super::brace_group::unquoted_braces(&chars)?;
+        if open != 0 || !chars.get(1).is_some_and(|c| c.is_whitespace()) {
+            return None;
+        }
+        let inner: String = chars[1..close].iter().collect();
+        (inner.trim_end().strip_suffix(';')?.to_owned(), close)
+    };
+    let body = body.trim();
     let after: String = chars[close + 1..].iter().collect();
-    let filters = after.trim_start().strip_prefix('|')?.trim();
-    if body.is_empty() || filters.starts_with('|') || !filter_stages(filters) {
-        return None;
-    }
-    Some((body.to_owned(), filters.to_owned()))
+    let filters = filter_tail(&after)?;
+    (!body.is_empty()).then(|| (body.to_owned(), filters))
 }
 
-/// The stages after a loop's `done`, when they are a pipe into filters this
-/// reading admits: the text after the `|`, or `None`.
+/// The stages after a group or a loop's `done`, when they are a pipe into
+/// filters this reading admits: the text after the `|`, or `None`.
+///
+/// The group's error output may join the pipe (`2>&1 |`, `|&`) or be thrown
+/// away (`2>/dev/null |`): the filters print whatever they read, so neither
+/// changes what runs.
 pub(super) fn filter_tail(tail: &str) -> Option<String> {
-    let filters = tail.trim().strip_prefix('|')?.trim();
+    let piped = without_error_output(tail);
+    let filters = piped.trim_start().strip_prefix('|')?;
+    let filters = filters.strip_prefix('&').unwrap_or(filters).trim();
     (!filters.starts_with('|') && filter_stages(filters)).then(|| filters.to_owned())
+}
+
+/// The tail after a redirection that only joins or drops error output. The
+/// blank before it is required: `}2>&1` is a word, not the end of a group.
+fn without_error_output(tail: &str) -> &str {
+    let trimmed = tail.trim_start();
+    if trimmed.len() == tail.len() {
+        return tail;
+    }
+    ["2>&1", "2>/dev/null", "2> /dev/null"]
+        .iter()
+        .find_map(|redirect| trimmed.strip_prefix(redirect))
+        .filter(|rest| rest.starts_with([' ', '\t', '|']))
+        .unwrap_or(tail)
 }
 
 /// Whether the text is one or more `|`-separated stages, each starting with
