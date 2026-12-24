@@ -13,6 +13,9 @@ inputs:
   save-state:
     description: Set to true only in main's warm workflow, which builds the state and saves it.
     default: "false"
+  from-nothing:
+    description: Set to true to build without the state that main saved before.
+    default: "false"
   package-version:
     description: Version the runtime reports; empty keeps the crate version.
     default: ""
@@ -49,12 +52,13 @@ runs:
           echo "directory=$directory"
         } >> "$GITHUB_OUTPUT"
         "$python" scripts/refresh_extension_artifacts.py --trust-only
-    # The compiler checks what it reuses, so older state is safe. Main builds its
-    # state from nothing, so files for removed dependencies never pile up.
+    # The compiler checks what it reuses, so older state is safe. Main starts from
+    # its last state too, and now and then from nothing, so files for removed
+    # dependencies do not pile up.
     # The macOS runtime is not for the machine that compiles it, so Cargo keeps the
     # build tools in a second directory with a state of its own.
     - name: Restore main's compiler state
-      if: inputs.save-state != 'true'
+      if: inputs.from-nothing != 'true'
       uses: ./.github/actions/restore-compiler-state
       with:
         family: ${{ steps.tools.outputs.family }}
