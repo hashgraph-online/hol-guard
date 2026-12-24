@@ -781,7 +781,7 @@ mod full_allow;
 mod precedence;
 #[path = "native_command_unmodeled.rs"]
 mod unmodeled;
-pub(crate) use unmodeled::launch_text_hides_a_protected_path;
+pub(crate) use unmodeled::{launch_text_hides_a_protected_path, writes_out_a_protected_path};
 #[cfg(test)]
 pub(crate) use unmodeled::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
 /// Whether an unmodelled command's inner check, which keeps the floor and

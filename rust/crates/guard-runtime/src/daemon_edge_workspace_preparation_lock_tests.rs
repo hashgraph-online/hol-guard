@@ -63,7 +63,7 @@ fn a_generation_lock_that_is_never_released_stops_the_call() {
 fn a_refusal_keeps_the_publishers_error_apart_from_no_answer() {
     let soon = || Instant::now() + Duration::from_secs(3);
     let error = "native_command_program_binding_mismatch";
-    let refused = json!({
+    let mut refused = json!({
         "workspace_preparation": {
             "acknowledged": false,
             "covered_by_ack": false,
@@ -80,7 +80,17 @@ fn a_refusal_keeps_the_publishers_error_apart_from_no_answer() {
     });
     assert_eq!(
         converge(soon(), |_, _, _| refused.as_object().cloned()),
-        Err(Unready::Refused(Some(error.to_owned())))
+        Err(Unready::Refused(Some(error.to_owned()), None))
     );
+    // How long the publisher has been failing reaches the watch, not the host.
+    refused["policy_failing_ms"] = json!(90_000);
+    let failing = Some(Duration::from_secs(90));
+    assert_eq!(
+        converge(soon(), |_, _, _| refused.as_object().cloned()),
+        Err(Unready::Refused(Some(error.to_owned()), failing))
+    );
+    let hook = prepare_hook(soon(), |_, _, _| refused.as_object().cloned()).unwrap();
+    assert_eq!(hook.failing, failing);
+    assert!(!json!(hook.reply).to_string().contains("policy_failing_ms"));
     assert_eq!(converge(soon(), |_, _, _| None), Err(Unready::Unanswered));
 }

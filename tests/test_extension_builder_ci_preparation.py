@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import runpy
 import shutil
 import subprocess
@@ -378,37 +379,66 @@ def test_native_builds_stage_shared_trust_before_compilation(workflow_name, job_
     assert "continue-on-error" not in steps[setup]
 
 
+def test_installed_linux_retirement_proofs_each_run_on_one_machine():
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    job = jobs["mcp-installed-retirement"]
+    assert job["strategy"]["matrix"]["runtime"] == ["current", "previous"]
+    proofs = {step["name"]: step.get("if") for step in job["steps"] if step.get("name", "").startswith("Prove ")}
+    assert proofs
+    for name, condition in proofs.items():
+        runtime = "previous" if "prior" in name or "previous stable" in name else "current"
+        assert condition == f"matrix.runtime == '{runtime}'", name
+    conditions = [*proofs.values()]
+    assert conditions.count("matrix.runtime == 'current'") == conditions.count("matrix.runtime == 'previous'")
+
+
 def test_installed_windows_discovery_shards_cover_each_fixture_once():
     verifier = ROOT / "scripts/ci/verify_extension_builder_install.py"
     shards = runpy.run_path(str(verifier))["DISCOVERY_SHARDS"]
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
     job = jobs["windows-installed-discovery"]
-    lanes = ("mcp-retirement", "state-retirement-current", "state-retirement-prior")
+    lanes = tuple(
+        f"{proof}-retirement-{kind}" for proof in ("mcp", "state", "lifecycle") for kind in ("current", "prior")
+    )
     assert [*shards, *lanes] == job["strategy"]["matrix"]["discovery-shard"]
     steps = {step.get("name"): step for step in job["steps"]}
     discovery = steps["Check installed Windows discovery and replay"]
-    retirement = steps["Prove installed Windows current and prior stable MCP relays"]
-    assert discovery["if"] == " && ".join(f"matrix.discovery-shard != '{lane}'" for lane in lanes)
+    relays = [steps[f"Prove installed Windows {kind} MCP relays"] for kind in ("current", "prior stable")]
+    assert discovery["if"] == "${{ !contains(matrix.discovery-shard, '-retirement-') }}"
+    assert all("-retirement-" in lane for lane in lanes) and not any("-retirement-" in shard for shard in shards)
     install = steps["Install the current and prior stable Windows packages"]
-    assert install["if"] == " || ".join(f"matrix.discovery-shard == '{lane}'" for lane in lanes)
+    assert install["if"] == "contains(matrix.discovery-shard, '-retirement-')"
     assert install["run"].count("uv pip install --python") == 2
     # Every lane uses the packages, and every retirement proof runs in one lane.
     proofs = {name: step["if"] for name, step in steps.items() if (name or "").startswith("Prove installed Windows")}
-    assert len(proofs) == 15
+    assert len(proofs) == 16
     for name, condition in proofs.items():
+        proof = "state"
         if "MCP relays" in name:
-            lane = lanes[0]
-        elif "prior stable" in name:
-            lane = lanes[2]
-        else:
-            lane = lanes[1]
-        assert condition == f"matrix.discovery-shard == '{lane}'", name
-    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[1]}'") == 7
-    assert [*proofs.values()].count(f"matrix.discovery-shard == '{lanes[2]}'") == 7
-    assert retirement["if"] == "matrix.discovery-shard == 'mcp-retirement'"
-    assert "continue-on-error" not in retirement
-    assert "test_installed_mcp_relay_uses_real_native_decisions" in retirement["run"]
-    assert "test_windows_installed_mcp_session_watchdog_retires_child" in retirement["run"]
+            proof = "mcp"
+        elif "lifecycle" in name:
+            proof = "lifecycle"
+        kind = "prior" if "prior stable" in name else "current"
+        assert condition == f"matrix.discovery-shard == '{proof}-retirement-{kind}'", name
+    # Both runtimes run every relay proof; the child watchdog needs only the current one.
+    files = [re.findall(r"tests/(test_\w+)\.py", step["run"]) for step in relays]
+    assert (
+        set(files[0])
+        == set(files[1])
+        == {
+            "test_installed_mcp_retirement",
+            "test_installed_policy_projection",
+            "test_installed_policy_claim_binding",
+            "test_installed_policy_trust_bundle_pages",
+            "test_installed_consumer_history",
+        }
+    )
+    for step, kind in zip(relays, ("current", "previous"), strict=True):
+        assert "continue-on-error" not in step
+        assert step["env"]["HOL_GUARD_MCP_RUNTIME_KIND"] == step["env"]["HOL_GUARD_HISTORY_RUNTIME_KIND"] == kind
+        assert f'"windows-mcp-{kind}/Scripts/python.exe"' in step["run"]
+        assert "test_installed_mcp_relay_uses_real_native_decisions" in step["run"]
+    assert "test_windows_installed_mcp_session_watchdog_retires_child" in relays[0]["run"]
     assert job["needs"] == ["plan", "windows-installed-wheel"]
     required = next(job for job in jobs.values() if job.get("name") == "hol-guard / required")
     assert {"windows-installed-discovery", "windows-installed-wheel", "cross-platform"} <= set(required["needs"])

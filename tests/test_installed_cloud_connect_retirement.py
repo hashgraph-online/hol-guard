@@ -73,7 +73,12 @@ def _selected_identity(kind: str):
 def test_installed_native_cloud_connect_preserves_existing_and_current_network_views(tmp_path: Path) -> None:
     kind = os.environ["HOL_GUARD_CLOUD_STATUS_RUNTIME_KIND"]
     selected = _selected_identity(kind)
+    # On Windows, the released 3.62.0 program can drop a read that arrives while it
+    # is still warming up. That is fixed in current builds, so they read at once.
     assert_native_cloud_connect_views(
-        GuardStore(tmp_path / "cloud-status-guard"), network_enrollment=kind == "current", expected_runtime=selected[0]
+        GuardStore(tmp_path / "cloud-status-guard"),
+        network_enrollment=kind == "current",
+        expected_runtime=selected[0],
+        wait_for_warm_up=kind == "previous",
     )
     assert _selected_identity(kind) == selected

@@ -78,6 +78,13 @@ fn a_written_script_is_split_from_its_run() {
         joined.spelled,
         format!("cd app && python3 -u - <<'PY'\n{PROGRAM}PY\necho done")
     );
+
+    // Options that load nothing stay with the interpreter.
+    let isolated = split(&written("/tmp/zz-w/s.py", "python3 -I -B /tmp/zz-w/s.py")).unwrap();
+    assert_eq!(
+        isolated.spelled,
+        format!("python3 -I -B - <<'PY'\n{PROGRAM}PY")
+    );
 }
 
 #[test]
@@ -89,6 +96,10 @@ fn any_other_shape_is_not_split() {
         written("/tmp/zz-w/s.py", "sh /tmp/zz-w/s.py"),
         written("/tmp/zz-w/s.py", "pythonx /tmp/zz-w/s.py"),
         written("/tmp/zz-w/s.py", "python3 -m /tmp/zz-w/s.py"),
+        written("/tmp/zz-w/s.py", "python3 -i /tmp/zz-w/s.py"),
+        written("/tmp/zz-w/s.py", "python3 -I -m /tmp/zz-w/s.py"),
+        written("/tmp/zz-w/s.py", "python3 -c -I /tmp/zz-w/s.py"),
+        written("/tmp/zz-w/s.py", "python3 -X -I /tmp/zz-w/s.py"),
         written("/tmp/zz-w/s.sh", "python3 /tmp/zz-w/s.sh"),
         // The file is named again, so it may be replaced or read back.
         written(
@@ -155,6 +166,10 @@ fn a_script_written_to_the_temporary_folder_runs_contained() {
         written(
             &format!("{scratch}/sum.py"),
             &format!("python3 {scratch}/sum.py notes.json | tail -5"),
+        ),
+        written(
+            &format!("{scratch}/sum.py"),
+            &format!("python3 -I {scratch}/sum.py notes.json 2>&1 | tail -5"),
         ),
         format!(
             "mkdir -p {scratch}/new && {}",
