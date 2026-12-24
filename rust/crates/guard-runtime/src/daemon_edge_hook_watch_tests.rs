@@ -132,10 +132,10 @@ fn a_recovery_command_keeps_its_answer() {
     }
 }
 
-/// One code covers every failure to publish the policy. The ones whose reason
-/// asks for a repair stay visible.
+/// One code covers every failure to publish the policy. Only the ones known to
+/// pass let the call go on; the others stay visible.
 #[test]
-fn a_failure_that_needs_a_repair_stays_refused() {
+fn a_failure_that_waiting_does_not_clear_stays_refused() {
     let failed = |last_error: Value, streak: u64| {
         json!({
             "reason": "HOL Guard could not prepare the native policy safely.",
@@ -147,6 +147,16 @@ fn a_failure_that_needs_a_repair_stays_refused() {
         (json!("native_command_program_binding_mismatch"), 0),
         (json!("native_client_timed_out"), 4),
         (json!("native_resident_start_in_progress"), 9),
+        // The publisher does not retry these, so no later answer clears them.
+        (json!("native_policy_snapshot_protocol_unsupported"), 0),
+        (json!("native_policy_snapshot_integrity_key_unavailable"), 0),
+        (json!("native_policy_snapshot_runtime_unavailable"), 0),
+        (json!("native_policy_snapshot_native_disabled"), 0),
+        (json!("native_policy_snapshot_ack_mismatch"), 0),
+        // An error nobody listed as passing, or one with no readable name.
+        (json!("native_policy_snapshot_posture_commit_failed"), 0),
+        (json!("Not A Code"), 0),
+        (json!(7), 0),
     ] {
         let mut refused = failed(last_error, streak);
         assert_eq!(passing_code(&refused), "");
@@ -155,7 +165,9 @@ fn a_failure_that_needs_a_repair_stays_refused() {
     }
     for (last_error, streak) in [
         (Value::Null, 0),
+        (json!(" "), 0),
         (json!("native_approval_authority_busy"), 9),
+        (json!("native_policy_snapshot_expired"), 0),
         (json!("native_policy_snapshot_resident_changed"), 0),
         (json!("native_client_timed_out"), 3),
     ] {

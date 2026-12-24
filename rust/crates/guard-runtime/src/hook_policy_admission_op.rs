@@ -125,11 +125,17 @@ fn resident_is_down(last_error: Option<&str>, streak: u64) -> bool {
         })
 }
 
-/// Whether waiting is not expected to clear this failure: it takes a repair,
-/// by the user or by the daemon itself.
-pub(crate) fn needs_repair(state: &Map<String, Value>) -> bool {
+/// Whether waiting is expected to clear this failure: the publisher failed
+/// with nothing, or with an error this module knows to pass. Any other error
+/// may take a repair, also one that is new here or not safe to repeat.
+pub(crate) fn clears_by_waiting(state: &Map<String, Value>) -> bool {
     let (last_error, streak) = failure(state);
-    last_error == Some(PERSISTENT_ERROR) || resident_is_down(last_error, streak)
+    let unnamed = match state.get("last_error") {
+        None | Some(Value::Null) => false,
+        Some(Value::String(code)) => last_error.is_none() && !code.trim().is_empty(),
+        Some(_) => true,
+    };
+    !unnamed && waits_for_ack(last_error, streak) && !resident_is_down(last_error, streak)
 }
 
 /// Render the publisher's failure directly in the daemon. Calling the

@@ -19,7 +19,7 @@ use super::payload_reference;
 use crate::codex_hook_bridge::recovery::daemon_recovery;
 use crate::guard_config_harness::effective_map;
 use crate::hook_payload_facts_op::names_only_tool_calls;
-use crate::hook_policy_admission_op::needs_repair;
+use crate::hook_policy_admission_op::clears_by_waiting;
 use crate::hook_watch_posture::harness_in_watch;
 use crate::package_authority_config::ResidentConfigLoader;
 
@@ -48,15 +48,15 @@ pub(super) fn unless_watched(
     }
 }
 
-/// The code of `refused`, or none when the refusal asks the user for a repair.
-/// Several faults of the policy publisher share one code, and in Watch the
-/// refusal is the only place that names one waiting does not clear.
+/// The code of `refused`, or none when the policy publisher failed with an
+/// error that waiting is not known to clear. Its faults share one code, and in
+/// Watch the refusal is the only place that names a lasting one.
 pub(super) fn passing_code(refused: &Value) -> &str {
-    let lasting = refused["policy_failure"]
+    let passes = refused["policy_failure"]
         .as_object()
-        .is_some_and(needs_repair);
+        .is_none_or(clears_by_waiting);
     refusal(refused)
-        .filter(|_| !lasting)
+        .filter(|_| passes)
         .map_or("", |(_, code)| code)
 }
 
