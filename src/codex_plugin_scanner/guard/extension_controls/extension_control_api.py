@@ -738,7 +738,12 @@ class ExtensionControlApiService:
         persisted_signed_layers = tuple(
             layer for layer in raw_authority.layers if layer.kind is ControlLayerKind.SIGNED_CLOUD
         )
-        return replace(mutation, layers=(*local_layers, *persisted_signed_layers))
+        final_layers = (*local_layers, *persisted_signed_layers)
+        # The resident already bound the digest to these exact layers. Only
+        # a changed authority composition needs a fresh digest before proof.
+        if final_layers == mutation.layers:
+            return mutation
+        return replace(mutation, layers=final_layers)
 
     def _effective_layers_for_local_mutation(
         self,

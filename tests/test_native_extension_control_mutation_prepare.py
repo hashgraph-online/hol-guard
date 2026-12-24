@@ -267,6 +267,10 @@ def exercise_real_prepare_and_proof(tmp_path, monkeypatch, *, expected_current):
     assert calls == (["mutation_prepare"] if expected_current else [])
     assert build_extension_control_semantic_preview(registry, (), mutation.layers, guard_home=home) == expected_preview
 
+    _exercise_api_layer_binding(
+        tmp_path, monkeypatch, registry, draft, verdict.layers, expected_current=expected_current
+    )
+
     # Native draft preparation cannot mint or consume authority. The real
     # approval gate remains required, bound and one-shot after both routes.
     password = "synthetic fixture password only"
@@ -281,6 +285,102 @@ def exercise_real_prepare_and_proof(tmp_path, monkeypatch, *, expected_current):
     consume_extension_control_proof(home, proof, mutation)
     with pytest.raises(ApprovalGateError):
         consume_extension_control_proof(home, proof, mutation)
+
+
+
+def _exercise_api_layer_binding(tmp_path, monkeypatch, registry, draft, expected_layers, *, expected_current):
+    """The actual API must keep an equal resident binding, and rebind changed authority."""
+    from typing import cast
+
+    from codex_plugin_scanner.guard.extension_controls.extension_control_api import ExtensionControlApiService
+    from codex_plugin_scanner.guard.runtime import extension_control_proof
+    from codex_plugin_scanner.guard.runtime.extension_control_contract import (
+        CONTROL_SCHEMA_VERSION,
+        ExtensionControlLayer,
+    )
+    from codex_plugin_scanner.guard.runtime.extension_control_runtime import ExtensionControlRuntime
+    from codex_plugin_scanner.guard.store import GuardStore
+
+    home = tmp_path / "api-guard-home"
+    signed = ExtensionControlLayer(
+        CONTROL_SCHEMA_VERSION, ControlLayerKind.SIGNED_CLOUD, registry.catalog_digest, True, ()
+    )
+    persisted = [()]
+    store = cast(
+        GuardStore,
+        SimpleNamespace(
+            guard_home=home,
+            read_extension_control_authority_for_registry=lambda *args, **kwargs: SimpleNamespace(
+                layers=persisted[0]
+            ),
+        ),
+    )
+    runtime = cast(ExtensionControlRuntime, SimpleNamespace(current=lambda: SimpleNamespace(layers=())))
+    service = ExtensionControlApiService(store=store, registry=registry, runtime=runtime)
+    payload = {
+        "catalog_digest": registry.catalog_digest,
+        "previous_revision": 0,
+        "actor_id": "fixture-actor",
+        "idempotency_key": "fixture-key",
+        "nonce": "fixture-nonce",
+        "layers": [old._layer_wire(draft)],
+    }
+
+    def digest(layers):
+        return old.mutation_digest(
+            previous_revision=0,
+            catalog_digest=registry.catalog_digest,
+            layers=layers,
+            actor_id="fixture-actor",
+            idempotency_key="fixture-key",
+            nonce="fixture-nonce",
+            guard_home=home,
+        )
+
+    unchanged_digest = digest(expected_layers)
+    changed_digest = digest((*expected_layers, signed))
+    assert unchanged_digest != changed_digest
+    prepared_calls = []
+    digest_calls = []
+    real_prepare = bridge._ask
+    real_digest = extension_control_proof.mutation_digest
+
+    def observe_prepare(query, *args, **kwargs):
+        prepared_calls.append(query["kind"])
+        return real_prepare(query, *args, **kwargs)
+
+    def observe_digest(**kwargs):
+        digest_calls.append(tuple(kwargs["layers"]))
+        return real_digest(**kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(bridge, "_ask", observe_prepare)
+        patch.setattr(extension_control_proof, "mutation_digest", observe_digest)
+        mutation = service._mutation_from_payload(payload)
+        assert mutation.layers == expected_layers
+        assert mutation.canonical_digest == unchanged_digest
+        assert prepared_calls == (["mutation_prepare"] if expected_current else [])
+        assert digest_calls == ([] if expected_current else [expected_layers])
+
+        prepared_calls.clear()
+        digest_calls.clear()
+        persisted[0] = (signed,)
+        mutation = service._mutation_from_payload(payload)
+        assert mutation.layers == (*expected_layers, signed)
+        assert mutation.canonical_digest == changed_digest
+        assert prepared_calls == (["mutation_prepare"] if expected_current else [])
+        assert digest_calls == (
+            [(*expected_layers, signed)] if expected_current else [expected_layers, (*expected_layers, signed)]
+        )
+
+        def refuse_changed_digest(**kwargs):
+            if tuple(kwargs["layers"]) == (*expected_layers, signed):
+                raise old.NativeExtensionControlError("native_extension_control_runtime_unavailable")
+            return real_digest(**kwargs)
+
+        patch.setattr(extension_control_proof, "mutation_digest", refuse_changed_digest)
+        with pytest.raises(old.NativeExtensionControlError, match="native_extension_control_runtime_unavailable"):
+            service._mutation_from_payload(payload)
 
 
 def test_real_current_prepare_and_proof(native_hook_force, tmp_path, monkeypatch):
