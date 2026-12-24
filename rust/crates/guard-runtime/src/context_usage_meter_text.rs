@@ -95,6 +95,7 @@ fn meter(state: &Value, lines: &mut Vec<String>) {
                 grouped(int(&week, field))
             ));
         }
+        after_summary(&week, lines);
     }
     let names: Vec<String> = list(state, "unread")
         .iter()
@@ -109,6 +110,47 @@ fn meter(state: &Value, lines: &mut Vec<String>) {
     lines.push(format!(
         "Guard does not read usage records from {unread}, so they are not counted here."
     ));
+}
+
+/// A size to the nearest thousand once it is large enough for that.
+fn rounded(size: u64) -> u64 {
+    if size < 10_000 {
+        size
+    } else {
+        (size + 500) / 1_000 * 1_000
+    }
+}
+
+/// What each request sends again because the chat went on with it after a
+/// summary. The records give only the size of whole requests, so this is an
+/// upper limit and the text says so.
+fn after_summary(week: &Value, lines: &mut Vec<String>) {
+    let (tokens, requests) = (
+        int(week, "after_summary_tokens"),
+        int(week, "after_summary_requests"),
+    );
+    let input: u64 = [
+        "uncached_input_tokens",
+        "cached_input_tokens",
+        "cache_write_tokens",
+    ]
+    .iter()
+    .map(|field| int(week, field))
+    .sum();
+    let share = tokens.saturating_mul(100);
+    if requests == 0 || input == 0 || share < input {
+        return;
+    }
+    // An upper limit is rounded up.
+    let share = share.div_ceil(input);
+    lines.push(format!(
+        "  After a summary, each request sent again what its chat went on with: about {} tokens, at most {share}% of all input.",
+        grouped(rounded(tokens / requests))
+    ));
+    lines.push(
+        "  That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary."
+            .to_owned(),
+    );
 }
 
 fn savings(report: &Value, lines: &mut Vec<String>) {

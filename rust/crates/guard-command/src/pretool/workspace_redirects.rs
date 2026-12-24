@@ -624,6 +624,9 @@ fn literal_target(target: &str) -> bool {
 mod cd;
 #[path = "workspace_redirects_input.rs"]
 mod input;
+#[cfg(unix)]
+#[path = "workspace_redirects_project.rs"]
+mod project;
 #[path = "workspace_redirects_readers.rs"]
 mod readers;
 #[path = "workspace_redirects_subfolder.rs"]

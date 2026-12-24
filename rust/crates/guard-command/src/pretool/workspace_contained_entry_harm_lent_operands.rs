@@ -11,30 +11,41 @@ use std::path::{Path, PathBuf};
 
 /// Programs that only read the files they are handed, in every form. `jq` is
 /// not one: its filter can read the environment and other inputs.
-const READERS: [&str; 14] = [
+const READERS: [&str; 21] = [
+    "basename",
     "cat",
     "cmp",
+    "comm",
     "cut",
     "diff",
+    "dirname",
+    "du",
     "egrep",
     "fgrep",
     "grep",
+    "ls",
     "md5",
     "md5sum",
     "nl",
     "sha1sum",
     "sha256sum",
     "shasum",
+    "stat",
+    "tac",
     "wc",
 ];
 
 /// Each lent operand of `segment`, as written and as the path it names.
 pub(super) fn of(segment: &CommandSegmentV1) -> Vec<(String, PathBuf)> {
     let name = super::program_name(segment);
-    let operands = if READERS.contains(&name.as_str()) {
+    let operands = if reads_a_list(&name, &segment.arguments) {
+        &[]
+    } else if READERS.contains(&name.as_str()) {
         &segment.arguments[..]
     } else if ["head", "tail"].contains(&name.as_str()) {
         after_a_count(&segment.arguments)
+    } else if only_reads(&name, &segment.arguments) {
+        &segment.arguments[..]
     } else if name == "node" || name.starts_with("python") {
         after_the_script(&segment.arguments)
     } else {
@@ -49,6 +60,50 @@ pub(super) fn of(segment: &CommandSegmentV1) -> Vec<(String, PathBuf)> {
         .filter(|word| word.starts_with('/') && crate::contained_box_view::lends(word))
         .map(|word| (word.to_owned(), PathBuf::from(word)))
         .collect()
+}
+
+/// Whether a program is told to read the files a list names. The loan covers
+/// the list, and what it names was looked at by nobody. GNU programs take the
+/// start of a long option for all of it.
+fn reads_a_list(name: &str, arguments: &[String]) -> bool {
+    let long = |start: &str| arguments.iter().any(|word| word.starts_with(start));
+    let short = |letter: char| {
+        let mut words = arguments.iter();
+        words.any(|word| word.starts_with('-') && !word.starts_with("--") && word.contains(letter))
+    };
+    match name {
+        "du" | "wc" => long("--f"),
+        // `md5 -c` is not one: it compares a file with the digest it is given.
+        "md5sum" | "sha1sum" | "sha256sum" | "shasum" => long("--c") || short('c'),
+        _ => false,
+    }
+}
+
+/// Whether a program that some options turn into a writer or a launcher is
+/// given none of them.
+fn only_reads(name: &str, arguments: &[String]) -> bool {
+    let mut words = arguments.iter().map(String::as_str);
+    match name {
+        "find" => !words.any(|word| {
+            word == "-delete"
+                || ["-exec", "-files0-from", "-fls", "-fprint", "-ok"]
+                    .iter()
+                    .any(|action| word.starts_with(action))
+        }),
+        "rg" => !words.any(|word| {
+            let option = word.split('=').next().unwrap_or_default();
+            matches!(
+                option,
+                "--hostname-bin" | "--pre" | "--pre-glob" | "--search-zip"
+            ) || option.starts_with('-') && !option.starts_with("--") && option.contains('z')
+        }),
+        "sed" => crate::pretool::safe_reads::sed_writes_nothing(arguments),
+        // A long option can be shortened, so none is told apart here.
+        "sort" => !words.any(|word| {
+            word.starts_with("--") || word.starts_with('-') && word.contains(['o', 'T'])
+        }),
+        _ => false,
+    }
 }
 
 /// The files `head` or `tail` prints a counted part of. Empty when any other

@@ -88,13 +88,7 @@ pub(in crate::pretool) struct Call<'a> {
 pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     // The first hook in a folder starts early the search its launch will run.
     #[cfg(unix)]
-    if crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
-        let (home, cwd) = (call.context.home_dir.map(Path::new), call.context.cwd);
-        if let Some(workspace) = cwd.and_then(|cwd| workspace_admissible(Path::new(cwd), home)) {
-            let guard_home = call.context.guard_home.map(Path::new);
-            crate::contained_box_fit::prime_session(guard_home, &workspace, home);
-        }
-    }
+    launch_folder::prime_session(call);
     if !cfg!(unix)
         || result.minimum_action != "review"
         || !matches!(
@@ -143,6 +137,13 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         },
         ..*call
     };
+    // A first `cd` into that folder does nothing there. What follows it is
+    // judged alone; rule results count the steps of the whole command.
+    let entered = launch_folder::entered(call, &workspace);
+    let call = &entered.as_ref().map_or(*call, |entered| entered.call(call));
+    let (whole, model) = (model, call.model.unwrap_or(model));
+    let text = launch_folder::issued_text(call);
+    let text = text.as_deref();
     let session = crate::contained_box_view::session_of(call.harness, call.payload);
     let _view = crate::contained_box_view::open_lending(
         call.command_text.unwrap_or_default(),
@@ -160,7 +161,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.
     let unfinished = unfinished(result);
-    if (!unfinished && !extensions_contain(result, controls, model, false))
+    if (!unfinished && !extensions_contain(result, controls, whole, false))
         || (unfinished && visibly_mutates(model))
         || text_keeps_review(
             model,
@@ -218,9 +219,9 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context,
             call.execution_environment,
         )
-        || removal::destroys_workspace(result, model, &workspace)
+        || removal::destroys_workspace(result, whole, &workspace)
         || budget::spent()
-        || removal::loses_work(result, model, call.context, call.execution_environment)
+        || removal::loses_work(result, whole, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(
             model,
@@ -257,7 +258,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         redirect::suggest(
             result,
             issued,
-            model,
+            whole,
             Path::new(issued.context.cwd.unwrap_or(cwd)),
         );
         return;
@@ -450,14 +451,14 @@ pub(in crate::pretool) mod budget;
 #[path = "workspace_contained_entry_harm.rs"]
 mod harm;
 #[path = "workspace_contained_entry_launch_folder.rs"]
-mod launch_folder;
+pub(in crate::pretool) mod launch_folder;
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
 
 #[path = "workspace_contained_entry_reach_screens.rs"]
 mod reach_screens;
 #[path = "workspace_contained_entry_unread.rs"]
-pub(super) mod unread;
+pub(in crate::pretool) mod unread;
 
 #[path = "workspace_contained_entry_unread_judged.rs"]
 mod unread_parts;
