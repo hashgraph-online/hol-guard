@@ -689,7 +689,13 @@ def _run_guard_settings_command(
             return 2
         _emit("settings.approval-totp", payload, getattr(args, "json", False))
         return 0
-    _emit("settings", _guard_cli_settings_payload(config), getattr(args, "json", False))
+    # Only bare settings/list select standalone inspection. A committed set
+    # retains the existing editable-view acknowledgment contract.
+    _emit(
+        "settings",
+        _guard_cli_settings_payload(config, read_only=settings_sub in (None, "list")),
+        getattr(args, "json", False),
+    )
     return 0
 
 

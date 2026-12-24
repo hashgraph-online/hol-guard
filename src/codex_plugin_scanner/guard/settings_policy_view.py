@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Final
 
 from .config_file_io import ConfigFileTrustError
@@ -123,14 +124,24 @@ def settings_policy_view(config: GuardConfig) -> dict[str, object]:
 
 def editable_settings_payload(config: GuardConfig) -> dict[str, object]:
     """Return Guard config values that are safe to edit from the local dashboard."""
+    return _settings_payload(config, settings_policy_view)
 
+
+def read_only_cli_settings_payload(config: GuardConfig) -> dict[str, object]:
+    """List settings using standalone native reads, not the editable dashboard plan."""
+    return _settings_payload(config, _legacy)
+
+
+def _settings_payload(
+    config: GuardConfig, read_policy: Callable[[GuardConfig], dict[str, object]]
+) -> dict[str, object]:
     from .config import public_config
 
     # These raw public maps retain their original coercion and precedence.
     harness_overrides = dict(config.harness_postures or {})
     watch_stamps = dict(config.harness_watch_entered_at or {})
     native_settings = dict(config.native_settings or {})
-    policy_view = settings_policy_view(config)
+    policy_view = read_policy(config)
     settings: dict[str, object] = {
         "mode": config.mode,
         "presentation_mode": config.presentation_mode,

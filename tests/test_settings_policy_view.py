@@ -332,3 +332,61 @@ def test_cli_explain_preserves_standalone_risks_when_dashboard_view_is_invalid(
     assert actual["protection_posture"] == config.protection_posture
     assert all(actual[key] == value for key, value in summary.items())
     assert calls == ["settings_policy_view"], "explanation must not retry the combined view"
+
+
+@pytest.mark.parametrize("level", ["balanced", "custom"])
+def test_cli_list_keeps_legacy_read_contract_without_retrying_invalid_dashboard_view(
+    native_hook_force, tmp_path, monkeypatch, capsys, level
+):
+    from codex_plugin_scanner.cli import main
+    from codex_plugin_scanner.guard.cli.commands_support_runtime_policy import _guard_cli_settings_payload
+    from codex_plugin_scanner.guard.config import editable_guard_settings, load_guard_config
+
+    home = tmp_path / "guard-home"
+    home.mkdir()
+    saved = f'security_level = "{level}"\n[risk_actions]\nnetwork_egress = "block"\n'
+    saved += '[harness_risk_actions.codex]\nnetwork_egress = "allow"\n'
+    config_path = home / "config.toml"
+    config_path.write_text(saved, encoding="utf-8")
+    config = load_guard_config(home)
+    # The prior CLI DTO derives effective values from the original standalone reads.
+    monkeypatch.setattr(bridge, "resolve_optional_guard_config", lambda *a, **k: None)
+    expected_dto = _guard_cli_settings_payload(config)
+    expected_dto.pop("generated_at")
+    assert main(["guard", "settings", "list", "--home", str(home), "--json"]) == 0
+    expected = json.loads(capsys.readouterr().out)
+    expected.pop("generated_at")
+    assert expected["settings"]["security_level"] == level
+    assert expected["settings"]["risk_action_overrides"] == {"network_egress": "block"}
+    assert expected["settings"]["harness_risk_actions"] == {"codex": {"network_egress": "allow"}}
+    assert "billing" not in expected["settings"]
+    calls = []
+
+    def malformed(op, fields, *, feature):
+        calls.append(op)
+        return {
+            "baseline": config.protection_posture,
+            "risk_actions": expected["settings"]["risk_actions"],
+            "harness_postures_effective": {},
+            "harness_posture_status": [],
+            "harness_postures_locked": False,
+        }
+
+    monkeypatch.setattr(bridge, "resolve_optional_guard_config", malformed)
+    with pytest.raises(ConfigFileTrustError):
+        editable_guard_settings(config)
+    # The post-write response path remains combined and fails closed.
+    with pytest.raises(ConfigFileTrustError):
+        _guard_cli_settings_payload(config)
+    assert calls == ["settings_policy_view", "settings_policy_view"]
+    capsys.readouterr()
+    for command in ([], ["list"]):
+        assert main(["guard", "settings", *command, "--home", str(home), "--json"]) == 0
+        actual = json.loads(capsys.readouterr().out)
+        actual.pop("generated_at")
+        assert actual == expected
+    assert calls == ["settings_policy_view", "settings_policy_view"], "inspection never dispatches combined view"
+    assert config_path.read_text(encoding="utf-8") == saved
+    actual_dto = _guard_cli_settings_payload(config, read_only=True)
+    actual_dto.pop("generated_at")
+    assert actual_dto == expected_dto
