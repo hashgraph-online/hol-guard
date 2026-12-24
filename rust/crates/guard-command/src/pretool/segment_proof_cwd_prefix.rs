@@ -88,7 +88,7 @@ fn separator(model: &CanonicalCommandV1, index: usize) -> Option<String> {
         .skip(previous.span.end)
         .take(length)
         .collect();
-    Some(text.trim().to_owned())
+    Some(super::super::super::safe_reads::joiner(&text).to_owned())
 }
 
 /// `&&` and `|` carry a skipped `cd` forward, so what they join is skipped

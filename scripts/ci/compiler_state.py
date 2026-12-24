@@ -44,6 +44,7 @@ NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
     "scripts/ci/source_ids.py",
+    "scripts/ci/source_dates.py",
     # The producer and archive contract are part of the saved generation.
     WARM_WORKFLOW,
     "scripts/ci/compiler_state.py",
@@ -55,6 +56,12 @@ NATIVE_RECIPE = (
 )
 # The files that choose a build's compiler settings, by the start of its family name.
 RECIPES = {
+    "clippy": (
+        *NATIVE_RECIPE,
+        "scripts/ci/clippy_report.py",
+        "scripts/ci/clippy_state.py",
+        ".github/actions/ci-job-rust-workspace/action.yml",
+    ),
     "evaluators": NATIVE_RECIPE,
     "macos-runtime": (*NATIVE_RECIPE, "scripts/ci/darwin_cross.py", "scripts/ci/zig-requirements.txt"),
     "runtime": NATIVE_RECIPE,
@@ -75,7 +82,7 @@ RECIPES = {
 }
 # These builds date every file by its content first, see source_ids.py, so Cargo
 # may keep what it recorded about crates that did not change.
-DATED = ("evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
+DATED = ("clippy", "evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
 # Nearly every change rebuilds these, and they are the largest files.
 ALWAYS_REBUILT = {"hol_guard_runtime", "guard_command_source"}
 Api = Callable[[str], Mapping[str, Any]]
@@ -443,9 +450,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command == "trim":
         if dated and not source_ids.dating_supported():
             # This platform cannot reuse a dated generation. Do not publish
-            # an archive that would be downloaded only to be discarded.
+            # an archive that would be downloaded only to be discarded, and
+            # fail, because its pull requests would build from nothing unnoticed.
             print("saved=false")
-            return 0
+            print("::error::This platform cannot date sources, so no state was saved.", file=sys.stderr)
+            return 1
         removed = trim(arguments.directory, dated)
         if removed is None:
             print("saved=false")

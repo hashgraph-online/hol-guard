@@ -125,7 +125,7 @@ fn cwd_list_context(
             .skip(pair[0].span.end)
             .take(length)
             .collect();
-        let separator = separator.trim();
+        let separator = super::super::safe_reads::joiner(&separator);
         let allowed = if index == 0 {
             separator == "&&" || (sequence_after_cd && separator == ";")
         } else if index + 1 + reported >= model.segments.len() {
@@ -349,6 +349,9 @@ fn separator_operator(model: &CanonicalCommandV1, index: usize) -> Option<String
         .take(length)
         .collect();
     let mut operator = String::new();
+    if gap.contains(&'\n') && gap.iter().all(|value| value.is_whitespace()) {
+        operator.push(';');
+    }
     for (position, character) in gap.iter().enumerate() {
         match character {
             value if value.is_whitespace() => {}

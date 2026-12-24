@@ -355,8 +355,8 @@ if not universal and included("cli-reviewed"):
     source_compiler = kit_module.run_source_compiler
     projections = []
 
-    def track_projection(operation, request):
-        answer = source_compiler(operation, request)
+    def track_projection(operation, request, **options):
+        answer = source_compiler(operation, request, **options)
         if operation == "authoring-kit-projection":
             if (
                 answer["schemaVersion"] != "guard.extension-command-kit-answer.v1"

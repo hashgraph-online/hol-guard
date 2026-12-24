@@ -29,14 +29,19 @@ fn element_stores(after: &str) -> bool {
             .any(|(at, _)| stores(after[at + 1..].trim_start()))
 }
 
-/// Whether zsh reads the text after an unbraced name as a modifier of its
-/// value: in `cat "$n:P"` it opens the file a link leads to, not `n` with
-/// `:P` behind it. For the loop's own word, where `git show $c:notes.md` is
-/// everyday bash, only the modifiers that follow links count.
-pub(super) fn modified(after: &[(usize, char)], loop_word: bool) -> bool {
-    matches!(after, [(_, ':'), (_, next), ..]
-        if matches!(next, 'A' | 'P')
-            || !loop_word && (next.is_ascii_alphabetic() || *next == '&'))
+/// Whether zsh reads the text after an unbraced name as part of the
+/// expansion: `cat "$n:P"` opens the file a link leads to and `cat "$n[1]"`
+/// the first character of the value, not `n` with that text behind it. For
+/// the loop's own word, where `git show $c:notes.md` is everyday bash, only
+/// the modifiers that follow links count.
+pub(super) fn reads_past_the_name(after: &[(usize, char)], loop_word: bool) -> bool {
+    match after {
+        [(_, ':'), (_, next), ..] => {
+            matches!(next, 'A' | 'P') || !loop_word && (next.is_ascii_alphabetic() || *next == '&')
+        }
+        [(_, '['), ..] => !loop_word,
+        _ => false,
+    }
 }
 
 /// Whether the shell reads an array element somewhere in `item`, so that a

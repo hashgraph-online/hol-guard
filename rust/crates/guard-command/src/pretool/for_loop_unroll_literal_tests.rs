@@ -214,7 +214,8 @@ fn values_that_keep_doubling_keep_the_loop() {
     assert_eq!(unroll(&looped), None);
 }
 
-/// zsh reads `$n:P` as the file `n` leads to once its links are followed.
+/// zsh reads `$n:P` as the file `n` leads to once its links are followed, and
+/// `$n[1]` as the first character of `n`.
 #[test]
 fn a_name_with_a_modifier_behind_it_keeps_the_loop() {
     for looped in [
@@ -222,6 +223,8 @@ fn a_name_with_a_modifier_behind_it_keeps_the_loop() {
         r#"for p in safe; do n=$p; cat $n:A; done"#,
         r#"for p in safe; do n=$p; cat "$n:h"; done"#,
         r#"for p in safe; do n=$p; cat "$n:s/safe/other/"; done"#,
+        r#"for p in a; do n=$p; cat "$n[1]"; done"#,
+        r#"for p in a; do n=$p; cat $n[1]; done"#,
         r#"for p in safe; do cat "$p:P"; done"#,
         r#"for p in safe; do cat $p:A; done"#,
     ] {
