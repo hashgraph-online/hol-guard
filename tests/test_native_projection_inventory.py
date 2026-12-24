@@ -290,8 +290,8 @@ def test_verifier_exports_the_validated_target_after_alias_retargeting(inputs, m
     environment = root / "workflow-environment"
     monkeypatch.setenv("GITHUB_ENV", str(environment))
 
-    def prepare(original):
-        assert original == alias
+    def prepare(original, runtime):
+        assert (original, runtime) == (alias, None)
         alias.unlink()
         alias.symlink_to(replacement)
         return compiler.resolve(strict=True)
