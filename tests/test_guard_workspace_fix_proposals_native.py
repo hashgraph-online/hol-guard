@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
 from codex_plugin_scanner.guard import workspace_assessment_fix_proposals as fixes
 from codex_plugin_scanner.guard import workspace_assessment_store as assessments
+from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable, _unavailable
 
 
 def _digest(label: str) -> str:
@@ -28,7 +30,10 @@ class _Store:
 
     def _native_store_call(self, method: str, args: dict[str, object], **_kwargs: Any) -> object:
         self.calls.append((method, dict(args)))
-        return next(self.answers)
+        answer = next(self.answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
 
 def _row(**overrides: object) -> dict[str, object]:
@@ -396,3 +401,65 @@ def test_prebegin_no_write_refusal_keeps_historical_runner_limit_behavior(monkey
         "list_workspace_fix_proposals_to_verify",
         "list_workspace_fix_proposals",
     ]
+
+
+@pytest.mark.parametrize("committed", [False, True])
+def test_uncertain_verification_reply_lists_only_authoritative_rows(
+    monkeypatch: pytest.MonkeyPatch, committed: bool
+) -> None:
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
+
+    def denied(*_args: object, **_kwargs: object) -> bool:
+        raise AssertionError("uncertain native mutation must not retry")
+
+    monkeypatch.setattr(fixes, "_settle_against_newest", denied)
+    state = "verified_fixed" if committed else "applied"
+    run_id = "r2" if committed else None
+    row = _row(state=state, verification_run_id=run_id, verified_at_ms=40 if committed else None)
+    error = _unavailable("native_guard_store_unavailable")
+    error.missing_transport_frame = True
+    store = _Store([True, error, {"items": [row], "next": None}])
+    listed = fixes.list_proposals(store, KEYS, now_ms=40)
+    assert [(item["state"], item["verification_run_id"]) for item in listed] == [(state, run_id)]
+    assert [method for method, _args in store.calls] == [
+        "workspace_fix_verification_pending",
+        "verify_workspace_fix_proposals",
+        "list_workspace_fix_proposals",
+    ]
+    direct = _Store([True, error])
+    with pytest.raises(NativeGuardStoreUnavailable) as refusal:
+        fixes.verify_proposals(direct, KEYS, now_ms=40)
+    assert refusal.value is error
+    assert len(direct.calls) == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _unavailable("native_guard_store_unavailable"),
+        _unavailable("native_guard_store_response_invalid"),
+        _unavailable("native_guard_store_args_invalid"),
+        sqlite3.OperationalError("database is locked"),
+        sqlite3.DatabaseError("database disk image is malformed"),
+        TimeoutError("deadline"),
+    ],
+)
+def test_listing_preserves_specific_verification_errors(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
+    store = _Store([True, error])
+    with pytest.raises(type(error)) as refusal:
+        fixes.list_proposals(store, KEYS, now_ms=40)
+    assert refusal.value is error
+    assert len(store.calls) == 2
+
+
+def test_missing_preflight_or_listing_answer_is_not_a_success(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fixes, "_native_verification_available", lambda: True)
+    error = _unavailable("native_guard_store_unavailable")
+    error.missing_transport_frame = True
+    for answers, calls in [([error], 1), ([True, error, error], 3)]:
+        store = _Store(answers)
+        with pytest.raises(NativeGuardStoreUnavailable) as refusal:
+            fixes.list_proposals(store, KEYS, now_ms=40)
+        assert refusal.value is error
+        assert len(store.calls) == calls

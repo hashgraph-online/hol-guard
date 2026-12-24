@@ -1,8 +1,7 @@
 """Reviewed dependency fix proposals for workspace assessment findings.
 
-A proposal is one minimal ``package.json`` version-spec edit that moves a
-directly declared npm dependency to a finding's fix version. It moves through
-three separate steps and never runs on its own:
+A proposal is a minimal ``package.json`` version edit moving a direct npm
+dependency to a finding's fix. It never runs on its own:
 
 * prepare asks the native ``workspace-fix`` command for the edits (it reads
   only manifests the assessment inventory covers) and stores each edit, its
@@ -14,10 +13,9 @@ three separate steps and never runs on its own:
 * verification marks the proposal fixed only after a later, complete
   supply-chain run, started after the apply, no longer reports the finding.
 
-Python keeps the request handling and the state machine; the stored rows, the
-manifest scan, edit planning, diff, hashing and file replacement are native.
-Guard does not run a package manager or any project code, so the lockfile is
-left for the user to update with their own tooling.
+Python coordinates requests; Rust owns stored rows, manifest scan, edit planning,
+diff, hashing, file replacement and current verification. Guard never runs a
+package manager or project code; users update lockfiles themselves.
 """
 
 from __future__ import annotations
@@ -32,6 +30,7 @@ from typing import Any, Final
 from . import native_workspace_fix as native
 from . import workspace_assessment_store as assessments
 from .native_context import _native_runtime_status_memo
+from .native_guard_store import NativeGuardStoreUnavailable
 from .store_workspace_assessment_schema import MAX_FIX_DIFF_BYTES
 from .workspace_assessment_worker import queue_manual_run
 from .workspace_fix_proposal_pages import native_pages as _pages
@@ -214,22 +213,19 @@ def list_proposals(
 ) -> list[dict[str, object]]:
     """Newest proposals of a worktree, after settling any that a later run decides."""
 
-    verify_proposals(store, keys, now_ms=now_ms)
+    verify_proposals(store, keys, now_ms=now_ms, _allow_unconfirmed_listing=True)
     wanted = max(1, min(limit, MAX_LISTED_PROPOSALS))
     args: dict[str, object] = {**_key_args(keys), "limit": wanted}
     rows = _pages(store, "list_workspace_fix_proposals", args, "before", frozenset(_COLUMNS), limit=wanted)
     return [_payload(row) for row in rows]
 
 
-def verify_proposals(store: Any, keys: assessments.WorktreeKeys, *, now_ms: int) -> None:
-    """Settle applied proposals against the worktree's newest assessed run.
-
-    Only the newest run is consulted, so the outcome is deterministic. The
-    native runtime decides each verdict: a run that cannot vouch for the whole
-    supply-chain input leaves a proposal as it is, and nothing but such a run
-    can mark one fixed. An unavailable native runtime also changes nothing.
-    The current store selects and settles the latest run in one transaction.
-    The prior compatibility path retries if a newer run finishes between calls.
+def verify_proposals(
+    store: Any, keys: assessments.WorktreeKeys, *, now_ms: int, _allow_unconfirmed_listing: bool = False
+) -> None:
+    """Settle only against the newest run that vouches for the full input.
+    Current native selection and settlement are atomic; prior-runtime retries
+    require a newer run. Insufficient evidence changes nothing.
     """
 
     if _native_verification_available():
@@ -239,16 +235,24 @@ def verify_proposals(store: Any, keys: assessments.WorktreeKeys, *, now_ms: int)
             assessments.latest_assessed_run(store, keys)
             return
         if pending is True:
-            settled = store._native_store_call("verify_workspace_fix_proposals", {**_key_args(keys), "now_ms": now_ms})
+            try:
+                settled = store._native_store_call(
+                    "verify_workspace_fix_proposals", {**_key_args(keys), "now_ms": now_ms}
+                )
+            except NativeGuardStoreUnavailable as error:
+                if error.reason != "native_guard_store_unavailable":
+                    raise
+                if not (_allow_unconfirmed_listing and error.missing_transport_frame):
+                    raise
+                # No frame; read actual rows without replaying the uncertain write.
+                return
             if settled is True:
                 return
             if settled is not False:
                 raise RuntimeError("native verify_workspace_fix_proposals returned no answer")
-            # False is a bound refusal before proposal writes, not a lost
-            # acknowledgement. The writer rechecks all state itself.
+            # False is a proven before-write refusal, not a lost acknowledgement.
         elif type(pending) is not str or pending != _VERIFY_STORE_UNSUPPORTED:
             raise RuntimeError("native workspace_fix_verification_pending returned no answer")
-        # Only a proven no-write refusal permits the historical verifier.
     for _ in range(_VERIFY_ATTEMPTS):
         if _settle_against_newest(store, keys, now_ms=now_ms):
             return

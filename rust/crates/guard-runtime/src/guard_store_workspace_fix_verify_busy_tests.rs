@@ -69,10 +69,14 @@ fn positive_probe_with_contended_writer_defers_only_the_new_verification() {
         "verify_workspace_fix_proposals",
         json!({"codebase_key":"c","worktree_key":"w"}),
     );
+    let invalid = evaluate(&malformed);
+    assert_eq!(invalid["status"], "error");
+    assert_eq!(invalid["code"], "native_guard_store_invalid");
     assert_eq!(
-        evaluate(&malformed)["code"],
+        invalid["payload"]["message"],
         "native_guard_store_args_invalid"
     );
+    assert_eq!(invalid["outbox_generation"], Value::Null);
     let old = request(
         "settle_workspace_fix_proposals",
         json!({"codebase_key":"c","worktree_key":"w","run_id":"newer","now_ms":40,"updates":[]}),
