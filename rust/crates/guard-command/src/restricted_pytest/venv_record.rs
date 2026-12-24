@@ -287,13 +287,17 @@ fn open_regular(path: &Path) -> Option<(std::fs::File, std::fs::Metadata)> {
 
 /// The rows of every `RECORD` in `site`. A `RECORD` that is a link, has a
 /// second name, is too large or lists a path outside its environment counts
-/// for nothing. Also whether `budget` sufficed.
+/// for nothing. Also whether `site` was read to its end within `budget`.
 fn read_records(site: &Path, budget: &mut u64) -> (Listed, bool) {
     let (mut listed, mut whole) = (Listed::new(), true);
     let Ok(entries) = std::fs::read_dir(site) else {
-        return (listed, whole);
+        return (listed, false);
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        let Ok(entry) = entry else {
+            whole = false;
+            break;
+        };
         let folder = entry.path();
         if folder.extension().is_none_or(|end| end != "dist-info")
             || !entry.file_type().is_ok_and(|kind| kind.is_dir())
@@ -310,11 +314,13 @@ fn read_records(site: &Path, budget: &mut u64) -> (Listed, bool) {
             whole = false;
             continue;
         }
-        let mut text = String::new();
-        if file.take(MAX_RECORD).read_to_string(&mut text).is_err() {
+        let mut bytes = Vec::new();
+        let read = file.take(MAX_RECORD).read_to_end(&mut bytes);
+        // What was read counts, whether or not it is a list.
+        *budget = budget.saturating_sub(bytes.len() as u64);
+        let (Ok(_), Ok(text)) = (read, String::from_utf8(bytes)) else {
             continue;
-        }
-        *budget = budget.saturating_sub(text.len() as u64);
+        };
         for (path, row) in rows(&text).into_iter().flatten() {
             listed.entry(path).or_default().push(row);
         }

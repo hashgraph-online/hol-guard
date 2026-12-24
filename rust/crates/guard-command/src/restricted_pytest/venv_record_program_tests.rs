@@ -183,6 +183,47 @@ fn a_program_without_room_keeps_the_modules_already_listed() {
     assert!(verifies(&second));
 }
 
+/// A folder that cannot be read this time does not empty the earlier list.
+#[test]
+fn a_folder_that_cannot_be_read_takes_nothing_away() {
+    let fixture = fixture();
+    let first = fixture.link("sample/first.py", b"VALUE = 1\n");
+    let second = fixture.link("sample/second.py", b"VALUE = 2\n");
+    fixture.record(&[
+        row("sample/first.py", b"VALUE = 1\n"),
+        row("sample/second.py", b"VALUE = 2\n"),
+    ]);
+    let verifies = |records: &mut VenvRecords, path: &Path| {
+        let metadata = std::fs::metadata(path).unwrap();
+        records.verifies(path, metadata.dev(), metadata.ino())
+    };
+    let mut records = VenvRecords::default();
+    assert!(verifies(&mut records, &first));
+    // As if the bound had cut that reading short, so a program reads again.
+    records.sites.get_mut(&fixture.site).unwrap().1[0] = true;
+    let aside = fixture.site.with_file_name("aside");
+    std::fs::rename(&fixture.site, &aside).unwrap();
+    assert!(!records.site(&fixture.site, true).is_empty());
+    std::fs::rename(&aside, &fixture.site).unwrap();
+    assert!(verifies(&mut records, &second));
+}
+
+/// Bytes that are no list were read all the same.
+#[test]
+fn a_list_that_is_not_text_counts_against_the_bound() {
+    let fixture = fixture();
+    for name in ["one", "two"] {
+        let folder = fixture.site.join(format!("{name}-1.0.dist-info"));
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("RECORD"), [0xff; 10]).unwrap();
+    }
+    let mut budget = 15;
+    let (listed, whole) = read_records(&fixture.site, &mut budget);
+    assert!(listed.is_empty());
+    assert!(!whole);
+    assert_eq!(budget, 5);
+}
+
 /// A distribution or Python version left behind may list the program too.
 #[test]
 fn an_older_row_does_not_hide_the_current_program() {
