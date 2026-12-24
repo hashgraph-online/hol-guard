@@ -11,8 +11,17 @@
 
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
+use std::time::Instant;
 
 const EVALUATION_FAILED: &str = "native_command_extension_evaluation_failed";
+/// The reviews a command keeps when the checks that would have settled it, or
+/// sent it to the sandbox, ran out of time. Each is also an ordinary review.
+const LEFT_BY_A_LATE_CHECK: [&str; 4] = [
+    "native_command_extension_evaluation_timed_out",
+    "native_command_extension_review",
+    "native_command_redirect_write_review",
+    "native_command_review_required",
+];
 
 const MAX_LOOKUPS: usize = 16;
 
@@ -35,6 +44,7 @@ pub(super) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
     context: super::super::PathContext<'_>,
+    deadline: Option<Instant>,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
     let failed = raw.reason_code == EVALUATION_FAILED;
@@ -47,16 +57,17 @@ pub(super) fn rejudge(
     else {
         return raw;
     };
-    let read = |read: Read| {
-        let text = with_lookups(&command, read)?;
-        Some(judge(&super::payload_with_command(
-            payload, &command, &text,
-        )))
-    };
-    let Some(first) = read(Read::First) else {
+    let judged = |text: &str| judge(&super::payload_with_command(payload, &command, text));
+    let read = |read: Read| with_lookups(&command, read).map(|text| judged(&text));
+    let Some(named) = with_lookups(&command, Read::First) else {
         return raw;
     };
-    let fallback = read(Read::Fallback);
+    let first = judged(&named);
+    // A lookup with no fallback names one program, and one program has one
+    // answer. Judged again, the same text could run out of time and differ.
+    let fallback = with_lookups(&command, Read::Fallback)
+        .filter(|text| *text != named)
+        .map(|text| judged(&text));
     if let Some(stopped) = [Some(&first), fallback.as_ref()]
         .into_iter()
         .flatten()
@@ -90,9 +101,11 @@ pub(super) fn rejudge(
     if readings
         .iter()
         .any(|judged| judged.reason_code == EVALUATION_FAILED)
-        || (question.is_some() && readings.iter().any(contained))
     {
         return raw;
+    }
+    if let Some(question) = question.filter(|_| readings.iter().any(contained)) {
+        return unfinished(question, &readings, deadline).unwrap_or(raw);
     }
     let Some(judged) = readings.into_iter().max_by_key(strictness) else {
         return raw;
@@ -119,6 +132,26 @@ pub(super) fn rejudge(
             _ => raw,
         },
     }
+}
+
+/// The question that says a check did not finish, where time ran out between
+/// the two programs. Both may need the sandbox then, and the one judged late
+/// kept only the review it started from, so the refusal would rest on a check
+/// that never ran.
+fn unfinished(
+    mut question: PreToolResultV1,
+    readings: &[PreToolResultV1],
+    deadline: Option<Instant>,
+) -> Option<PreToolResultV1> {
+    let boxed = crate::pretool::workspace_contained::REASON;
+    let late = crate::pretool::git_probe::probe_budget_spent(deadline)
+        && question.minimum_action == "review"
+        && LEFT_BY_A_LATE_CHECK.contains(&question.reason_code.as_str())
+        && readings.iter().all(|judged| {
+            judged.minimum_action != "sandbox-required" || judged.reason_code == boxed
+        });
+    crate::native_command_controls::explain_timed_out_review(&mut question, late);
+    late.then_some(question)
 }
 
 fn stopped(judged: &PreToolResultV1) -> bool {

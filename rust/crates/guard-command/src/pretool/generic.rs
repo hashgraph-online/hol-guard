@@ -583,7 +583,7 @@ fn judged_in_directory(
                 restated_input::rejudge(closed(payload), payload, context, closed)
             };
             let named = |payload: &Value| {
-                looked_up_program::rejudge(restated(payload), payload, context, restated)
+                looked_up_program::rejudge(restated(payload), payload, context, deadline, restated)
             };
             // Last, so that no other reading relaxes what it holds.
             deferred_text::rejudge(named(payload), payload, context, named)
