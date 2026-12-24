@@ -166,13 +166,17 @@ mod session {
         let mut relay = Relay::new(child, host, authority, timeout, inline_timeout);
         let outcome = relay.serve();
         let mut child = relay.into_child();
-        match outcome {
+        let code = match outcome {
             Ok(RelayExit::HostClosed | RelayExit::TimedOut) => child.shutdown(),
             Err(reason) => {
                 child.quarantine();
                 fail(&reason, 1)
             }
-        }
+        };
+        // The driver has gone, so its browser goes first and then what the session was allowed.
+        drop(managed);
+        crate::browser_session_end::finish(&args.guard_home);
+        code
     }
 }
 

@@ -23,6 +23,9 @@
 //! taking the driver's report: through its page probe on the MCP relay, or
 //! through the browser events the protocol relay tracks.
 //!
+//! A review names the page's site on its card and offers to allow or block it, so it too waits for
+//! the probe when the page is only remembered: [`probe_stale`].
+//!
 //! A mocked development server is quiet with no grant, but only on that server's own pages
 //! (PRD C12), so it is held to the same rule: [`probe_mock`] asks for the page before the call
 //! goes out quietly.
@@ -206,6 +209,36 @@ pub(super) fn probe_unknown(
         return None;
     }
     probe(request)
+}
+
+/// The page probe to send before a call that names no site goes to review on the page the relay
+/// remembers. The card names that page's site and offers to allow or block it, so it is read from the
+/// browser first: the page may have moved on by itself after the driver's last answer. A decide that
+/// carries the answer to its own card follows the one whose probe confirmed the page. The call is
+/// decided again at most once: a probed page arrives confirmed, and a failed probe sends none.
+pub(super) fn probe_stale(
+    request: &McpRelayDecideRequestV1,
+    resolved: &Resolved,
+) -> Option<Answer> {
+    let unconfirmed = request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| !page.confirmed);
+    if !unconfirmed
+        || request.inline.answer.is_some()
+        || resolved.decision.action != GuardAction::Review
+    {
+        return None;
+    }
+    let found = super::ask_row::project(request, &resolved.identity.artifact).ok()?;
+    let source = found
+        .browser_intent?
+        .get("origin_source")?
+        .as_str()?
+        .to_owned();
+    (source == crate::browser_page_scope::PAGE_ORIGIN_SOURCE)
+        .then(|| probe(request))
+        .flatten()
 }
 
 /// The decision source of a quiet action on a loopback development server.

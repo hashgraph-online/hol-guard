@@ -7,10 +7,14 @@
 //! failed evaluation and was blocked with no approval left to give it, while
 //! the same loop with the path typed out was reviewed.
 //!
-//! This pass runs only for a command that failed evaluation. It writes each
-//! such value in place and judges that text with the whole evaluator, so every
-//! rule that owns the program, and every floor that blocks it, applies as if
-//! the name had been typed out. The answer is never quieter than a review.
+//! For a command that failed evaluation this pass writes each such value in
+//! place and judges that text with the whole evaluator, so every rule that
+//! owns the program, and every floor that blocks it, applies as if the name
+//! had been typed out. The answer is never quieter than a review.
+//!
+//! A command that already asks for approval is read the same way, but only a
+//! block for a danger found counts there: `D=~/Documents; rm -rf $D` stays
+//! stopped whatever else the command holds.
 //!
 //! A value counts as fixed when a single top-level assignment that always runs
 //! sets it to literal text, and nothing else in the command can change it.
@@ -43,13 +47,15 @@ struct Setting {
 
 /// `raw`, or the verdict for the command in its plain spelling (`spelled`)
 /// with its fixed settings written out, when only those kept it from being
-/// evaluated.
+/// evaluated, or when that text is one Guard blocks.
 pub(in crate::pretool) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
-    if raw.reason_code != EVALUATION_FAILED {
+    let failed = raw.reason_code == EVALUATION_FAILED;
+    let asks = matches!(raw.minimum_action.as_str(), "review" | "require-reapproval");
+    if !failed && !asks {
         return raw;
     }
     let Some(command) = crate::pretool::generic::extract_generic_signals(payload)
@@ -68,7 +74,7 @@ pub(in crate::pretool) fn rejudge(
         return raw;
     }
     let judged = judge(&projected);
-    if judged.reason_code == EVALUATION_FAILED {
+    if judged.reason_code == EVALUATION_FAILED || (asks && !names_a_danger(&judged)) {
         return raw;
     }
     // The launch reader declined the text for a protected path in a variable.
@@ -83,6 +89,12 @@ pub(in crate::pretool) fn rejudge(
         "allow" | "warn" | "sandbox-required" => reviewed(judged),
         _ => raw,
     }
+}
+
+/// Whether `judged` stops the command for something it found. A block that
+/// only says a rule could not be read is no reason to take an approval away.
+fn names_a_danger(judged: &PreToolResultV1) -> bool {
+    judged.minimum_action == "block" && judged.reason_code != "native_command_extension_uncertain"
 }
 
 /// The command with every fixed setting written out where it is used, or

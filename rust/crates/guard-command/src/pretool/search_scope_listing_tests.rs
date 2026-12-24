@@ -4,7 +4,9 @@
 use super::super::search_scope_ignore::{
     load_ignore_file, IgnoreTiers, ScopeUnproven, MAX_IGNORE_RULES,
 };
-use super::{inherited_tiers, listing_may_hold, read_listing, with_listings, Listed};
+use super::{
+    inherited_tiers, listing_may_hold, read_listing, read_listing_with_clock, with_listings, Listed,
+};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -26,7 +28,7 @@ fn scratch(name: &str) -> Scratch {
 }
 
 fn listing(directory: &Path) -> Rc<[Listed]> {
-    read_listing(directory, usize::MAX).unwrap()
+    read_listing(directory, usize::MAX, None).unwrap()
 }
 
 fn rules(
@@ -154,11 +156,82 @@ fn a_read_past_an_earlier_limit_lists_the_directory_again() {
     }
     with_listings(|| {
         // A walk with one entry of budget left reads no further than that.
-        assert_eq!(read_listing(&scratch.0, 1).unwrap().len(), 1);
+        assert_eq!(read_listing(&scratch.0, 1, None).unwrap().len(), 1);
         // A later walk with room for every entry must see all of them, not
         // the shorter listing the first walk stopped at.
-        assert_eq!(read_listing(&scratch.0, 10).unwrap().len(), 3);
+        assert_eq!(read_listing(&scratch.0, 10, None).unwrap().len(), 3);
         // A whole listing serves any limit after it.
-        assert_eq!(read_listing(&scratch.0, 2).unwrap().len(), 3);
+        assert_eq!(read_listing(&scratch.0, 2, None).unwrap().len(), 3);
+    });
+}
+
+#[test]
+fn a_read_out_of_time_lists_nothing_and_is_not_kept() {
+    let scratch = scratch("late");
+    for name in ["a.ts", "b.ts"] {
+        std::fs::write(scratch.0.join(name), "").unwrap();
+    }
+    let now = std::time::Instant::now();
+    let later = now + std::time::Duration::from_secs(600);
+    with_listings(|| {
+        assert!(read_listing(&scratch.0, 10, Some(now)).is_none());
+        // The unfinished read must not stand in for the whole folder.
+        assert_eq!(read_listing(&scratch.0, 10, Some(later)).unwrap().len(), 2);
+    });
+}
+
+#[test]
+fn an_expired_cache_hit_and_last_metadata_never_return_a_listing() {
+    let scratch = scratch("late-last-metadata");
+    std::fs::write(scratch.0.join("a.ts"), "").unwrap();
+    with_listings(|| {
+        let checks = std::cell::Cell::new(0);
+        // Expire after the sole entry's metadata, before EOF can finish.
+        assert!(read_listing_with_clock(&scratch.0, 10, || {
+            checks.set(checks.get() + 1);
+            checks.get() >= 4
+        })
+        .is_none());
+        assert_eq!(checks.get(), 4);
+        // A later read needs all entries, including a newly added one.
+        std::fs::write(scratch.0.join("b.ts"), "").unwrap();
+        let warm = read_listing(&scratch.0, 10, None).unwrap();
+        assert_eq!(warm.len(), 2);
+        let cached = read_listing(&scratch.0, 10, None).unwrap();
+        assert!(
+            Rc::ptr_eq(&warm, &cached),
+            "the second read must hit this cache"
+        );
+
+        // The first clock check permits the lookup. The second is the check
+        // after finding the complete cached listing, not the initial guard.
+        let cache_checks = std::cell::Cell::new(0);
+        assert!(read_listing_with_clock(&scratch.0, 10, || {
+            cache_checks.set(cache_checks.get() + 1);
+            cache_checks.get() >= 2
+        })
+        .is_none());
+        assert_eq!(cache_checks.get(), 2);
+        assert!(Rc::ptr_eq(
+            &warm,
+            &read_listing(&scratch.0, 10, None).unwrap()
+        ));
+        assert!(read_listing(&scratch.0, 10, Some(std::time::Instant::now())).is_none());
+    });
+}
+
+#[test]
+fn expiration_at_empty_listing_eof_never_records_completeness() {
+    let scratch = scratch("expired-empty-eof");
+    with_listings(|| {
+        let checks = std::cell::Cell::new(0);
+        assert!(read_listing_with_clock(&scratch.0, 10, || {
+            checks.set(checks.get() + 1);
+            checks.get() >= 3
+        })
+        .is_none());
+        assert_eq!(checks.get(), 3);
+        std::fs::write(scratch.0.join("a.ts"), "").unwrap();
+        assert_eq!(read_listing(&scratch.0, 10, None).unwrap().len(), 1);
     });
 }

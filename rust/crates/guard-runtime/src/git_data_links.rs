@@ -453,7 +453,7 @@ fn begin_operation(input: &Value) -> Result<Value, String> {
         }
         if unchecked.too_large {
             // The next hook asks about this folder instead of refusing it.
-            guard_command::contained_box_fit::record_refusal(&guard_home, &searched[0]);
+            guard_command::contained_box_fit::record_too_large(&guard_home, &searched[0]);
         }
         format!(
             "HOL Guard did not run this command: it could not check Git's data first: {}.",

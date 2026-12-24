@@ -6,6 +6,7 @@ use std::path::Path;
 use super::tests::{decide, guard_home};
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use crate::restricted_pytest::test_bounds::limited;
+use guard_contracts::GuardExecutionEnvironmentV1;
 
 const COMMAND: &str = "rg --no-ignore kept docs";
 
@@ -17,6 +18,17 @@ fn same_as_off(ws: &Path, name: &str, on: &Path) {
     assert_eq!(after.reason_code, before.reason_code, "{name}");
     assert_eq!(after.minimum_action, before.minimum_action, "{name}");
     assert_eq!(after.reason, before.reason, "{name}");
+}
+
+/// The environment a hook reports for a shell with these variables set.
+fn shell(home: &Path, names: &[&str]) -> GuardExecutionEnvironmentV1 {
+    GuardExecutionEnvironmentV1 {
+        home: Some(home.to_string_lossy().into_owned()),
+        path: "/usr/bin:/bin".to_owned(),
+        environment_digest: "0".repeat(64),
+        environment_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        ..Default::default()
+    }
 }
 
 fn files(folder: &Path, count: usize) {
@@ -158,4 +170,182 @@ fn a_nested_repository_with_unknown_hooks_keeps_the_decision() {
             same_as_off(&ws, name, &on);
         }
     }
+}
+
+/// A session open on a folder that only holds projects, too large to search,
+/// still gets the box around the one project a command enters. A command that
+/// names a neighbor project is asked about where it is today.
+#[test]
+fn a_project_in_a_large_folder_of_projects_gets_its_own_box() {
+    let base = Path::new("/tmp").join(format!("guard-fit-parent-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for name in ["app", "other", "linked"] {
+        let repository = base.join("home/projects").join(name);
+        std::fs::create_dir_all(repository.join(".git")).unwrap();
+        std::fs::write(repository.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+        std::fs::write(repository.join("kept.txt"), "kept\n").unwrap();
+    }
+    let home = std::fs::canonicalize(base.join("home")).unwrap();
+    let projects = home.join("projects");
+    files(&projects.join("other/rows"), 400);
+    std::fs::write(projects.join("other/.env"), "A=1\n").unwrap();
+    std::fs::hard_link(projects.join("other/.env"), projects.join("linked/.env")).unwrap();
+    let on = guard_home("fit-parent-on", &["omp"]);
+    let app = projects.join("app").display().to_string();
+    let evaluate_in = |command: String, shell: Option<&GuardExecutionEnvironmentV1>| {
+        let context = crate::pretool::PathContext {
+            guard_home: on.to_str(),
+            ..crate::pretool::PathContext::for_session(home.to_str(), projects.to_str(), shell)
+        };
+        limited(300, || {
+            crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+                "omp",
+                "PreToolUse",
+                &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+                Some(&controls()),
+                None,
+                context,
+                shell,
+            )
+            .reason_code
+        })
+    };
+    let usual = shell(&home, &["HOME", "PATH"]);
+    let evaluate = |command: String| evaluate_in(command, Some(&usual));
+    for command in [
+        format!("cd {app} && rg --no-ignore kept"),
+        "cd app && rg --no-ignore kept".to_owned(),
+        "cd app && make -k > out.txt".to_owned(),
+        "(cd app && rg --no-ignore kept)".to_owned(),
+        format!("rg --no-ignore kept {app}"),
+        format!("ls -laR {app} | head -20"),
+        "rg --no-ignore kept ~/projects/app".to_owned(),
+        format!("cd {app} && python3 - <<'EOF'\nopen('out.txt', 'w').write('x')\nEOF"),
+    ] {
+        let reason = evaluate(command.clone());
+        if host() {
+            assert_eq!(reason, CONTAINED, "{command}");
+        }
+    }
+    for command in [
+        format!("cd {app} && python3 - <<'EOF'\nopen('../other/out.txt', 'w').write('x')\nEOF"),
+        format!("cd {app} && python3 make.py && echo x > ../other/out.txt"),
+        "rg --no-ignore kept".to_owned(),
+        "cd app && rg --no-ignore kept ../other/kept.txt".to_owned(),
+        "cd app && make -k > ../other/out.txt".to_owned(),
+        format!("rg --no-ignore kept {app} {}/other", projects.display()),
+        format!("rg --no-ignore --pre ./show.sh kept {app}"),
+        format!("rg --no-ignore kept {app} > other/out.txt"),
+        "rg --no-ignore kept ~/projects/app ~/projects/other".to_owned(),
+    ] {
+        assert_ne!(evaluate(command.clone()), CONTAINED, "{command}");
+    }
+    // A shell that may look for `app` elsewhere first, or whose own home folder
+    // is another one, may not enter the project the full spelling names.
+    let searching = shell(&home, &["CDPATH", "HOME", "PATH"]);
+    let elsewhere = shell(&projects, &["HOME", "PATH"]);
+    let bare = "cd app && rg --no-ignore kept";
+    let tilde = "rg --no-ignore kept ~/projects/app";
+    for (command, shell) in [
+        (bare, Some(&searching)),
+        (bare, None),
+        ("(cd app && rg --no-ignore kept)", Some(&searching)),
+        (tilde, Some(&elsewhere)),
+    ] {
+        let reason = evaluate_in(command.to_owned(), shell);
+        assert_ne!(reason, CONTAINED, "{command}");
+    }
+    for (command, shell) in [
+        ("cd ./app && rg --no-ignore kept", &searching),
+        (tilde, &searching),
+        (bare, &elsewhere),
+    ] {
+        let reason = evaluate_in(command.to_owned(), Some(shell));
+        if host() {
+            assert_eq!(reason, CONTAINED, "{command}");
+        }
+    }
+    // A neighbor reached through a link inside the project.
+    std::os::unix::fs::symlink(projects.join("other"), projects.join("app/near")).unwrap();
+    let through = format!("cd {app} && rg --no-ignore kept near/");
+    assert_ne!(evaluate(through.clone()), CONTAINED, "{through}");
+    // A neighbor's secret that the project holds under another name.
+    let linked = projects.join("linked");
+    for joined in [
+        format!("cd {} && rg --no-ignore kept", linked.display()),
+        "cd linked && rg --no-ignore kept".to_owned(),
+        format!("rg --no-ignore kept {}", linked.display()),
+    ] {
+        assert_ne!(evaluate(joined.clone()), CONTAINED, "{joined}");
+    }
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+/// `git -C` on one project gets the box around that project too. A second
+/// project, a helper the options, the environment or the project's own
+/// settings name, and a file written elsewhere keep the question.
+#[test]
+fn git_on_one_project_in_a_large_folder_gets_its_own_box() {
+    let base = Path::new("/tmp").join(format!("guard-fit-git-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for name in ["app", "helped", "other"] {
+        let repository = base.join("home/projects").join(name);
+        std::fs::create_dir_all(&repository).unwrap();
+        std::fs::write(repository.join("kept.txt"), "kept\n").unwrap();
+        for arguments in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.email", "agent@example.com"],
+            &["config", "user.name", "agent"],
+            &["config", "commit.gpgsign", "false"],
+            &["add", "kept.txt"],
+            &["commit", "-qm", "first"],
+        ] {
+            let status = std::process::Command::new("git")
+                .args(arguments)
+                .current_dir(&repository)
+                .status();
+            assert!(status.unwrap().success(), "{name}: {arguments:?}");
+        }
+    }
+    let home = std::fs::canonicalize(base.join("home")).unwrap();
+    let projects = home.join("projects");
+    files(&projects.join("other/rows"), 400);
+    let settings = projects.join("helped/.git/config");
+    let mut text = std::fs::read_to_string(&settings).unwrap();
+    text.push_str("[core]\n\tfsmonitor = ./watch.sh\n\thooksPath = hooks\n");
+    std::fs::write(settings, text).unwrap();
+    let on = guard_home("fit-git-on", &["omp"]);
+    let evaluate = |command: &str| {
+        let context = crate::pretool::PathContext {
+            guard_home: on.to_str(),
+            ..crate::pretool::PathContext::for_session(home.to_str(), projects.to_str(), None)
+        };
+        limited(300, || {
+            crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+                "omp",
+                "PreToolUse",
+                &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+                Some(&controls()),
+                None,
+                context,
+                None,
+            )
+            .reason_code
+        })
+    };
+    let reason = evaluate("git -C app merge next");
+    if host() {
+        assert_eq!(reason, CONTAINED);
+    }
+    for command in [
+        "git -C app merge next && git -C other merge next",
+        "git -C app -c core.hooksPath=../other merge next",
+        "GIT_EXTERNAL_DIFF=./show.sh git -C app merge next",
+        "git -C helped merge next",
+        "git -C app merge next > other/out.txt",
+        "git -C app merge next && rm -rf other",
+    ] {
+        assert_ne!(evaluate(command), CONTAINED, "{command}");
+    }
+    std::fs::remove_dir_all(base).unwrap();
 }

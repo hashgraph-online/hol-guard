@@ -157,6 +157,9 @@ class NativePolicySnapshotPublisher(
         self._observe_extension_refresh = False
         self._renewal_due_monotonic: float | None = None
         self._renewal_after_generation: int | None = None
+        # Unlike a renewal, this outlives a new publish request: only a
+        # completed publish shows that the refused generation is behind us.
+        self._refused_posture_generation: int | None = None
         self._retry_not_before_monotonic: float | None = None
         self._failure_count = 0
         self._init_resident_recovery()

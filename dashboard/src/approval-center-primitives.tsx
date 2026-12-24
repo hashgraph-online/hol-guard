@@ -197,7 +197,8 @@ export function ShellSidebar(props: {
   updatePhase?: GuardUpdatePhase;
   cloudUserProfile?: GuardCloudUserProfile | null;
   workspaceId?: string | null;
-  planId?: string | null;
+  planName?: string | null;
+  planCredits?: string | null;
 }) {
   const collapsed = props.collapsed ?? false;
   return (
@@ -273,7 +274,8 @@ export function ShellSidebar(props: {
               <CloudUserMenu
                 userProfile={props.cloudUserProfile}
                 workspaceId={props.workspaceId}
-                planId={props.planId}
+                planName={props.planName}
+                planCredits={props.planCredits}
                 collapsed={collapsed}
               />
             </div>

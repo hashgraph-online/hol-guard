@@ -78,6 +78,8 @@ mod inner;
 #[path = "native_command_unmodeled_job.rs"]
 mod job;
 pub(crate) use job::foreground_text;
+#[path = "native_command_unmodeled_array_fill.rs"]
+mod array_fill;
 #[path = "native_command_unmodeled_kubernetes.rs"]
 mod kubernetes;
 #[path = "native_command_link_makers.rs"]
@@ -143,7 +145,9 @@ use quoted_angles::plain_after_heredocs;
 pub(crate) use redirections::without_output_redirections;
 use redirections::without_redirections;
 pub(crate) use shapes::python_is_builtin_only;
-use shapes::{data_heredocs, without_awk_filters, without_lookups, without_plain_awk};
+use shapes::{
+    data_heredocs, loads_unseen_code_first, without_awk_filters, without_lookups, without_plain_awk,
+};
 pub(crate) use stdin_python::{
     literal_inherited_pythonpath, local_pythonpath, python_stdin, without_local_pythonpath,
     without_python_timeouts,
@@ -441,7 +445,7 @@ impl CompiledNativeCommandControls {
         let mut named = named_words(text);
         // Code the launch loads before its own text, which names no program
         // here: every active extension may own what it starts.
-        let mut startup_unproven = false;
+        let mut startup_unproven = loads_unseen_code_first(text, context);
         for source in sourced.iter().flatten() {
             // The owners come from the same reading that bounded them. A
             // program named only in a comment or in a wrapper nothing calls
@@ -546,7 +550,11 @@ impl CompiledNativeCommandControls {
                 // names count toward the owners as they do there. A script this
                 // scan does not read is the one a listed launch may name too:
                 // `bash run.sh $rev` reviews it, and so does this.
-                None if compound::substituted_launch(command, context) => {
+                // Words for another program of the list are no part of the
+                // launch, so that one is read with the list below.
+                None if compound::substituted_launch(command, context)
+                    && !substitution::only_other_programs_take_words(text) =>
+                {
                     match compound::substituted_launch_sources(command, context) {
                         Some(sources) => {
                             named.extend(sources.iter().flat_map(|source| named_words(source)));
@@ -567,9 +575,11 @@ impl CompiledNativeCommandControls {
                     // could rewrite one, so none of them counts as read.
                     let mixed = written::without_written_launches(text, &bare, shell, context);
                     startup_unproven |= mixed.is_some();
+                    let earlier = mixed.iter().flat_map(|left| &left.earlier);
+                    named.extend(earlier.flat_map(|source| named_words(source)));
                     let (bare, shell) = mixed
                         .as_ref()
-                        .map_or((bare.as_str(), shell), |(bare, shell)| (bare, shell));
+                        .map_or((bare.as_str(), shell), |left| (&left.bare, &left.shell));
                     // With those gone, a program spelled on standard input
                     // leaves no file to open, as when it stands alone.
                     let settled = mixed.is_some()
@@ -2291,11 +2301,16 @@ pub(crate) use composed_tests::{REVIEWED_AS_SCRIPTS, REVIEWED_IN_ORDER};
 
 /// `command` with each escape-free ANSI-C word written single-quoted, and
 /// each `${NAME:-$(...)}` written as the substitution it holds (see
-/// `substitution::with_default_substitutions_plain`).
+/// `substitution::with_default_substitutions_plain`), and no conflict marker
+/// left to read as a heredoc, and no array filled from one lookup (see
+/// `array_fill`).
 fn with_plain_ansi_c_words(command: &CanonicalCommandV1) -> Option<CanonicalCommandV1> {
     let mut plain = command.clone();
     plain.normalized_text = substitution::with_default_substitutions_plain(
-        &crate::shell_plain_ansi_c::with_plain_ansi_c(&command.normalized_text),
+        &crate::shell_plain_ansi_c::with_plain_ansi_c(&quoted_angles::with_plain_conflict_markers(
+            &command.normalized_text,
+        )),
     )?;
+    plain.normalized_text = array_fill::with_plain_array_fills(&plain.normalized_text);
     Some(plain)
 }

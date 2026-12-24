@@ -344,6 +344,7 @@ def _write_output_wheel_exclusive(
     output_path: Path,
     entries: dict[str, bytes],
     modes: dict[str, int],
+    level: int = 9,
 ) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
     try:
@@ -351,17 +352,12 @@ def _write_output_wheel_exclusive(
     except FileExistsError as exc:
         raise NativeWheelError(f"refusing to overwrite existing native wheel: {output_path}") from exc
     with os.fdopen(fd, "w+b") as output_file:
-        with zipfile.ZipFile(
-            output_file,
-            "w",
-            compression=zipfile.ZIP_DEFLATED,
-            compresslevel=9,
-        ) as archive:
+        with zipfile.ZipFile(output_file, "w", zipfile.ZIP_DEFLATED, compresslevel=level) as archive:
             for name in sorted(entries):
                 if not _safe_archive_path(name):
                     raise NativeWheelError(f"refusing unsafe output path: {name}")
                 # Explicit ZipInfo entries do not inherit the archive's compression level.
-                archive.writestr(_zip_info(name, mode=modes.get(name, 0o644)), entries[name], compresslevel=9)
+                archive.writestr(_zip_info(name, mode=modes.get(name, 0o644)), entries[name], compresslevel=level)
         output_file.flush()
         os.fsync(output_file.fileno())
 
@@ -458,7 +454,8 @@ def build_native_wheel(
 
     safe_output_dir = _prepare_output_dir(output_dir)
     output_path = safe_output_dir / (f"hol_guard-{_wheel_version_for_filename(version)}-py3-none-{platform_tag}.whl")
-    _write_output_wheel_exclusive(output_path, entries, modes)
+    # A package over the published limit is only tested, so it need not be small.
+    _write_output_wheel_exclusive(output_path, entries, modes, 9 if max_runtime_bytes <= _MAX_RUNTIME_BYTES else 1)
     return output_path
 
 

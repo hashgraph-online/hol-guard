@@ -35,7 +35,7 @@ def job(name, number, *, attempt=1):
 
 def fixture():
     old = [job(f"coverage (3.12, {i})", i + 1) for i in range(SHARDS)]
-    prerequisites = [job("native-command-evaluators", 1001)]
+    prerequisites = [job("native-command-evaluators", 1001), job("pytest-shard-plan", 1002)]
     for item in prerequisites:
         item["started_at"] = "2026-10-03T11:59:00Z"
         item["created_at"] = "2026-10-03T11:58:00Z"

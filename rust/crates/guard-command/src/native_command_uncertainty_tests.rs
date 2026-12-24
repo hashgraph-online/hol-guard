@@ -779,3 +779,6 @@ mod wait_loop;
 
 #[path = "native_command_braced_assignment_redirect_tests.rs"]
 mod braced_assignment_redirects;
+
+#[path = "native_command_settings_beside_gh_tests.rs"]
+mod settings_beside_gh;

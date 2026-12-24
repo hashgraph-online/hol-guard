@@ -23,6 +23,7 @@ fn command(method: &str) -> CommandFacts {
         page_site: Some(SITE.to_owned()),
         input_release: false,
         error_page: false,
+        moving: None,
     }
 }
 

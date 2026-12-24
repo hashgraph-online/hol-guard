@@ -57,7 +57,7 @@ fn identities(value: &Value, paths: &[PathBuf]) -> Result<BTreeMap<PathBuf, (u64
         .as_array()
         .filter(|v| v.len() == paths.len())
         .ok_or("Incomplete Linux inode evidence.")?;
-    let mut result = BTreeMap::new();
+    let mut listed = Vec::with_capacity(records.len());
     for record in records {
         let values = record
             .as_array()
@@ -66,11 +66,18 @@ fn identities(value: &Value, paths: &[PathBuf]) -> Result<BTreeMap<PathBuf, (u64
         let path = PathBuf::from(values[0].as_str().ok_or("Invalid Linux inode evidence.")?);
         let first = values[1].as_u64().ok_or("Invalid Linux inode evidence.")?;
         let second = values[2].as_u64().ok_or("Invalid Linux inode evidence.")?;
-        if result.insert(path, (first, second)).is_some() {
-            return Err("Ambiguous Linux inode evidence.");
-        }
+        listed.push((path, (first, second)));
     }
-    if result.keys().collect::<BTreeSet<_>>() != paths.iter().collect::<BTreeSet<_>>() {
+    // Both lists arrive in path order, and a system index holds tens of
+    // thousands of paths: building the map from the whole list compares each
+    // path with its neighbor only. A list in another order is sorted first.
+    let result: BTreeMap<_, _> = listed.into_iter().collect();
+    if result.len() != records.len() {
+        return Err("Ambiguous Linux inode evidence.");
+    }
+    if !result.keys().eq(paths)
+        && result.keys().collect::<BTreeSet<_>>() != paths.iter().collect::<BTreeSet<_>>()
+    {
         return Err("Mismatched Linux inode evidence.");
     }
     Ok(result)
