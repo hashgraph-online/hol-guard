@@ -36,6 +36,27 @@ const MAX_ABOVE: usize = 12;
 const MAX_FOLDERS: usize = 32;
 /// Words of the command that are looked up as a path.
 const MAX_WORDS: usize = 64;
+/// Options that take a folder or a file, also behind a `=`.
+const NAMES_PATH: [&str; 9] = [
+    "--config",
+    "--cwd",
+    "--dir",
+    "--filter",
+    "--import",
+    "--prefix",
+    "--project",
+    "--require",
+    "--root",
+];
+/// Options that take text to find in a test's name, whatever folder has it.
+const MATCHES_NAME: [&str; 6] = [
+    "--grep",
+    "--test-name-pattern",
+    "--test-skip-pattern",
+    "--testNamePattern",
+    "-g",
+    "-t",
+];
 
 /// Whether the profile `reason` names would find the packages of the project
 /// `command` runs in, and be refused them.
@@ -62,9 +83,10 @@ fn used(command: &str, cwd: &Path) -> Vec<PathBuf> {
     let own = entered(command, cwd);
     let session = cwd.canonicalize().unwrap_or_else(|_| cwd.to_owned());
     let words = crate::command_launcher_floors::shlex_split(command).unwrap_or_default();
-    let named = words.iter().take(MAX_WORDS).filter_map(|word| {
-        let path = word.split_once('=').map_or(word.as_str(), |(_, path)| path);
-        let path = own.join(path).canonicalize().ok()?;
+    let named = words.iter().enumerate().take(MAX_WORDS);
+    let named = named.filter_map(|(at, word)| {
+        let before = at.checked_sub(1).map(|before| words[before].as_str());
+        let path = own.join(path_in(before, word)?).canonicalize().ok()?;
         let folder = if path.is_dir() {
             path
         } else {
@@ -76,17 +98,56 @@ fn used(command: &str, cwd: &Path) -> Vec<PathBuf> {
     std::iter::once(own).chain(named).collect()
 }
 
+/// The path `word` may name, given the word before it. A pattern stands for
+/// the folder its literal part ends in, since no file has the pattern's name.
+fn path_in<'a>(before: Option<&str>, word: &'a str) -> Option<&'a str> {
+    if before.is_some_and(|before| MATCHES_NAME.contains(&before)) {
+        return None;
+    }
+    let path = match word.split_once('=') {
+        Some((option, path)) if option.starts_with('-') => {
+            NAMES_PATH.contains(&option).then_some(path)?
+        }
+        _ => word,
+    };
+    Some(match path.find(['*', '?', '[', '{']) {
+        Some(at) => path[..at]
+            .rsplit_once('/')
+            .map_or(".", |(folder, _)| folder),
+        None => path,
+    })
+}
+
 /// The folder a leading `cd` moves to, else the session's own.
 fn entered(command: &str, cwd: &Path) -> PathBuf {
     let moved = command
         .trim_start()
         .strip_prefix("cd")
         .filter(|rest| rest.starts_with([' ', '\t']))
-        .and_then(|rest| rest.split(['&', ';', '\n']).next())
-        .map(|folder| cwd.join(folder.trim().trim_matches(['"', '\''])))
+        .and_then(|rest| crate::command_launcher_floors::shlex_split(first_step(rest)).ok())
+        .and_then(|words| words.first().map(|folder| cwd.join(folder)))
         .filter(|folder| folder.is_dir());
     let folder = moved.unwrap_or_else(|| cwd.to_owned());
     folder.canonicalize().unwrap_or(folder)
+}
+
+/// `text` up to the first `&`, `;` or line break the shell reads as one.
+fn first_step(text: &str) -> &str {
+    let (mut quote, mut escaped) = (None, false);
+    let end = text.find(|character| {
+        if std::mem::take(&mut escaped) {
+            return false;
+        }
+        match (quote, character) {
+            (None | Some('"'), '\\') => escaped = true,
+            (None, '"' | '\'') => quote = Some(character),
+            (Some(open), _) if open == character => quote = None,
+            (None, '&' | ';' | '\n') => return true,
+            _ => {}
+        }
+        false
+    });
+    &text[..end.unwrap_or(text.len())]
 }
 
 /// Whether a package installed in `modules` has its manifest under a second

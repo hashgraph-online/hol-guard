@@ -118,6 +118,64 @@ fn the_folders_a_command_names_are_looked_in_too() {
 }
 
 #[test]
+fn a_pattern_names_the_folder_its_literal_part_ends_in() {
+    let root = tempfile::tempdir().unwrap();
+    let (store, root) = (root.path().join("store"), root.path().join("all"));
+    install(&root.join("web/node_modules/uvu"), Some(&store));
+    create_dir_all(root.join("web/test")).unwrap();
+    for command in [
+        "node --test 'web/test/*.mjs'",
+        "node --test web/test/*.mjs",
+        "node --test 'web/**/*.test.mjs'",
+        "node --test 'web/{test,src}/a.mjs'",
+        "npx vitest run --root=web",
+        "npx vitest run -t adds web/test",
+    ] {
+        assert!(hidden(command, &root), "{command}");
+    }
+    // The pattern itself starts at the root, where nothing is installed.
+    assert!(!hidden("node --test '*.mjs'", &root));
+    // Text to find in a test's name is no folder, though one is called that.
+    for command in [
+        "bun test --test-name-pattern=web test/root.test.ts",
+        "bun test --test-name-pattern web test/root.test.ts",
+        "npx vitest run -t web",
+        "npx vitest run --reporter=web",
+    ] {
+        assert!(!hidden(command, &root), "{command}");
+    }
+}
+
+#[test]
+fn the_folder_a_cd_names_is_read_as_the_shell_reads_it() {
+    let root = tempfile::tempdir().unwrap();
+    let (store, root) = (root.path().join("store"), root.path().join("all"));
+    let app = root.join("app");
+    create_dir_all(&app).unwrap();
+    for name in ["web&docs", "a;b", "it's", "two words"] {
+        install(&root.join(name).join("node_modules/uvu"), Some(&store));
+    }
+    for command in [
+        "cd '../web&docs' && node --test",
+        "cd \"../web&docs\"&&node --test",
+        "cd ../web\\&docs && node --test",
+        "cd \"../a;b\"; node --test",
+        "cd \"../it's\" && node --test",
+        "cd ../it\\'s && node --test",
+        "cd '../two words'\nnode --test",
+        "cd ../two\\ words && node --test",
+    ] {
+        assert!(hidden(command, &app), "{command}");
+    }
+    // What follows the step is not part of the folder's name.
+    assert!(!hidden("cd ../web && node --test", &app));
+    assert!(
+        !hidden("cd '../web&docs", &app),
+        "an open quote names nothing"
+    );
+}
+
+#[test]
 fn a_workspace_root_answers_for_its_members() {
     let root = tempfile::tempdir().unwrap();
     let (store, root) = (root.path().join("store"), root.path().join("all"));
