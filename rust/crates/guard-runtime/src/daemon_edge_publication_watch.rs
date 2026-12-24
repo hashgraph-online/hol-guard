@@ -83,6 +83,14 @@ impl State {
             .min()
     }
 
+    /// The installed files agree again. Refusals a restart could not have
+    /// fixed must not count towards one now.
+    fn end_mismatch(&mut self) {
+        if self.last_error.as_deref() == Some(NEEDS_REINSTALL) {
+            self.refused = Streak::default();
+        }
+    }
+
     fn stuck(&self, now: Instant) -> bool {
         self.refused.lasted(STUCK_AFTER, now) || self.silent.lasted(SILENT_AFTER, now)
     }
@@ -119,10 +127,14 @@ impl Watch {
                 return false;
             }
             Outcome::Refused(Some(error)) => {
+                if error != NEEDS_REINSTALL {
+                    state.end_mismatch();
+                }
                 state.refused.add(now);
                 state.last_error = Some(error.to_owned());
             }
             Outcome::Refused(None) => {
+                state.end_mismatch();
                 state.silent.add(now);
                 state.last_error = None;
             }

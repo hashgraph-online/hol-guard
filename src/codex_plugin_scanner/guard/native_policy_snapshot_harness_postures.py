@@ -28,7 +28,6 @@ import time
 from collections.abc import Collection, Mapping
 from pathlib import Path
 
-from .codex_hook_launch_runtime import hook_processes_contained
 from .native_policy_snapshot_codec import _strict_json_loads_v3
 from .native_policy_snapshot_constants import _PUBLISH_TIMEOUT_SECONDS, NativePolicySnapshotError
 from .native_policy_snapshot_windows_key import _reported_code
@@ -165,11 +164,10 @@ def commit_native_harness_postures(
         # why Guard could not finish publishing.
         cause = "timed_out" if result.timed_out else _reported_code(result.stderr) or "no_code"
         # Nothing ran: an earlier helper of this process may still be running.
-        refused = result.containment_failed and not hook_processes_contained()
-        if refused:
+        if result.never_started:
             cause = "helper_refused"
         record_reason("native_policy_posture_commit_failed", f"cause={cause}")
-        if refused:
+        if result.never_started:
             raise PostureCommitBusyError("native_policy_snapshot_helper_refused")
         refusal = PostureCommitBusyError if cause == _POSTURE_COMMIT_BUSY else NativePolicySnapshotError
         raise refusal("native_policy_snapshot_posture_commit_failed")

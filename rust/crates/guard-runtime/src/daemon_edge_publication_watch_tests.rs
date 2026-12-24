@@ -75,6 +75,18 @@ fn an_earlier_file_mismatch_does_not_hold_back_a_later_fault() {
 }
 
 #[test]
+fn a_run_of_file_mismatches_is_not_counted_once_the_files_agree() {
+    let mismatch = Outcome::Refused(Some(NEEDS_REINSTALL));
+    // Each later fault waits its own full time, however long the mismatch was.
+    for (later, due) in [(Outcome::Refused(None), 170), (POSTURE, 95)] {
+        let watch = Watch::default();
+        let start = Instant::now();
+        assert!(refuse(&watch, mismatch, start, 0..3).is_empty());
+        assert_eq!(refuse(&watch, later, start, 50..200), [due]);
+    }
+}
+
+#[test]
 fn a_few_refusals_do_not_shorten_the_wait_for_hooks_that_ran_out_of_time() {
     let watch = Watch::default();
     let start = Instant::now();

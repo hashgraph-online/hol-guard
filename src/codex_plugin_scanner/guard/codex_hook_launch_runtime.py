@@ -60,6 +60,8 @@ class BoundedHookProcessResult:
     capture_incomplete: bool = False
     stdout_bytes: bytes = b""
     stderr_bytes: bytes = b""
+    # Set only when this launch was refused before anything started.
+    never_started: bool = False
 
 
 def hook_processes_contained(*, deadline_monotonic: float | None = None) -> bool:
@@ -391,7 +393,7 @@ def run_isolated_hook_process(
     path = native_launcher_path(launcher)
     if _containment_failed(deadline=deadline, launcher=path):
         # An earlier survivor is not confirmed stopped: refuse the launch, as the in-process quarantine did.
-        return BoundedHookProcessResult(None, "", False, False, containment_failed=True)
+        return BoundedHookProcessResult(None, "", False, False, containment_failed=True, never_started=True)
     if path is None:
         return BoundedHookProcessResult(None, "", False, False)
     trace = LaunchTrace(

@@ -159,6 +159,8 @@ impl Hook<'_> {
         #[cfg(not(any(unix, windows)))]
         let already_ready = false;
         if !already_ready && !self.prepare_workspace(&workspace, deadline) {
+            // Why is not known here, so it counts as no answer.
+            self.observe(Outcome::Unanswered);
             return not_ready;
         }
         self.observe(Outcome::Ready);

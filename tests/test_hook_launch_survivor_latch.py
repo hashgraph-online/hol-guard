@@ -61,11 +61,12 @@ def test_a_later_contained_launch_does_not_clear_an_unsettled_survivor(monkeypat
             "quarantine_settled": False,
             "survivors": [holder.pid],
         }
-        assert _run(monkeypatch, unsettled).containment_failed
+        unsettled_result = _run(monkeypatch, unsettled)
+        assert (unsettled_result.containment_failed, unsettled_result.never_started) == (True, False)
         assert launch.hook_processes_contained() is False
         # A launch that contained its own child says nothing about the survivor.
         refused = _run(monkeypatch, dict(_ANSWER))
-        assert refused.containment_failed
+        assert (refused.containment_failed, refused.never_started) == (True, True)
         assert launch.hook_processes_contained() is False
     finally:
         holder.kill()
