@@ -16,6 +16,7 @@ from codex_plugin_scanner.guard.runtime import guard_run_evaluation as guard_run
 from codex_plugin_scanner.guard.runtime import local_mcp_stdio, runner
 from codex_plugin_scanner.guard.runtime.effect_decision import FinalDisposition
 from codex_plugin_scanner.guard.types import PromptRequest, PromptRequestClass
+from tests import contained_runner_native_client as historical_runner
 
 
 def _decision(**overrides):
@@ -245,7 +246,7 @@ def test_package_manager_protection_degrades_when_the_resident_cannot_answer(mon
 @pytest.mark.parametrize(
     "translator",
     [
-        native_execution._contained_runner_result,
+        historical_runner._contained_runner_result,
         native_execution._contained_workspace_write_result,
     ],
 )
@@ -258,12 +259,11 @@ def test_contained_result_requires_typed_positive_proof(translator, proof):
 
 
 def test_package_script_native_returns_dataclass_not_unvalidated_dict(monkeypatch, tmp_path):
-    from codex_plugin_scanner.guard.contained_runner_result import ContainedRunnerResult as ContainedPackageScriptResult
     from codex_plugin_scanner.guard.runtime.effect_decision import PositiveProof
 
     payload = _write_payload("bun:test")
-    monkeypatch.setattr(native_execution, "_contained_request", lambda **_: payload)
-    result = native_execution.contained_package_script_execute_native(
+    monkeypatch.setattr(historical_runner, "_contained_request", lambda **_: payload)
+    result = historical_runner.contained_package_script_execute_native(
         tmp_path,
         "bun",
         ["run", "test"],
@@ -271,12 +271,12 @@ def test_package_script_native_returns_dataclass_not_unvalidated_dict(monkeypatc
         shim_directory=tmp_path,
         environment={},
     )
-    assert isinstance(result, ContainedPackageScriptResult)
+    assert isinstance(result, historical_runner.ContainedRunnerResult)
     assert isinstance(result.proof, PositiveProof)
     assert result.operation_id == "bun:test"
     payload.pop("proof")
     assert (
-        native_execution.contained_package_script_execute_native(
+        historical_runner.contained_package_script_execute_native(
             tmp_path,
             "bun",
             ["run", "test"],

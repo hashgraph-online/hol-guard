@@ -1262,6 +1262,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_CURRENT_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
       - name: Prove the explicitly selected previous stable relay using the candidate wheel
         env:
@@ -1272,6 +1273,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_MCP_PREVIOUS_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
       - name: Prove installed consumer history on current and pinned prior runtimes
         env:
@@ -1877,6 +1879,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $env:HOL_GUARD_MCP_RUNTIME_KIND = "previous"
@@ -1884,6 +1888,8 @@ jobs:
           & $python -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python -m pytest -q tests/test_installed_contained_runner_retirement.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $python -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

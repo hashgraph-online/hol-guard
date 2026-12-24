@@ -9,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from codex_plugin_scanner.guard import native_execution as bridge
+from tests import contained_runner_native_client as historical_runner
 
 
 @pytest.fixture
@@ -329,7 +330,7 @@ def test_containment_health_probe_reply_reaches_the_caller(transport, tmp_path):
 
 def test_contained_runner_transport_budget_covers_resident_overhead(transport, tmp_path):
     transport.client.return_value = b'{"schema":"guard-contained-node-execute-result.v2","result":null,"refusal":null}'
-    bridge._contained_runner_request(
+    historical_runner._contained_runner_request(
         op_prefix="contained_node_execute",
         request_schema="guard-contained-node-execute-request.v2",
         workspace=tmp_path,
@@ -373,7 +374,7 @@ def test_contained_node_refusal_stops_the_launch(transport, tmp_path):
     reply = {"schema": "guard-contained-node-execute-result.v2", "result": None, "refusal": refusal}
     transport.client.return_value = json.dumps(reply).encode()
     with pytest.raises(SystemExit) as stopped:
-        bridge.contained_node_execute_native(
+        historical_runner.contained_node_execute_native(
             tmp_path,
             "bunx",
             ("vitest", "run"),
@@ -416,3 +417,20 @@ def test_framed_resident_refusal_keeps_its_finite_code(transport, tmp_path, fram
     assert response is None
     assert native_resident_client_failure_code() == expected
     transport.failed.assert_called_once_with("a" * 64, tmp_path, reason="native_daemon_lifecycle_decide_schema")
+
+def test_historical_contained_runner_client_is_not_shipped():
+    import importlib.util
+
+    assert importlib.util.find_spec("codex_plugin_scanner.guard.contained_runner_result") is None
+    for name in (
+        "ContainedVerdictUnavailableError",
+        "_contained_request",
+        "_contained_runner_request",
+        "_contained_runner_result",
+        "contained_runner_execute_native",
+        "contained_node_execute_native",
+        "contained_typescript_execute_native",
+        "contained_package_script_execute_native",
+    ):
+        assert not hasattr(bridge, name), name
+
