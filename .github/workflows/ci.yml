@@ -1531,6 +1531,7 @@ jobs:
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short
 
       - name: Prove installed current cloud connect retirement
+        if: matrix.runtime == 'current'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -1541,6 +1542,7 @@ jobs:
           export HOL_GUARD_NATIVE_BINARY="$HOL_GUARD_CLOUD_STATUS_EXPECTED_BINARY"
           "$HOL_GUARD_MCP_CURRENT_PYTHON" -m pytest -q tests/test_installed_cloud_connect_retirement.py --tb=short
       - name: Prove installed prior stable cloud connect retirement
+        if: matrix.runtime == 'previous'
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
           HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
@@ -2386,7 +2388,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Prove installed Windows current cloud connect retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement-current'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
@@ -2407,7 +2409,7 @@ jobs:
           & $python -m pytest -q tests/test_installed_cloud_connect_retirement.py --tb=short
 
       - name: Prove installed Windows prior stable cloud connect retirement
-        if: matrix.discovery-shard == 'mcp-retirement'
+        if: matrix.discovery-shard == 'state-retirement-prior'
         shell: pwsh
         env:
           HOL_GUARD_TEST_USE_INSTALLED: "1"
