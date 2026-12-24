@@ -118,9 +118,10 @@ fn path_in<'a>(before: Option<&str>, word: &'a str) -> Option<&'a str> {
         _ => (before.unwrap_or_default(), word),
     };
     let is_path = match option {
-        // Mocha looks for a file of the project where no package has the name.
-        "--reporter" => path.contains('/'),
-        _ if NAMES_MODULE.contains(&option) => path.starts_with(['.', '/']),
+        "--test-reporter" => path.starts_with(['.', '/']),
+        // Vitest and Mocha look for a file of the project where no package has
+        // the name.
+        _ if NAMES_MODULE.contains(&option) => path.contains('/'),
         _ => !NAMES_NO_PATH.contains(&option),
     };
     is_path.then_some(path)
