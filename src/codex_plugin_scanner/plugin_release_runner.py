@@ -16,13 +16,11 @@ import re
 import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
 
 from .native_plugin_release_evidence import NativePluginReleaseEvidenceError, compose_if_supported
 from .plugin_release_evidence import (
     CLAIM,
     SCHEMA_VERSION,
-    McpServerSurface,
     PluginReleaseEvidence,
     plugin_release_evidence_json,
     plugin_release_evidence_sha256,
@@ -116,12 +114,12 @@ def evidence_step() -> int:
     sbom = (
         build_plugin_release_sbom(
             plugin_dir=Path(_env("PLUGIN_DIR") or "."),
-            servers=cast(tuple[McpServerSurface, ...], facts["mcp_servers"]),
-            repository=cast(str, facts["repository"]),
-            commit_sha=cast(str, facts["commit_sha"]),
-            plugin_name=cast(str | None, facts["plugin_name"]),
-            plugin_version=cast(str | None, facts["plugin_version"]),
-            guard_version=cast(str, facts["guard_version"]),
+            servers=facts["mcp_servers"],
+            repository=facts["repository"],
+            commit_sha=facts["commit_sha"],
+            plugin_name=facts["plugin_name"],
+            plugin_version=facts["plugin_version"],
+            guard_version=facts["guard_version"],
         )
         if sbom_path
         else None
@@ -131,7 +129,7 @@ def evidence_step() -> int:
     if native is None:
         # Genuine prior/standalone path or explicitly unsupported public shape,
         # before any native dispatch. No fallback after selected failure.
-        evidence = PluginReleaseEvidence(  # type: ignore[arg-type]
+        evidence = PluginReleaseEvidence(
             schema_version=SCHEMA_VERSION,
             claim=CLAIM,
             sensitive_content_included=False,

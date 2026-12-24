@@ -2,7 +2,7 @@
 //! No raw manifest, command arguments, URL queries, header values, scanner
 //! findings, source paths, identity credentials, or checkout access here.
 
-use guard_contracts::canonical_json::{write_canonical_json, write_json_string};
+use guard_contracts::{write_canonical_json, write_json_string};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Number, Value};
@@ -310,6 +310,45 @@ fn launch_digest(parts: &[&str]) -> Result<String, String> {
     Ok(hex::encode(Sha256::digest(&text)))
 }
 
+/// Check the submitted JSON tree before serde's arbitrary-precision number
+/// adapter can reinterpret objects or a derived struct can accept sequences.
+fn strict_shape(value: &guard_runtime_pyjson::PyVal) -> bool {
+    use guard_runtime_pyjson::PyVal;
+
+    fn ordinary_tree(value: &PyVal) -> bool {
+        match value {
+            PyVal::Float(_) => false,
+            PyVal::List(items) => items.iter().all(ordinary_tree),
+            PyVal::Dict(entries) => entries.iter().all(|(key, child)| {
+                key != "$serde_json::private::Number" && ordinary_tree(child)
+            }),
+            _ => true,
+        }
+    }
+
+    let object_rows = |key: &str| {
+        value
+            .get(key)
+            .and_then(PyVal::as_list)
+            .is_some_and(|items| items.iter().all(|row| row.as_dict().is_some()))
+    };
+    let optional_object = |key: &str| {
+        value
+            .get(key)
+            .is_none_or(|node| matches!(node, PyVal::Null | PyVal::Dict(_)))
+    };
+    value.as_dict().is_some()
+        && ordinary_tree(value)
+        && object_rows("runtimes")
+        && object_rows("mcp_servers")
+        && optional_object("sbom")
+        && optional_object("score_dimensions")
+        && value
+            .get("score_dimensions")
+            .and_then(PyVal::as_dict)
+            .is_none_or(|rows| rows.iter().all(|(_, row)| row.as_dict().is_some()))
+}
+
 pub(crate) fn compose(bytes: &[u8]) -> Result<Value, String> {
     // Transport/lane sets the existing bounded standalone request and output
     // limits; do not invent a tighter limit here that changes release parity.
@@ -319,7 +358,10 @@ pub(crate) fn compose(bytes: &[u8]) -> Result<Value, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| INVALID)?;
     // Reject repeated keys (including dimension rows) and nonfinite constants.
     // The production runner's Py3.12 JSON parser has the same integer digit cap.
-    guard_runtime_pyjson::parse_strict_unique(text, 4300).map_err(|_| INVALID)?;
+    let strict = guard_runtime_pyjson::parse_strict_unique(text, 4300).map_err(|_| INVALID)?;
+    if !strict_shape(&strict) {
+        return Err(INVALID.into());
+    }
     let raw: Value = serde_json::from_slice(bytes).map_err(|_| INVALID)?;
     let mut binding = Vec::new();
     write_canonical_json(&raw, &mut binding).map_err(|_| INVALID)?;

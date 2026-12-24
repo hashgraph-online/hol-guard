@@ -134,3 +134,66 @@ fn rejects_duplicate_and_unknown_nested_fields() {
     value["mcp_servers"] = json!(vec![server; 51]);
     rejected(&value);
 }
+
+#[test]
+fn rejects_number_sentinel_objects_before_binding() {
+    let value = normal();
+    let raw = serde_json::to_string(&value).unwrap();
+    for field in [
+        "findings_total",
+        "check_errors",
+        "check_warnings",
+        "skills",
+        "commands",
+        "agents",
+        "score",
+    ] {
+        // Construct raw JSON rather than passing the private sentinel through
+        // serde_json's arbitrary-precision Value deserializer.
+        let original = format!("\"{field}\":{}", value[field]);
+        let injected = format!("\"{field}\":{{\"$serde_json::private::Number\":\"0\"}}");
+        assert!(raw.contains(&original));
+        assert_eq!(
+            compose(raw.replace(&original, &injected).as_bytes()),
+            Err(INVALID.to_owned()),
+            "{field}"
+        );
+    }
+    let mut value = normal();
+    value["sbom"] = json!({
+        "format": "CycloneDX",
+        "spec_version": "1.6",
+        "sha256": "a".repeat(64),
+        "components": 123
+    });
+    let raw = serde_json::to_string(&value).unwrap();
+    assert_eq!(
+        compose(
+            raw.replace(
+                "\"components\":123",
+                "\"components\":{\"$serde_json::private::Number\":\"123\"}",
+            )
+            .as_bytes()
+        ),
+        Err(INVALID.to_owned()),
+    );
+}
+
+#[test]
+fn rejects_positional_struct_rows() {
+    let mut value = normal();
+    value["runtimes"] = json!([["codex", true]]);
+    rejected(&value);
+    let mut value = normal();
+    value["mcp_servers"] = json!([["safe", "stdio", null, null, null, []]]);
+    rejected(&value);
+    let mut value = normal();
+    value["sbom"] = json!(["CycloneDX", "1.6", "a".repeat(64), 0]);
+    rejected(&value);
+    let mut value: Value =
+        serde_json::from_str(vectors()["vectors"][1]["request_json"].as_str().unwrap()).unwrap();
+    let row = value["score_dimensions"]["runtimeBehavior"].clone();
+    value["score_dimensions"]["runtimeBehavior"] =
+        json!([row["score"], row["weight"], row["evidence"]]);
+    rejected(&value);
+}

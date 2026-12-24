@@ -8,6 +8,7 @@ import time
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
+from .guard.strict_json_pairs import unique_json_object
 from .plugin_release_evidence import CLAIM, SCHEMA_VERSION, McpServerSurface, RuntimeSupport
 from .plugin_release_sbom import SbomSummary
 
@@ -123,20 +124,11 @@ def _reject_noninteger(_value: str) -> object:
     raise _invalid()
 
 
-def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    result: dict[str, object] = {}
-    for key, value in pairs:
-        if key in result:
-            raise _invalid()
-        result[key] = value
-    return result
-
-
 def _response_json(text: str) -> object:
     try:
         return json.loads(
             text,
-            object_pairs_hook=_unique_pairs,
+            object_pairs_hook=unique_json_object,
             parse_constant=_reject_noninteger,
             parse_float=_reject_noninteger,
         )
@@ -183,6 +175,9 @@ def _bound_document(reply: object, wire: Mapping[str, object], input_text: str) 
         raise
     except (TypeError, ValueError, RecursionError) as error:
         raise _invalid() from error
+    runtimes = wire["runtimes"]
+    if not isinstance(runtimes, list) or any(not isinstance(item, dict) for item in runtimes):
+        raise _invalid()
     check_passed, weighted, supported = reply["check_passed"], reply["weighted_score"], reply["supported_runtimes"]
     if (
         type(check_passed) is not bool
@@ -190,7 +185,7 @@ def _bound_document(reply: object, wire: Mapping[str, object], input_text: str) 
         or (weighted is not None and type(weighted) is not int)
         or weighted != wire.get("weighted_score")
         or type(supported) is not int
-        or supported != sum(item["supported"] is True for item in wire["runtimes"])  # type: ignore[union-attr]
+        or supported != sum(item.get("supported") is True for item in runtimes)
     ):
         raise _invalid()
     return NativeReleaseDocument(body, digest, check_passed, weighted, supported)

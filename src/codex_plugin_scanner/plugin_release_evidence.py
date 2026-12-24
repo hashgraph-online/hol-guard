@@ -22,7 +22,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import PurePosixPath, PureWindowsPath
-from typing import Literal
+from typing import Literal, TypedDict
 from urllib.parse import urlsplit
 
 from .plugin_release_sbom import SbomSummary
@@ -60,6 +60,37 @@ class McpServerSurface:
 class RuntimeSupport:
     runtime: str
     supported: bool
+
+
+class PluginReleasePublicFacts(TypedDict):
+    """The exact, already-projected fields shared by both evidence composers."""
+
+    repository: str
+    commit_sha: str
+    ref: str
+    workflow_run_id: str
+    guard_version: str
+    plugin_name: str | None
+    plugin_version: str | None
+    scan_profile: str
+    score: int
+    grade: str
+    max_severity: str
+    findings_total: int
+    check_passed: bool
+    check_errors: int
+    check_warnings: int
+    check_codes: tuple[str, ...]
+    runtimes: tuple[RuntimeSupport, ...]
+    skills: int
+    commands: int
+    agents: int
+    hooks: bool
+    mcp_servers: tuple[McpServerSurface, ...]
+    generated_at: str
+    visibility: Visibility
+    weighted_score: int | None
+    score_dimensions: dict[str, dict[str, int | str]] | None
 
 
 @dataclass(frozen=True)
@@ -292,7 +323,7 @@ def project_plugin_release_public_facts(
     generated_at: datetime | None = None,
     weighted_score: int | None = None,
     score_dimensions: Mapping[str, object] | None = None,
-) -> dict[str, object]:
+) -> PluginReleasePublicFacts:
     """Reduce check output to existing public release fields; no raw input leaves this function."""
 
     if not _REPOSITORY_RE.fullmatch(repository):
@@ -361,7 +392,7 @@ def project_plugin_release_public_facts(
     commands = plugin.get("commands")
     agents = plugin.get("agents")
 
-    return dict(
+    return PluginReleasePublicFacts(
         repository=repository,
         commit_sha=commit_sha,
         ref=ref,
@@ -428,7 +459,7 @@ def build_plugin_release_evidence(
         weighted_score=weighted_score,
         score_dimensions=score_dimensions,
     )
-    return PluginReleaseEvidence(  # type: ignore[arg-type]
+    return PluginReleaseEvidence(
         schema_version=SCHEMA_VERSION,
         claim=CLAIM,
         sensitive_content_included=False,
