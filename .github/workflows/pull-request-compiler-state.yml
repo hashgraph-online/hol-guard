@@ -20,6 +20,7 @@ on:
       - 'scripts/ci/compiler_state.py'
       - 'scripts/ci/compiler_state_tar.py'
       - 'scripts/ci/source_ids.py'
+      - 'scripts/ci/source_dates.py'
       - 'scripts/ci/rust_test_state.py'
       - 'scripts/ci/rust_test_selection.py'
       - 'scripts/ci/rust_test_compiler.sh'
