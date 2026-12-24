@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-kfjEr9-b.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-ChJl5Ucg.js","assets/chunks/connect-guard-cloud-button-dSTkeTII.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-B0lfdz7E.js","assets/chunks/home-protection-module-D3nZptGy.js","assets/chunks/supply-chain-protection-stats-B_ICOpob.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DM0w-HNc.js","assets/chunks/harness-version-label-CXyWmQwA.js","assets/chunks/settings-workspace-CDKplF0H.js","assets/chunks/integrations-workspace-DCZLDLOS.js","assets/chunks/selection-settings-Bi9enOcx.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BuDp4_4a.js","assets/chunks/app-detail-workspace-D1mDo_Ru.js","assets/chunks/harness-action-errors-B0tCudIM.js","assets/chunks/supply-chain-hub-workspace-0GVNC3VX.js","assets/chunks/policy-workspace-page-DXAv0Yfw.js","assets/chunks/about-workspace-CmIvQ0_p.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-kfjEr9-b.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-ChJl5Ucg.js","assets/chunks/connect-guard-cloud-button-dSTkeTII.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-WeKyS5N7.js","assets/chunks/home-protection-module-D3nZptGy.js","assets/chunks/supply-chain-protection-stats-B_ICOpob.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DM0w-HNc.js","assets/chunks/harness-version-label-CXyWmQwA.js","assets/chunks/settings-workspace-CDKplF0H.js","assets/chunks/integrations-workspace-DCZLDLOS.js","assets/chunks/selection-settings-Bi9enOcx.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BuDp4_4a.js","assets/chunks/app-detail-workspace-D1mDo_Ru.js","assets/chunks/harness-action-errors-B0tCudIM.js","assets/chunks/supply-chain-hub-workspace-0GVNC3VX.js","assets/chunks/policy-workspace-page-DXAv0Yfw.js","assets/chunks/about-workspace-CmIvQ0_p.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -48833,6 +48833,51 @@ async function removeEffectDecision(input) {
   }
   return payload.removed;
 }
+const READ_TIMEOUT_MS = 3e4;
+const timeouts = (task, ms) => {
+  const id2 = setTimeout(task, ms);
+  return () => clearTimeout(id2);
+};
+function keepLoading(options) {
+  const wait = options.wait ?? timeouts;
+  let alive = true;
+  let failed = 0;
+  let cancel = () => {
+  };
+  const read = async () => {
+    try {
+      const value = await withDeadline(options.load(), READ_TIMEOUT_MS);
+      if (!alive) return;
+      failed = 0;
+      options.onLoaded(value);
+      options.onFailing(false);
+      if (options.everyMs !== void 0) cancel = wait(() => void read(), options.everyMs);
+    } catch {
+      if (!alive) return;
+      failed += 1;
+      if (failed >= RETRIES_BEFORE_HELP) options.onFailing(true);
+      cancel = wait(() => void read(), retryDelaySeconds(failed - 1) * 1e3);
+    }
+  };
+  void read();
+  return () => {
+    alive = false;
+    cancel();
+  };
+}
+function usePanelLoad(load, onLoaded, options = {}) {
+  const { everyMs, refreshKey } = options;
+  const [failing, setFailing] = reactExports.useState(false);
+  const [generation, setGeneration] = reactExports.useState(0);
+  const onLoadedRef = reactExports.useRef(onLoaded);
+  onLoadedRef.current = onLoaded;
+  reactExports.useEffect(
+    () => keepLoading({ load, onLoaded: (value) => onLoadedRef.current(value), onFailing: setFailing, everyMs }),
+    [load, everyMs, refreshKey, generation]
+  );
+  const reload = reactExports.useCallback(() => setGeneration((value) => value + 1), []);
+  return { failing, reload };
+}
 const CHOICE_LABEL = {
   "allow-once": "Allow once, not used yet",
   "always-allow": "Always allow"
@@ -48905,37 +48950,19 @@ function DecisionRow(props) {
 }
 function EffectDecisionsPanel(props) {
   const [decisions, setDecisions] = reactExports.useState(props.initial ?? []);
-  const [error, setError] = reactExports.useState(null);
-  const [generation, setGeneration] = reactExports.useState(0);
-  const load = props.load ?? fetchEffectDecisions;
-  reactExports.useEffect(() => {
-    let alive = true;
-    load().then((next) => {
-      if (!alive) return;
-      setDecisions(next);
-      setError(null);
-    }, (failure2) => {
-      if (alive) setError(failure2 instanceof Error ? failure2.message : "Saved effect answers could not be loaded.");
-    });
-    return () => {
-      alive = false;
-    };
-  }, [load, generation, props.refreshKey]);
-  if (decisions.length === 0 && error == null) return null;
+  const { failing, reload } = usePanelLoad(props.load ?? fetchEffectDecisions, setDecisions, { refreshKey: props.refreshKey });
+  if (decisions.length === 0 && !failing) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-decisions-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-decisions-title", className: "text-lg font-semibold text-brand-dark", children: "Saved effect answers" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "max-w-prose text-sm leading-6 text-brand-dark/75", children: "Guard lets these effects through without asking. Remove one and Guard asks again next time." }),
-    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
-    ] }) : null,
+    failing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-brand-dark", children: "Your saved answers could not be loaded. Guard keeps trying." }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "space-y-2", children: decisions.map((decision) => /* @__PURE__ */ jsxRuntimeExports.jsx(
       DecisionRow,
       {
         decision,
         approvalGate: props.approvalGate ?? null,
         remove: props.remove ?? removeEffectDecision,
-        onRemoved: () => setGeneration((value) => value + 1)
+        onRemoved: reload
       },
       decision.decisionId
     )) })
@@ -49079,46 +49106,22 @@ function EffectReviewCard(props) {
 }
 function EffectReviewsPanel(props) {
   const [reviews, setReviews] = reactExports.useState(props.initial ?? []);
-  const [error, setError] = reactExports.useState(null);
   const [notice, setNotice] = reactExports.useState(null);
-  const [generation, setGeneration] = reactExports.useState(0);
   const [answers, setAnswers] = reactExports.useState(0);
-  const load = props.load ?? fetchEffectReviews;
-  reactExports.useEffect(() => {
-    let alive = true;
-    let timer;
-    const tick = async () => {
-      try {
-        const next = await load();
-        if (!alive) return;
-        setReviews(next);
-        setError(null);
-        timer = setTimeout(() => void tick(), POLL_MS);
-      } catch (failure2) {
-        if (alive) setError(failure2 instanceof Error ? failure2.message : "Effect reviews could not be loaded.");
-      }
-    };
-    void tick();
-    return () => {
-      alive = false;
-      if (timer !== void 0) clearTimeout(timer);
-    };
-  }, [load, generation]);
+  const refreshKey = props.refreshKey ?? 0;
+  const { failing } = usePanelLoad(props.load ?? fetchEffectReviews, setReviews, { everyMs: POLL_MS, refreshKey });
   function answered(reviewId, message) {
     setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
     setNotice(message);
     setAnswers((value) => value + 1);
   }
-  const decisions = /* @__PURE__ */ jsxRuntimeExports.jsx(EffectDecisionsPanel, { approvalGate: props.approvalGate, refreshKey: answers });
-  if (reviews.length === 0 && error == null && notice == null) return decisions;
+  const decisions = /* @__PURE__ */ jsxRuntimeExports.jsx(EffectDecisionsPanel, { approvalGate: props.approvalGate, refreshKey: answers + refreshKey });
+  if (reviews.length === 0 && !failing && notice == null) return decisions;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-reviews-title", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-reviews-title", className: "text-lg font-semibold text-brand-dark", children: "Effects waiting for you" }),
       notice ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: "text-sm text-brand-dark", children: notice }) : null,
-      error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
-      ] }) : null,
+      failing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-brand-dark", children: "Waiting effects could not be loaded. Guard keeps trying." }) : null,
       reviews.map((review) => /* @__PURE__ */ jsxRuntimeExports.jsx(
         EffectReviewCard,
         {
@@ -49207,23 +49210,8 @@ function ruleSentence(rule2) {
 }
 function EffectPolicyPanel(props) {
   const [view, setView] = reactExports.useState(props.initial ?? null);
-  const [error, setError] = reactExports.useState(null);
-  const [generation, setGeneration] = reactExports.useState(0);
-  const load = props.load ?? fetchEffectPolicy;
-  reactExports.useEffect(() => {
-    let alive = true;
-    load().then((next) => {
-      if (!alive) return;
-      setView(next);
-      setError(null);
-    }, (failure2) => {
-      if (alive) setError(failure2 instanceof Error ? failure2.message : "The effect policy could not be loaded.");
-    });
-    return () => {
-      alive = false;
-    };
-  }, [load, generation]);
-  if (error == null && (view == null || view.state === "none")) return null;
+  const { failing } = usePanelLoad(props.load ?? fetchEffectPolicy, setView, { refreshKey: props.refreshKey });
+  if (!failing && (view == null || view.state === "none")) return null;
   const changed = view?.classes.filter((item) => item.outcome != null && item.outcome !== item.default) ?? [];
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "space-y-3", "aria-labelledby": "effect-policy-title", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "effect-policy-title", className: "text-lg font-semibold text-brand-dark", children: "Your effect rules" }),
@@ -49234,10 +49222,7 @@ function EffectPolicyPanel(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "font-mono text-xs", children: "hol-guard effects policy" }),
       " prints the same view."
     ] }),
-    error ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { role: "alert", className: "flex flex-wrap items-center gap-3 text-sm text-brand-dark", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: error }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setGeneration((value) => value + 1), children: "Try again" })
-    ] }) : null,
+    failing ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm text-brand-dark", children: "Your effect rules could not be loaded. Guard keeps trying." }) : null,
     view?.state === "invalid" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "max-w-prose text-sm leading-6 text-brand-dark", children: [
       "The policy file does not load (",
       view.error ?? "unknown error",
@@ -49606,6 +49591,27 @@ function RuntimeGate(props) {
     }
   );
 }
+function createReturnCounter() {
+  let away = false;
+  let returns = 0;
+  return (reach) => {
+    if (reach === "error") away = true;
+    if (reach === "ready" && away) {
+      away = false;
+      returns += 1;
+    }
+    return returns;
+  };
+}
+function useGuardReturns(reach) {
+  const [returns, setReturns] = reactExports.useState(0);
+  const counter = reactExports.useRef(null);
+  counter.current ??= createReturnCounter();
+  reactExports.useEffect(() => {
+    if (counter.current) setReturns(counter.current(reach));
+  }, [reach]);
+  return returns;
+}
 const STATUS_COPY = {
   pending: "Approve this in the YID app with your face scan.",
   approved: "Approved in the YID app. Verifying the receipt…",
@@ -49671,7 +49677,7 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-kfjEr9-b.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-ChJl5Ucg.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-B0lfdz7E.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-WeKyS5N7.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
 const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DM0w-HNc.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CDKplF0H.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
@@ -49881,6 +49887,7 @@ function App() {
   const [detailRefreshKey, setDetailRefreshKey] = reactExports.useState(0);
   const [receipts, setReceipts] = reactExports.useState({ kind: "loading" });
   const [runtime2, setRuntime] = reactExports.useState({ kind: "loading" });
+  const guardReturns = useGuardReturns(runtime2.kind);
   const [runtimeOrder] = reactExports.useState(createAnswerOrder);
   const [queueOrder] = reactExports.useState(createAnswerOrder);
   const [policies, setPolicies] = reactExports.useState({ kind: "loading" });
@@ -50090,7 +50097,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, guardReturns]);
   reactExports.useEffect(() => {
     let cancelled = false;
     let latest = 0;
@@ -50163,7 +50170,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, guardReturns]);
   reactExports.useEffect(() => {
     if (view !== "fleet") {
       return;
@@ -50185,7 +50192,7 @@ function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, guardReturns]);
   const handleOpenInbox = reactExports.useCallback(() => navigate("/inbox"), []);
   const handleOpenFleet = reactExports.useCallback(() => navigate(PROTECT_ROUTE), []);
   const handleOpenEvidence = reactExports.useCallback(() => navigate("/evidence"), []);
@@ -50618,8 +50625,8 @@ function App() {
         ] }),
         homeContent: /* @__PURE__ */ jsxRuntimeExports.jsxs(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: runtime2.kind === "error" ? "hidden" : "contents", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, {})
+            /* @__PURE__ */ jsxRuntimeExports.jsx(EffectReviewsPanel, { approvalGate, refreshKey: guardReturns }),
+            /* @__PURE__ */ jsxRuntimeExports.jsx(EffectPolicyPanel, { refreshKey: guardReturns })
           ] }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             HomeWorkspace,
@@ -50665,21 +50672,39 @@ function App() {
         onRepair: handleRepair,
         onGuardReconnected: handleRetry,
         onClearEvidence: handleClearEvidence,
-        fleetContent: runtime2.kind === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
-          FleetWorkspace,
+        fleetContent: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          RuntimeGate,
           {
-            runtime: runtime2.snapshot,
-            policies: policies.kind === "ready" ? policies.items : [],
-            inventory,
-            onConnectHarness: handleConnectHarness,
-            onTestHarness: handleTestHarness,
-            onRepairHarness: handleRepairHarness,
-            onRepairProtection: handleRepairProtection,
-            onOpenAppDetail: handleOpenAppDetail,
-            onRuntimeRefresh: refreshStateWithoutResult
+            runtime: runtime2,
+            loading: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}),
+            onReconnectSession: handleReconnectSession,
+            onRefreshRuntime: refreshHubRuntime,
+            children: (snapshot) => /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+              FleetWorkspace,
+              {
+                runtime: snapshot,
+                policies: policies.kind === "ready" ? policies.items : [],
+                inventory,
+                onConnectHarness: handleConnectHarness,
+                onTestHarness: handleTestHarness,
+                onRepairHarness: handleRepairHarness,
+                onRepairProtection: handleRepairProtection,
+                onOpenAppDetail: handleOpenAppDetail,
+                onRuntimeRefresh: refreshStateWithoutResult
+              }
+            ) })
           }
-        ) }) : null,
-        appDetailContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: appDetailContent }) }),
+        ),
+        appDetailContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          RuntimeGate,
+          {
+            runtime: runtime2,
+            loading: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}),
+            onReconnectSession: handleReconnectSession,
+            onRefreshRuntime: refreshHubRuntime,
+            children: () => appDetailContent
+          }
+        ) }) }),
         extensionsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: browserConnect ? /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserConnectPage, { target: browserConnect, onNavigate: navigate }, browserConnectPath(browserConnect)) : /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsWorkspace, { runtime: runtime2.kind === "ready" ? runtime2.snapshot : null, onRefreshRuntime: refreshStateAfterAction, onNavigate: navigate }) }) }),
         protectionRepairContent: /* @__PURE__ */ jsxRuntimeExports.jsx(ErrorBoundary, { onReset: handleGoHome, children: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(ProtectionRepairPage, { onNavigate: navigate }) }) }),
         settingsContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -50732,7 +50757,16 @@ function App() {
             ) })
           }
         ),
-        policyContent,
+        policyContent: /* @__PURE__ */ jsxRuntimeExports.jsx(
+          RuntimeGate,
+          {
+            runtime: runtime2,
+            loading: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}),
+            onReconnectSession: handleReconnectSession,
+            onRefreshRuntime: refreshHubRuntime,
+            children: () => policyContent
+          }
+        ),
         releasesContent: view === "releases" ? /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(ReleasesWorkspace, { installedVersion: guardVersion }) }) : null,
         aboutContent: /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx(LazyFallback, {}), children: /* @__PURE__ */ jsxRuntimeExports.jsx(AboutWorkspace, { runtimeSummary: runtime2.kind === "ready" ? {
           // TODO: GuardRuntimeSnapshot does not yet expose guard_version or protected_app_count.

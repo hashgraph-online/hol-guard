@@ -87,6 +87,13 @@ function ContextHomeStatus({ onOpenSettings }) {
     }, status.job ? 1e3 : 1e4);
     return () => window.clearTimeout(timer);
   }, [refresh, status]);
+  reactExports.useEffect(() => {
+    if (!error || loading || stopping) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 1e4);
+    return () => window.clearInterval(timer);
+  }, [error, loading, refresh, stopping]);
   async function stop() {
     if (pendingStop.current) return;
     pendingStop.current = true;

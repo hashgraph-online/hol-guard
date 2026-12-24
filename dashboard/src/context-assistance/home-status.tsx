@@ -97,6 +97,13 @@ export function ContextHomeStatus({ onOpenSettings }: { onOpenSettings: () => vo
     return () => window.clearTimeout(timer);
   }, [refresh, status]);
 
+  // A status that could not be read is read again without a click.
+  useEffect(() => {
+    if (!error || loading || stopping) return;
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 10_000);
+    return () => window.clearInterval(timer);
+  }, [error, loading, refresh, stopping]);
+
   async function stop() {
     if (pendingStop.current) return;
     pendingStop.current = true;

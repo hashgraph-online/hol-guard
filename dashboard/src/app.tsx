@@ -43,6 +43,7 @@ import { commitDashboardLocation, useDashboardPathname } from "./dashboard-locat
 import { browserConnectPath, parseBrowserConnectPath } from "./browser-connect/browser-connect-api";
 import { openRecoveryView } from "./service-recovery";
 import { RuntimeGate } from "./runtime-error-state";
+import { useGuardReturns } from "./use-guard-returns";
 
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => import("./swarm/swarm-workspace").then((m) => ({ default: m.SwarmWorkspace })));
@@ -342,6 +343,7 @@ export function App() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [receipts, setReceipts] = useState<ReceiptsState>({ kind: "loading" });
   const [runtime, setRuntime] = useState<RuntimeState>({ kind: "loading" });
+  const guardReturns = useGuardReturns(runtime.kind);
   // Some requests answer only one of the two, so each keeps its own order.
   const [runtimeOrder] = useState(createAnswerOrder);
   const [queueOrder] = useState(createAnswerOrder);
@@ -573,7 +575,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, guardReturns]);
 
   useEffect(() => {
     let cancelled = false;
@@ -663,7 +665,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, guardReturns]);
 
   useEffect(() => {
     if (view !== "fleet") {
@@ -688,7 +690,7 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [view]);
+  }, [view, guardReturns]);
 
   const handleOpenInbox = useCallback(() => navigate("/inbox"), []);
   const handleOpenFleet = useCallback(() => navigate(PROTECT_ROUTE), []);
@@ -1190,8 +1192,8 @@ export function App() {
           {/* The reconnect card below speaks for these while Guard is away. They stay
               mounted, so an answer that is still saving can report how it ended. */}
           <div className={runtime.kind === "error" ? "hidden" : "contents"}>
-            <EffectReviewsPanel approvalGate={approvalGate} />
-            <EffectPolicyPanel />
+            <EffectReviewsPanel approvalGate={approvalGate} refreshKey={guardReturns} />
+            <EffectPolicyPanel refreshKey={guardReturns} />
           </div>
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
@@ -1234,26 +1236,40 @@ export function App() {
       onGuardReconnected={handleRetry}
       onClearEvidence={handleClearEvidence}
       fleetContent={
-        runtime.kind === "ready" ? (
-          <Suspense fallback={<LazyFallback />}>
-            <FleetWorkspace
-              runtime={runtime.snapshot}
-              policies={policies.kind === "ready" ? policies.items : []}
-              inventory={inventory}
-              onConnectHarness={handleConnectHarness}
-              onTestHarness={handleTestHarness}
-              onRepairHarness={handleRepairHarness}
-              onRepairProtection={handleRepairProtection}
-              onOpenAppDetail={handleOpenAppDetail}
-              onRuntimeRefresh={refreshStateWithoutResult}
-            />
-          </Suspense>
-        ) : null
+        <RuntimeGate
+          runtime={runtime}
+          loading={<LazyFallback />}
+          onReconnectSession={handleReconnectSession}
+          onRefreshRuntime={refreshHubRuntime}
+        >
+          {(snapshot) => (
+            <Suspense fallback={<LazyFallback />}>
+              <FleetWorkspace
+                runtime={snapshot}
+                policies={policies.kind === "ready" ? policies.items : []}
+                inventory={inventory}
+                onConnectHarness={handleConnectHarness}
+                onTestHarness={handleTestHarness}
+                onRepairHarness={handleRepairHarness}
+                onRepairProtection={handleRepairProtection}
+                onOpenAppDetail={handleOpenAppDetail}
+                onRuntimeRefresh={refreshStateWithoutResult}
+              />
+            </Suspense>
+          )}
+        </RuntimeGate>
       }
       appDetailContent={
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
-            {appDetailContent}
+            <RuntimeGate
+              runtime={runtime}
+              loading={<LazyFallback />}
+              onReconnectSession={handleReconnectSession}
+              onRefreshRuntime={refreshHubRuntime}
+            >
+              {() => appDetailContent}
+            </RuntimeGate>
           </Suspense>
         </ErrorBoundary>
       }
@@ -1321,7 +1337,16 @@ export function App() {
           )}
         </RuntimeGate>
       }
-      policyContent={policyContent}
+      policyContent={
+        <RuntimeGate
+          runtime={runtime}
+          loading={<LazyFallback />}
+          onReconnectSession={handleReconnectSession}
+          onRefreshRuntime={refreshHubRuntime}
+        >
+          {() => policyContent}
+        </RuntimeGate>
+      }
       releasesContent={
         view === "releases" ? (
           <Suspense fallback={<LazyFallback />}>

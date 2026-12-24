@@ -1,4 +1,14 @@
+import { readFileSync } from "node:fs";
+
 import { expect, test, type Page } from "@playwright/test";
+
+import {
+  defaultSettingsPayload,
+  emptyInventoryPayload,
+  emptyPoliciesPayload,
+  emptyReceiptsPayload,
+  freeStateSnapshot,
+} from "./fixture-states";
 
 const DAEMON = "guardDaemon=http://127.0.0.1:4781";
 
@@ -11,6 +21,43 @@ async function mountOfflineDashboard(page: Page, desktopEmbedded = false): Promi
   await page.goto(`/?${DAEMON}${desktopEmbedded ? "&desktop_embed=1" : ""}`);
   await expect(page.getByTestId("service-recovery-panel")).toBeVisible();
   return requestedPaths;
+}
+
+const savedAnswer = {
+  decisionId: "decision-1", choice: "always-allow", effectClass: "saved-answer-class",
+  effectKey: "b".repeat(64), effectDigest: null, createdAt: "2026-01-01T00:00:00Z",
+};
+
+const cigarStatus = JSON.parse(readFileSync(
+  new URL("../src/context-assistance/fixtures/intent-state.json", import.meta.url), "utf8",
+)).native_test.ready_observation;
+
+/** A Guard with one saved effect answer, unreachable for as long as `away` says so. */
+async function routeGuard(page: Page, away: () => boolean): Promise<void> {
+  const answers: [string, unknown][] = [
+    ["/initialize", { auth_token: "e2e-recovery-token" }],
+    ["/runtime", freeStateSnapshot],
+    ["/requests", { items: [], next_cursor: null, total_pending_count: 0, total_count: 0, status: "pending" }],
+    ["/receipts", emptyReceiptsPayload],
+    ["/policy", emptyPoliciesPayload],
+    ["/settings", defaultSettingsPayload],
+    ["/inventory", emptyInventoryPayload],
+    ["/effects/reviews", { reviews: [] }],
+    ["/effects/decisions", { decisions: [savedAnswer] }],
+  ];
+  let cigarReads = 0;
+  await page.route("**/v1/**", async (route) => {
+    if (away()) return route.abort();
+    const { pathname } = new URL(route.request().url());
+    if (pathname.endsWith("/context-assistance")) {
+      // The first read after the outage still fails, as it can while Guard starts.
+      cigarReads += 1;
+      if (cigarReads === 1) return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(cigarStatus) });
+    }
+    const body = answers.find(([ending]) => pathname.endsWith(ending))?.[1] ?? {};
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+  });
 }
 
 test("browser-only recovery shows local steps without a dead-service restart action", async ({ page }) => {
@@ -81,4 +128,28 @@ test("host-injected native capability performs one visible handoff and does not 
   await openRecovery.click();
   await expect.poll(() => handoffPath).toBe("/__hol_guard_recovery__");
   expect(requestedPaths.every((pathname) => !pathname.includes("recovery"))).toBe(true);
+});
+
+for (const [name, path] of [["Protect", "/protect"], ["Rules", "/policy"], ["App details", "/apps/codex"]]) {
+  test(`${name} says that Guard is away instead of showing an empty page`, async ({ page }) => {
+    await page.route("**/v1/**", (route) => route.abort());
+    await page.goto(`${path}?${DAEMON}`);
+    await expect(page.getByTestId("service-recovery-panel")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
+  });
+}
+
+test("Home clears every load error by itself once Guard is back", async ({ page }) => {
+  test.setTimeout(90_000);
+  let away = true;
+  await routeGuard(page, () => away);
+  await page.goto(`/?${DAEMON}`);
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+
+  away = false;
+  await expect(page.getByTestId("service-recovery-panel")).toHaveCount(0, { timeout: 35_000 });
+  // Well before the panels' own next try, which can be 30 seconds away.
+  await expect(page.getByText("saved-answer-class")).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByText(/Failed to fetch|could not be loaded/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0, { timeout: 20_000 });
 });
