@@ -7,8 +7,7 @@
 //! itself as the blocker; a walk that cannot be bounded fails it outright.
 
 use super::search_pattern_clearance::PatternClearance;
-use super::search_scope_budget::charged_include_walk;
-use super::search_scope_budget::{entry_allowance, MAX_NAME_SCOPE_ENTRIES, MAX_SCOPE_ENTRIES};
+use super::search_scope_budget::{entry_allowance, MAX_SCOPE_ENTRIES};
 use super::search_scope_filter::{Override, SearchFilter};
 use super::search_scope_ignore::{
     holds_custom_ignore_file, is_ignored, link_ignored, load_custom_rules, load_ignore_file,
@@ -156,181 +155,14 @@ struct PendingDirectory {
     beyond: bool,
 }
 
-/// No link out of the root is proven.
-fn no_link(_: &Path, _: &Path) -> bool {
-    false
-}
-
-/// Walks the modeled search scope. With `names`, the walk models a names-only
-/// listing: sensitive names are fine, but every link it walks must resolve
-/// inside `root`. When a sensitive file fails the proof, `blocker` names it.
-pub(super) fn walk_scope(
-    root: &Path,
-    filter: &SearchFilter,
-    ignores: Ignores,
-    names: bool,
-    home: Option<&str>,
-    blocker: &mut Option<PathBuf>,
-) -> Result<(), ScopeUnproven> {
-    walk_scope_with(root, filter, ignores, names, &no_link, home, blocker, None)
-}
-
-/// [`walk_scope`] for ripgrep's inclusion globs, which also stops at `stop`.
-pub(super) fn walk_rg_glob_scope(
-    root: &Path,
-    filter: &SearchFilter,
-    home: Option<&str>,
-    listing: bool,
-    stop: Option<Instant>,
-) -> Result<(), ScopeUnproven> {
-    walk_scope_inner(
-        root,
-        filter,
-        Ignores::RipgrepGlob,
-        false,
-        &|_, _| false,
-        None,
-        listing,
-        home,
-        &mut None,
-        None,
-        stop,
-    )
-}
-
-/// [`walk_scope`] for a grep include, under the entry count and the wall
-/// clock such a reading is allowed. Nothing is ignored: `grep` reads no
-/// ignore file.
-pub(super) fn walk_include_scope(
-    root: &Path,
-    filter: &SearchFilter,
-    home: Option<&str>,
-    budget: Instant,
-) -> Result<(), ScopeUnproven> {
-    walk_scope_inner(
-        root,
-        filter,
-        Ignores::None,
-        false,
-        &|_, _| false,
-        None,
-        false,
-        home,
-        &mut None,
-        Some(MAX_INCLUDE_SCOPE_ENTRIES),
-        Some(budget),
-    )
-}
-
-/// [`walk_include_scope`], answered once per evaluation for a given root,
-/// glob set and home.
-///
-/// `globs` names the same files the caller built `filter` from; it is the
-/// spelling this evaluation remembers the answer under.
-pub(super) fn include_scope_proven(
-    root: &Path,
-    globs: &[&str],
-    filter: &SearchFilter,
-    home: Option<&str>,
-) -> bool {
-    let key = (
-        root.to_path_buf(),
-        globs.join("\u{0}"),
-        home.map(str::to_owned),
-    );
-    // The budget's own answers last one evaluation entry. A proof stands for
-    // the whole submission: the envelope passes and floors that re-read the
-    // command outside that entry ask the same tree, and walking it again for
-    // each of them is what ran the hook's decision budget out.
-    let proof = format!("include-walk\0{:?}\0{}\0{:?}", key.0, key.1, key.2);
-    super::search::memoized_proof(proof, || {
-        charged_include_walk(key, |deadline| {
-            #[cfg(test)]
-            super::search::count_walk("include-walk", root);
-            walk_include_scope(root, filter, home, deadline).is_ok()
-        })
-    })
-}
-
-/// A content walk where a sensitive file `clearance` proves the pattern
-/// cannot match is not a blocker.
-/// Under the hook's clock the clock ends it, as unproven; with none, a lower count does.
-pub(super) fn walk_scope_cleared(
-    root: &Path,
-    filter: &SearchFilter,
-    ignores: Ignores,
-    clearance: Option<&PatternClearance>,
-    home: Option<&str>,
-    blocker: &mut Option<PathBuf>,
-) -> Result<(), ScopeUnproven> {
-    let stop = super::search_scope_budget::submission_walk_stop();
-    walk_scope_inner(
-        root,
-        filter,
-        ignores,
-        false,
-        &|_, _| false,
-        clearance,
-        false,
-        home,
-        blocker,
-        stop.map(|_| MAX_NAME_SCOPE_ENTRIES),
-        stop,
-    )
-}
-
-/// The unfiltered walk for a host that prints names only, such as Claude
-/// `Glob` or Oh My Pi `glob`. A sensitive file still fails the proof, but a
-/// committed `Secret` manifest is held only for the values it declares, and a
-/// listing prints none of them.
-pub(super) fn walk_listing_scope(
-    root: &Path,
-    filter: &SearchFilter,
-    home: Option<&str>,
-    stop: Option<Instant>,
-) -> Result<(), ScopeUnproven> {
-    walk_scope_inner(
-        root,
-        filter,
-        Ignores::None,
-        false,
-        &|_, _| false,
-        None,
-        true,
-        home,
-        &mut None,
-        None,
-        stop,
-    )
-}
-
-/// [`walk_scope`], where a names-only walk also accepts a link out of `root`
-/// that `outside_link` proves from the link and its canonical target.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn walk_scope_with(
-    root: &Path,
-    filter: &SearchFilter,
-    ignores: Ignores,
-    names: bool,
-    outside_link: &dyn Fn(&Path, &Path) -> bool,
-    home: Option<&str>,
-    blocker: &mut Option<PathBuf>,
-    stop: Option<Instant>,
-) -> Result<(), ScopeUnproven> {
-    walk_scope_inner(
-        root,
-        filter,
-        ignores,
-        names,
-        outside_link,
-        None,
-        false,
-        home,
-        blocker,
-        None,
-        stop,
-    )
-}
+#[path = "search_scope_walk_entry.rs"]
+mod entry;
+#[cfg(test)]
+pub(super) use entry::walk_include_scope;
+pub(super) use entry::{
+    include_scope_proven, walk_listing_scope, walk_rg_glob_scope, walk_scope, walk_scope_cleared,
+    walk_scope_with,
+};
 
 #[allow(clippy::too_many_arguments)]
 fn walk_scope_inner(

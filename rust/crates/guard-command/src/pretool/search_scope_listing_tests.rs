@@ -195,7 +195,21 @@ fn an_expired_cache_hit_and_last_metadata_never_return_a_listing() {
         assert_eq!(checks.get(), 4);
         // A later read needs all entries, including a newly added one.
         std::fs::write(scratch.0.join("b.ts"), "").unwrap();
-        assert_eq!(read_listing(&scratch.0, 10, None).unwrap().len(), 2);
+        let warm = read_listing(&scratch.0, 10, None).unwrap();
+        assert_eq!(warm.len(), 2);
+        let cached = read_listing(&scratch.0, 10, None).unwrap();
+        assert!(Rc::ptr_eq(&warm, &cached), "the second read must hit this cache");
+
+        // The first clock check permits the lookup. The second is the check
+        // after finding the complete cached listing, not the initial guard.
+        let cache_checks = std::cell::Cell::new(0);
+        assert!(read_listing_with_clock(&scratch.0, 10, || {
+            cache_checks.set(cache_checks.get() + 1);
+            cache_checks.get() >= 2
+        })
+        .is_none());
+        assert_eq!(cache_checks.get(), 2);
+        assert!(Rc::ptr_eq(&warm, &read_listing(&scratch.0, 10, None).unwrap()));
         assert!(read_listing(&scratch.0, 10, Some(std::time::Instant::now())).is_none());
     });
 }
