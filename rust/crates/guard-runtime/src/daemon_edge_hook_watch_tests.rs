@@ -6,7 +6,7 @@ use serde_json::{json, Map, Value};
 
 use super::super::admission::{MISSING_WORKDIR_CODE, PAYLOAD_REFERENCE_KEY};
 use super::super::{Hook, NativeReads, ReadConfig};
-use super::{goes_on, may_be_held, unless_watched};
+use super::{goes_on, may_be_held, passing_code, unless_watched};
 use crate::hook_watch_posture::tests::sign_postures;
 use crate::package_authority_config::HOME_CONFIG_FILENAME;
 
@@ -129,14 +129,92 @@ fn both_the_signed_posture_and_the_settings_must_say_watch() {
     assert!(refused(&unsigned.path));
 }
 
+/// What the user or the agent can do about Guard itself is said in the
+/// refusal: Claude Code's answer allows or explains a recovery command, and
+/// Codex's bridge reads the code to let the command run.
 #[test]
-fn an_answer_that_lets_a_recovery_command_run_is_kept() {
+fn a_recovery_command_keeps_its_answer() {
     let home = watched();
-    let answer = |decision: &str| json!({"hookSpecificOutput": {"permissionDecision": decision}});
-    let call = hook("Bash", json!({"command": "hol-guard daemon repair"}));
-    let reply = |refused| unless_watched(&home.path, "claude-code", &call, NOT_READY, refused);
-    assert_eq!(reply(answer("allow")), answer("allow"));
-    assert_eq!(reply(answer("deny")), json!({}));
+    for harness in ["claude-code", "codex"] {
+        for decision in ["allow", "deny"] {
+            let answer = json!({"hookSpecificOutput": {"permissionDecision": decision}});
+            let reply = |command: &str| {
+                let call = hook("Bash", json!({"command": command}));
+                let refused = (NOT_READY, answer.clone());
+                unless_watched(&home.path, harness, "PreToolUse", &call, refused)
+            };
+            for command in [
+                "hol-guard daemon repair",
+                "/somewhere/else/bin/hol-guard daemon repair",
+            ] {
+                assert_eq!(reply(command), answer, "{harness} {command}");
+            }
+            assert_eq!(reply("ls src"), json!({}), "{harness}");
+        }
+    }
+}
+
+/// One code covers every failure to publish the policy. The ones whose reason
+/// asks for a repair stay visible.
+#[test]
+fn a_failure_that_needs_a_repair_stays_refused() {
+    let failed = |last_error: Value, streak: u64| {
+        json!({
+            "reason": "HOL Guard could not prepare the native policy safely.",
+            "reason_code": NOT_READY,
+            "policy_failure": {"last_error": last_error, "resident_failure_streak": streak},
+        })
+    };
+    for (last_error, streak) in [
+        (json!("native_command_program_binding_mismatch"), 0),
+        (json!("native_client_timed_out"), 4),
+        (json!("native_resident_start_in_progress"), 9),
+    ] {
+        assert_eq!(passing_code(&failed(last_error, streak)), "");
+    }
+    for (last_error, streak) in [
+        (Value::Null, 0),
+        (json!("native_approval_authority_busy"), 9),
+        (json!("native_policy_snapshot_resident_changed"), 0),
+        (json!("native_client_timed_out"), 3),
+    ] {
+        assert_eq!(passing_code(&failed(last_error, streak)), NOT_READY);
+    }
+    let plain = json!({"reason": "Busy.", "reason_code": "native_approval_authority_busy"});
+    assert_eq!(passing_code(&plain), "native_approval_authority_busy");
+    assert_eq!(passing_code(&json!({})), "");
+}
+
+/// A hook may name its event under several keys. The answer names the event of
+/// two of them, the review of all.
+#[test]
+fn every_name_of_the_event_must_be_a_tool_call() {
+    let home = watched();
+    let refused = json!({"hookSpecificOutput": {"permissionDecision": "deny"}});
+    let reply = |named: Value| {
+        let mut call = hook("Bash", json!({"command": "ls src"}));
+        call.remove("hook_event_name");
+        call.extend(named.as_object().unwrap().clone());
+        let event = crate::hook_payload_facts_op::runtime_event(&call);
+        let refused = (NOT_READY, refused.clone());
+        unless_watched(&home.path, "claude-code", &event, &call, refused)
+    };
+    for named in [
+        json!({}),
+        json!({"eventName": "PreToolUse"}),
+        json!({"hookEventName": "PermissionRequest"}),
+    ] {
+        assert_eq!(reply(named.clone()), json!({}), "{named}");
+    }
+    for named in [
+        json!({"eventName": "UserPromptSubmit"}),
+        json!({"hookEventName": "PostToolUse"}),
+        json!({"hook_name": "SessionStart"}),
+        json!({"hookName": "Stop"}),
+        json!({"event": "PreToolUse", "hook_event_name": "PostToolUse"}),
+    ] {
+        assert_eq!(reply(named.clone()), refused, "{named}");
+    }
 }
 
 /// The user can stop or pause an agent's browser, and that holds in Watch.
@@ -146,7 +224,8 @@ fn a_browser_call_waits_for_its_review() {
     let refused = || json!({"hookSpecificOutput": {"permissionDecision": "deny"}});
     let page = json!({"url": "https://example.com/"});
     let reply = |call: &Map<String, Value>| {
-        unless_watched(&home.path, "claude-code", call, NOT_READY, refused())
+        let refused = (NOT_READY, refused());
+        unless_watched(&home.path, "claude-code", "PreToolUse", call, refused)
     };
     let browser = hook("mcp__playwright__browser_navigate", page);
     assert_eq!(reply(&browser), refused());

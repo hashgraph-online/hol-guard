@@ -365,7 +365,7 @@ impl Hook<'_> {
         let starting = self.reads.starting();
         let own_home = Path::new(&self.config.guard_home);
         let unless_watched = |code: &str, refused: Value| {
-            watch::unless_watched(own_home, &reply_harness, &payload, code, refused)
+            watch::unless_watched(own_home, &reply_harness, &event, &payload, (code, refused))
         };
         let fail = |reason: &str, code: &str| {
             let reason = startup_reason(starting, reason, code);
@@ -501,7 +501,7 @@ impl Hook<'_> {
                 return over_capacity(hook_scheduler::DEADLINE_EXHAUSTED);
             }
             let reply = prepare_refusal(&reply_harness, &reply_event, refused, &payload, starting);
-            let code = refusal(refused).map_or("", |(_, code)| code);
+            let code = watch::passing_code(refused);
             return reply.map_or_else(unavailable, |reply| unless_watched(code, reply));
         }
         if let Some(answer) = self.lifecycle(&reply_harness, &event, &payload, expires) {

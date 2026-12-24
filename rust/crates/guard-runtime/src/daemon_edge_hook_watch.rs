@@ -14,10 +14,12 @@ use guard_command::harness_identity::canonical_harness_id;
 use guard_command::supply_chain_package_eval::ConfigLoaderApi;
 use serde_json::{json, Map, Value};
 
-use super::envelopes::STARTUP_TRANSIENT_CODES;
+use super::envelopes::{refusal, STARTUP_TRANSIENT_CODES};
 use super::{payload_reference, reply_event};
+use crate::codex_hook_bridge::recovery::daemon_recovery;
 use crate::guard_config_harness::effective_map;
 use crate::hook_fail_closed_envelopes::{contract, event_kind};
+use crate::hook_policy_admission_op::needs_repair;
 use crate::hook_watch_posture::harness_in_watch;
 use crate::package_authority_config::ResidentConfigLoader;
 
@@ -26,24 +28,50 @@ use crate::package_authority_config::ResidentConfigLoader;
 const EMPTY_ANSWER_GOES_ON: [&str; 2] = ["claude-code", "codex"];
 
 /// `refused`, or no opinion when Guard only watches `harness` and `code` says
-/// the daemon did not get to review the call. An answer that already lets a
-/// recovery command run stays as it is.
+/// the daemon did not get to review the call. A recovery command keeps its
+/// answer: Claude Code's already allows or explains it, and Codex's bridge
+/// looks for the refusal's code before it lets the command run.
 pub(super) fn unless_watched(
     guard_home: &Path,
     harness: &str,
+    event: &str,
     payload: &Map<String, Value>,
-    code: &str,
-    refused: Value,
+    (code, refused): (&str, Value),
 ) -> Value {
-    let runs = refused["hookSpecificOutput"]["permissionDecision"] == "allow";
-    if !runs
-        && goes_on(guard_home, harness, &reply_event(payload), code)
+    if goes_on(guard_home, harness, event, code)
+        && is_tool_call(&reply_event(payload))
         && !may_be_held(harness, payload)
+        && !is_recovery(payload)
     {
         json!({})
     } else {
         refused
     }
+}
+
+/// The code of `refused`, or none when the refusal asks the user for a repair.
+/// Several faults of the policy publisher share one code, and in Watch the
+/// refusal is the only place that names one waiting does not clear.
+pub(super) fn passing_code(refused: &Value) -> &str {
+    let lasting = refused["policy_failure"]
+        .as_object()
+        .is_some_and(needs_repair);
+    refusal(refused)
+        .filter(|_| !lasting)
+        .map_or("", |(_, code)| code)
+}
+
+/// Whether `payload` runs one of Guard's own recovery commands.
+fn is_recovery(payload: &Map<String, Value>) -> bool {
+    serde_json::to_string(payload).map_or(true, |data| daemon_recovery(&data).is_some())
+}
+
+/// Whether `event` asks about a tool call, before it runs.
+fn is_tool_call(event: &str) -> bool {
+    matches!(
+        event_kind(contract(), event).as_str(),
+        "pre_tool" | "permission"
+    )
 }
 
 /// Whether the call `event` of `harness` goes on after the daemon failed to
@@ -56,10 +84,8 @@ fn goes_on(guard_home: &Path, harness: &str, event: &str, code: &str) -> bool {
     if !EMPTY_ANSWER_GOES_ON.contains(&harness) || !STARTUP_TRANSIENT_CODES.contains(&code) {
         return false;
     }
-    matches!(
-        event_kind(contract(), event).as_str(),
-        "pre_tool" | "permission"
-    ) && harness_in_watch(guard_home, harness)
+    is_tool_call(event)
+        && harness_in_watch(guard_home, harness)
         && set_to_watch(guard_home, harness)
 }
 

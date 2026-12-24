@@ -24,7 +24,8 @@ too; the action has already run, so hiding the text stops nothing.
 In Watch, a Claude Code or Codex tool call also goes on when Guard could not
 review it yet, for example while its service is starting or when a check ran out
 of time. The app's own permission rules still apply. Browser calls wait for
-their review, because a Stop or a Pause holds in Watch. Every other mode keeps
+their review, because a Stop or a Pause holds in Watch. A failure that needs a
+repair is still refused, so that its reason reaches you. Every other mode keeps
 refusing a call that Guard could not review.
 
 The device setting is `blocked_request_mode = "safe-alternative"` (default) or
