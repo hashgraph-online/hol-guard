@@ -78,11 +78,43 @@ fn a_rename_never_replaces_a_file_or_shares_its_names() {
         rename("src/new.ts", "src/newer.ts"),
         rename("src/settings.ts", "src/newer.ts"),
         "*** Add File: src/new.ts\n+a\n".to_owned(),
+        "*** Add File: src/new.ts/index.ts\n+a\n".to_owned(),
         "*** Add File: src/settings.ts\n+a\n".to_owned(),
         "*** Delete File: src/settings.ts\n".to_owned(),
     ] {
         assert!(!allowed(&fixture, &[&first, &second]), "{second}");
         assert!(!allowed(&fixture, &[&second, &first]), "{second}");
+    }
+}
+
+#[test]
+fn a_rename_needs_no_folder_another_header_turns_into_a_file() {
+    let fixture = fixture();
+    let moved = rename("src/settings.ts", "lib/config/options.ts");
+    for (blocker, clear) in [
+        ("lib", "lib.ts"),
+        ("lib/config", "lib/config.ts"),
+        ("LIB/config", "lib/other/a.ts"),
+    ] {
+        let [blocker, clear] = [blocker, clear].map(|name| format!("*** Add File: {name}\n+a\n"));
+        assert!(allowed(&fixture, &[&blocker]), "{blocker}");
+        assert!(!allowed(&fixture, &[&moved, &blocker]), "{blocker}");
+        assert!(!allowed(&fixture, &[&blocker, &moved]), "{blocker}");
+        assert!(allowed(&fixture, &[&moved, &clear]), "{clear}");
+    }
+}
+
+#[test]
+fn a_name_with_anything_after_the_file_name_stays_unproven() {
+    let fixture = fixture();
+    for destination in [
+        "src/new.ts/",
+        "src/new.ts/.",
+        "src/new.ts//",
+        "src/new.ts\\",
+    ] {
+        let section = rename("src/settings.ts", destination);
+        assert!(!allowed(&fixture, &[&section]), "{section}");
     }
 }
 
@@ -132,33 +164,46 @@ fn a_rename_lands_on_an_ordinary_workspace_name_only() {
 }
 
 #[test]
-fn a_rename_never_turns_a_file_into_a_workflow() {
+fn a_rename_never_ends_on_a_workflow() {
     let fixture = fixture();
     write(&fixture, ".github/workflows/test.yml", "on: push\n");
+    write(&fixture, "docs/.github/workflows/sample.yml", "on: push\n");
     write(&fixture, "docs/sample.yml", "on: push\n");
-    for destination in [".github/workflows/new.yml", ".gitlab-ci.yml"] {
-        let section = rename("docs/sample.yml", destination);
-        assert!(!allowed(&fixture, &[&section]), "{section}");
+    for source in [
+        "docs/sample.yml",
+        // Only the files at the root run, so this one may never have run.
+        "docs/.github/workflows/sample.yml",
+        ".github/workflows/test.yml",
+    ] {
+        for destination in [
+            ".github/workflows/new.yml",
+            ".github/./workflows/new.yml",
+            ".github//workflows/new.yml",
+            ".GitHub/Workflows/new.yml",
+            ".gitlab-ci.yml",
+        ] {
+            let section = rename(source, destination);
+            assert!(!allowed(&fixture, &[&section]), "{section}");
+        }
     }
-    let section = rename(".github/workflows/test.yml", ".github/workflows/ci.yml");
-    assert!(allowed(&fixture, &[&section]));
     let section = rename("docs/sample.yml", "docs/example.yml");
     assert!(allowed(&fixture, &[&section]));
 }
 
 #[test]
-fn a_rename_never_turns_a_file_into_a_manifest() {
+fn a_rename_never_ends_on_a_manifest() {
     let fixture = fixture();
     write(&fixture, "template.json", "{\"scripts\": {}}\n");
     write(&fixture, "app/package.json", "{\"scripts\": {}}\n");
-    for destination in ["web/package.json", "web/Package.json"] {
-        let section = rename("template.json", destination);
-        assert!(!allowed(&fixture, &[&section]), "{section}");
+    write(&fixture, "lib/Package.json", "{\"scripts\": {}}\n");
+    for source in ["template.json", "app/package.json", "lib/Package.json"] {
+        for destination in ["web/package.json", "web/Package.json"] {
+            let section = rename(source, destination);
+            assert!(!allowed(&fixture, &[&section]), "{section}");
+        }
     }
-    let section = rename("app/package.json", "web/package.json");
+    let section = rename("template.json", "web/template.json");
     assert!(allowed(&fixture, &[&section]));
-    let section = rename("app/package.json", ".github/workflows/package.yml");
-    assert!(!allowed(&fixture, &[&section]));
 }
 
 #[cfg(unix)]
@@ -174,14 +219,37 @@ fn a_rename_through_a_link_stays_unproven() {
     symlink("nowhere.ts", fixture.workspace.join("src/dangling.ts")).unwrap();
     std::fs::create_dir_all(fixture.workspace.join(".github/workflows")).unwrap();
     symlink(".github/workflows", fixture.workspace.join("flows")).unwrap();
+    // Even a link that stays inside the workspace: Guard's undo record follows
+    // the spelled path, not the link.
+    symlink("src", fixture.workspace.join("inner")).unwrap();
     for (source, destination) in [
         ("linked/notes.md", "src/notes.md"),
         ("src/alias.ts", "src/new.ts"),
         ("src/settings.ts", "src/dangling.ts"),
         ("src/settings.ts", "linked/settings.ts"),
         ("src/settings.ts", "flows/build.yml"),
+        ("inner/settings.ts", "src/new.ts"),
+        ("src/settings.ts", "inner/new.ts"),
+        ("src/settings.ts", "inner/deep/new.ts"),
     ] {
         let section = rename(source, destination);
         assert!(!allowed(&fixture, &[&section]), "{section}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_workspace_reached_through_a_link_keeps_its_renames() {
+    let mut fixture = fixture();
+    let alias = fixture.home.join("alias");
+    std::os::unix::fs::symlink(&fixture.workspace, &alias).unwrap();
+    let real = std::mem::replace(&mut fixture.workspace, alias);
+    for root in [&real, &fixture.workspace.clone()] {
+        let [source, destination] =
+            ["src/settings.ts", "src/options.ts"].map(|name| root.join(name).display().to_string());
+        let section = rename(&source, &destination);
+        assert!(allowed(&fixture, &[&section]), "{section}");
+    }
+    let section = rename("src/settings.ts", "src/options.ts");
+    assert!(allowed(&fixture, &[&section]));
 }

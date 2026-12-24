@@ -6,15 +6,18 @@
 //! so it is held to the rules of both. The old name must be a regular file the
 //! patch could also delete and an agent could also read, so a private file
 //! cannot come back under a harmless name. The new name must be free, inside
-//! the workspace and an ordinary write target, so nothing is replaced.
+//! the workspace and an ordinary write target, so nothing is replaced. Neither
+//! name may run through a link, so the file that moves is the one the patch
+//! spells.
 //!
 //! The moved text itself is not in the patch, and the screens of written text
 //! read only the rows a patch adds. A CI workflow runs with the project's
 //! secrets once it is pushed, and a `package.json` runs its install scripts
-//! for everyone who installs it. So a rename may not turn another file into
-//! either of them.
+//! for everyone who installs it. So a rename that ends on either of them is
+//! always asked about: a copy of the same kind elsewhere in the project may
+//! never have run before.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::super::ci_workflow_writes::ci_workflow_path;
 use super::super::install_script_writes::manifest;
@@ -37,14 +40,16 @@ pub(super) fn routine_renames(patch: &str, home_dir: Option<&str>, cwd: Option<&
     };
     ordinary_targets(&targets, home_dir, cwd, true)
         && renames.iter().all(|(source, destination)| {
+            let paths = [source, destination].map(|name| plain_path(name, cwd, &workspace));
+            let [Some(old), Some(new)] = paths else {
+                return false;
+            };
             deletes_workspace_file(source, &workspace)
                 && bounded_file_read_target(source, home_dir, cwd)
-                && free_workspace_name(destination, &workspace)
-                && [ci_workflow_path, manifest].iter().all(|kind| {
-                    !is_a(*kind, destination, &workspace) || is_a(*kind, source, &workspace)
-                })
-                && named_once(&targets, source, &workspace)
-                && named_once(&targets, destination, &workspace)
+                && free_name(&new)
+                && !runs_later(&new)
+                && apart_from_others(&targets, &old, &workspace)
+                && apart_from_others(&targets, &new, &workspace)
         })
 }
 
@@ -65,38 +70,51 @@ fn renames(patch: &str) -> Option<Vec<(&str, &str)>> {
     (!renames.is_empty()).then_some(renames)
 }
 
-/// Whether nothing at all has this name yet, not even a link, and it lies
-/// inside the workspace once the folders above it are resolved.
-fn free_workspace_name(name: &str, workspace: &Path) -> bool {
-    let joined = workspace.join(name);
-    matches!(joined.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-        && canonical_write_target(&joined).is_some_and(|canonical| canonical.starts_with(workspace))
+/// Whether nothing at all has this name yet, not even a link.
+fn free_name(path: &Path) -> bool {
+    matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
 }
 
-/// Whether the name, or the file it resolves to, is one of this kind. Many
-/// disks ignore case, so the name counts in any.
-fn is_a(kind: fn(&str) -> bool, name: &str, workspace: &Path) -> bool {
-    let named = |name: &str| kind(&name.to_ascii_lowercase());
-    named(name)
-        || canonical_write_target(&workspace.join(name))
-            .is_none_or(|canonical| named(&canonical.to_string_lossy()))
+/// Whether a file of this name is run for others later on. Many disks ignore
+/// case, so the name counts in any.
+fn runs_later(path: &Path) -> bool {
+    let name = path.to_string_lossy().to_ascii_lowercase();
+    ci_workflow_path(&name) || manifest(&name)
 }
 
-/// Whether one header alone names this file. A second one would edit a file
-/// the rename has already taken away or write over the one it has just made.
-/// Names that differ only in case are the same file on many disks.
-fn named_once(targets: &[PatchTarget], name: &str, workspace: &Path) -> bool {
-    let resolved = |name: &str| {
-        canonical_write_target(&workspace.join(name))
-            .map(|path| path.to_string_lossy().to_lowercase())
-    };
-    let Some(own) = resolved(name) else {
-        return false;
-    };
-    let same = targets
+/// The file a name stands for, when the name spells its place below the
+/// workspace exactly: no link on the way, no other case, and nothing after the
+/// file name, where Codex would look for a folder. The workspace folder itself
+/// may be reached through a link.
+fn plain_path(name: &str, cwd: Option<&str>, workspace: &Path) -> Option<PathBuf> {
+    let supplied = Path::new(name);
+    let below = [Path::new(cwd?), workspace]
         .iter()
-        .filter(|target| resolved(&target.path).is_none_or(|other| other == own));
-    same.count() == 1
+        .find_map(|root| supplied.strip_prefix(root).ok())
+        .unwrap_or(supplied);
+    let resolved = canonical_write_target(&workspace.join(name))?;
+    let last = name.rsplit(['/', '\\']).next()?;
+    (below.is_relative()
+        && resolved.starts_with(workspace)
+        && workspace.join(below) == resolved
+        && resolved.file_name().is_some_and(|name| name == last))
+    .then_some(resolved)
+}
+
+/// Whether no other header names this file, a folder above it or a path below
+/// it. A second one would edit a file the rename has already taken away, write
+/// over the one it has just made, or need a folder where a file now lies.
+/// Names that differ only in case are the same on many disks.
+fn apart_from_others(targets: &[PatchTarget], own: &Path, workspace: &Path) -> bool {
+    let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let own = folded(own);
+    let touching = targets.iter().filter(|target| {
+        canonical_write_target(&workspace.join(&target.path)).is_none_or(|other| {
+            let other = folded(&other);
+            other.starts_with(&own) || own.starts_with(&other)
+        })
+    });
+    touching.count() == 1
 }
 
 #[cfg(test)]
