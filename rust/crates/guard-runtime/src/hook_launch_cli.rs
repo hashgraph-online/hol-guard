@@ -15,7 +15,7 @@
 //!   `system_executable` names a Windows System32 program.
 //! - `run_presentation` projects an already-decided display without launching a child.
 //! - `check_survivors` confirms which previously reported POSIX processes have
-//!   exited, and stops the process groups a lost launcher left behind.
+//!   exited. A lost process group has no retained ownership proof.
 //!
 //! The answer is one JSON object on stdout, after the launch lines when the
 //! launcher's environment asks a `launch` for them (`hook_launch_groups`); a failure is `{"error": "..."}`.
@@ -303,9 +303,10 @@ fn answer(request: Request, stop: Arc<AtomicBool>) -> Value {
                 .filter(|pid| survivor_stopped(*pid))
                 .collect();
             json!({
-                // This runtime writes launch lines, so a launch of this same
-                // file that wrote none started nothing.
-                "announces": true,
+                // Announcements still precede spawn, but a later response
+                // cannot attest which executable a previous launch used.
+                "announces": false,
+                "group_recovery_supported": false,
                 "stopped": stopped,
                 "stopped_groups": crate::hook_launch_groups::stop_lost(&groups),
             })

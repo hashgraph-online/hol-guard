@@ -26,6 +26,20 @@ The device setting is `blocked_request_mode = "safe-alternative"` (default) or
 configuration cannot opt the user into prompts. Existing installations with no
 explicit value receive the new default.
 
+## When a local helper loses its launcher
+
+A helper that finishes with a valid result, or a launch that is refused before
+it starts, does not create a new containment failure. If its launcher
+disappears after a possible POSIX child start, however, a process-group number
+does not prove ownership of the child or all its descendants. Guard keeps later
+helper launches refused in that client rather than signalling a possibly
+unrelated process or treating a missing group as proof of cleanup. The user
+must verify that the abandoned helper and its descendants have stopped before
+restarting the affected POSIX client. Normal Guard repair alone may not clear
+the latch in a client that is already running.
+A Windows child confirmed in its launcher's non-breakaway, kill-on-close Job
+Object retains its existing recovery behavior.
+
 ## What runs contained
 
 A command Guard cannot prove safe on its own can still run inside the

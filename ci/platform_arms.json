@@ -2771,14 +2771,6 @@
    "body": "d0cbeaf7a25f"
   },
   {
-   "verdict": "posix-primitive",
-   "note": "Signalling a process group is a Unix primitive. On Windows the launcher's Job Object ends its members when the launcher exits, so there is no group left to stop. The arm answers that nothing was stopped, so a caller holding an unknown survivor keeps refusing further launches.",
-   "file": "rust/crates/guard-runtime/src/hook_launch_groups.rs",
-   "item": "fn stop_group(_: &LostGroup) -> bool",
-   "cfg": "not(unix)",
-   "body": "37f3e711dcb0"
-  },
-  {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",
    "item": "type Liveness",
    "verdict": "windows-equivalent",
