@@ -161,7 +161,7 @@ def native_guard_store_call(
 
     projection = method in _POLICY_PROJECTION_METHODS
     claim_binding = method == "policy_claim_bundle_binding"
-    cloud_cli_status = method == "fleet_posture_state" and "cli_status" in args
+    cloud_cli_status = method == "cloud_cli_status"
     # These read-only methods must not mint the master signing key as a
     # side effect of transport preparation. A lost verifier fails the call.
     if projection or claim_binding:

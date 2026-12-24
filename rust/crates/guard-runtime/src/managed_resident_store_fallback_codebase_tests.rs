@@ -1,4 +1,4 @@
-//! Bind the Codebases compatibility read to the original store request.
+//! Bind foreign-resident isolated read compatibility to the original request.
 
 use super::*;
 
@@ -59,4 +59,50 @@ fn an_older_resident_can_use_the_isolated_codebase_report_without_writing() {
         "waiting to check"
     );
     assert_eq!(data_version(), previous_version);
+}
+
+#[test]
+fn cloud_cli_status_uses_current_snapshot_for_an_older_resident() {
+    use crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_METHOD;
+
+    let home = Home::new("cloud-cli-status");
+    let store = Connection::open(home.0.join("guard.db")).unwrap();
+    store
+        .execute(
+            "insert into sync_state values ('sync_summary', ?, 'now')",
+            [r#"{"synced_at":"then","unrelated":"never-project"}"#],
+        )
+        .unwrap();
+    assert!(method_kind(CLI_STATUS_METHOD) == Some(Kind::Snapshot));
+    let mut request = home.request(CLI_STATUS_METHOD);
+    request["args"] = json!({"managed":false,"generated_at":"now"});
+    let sent: GuardStoreRequestV1 = serde_json::from_value(request.clone()).unwrap();
+    let digest = crate::guard_store_op::request_digest(&sent).unwrap();
+    let payload = serde_json::to_vec(&json!({
+        "operation":"guard_store", "request":request, "deadline_budget_ms":5000
+    }))
+    .unwrap();
+    let mut unknown: Value = serde_json::from_slice(&unknown_method_reply()).unwrap();
+    unknown["request_sha256"] = json!(digest);
+    let refusal = serde_json::to_vec(&unknown).unwrap();
+    let answer = answered(&payload, &refusal, soon()).unwrap();
+    assert_eq!(answer["status"], "ok");
+    assert_eq!(answer["request_sha256"], digest);
+    assert_eq!(answer["outbox_generation"], Value::Null);
+    assert_eq!(answer["payload"]["last_sync_at"], "then");
+    assert_eq!(answer["payload"]["fleet_posture"]["reporting"], "full");
+    assert!(!answer.to_string().contains("never-project"));
+    assert_eq!(
+        store
+            .query_row("select count(*) from sync_state", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+
+    // Nothing except the explicit unknown-method refusal permits a local read.
+    let mut malformed = answer;
+    malformed["payload"] = json!({"opted_out":false});
+    let legacy_success = serde_json::to_vec(&malformed).unwrap();
+    assert!(answered(&payload, &legacy_success, soon()).is_none());
+    assert!(answered(&payload, &refusal, Instant::now()).is_none());
 }

@@ -142,9 +142,7 @@ def test_selected_native_cli_view_is_one_call_and_preserves_display(monkeypatch,
     store = SimpleNamespace(_native_store_call=call)
     config = SimpleNamespace(install_owner="mdm") if managed else None
     payload = build_cloud_status_payload(store, guard_config=config, now=_NOW, fetch_cloud=False)
-    assert calls == [("fleet_posture_state", {"status_projection": True, "cli_status": {
-        "managed": managed, "generated_at": _NOW,
-    }})]
+    assert calls == [("cloud_cli_status", {"managed": managed, "generated_at": _NOW})]
     assert payload["fleet_posture"]["last_sent"] == _PUBLIC_LAST_SENT
     assert payload["fleet_posture"]["reporting"] == ("full" if managed else "minimal")
     assert "cloud_sees" not in payload

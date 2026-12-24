@@ -238,12 +238,7 @@ def test_installed_cloud_cli_status_selects_one_current_snapshot_or_prior_reads(
         patches.setattr(store, "_native_store_call", observe)
         payload = cloud_status.build_cloud_status_payload(store, guard_config=None, now=_STAMP, fetch_cloud=False)
     if kind == "current":
-        assert calls == [
-            (
-                "fleet_posture_state",
-                {"status_projection": True, "cli_status": {"managed": False, "generated_at": _STAMP}},
-            ),
-        ]
+        assert calls == [("cloud_cli_status", {"managed": False, "generated_at": _STAMP})]
     else:
         assert calls == [
             ("fleet_posture_state", {"status_projection": True}),

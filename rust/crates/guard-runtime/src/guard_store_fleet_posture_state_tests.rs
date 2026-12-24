@@ -353,11 +353,8 @@ fn malformed_inputs_are_refused_without_a_write() {
 fn cli_view(connection: &Connection, managed: bool) -> Value {
     call(
         connection,
-        state_method,
-        json!({
-            "status_projection": true,
-            "cli_status": {"managed": managed, "generated_at": NOW},
-        }),
+        cli_status_method,
+        json!({"managed": managed, "generated_at": NOW}),
     )
     .unwrap()
 }
@@ -385,7 +382,11 @@ fn cli_status_combines_old_views_without_transporting_unrelated_rows() {
         "sync_summary",
         r#"{"synced_at":"old-sync","private":"never-project"}"#,
     );
-    put(&connection, "receipt_sync_cursor", r#"{"synced_at":"cursor"}"#);
+    put(
+        &connection,
+        "receipt_sync_cursor",
+        r#"{"synced_at":"cursor"}"#,
+    );
     put(
         &connection,
         "guard_cloud_review_sync_state",
@@ -395,9 +396,13 @@ fn cli_status_combines_old_views_without_transporting_unrelated_rows() {
     for managed in [false, true] {
         let actual = cli_view(&connection, managed);
         let old = call(&connection, state_method, json!({"status_projection":true})).unwrap();
-        let cloud = crate::guard_store_cloud_status_rows::rows_method(&connection).unwrap();
+        let cloud =
+            crate::guard_store_sync_state::cloud_status_rows::rows_method(&connection).unwrap();
         assert_eq!(actual["last_sync_at"], cloud["last_sync_at"]);
-        assert_eq!(actual["fleet_posture"]["last_sent"], old["last_sent_status"]);
+        assert_eq!(
+            actual["fleet_posture"]["last_sent"],
+            old["last_sent_status"]
+        );
         assert_eq!(
             actual["fleet_posture"]["reporting"],
             if managed { "full" } else { "minimal" }
@@ -420,7 +425,10 @@ fn cli_status_combines_old_views_without_transporting_unrelated_rows() {
 
 #[test]
 fn cli_status_requires_the_exact_view_and_runs_inside_one_snapshot() {
-    assert!(crate::guard_store_op::method_is_snapshot_for_test("fleet_posture_state"));
+    assert!(crate::guard_store_op::method_is_snapshot_for_test(
+        "fleet_posture_state"
+    ));
+    assert!(crate::guard_store_op::method_is_snapshot_for_test(CLI_STATUS_METHOD));
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("store.db");
     let reader = Connection::open(&path).unwrap();
@@ -462,21 +470,18 @@ fn cli_status_requires_the_exact_view_and_runs_inside_one_snapshot() {
     let legacy = call(&reader, state_method, json!({"status_projection": true})).unwrap();
     assert!(legacy.get("last_sent_status").is_some());
     for args in [
-        json!({"status_projection": true, "cli_status": null}),
-        json!({"status_projection": true, "cli_status": []}),
-        json!({"status_projection": true, "cli_status": {}}),
-        json!({"status_projection": true, "cli_status": {"managed": null, "generated_at": NOW}}),
-        json!({"status_projection": true, "cli_status": {"managed": false, "generated_at": null}}),
-        json!({"status_projection": null, "cli_status": {"managed": false, "generated_at": NOW}}),
-        json!({"cli_status": {"managed": false, "generated_at": NOW}}),
-        json!({"status_projection": true, "cli_status": {"managed": 1, "generated_at": NOW}}),
-        json!({
-            "status_projection": true,
-            "cli_status": {"managed": false, "generated_at": NOW, "foreign": 1}
-        }),
+        json!({"managed": null, "generated_at": NOW}),
+        json!({"managed": false, "generated_at": null}),
+        json!({"managed": [], "generated_at": NOW}),
+        json!({}),
+        json!({"managed": false}),
+        json!({"generated_at": NOW}),
+        json!({"managed": 1, "generated_at": NOW}),
+        json!({"managed": false, "generated_at": 1}),
+        json!({"managed": false, "generated_at": NOW, "foreign": 1}),
     ] {
         assert_eq!(
-            refusal(call(&reader, state_method, args)),
+            refusal(call(&reader, cli_status_method, args)),
             "invalid_cli_status"
         );
     }

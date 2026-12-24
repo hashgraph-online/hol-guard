@@ -108,8 +108,8 @@ def _native_cloud_cli_status_available() -> bool:
 
 def _native_local_status(store: GuardStore, *, managed: bool, now: str) -> dict[str, object]:
     result = store._native_store_call(
-        "fleet_posture_state",
-        {"status_projection": True, "cli_status": {"managed": managed, "generated_at": now}},
+        "cloud_cli_status",
+        {"managed": managed, "generated_at": now},
     )
     if (
         not isinstance(result, dict)
@@ -134,8 +134,15 @@ def _native_local_status(store: GuardStore, *, managed: bool, now: str) -> dict[
     if last is not None and (
         not isinstance(last, dict)
         or set(last) != {
-            "sent_at", "inventory_mode", "inventory_digest", "inventory_items_tracked",
-            "payload_bytes", "client_version", "tools", "policy_status", "policy_bundle_version",
+            "sent_at",
+            "inventory_mode",
+            "inventory_digest",
+            "inventory_items_tracked",
+            "payload_bytes",
+            "client_version",
+            "tools",
+            "policy_status",
+            "policy_bundle_version",
         }
         or not isinstance(last["tools"], dict)
     ):
