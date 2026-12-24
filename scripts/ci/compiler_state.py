@@ -38,13 +38,13 @@ MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
     "rust/rust-toolchain.toml",
     "scripts/ci/fast_native_runtime.py",
-    "scripts/ci/rustc_retry.py",
     "scripts/ci/source_ids.py",
     ".github/actions/fast-native-runtime/action.yml",
 )
 # The files that choose a build's compiler settings, by the start of its family name.
 RECIPES = {
     "evaluators": NATIVE_RECIPE,
+    "macos-runtime": (*NATIVE_RECIPE, "scripts/ci/darwin_cross.py", "scripts/ci/zig-requirements.txt"),
     "runtime": NATIVE_RECIPE,
     "rust-tests-": (
         *NATIVE_RECIPE,
@@ -63,7 +63,7 @@ RECIPES = {
 }
 # These builds date every file by its content first, see source_ids.py, so Cargo
 # may keep what it recorded about crates that did not change.
-DATED = ("evaluators", "runtime", "runtime-build-tools")
+DATED = ("evaluators", "runtime", "macos-runtime", "macos-runtime-build-tools")
 # Nearly every change rebuilds these, and they are the largest files.
 ALWAYS_REBUILT = {"hol_guard_runtime", "guard_command_source"}
 Api = Callable[[str], Mapping[str, Any]]

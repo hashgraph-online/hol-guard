@@ -2474,7 +2474,7 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
       plan_name: "HOL Gold",
-      plan_credits: "1,480 of 2,000 included credits left, checked 5 min ago",
+      plan_credits: "26% of plan usage used, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,
@@ -2503,11 +2503,11 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
   };
 }
 
-export async function fetchInventory(): Promise<GuardInventoryItem[]> {
+export async function fetchInventory(signal?: AbortSignal): Promise<GuardInventoryItem[]> {
   if (isGuardDemoMode()) {
     return [];
   }
-  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory");
+  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory", { signal });
   return normalizeInventory(payload.items);
 }
 
@@ -3243,11 +3243,11 @@ function normalizeInventory(items: RawGuardInventoryItem[] | null | undefined): 
   });
 }
 
-export async function fetchReceipts(): Promise<GuardReceipt[]> {
+export async function fetchReceipts(signal?: AbortSignal): Promise<GuardReceipt[]> {
   if (isGuardDemoMode()) {
     return getDemoReceipts();
   }
-  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts");
+  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts", { signal });
   return normalizeReceipts(payload.items);
 }
 
@@ -3632,11 +3632,11 @@ export async function createCommandPolicyExceptionRequest(
   });
 }
 
-export async function fetchPolicies(): Promise<GuardPolicyDecision[]> {
+export async function fetchPolicies(signal?: AbortSignal): Promise<GuardPolicyDecision[]> {
   if (isGuardDemoMode()) {
     return getDemoPolicy("codex");
   }
-  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy");
+  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy", { signal });
   return payload.items;
 }
 

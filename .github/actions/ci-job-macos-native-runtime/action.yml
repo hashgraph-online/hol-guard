@@ -35,11 +35,20 @@ runs:
         path: rust/target/release/hol-guard-runtime
         # The content key is made before dependency restoration; do not accept partial-key matches.
         # Main saves this Apple silicon program from an Apple silicon machine, and
-        # ordinary pull requests read it on an Intel one, so name neither machine.
+        # ordinary pull requests read it on a Linux one, so name neither machine.
         key: macos-hol-guard-runtime-v4-arm64-${{ steps.runtime-platform.outputs.compiler-env }}-lto-${{ env.CARGO_PROFILE_RELEASE_LTO }}-cgu-${{ env.CARGO_PROFILE_RELEASE_CODEGEN_UNITS }}-${{ steps.runtime-platform.outputs.sources }}
-    - name: Build an unoptimized runtime for an ordinary pull request
+    - name: Compile an unoptimized runtime for an ordinary pull request
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
       uses: ./.github/actions/fast-native-runtime
+      with:
+        darwin: "true"
+    # The macOS job that tests the runtime links it first.
+    - name: Pack what a Mac links
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+      shell: bash
+      run: |
+        zstd -q -T0 -3 --rm rust/target/release/*.bundle
+        ls -l rust/target/release/*.bundle.zst
     - uses: ./.github/actions/setup-rust
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
     - name: Install content-addressed compiler cache
@@ -76,8 +85,9 @@ runs:
       shell: bash
       run: cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
     - name: Test the downloaded-file mark on macOS
-      # Before the cache is saved, so a later cache hit means this passed.
-      if: steps.runtime-cache.outputs.cache-hit != 'true'
+      # Before the cache is saved, so a later cache hit means this passed. Ordinary
+      # pull requests run the same tests in the job that links the runtime.
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
       run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-browser-relay --lib download_mark
     - name: Save the macOS native runtime cache
@@ -90,7 +100,11 @@ runs:
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
         name: macos-native-runtime
-        path: rust/target/release/hol-guard-runtime
+        # Either the finished program or the parts that a Mac links.
+        path: |
+          rust/target/release/hol-guard-runtime
+          rust/target/release/*.bundle.zst
+        compression-level: 1
         if-no-files-found: error
         retention-days: 1
         overwrite: true

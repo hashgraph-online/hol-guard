@@ -54,7 +54,7 @@ pub(in crate::pretool) fn nested_project(
         return None;
     }
     let real_home = std::fs::canonicalize(home).ok()?;
-    if real_home.starts_with(&inside) || !holds_only_projects(&inside) {
+    if real_home.starts_with(&inside) || !outside_projects(&inside) {
         return None;
     }
     let root = super::contained_wrapper::sibling_project_root(&directory, home)?;
@@ -78,7 +78,7 @@ pub(in crate::pretool) fn nested_project(
 
 /// Whether `folder` is neither a project nor inside one. A folder that cannot
 /// be looked into may be one.
-fn holds_only_projects(folder: &Path) -> bool {
+pub(in crate::pretool) fn outside_projects(folder: &Path) -> bool {
     let absent = |path: PathBuf| {
         path.symlink_metadata()
             .is_err_and(|error| error.kind() == ErrorKind::NotFound)

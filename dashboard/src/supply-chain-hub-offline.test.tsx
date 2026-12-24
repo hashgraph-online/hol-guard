@@ -40,9 +40,18 @@ assert(
 // Supply chain, Audit, Feed health and Workspaces share this slot. Before the
 // gate, losing the daemon rendered nothing at all in any of them.
 const app = readFileSync(new URL("./app.tsx", import.meta.url), "utf8");
-const slot = app.slice(app.indexOf("supplyChainHubContent={"), app.indexOf("policyContent={policyContent}"));
+const slot = app.slice(app.indexOf("supplyChainHubContent={"), app.indexOf("policyContent={"));
 assert(slot.includes("<RuntimeGate"), "the supply-chain hub renders through RuntimeGate");
 assert(!/:\s*null\s*}/.test(slot), "the supply-chain hub never falls back to an empty slot");
+for (const [name, next] of [
+  ["fleetContent", "appDetailContent"],
+  ["appDetailContent", "extensionsContent"],
+  ["policyContent", "releasesContent"],
+]) {
+  const page = app.slice(app.indexOf(`      ${name}={`), app.indexOf(`      ${next}={`));
+  assert(page.includes("<RuntimeGate"), `${name} says why it is empty while Guard is away`);
+  assert(!/:\s*null\s*}/.test(page), `${name} never falls back to an empty slot`);
+}
 // Retry reloads the snapshot alone, with receipts, so neither a failing approval
 // queue nor a receipt-less snapshot follows Guard coming back.
 assert(slot.includes("onRefreshRuntime={refreshHubRuntime}"), "hub Retry reloads only the runtime snapshot");

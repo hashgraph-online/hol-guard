@@ -140,7 +140,9 @@ def test_the_warmer_fails_when_a_build_leaves_no_state(
     assert capsys.readouterr().out == f"saved={str(has_state).lower()}\n{named}"
 
 
-@pytest.mark.parametrize("family", ["evaluators", "runtime", "rust-tests-core", "windows-tests-command"])
+@pytest.mark.parametrize(
+    "family", ["evaluators", "runtime", "macos-runtime", "rust-tests-core", "windows-tests-command"]
+)
 def test_a_changed_build_setting_gives_the_state_a_new_name(tmp_path: Path, family: str) -> None:
     files = next(files for start, files in compiler_state.RECIPES.items() if family.startswith(start))
     for name in (*files, compiler_state.MANIFEST):

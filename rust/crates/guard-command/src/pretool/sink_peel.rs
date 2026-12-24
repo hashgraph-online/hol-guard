@@ -120,7 +120,8 @@ pub(super) fn peel(
         }
     }
     // A trailing `> <scratch log> 2>&1` is written by the sink itself.
-    let log = scratch_log::log_redirect(&characters);
+    let log =
+        scratch_log::log_redirect_from(&characters, Path::new(workspace), home_dir.map(Path::new));
     if let Some((start, _, _)) = &log {
         characters.truncate(*start);
     }
