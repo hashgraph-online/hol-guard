@@ -37,7 +37,8 @@ def test_required_consumers_are_the_only_test_archive_producers():
     producers = {
         path.name
         for path in workflows.glob("*.yml")
-        if "scripts/ci/archive_rust_tests.sh" in path.read_text() or "ci-job-rust-workspace" in path.read_text()
+        if "scripts/ci/archive_rust_tests.sh" in path.read_text()
+        or "uses: ./.github/actions/ci-job-rust-workspace" in path.read_text()
     }
     assert producers == {"ci.yml"}
     ci = workflow("ci.yml")
