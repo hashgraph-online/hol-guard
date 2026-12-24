@@ -27,3 +27,19 @@ fn a_file_in_the_workspace_does_not_refuse_the_launch() {
     .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+#[test]
+fn a_standalone_box_setting_keeps_the_raw_launch_unavailable() {
+    let ws = workspace("raw-shape-box-setting", true);
+    std::fs::write(ws.join("test_calc.py"), "print(1)\n").unwrap();
+    for command in [
+        "UV_CACHE_DIR=.cache; python3 test_calc.py",
+        "UV_CACHE_DIR=$?; python3 test_calc.py",
+        "UV_CACHE_DIR=.cache; python3 test_calc.py > output.log",
+        "A=1 UV_CACHE_DIR=.cache; python3 test_calc.py",
+        "COREPACK_ENABLE_NETWORK=1; ls > listing",
+    ] {
+        assert!(raw_shape(command, &ws, None).is_none(), "{command}");
+    }
+    assert!(raw_shape("D=1; python3 test_calc.py", &ws, None).is_some());
+}

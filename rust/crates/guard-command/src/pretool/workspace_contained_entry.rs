@@ -1,13 +1,9 @@
-//! Contained entry: an unproven local command runs in the workspace sandbox
-//! as issued instead of becoming a review.
+//! Contained entry runs an unproven local command as issued, not as a review.
 //!
-//! [`super::convert`] admits a command only when the classifier proves its
-//! shape. Contained entry, turned on per harness by the user
-//! ([`crate::contained_entry`]), drops that precondition: the sandbox is the
-//! boundary, so a command the classifier could not read still runs there,
-//! with no network, no home, credential files denied by path class and
-//! Git's execution configuration write-denied. What the sandbox cannot
-//! answer for keeps its review here:
+//! [`super::convert`] requires a proved shape. User-enabled per-harness entry
+//! ([`crate::contained_entry`]) instead uses the sandbox as the boundary:
+//! no network, no home, credential paths denied and Git execution config
+//! write-denied. What the sandbox cannot answer for keeps its review:
 //!
 //! * effects the sandbox cannot undo: removing the workspace, losing work
 //!   Git does not hold, a destructive Git verb, a rule whose risk the
@@ -117,8 +113,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     else {
         return;
     };
-    // The call's own directory is the sandbox root, as on the classifier
-    // route; a broad or sensitive directory is never one.
+    // As on the classifier route, the call's directory is the root only if nonsensitive and not broad.
     let Some(workspace) =
         workspace_admissible(Path::new(cwd), call.context.home_dir.map(Path::new))
     else {
@@ -156,9 +151,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
         return;
     }
-    // A check that finished must find only risks the sandbox bounds. One that
-    // ran out of time found nothing either way; the sink's second check
-    // settles it before launch.
+    // A finished check must find only sandbox-bounded risks; a timed-out
+    // check found nothing either way, so the sink settles it before launch.
     let unfinished = unfinished(result);
     if (!unfinished && !extensions_contain(result, controls, model, false))
         || (unfinished && visibly_mutates(model))
@@ -303,10 +297,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     .into();
 }
 
-/// The deadline the entry screens run under. A review that stands because
-/// its check ran out of time arrives with the budget spent, and a screen
-/// with no time left keeps the review, so the screens get a short budget of
-/// their own.
+/// Entry screens get a short budget of their own: a timed-out review
+/// arrives with its budget spent, and a screen without time keeps the review.
 pub(in crate::pretool) fn screen_deadline(
     result: &PreToolResultV1,
     deadline: Option<Instant>,
@@ -345,6 +337,8 @@ fn issued_text_keeps_review(
     // Guard's own state and controls keep their review: an agent must never
     // reach them silently, even where the sandbox would deny the write.
     super::super::reaches_guard(model)
+        // A sandbox-owned assignment is not inert in the issued shell.
+        || super::status::changes_box_setting(model)
         // A `cd` the box cannot follow would fail inside it.
         || super::scratch::entered(model, text, workspace, home).is_err()
         // The box has no stored login to give, and reading one is a review.
