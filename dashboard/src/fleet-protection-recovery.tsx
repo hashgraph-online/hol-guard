@@ -53,6 +53,8 @@ export { hasRepairableProtectionGap, isUnsupportedPlatformCheck } from "./protec
 type RepairState = {
   status: "working" | "success" | "error";
   message: string;
+  /** The repair worked, but something it ran is not finished. */
+  unfinished?: boolean;
   failedHarnesses?: string[];
   /** The gaps a failed attempt left, so a different problem is not mistaken for it. */
   gapSignature?: string;
@@ -73,6 +75,19 @@ function RecoveryIcon({ working, succeeded }: { working: boolean; succeeded: boo
   return <HiMiniWrenchScrewdriver className="h-4 w-4 shrink-0 text-brand-attention" aria-hidden="true" />;
 }
 
+/** Protection is back, so this only says what the repair left for later. */
+function UnfinishedRepairNotice({ message }: { message: string }) {
+  return (
+    <section
+      id="protection-recovery"
+      className="flex items-start gap-2 border-y border-brand-attention/20 bg-brand-attention/[0.04] px-4 py-4 sm:px-5"
+    >
+      <HiMiniWrenchScrewdriver className="mt-0.5 h-4 w-4 shrink-0 text-brand-attention" aria-hidden="true" />
+      <p role="status" className="max-w-3xl text-sm text-slate-600">{message}</p>
+    </section>
+  );
+}
+
 /** An attempt that has ended no longer speaks for a problem that showed up after it. */
 function attemptCovers(state: RepairState, gapSignature: string): boolean {
   if (state.status === "working") return true;
@@ -85,6 +100,8 @@ type ProofRequest = {
 };
 
 type FleetProtectionRecoveryProps = {
+  /** Whether protection needs the panel. A repair goes on, and keeps its result, while it does not. */
+  needed: boolean;
   cloudPolicy: CloudPolicyRecoveryInput;
   health: GuardProtectionHealth;
   repairHarness?: string;
@@ -113,7 +130,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   const currentGapSignature = protectionGapSignature(props.health.checks);
   const repairStalled = repairOutcomeIsStalled(repairOutcomeTracker, currentGapSignature);
   // A failed check repairs on its own. An unproven one often settles by itself.
-  const repairsAutomatically = failCount > 0 && !needsConnectedApp && !repairStalled;
+  const repairsAutomatically = props.needed && failCount > 0 && !needsConnectedApp && !repairStalled;
   const [automaticSignature, setAutomaticSignature] = useState<string | null>(() =>
     typeof window !== "undefined" && repairsAutomatically && automaticRepairDue(currentGapSignature)
       ? currentGapSignature
@@ -140,12 +157,12 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
         : "Repairing app hooks, local runtime, local rule packs, and local integrity…",
     });
     try {
-      const message = await repairUntilSettled({
+      const { message, unfinished } = await repairUntilSettled({
         repairProtection: () => props.onRepairProtection(props.repairHarnesses),
         credentials: options.credentials,
         mayRunFullRepair: options.mayRunFullRepair,
       });
-      setRepairState({ status: "success", message });
+      setRepairState({ status: "success", message, unfinished });
       setRepairOutcomeTracker(null);
     } catch (error: unknown) {
       if (options.gate && options.credentials !== undefined && repairProofRejected(error)) {
@@ -270,7 +287,17 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
     setRepairOutcomeTracker((tracker) => resetRepairOutcomeTracker(tracker, currentGapSignature));
   }, [currentGapSignature]);
 
-  if (gaps.length === 0) return null;
+  useEffect(() => {
+    // Neither a finished attempt nor a proof prompt speaks for the next problem.
+    setProofRequest(null);
+    if (props.needed) setRepairState((state) => (state?.status === "working" ? state : null));
+  }, [props.needed]);
+
+  if (!props.needed || gaps.length === 0) {
+    return repairState?.status === "success" && repairState.unfinished
+      ? <UnfinishedRepairNotice message={repairState.message} />
+      : null;
+  }
   const working = repairState?.status === "working" || automaticSignature === currentGapSignature;
   const failedHarnesses = repairState?.status === "error" ? repairState.failedHarnesses ?? [] : [];
   const onRepairHarness = props.onRepairHarness;

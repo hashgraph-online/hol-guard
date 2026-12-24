@@ -170,6 +170,9 @@ export function GuardRepairControl({
         setPhase({ kind: "done", report });
         onFinished?.(report);
       } catch (error) {
+        // Outdated approval links can be what stops the repair. Without a gate
+        // there is no proof to wait for, so clear them for the next try.
+        if (gate?.enabled === false) await repairApprovalCenter().catch(() => null);
         const message = error instanceof Error ? error.message : "Guard could not run repair.";
         if (error instanceof GuardRepairRequestError && gate?.enabled && error.status >= 400 && error.status < 500) {
           setPhase({ kind: "proof", gate, error: message });

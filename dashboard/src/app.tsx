@@ -342,7 +342,9 @@ export function App() {
   const [detailRefreshKey, setDetailRefreshKey] = useState(0);
   const [receipts, setReceipts] = useState<ReceiptsState>({ kind: "loading" });
   const [runtime, setRuntime] = useState<RuntimeState>({ kind: "loading" });
-  const [answerOrder] = useState(createAnswerOrder);
+  // Some requests answer only one of the two, so each keeps its own order.
+  const [runtimeOrder] = useState(createAnswerOrder);
+  const [queueOrder] = useState(createAnswerOrder);
   const [policies, setPolicies] = useState<PolicyState>({ kind: "loading" });
   const [inventory, setInventory] = useState<InventoryState>({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = useState<string | null>(null);
@@ -476,15 +478,16 @@ export function App() {
       const queueErrorMessage = "Unable to load the local approval queue.";
       const runtimeErrorMessage = "Unable to load the local runtime snapshot.";
       let pendingRequests: Promise<void>;
+      const isNewestQueue = queueOrder.begin();
       if (needsFullQueue) {
         pendingRequests = fetchAllPendingRequests()
           .then((items) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items });
             }
           })
           .catch((error: unknown) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               const message = error instanceof Error ? error.message : queueErrorMessage;
               setRequests({ kind: "error", message });
             }
@@ -492,12 +495,12 @@ export function App() {
       } else if (needsQueuePage) {
         pendingRequests = fetchApprovalPage({ status: "pending", limit: 200 })
           .then((page) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items: page.items });
             }
           })
           .catch((error: unknown) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               const message = error instanceof Error ? error.message : queueErrorMessage;
               setRequests({ kind: "error", message });
             }
@@ -506,32 +509,32 @@ export function App() {
         // Home previews the first few paused actions and their age; a failed preview leaves Home usable.
         pendingRequests = fetchApprovalPage({ status: "pending", limit: HOME_QUEUE_PREVIEW_LIMIT })
           .then((page) => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items: page.items });
             }
           })
           .catch(() => {
-            if (!cancelled && !resolutionInFlight.current) {
+            if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
               setRequests({ kind: "ready", items: [] });
             }
           });
       } else {
         pendingRequests = Promise.resolve().then(() => {
-          if (!cancelled && !resolutionInFlight.current && !clearedQueue) {
+          if (!cancelled && !resolutionInFlight.current && !clearedQueue && isNewestQueue()) {
             setRequests({ kind: "ready", items: [] });
             clearedQueue = true;
           }
         });
       }
-      const isNewest = answerOrder.begin();
+      const isNewestRuntime = runtimeOrder.begin();
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts })
         .then((snapshot) => {
-          if (!cancelled && !resolutionInFlight.current && isNewest()) {
+          if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             setRuntime({ kind: "ready", snapshot });
           }
         })
         .catch((error: unknown) => {
-          if (!cancelled && !resolutionInFlight.current && isNewest()) {
+          if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
             const message = error instanceof Error ? error.message : runtimeErrorMessage;
             setRuntime({ kind: "error", message });
           }
@@ -712,7 +715,8 @@ export function App() {
 
   const refreshStateAfterAction = useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -723,15 +727,16 @@ export function App() {
       if (sequence !== refreshSequence.current) {
         return latestRefresh.current!;
       }
-      const inboxIsNewest = isNewest();
+      const runtimeIsNewest = isNewestRuntime();
+      const queueIsNewest = isNewestQueue();
       if (inboxResult.status === "fulfilled") {
         setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
         setRequests({ kind: "ready", items: inboxResult.value.items });
-      } else if (!requireComplete && inboxIsNewest) {
+      } else if (!requireComplete) {
         const message =
           inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (runtimeIsNewest) setRuntime({ kind: "error", message });
+        if (queueIsNewest) setRequests({ kind: "error", message });
       }
       if (receiptsResult.status === "fulfilled") {
         setReceipts({ kind: "ready", items: receiptsResult.value });
@@ -779,13 +784,13 @@ export function App() {
   // Reconnecting keeps the error state on screen until there is an answer:
   // that state shows the progress, and a loading flash would hide it.
   const handleReconnectSession = useCallback(async () => {
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     const reminted = await ensureGuardDashboardSession();
     if (!reminted) {
-      if (!isNewest()) return;
       const message = "unauthorized (401)";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
       return;
     }
     await refreshStateAfterAction();
@@ -1011,21 +1016,20 @@ export function App() {
   }, [refreshStateAfterAction, requests, setResolutionMessage]);
 
   const handleRetry = useCallback(() => {
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     setRuntime((current) => (current.kind === "error" ? current : { kind: "loading" }));
     setRequests((current) => (current.kind === "error" ? current : { kind: "loading" }));
     return fetchInboxState()
       .then(({ snapshot, items }) => {
-        if (!isNewest()) return;
-        setRuntime({ kind: "ready", snapshot });
-        setRequests({ kind: "ready", items });
+        if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+        if (isNewestQueue()) setRequests({ kind: "ready", items });
       })
       .catch((error: unknown) => {
-        if (!isNewest()) return;
         const message =
           error instanceof Error ? error.message : "Unable to load the local approval queue.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (isNewestRuntime()) setRuntime({ kind: "error", message });
+        if (isNewestQueue()) setRequests({ kind: "error", message });
       });
   }, []);
 
@@ -1033,13 +1037,13 @@ export function App() {
   // Feed health. Their Retry must not wait on the approval queue, or a queue
   // failure would keep them behind the error state after Guard is back.
   const refreshHubRuntime = useCallback(async () => {
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
     try {
       const snapshot = await fetchRuntimeSnapshot({ includeItems: false, includeReceipts: true });
-      if (!isNewest()) return;
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "ready", snapshot });
     } catch (error: unknown) {
-      if (!isNewest()) return;
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "error", message: error instanceof Error ? error.message : "Unable to reach Guard." });
     }
   }, []);
@@ -1047,19 +1051,18 @@ export function App() {
   const handleRepair = useCallback(async () => {
     await repairApprovalCenter();
     await new Promise<void>((resolve) => setTimeout(resolve, 1200));
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     await fetchInboxState()
       .then(({ snapshot, items }) => {
-        if (!isNewest()) return;
-        setRuntime({ kind: "ready", snapshot });
-        setRequests({ kind: "ready", items });
+        if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+        if (isNewestQueue()) setRequests({ kind: "ready", items });
       })
       .catch((error: unknown) => {
-        if (!isNewest()) return;
         const message =
           error instanceof Error ? error.message : "Unable to reconnect to Guard daemon.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (isNewestRuntime()) setRuntime({ kind: "error", message });
+        if (isNewestQueue()) setRequests({ kind: "error", message });
       });
   }, []);
 

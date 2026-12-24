@@ -58,7 +58,7 @@ assert.equal(await withDeadline(Promise.resolve("ok"), 5), "ok");
 await assert.rejects(withDeadline(new Promise(() => undefined), 5), /did not answer in time/);
 
 // Guard never repairs by itself past an approval gate, or when it cannot tell.
-assert.equal(await automaticRepairAllowed(async () => null), true);
+assert.equal(await automaticRepairAllowed(async () => null), false, "an unreported gate is not an open one");
 assert.equal(await automaticRepairAllowed(async () => ({ enabled: false })), true);
 assert.equal(await automaticRepairAllowed(async () => ({ enabled: true })), false);
 assert.equal(await automaticRepairAllowed(async () => Promise.reject(new Error("down"))), false);
@@ -100,11 +100,11 @@ function run(options: {
 const left = new Error("left something behind");
 
 const quick = run({ protection: ["fixed"] });
-assert.equal(await quick.done, "fixed");
+assert.equal((await quick.done).message, "fixed");
 assert.deepEqual(quick.calls, ["protection"], "a quick repair that works is the only one");
 
 const escalated = run({ protection: [left, "fixed"] });
-assert.equal(await escalated.done, "fixed");
+assert.equal((await escalated.done).message, "fixed");
 assert.deepEqual(escalated.calls, ["protection", "full", "protection"]);
 
 const refused = run({ protection: [left], full: new Error("full repair refused") });
@@ -115,20 +115,20 @@ await assert.rejects(gated.done, left);
 assert.deepEqual(gated.calls, ["protection"], "the full repair never runs around an approval gate");
 
 const proven = run({ protection: ["fixed"], credentials: { approval_password: "synthetic" } });
-assert.equal(await proven.done, "fixed");
+assert.equal((await proven.done).message, "fixed");
 assert.deepEqual(proven.calls, ["full", "protection"]);
 
 const partly: ProtectionRepairResult = { message: "partly fixed", unfinished: true };
 const unfinished = run({ protection: [partly, "fixed"] });
-assert.equal(await unfinished.done, "fixed");
+assert.equal((await unfinished.done).message, "fixed");
 assert.deepEqual(unfinished.calls, ["protection", "full", "protection"], "work left over goes on to the full repair");
 
 const unfinishedGated = run({ protection: [partly], mayRunFullRepair: false });
-assert.equal(await unfinishedGated.done, "partly fixed");
+assert.equal((await unfinishedGated.done).message, "partly fixed");
 assert.deepEqual(unfinishedGated.calls, ["protection"]);
 
 const unfinishedRefused = run({ protection: [partly], full: new Error("full repair refused") });
-assert.equal(await unfinishedRefused.done, "partly fixed");
+assert.equal((await unfinishedRefused.done).message, "partly fixed");
 
 const leftover = run({
   protection: [left, "fixed"],
@@ -137,7 +137,10 @@ const leftover = run({
     { step: "leaks", title: "Leftover folders", status: "changed", summary: "More.", budget_exhausted: true },
   ]),
 });
-assert.match(await leftover.done, /^fixed Not finished: App hooks, Leftover folders\./, "failed steps are never hidden");
+assert.match((await leftover.done).message, /^fixed Not finished: App hooks, Leftover folders\./, "failed steps are never hidden");
+assert.equal((await leftover.done).unfinished, true, "a full repair that left something says so");
+assert.equal((await unfinished.done).unfinished, false);
+assert.equal((await unfinishedRefused.done).unfinished, true);
 
 const recheck = new ProtectionRepairFlowError("recheck unavailable", [], RECHECK_UNAVAILABLE_SIGNATURE);
 const unavailable = run({ protection: [recheck] });

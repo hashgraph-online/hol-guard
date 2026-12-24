@@ -257,6 +257,7 @@ function GuardRepairControl({
         setPhase({ kind: "done", report });
         onFinished?.(report);
       } catch (error) {
+        if (gate?.enabled === false) await repairApprovalCenter().catch(() => null);
         const message2 = error instanceof Error ? error.message : "Guard could not run repair.";
         if (error instanceof GuardRepairRequestError && gate?.enabled && error.status >= 400 && error.status < 500) {
           setPhase({ kind: "proof", gate, error: message2 });

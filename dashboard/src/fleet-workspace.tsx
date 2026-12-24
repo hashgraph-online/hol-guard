@@ -187,22 +187,21 @@ export function FleetWorkspace(props: FleetWorkspaceProps) {
         ]}
       />
 
-      {protectionState !== "checking" && protectionHealth.state !== "protected" ? (
-        <FleetProtectionRecovery
-          cloudPolicy={{
-            cloudState: props.runtime.cloud_state,
-            cloudSyncState: props.runtime.cloud_sync_health.state,
-            cloudPolicySyncError: props.runtime.cloud_policy_sync_error,
-            connectUrl: props.runtime.connect_url,
-            dashboardUrl: props.runtime.dashboard_url,
-          }}
-          health={protectionHealth}
-          repairHarness={repairHarness}
-          repairHarnesses={repairHarnesses}
-          onRepairProtection={props.onRepairProtection}
-          onRepairHarness={props.onRepairHarness ?? props.onConnectHarness}
-        />
-      ) : null}
+      <FleetProtectionRecovery
+        needed={protectionState !== "checking" && protectionHealth.state !== "protected"}
+        cloudPolicy={{
+          cloudState: props.runtime.cloud_state,
+          cloudSyncState: props.runtime.cloud_sync_health.state,
+          cloudPolicySyncError: props.runtime.cloud_policy_sync_error,
+          connectUrl: props.runtime.connect_url,
+          dashboardUrl: props.runtime.dashboard_url,
+        }}
+        health={protectionHealth}
+        repairHarness={repairHarness}
+        repairHarnesses={repairHarnesses}
+        onRepairProtection={props.onRepairProtection}
+        onRepairHarness={props.onRepairHarness ?? props.onConnectHarness}
+      />
 
       <FleetAppCoverage
         apps={coverageApps}

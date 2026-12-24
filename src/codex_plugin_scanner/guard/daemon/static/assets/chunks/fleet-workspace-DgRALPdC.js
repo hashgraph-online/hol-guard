@@ -1,4 +1,4 @@
-import { r as reactExports, aU as waitForAuthorizeUrl, aV as startOrRecoverCloudConnect, aW as safeCloudConnectUrl, aX as openPackageFirewallAuthorizeFallback, aY as waitForCloudConnection, j as jsxRuntimeExports, A as ActionButton, aZ as isUnsupportedPlatformCheck, n as harnessDisplayName, a_ as RECHECK_UNAVAILABLE_SIGNATURE, a$ as protectionReasonText, b0 as HiMiniExclamationCircle, b1 as hasRepairableProtectionGap, b2 as remainingProtectionRepairParts, b3 as protectionGapSignature, b4 as repairOutcomeIsStalled, b5 as automaticRepairDue, b6 as recordAutomaticRepair, b7 as repairUntilSettled, b8 as repairProofRejected, b9 as ProtectionRepairFlowError, ba as nextProtectionRepairOutcome, bb as fetchResolvedApprovalGate, bc as automaticRepairAllowed, bd as AUTOMATIC_REPAIR_DELAY_MS, be as activeFailedHarnesses, bf as resetRepairOutcomeTracker, a9 as HiMiniChevronDown, bg as ApprovalProofModal, bh as claimAutomaticRepair, i as HiMiniArrowPath, ah as HiMiniCheckCircle, bi as HiMiniWrenchScrewdriver, bj as useFleetAppPosture, $ as SectionLabel, aM as EmptyState, bk as harnessRowTone, bl as appModesNote, bm as harnessRowStatus, a5 as HiMiniChevronRight, bn as HiMiniEye, bo as HiMiniXCircle, q as isConnectableAppHarness, av as protectionHealthFor, au as useProtectionPresentationState, bp as GuardHero, bq as ProofStrip, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard } from "../guard-dashboard.js";
+import { r as reactExports, aU as waitForAuthorizeUrl, aV as startOrRecoverCloudConnect, aW as safeCloudConnectUrl, aX as openPackageFirewallAuthorizeFallback, aY as waitForCloudConnection, j as jsxRuntimeExports, A as ActionButton, aZ as isUnsupportedPlatformCheck, n as harnessDisplayName, a_ as RECHECK_UNAVAILABLE_SIGNATURE, a$ as protectionReasonText, b0 as HiMiniExclamationCircle, b1 as hasRepairableProtectionGap, b2 as remainingProtectionRepairParts, b3 as protectionGapSignature, b4 as repairOutcomeIsStalled, b5 as automaticRepairDue, b6 as recordAutomaticRepair, b7 as repairUntilSettled, b8 as repairProofRejected, b9 as ProtectionRepairFlowError, ba as nextProtectionRepairOutcome, bb as fetchResolvedApprovalGate, bc as automaticRepairAllowed, bd as AUTOMATIC_REPAIR_DELAY_MS, be as activeFailedHarnesses, bf as resetRepairOutcomeTracker, a9 as HiMiniChevronDown, bg as ApprovalProofModal, bh as claimAutomaticRepair, bi as HiMiniWrenchScrewdriver, i as HiMiniArrowPath, ah as HiMiniCheckCircle, bj as useFleetAppPosture, $ as SectionLabel, aM as EmptyState, bk as harnessRowTone, bl as appModesNote, bm as harnessRowStatus, a5 as HiMiniChevronRight, bn as HiMiniEye, bo as HiMiniXCircle, q as isConnectableAppHarness, av as protectionHealthFor, au as useProtectionPresentationState, bp as GuardHero, bq as ProofStrip, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard } from "../guard-dashboard.js";
 import { H as HarnessVersionLabel, u as useHarnessDetection, d as detectedHarnesses, v as visibleHarnessesFor, i as inactiveInstallNeedsRepair, r as resolveDetectedAppStatus, s as setupStatusFor, a as versionCompatibilityFor } from "./harness-version-label-CtTwvA_U.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-H9-eR4ag.js";
 import { b as SUPPORTED_APPS_BRIEF, d as defaultConnectHarness, A as APP_STATUS_LABELS } from "./app-catalog-QSejsdJy.js";
@@ -381,6 +381,19 @@ function RecoveryIcon({ working, succeeded }) {
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniWrenchScrewdriver, { className: "h-4 w-4 shrink-0 text-brand-attention", "aria-hidden": "true" });
 }
+function UnfinishedRepairNotice({ message }) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs(
+    "section",
+    {
+      id: "protection-recovery",
+      className: "flex items-start gap-2 border-y border-brand-attention/20 bg-brand-attention/[0.04] px-4 py-4 sm:px-5",
+      children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniWrenchScrewdriver, { className: "mt-0.5 h-4 w-4 shrink-0 text-brand-attention", "aria-hidden": "true" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "max-w-3xl text-sm text-slate-600", children: message })
+      ]
+    }
+  );
+}
 function attemptCovers(state, gapSignature) {
   if (state.status === "working") return true;
   return state.status === "error" && state.gapSignature === gapSignature;
@@ -402,7 +415,7 @@ function FleetProtectionRecovery(props) {
   const needsConnectedApp = remainingProtectionRepairParts(props.health).needsConnectedApp;
   const currentGapSignature = protectionGapSignature(props.health.checks);
   const repairStalled = repairOutcomeIsStalled(repairOutcomeTracker, currentGapSignature);
-  const repairsAutomatically = failCount > 0 && !needsConnectedApp && !repairStalled;
+  const repairsAutomatically = props.needed && failCount > 0 && !needsConnectedApp && !repairStalled;
   const [automaticSignature, setAutomaticSignature] = reactExports.useState(
     () => typeof window !== "undefined" && repairsAutomatically && automaticRepairDue(currentGapSignature) ? currentGapSignature : null
   );
@@ -421,12 +434,12 @@ function FleetProtectionRecovery(props) {
       message: hasUnsupportedGaps ? "Repairing supported local protection. Containment remains unavailable on this platform…" : "Repairing app hooks, local runtime, local rule packs, and local integrity…"
     });
     try {
-      const message = await repairUntilSettled({
+      const { message, unfinished } = await repairUntilSettled({
         repairProtection: () => props.onRepairProtection(props.repairHarnesses),
         credentials: options.credentials,
         mayRunFullRepair: options.mayRunFullRepair
       });
-      setRepairState({ status: "success", message });
+      setRepairState({ status: "success", message, unfinished });
       setRepairOutcomeTracker(null);
     } catch (error) {
       if (options.gate && options.credentials !== void 0 && repairProofRejected(error)) {
@@ -534,7 +547,13 @@ function FleetProtectionRecovery(props) {
   reactExports.useEffect(() => {
     setRepairOutcomeTracker((tracker) => resetRepairOutcomeTracker(tracker, currentGapSignature));
   }, [currentGapSignature]);
-  if (gaps.length === 0) return null;
+  reactExports.useEffect(() => {
+    setProofRequest(null);
+    if (props.needed) setRepairState((state) => state?.status === "working" ? state : null);
+  }, [props.needed]);
+  if (!props.needed || gaps.length === 0) {
+    return repairState?.status === "success" && repairState.unfinished ? /* @__PURE__ */ jsxRuntimeExports.jsx(UnfinishedRepairNotice, { message: repairState.message }) : null;
+  }
   const working = repairState?.status === "working" || automaticSignature === currentGapSignature;
   const failedHarnesses = repairState?.status === "error" ? repairState.failedHarnesses ?? [] : [];
   const onRepairHarness = props.onRepairHarness;
@@ -862,9 +881,10 @@ function FleetWorkspace(props) {
         ]
       }
     ),
-    protectionState !== "checking" && protectionHealth.state !== "protected" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+    /* @__PURE__ */ jsxRuntimeExports.jsx(
       FleetProtectionRecovery,
       {
+        needed: protectionState !== "checking" && protectionHealth.state !== "protected",
         cloudPolicy: {
           cloudState: props.runtime.cloud_state,
           cloudSyncState: props.runtime.cloud_sync_health.state,
@@ -878,7 +898,7 @@ function FleetWorkspace(props) {
         onRepairProtection: props.onRepairProtection,
         onRepairHarness: props.onRepairHarness ?? props.onConnectHarness
       }
-    ) : null,
+    ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       FleetAppCoverage,
       {

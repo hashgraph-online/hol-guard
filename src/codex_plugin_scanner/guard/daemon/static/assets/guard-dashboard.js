@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BPeKRRK0.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BRJbEeaS.js","assets/chunks/connect-guard-cloud-button-H9-eR4ag.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-xB0zCJTf.js","assets/chunks/home-protection-module-DxLK09J3.js","assets/chunks/supply-chain-protection-stats-Z8hRW-mV.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DCno4Mar.js","assets/chunks/harness-version-label-CtTwvA_U.js","assets/chunks/settings-workspace-CxSzJIln.js","assets/chunks/integrations-workspace-BInfQyvv.js","assets/chunks/selection-settings-1Yye8apE.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BsiRnoCQ.js","assets/chunks/app-detail-workspace-spqkxlbS.js","assets/chunks/harness-action-errors-BA8xpy0u.js","assets/chunks/supply-chain-hub-workspace-A2Oe0TAp.js","assets/chunks/policy-workspace-page-BNdjhQb_.js","assets/chunks/about-workspace-Dd9btC3v.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BPeKRRK0.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BRJbEeaS.js","assets/chunks/connect-guard-cloud-button-H9-eR4ag.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-xB0zCJTf.js","assets/chunks/home-protection-module-DxLK09J3.js","assets/chunks/supply-chain-protection-stats-Z8hRW-mV.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DgRALPdC.js","assets/chunks/harness-version-label-CtTwvA_U.js","assets/chunks/settings-workspace-BR-SUktx.js","assets/chunks/integrations-workspace-BInfQyvv.js","assets/chunks/selection-settings-1Yye8apE.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BsiRnoCQ.js","assets/chunks/app-detail-workspace-spqkxlbS.js","assets/chunks/harness-action-errors-BA8xpy0u.js","assets/chunks/supply-chain-hub-workspace-A2Oe0TAp.js","assets/chunks/policy-workspace-page-BNdjhQb_.js","assets/chunks/about-workspace-Dd9btC3v.js","assets/about-workspace.css"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -46763,7 +46763,7 @@ function repairProofRejected(error) {
 }
 async function automaticRepairAllowed(fetchGate = fetchResolvedApprovalGate) {
   try {
-    return (await withDeadline(fetchGate()))?.enabled !== true;
+    return (await withDeadline(fetchGate()))?.enabled === false;
   } catch {
     return false;
   }
@@ -46776,8 +46776,9 @@ function fullRepairLeftovers(report) {
 async function repairUntilSettled(input) {
   const runFullRepair = input.runFullRepair ?? ((credentials) => runGuardRepair({ credentials }));
   const recheckAfter = async (report2) => {
-    const { message } = await input.repairProtection();
-    return `${message}${fullRepairLeftovers(report2)}`;
+    const { message, unfinished } = await input.repairProtection();
+    const leftovers = fullRepairLeftovers(report2);
+    return { message: `${message}${leftovers}`, unfinished: unfinished || leftovers !== "" };
   };
   if (input.credentials !== void 0) {
     return recheckAfter(await runFullRepair(input.credentials));
@@ -46789,14 +46790,14 @@ async function repairUntilSettled(input) {
   } catch (error) {
     failure2 = error;
   }
-  if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick.message;
+  if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick;
   const recheckFailed = failure2 instanceof ProtectionRepairFlowError && failure2.signature === RECHECK_UNAVAILABLE_SIGNATURE;
   if (quick === null && (!input.mayRunFullRepair || recheckFailed)) throw failure2;
   let report;
   try {
     report = await runFullRepair();
   } catch {
-    if (quick !== null) return quick.message;
+    if (quick !== null) return quick;
     throw failure2;
   }
   return recheckAfter(report);
@@ -47266,8 +47267,17 @@ function QueueConnectionError(props) {
 }
 function QueueConnectionLost({ message, onRetry, onRepair }) {
   const repairedRef = reactExports.useRef(false);
+  const shownRef = reactExports.useRef(true);
+  reactExports.useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
   const reconnect = reactExports.useCallback(async (failedTries) => {
-    if (failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== void 0 && await automaticRepairAllowed()) {
+    const mayRepair = failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== void 0 && await automaticRepairAllowed();
+    if (!shownRef.current) return;
+    if (mayRepair) {
       repairedRef.current = true;
       try {
         await onRepair();
@@ -49647,8 +49657,8 @@ const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-BPeKRRK0.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BRJbEeaS.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-xB0zCJTf.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DCno4Mar.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CxSzJIln.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DgRALPdC.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-BR-SUktx.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
@@ -49856,7 +49866,8 @@ function App() {
   const [detailRefreshKey, setDetailRefreshKey] = reactExports.useState(0);
   const [receipts, setReceipts] = reactExports.useState({ kind: "loading" });
   const [runtime2, setRuntime] = reactExports.useState({ kind: "loading" });
-  const [answerOrder] = reactExports.useState(createAnswerOrder);
+  const [runtimeOrder] = reactExports.useState(createAnswerOrder);
+  const [queueOrder] = reactExports.useState(createAnswerOrder);
   const [policies, setPolicies] = reactExports.useState({ kind: "loading" });
   const [inventory, setInventory] = reactExports.useState({ kind: "idle" });
   const [resolutionMessage, setResolutionMessage] = reactExports.useState(null);
@@ -49981,53 +49992,54 @@ function App() {
       const queueErrorMessage = "Unable to load the local approval queue.";
       const runtimeErrorMessage = "Unable to load the local runtime snapshot.";
       let pendingRequests;
+      const isNewestQueue = queueOrder.begin();
       if (needsFullQueue) {
         pendingRequests = fetchAllPendingRequests().then((items) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items });
           }
         }).catch((error) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             const message = error instanceof Error ? error.message : queueErrorMessage;
             setRequests({ kind: "error", message });
           }
         });
       } else if (needsQueuePage) {
         pendingRequests = fetchApprovalPage({ status: "pending", limit: 200 }).then((page) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items: page.items });
           }
         }).catch((error) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             const message = error instanceof Error ? error.message : queueErrorMessage;
             setRequests({ kind: "error", message });
           }
         });
       } else if (needsHomePreview) {
         pendingRequests = fetchApprovalPage({ status: "pending", limit: HOME_QUEUE_PREVIEW_LIMIT }).then((page) => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items: page.items });
           }
         }).catch(() => {
-          if (!cancelled && !resolutionInFlight.current) {
+          if (!cancelled && !resolutionInFlight.current && isNewestQueue()) {
             setRequests({ kind: "ready", items: [] });
           }
         });
       } else {
         pendingRequests = Promise.resolve().then(() => {
-          if (!cancelled && !resolutionInFlight.current && !clearedQueue) {
+          if (!cancelled && !resolutionInFlight.current && !clearedQueue && isNewestQueue()) {
             setRequests({ kind: "ready", items: [] });
             clearedQueue = true;
           }
         });
       }
-      const isNewest = answerOrder.begin();
+      const isNewestRuntime = runtimeOrder.begin();
       const runtimeSnapshot = fetchRuntimeSnapshot({ includeItems: false, includeReceipts: needsRuntimeReceipts }).then((snapshot) => {
-        if (!cancelled && !resolutionInFlight.current && isNewest()) {
+        if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
           setRuntime({ kind: "ready", snapshot });
         }
       }).catch((error) => {
-        if (!cancelled && !resolutionInFlight.current && isNewest()) {
+        if (!cancelled && !resolutionInFlight.current && isNewestRuntime()) {
           const message = error instanceof Error ? error.message : runtimeErrorMessage;
           setRuntime({ kind: "error", message });
         }
@@ -50183,7 +50195,8 @@ function App() {
   }, []);
   const refreshStateAfterAction = reactExports.useCallback(async (requireComplete = false) => {
     const sequence = ++refreshSequence.current;
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     const refresh = (async () => {
       const [inboxResult, receiptsResult, policiesResult, inventoryResult] = await Promise.allSettled([
         fetchInboxState(),
@@ -50194,14 +50207,15 @@ function App() {
       if (sequence !== refreshSequence.current) {
         return latestRefresh.current;
       }
-      const inboxIsNewest = isNewest();
+      const runtimeIsNewest = isNewestRuntime();
+      const queueIsNewest = isNewestQueue();
       if (inboxResult.status === "fulfilled") {
         setRuntime({ kind: "ready", snapshot: inboxResult.value.snapshot });
         setRequests({ kind: "ready", items: inboxResult.value.items });
-      } else if (!requireComplete && inboxIsNewest) {
+      } else if (!requireComplete) {
         const message = inboxResult.reason instanceof Error ? inboxResult.reason.message : "Unable to load the local approval queue.";
-        setRuntime({ kind: "error", message });
-        setRequests({ kind: "error", message });
+        if (runtimeIsNewest) setRuntime({ kind: "error", message });
+        if (queueIsNewest) setRequests({ kind: "error", message });
       }
       if (receiptsResult.status === "fulfilled") {
         setReceipts({ kind: "ready", items: receiptsResult.value });
@@ -50245,13 +50259,13 @@ function App() {
     await refreshStateAfterAction(requireComplete);
   }, [refreshStateAfterAction]);
   const handleReconnectSession = reactExports.useCallback(async () => {
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     const reminted = await ensureGuardDashboardSession();
     if (!reminted) {
-      if (!isNewest()) return;
       const message = "unauthorized (401)";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
       return;
     }
     await refreshStateAfterAction();
@@ -50441,44 +50455,42 @@ function App() {
     }
   }, [refreshStateAfterAction, requests, setResolutionMessage]);
   const handleRetry = reactExports.useCallback(() => {
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     setRuntime((current) => current.kind === "error" ? current : { kind: "loading" });
     setRequests((current) => current.kind === "error" ? current : { kind: "loading" });
     return fetchInboxState().then(({ snapshot, items }) => {
-      if (!isNewest()) return;
-      setRuntime({ kind: "ready", snapshot });
-      setRequests({ kind: "ready", items });
+      if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+      if (isNewestQueue()) setRequests({ kind: "ready", items });
     }).catch((error) => {
-      if (!isNewest()) return;
       const message = error instanceof Error ? error.message : "Unable to load the local approval queue.";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
     });
   }, []);
   const refreshHubRuntime = reactExports.useCallback(async () => {
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
     try {
       const snapshot = await fetchRuntimeSnapshot({ includeItems: false, includeReceipts: true });
-      if (!isNewest()) return;
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "ready", snapshot });
     } catch (error) {
-      if (!isNewest()) return;
+      if (!isNewestRuntime()) return;
       setRuntime({ kind: "error", message: error instanceof Error ? error.message : "Unable to reach Guard." });
     }
   }, []);
   const handleRepair = reactExports.useCallback(async () => {
     await repairApprovalCenter();
     await new Promise((resolve) => setTimeout(resolve, 1200));
-    const isNewest = answerOrder.begin();
+    const isNewestRuntime = runtimeOrder.begin();
+    const isNewestQueue = queueOrder.begin();
     await fetchInboxState().then(({ snapshot, items }) => {
-      if (!isNewest()) return;
-      setRuntime({ kind: "ready", snapshot });
-      setRequests({ kind: "ready", items });
+      if (isNewestRuntime()) setRuntime({ kind: "ready", snapshot });
+      if (isNewestQueue()) setRequests({ kind: "ready", items });
     }).catch((error) => {
-      if (!isNewest()) return;
       const message = error instanceof Error ? error.message : "Unable to reconnect to Guard daemon.";
-      setRuntime({ kind: "error", message });
-      setRequests({ kind: "error", message });
+      if (isNewestRuntime()) setRuntime({ kind: "error", message });
+      if (isNewestQueue()) setRequests({ kind: "error", message });
     });
   }, []);
   const handleConnectHarness = reactExports.useCallback((harness) => {

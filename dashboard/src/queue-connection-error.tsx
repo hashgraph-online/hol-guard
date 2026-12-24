@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { ActionButton, Surface } from "./approval-center-primitives";
 import { automaticRepairAllowed } from "./automatic-protection-repair";
 import {
@@ -36,14 +36,22 @@ export function QueueConnectionError(props: QueueConnectionErrorProps) {
 /** Guard is down or its queue cannot be read: reconnect, then repair, with nothing to press. */
 function QueueConnectionLost({ message, onRetry, onRepair }: QueueConnectionErrorProps) {
   const repairedRef = useRef(false);
+  const shownRef = useRef(true);
+  useEffect(() => {
+    shownRef.current = true;
+    return () => {
+      shownRef.current = false;
+    };
+  }, []);
   const reconnect = useCallback(async (failedTries: number) => {
     // Plain tries come first. Repair clears stale approval links and restarts
     // what is stuck, so it runs once, only if Guard has not come back, and
     // never past an approval gate.
-    if (
-      failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== undefined
-      && await automaticRepairAllowed()
-    ) {
+    const mayRepair = failedTries >= TRIES_BEFORE_REPAIR && !repairedRef.current && onRepair !== undefined
+      && await automaticRepairAllowed();
+    // Guard may have come back during that check, and then nothing needs repair.
+    if (!shownRef.current) return;
+    if (mayRepair) {
       repairedRef.current = true;
       try {
         await onRepair();

@@ -113,7 +113,7 @@ export async function automaticRepairAllowed(
   fetchGate: () => Promise<Pick<GuardApprovalGatePublicConfig, "enabled"> | null> = fetchResolvedApprovalGate,
 ): Promise<boolean> {
   try {
-    return (await withDeadline(fetchGate()))?.enabled !== true;
+    return (await withDeadline(fetchGate()))?.enabled === false;
   } catch {
     return false;
   }
@@ -138,12 +138,13 @@ export async function repairUntilSettled(input: {
   credentials?: GuardRepairCredentials;
   mayRunFullRepair: boolean;
   runFullRepair?: (credentials?: GuardRepairCredentials) => Promise<GuardRepairReport>;
-}): Promise<string> {
+}): Promise<ProtectionRepairResult> {
   const runFullRepair = input.runFullRepair
     ?? ((credentials?: GuardRepairCredentials) => runGuardRepair({ credentials }));
   const recheckAfter = async (report: GuardRepairReport) => {
-    const { message } = await input.repairProtection();
-    return `${message}${fullRepairLeftovers(report)}`;
+    const { message, unfinished } = await input.repairProtection();
+    const leftovers = fullRepairLeftovers(report);
+    return { message: `${message}${leftovers}`, unfinished: unfinished || leftovers !== "" };
   };
   if (input.credentials !== undefined) {
     return recheckAfter(await runFullRepair(input.credentials));
@@ -155,7 +156,7 @@ export async function repairUntilSettled(input: {
   } catch (error: unknown) {
     failure = error;
   }
-  if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick.message;
+  if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick;
   const recheckFailed =
     failure instanceof ProtectionRepairFlowError && failure.signature === RECHECK_UNAVAILABLE_SIGNATURE;
   if (quick === null && (!input.mayRunFullRepair || recheckFailed)) throw failure;
@@ -163,7 +164,7 @@ export async function repairUntilSettled(input: {
   try {
     report = await runFullRepair();
   } catch {
-    if (quick !== null) return quick.message;
+    if (quick !== null) return quick;
     throw failure;
   }
   return recheckAfter(report);
