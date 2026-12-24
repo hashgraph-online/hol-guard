@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 /// Refusals in a row, and how long they must have lasted, before a restart.
 /// Publication retries on its own well inside this.
@@ -28,8 +28,14 @@ const COOLDOWN_MAX: Duration = Duration::from_secs(1_800);
 const STABLE: Duration = Duration::from_secs(600);
 /// How long hooks are told that Guard is repairing itself.
 const REPAIRING: Duration = Duration::from_secs(60);
+/// A fault that begins this long after the last refusal is a new one.
+const QUIET: Duration = Duration::from_secs(60);
 /// Installed files that disagree stay that way across a restart.
 const NEEDS_REINSTALL: &str = "native_command_program_binding_mismatch";
+
+/// How long ago the refusing publisher's latest fault began. One that never
+/// published, or is of a previous version, does not say.
+type Failing = Option<Duration>;
 
 /// What one hook learned about its policy.
 #[derive(Clone, Copy)]
@@ -38,8 +44,16 @@ pub(in crate::daemon_edge) enum Outcome<'a> {
     /// Refused with the publisher's own error. Without one the publisher is
     /// healthy as far as it knows and the fault may be this workspace's, so it
     /// counts as slowly as no answer: one ready hook elsewhere clears it.
-    Refused(Option<&'a str>),
+    Refused(Option<&'a str>, Failing),
     Unanswered,
+}
+
+/// Reads that time from the publisher's reply. It stands beside the convergence
+/// facts, which refuse fields that a previous version of either side does not
+/// know.
+pub(in crate::daemon_edge) fn failing(reply: &Map<String, Value>) -> Failing {
+    let failing = reply.get("policy_failing_ms")?.as_u64()?;
+    Some(Duration::from_millis(failing))
 }
 
 /// Hooks in a row that failed the same way.
@@ -47,20 +61,24 @@ pub(in crate::daemon_edge) enum Outcome<'a> {
 struct Streak {
     since: Option<Instant>,
     count: u64,
+    latest: Option<Instant>,
 }
 
 impl Streak {
     fn add(&mut self, now: Instant) {
         self.since.get_or_insert(now);
+        self.latest = Some(now);
         self.count = self.count.saturating_add(1);
     }
 
-    /// Whether it is long enough, in hooks and in time, to be a fault.
-    fn lasted(&self, patience: Duration, now: Instant) -> bool {
+    /// Whether it is long enough, in hooks and in time, to be a fault. The
+    /// time ends at the last failure: a short burst does not grow afterwards.
+    fn lasted(&self, patience: Duration) -> bool {
         self.count >= STUCK_REFUSALS
             && self
                 .since
-                .is_some_and(|since| now.saturating_duration_since(since) >= patience)
+                .zip(self.latest)
+                .is_some_and(|(since, latest)| latest.saturating_duration_since(since) >= patience)
     }
 }
 
@@ -70,6 +88,8 @@ struct State {
     silent: Streak,
     last_error: Option<String>,
     ready_since: Option<Instant>,
+    /// The latest refusal or restart.
+    troubled_at: Option<Instant>,
     restarts: u32,
     restarted_at: Option<Instant>,
 }
@@ -91,15 +111,50 @@ impl State {
         }
     }
 
-    fn stuck(&self, now: Instant) -> bool {
-        self.refused.lasted(STUCK_AFTER, now) || self.silent.lasted(SILENT_AFTER, now)
+    /// Forgets failures that the publishers recovered from unseen.
+    ///
+    /// Once the policy is published, most hooks are answered without coming
+    /// here, so no ready hook ends the run, and short faults minutes apart
+    /// would add up to a stuck Guard. A publisher whose fault began well after
+    /// the last refusal has published in between. One that really is stuck
+    /// reports a single unbroken failure, however rare the hooks are.
+    fn end_recovered(&mut self, failing: Failing, now: Instant) {
+        let Some((troubled_at, failing_since)) = self
+            .troubled_at
+            .zip(failing.and_then(|failing| now.checked_sub(failing)))
+        else {
+            return;
+        };
+        // Up to the new fault, not up to now: neither the time spent in it nor
+        // a slow reply makes a lasting fault look like a new one.
+        let quiet = failing_since.saturating_duration_since(troubled_at);
+        if quiet < QUIET {
+            return;
+        }
+        self.refused = Streak::default();
+        self.silent = Streak::default();
+        if quiet >= STABLE {
+            self.restarts = 0;
+        }
+    }
+
+    fn stuck(&self) -> bool {
+        self.refused.lasted(STUCK_AFTER) || self.silent.lasted(SILENT_AFTER)
+    }
+
+    /// Whether the last failure is too old to say anything about now. A fault
+    /// long enough to be a stuck Guard is believed for longer.
+    fn outdated(&self, now: Instant) -> bool {
+        let believed = if self.stuck() { STABLE } else { QUIET };
+        self.troubled_at
+            .is_some_and(|at| now.saturating_duration_since(at) >= believed)
     }
 
     /// Whether a restart can help. Files that disagree need more than one, but
     /// publishers that stopped answering are restarted all the same.
-    fn restartable(&self, now: Instant) -> bool {
-        self.silent.lasted(SILENT_AFTER, now)
-            || (self.refused.lasted(STUCK_AFTER, now)
+    fn restartable(&self) -> bool {
+        self.silent.lasted(SILENT_AFTER)
+            || (self.refused.lasted(STUCK_AFTER)
                 && self.last_error.as_deref() != Some(NEEDS_REINSTALL))
     }
 }
@@ -115,6 +170,8 @@ impl Watch {
     /// Records one outcome; `true` when the publishers must be restarted now.
     pub(in crate::daemon_edge) fn observe(&self, outcome: Outcome<'_>, now: Instant) -> bool {
         let mut state = self.state();
+        // Hooks take the time before the lock, so they can arrive out of order.
+        let now = state.troubled_at.map_or(now, |at| now.max(at));
         match outcome {
             Outcome::Ready => {
                 state.refused = Streak::default();
@@ -126,14 +183,16 @@ impl Watch {
                 }
                 return false;
             }
-            Outcome::Refused(Some(error)) => {
+            Outcome::Refused(Some(error), failing) => {
+                state.end_recovered(failing, now);
                 if error != NEEDS_REINSTALL {
                     state.end_mismatch();
                 }
                 state.refused.add(now);
                 state.last_error = Some(error.to_owned());
             }
-            Outcome::Refused(None) => {
+            Outcome::Refused(None, failing) => {
+                state.end_recovered(failing, now);
                 state.end_mismatch();
                 state.silent.add(now);
                 state.last_error = None;
@@ -141,10 +200,11 @@ impl Watch {
             Outcome::Unanswered => state.silent.add(now),
         }
         state.ready_since = None;
+        state.troubled_at = Some(now);
         let cooling = state
             .restarted_at
             .is_some_and(|at| now.saturating_duration_since(at) < cooldown(state.restarts));
-        if cooling || !state.restartable(now) {
+        if cooling || !state.restartable() {
             return false;
         }
         restarted(&mut state, now);
@@ -176,10 +236,11 @@ impl Watch {
         let state = self.state();
         let refused = state
             .refusing_since()
+            .filter(|_| !state.outdated(now))
             .map(|since| now.saturating_duration_since(since).as_secs());
         let name = match refused {
             Some(_) if repairing => "repairing",
-            Some(_) if state.stuck(now) => "stuck",
+            Some(_) if state.stuck() => "stuck",
             Some(_) => "retrying",
             None if state.ready_since.is_some() => "ready",
             None => "unknown",
@@ -187,7 +248,7 @@ impl Watch {
         json!({
             "state": name,
             "refused_seconds": refused,
-            "last_error": state.last_error,
+            "last_error": refused.and(state.last_error.as_deref()),
             "self_repairs": state.restarts,
         })
     }
@@ -196,10 +257,12 @@ impl Watch {
 fn restarted(state: &mut State, now: Instant) {
     state.restarts = state.restarts.saturating_add(1);
     state.restarted_at = Some(now);
+    state.troubled_at = Some(now);
     // The replacement gets the full wait before it is judged stuck too.
     state.refused = Streak {
         since: Some(now),
         count: 0,
+        latest: None,
     };
     state.silent = Streak::default();
 }
