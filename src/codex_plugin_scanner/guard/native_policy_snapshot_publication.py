@@ -496,6 +496,12 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._acked = False
                         if str(error) != "native_policy_snapshot_resident_changed":
                             publisher._close_direct_lane_ack()
+                            # An unchanged policy materializes to this same
+                            # generation, and the resident acknowledges it from
+                            # memory. If the record on disk differs, repeating
+                            # it would refuse this commit on every retry, so
+                            # the retry must publish a later generation.
+                            publisher._renewal_after_generation = generation
                         raise
                     # The first client request may create the resident generation
                     # state files. Treat those files as the state of this ACK,
