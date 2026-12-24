@@ -1,14 +1,13 @@
-"""Content identities for the exact checkout bytes used by native builds.
+"""Exact native build source identities from physical, nonlinked files.
 
-Git enumerates source names, not byte identities. A filtered or normalized
-working tree can differ from its index without Git reporting a change. Only
-regular, nonlinked physical files with verified ancestry are reusable. Unknown
-source or saved-state identity forces a cold build instead of backdating.
+Git names files but filtered bytes can differ from its index. Only verified ancestry and source bytes permit reuse.
+Unknown source or compiler-state identity forces a cold build instead of backdating.
 """
 
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import json
 import math
@@ -48,6 +47,24 @@ class SourceRecord(TypedDict):
     reusable: bool
     ids: dict[str, str]
 
+
+def _diagnose(error: BaseException) -> None:
+    # Only static reasons are logged; exception messages may contain paths.
+    reasons = (
+        "invalid source path|invalid checkout root|linked or non-directory source ancestor|"
+        "checkout identity changed|source ancestor identity changed|source open identity changed|"
+        "source ancestry changed|source identity changed|nonregular or shared source file|"
+        "unmerged or nonregular indexed source|invalid source directory|invalid source record file|"
+        "snapshot open identity changed|source record identity changed|oversized source record|"
+        "invalid native cache identity|unknown native cache identity|initial snapshot not reusable|"
+        "native cache source identity changed"
+    ).split("|")
+    reason = "source identity data unavailable"
+    if isinstance(error, SourceIdentityError) and str(error) in reasons:
+        reason = str(error)
+    elif isinstance(error, OSError):
+        reason = "filesystem error: " + errno.errorcode.get(error.errno or 0, "UNKNOWN")
+    print(f"::warning::Native cache source identity reason: {reason}", file=sys.stderr)
 
 def _git(root: Path, *arguments: str) -> str:
     result = subprocess.run(["git", *arguments], cwd=root, check=True, stdout=subprocess.PIPE)
@@ -139,11 +156,10 @@ def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[int
                     raise SourceIdentityError("source ancestor identity changed")
             fd = opened(parts[-1], directory if stat.S_ISDIR(info.st_mode) else flags, parent)
         else:
-            # Only used for read-only physical hashing on platforms without
-            # dir_fd. Check the entire observation before consuming any bytes.
+            # Read-only hashing without dir_fd; check the entire observation before consuming bytes.
             fd = opened(str(root / name), flags)
         if _identity(os.fstat(fd)) != _identity(info):
-            raise SourceIdentityError("source identity changed")
+            raise SourceIdentityError("source open identity changed")
         current, current_ancestors = _observe_path(root, name)
         if _identity(current) != _identity(info) or current_ancestors != ancestors:
             raise SourceIdentityError("source ancestry changed")
@@ -242,7 +258,7 @@ def source_ids(root: Path) -> dict[str, str]:
     return {**files, **directory_ids(files, _directory_names(root, [root]))}
 
 
-def exact_identity(root: Path, patterns: Iterable[str]) -> tuple[str, bool]:
+def exact_identity(root: Path, patterns: Iterable[str], *, diagnose: bool = False) -> tuple[str, bool]:
     """Name a complete exact cache entry, or a unique nonreusable miss."""
     try:
         root = root.resolve(strict=True)
@@ -254,7 +270,9 @@ def exact_identity(root: Path, patterns: Iterable[str]) -> tuple[str, bool]:
             {"scope": scope, "ids": sorted({**files, **directory_ids(files, directories)}.items())},
             separators=(",", ":"),
         )
-    except (OSError, ValueError, subprocess.CalledProcessError):
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        if diagnose:
+            _diagnose(error)
         return secrets.token_hex(32), False
     return hashlib.sha256(listed.encode()).hexdigest(), True
 
@@ -280,7 +298,7 @@ def _read_identity_file(path: Path, limit: int) -> bytes:
     fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as stream:
         if _identity(os.fstat(stream.fileno())) != _identity(info):
-            raise SourceIdentityError("source record identity changed")
+            raise SourceIdentityError("snapshot open identity changed")
         data = stream.read(limit + 1)
         if _identity(os.fstat(stream.fileno())) != _identity(info) or _identity(path.lstat()) != _identity(info):
             raise SourceIdentityError("source record identity changed")
@@ -338,7 +356,8 @@ def _write_json_atomic(path: Path, value: object) -> None:
 
 
 def _write_record(profile: Path, ids: Mapping[str, str] | None) -> None:
-    _write_json_atomic(profile / RECORD, {"version": RECORD_VERSION, "time": time.time(), "reusable": bool(ids), "ids": ids or {}})
+    record = {"version": RECORD_VERSION, "time": time.time(), "reusable": bool(ids), "ids": ids or {}}
+    _write_json_atomic(profile / RECORD, record)
 
 
 def record(root: Path, profile: Path) -> None:
@@ -395,8 +414,7 @@ def date_sources(
     }
     if any(_attributes(entry["ids"]) != _attributes(ids) for entry in records):
         unchanged.clear()
-    # Before touching any date, reject unsafe ancestry or changed type. The caller
-    # discards all state on any failure, including a partial date update.
+    # Reject unsafe ancestry and changed types first; on any failure the caller discards all state.
     observed: dict[str, Observation] = {}
     for name in ids:
         observation = _observe_path(root, name)
@@ -411,8 +429,9 @@ def date_sources(
 
 def write_snapshot(root: Path, path: Path, patterns: Sequence[str]) -> tuple[str, bool]:
     """Store the exact input scope and identity for later cache selection and output verification."""
-    digest, reusable = exact_identity(root, patterns)
-    _write_json_atomic(path, {"version": RECORD_VERSION, "patterns": list(patterns), "digest": digest, "reusable": reusable})
+    digest, reusable = exact_identity(root, patterns, diagnose=True)
+    snapshot = {"version": RECORD_VERSION, "patterns": list(patterns), "digest": digest, "reusable": reusable}
+    _write_json_atomic(path, snapshot)
     return digest, reusable
 
 
@@ -421,7 +440,11 @@ def verify_snapshot(root: Path, path: Path, expected_digest: str) -> None:
     try:
         row = json.loads(_read_identity_file(path, 64 * 1024), object_pairs_hook=_unique_pairs)
     except (ValueError, RecursionError) as error:
+        if isinstance(error, SourceIdentityError):
+            raise
         raise SourceIdentityError("invalid native cache identity") from error
+    if isinstance(row, dict) and row.get("reusable") is False:
+        raise SourceIdentityError("initial snapshot not reusable")
     if (
         not isinstance(row, dict) or set(row) != {"version", "patterns", "digest", "reusable"}
         or type(row["version"]) is not int or row["version"] != RECORD_VERSION
@@ -431,7 +454,7 @@ def verify_snapshot(root: Path, path: Path, expected_digest: str) -> None:
         or row["digest"] != expected_digest
     ):
         raise SourceIdentityError("unknown native cache identity")
-    digest, reusable = exact_identity(root, row["patterns"])
+    digest, reusable = exact_identity(root, row["patterns"], diagnose=True)
     if not reusable or digest != row["digest"]:
         raise SourceIdentityError("native cache source identity changed")
 
@@ -449,7 +472,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             parser.error("verification requires the original digest and retained source scope")
         try:
             verify_snapshot(Path.cwd(), arguments.verify_snapshot, arguments.expected_digest)
-        except (OSError, ValueError, subprocess.CalledProcessError):
+        except (OSError, ValueError, subprocess.CalledProcessError) as error:
+            _diagnose(error)
             print("::error::Native cache source identity could not be verified.", file=sys.stderr)
             return 1
         return 0
@@ -458,7 +482,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.snapshot is not None:
         digest, reusable = write_snapshot(Path.cwd(), arguments.snapshot, arguments.patterns)
     else:
-        digest, reusable = exact_identity(Path.cwd(), arguments.patterns)
+        digest, reusable = exact_identity(Path.cwd(), arguments.patterns, diagnose=True)
     print(f"sources={digest}")
     print(f"sources-reusable={str(reusable).lower()}")
     return 0

@@ -173,9 +173,17 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
     # The exact key has one retained source scope and one immutable step output.
     assert "--snapshot" in identify["run"]
     assert "'src/codex_plugin_scanner/guard/schemas/**'" in identify["run"]
-    pre_restore = next(step for step in steps if step.get("name") == "Verify native source identity before cache restore")
-    pre_build = next(step for step in steps if step.get("name") == "Verify native source identity before optimized build")
-    post = next(step for step in steps if step.get("name") == "Verify native source identity before cache save and artifact upload")
+    pre_restore = next(
+        step for step in steps if step.get("name") == "Verify native source identity before cache restore"
+    )
+    pre_build = next(
+        step for step in steps if step.get("name") == "Verify native source identity before optimized build"
+    )
+    post = next(
+        step
+        for step in steps
+        if step.get("name") == "Verify native source identity before cache save and artifact upload"
+    )
     save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
     assert steps.index(identify) < steps.index(pre_restore) < steps.index(restore)
     assert steps.index(pre_build) < steps.index(build) < steps.index(post) < steps.index(save) < steps.index(upload)
@@ -215,7 +223,11 @@ def test_each_embedded_bash_schema_changes_the_macos_exact_key(tmp_path: Path) -
 
 def test_fast_native_rechecks_exact_scope_after_final_source_staging() -> None:
     steps = composite_action_steps("fast-native-runtime")
-    verify = next(step for step in steps if step.get("name") == "Verify native source identity after final trust and toolchain staging")
+    verify = next(
+        step
+        for step in steps
+        if step.get("name") == "Verify native source identity after final trust and toolchain staging"
+    )
     stage = next(step for step in steps if step.get("name") == "Stage trust bindings the native build embeds")
     toolchain = next(step for step in steps if step.get("name") == "Install pinned Rust toolchain")
     build = next(step for step in steps if step.get("name") == "Build from the saved compiler state")

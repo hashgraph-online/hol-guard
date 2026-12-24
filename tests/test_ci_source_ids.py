@@ -454,3 +454,32 @@ def test_only_builds_that_date_their_files_keep_records(tmp_path: Path) -> None:
     assert not any((plain / "deps").iterdir())
     # The other builds do not date their files, so Cargo has to rebuild it all.
     assert set(compiler_state.DATED) == {"evaluators", "runtime", "runtime-build-tools"}
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (source_ids.SourceIdentityError("source open identity changed"), "source open identity changed"),
+        (OSError(13, "private error details", "private/source/path"), "filesystem error: EACCES"),
+    ],
+)
+def test_initial_snapshot_refusal_logs_only_bounded_reason(
+    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, failure: Exception, reason: str
+) -> None:
+    snapshot = tmp_path / "snapshot.json"
+
+    def refuse(*args, **kwargs):
+        raise failure
+
+    monkeypatch.chdir(checkout)
+    monkeypatch.setattr(source_ids, "file_ids", refuse)
+    assert source_ids.main(["--snapshot", str(snapshot), "rust/**"]) == 0
+    identified = capsys.readouterr()
+    assert "sources-reusable=false" in identified.out
+    assert reason in identified.err
+    assert "private error details" not in identified.err and "private/source/path" not in identified.err
+    digest = json.loads(snapshot.read_text())["digest"]
+    assert source_ids.main(["--verify-snapshot", str(snapshot), "--expected-digest", digest]) == 1
+    verified = capsys.readouterr()
+    assert "initial snapshot not reusable" in verified.err
+    assert "Native cache source identity could not be verified." in verified.err
