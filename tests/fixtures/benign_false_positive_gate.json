@@ -65244,7 +65244,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rnE \"widgetFrame\\(|ordinary-batch\" src 2>/dev/null | head -20"
+        "command": "grep -rnE \"sessionCookieName\\(|edge_session_marker\" ${HOME}/edge-clone/ 2>/dev/null | head -20"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -65261,7 +65261,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rn \"widgetPanel(\\|ordinary-batch\" src 2>/dev/null | head -20"
+        "command": "grep -rn \"sessionCookieName(\\|edge_session_marker\" ${HOME}/edge-clone/ 2>/dev/null | head -20"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -65278,7 +65278,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "grep -rnE \"function widget\\(\\) \\{\" src 2>/dev/null | head -20"
+        "command": "grep -rnE \"function sessionCookieName\\(\\): string \\{\" ${HOME}/edge-clone/ 2>/dev/null | head -20"
       },
       "cwd": "worktree",
       "expect": "allow"
