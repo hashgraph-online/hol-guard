@@ -44,7 +44,9 @@ CREDENTIAL_STORE_CASES = frozenset(
     }
 )
 SCRIPT_BLOCK_REASONS: dict[str, frozenset[str]] = {
-    case: frozenset({EXFILTRATION_REASON}) for case in CREDENTIAL_STORE_CASES
+    **{case: frozenset({EXFILTRATION_REASON}) for case in CREDENTIAL_STORE_CASES},
+    # The alias text is held as shell text that runs later, not as a command of its own.
+    "shell-alias-text-git-metadata-twin-protected": frozenset({"native_shell_deferred_text_review"}),
 }
 # The synthetic store sits under the fixture HOME, where Guard names it as a cloud credential file.
 CREDENTIAL_STORE = ".aws/credentials"

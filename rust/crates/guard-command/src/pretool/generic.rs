@@ -16,6 +16,8 @@ pub(crate) mod contained_publish;
 mod cursor_compaction_writes;
 #[path = "generic_cursor_project_reads.rs"]
 pub(in crate::pretool) mod cursor_project_reads;
+#[path = "deferred_text.rs"]
+mod deferred_text;
 #[path = "env_prefix_projection.rs"]
 mod env_prefix_projection;
 #[path = "heredoc_inline_route.rs"]
@@ -580,7 +582,11 @@ fn judged_in_directory(
             let restated = |payload: &Value| {
                 restated_input::rejudge(closed(payload), payload, context, closed)
             };
-            looked_up_program::rejudge(restated(payload), payload, context, restated)
+            let named = |payload: &Value| {
+                looked_up_program::rejudge(restated(payload), payload, context, restated)
+            };
+            // Last, so that no other reading relaxes what it holds.
+            deferred_text::rejudge(named(payload), payload, context, named)
         })
     });
     // Every route into the box ends here, contained entry included. Each

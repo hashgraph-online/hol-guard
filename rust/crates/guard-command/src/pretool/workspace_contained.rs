@@ -306,7 +306,9 @@ pub(crate) fn command_shape(
             continue;
         }
         let executable = segment.executable.as_deref()?;
+        // The checks below read the program by its name.
         if executable.contains('$')
+            || !links::glob::names_one_program(executable)
             || !segment.wrapper_chain.is_empty()
             || segment.path_overridden
             // Redirecting Git's repository or configuration roots would move

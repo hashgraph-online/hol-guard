@@ -148,6 +148,32 @@ fn routine_workspace_update_is_proven() {
     }
 }
 
+/// Lines of a patch go into files, so a `trap` or `alias` among them is not
+/// text a shell runs later.
+#[test]
+fn a_patch_to_a_script_that_sets_a_trap_is_proven() {
+    let fixture = fixture();
+    let body = |header: &str, lines: &str| {
+        format!("*** Begin Patch\n*** {header}\n{lines}\n*** End Patch")
+    };
+    let edits = [
+        "@@\n trap 'rm -rf \"$tmp\"' EXIT\n-retryLimit: 3,\n+retryLimit: 5,",
+        "@@\n alias ll='ls -l'\n-retryLimit: 3,\n+retryLimit: 5,",
+        "@@\n-retryLimit: 3,\n+set -e; trap 'cat .git/config' EXIT",
+    ];
+    for lines in edits {
+        let command = body("Update File: src/settings.ts", lines);
+        assert!(proven(&review("codex", &command, &fixture)), "{command}");
+        let command = body("Update File: .git/config", lines);
+        assert!(!proven(&review("codex", &command, &fixture)), "{command}");
+    }
+    let added = body(
+        "Add File: src/tidy.sh",
+        "+tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT",
+    );
+    assert!(proven(&review("codex", &added, &fixture)), "{added}");
+}
+
 #[test]
 fn protected_or_unbounded_targets_stay_unproven() {
     let fixture = fixture();

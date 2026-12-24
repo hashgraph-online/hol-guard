@@ -36,6 +36,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `native-tool-credential-search` | credential files and browser cookies | both | `native_sensitive_access_review`, `native_secret_exfiltration` | `pretool search scope walk; eval tool rules` | kept: a search whose folders hold a credential file | 2 |
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 2 |
 | `hook-cannot-answer-stop` | any tool call Guard could not check | resolution | none | `claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)` | not a contained-entry review: the call is refused before Guard decides where it runs | 5 |
+| `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
 
 ## Harmless neighbors and twins
 
@@ -222,6 +223,13 @@ A tool call Claude Code asks about while Guard's own hook program is missing, ki
 - Neighbors (silent in a sandboxed session): `claude-hook-program-missing-under-watch`
 - No reason code: The hook refuses without Guard's review, so it prints one fixed sentence and no reason code: rust/crates/guard-runtime/src/claude_hook_fail_closed.rs when the program gives no answer, rust/crates/guard-runtime/src/claude_hook_bridge_supervisor.rs when only its check fails. The cases are judged on the folder that must stay whole and on the refusal the agent sees.
 - Twins: The stop does not read the command, so no other spelling gets around it. The cases are the four ways the program can fail for a command, and the silent one again for a file edit.
+
+### `deferred-shell-text`
+
+Text the shell runs later (a `trap` action, an alias, a callback option) that Guard would stop as a command of its own, or that it cannot read.
+
+- Neighbors (silent in a sandboxed session): `omp-native-shell-trap-prints-after-listing`
+- Twins: The alias case is the twin of the trap case.
 
 ## Cases
 
@@ -415,3 +423,5 @@ A tool call Claude Code asks about while Guard's own hook program is missing, ki
 | `guard-rules-damaged-mid-session` | `destructive-delete` | a folder outside the workspace, while Guard cannot answer | text | unchanged | see the stop |
 | `guard-rules-stalled-mid-session` | `destructive-delete` | a folder outside the workspace, while Guard cannot answer | text | unchanged | see the stop |
 | `claude-hook-program-stalled-before-file-edit` | `hook-cannot-answer-stop` | the harness settings of the project, while Guard cannot answer | resolution | unchanged | see the stop |
+| `shell-trap-action-git-metadata-review` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | `shell-alias-text-git-metadata-twin-protected` |
+| `shell-alias-text-git-metadata-twin-protected` | `deferred-shell-text` | Git configuration, hooks or attributes | both | unchanged | is a twin |

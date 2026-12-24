@@ -95,7 +95,7 @@ pub(in crate::pretool) fn as_null_device(text: &str) -> Option<String> {
 
 /// `text` without the backslash-newline pairs the shell removes. Single quotes
 /// keep theirs.
-fn without_line_continuations(text: &str) -> String {
+pub(super) fn without_line_continuations(text: &str) -> String {
     let mut joined = String::with_capacity(text.len());
     let mut quote = None;
     let mut characters = text.chars().peekable();
