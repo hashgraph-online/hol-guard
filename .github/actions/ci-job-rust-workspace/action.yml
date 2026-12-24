@@ -42,10 +42,35 @@ runs:
       if: env.HOL_GUARD_CI_BUILD_JOBS != ''
       shell: bash -e {0}
       run: echo "CARGO_BUILD_JOBS=$HOL_GUARD_CI_BUILD_JOBS" >> "$GITHUB_ENV"
+    - name: Name the saved state these tests start from
+      id: state-family
+      shell: bash -e {0}
+      env:
+        CHECK: ${{ inputs.check }}
+      run: |
+        case "$CHECK" in
+          test-command-*) family=rust-tests-command ;;
+          test-core) family=rust-tests-core ;;
+          *) family=rust-tests-runtime ;;
+        esac
+        echo "family=$family" >> "$GITHUB_OUTPUT"
+    - name: Restore main's compiler state for these tests
+      id: test-state
+      # Main and the release pull request keep the compiler cache path.
+      if: >-
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        github.event_name == 'pull_request' &&
+        !startsWith(github.head_ref, 'release-please--')
+      uses: ./.github/actions/restore-compiler-state
+      with:
+        family: ${{ steps.state-family.outputs.family }}
+        directory: rust/target/debug
     - name: Install content-addressed compiler cache
       if: >-
         inputs.check != 'clippy' &&
-        steps.runtime-archive.outputs.cache-hit != 'true'
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        steps.test-state.outputs.restored != 'true'
       uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
       with:
         version: v0.18.0
@@ -75,7 +100,8 @@ runs:
     - name: Check compiler cache readiness
       if: >-
         inputs.check != 'clippy' &&
-        steps.runtime-archive.outputs.cache-hit != 'true'
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        steps.test-state.outputs.restored != 'true'
       shell: bash -e {0}
       run: |
         # --zero-stats connects to an existing daemon or starts one. Startup
@@ -91,6 +117,12 @@ runs:
         steps.runtime-archive.outputs.cache-hit != 'true'
       shell: bash -e {0}
       run: bash scripts/ci/setup_test_linker.sh
+    - name: Compile the tests from main's compiler state
+      if: steps.test-state.outputs.restored == 'true'
+      env:
+        CARGO_CHECK: ${{ inputs.check }}
+      shell: bash -e {0}
+      run: python3 scripts/ci/rust_test_state.py --check "$CARGO_CHECK"
     - uses: ./.github/actions/setup-bubblewrap
       if: inputs.check != 'clippy'
     # The runner image has no ripgrep, and a search is boxed only where its
@@ -153,10 +185,11 @@ runs:
                 --workspace-remap "$GITHUB_WORKSPACE/rust" "${nextest_args[@]}" \
                 --test-threads 4 --retries 0 --no-fail-fast
             else
-              # Main's archive step already timed this compilation. Preserve
-              # its HTML instead of replacing it with incremental run timings.
+              # An earlier step already timed this compilation. Preserve its
+              # HTML instead of replacing it with this run's empty timings.
               timing_args=()
-              if [[ ( "${GITHUB_EVENT_NAME:-}" != push && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ) || "${GITHUB_REF:-}" != refs/heads/main ]]; then
+              if [[ "${HOL_GUARD_CI_TESTS_BUILT:-}" != true &&
+                    ( ( "${GITHUB_EVENT_NAME:-}" != push && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ) || "${GITHUB_REF:-}" != refs/heads/main ) ]]; then
                 timing_args=(--timings)
               fi
               PATH="$nextest_bin:$PATH" cargo nextest run --manifest-path rust/Cargo.toml --locked --all-targets "${packages[@]}" \
@@ -179,7 +212,7 @@ runs:
         path: ${{ runner.temp }}/runtime-test-archive.tar.zst
         key: ${{ steps.runtime-archive.outputs.cache-primary-key }}
     - name: Report compiler cache statistics
-      if: always() && inputs.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true'
+      if: always() && inputs.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true' && steps.test-state.outputs.restored != 'true'
       shell: bash -e {0}
       run: '"$SCCACHE_PATH" --show-stats || true'
     - name: Retain Rust test compilation timings
