@@ -129,6 +129,7 @@ fn duplicate_selection_keeps_order_and_uses_the_group_index() {
                  ('first', 'require-reapproval', null, null, null, 'group', 'pending', 'z'),
                  ('a', 'require-reapproval', null, null, null, 'group', 'pending', 'a'),
                  ('b', 'require-reapproval', null, null, null, 'group', 'pending', 'a'),
+                 ('empty', 'require-reapproval', null, null, null, 'group', 'pending', ''),
                  ('null', 'require-reapproval', null, null, null, 'group', 'pending', null),
                  ('foreign', 'require-reapproval', null, null, 'source', 'group', 'pending', 'z'),
                  ('resolved', 'require-reapproval', null, null, null, 'group', 'resolved', 'z');",
@@ -141,9 +142,13 @@ fn duplicate_selection_keeps_order_and_uses_the_group_index() {
         &params,
     )
     .unwrap();
-    assert!(plan.iter().any(|row| row["detail"]
-        .as_str()
-        .is_some_and(|detail| detail.contains("idx_approval_source_group_status"))));
+    assert!(plan
+        .iter()
+        .any(|row| row["detail"].as_str().is_some_and(|detail| {
+            detail.contains("idx_approval_source_group_status")
+                && detail.contains("oauth_source=?")
+                && detail.contains("queue_group_id=?")
+        })));
     let original = super::DUPLICATE_QUERY.replace("+last_seen_at", "last_seen_at");
     for indexed in [true, false] {
         if !indexed {
@@ -160,13 +165,21 @@ fn duplicate_selection_keeps_order_and_uses_the_group_index() {
                 .iter()
                 .map(|row| row["request_id"].as_str().unwrap())
                 .collect::<Vec<_>>(),
-            ["first", "b", "a", "null"]
+            ["first", "b", "a", "empty", "null"]
         );
         let source_params = [json!("group"), json!("source"), json!("current")];
-        assert_eq!(
-            crate::guard_store_db::query_all(&connection, &original, &source_params).unwrap(),
+        let source_before =
+            crate::guard_store_db::query_all(&connection, &original, &source_params).unwrap();
+        let source_after =
             crate::guard_store_db::query_all(&connection, super::DUPLICATE_QUERY, &source_params)
-                .unwrap()
+                .unwrap();
+        assert_eq!(source_before, source_after);
+        assert_eq!(
+            source_after
+                .iter()
+                .map(|row| row["request_id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["foreign"]
         );
     }
 }
