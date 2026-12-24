@@ -58,3 +58,29 @@ fn a_deadline_that_passes_inside_one_folder_stops_the_count_there() {
     assert!(answer.is_err());
     assert_eq!(asked.get(), 1);
 }
+
+/// Counted by several threads, a subtree has the size that one thread finds.
+#[test]
+fn a_subtree_has_the_same_size_for_one_thread_and_for_several() {
+    let root = tempfile::tempdir().unwrap();
+    for outer in 0..MINIMUM_FOLDERS * 2 {
+        let folder = root.path().join(format!("{outer}"));
+        fs::create_dir_all(folder.join("deep/.ssh")).unwrap();
+        for file in ["deep/one", "deep/.ssh/two"] {
+            fs::write(folder.join(file), b"").unwrap();
+        }
+    }
+    let file = File::open(root.path()).unwrap();
+    let soon = Instant::now() + Duration::from_secs(30);
+    let shared = |limit, deadline| {
+        let skipped = |_: &Path, name: &str| name == ".ssh";
+        exceeds_shared(&file, root.path(), limit, deadline, skipped)
+    };
+    // The outer folder, the inner one, its file and the folder that is not entered.
+    let all = MINIMUM_FOLDERS * 2 * 4;
+    for (limit, over) in [(all, false), (all - 1, true), (3, true)] {
+        assert_eq!(shared(limit, soon), Ok(over));
+        assert_eq!(count(root.path(), limit), over);
+    }
+    assert!(shared(all, Instant::now()).is_err());
+}

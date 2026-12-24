@@ -4,7 +4,7 @@
 //! extra link to the C library stops every contained run on the machine.
 use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The system folders in which a file with several names can still be granted.
 const SEALED_ROOTS: &[&str] = &[
@@ -15,6 +15,11 @@ const SEALED_ROOTS: &[&str] = &[
     "/usr/share",
     "/usr/local/lib",
 ];
+
+/// The system folders whose content only root can place.
+pub(super) fn sealed_roots() -> Vec<PathBuf> {
+    SEALED_ROOTS.iter().map(PathBuf::from).collect()
+}
 
 /// Whether `path` is under one of the sealed system folders, and `mode` says it
 /// is readable by every user and writable by its owner alone.

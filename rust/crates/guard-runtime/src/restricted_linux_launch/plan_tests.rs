@@ -62,3 +62,22 @@ fn inode_evidence_names_every_read_file_once() {
     let records = json!([["/lib/a", 1, 2], ["/lib/a", 1, 3]]);
     assert!(!accepts(records, &repeated), "one path, two identities");
 }
+
+/// A folder is granted with the identity discovery proved, once, and never by name alone.
+#[test]
+fn a_whole_folder_needs_its_identity_and_is_named_once() {
+    let folder = json!(["/usr/lib/synthetic", 1, 2]);
+    let known = read_roots(&json!([folder])).unwrap();
+    assert_eq!(known[0].path, PathBuf::from("/usr/lib/synthetic"));
+    assert_eq!(known[0].identity, (1, 2));
+    for refused in [
+        json!(["/usr/lib/synthetic"]),
+        json!([["/usr/lib/synthetic"]]),
+        json!([["/usr/lib/synthetic", 1]]),
+        json!([["usr/lib/synthetic", 1, 2]]),
+        json!([folder, ["/usr/lib/synthetic", 1, 3]]),
+        json!(null),
+    ] {
+        assert!(read_roots(&refused).is_err(), "{refused}");
+    }
+}

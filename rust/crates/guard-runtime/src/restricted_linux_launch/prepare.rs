@@ -1,6 +1,6 @@
 //! Native discovery and one owner-only fixed-plan snapshot for bubblewrap.
 use super::plan::{Result, DIRECTORY, FILENAME};
-use guard_command::restricted_pytest::venv_record::VenvRecords;
+use super::sealed_folders::{remaining, Shared};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -106,7 +106,15 @@ fn admit(
     candidates: &mut super::paths::Candidates,
 ) {
     for (name, parents) in discovered {
-        candidates.entry(name).or_default().extend(parents);
+        let known = candidates.entry(name).or_default();
+        // A name like that of a package's first file is in thousands of folders.
+        let (mut most, least) = if parents.len() > known.len() {
+            (parents, std::mem::take(known))
+        } else {
+            (std::mem::take(known), parents)
+        };
+        most.extend(least);
+        *known = most;
     }
     indexed.extend(
         grants
@@ -197,7 +205,7 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = Indexed::new();
     let mut candidates = super::paths::Candidates::new();
-    let records_read = Mutex::new(VenvRecords::default());
+    let records_read = Mutex::new(Shared::default());
     let workspace_files = super::paths::walk(
         &input.workspace,
         super::discovery::ENTRY_LIMIT,
@@ -335,17 +343,31 @@ pub(super) fn argv_with_system(
             Ok(json!([p, m.dev(), m.ino()]))
         })
         .collect::<Result<Vec<_>>>()?;
-    // The package files read under a second name, for the box to admit.
-    let records_read = records_read
+    let shared = records_read
         .into_inner()
         .map_err(|_| "Linux workspace could not be indexed safely.")?;
+    // One rule for a folder that only root can change stands for one rule for each file in it.
+    // A mapped image keeps its own record, because the box replaces it with a sealed copy.
+    let folders: BTreeMap<_, _> = shared
+        .folders
+        .into_iter()
+        .map(|(path, device, inode)| (path, (device, inode)))
+        .collect();
+    let mapped = records
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|record| record["path"].as_str().map(PathBuf::from))
+        .collect();
+    let indexed = remaining(indexed, &folders, &mapped);
+    // The package files read under a second name, for the box to admit.
     let linked: Vec<_> = indexed
         .iter()
-        .filter(|(path, (device, inode))| records_read.verified(path, *device, *inode))
+        .filter(|(path, (device, inode))| shared.packages.verified(path, *device, *inode))
         .map(|(path, _)| path)
         .collect();
     let payload = json!({"schema":"guard-linux-readonly-plan.v2","mapping_records":records,"command":input.command,
-        "read_roots":[],"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
+        "read_roots":folders.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
         "executables":images,"read_identities":indexed.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),
         "write_identities":writes,"linked_files":linked,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
     let raw =

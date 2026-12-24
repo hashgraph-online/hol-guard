@@ -48,9 +48,13 @@ mod prepare;
 #[cfg(target_os = "linux")]
 mod read;
 #[cfg(unix)]
+mod sealed_folders;
+#[cfg(unix)]
 mod subtree_size;
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
+#[cfg(unix)]
+mod walk_units;
 
 /// The step a launch preparation was in when its budget ran out.
 #[cfg(target_os = "linux")]
