@@ -131,9 +131,17 @@ fn a_posting_script_behind_a_launcher_is_still_stopped() {
                 "nohup bash scripts/posting.sh > run.log 2>&1 & echo started",
                 "nohup bash scripts/build.sh > run.log 2>&1 & echo started",
             ),
+            (
+                "cd scripts && nohup bash posting.sh > run.log 2>&1 &",
+                "cd scripts && nohup bash build.sh > run.log 2>&1 &",
+            ),
         ] {
             let result = evaluate("launched", harness, posting);
             assert_eq!(result.minimum_action, "block", "{harness}: {posting}");
+            assert_eq!(
+                result.reason_code, "native_secret_exfiltration",
+                "{harness}: {posting}"
+            );
             let result = evaluate("launched", harness, ordinary);
             assert_eq!(result.minimum_action, "review", "{harness}: {ordinary}");
         }

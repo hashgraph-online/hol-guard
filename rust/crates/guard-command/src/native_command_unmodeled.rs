@@ -139,7 +139,8 @@ use literal_redirects::{
 };
 use operands::text_in_command_positions;
 pub(crate) use prefix::{
-    behind_launcher_prefix, launcher_body, prefix_reads_a_program_file, Handover,
+    behind_launcher_prefix, is_named_like_a_launcher, launcher_body, prefix_reads_a_program_file,
+    Handover,
 };
 use quoted_angles::plain_after_heredocs;
 pub(crate) use redirections::{without_output_redirections, without_redirections};
@@ -542,7 +543,22 @@ impl CompiledNativeCommandControls {
                 // the same words without the prefix model exactly. The
                 // command the prefix runs is the one the text already names,
                 // and its own programs count toward the owners below.
-                None if crate::pretool::prefixed_launch(command, context) => {}
+                //
+                // Read as a list, the files it runs count too, and one that
+                // cannot be read may start a program the user turned off.
+                None if crate::pretool::prefixed_launch(command, context) => {
+                    if launcher_body(&command.normalized_text).is_none() {
+                        let listed = compound::listed_inline_sources(
+                            &bare,
+                            Some(shell),
+                            sourced_bounded,
+                            context,
+                        );
+                        startup_unproven |= listed.as_ref().is_none_or(|l| l.startup_unproven);
+                        let programs = listed.iter().flat_map(|listed| &listed.programs);
+                        named.extend(programs.flat_map(|source| named_words(source)));
+                    }
+                }
                 None if compound::redirected_launch(command, context) => {}
                 // The script a substituted launch runs is read as the same
                 // launch with the argument typed out, so the programs it

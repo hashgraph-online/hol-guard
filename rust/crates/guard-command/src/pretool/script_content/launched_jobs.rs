@@ -7,27 +7,79 @@
 //! such as `sleep 1; nohup node server.js`. The launch then looked like a
 //! program nobody opened, and the command stopped with no approval to give it.
 
-use super::{background_moves_shell, command_word, job_separators, moves_shell, sequential_jobs};
+use std::path::PathBuf;
+
+use super::{
+    background_moves_shell, command_word, job_separators, moves_shell, sequential_jobs, PathContext,
+};
 use crate::{native_command_controls, CanonicalCommandV1};
 
-/// The command `model` runs with every launcher and redirect taken off, for
+/// A command without its launchers, and the folder it runs in when a `cd` in
+/// front of it moved the shell.
+pub(in crate::pretool) struct Launched {
+    pub(in crate::pretool) command: CanonicalCommandV1,
+    entered: Option<String>,
+}
+
+impl Launched {
+    pub(in crate::pretool) fn context<'a>(&'a self, context: PathContext<'a>) -> PathContext<'a> {
+        PathContext {
+            cwd: self.entered.as_deref().or(context.cwd),
+            ..context
+        }
+    }
+}
+
+/// The commands `model` runs with every launcher and redirect taken off, for
 /// the checks that open a script and stop on what it does.
 ///
 /// `nohup bash send.sh > send.log 2>&1 &` runs the same file `bash send.sh`
-/// does, so a script the plain launch is stopped for stops here too. The
-/// result only ever adds a stop: the file a redirect names is judged from the
-/// command as it was written.
+/// does, so a script the plain launch is stopped for stops here too. Those
+/// checks open no relative script behind a `cd`, so what follows one is read
+/// again as a command of its own, in the folder the `cd` enters. The result
+/// only ever adds a stop: the file a redirect names is judged from the command
+/// as it was written.
 pub(in crate::pretool) fn behind_launchers(
     model: &CanonicalCommandV1,
-) -> Option<CanonicalCommandV1> {
+    context: PathContext<'_>,
+) -> Vec<Launched> {
     let text = &model.normalized_text;
     if text.contains("<<") {
-        return None;
+        return Vec::new();
     }
     let bare = native_command_controls::without_redirections(text);
-    let command = strip(&bare, |_| false)?;
-    let request = serde_json::from_value(serde_json::json!({ "command": command })).ok()?;
-    crate::parse_command(&request).ok()
+    let Some(read) = strip(&bare, false) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    let mut add = |command: &str, entered: Option<String>| {
+        let request = serde_json::from_value(serde_json::json!({ "command": command })).ok();
+        if let Some(command) = request.and_then(|request| crate::parse_command(&request).ok()) {
+            found.push(Launched { command, entered });
+        }
+    };
+    add(&read.text, None);
+    if let Some(change) = &read.change {
+        let after = &read.text[change.ends..];
+        let command = after.trim_start_matches([';', '&', '|', ' ', '\t', '\n']);
+        // Behind `&&` nothing runs when the `cd` fails.
+        if !after.trim_start().starts_with("&&") {
+            add(command, None);
+        }
+        if let Some(folder) = change.folder(context) {
+            add(command, Some(folder));
+        }
+    }
+    found
+}
+
+/// Whether every folder a launcher in `text` starts its program in is one the
+/// scripts can be read from now. One a step before it makes is not there yet.
+pub(super) fn launches_from_known_folders(text: &str, context: PathContext<'_>) -> bool {
+    strip(text, true).is_some_and(|read| {
+        read.change
+            .is_none_or(|change| change.folder(context).is_some())
+    })
 }
 
 /// `text` with every job read in the foreground and every step without its
@@ -40,12 +92,75 @@ pub(in crate::pretool) fn behind_launchers(
 /// read here either. Neither is a shell given its commands as an argument,
 /// which the reader of `timeout 5 bash -c '...'` owns and holds to more.
 pub(super) fn without_launchers(text: &str) -> Option<String> {
-    strip(text, spells_shell_text)
+    strip(text, true).map(|read| read.text)
 }
 
-/// [`without_launchers`], with the bodies `refused` names left unread.
-fn strip(text: &str, refused: impl Fn(&str) -> bool) -> Option<String> {
-    if text.contains('<') || background_moves_shell(text) {
+/// A command list with its launchers taken off.
+struct Read {
+    text: String,
+    change: Option<FolderChange>,
+}
+
+/// The one plain `cd` in front of a launcher.
+struct FolderChange {
+    target: String,
+    /// Where the step ends in [`Read::text`].
+    ends: usize,
+}
+
+impl FolderChange {
+    /// The folder the step enters, when it is there.
+    fn folder(&self, context: PathContext<'_>) -> Option<String> {
+        let home = || context.home_dir.map(PathBuf::from);
+        let path = match self.target.strip_prefix('~') {
+            Some("") => home()?,
+            Some(below) => home()?.join(below.strip_prefix('/')?),
+            None => PathBuf::from(context.cwd?).join(&self.target),
+        };
+        let folder = std::fs::canonicalize(path).ok()?;
+        folder
+            .is_dir()
+            .then(|| folder.to_str().map(str::to_owned))?
+    }
+}
+
+/// The folder a step that is only `cd FOLDER` names in plain characters.
+fn plain_target(step: &str) -> Option<String> {
+    let target = step.trim().strip_prefix("cd ")?.trim();
+    let target = ['"', '\'']
+        .into_iter()
+        .find_map(|quote| target.strip_prefix(quote)?.strip_suffix(quote))
+        .filter(|inner| !inner.starts_with('~'))
+        .unwrap_or(target);
+    let target = match target.strip_prefix("$HOME") {
+        Some(below) if below.is_empty() || below.starts_with('/') => format!("~{below}"),
+        _ => target.to_owned(),
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '~');
+    (!target.is_empty() && !target.starts_with('-') && target.chars().all(plain)).then_some(target)
+}
+
+/// Whether a step may leave the shell in another folder than the one before
+/// it. `source` and `eval` run text that can hold a `cd`.
+fn may_change_folder(step: &str) -> bool {
+    command_word(step).is_some_and(|word| {
+        word.contains(['\'', '"', '\\', '`', '$'])
+            || matches!(
+                word,
+                "cd" | "pushd" | "popd" | "source" | "." | "eval" | "exec" | "trap" | "alias"
+            )
+    })
+}
+
+/// `text` without its launchers. With `asks`, the reading takes a refusal
+/// away, so a launcher with options nobody here reads and a shell given its
+/// commands as an argument keep the whole text unread.
+///
+/// A launch the checks for a harmful script could not follow stays unread
+/// too: one behind more than one plain `cd`, and one that climbs out of its
+/// folder with `..`, which those checks open no file through.
+fn strip(text: &str, asks: bool) -> Option<Read> {
+    if text.contains('<') || text.contains("CDPATH") || background_moves_shell(text) {
         return None;
     }
     let list = match job_separators(text)?.1.is_empty() {
@@ -56,12 +171,32 @@ fn strip(text: &str, refused: impl Fn(&str) -> bool) -> Option<String> {
     let chars: Vec<char> = list.chars().collect();
     let mut read = String::new();
     let mut from = 0;
+    let mut change: Option<FolderChange> = None;
+    let mut lost = false;
     for step in &steps {
         let words: String = chars.get(step.start..step.end)?.iter().collect();
         let Some(body) = crate::native_command_controls::behind_launcher_prefix(&words) else {
+            if asks
+                && command_word(&words)
+                    .is_some_and(native_command_controls::is_named_like_a_launcher)
+            {
+                return None;
+            }
+            if may_change_folder(&words) {
+                let target = plain_target(&words).filter(|_| change.is_none());
+                lost |= target.is_none();
+                let before: String = chars.get(from..step.end)?.iter().collect();
+                change = target.map(|target| FolderChange {
+                    target,
+                    ends: read.len() + before.len(),
+                });
+            }
             continue;
         };
-        if command_word(body).is_none_or(moves_shell) || refused(body) {
+        if lost || body.contains("../") || body.contains("/..") {
+            return None;
+        }
+        if command_word(body).is_none_or(moves_shell) || asks && spells_shell_text(body) {
             return None;
         }
         read.extend(chars.get(from..step.start)?);
@@ -72,7 +207,7 @@ fn strip(text: &str, refused: impl Fn(&str) -> bool) -> Option<String> {
         return None;
     }
     read.extend(&chars[from..]);
-    Some(read)
+    Some(Read { text: read, change })
 }
 
 /// Whether `body` starts a shell with anything but a plain script name after

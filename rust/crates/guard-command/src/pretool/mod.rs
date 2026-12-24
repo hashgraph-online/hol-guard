@@ -1757,9 +1757,14 @@ fn evaluate_single_command(
         guard_home,
         ..PathContext::for_session(home_dir, cwd, execution_environment)
     };
-    let launched = script_content::launched_jobs::behind_launchers(&model);
-    let runs = || std::iter::once(&model).chain(&launched);
-    if runs().any(|model| shell_script::contains_credential_post(model, context)) {
+    let launched = script_content::launched_jobs::behind_launchers(&model, context);
+    let runs = |stops: fn(&CanonicalCommandV1, PathContext<'_>) -> bool| {
+        stops(&model, context)
+            || launched
+                .iter()
+                .any(|run| stops(&run.command, run.context(context)))
+    };
+    if runs(shell_script::contains_credential_post) {
         return Ok(pretool_decision(
             model,
             "block",
@@ -1767,7 +1772,7 @@ fn evaluate_single_command(
             "HOL Guard blocked a local script that combines credential access with outbound posting.",
         ));
     }
-    if runs().any(|model| script_content::exfiltrates(model, context)) {
+    if runs(script_content::exfiltrates) {
         return Ok(pretool_decision(
             model,
             "block",

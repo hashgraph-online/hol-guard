@@ -439,7 +439,7 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
         && model.wrapper_chain.is_empty()
         && !model.path_overridden
         && (crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
-            || launched_jobs::without_launchers(&model.normalized_text).is_some())
+            || launched_jobs::launches_from_known_folders(&model.normalized_text, context))
         && structure(model, context).is_some()
 }
 

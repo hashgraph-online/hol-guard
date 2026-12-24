@@ -6,7 +6,7 @@ fn a_launcher_in_any_step_reads_as_the_program_behind_it() {
         ("nohup python3 a.py &", "python3 a.py"),
         ("nohup nice -n 5 node a.js &", "node a.js"),
         ("sleep 1; nohup node a.js", "sleep 1; node a.js"),
-        ("cd docs && nohup node ../a.js &", "cd docs && node ../a.js"),
+        ("cd docs && nohup node a.js &", "cd docs && node a.js"),
         (
             "nohup node a.js & nohup node b.js & wait",
             "node a.js ; node b.js ; wait",
@@ -46,7 +46,49 @@ fn a_shell_with_options_is_read_only_to_look_for_a_stop() {
     let text = "nohup nice -n 5 bash -e run.sh &";
     assert_eq!(without_launchers(text), None);
     assert_eq!(
-        super::strip(text, |_| false).as_deref(),
+        super::strip(text, false).map(|read| read.text).as_deref(),
         Some("bash -e run.sh")
     );
+}
+
+/// A script behind a `cd` is opened in the folder the `cd` enters, so only a
+/// `cd` that says which one lets the launch be read.
+#[test]
+fn a_launch_behind_a_folder_change_is_read_only_where_the_folder_is_known() {
+    for text in [
+        "cd docs && nohup node a.js &",
+        "cd ~/app && nohup node a.js &",
+        "cd $HOME/app; nohup node a.js &",
+        "cd '/srv/app'; sleep 1; nohup node a.js &",
+        "export CI=1; nohup node a.js &",
+    ] {
+        assert!(without_launchers(text).is_some(), "{text}");
+    }
+    for text in [
+        "cd docs && nohup node ../a.js &",
+        "nohup node ../a.js &",
+        "cd $APP && nohup node a.js &",
+        "cd - && nohup node a.js &",
+        "cd a && cd b && nohup node a.js &",
+        "pushd a; nohup node a.js &",
+        "'cd' a; nohup node a.js &",
+        "command cd a; nohup node a.js &",
+        ". ./env.sh; nohup node a.js &",
+        "eval \"$GO\"; nohup node a.js &",
+        "export CDPATH=/srv; cd a; nohup node a.js &",
+    ] {
+        assert_eq!(without_launchers(text), None, "{text}");
+    }
+}
+
+/// `timeout --odd 5 node b.js` is a launch too, only not one read here.
+#[test]
+fn a_launcher_that_cannot_be_read_beside_one_that_can_keeps_the_text() {
+    for text in [
+        "nohup node a.js; nohup -f node b.js &",
+        "nohup node a.js; /usr/bin/nohup node b.js &",
+        "nohup node a.js; timeout \"$T\" node b.js &",
+    ] {
+        assert_eq!(without_launchers(text), None, "{text}");
+    }
 }
