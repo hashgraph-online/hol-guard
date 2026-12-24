@@ -319,9 +319,9 @@ fn strict_shape(value: &guard_runtime_pyjson::PyVal) -> bool {
         match value {
             PyVal::Float(_) => false,
             PyVal::List(items) => items.iter().all(ordinary_tree),
-            PyVal::Dict(entries) => entries.iter().all(|(key, child)| {
-                key != "$serde_json::private::Number" && ordinary_tree(child)
-            }),
+            PyVal::Dict(entries) => entries
+                .iter()
+                .all(|(key, child)| key != "$serde_json::private::Number" && ordinary_tree(child)),
             _ => true,
         }
     }
