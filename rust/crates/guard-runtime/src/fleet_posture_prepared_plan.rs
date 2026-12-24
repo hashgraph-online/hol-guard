@@ -308,8 +308,7 @@ impl PreparedPlan {
             // The omitted portions are sorted suffixes, not arbitrary slots.
             // A prior key cannot supply both a removal and a retained change.
             let omitted_gone = wire.gone_count - wire.gone.len();
-            let omitted_retained =
-                wire.changed_count - wire.changed.len() - (new_count - new_keys);
+            let omitted_retained = wire.changed_count - wire.changed.len() - (new_count - new_keys);
             if omitted_gone != 0 || omitted_retained != 0 {
                 let (mut can_gone, mut can_change, mut either) = (0usize, 0usize, 0usize);
                 for (index, key) in self.prior_keys.iter().enumerate() {
