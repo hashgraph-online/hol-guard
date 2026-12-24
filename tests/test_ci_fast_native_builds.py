@@ -118,11 +118,9 @@ def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None
     states = [
         step
         for step in composite_action_steps("fast-native-runtime")
-        if step.get("uses", "").startswith("actions/cache/save@")
+        if step.get("uses") == "./.github/actions/save-compiler-state"
     ]
-    assert len(states) == 1
-    for guard in ("inputs.save-state == 'true'", "github.event_name == 'push'", "github.ref == 'refs/heads/main'"):
-        assert guard in states[0]["if"]
+    assert [step["if"] for step in states] == ["inputs.save-state == 'true'"]
 
 
 def test_only_an_unoptimized_wheel_may_exceed_the_published_size() -> None:
