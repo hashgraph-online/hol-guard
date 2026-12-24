@@ -205,14 +205,21 @@ fn bare_targets(text: &str) -> Option<Restated> {
             }
         }
     }
-    let mut entered = Some(Vec::new());
+    // `CDPATH` sends a relative `cd` to a folder this text does not name.
+    let searches = text.to_ascii_lowercase().contains("cdpath");
+    let mut entered = (!searches).then(Vec::new);
     for command in &commands {
         let spelled = command.words.iter().map(written);
-        let mut words = spelled
-            .skip_while(|word| sets_a_name(word))
-            // A path runs a program of its own, never `cd`.
-            .map(|word| plain_text(word).or_else(|| is_a_path(word).then(String::new)));
-        match words.next().flatten().as_deref() {
+        let mut spelled = spelled.skip_while(|word| sets_a_name(word));
+        // `FLAG=1` on its own runs nothing.
+        let Some(program) = spelled.next() else {
+            continue;
+        };
+        // A path runs a program of its own, never `cd`.
+        let program = plain_text(program).or_else(|| is_a_path(program).then(String::new));
+        let mut words = spelled.map(plain_text);
+        match program.as_deref() {
+            Some("echo" | "printf") => {}
             Some("cd" | "pushd") => {
                 let folder = words.next().flatten();
                 match (&mut entered, folder.filter(|name| !name.starts_with('-'))) {
