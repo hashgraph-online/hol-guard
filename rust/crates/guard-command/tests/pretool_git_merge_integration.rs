@@ -160,6 +160,62 @@ fn merge_stays_reviewed_when_configuration_or_hooks_can_start_a_program() {
     }
 }
 
+/// The driver that keeps the current side of a file starts nothing, and a
+/// merge that stops before its commit signs none.
+#[test]
+fn a_keep_this_side_driver_and_an_uncommitted_merge_stay_local_writes() {
+    let (session, service) = sibling("merge-keep-driver");
+    let cwd = session.primary.clone();
+    let sib = service.display();
+    let merge = format!("git -C {sib} merge origin/main --no-edit");
+    let pick = format!("git -C {sib} cherry-pick 36b51d1428");
+    let rebase = format!("git -C {sib} rebase origin/main");
+    let uncommitted = format!("git -C {sib} merge --no-commit --no-ff origin/main");
+    let fast_forward = format!("git -C {sib} merge --ff-only origin/main");
+    configured(&session, &service, "merge.ours.driver", Some("true"));
+    for command in [&merge, &pick, &rebase, &uncommitted] {
+        assert_allowed(&session, command, &cwd, LOCAL_WRITE);
+    }
+    assert!(reason(&session, &fast_forward, &cwd).is_some());
+    configured(&session, &service, "commit.gpgsign", Some("true"));
+    assert_allowed(&session, &uncommitted, &cwd, LOCAL_WRITE);
+    assert!(reason(&session, &fast_forward, &cwd).is_some());
+    for command in [
+        merge.clone(),
+        pick,
+        rebase,
+        format!("git -C {sib} merge --no-commit --commit origin/main"),
+        format!("{uncommitted} && {merge}"),
+        format!("git -C {sib} merge --ff-only --no-ff origin/main"),
+    ] {
+        assert_reviewed(&session, &command, &cwd);
+    }
+    configured(&session, &service, "commit.gpgsign", None);
+    for (key, value) in [
+        ("merge.ours.driver", "true; id"),
+        ("merge.verifySignatures", "true"),
+        ("filter.fixture.smudge", "id"),
+        ("gpg.program", "/tmp/gpg"),
+    ] {
+        configured(&session, &service, key, Some(value));
+        assert_reviewed(&session, &uncommitted, &cwd);
+        configured(&session, &service, key, None);
+    }
+    // A repository's copy of the user's own signing program chooses nothing.
+    let global = session.home.join(".gitconfig");
+    let own = std::fs::read_to_string(&global).unwrap_or_default();
+    std::fs::write(&global, format!("{own}\n[gpg]\n\tprogram = gpg\n")).unwrap();
+    configured(&session, &service, "gpg.program", Some("gpg"));
+    assert_allowed(&session, &uncommitted, &cwd, LOCAL_WRITE);
+    configured(&session, &service, "gpg.program", Some("./gpg"));
+    assert_reviewed(&session, &uncommitted, &cwd);
+    configured(&session, &service, "gpg.program", None);
+    let hook = service.join(".git/hooks/pre-merge-commit");
+    executable_hook(&hook);
+    assert_reviewed(&session, &uncommitted, &cwd);
+    std::fs::remove_file(hook).unwrap();
+}
+
 /// A start replays onto the upstream and checks it out first, so the hooks
 /// that run and the configuration that moves more than the branch keep it
 /// under review.

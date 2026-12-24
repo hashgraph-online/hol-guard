@@ -149,9 +149,7 @@ fn origin_branch(word: &str) -> bool {
 /// Whether the configuration alone, before any probe of the checkout, names
 /// something the fast-forward or merge would start.
 fn configuration_routed(effective: &GitConfig, repository: &GitConfig, pull: Pull) -> bool {
-    let merge_driver = effective
-        .keys()
-        .any(|key| key.starts_with("merge.") && key.ends_with(".driver"));
+    let merge_driver = super::super::git_merge_driver::starts_a_program(effective);
     effective.iter().any(|(key, values)| {
         let enabled = values.iter().any(|value| !disabled(value));
         (key.starts_with("filter.") && (!standard_lfs(key, values) || repository.contains_key(key)))
@@ -255,17 +253,33 @@ pub(super) fn pull_inert(
 /// only on a terminal and without `--no-edit`; the user's own editor setting
 /// is their choice, but a repository must not choose one for them.
 pub(in crate::pretool) fn merge_inert(effective: &GitConfig, repository: &GitConfig) -> bool {
-    !effective.iter().any(|(key, values)| {
-        let enabled = values.iter().any(|value| !disabled(value));
-        (key.starts_with("merge.") && (key.ends_with(".driver") || key.ends_with(".recursive")))
+    uncommitted_merge_inert(effective, repository)
+        && effective
+            .get("commit.gpgsign")
+            .is_none_or(|values| values.iter().all(|value| disabled(value)))
+}
+
+/// [`merge_inert`] for a merge that writes no commit (`--no-commit`,
+/// `--ff-only`), which therefore signs none.
+pub(in crate::pretool) fn uncommitted_merge_inert(
+    effective: &GitConfig,
+    repository: &GitConfig,
+) -> bool {
+    !super::super::git_merge_driver::starts_a_program(effective)
+        && !effective.iter().any(|(key, values)| {
+            let enabled = values.iter().any(|value| !disabled(value));
+            (key.starts_with("merge.") && key.ends_with(".recursive"))
             // Merging a signed tag checks its signature with `gpg.program`.
-            || (key.starts_with("gpg.") && repository.contains_key(key))
+            || (key.starts_with("gpg.")
+                && repository.contains_key(key)
+                && !repository_restates_user(effective, repository, key))
             || matches!(key.as_str(), "pull.twohead" | "pull.octopus")
             || (key.starts_with("branch.") && key.ends_with(".mergeoptions"))
-            || (matches!(key.as_str(), "commit.gpgsign" | "merge.verifysignatures") && enabled)
-    }) && !repository
-        .keys()
-        .any(|key| matches!(key.as_str(), "core.editor" | "sequence.editor"))
+            || (key == "merge.verifysignatures" && enabled)
+        })
+        && !repository
+            .keys()
+            .any(|key| matches!(key.as_str(), "core.editor" | "sequence.editor"))
 }
 
 /// The filter `git lfs install` writes to the user's own configuration. A

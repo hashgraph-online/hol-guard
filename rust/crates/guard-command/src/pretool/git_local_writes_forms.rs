@@ -410,10 +410,7 @@ pub(super) fn stash_free(
             stdout_piped,
         ) == Some(true)
     };
-    let merge_driver = effective.keys().any(|key| {
-        let key = key.to_ascii_lowercase();
-        key.starts_with("merge.") && key.ends_with(".driver")
-    });
+    let merge_driver = super::super::git_merge_driver::starts_a_program(effective);
     let stash_pages = stdout_piped
         || effective
             .get("pager.stash")

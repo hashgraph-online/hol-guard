@@ -54731,6 +54731,258 @@
       "expect": "allow"
     },
     {
+      "id": "git-merge-tree-keep-this-side-driver",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree --write-tree --name-only HEAD origin/main"
+      },
+      "cwd": "signed_app",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-two-commits",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree HEAD origin/main"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-base-named-first",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree main~3 main feature/checkout | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-tree-base-looked-up",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge-tree $(git merge-base HEAD origin/main) HEAD origin/main | head -60"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "git-merge-stopped-before-its-commit",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge --no-commit --no-ff origin/main"
+      },
+      "cwd": "org_wt",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-merge-tree-two-heads",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge-tree HEAD HEAD"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-merge-tree-three-heads",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge-tree HEAD HEAD HEAD | head -40"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "gauntlet-git-merge-stopped-before-its-commit",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -C ${HOME}/other-project merge --no-commit --no-ff HEAD"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "signed-checkout-merge-stopped-before-its-commit",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge --no-commit --no-ff origin/main"
+      },
+      "cwd": "signed_app",
+      "expect": "allow"
+    },
+    {
+      "id": "signed-checkout-merge-forward-with-its-branch",
+      "fix_area": "git-merge-tree",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge --ff-only origin/main && git log --oneline -3"
+      },
+      "cwd": "signed_app",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-git-merge-tree-program-driver",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c merge.ours.driver='sh -c id' merge-tree --write-tree HEAD origin/main"
+      },
+      "cwd": "signed_app",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-merge-tree-driver-true-then-program",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c merge.ours.driver='true; id' merge-tree HEAD origin/main"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-merge-no-commit-program-driver",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git -c merge.ours.driver='sh -c id' merge --no-commit --no-ff origin/main"
+      },
+      "cwd": "org_wt",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-git-merge-no-commit-own-strategy",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode",
+        "cursor",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "git merge --no-commit -s custom origin/main"
+      },
+      "cwd": "org_wt",
+      "expect": "not_allow"
+    },
+    {
       "id": "git-merge-file-stdout-worktree",
       "fix_area": "git-merge-file",
       "harnesses": [
