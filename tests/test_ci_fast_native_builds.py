@@ -146,11 +146,12 @@ def test_main_saves_the_state_that_pull_requests_restore() -> None:
         for name in ("restore", "save")
     )
     ((condition, inputs),) = restored
-    assert condition == "inputs.save-state != 'true'"
+    # Main starts from its last state too, unless it is told to start over.
+    assert condition == "inputs.from-nothing != 'true'"
     first = {name: inputs[name] for name in ("family", "directory")}
     assert first == {name: f"${{{{ steps.tools.outputs.{name} }}}}" for name in first}
     second = {name: inputs[f"second-{name}"] for name in first}
-    assert saved[0] == (condition.replace("!=", "=="), first)
+    assert saved[0] == ("inputs.save-state == 'true'", first)
     assert saved[1][0] == "inputs.save-state == 'true' && inputs.darwin == 'true'"
     assert second == {
         name: f"${{{{ inputs.darwin == 'true' && '{value}' || '' }}}}" for name, value in saved[1][1].items()
@@ -366,7 +367,7 @@ def test_an_unoptimized_platform_runtime_stays_in_its_own_run(name: str) -> None
         f"steps.runtime-platform.outputs.sources-reusable == 'true' && {miss} && env.{FLAG} != 'true' && {TRUSTED_MAIN}"
     ]
     # A pull request reads the saved compiler state and can never write it.
-    assert "save-state" not in fast.get("with", {})
+    assert not {"save-state", "from-nothing"} & set(fast.get("with", {}))
     states = [
         step
         for step in composite_action_steps("fast-native-runtime")
