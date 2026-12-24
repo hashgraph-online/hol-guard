@@ -5501,6 +5501,10 @@
     "sha256": "f30580ad2feb5844b3867542e65310d7e6f336b9b57316d1785670158c0b5f32",
     "original": true
    },
+   "omp-native-filtered-github-read-into-the-project": {
+    "expectation": "allow",
+    "sha256": "b6d275dc47ed33ccc602e977e7406028ba0c295da1bea48d006fe2ea34cadb29"
+   },
    "supply-chain-lockfile-untrusted-resolved-read": {
     "expectation": "allow",
     "sha256": "a468d73405f7705e2665c37d62bd49b39078545abdeace84d1c9480089e2b1a0",
@@ -9473,6 +9477,10 @@
    "approved-retry-written-script-run-with-a-deadline-in-a-loop": {
     "expectation": "allow",
     "sha256": "e4013de4e6520cbcbeffb27541de26d2e4a6e642cebcdad63aef4c0fc04910c8"
+   },
+   "approved-retry-script-written-and-run-after-cd": {
+    "expectation": "allow",
+    "sha256": "47d9e37acb9ed46aa057f186a10b1c4ed2c7adb5bf844c5ee91453a1c5d36166"
    },
    "approved-retry-written-script-then-a-project-script": {
     "expectation": "allow",
