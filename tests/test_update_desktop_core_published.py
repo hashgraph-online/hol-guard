@@ -269,7 +269,7 @@ def slow_redirects() -> Iterator[tuple[str, list[str]]]:
             asked.append(self.path)
             time.sleep(0.2)
             self.send_response(302)
-            self.send_header("Location", f"{self.path}x")
+            self.send_header("Location", "/next")
             self.end_headers()
 
         def log_message(self, *_args: object) -> None:
