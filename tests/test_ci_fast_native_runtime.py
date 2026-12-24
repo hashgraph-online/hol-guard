@@ -220,6 +220,137 @@ def test_unknown_link_clears_saved_state_before_compiler(tmp_path: Path, monkeyp
         source_ids.read_record(release / source_ids.RECORD)
 
 
+@pytest.mark.parametrize("fail_on", ["state", "output"])
+def test_unproven_darwin_outputs_are_removed_before_state_cleanup(
+    fail_on: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    profiles = [tmp_path / fast.RELEASE, tmp_path / fast.TARGET_DIRECTORY / darwin_cross.TARGET / "release"]
+    outputs = []
+    for profile in profiles:
+        profile.mkdir(parents=True)
+        for name in (fast.RUNTIME, fast.RUNTIME_BUNDLE, fast.MARK_TESTS_BUNDLE):
+            for suffix in ("", ".exe" if name == fast.RUNTIME else ".zst"):
+                output = profile / (name + suffix)
+                output.write_bytes(b"unproven")
+                outputs.append(output)
+    removed_state = []
+
+    def fail_state(profile: Path) -> None:
+        removed_state.append(profile)
+        assert not any(output.exists() for output in outputs)
+        raise OSError("state cleanup failed")
+
+    unlink = Path.unlink
+
+    def fail_output(path: Path, *args, **kwargs):
+        if path == outputs[0]:
+            raise OSError("output cleanup failed")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(fast, "remove_state", fail_state)
+    if fail_on == "output":
+        monkeypatch.setattr(Path, "unlink", fail_output)
+    with pytest.raises(OSError, match=f"{fail_on} cleanup failed"):
+        fast._reject_unproven_outputs(tmp_path, profiles, False, True)
+    if fail_on == "output":
+        assert outputs[0].exists()
+        assert not any(output.exists() for output in outputs[1:])
+        assert not removed_state
+    else:
+        assert not any(output.exists() for output in outputs)
+        assert removed_state == [profiles[0]]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
+def test_unproven_outputs_refuse_unvalidated_profile_ancestry(tmp_path: Path) -> None:
+    first = tmp_path / fast.RELEASE
+    first.mkdir(parents=True)
+    (first / fast.RUNTIME).write_bytes(b"keep")
+    second = tmp_path / fast.TARGET_DIRECTORY / darwin_cross.TARGET / "release"
+    second.parent.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / fast.RUNTIME).write_bytes(b"outside")
+    second.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(source_ids.SourceIdentityError, match="profile identity changed"):
+        fast._reject_unproven_outputs(tmp_path, [first, second], False, True)
+    assert (first / fast.RUNTIME).read_bytes() == b"keep"
+    assert (outside / fast.RUNTIME).read_bytes() == b"outside"
+
+
+@pytest.mark.parametrize("when", ["initial", "fallback"])
+@pytest.mark.parametrize("unlink_fails", [False, True])
+def test_failed_retry_cleanup_removes_outputs_and_preserves_the_first_error(
+    when: str, unlink_fails: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = _state(tmp_path)
+    primary, companion = (release / (fast.RUNTIME + suffix) for suffix in ("", ".exe"))
+    for output in (primary, companion):
+        output.write_bytes(b"unproven")
+    before = {"source.rs": "file 420 " + "a" * 64}
+    monkeypatch.setattr(fast, "capture", lambda _root: None if when == "initial" else before)
+    monkeypatch.setattr(fast, "date_sources", lambda *_args, **_kwargs: 0)
+    builds = []
+
+    def run(*_args, **_kwargs):
+        builds.append("build")
+        return fast.Outcome(101)
+
+    cleanup = OSError("state cleanup failed")
+    attempts = []
+
+    def fail_state(profile: Path) -> None:
+        attempts.append(profile)
+        raise cleanup
+
+    unlink = Path.unlink
+
+    def fail_output(path: Path, *args, **kwargs):
+        if unlink_fails and path == primary:
+            raise OSError("output cleanup failed")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(fast, "run", run)
+    monkeypatch.setattr(fast, "remove_state", fail_state)
+    monkeypatch.setattr(Path, "unlink", fail_output)
+    with pytest.raises(OSError, match="state cleanup failed") as failure:
+        fast.build(tmp_path, {})
+    assert failure.value is cleanup
+    assert attempts == [release]
+    assert builds == (["build"] if when == "fallback" else [])
+    assert not companion.exists()
+    assert primary.exists() is unlink_fails
+    if unlink_fails:
+        assert str(failure.value.__cause__) == "output cleanup failed"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
+def test_failed_retry_cleanup_retains_first_error_on_profile_symlink_loop(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = tmp_path / fast.RELEASE
+    first.mkdir(parents=True)
+    output = first / fast.RUNTIME
+    output.write_bytes(b"keep")
+    second = tmp_path / fast.TARGET_DIRECTORY / darwin_cross.TARGET / "release"
+    second.parent.mkdir()
+    second.symlink_to(second, target_is_directory=True)
+    original = ValueError("state cleanup ancestry refused")
+    attempts = []
+
+    def fail_state(profile: Path) -> None:
+        attempts.append(profile)
+        raise original
+
+    monkeypatch.setattr(fast, "remove_state", fail_state)
+    with pytest.raises(ValueError, match="state cleanup ancestry refused") as failure:
+        fast._clear_for_retry(tmp_path, [first, second], False, True)
+    assert failure.value is original
+    assert isinstance(failure.value.__cause__, ValueError)
+    assert attempts == [first]
+    assert output.read_bytes() == b"keep"
+
+
 def test_changed_source_during_build_is_never_saved_as_reusable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -37,6 +37,7 @@ from scripts.ci.compiler_state_tar import STATE_DIRECTORIES, STATE_ENTRIES, extr
 
 WARM_WORKFLOW = ".github/workflows/pull-request-compiler-state.yml"
 PLACEMENT_COLD = 3
+PLACEMENT_UNTOUCHED = 4
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = "rust/Cargo.toml"
 NATIVE_RECIPE = (
@@ -150,6 +151,10 @@ def newest_state(name: str, repository_id: int, api: Api) -> int | None:
     return None
 
 
+class PlacementNotStartedError(ValueError):
+    """Placement was refused before any live generation rename."""
+
+
 class PlacementIncompleteError(RuntimeError):
     """Rollback or cold cleanup failed; refuse to build against mixed state."""
 
@@ -183,6 +188,11 @@ def _profile_parent(profile: Path, root: Path, *, create: bool = False) -> Path:
     if _entry_present(profile) and not plain(profile, directory=True):
         raise ValueError("compiler-state profile is not a directory")
     return parent
+
+
+def validate_profile(profile: Path, root: Path) -> None:
+    """Refuse an unsafe profile ancestry before touching any native outputs."""
+    _profile_parent(profile, root)
 
 
 def _caller_checkout(profile: Path) -> Path:
@@ -238,13 +248,7 @@ def prepare_stage(profile: Path) -> Path:
     return Path(tempfile.mkdtemp(prefix="compiler-state-stage-", dir=parent))
 
 
-def place(unpacked: Path, profile: Path) -> None:
-    """Replace the complete saved generation, including its source record.
-
-    The CI build is not running during placement. A journal restores the
-    previous generation on a local rename failure; no claim of atomicity
-    against concurrent readers or abrupt runner termination is made.
-    """
+def _prepare_placement(unpacked: Path, profile: Path) -> Path:
     validate_stage(unpacked)
     stage_path, profile_path = unpacked.resolve(), profile.resolve()
     if stage_path.is_relative_to(profile_path) or profile_path.is_relative_to(stage_path):
@@ -267,7 +271,20 @@ def place(unpacked: Path, profile: Path) -> None:
         target = profile / name
         if _entry_present(target) and not plain(target, directory=name in STATE_DIRECTORIES):
             raise ValueError("invalid compiler-state destination")
-    backup = Path(tempfile.mkdtemp(prefix="compiler-state-backup-", dir=profile.parent))
+    return Path(tempfile.mkdtemp(prefix="compiler-state-backup-", dir=profile.parent))
+
+
+def place(unpacked: Path, profile: Path) -> None:
+    """Replace the complete saved generation, including its source record.
+
+    The CI build is not running during placement. A journal restores the
+    previous generation on a local rename failure; no claim of atomicity
+    against concurrent readers or abrupt runner termination is made.
+    """
+    try:
+        backup = _prepare_placement(unpacked, profile)
+    except (OSError, ValueError) as error:
+        raise PlacementNotStartedError(str(error)) from error
     renames: list[tuple[Path, Path]] = []
 
     def move(source: Path, target: Path) -> None:
@@ -407,7 +424,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             if stage.parent != parent or not stage.name.startswith("compiler-state-stage-"):
                 raise ValueError("compiler-state stage is not private to the target")
             arguments.directory.mkdir(exist_ok=True)
+        except (OSError, ValueError) as error:
+            print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
+            return PLACEMENT_UNTOUCHED
+        try:
             place(arguments.unpacked, arguments.directory)
+        except PlacementNotStartedError as error:
+            print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
+            return PLACEMENT_UNTOUCHED
         except PlacementIncompleteError as error:
             print(f"::error::{error}", file=sys.stderr)
             return 2

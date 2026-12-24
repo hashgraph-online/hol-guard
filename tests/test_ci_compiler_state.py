@@ -157,6 +157,44 @@ def test_warmer_refuses_a_nonreusable_record(
     assert capsys.readouterr().out == "saved=false\n"
 
 
+@pytest.mark.parametrize(("mode", "expected"), [("preflight", 4), ("rollback", 3), ("uncertain", 2)])
+def test_place_cli_distinguishes_untouched_rolled_back_and_uncertain(
+    mode: str, expected: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(compiler_state, "ROOT", tmp_path)
+    profile = _state(tmp_path / "rust/target/release")
+    (profile / "deps/old").write_bytes(b"old")
+    source_ids._write_record(profile, {"rust/lib.rs": "file 420 " + "a" * 64})
+    stage = compiler_state.prepare_stage(profile)
+    unpacked = stage / "unpacked"
+    if mode == "preflight":
+        unpacked.mkdir()
+    else:
+        _state(unpacked)
+        source_ids._write_record(unpacked, {"rust/lib.rs": "file 420 " + "b" * 64})
+    replace = Path.replace
+    moved = 0
+
+    def fail(source: Path, target: Path) -> Path:
+        nonlocal moved
+        moved += 1
+        if source == unpacked / source_ids.RECORD or (
+            mode == "uncertain" and source.parent.name.startswith("compiler-state-backup-")
+        ):
+            raise OSError("synthetic placement failure")
+        return replace(source, target)
+
+    monkeypatch.setattr(Path, "replace", fail)
+    assert compiler_state.main(["place", "--directory", str(profile), "--unpacked", str(unpacked)]) == expected
+    if mode == "preflight":
+        assert moved == 0
+    if mode != "uncertain":
+        assert (profile / "deps/old").read_bytes() == b"old"
+        assert source_ids.read_record(profile / source_ids.RECORD)["ids"] == {"rust/lib.rs": "file 420 " + "a" * 64}
+    else:
+        assert list(profile.parent.glob("compiler-state-backup-*"))
+
+
 def test_trim_keeps_dependencies_and_compiler_state(tmp_path: Path) -> None:
     release = _state(tmp_path)
     (release / "incremental" / "guard_command-1abc").mkdir()

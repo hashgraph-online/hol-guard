@@ -196,6 +196,7 @@ def test_nothing_from_a_failed_stream_reaches_the_profile() -> None:
     assert '--scratch "$stage" |' in run
     assert run.index("artifact_download.py") < run.index("compiler_state.py extract")
     assert run.index("compiler_state.py extract") < run.index("compiler_state.py place")
+    assert 'if [ "$status" = 4 ]; then' in run
     assert 'if [ "$status" != 3 ]; then return "$status"; fi' in run
     assert "compiler_state.py discard" in run
     assert "download-artifact" not in str(stream)

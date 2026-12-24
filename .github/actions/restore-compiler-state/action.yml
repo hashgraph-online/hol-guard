@@ -58,10 +58,17 @@ runs:
           "$python" scripts/ci/compiler_state.py discard --directory "$1" || return 2
           return 3
         }
+        untouched() {
+          if [ "$DEPENDENCY_CACHE" = true ]; then
+            "$python" scripts/ci/compiler_state.py dependency-fallback --directory "$1" || return 2
+            return 3
+          fi
+          cold "$1"
+        }
         restore() (
           local run_id=$1 name=$2 directory=$3 stage status
           if ! stage=$("$python" scripts/ci/compiler_state.py stage --directory "$directory"); then
-            cold "$directory"
+            untouched "$directory"
             return $?
           fi
           trap 'rm -rf -- "$stage"' EXIT
@@ -70,16 +77,19 @@ runs:
             status=0
             "$python" scripts/ci/compiler_state.py place --unpacked "$stage/unpacked" --directory "$directory" || status=$?
             if [ "$status" = 0 ]; then return 0; fi
+            # Four is pre-mutation refusal; three is completed rollback.
+            if [ "$status" = 4 ]; then
+              untouched "$directory"
+              return $?
+            fi
             # Only proven complete rollback is eligible for a cold build.
             if [ "$status" != 3 ]; then return "$status"; fi
-          elif [ "$DEPENDENCY_CACHE" = true ]; then
-            # Only the private stage was written. Keep the already trusted
-            # dependency-only cache; a saved generation or uncertain cleanup
-            # still takes the original cold or fail-closed path.
-            "$python" scripts/ci/compiler_state.py dependency-fallback --directory "$directory" || return 2
-            return 3
+            cold "$directory"
+          else
+            # Only the private stage was written. Revalidate the prior profile
+            # before preserving its explicitly trusted dependency-only cache.
+            untouched "$directory"
           fi
-          cold "$directory"
         )
         if [ -n "$RUN_ID" ] && [ -n "$SECOND_RUN_ID" ]; then
           "$python" scripts/ci/compiler_state.py check-pair --directory "$DIRECTORY" --second-directory "$SECOND_DIRECTORY" || exit $?

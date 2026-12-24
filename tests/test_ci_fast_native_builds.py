@@ -170,9 +170,10 @@ def test_each_of_two_states_is_restored_on_its_own() -> None:
     assert 'for status in "$first_status" "$second_status"' in run
     assert 'if [ "$status" != 0 ] && [ "$status" != 3 ]; then exit "$status"; fi' in run
     assert 'echo "restored=true"' in run and 'echo "second-restored=true"' in run
-    assert 'elif [ "$DEPENDENCY_CACHE" = true ]; then' in run
-    assert 'compiler_state.py dependency-fallback --directory "$directory" || return 2' in run
-    assert run.index('if [ "$status" != 3 ]; then return "$status"; fi') < run.index("dependency-fallback")
+    assert 'if [ "$DEPENDENCY_CACHE" = true ]; then' in run
+    assert 'compiler_state.py dependency-fallback --directory "$1" || return 2' in run
+    assert 'if [ "$status" = 4 ]; then' in run
+    assert 'if [ "$status" != 3 ]; then return "$status"; fi' in run
     assert stream["env"]["DEPENDENCY_CACHE"] == "${{ inputs.dependency-cache }}"
     action = yaml.safe_load((ROOT / ".github/actions/restore-compiler-state/action.yml").read_text())
     assert action["inputs"]["dependency-cache"]["default"] == "false"
@@ -199,7 +200,10 @@ def test_each_of_two_states_is_restored_on_its_own() -> None:
         ("true", "download", ["stage", "download", "extract", "dependency-fallback"], 0),
         ("true", "extract", ["stage", "download", "extract", "dependency-fallback"], 0),
         ("false", "download", ["stage", "download", "extract", "discard"], 0),
-        ("true", "stage", ["stage", "discard"], 0),
+        ("true", "stage", ["stage", "dependency-fallback"], 0),
+        ("false", "stage", ["stage", "discard"], 0),
+        ("true", "preflight", ["stage", "download", "extract", "place", "dependency-fallback"], 0),
+        ("false", "preflight", ["stage", "download", "extract", "place", "discard"], 0),
         ("true", "rollback", ["stage", "download", "extract", "place", "discard"], 0),
         ("true", "uncertain", ["stage", "download", "extract", "place"], 2),
     ],
@@ -229,7 +233,7 @@ python() {
       cat >/dev/null
       [ "$FAILURE" != extract ] ;;
     place)
-      case "$FAILURE" in rollback) return 3 ;; uncertain) return 2 ;; esac ;;
+      case "$FAILURE" in preflight) return 4 ;; rollback) return 3 ;; uncertain) return 2 ;; esac ;;
     dependency-fallback|discard) return 0 ;;
     *) return 2 ;;
   esac
