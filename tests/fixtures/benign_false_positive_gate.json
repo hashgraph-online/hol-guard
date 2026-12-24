@@ -119899,7 +119899,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-trap-action-in-subshell-reads-git-config",
@@ -119917,7 +119918,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-trap-action-after-end-of-options-reads-git-config",
@@ -119935,7 +119937,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-trap-action-behind-a-dash-word-reads-git-config",
@@ -119953,7 +119956,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-trap-action-behind-command-reads-git-config",
@@ -119971,7 +119975,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-trap-action-force-pushes",
@@ -120021,7 +120026,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-readarray-callback-reads-git-config",
@@ -120039,7 +120045,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "trap-prints-then-listing",
@@ -120091,7 +120098,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-alias-text-after-forced-redirect-reads-git-config",
@@ -120109,7 +120117,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "neg-alias-definitions-from-matching-file-names",
@@ -120127,7 +120136,8 @@
       "cwd": "worktree",
       "expect": "not_allow",
       "sandbox_does_not_protect": true,
-      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict"
+      "expected_hard_block_reason": "native_shell_deferred_text_containment_conflict",
+      "review_without_workspace_sandbox": true
     },
     {
       "id": "compgen-file-pattern-then-json-check",

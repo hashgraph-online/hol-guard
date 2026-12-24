@@ -222,6 +222,7 @@ def _expand() -> list[GateCase]:
                     requires_direct=bool(entry.get("requires_direct", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     expected_hard_block_reason=entry.get("expected_hard_block_reason"),
+                    review_without_workspace_sandbox=bool(entry.get("review_without_workspace_sandbox", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
                     input_copies=entry.get("input_copies"),
@@ -578,6 +579,7 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
     fixture, worker = gate_environment
     with pytest.MonkeyPatch.context() as patch:
         set_case_environment(case, fixture.tokens(), patch)
+        case = case.for_host(fixture.guard_home)
         with existing_unread_source(case, fixture.cwd(case.cwd)):
             result, approvals = _review(case, fixture, worker)
     description = _describe(case, result, approvals)
@@ -619,6 +621,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert case.case_id not in _PENDING_FIX, "review cases cannot be pending_fix"
         assert approvals > 0, f"review case did not create an approval row: {description}"
         assert _decision(result) != "allow", f"review case was allowed: {description}"
+        if case.review_without_workspace_sandbox:
+            assert not _contained(result), f"unavailable workspace sandbox cannot protect: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         if case.tool in _ALWAYS_REVIEW_TOOLS:
             assert not always_gap(_ROWS.get(case.case_id, [])), f"browser review offers no Always allow: {description}"
