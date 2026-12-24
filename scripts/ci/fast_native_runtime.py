@@ -11,8 +11,8 @@ evaluators keep the optimization level, because the gates review real commands
 against the hook's time limit. Every build is compiled in small units without
 optimizing across them, so a change recompiles only the units it touches.
 
-macOS builds the Apple silicon runtime on an Intel machine, because the hosted
-Apple silicon ones have less memory than the largest crate needs.
+The macOS runtime is compiled on Linux, where the same build is faster and takes
+about as long every time. A Mac then links and tests it; see darwin_cross.py.
 
 Nothing here builds a shipped file. Main, the release pull request and every
 release build use the ordinary release profile.
@@ -21,16 +21,19 @@ release build use the ordinary release profile.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import IO, NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from scripts.ci import darwin_cross
 from scripts.ci.compiler_state import remove_state
 from scripts.ci.source_ids import date_sources
 
@@ -44,31 +47,38 @@ RUNTIME = "hol-guard-runtime"
 # so nearly all of them compile again. The limit has to exceed any crate's count.
 CODEGEN_UNITS = "100000"
 LOST_SESSION = "failed to create dependency graph"
-RETRY = Path(__file__).resolve().with_name("rustc_retry.py")
+DARWIN_TOOLS = TARGET_DIRECTORY / "darwin-tools"
+# What a Mac links from the build on Linux: the runtime, and the tests of the mark
+# that macOS puts on a downloaded file.
+RUNTIME_BUNDLE = f"{RUNTIME}.bundle"
+MARK_TESTS_BUNDLE = "download-mark-tests.bundle"
 
 
-def build_command(evaluators: bool = False, target: str = "") -> list[str]:
+def build_command(evaluators: bool = False, darwin: bool = False) -> list[str]:
     command = ["cargo", "build", "--manifest-path", MANIFEST, "--locked", "--release"]
     command += ["-p", "hol-guard-runtime", "--bin", "hol-guard-runtime", "--timings"]
-    if target:
-        command += ["--target", target]
     if evaluators:
         return [*command, "-p", "guard-command", "--bin", "guard-command-source"]
+    if darwin:
+        command += ["--target", darwin_cross.TARGET, *darwin_cross.CARGO_OPTIONS]
     for crate in LARGE_CRATES:
         command += ["--config", f"profile.release.package.{crate}.opt-level=0"]
     return command
 
 
-def build_environment(base: Mapping[str, str], target: str = "") -> dict[str, str]:
+def mark_tests_command() -> list[str]:
+    """Compile the tests of the downloaded-file mark, which only a Mac can run."""
+    command = ["cargo", "test", "--no-run", "--message-format=json-render-diagnostics"]
+    command += ["--manifest-path", MANIFEST, "--locked", "--release", "-p", "guard-browser-relay", "--lib"]
+    return [*command, "--target", darwin_cross.TARGET, *darwin_cross.CARGO_OPTIONS]
+
+
+def build_environment(base: Mapping[str, str]) -> dict[str, str]:
     """Turn on incremental, multi-threaded compilation."""
     environment = dict(base)
     environment.pop("RUSTC_WRAPPER", None)
     environment.update(CARGO_INCREMENTAL="1", RUSTC_BOOTSTRAP="1", RUSTFLAGS="-Z threads=4")
     environment.update(CARGO_PROFILE_RELEASE_CODEGEN_UNITS=CODEGEN_UNITS, CARGO_PROFILE_RELEASE_LTO="off")
-    if target:
-        # Only macOS builds for another platform, and only there can the compiler
-        # lose its session.
-        environment["RUSTC_WORKSPACE_WRAPPER"] = str(RETRY)
     return environment
 
 
@@ -125,38 +135,57 @@ def build_from_state(
     return run(command, root, environment, stdout)
 
 
-def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, target: str = "") -> int:
+def bundle_for_a_mac(root: Path, environment: Mapping[str, str]) -> int:
+    """Compile the mark tests too, and put both bundles where a host build leaves the runtime."""
+    with tempfile.TemporaryFile("w+", encoding="utf-8") as messages:
+        outcome = run(mark_tests_command(), root, environment, messages)
+        if outcome.code != 0:
+            return outcome.code
+        messages.seek(0)
+        built = [json.loads(line) for line in messages if line.startswith("{")]
+    (tests,) = [Path(message["executable"]) for message in built if message.get("executable")]
+    release = root / RELEASE
+    release.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(root / TARGET_DIRECTORY / darwin_cross.TARGET / "release" / RUNTIME, release / RUNTIME_BUNDLE)
+    shutil.copy2(tests, release / MARK_TESTS_BUNDLE)
+    return 0
+
+
+def build(root: Path, environment: Mapping[str, str], evaluators: bool = False, darwin: bool = False) -> int:
     """Build with the fast settings, or with the compiler's stable ones if those fail."""
-    command = build_command(evaluators, target)
+    command = build_command(evaluators, darwin)
     profiles = [root / RELEASE]
-    if target:
-        profiles.append(root / TARGET_DIRECTORY / target / "release")
+    if darwin:
+        profiles.append(root / TARGET_DIRECTORY / darwin_cross.TARGET / "release")
+        darwin_cross.install_tools(root.resolve() / DARWIN_TOOLS)
+        environment = darwin_cross.environment(environment, root.resolve() / DARWIN_TOOLS)
     try:
         print(f"Files unchanged since main saved its state: {date_sources(root, profiles)}", flush=True)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"::warning::Comparing files with the saved state failed ({type(error).__name__}).", flush=True)
         for profile in profiles:
             remove_state(profile)
-    outcome = build_from_state(command, root, build_environment(environment, target))
+    chosen = build_environment(environment)
+    outcome = build_from_state(command, root, chosen)
     if outcome.code != 0 and not outcome.rejected:
         print("::warning::The fast build failed; building again without saved state.", flush=True)
         for profile in profiles:
             remove_state(profile)
-        outcome = run(command, root, environment)
-    if outcome.code == 0 and target:
-        # Callers expect the program where a build for the host leaves it.
-        (root / RELEASE).mkdir(parents=True, exist_ok=True)
-        shutil.copy2(root / TARGET_DIRECTORY / target / "release" / RUNTIME, root / RELEASE / RUNTIME)
+        chosen = dict(environment)
+        outcome = run(command, root, chosen)
+    if outcome.code == 0 and darwin:
+        return bundle_for_a_mac(root, chosen)
     return outcome.code
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("build",))
-    parser.add_argument("--evaluators", action="store_true", help="build both optimized Linux evaluators")
-    parser.add_argument("--target", default="", help="compile the runtime for this platform instead of the host")
+    kind = parser.add_mutually_exclusive_group()
+    kind.add_argument("--evaluators", action="store_true", help="build both optimized Linux evaluators")
+    kind.add_argument("--darwin", action="store_true", help="compile the macOS runtime for a Mac to link")
     arguments = parser.parse_args(argv)
-    return build(Path.cwd(), os.environ, arguments.evaluators, arguments.target)
+    return build(Path.cwd(), os.environ, arguments.evaluators, arguments.darwin)
 
 
 if __name__ == "__main__":

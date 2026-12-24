@@ -97,5 +97,5 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
     upload = next(step for step in steps if step.get("name") == "Upload the macOS native runtime")
     assert "if" not in upload
     assert upload["with"]["if-no-files-found"] == "error"
-    assert restore["with"]["path"] == save["with"]["path"] == upload["with"]["path"]
+    assert restore["with"]["path"] == save["with"]["path"] == upload["with"]["path"].split()[0]
     assert steps.index(build) < steps.index(save) < steps.index(upload)

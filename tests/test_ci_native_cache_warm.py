@@ -35,7 +35,8 @@ def test_warmer_runs_only_on_relevant_main_pushes_and_has_its_own_queue() -> Non
         "artifact_download.py",
         "compiler_state.py",
         "source_ids.py",
-        "rustc_retry.py",
+        "darwin_cross.py",
+        "zig-requirements.txt",
         "rust_test_state.py",
         "rust_test_selection.py",
         "rust_test_compiler.sh",
@@ -61,7 +62,7 @@ def test_every_relevant_push_to_main_saves_compiler_state_for_pull_requests() ->
     # that has started always finishes, so main keeps saving while pushes arrive.
     assert "concurrency" not in saver
     keys = {
-        "pull-request-state": "runner",
+        "pull-request-state": "build",
         "pull-request-rust-test-state": "partition",
         "pull-request-windows-test-state": "suite",
     }
@@ -77,10 +78,12 @@ def test_every_relevant_push_to_main_saves_compiler_state_for_pull_requests() ->
         assert not any("if" in step for step in job["steps"])
     job = saver["jobs"]["pull-request-state"]
     # The machines are the ones that ordinary pull requests build on.
-    assert set(job["strategy"]["matrix"]["runner"]) == {"ubuntu-24.04", "windows-latest", "macos-15-intel"}
+    assert set(job["strategy"]["matrix"]["build"]) == {"linux", "windows", "macos"}
+    assert job["runs-on"] == "${{ matrix.build == 'windows' && 'windows-latest' || 'ubuntu-24.04' }}"
     state = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/fast-native-runtime")
     assert state["with"]["save-state"] == "true"
-    assert state["with"]["evaluators"] == "${{ matrix.runner == 'ubuntu-24.04' }}"
+    assert state["with"]["evaluators"] == "${{ matrix.build == 'linux' }}"
+    assert state["with"]["darwin"] == "${{ matrix.build == 'macos' }}"
     assert "save-state" not in str(load_ci_workflow())
 
 
@@ -97,9 +100,9 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
     ):
         job, required = warm["jobs"][platform], raw_ci["jobs"][producer]
         if platform == "macos":
-            # Ordinary pull requests build on a larger Intel machine; main does not.
+            # Ordinary pull requests compile it on Linux; main does not.
             assert job["runs-on"] == "macos-latest"
-            assert required["runs-on"].endswith("&& 'macos-15-intel' || 'macos-latest' }}")
+            assert required["runs-on"].endswith("&& 'ubuntu-24.04' || 'macos-latest' }}")
         else:
             assert job["runs-on"] == required["runs-on"]
         assert job["timeout-minutes"] == required["timeout-minutes"]
