@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping
 from datetime import datetime
 
 SHARD_COUNT = int(os.environ.get("CI_PYTEST_COVERAGE_SHARDS", "128"))
-# Preserve the existing bounded results wait; planning now runs in the native producer.
+# Preserve the existing bounded results wait; planning waits for the native producer.
 _DEFAULT_TIMEOUT_SECONDS = 960.0
 REPOSITORY_PATTERN = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _SHARD_NAME = re.compile(r"coverage \(3\.12, (0|[1-9][0-9]*)\)")
@@ -27,7 +27,10 @@ _PENDING_STATUSES = frozenset({"queued", "in_progress", "waiting", "pending", "r
 _PREREQUISITE_LABELS = {
     "plan": "Change planner",
     "native-command-evaluators": "Native command evaluators",
+    "pytest-shard-plan": "Pytest shard plan",
 }
+# Without both of these jobs a snapshot cannot hold the expanded matrix yet.
+_PRODUCERS = frozenset(_PREREQUISITE_LABELS) - {"plan"}
 _MAX_JOBS = 1000
 _MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 FetchJson = Callable[[str, float], object]
@@ -191,7 +194,7 @@ def _snapshot(
                     raise _SchedulingRaceError("GitHub jobs API paginated a changing job list")
                 # Scheduling snapshots may omit even the producer while pages
                 # are changing; preserve the pre-matrix retry for that case.
-                if "native-command-evaluators" not in seen_prerequisites and not seen_shards:
+                if not seen_prerequisites >= _PRODUCERS and not seen_shards:
                     raise _SchedulingRaceError("GitHub jobs API paginated a changing job list")
                 raise ShardWaitError("GitHub jobs API returned a duplicate job")
             jobs_by_id[job_id] = job
@@ -203,8 +206,10 @@ def _snapshot(
                 # is legitimately skipped, which is not a coverage blocker. On a
                 # pull_request a non-success plan still fails the barrier.
                 if (
-                    plan_skippable and name == "plan"
-                    and job.get("status") == "completed" and job.get("conclusion") == "skipped"
+                    plan_skippable
+                    and name == "plan"
+                    and job.get("status") == "completed"
+                    and job.get("conclusion") == "skipped"
                 ):
                     continue
                 _job_state(job, _PREREQUISITE_LABELS[name])
@@ -216,10 +221,7 @@ def _snapshot(
                 # even on an earlier API page. Read the bounded snapshot before
                 # reporting the placeholder so the actual blocker is retained.
                 invalid_shard_name_seen = True
-                pending_matrix_only &= (
-                    name == _MATRIX_PLACEHOLDER
-                    and job.get("status") in _PENDING_STATUSES
-                )
+                pending_matrix_only &= name == _MATRIX_PLACEHOLDER and job.get("status") in _PENDING_STATUSES
                 continue
             index = int(match[1])
             if index in seen_shards:
@@ -235,7 +237,7 @@ def _snapshot(
                 # matrix. Only its exact pending placeholder may be retried.
                 if pending_matrix_only and not seen_shards:
                     raise _SchedulingRaceError("GitHub jobs API exposed an unexpanded coverage matrix")
-                if "native-command-evaluators" not in seen_prerequisites and not seen_shards:
+                if not seen_prerequisites >= _PRODUCERS and not seen_shards:
                     raise _SchedulingRaceError("GitHub jobs API exposed an unexpanded coverage matrix")
                 raise ShardWaitError("GitHub jobs API returned an invalid Python coverage shard index")
             return tuple(states)
