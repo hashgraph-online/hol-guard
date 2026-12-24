@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import subprocess
 import sys
 import time
@@ -241,10 +242,11 @@ def test_an_interrupted_compiler_stops_before_its_session_is_unlocked(tmp_path: 
     compiler.write_text(
         f"""#!/bin/sh
 touch "{lock}"
-while [ -w "{lock}" ]; do sleep 0.05; done
+writable() {{ [ -n "$(find "{lock}" -perm -200)" ]; }}
+while writable; do sleep 0.05; done
 echo warning >&2
 for turn in $(seq 200); do
-  if [ -w "{lock}" ]; then touch "{early}"; fi
+  if writable; then touch "{early}"; fi
   sleep 0.05
 done
 """,
@@ -258,6 +260,7 @@ done
     wrapper = subprocess.Popen([sys.executable, str(RETRY), *command], stderr=writer)
     os.close(writer)
     if ending == "terminated":
+        assert select.select([reader], [], [], 20)[0]
         assert os.read(reader, 7) == b"warning"
         wrapper.terminate()
         os.close(reader)

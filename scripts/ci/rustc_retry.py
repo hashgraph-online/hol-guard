@@ -59,8 +59,9 @@ def set_mode(locks: set[Path], mode: int) -> None:
 def protect_new_sessions(command: Sequence[str], known: set[Path], ended: threading.Event) -> None:
     """Keep each lock file that appears read-only until rustc ends; rustc keeps the file it has open.
 
-    A crate and its tests share a name and can compile at the same time. The one
-    that ends first leaves the file that the other one still holds as it is.
+    A crate and its tests share a name and can compile at the same time. Then each
+    program protects both files, which rustc allows because it has its own open.
+    The one that ends first leaves the file that the other rustc still holds as it is.
     """
     try:
         while not ended.wait(LOOK_EVERY_SECONDS):
@@ -73,12 +74,14 @@ def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
     """Run rustc and pass its messages on, but hold back a report of a lost session."""
     held: list[bytes] = []
     ended = threading.Event()
-    guard = threading.Thread(target=protect_new_sessions, args=(command, session_locks(command), ended))
+    guard = threading.Thread(target=protect_new_sessions, args=(command, session_locks(command), ended), daemon=True)
     # Cargo hands out its job slots through open files that rustc has to inherit.
     process = subprocess.Popen(command, stderr=subprocess.PIPE, close_fds=False)
     assert process.stderr is not None
-    guard.start()
+    # A request to stop ends rustc and not this program, so the steps below always run.
+    signal.signal(signal.SIGTERM, lambda _number, _frame: process.kill())
     try:
+        guard.start()
         for line in process.stderr:
             if held or LOST_SESSION in line:
                 held.append(line)
@@ -93,14 +96,16 @@ def compile_once(command: Sequence[str]) -> tuple[int, list[bytes]]:
             process.kill()
             process.wait()
         ended.set()
-        guard.join()
+        if guard.ident is not None:
+            guard.join()
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
     return (code if code >= 0 else 128 - code), held
 
 
 def main(command: Sequence[str]) -> int:
     code, held = compile_once(command)
     for _ in range(TRIES - 1):
-        if code == 0 or not held:
+        if code == 0 or code > 128 or not held:
             break
         code, held = compile_once(command)
     sys.stderr.buffer.write(b"".join(held))
@@ -108,10 +113,5 @@ def main(command: Sequence[str]) -> int:
     return code
 
 
-def stop(number: int, _frame: object) -> None:
-    sys.exit(128 + number)
-
-
 if __name__ == "__main__":
-    signal.signal(signal.SIGTERM, stop)
     sys.exit(main(sys.argv[1:]))
