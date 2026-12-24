@@ -49,7 +49,7 @@ fn a_grant_ages_from_its_last_use() {
     grant(&store, "g");
     used(&store, "g", NOW + DAY);
     let uses = uses(&store);
-    assert_eq!(uses.last("codex", "g"), Some(NOW + DAY));
+    assert_eq!(uses.last("codex", "g", None), Some(NOW + DAY));
     let days = |now| uses.unused_days("codex", "g", Some(NOW), now);
     assert_eq!(days(NOW + DAY), 0);
     assert_eq!(days(NOW + 31 * DAY - 1), UNUSED_DAYS - 1);
@@ -89,9 +89,9 @@ fn a_burst_of_uses_is_written_once_a_minute() {
     grant(&store, "g");
     used(&store, "g", NOW);
     used(&store, "g", NOW + 59);
-    assert_eq!(uses(&store).last("codex", "g"), Some(NOW));
+    assert_eq!(uses(&store).last("codex", "g", None), Some(NOW));
     used(&store, "g", NOW + 60);
-    assert_eq!(uses(&store).last("codex", "g"), Some(NOW + 60));
+    assert_eq!(uses(&store).last("codex", "g", None), Some(NOW + 60));
 }
 
 #[test]
@@ -104,9 +104,24 @@ fn a_removed_grant_keeps_no_time() {
         .execute("delete from policy_decisions where artifact_id = 'g'", [])
         .expect("revoke");
     used(&store, "h", NOW);
-    assert_eq!(uses(&store).last("codex", "g"), None);
-    assert_eq!(uses(&store).last("codex", "h"), Some(NOW));
+    assert_eq!(uses(&store).last("codex", "g", None), None);
+    assert_eq!(uses(&store).last("codex", "h", None), Some(NOW));
     forget(&store).expect("forget");
-    assert_eq!(uses(&store).last("codex", "h"), None);
+    assert_eq!(uses(&store).last("codex", "h", None), None);
     assert_eq!(uses(&store).unused_days("codex", "h", None, NOW + DAY), 1);
+}
+
+/// A grant removed and saved again for the same thing starts without the older one's time.
+#[test]
+fn a_grant_saved_again_does_not_take_the_older_ones_time() {
+    let store = store();
+    grant(&store, "g");
+    used(&store, "g", NOW);
+    let uses = uses(&store);
+    assert_eq!(uses.last("codex", "g", Some(NOW)), Some(NOW));
+    assert_eq!(uses.last("codex", "g", Some(NOW + DAY)), None);
+    assert_eq!(
+        uses.unused_days("codex", "g", Some(NOW + DAY), NOW + 2 * DAY),
+        1
+    );
 }

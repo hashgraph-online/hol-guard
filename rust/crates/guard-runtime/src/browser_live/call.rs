@@ -70,17 +70,24 @@ fn record_soon(record: Record) {
     if test_enqueue::intercept(&record) {
         return;
     }
-    let _ = recorder().try_send(record);
+    let _ = recorder().try_send((record, super::now_ms()));
 }
 
-static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
+/// A record and when its call happened, in milliseconds.
+type Stamped = (Record, i64);
 
-fn recorder() -> &'static SyncSender<Record> {
+static RECORDER: OnceLock<SyncSender<Stamped>> = OnceLock::new();
+
+fn recorder() -> &'static SyncSender<Stamped> {
     RECORDER.get_or_init(|| {
-        let (sender, records) = sync_channel(MAX_WAITING);
+        let (sender, records) = sync_channel::<Stamped>(MAX_WAITING);
         let _ = std::thread::Builder::new()
             .name("guard-browser-strip".to_owned())
-            .spawn(move || records.iter().for_each(|record: Record| record.write()));
+            .spawn(move || {
+                for (record, at_ms) in records {
+                    record.write(at_ms);
+                }
+            });
         sender
     })
 }
@@ -98,7 +105,7 @@ pub(crate) fn flush_records_for_test() {
     };
     let (done, received) = sync_channel(1);
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut barrier = Record::Barrier(done);
+    let mut barrier = (Record::Barrier(done), 0);
     loop {
         match recorder.try_send(barrier) {
             Ok(()) => break,
@@ -119,7 +126,9 @@ pub(crate) fn flush_records_for_test() {
 }
 
 impl Record {
-    fn write(self) {
+    /// Writes what happened at `at_ms`. A history the user forgot since then stays forgotten, but
+    /// the session is still listed as live so it can be stopped.
+    fn write(self, at_ms: i64) {
         let now = super::now_unix();
         let guard_home = match &self {
             Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
@@ -133,7 +142,10 @@ impl Record {
         let Some(store) = super::open(guard_home) else {
             return;
         };
+        let kept = !forgotten_since(&store.connection, at_ms);
         let _ = match &self {
+            Self::Acted(call) | Self::Blocked(call) if !kept => call.seen(&store.connection, now),
+            Self::Refused(_) if !kept => Ok(()),
             Self::Acted(call) => call.acted_in(&store.connection, now),
             Self::Blocked(call) => call.blocked_in(&store.connection, now),
             Self::Refused(call) => call.refused_in(&store.connection, now),
@@ -142,6 +154,13 @@ impl Record {
             Self::Barrier(_) => unreachable!("barrier already handled"),
         };
     }
+}
+
+/// Whether the user forgot the history after `at_ms`. A store that cannot say so records nothing.
+fn forgotten_since(connection: &Connection, at_ms: i64) -> bool {
+    history::forgotten_ms(connection).map_or(true, |forgotten| {
+        forgotten.is_some_and(|reset| at_ms <= reset)
+    })
 }
 
 /// The word for the step `intent` takes: the high-stakes step when it takes one, else its class.

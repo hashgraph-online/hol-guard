@@ -226,6 +226,7 @@ pub(super) fn serve(
                 .iter()
                 .map(|grant| clear(&routes::clear_filters(grant)))
                 .collect();
+            super::integrations::supersede_connects();
             let purge = purge_provider_integrations(Path::new(&config.guard_home)).ok();
             memory::device_forgotten(&forget, &cleared, purge.as_ref())
         }

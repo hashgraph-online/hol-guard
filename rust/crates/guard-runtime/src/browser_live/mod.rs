@@ -121,7 +121,7 @@ pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
     if !has_table(connection, "browser_live_sites")? {
         connection.execute_batch(CREATE)?;
     }
-    if !has_table(connection, "browser_session_steps")? {
+    if !has_table(connection, "browser_memory_reset")? {
         connection.execute_batch(history::CREATE)?;
     }
     if !has_table(connection, "browser_grant_uses")? {
@@ -193,6 +193,22 @@ fn pairs(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<(String
         }
     }
     Ok(pairs)
+}
+
+/// The wall clock in milliseconds.
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// Drops the history that has expired from the store of `guard_home`, for the daemon's sweep.
+pub(crate) fn drop_expired_history(guard_home: &Path) {
+    if let Some(store) = open(guard_home) {
+        let _ = history::drop_expired(&store.connection, now_unix());
+    }
 }
 
 pub(crate) fn now_unix() -> i64 {

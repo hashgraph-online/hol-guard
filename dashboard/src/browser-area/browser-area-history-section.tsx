@@ -1,12 +1,13 @@
-import { HiMiniClock, HiMiniComputerDesktop, HiMiniDocumentText } from "react-icons/hi2";
+import { HiMiniClock, HiMiniComputerDesktop, HiMiniDocumentText, HiMiniExclamationTriangle } from "react-icons/hi2";
 
 import { LoggedActionPanel } from "../logged-action-panel";
 import type { ChangeRequest } from "./browser-area-change";
-import type { BrowserHistoryRow, BrowserHistoryStep } from "./browser-area-history";
+import { browserErrorMessage } from "./browser-area-model";
+import type { BrowserHistory, BrowserHistoryRow, BrowserHistoryStep } from "./browser-area-history";
 import { browserKindLabel } from "./browser-area-live-strip";
 import { ACTION, Empty, Row, RowList, Section } from "./browser-area-rows";
 
-/** The most sessions listed. The text to copy holds every one. */
+/** The most sessions shown as rows. The text to copy holds every one Guard listed. */
 const SHOWN = 10;
 
 function stepText(entry: BrowserHistoryStep): string {
@@ -18,38 +19,56 @@ function historyBrowserLabel(row: BrowserHistoryRow): string {
 }
 
 /** The whole history as plain text, for the person to copy. Times are in UTC, so the text reads the same anywhere. */
-export function historyText(rows: BrowserHistoryRow[]): string {
+export function historyText({ rows, older }: BrowserHistory): string {
   const utc = (unix: number) => `${new Date(unix * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return rows
-    .map((row) =>
-      [
-        `${utc(row.firstUnix)} to ${utc(row.lastUnix)}, ${row.harness}, ${historyBrowserLabel(row)}`,
-        row.summary,
-        ...row.steps.map((entry) => `- ${stepText(entry)}`),
-      ].join("\n"),
-    )
-    .join("\n\n");
+  const listed = rows.map((row) =>
+    [
+      `${utc(row.firstUnix)} to ${utc(row.lastUnix)}, ${row.harness}, ${historyBrowserLabel(row)}`,
+      row.summary,
+      ...row.steps.map((entry) => `- ${stepText(entry)}`),
+    ].join("\n"),
+  );
+  return (older > 0 ? [...listed, unlistedText(older)] : listed).join("\n\n");
+}
+
+/** Sessions Guard keeps but its answer leaves out. */
+function unlistedText(older: number): string {
+  return `${older} older ${older === 1 ? "session is" : "sessions are"} kept but not listed.`;
 }
 
 type Changes = { busy: boolean; onChange: (request: ChangeRequest) => void };
 
 /** What agents did in a browser over the last 30 days, one line per session. */
-export function HistorySection(props: Changes & { history: BrowserHistoryRow[] }) {
-  const more = props.history.length - SHOWN;
+export function HistorySection(props: Changes & { history: BrowserHistory | null; loadError: string | null }) {
+  const rows = props.history?.rows ?? [];
+  const older = props.history?.older ?? 0;
+  const more = rows.length - SHOWN;
+  const forget = (
+    <button type="button" className={ACTION} disabled={props.busy} onClick={() => props.onChange({ kind: "history" })}>
+      Forget this history
+    </button>
+  );
   return (
     <Section
       id="browser-history"
       icon={HiMiniDocumentText}
       title="Recent sessions"
       summary="Sites, steps, counts and times, kept on this computer for 30 days. Guard keeps no page text and nothing that was typed."
-      count={props.history.length}
+      count={rows.length + older}
     >
-      {props.history.length === 0 ? (
+      {props.history === null ? (
+        <>
+          <Empty icon={HiMiniExclamationTriangle}>
+            Guard could not load the recent sessions. {browserErrorMessage(props.loadError ?? "browser_request_failed")}
+          </Empty>
+          <div className="mt-4">{forget}</div>
+        </>
+      ) : rows.length === 0 && older === 0 ? (
         <Empty icon={HiMiniClock}>No agent used a browser in the last 30 days.</Empty>
       ) : (
         <>
           <RowList>
-            {props.history.slice(0, SHOWN).map((row) => (
+            {rows.slice(0, SHOWN).map((row) => (
               <Row key={row.session} icon={HiMiniClock}>
                 <p className="break-words font-medium text-brand-dark">{row.summary}</p>
                 <p className="mt-1 text-sm text-brand-dark/75">
@@ -63,6 +82,7 @@ export function HistorySection(props: Changes & { history: BrowserHistoryRow[] }
               {more} older {more === 1 ? "session is" : "sessions are"} in the text below.
             </p>
           ) : null}
+          {older > 0 ? <p className="mt-3 text-sm text-brand-dark/75">{unlistedText(older)}</p> : null}
           <div className="mt-4 space-y-3">
             <LoggedActionPanel
               label="History as text"
@@ -71,9 +91,7 @@ export function HistorySection(props: Changes & { history: BrowserHistoryRow[] }
               expandAriaLabel="Expand the browser history"
               collapseAriaLabel="Collapse the browser history"
             />
-            <button type="button" className={ACTION} disabled={props.busy} onClick={() => props.onChange({ kind: "history" })}>
-              Forget this history
-            </button>
+            {forget}
           </div>
         </>
       )}

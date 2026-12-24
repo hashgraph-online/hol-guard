@@ -34,7 +34,23 @@ pub(super) const CREATE: &str = "create table if not exists browser_grant_uses (
 pub(crate) struct Use {
     pub(super) guard_home: PathBuf,
     pub(super) harness: String,
-    pub(super) selectors: Vec<String>,
+    pub(crate) selectors: Vec<String>,
+}
+
+impl Use {
+    /// No grant yet, for a call of `harness`.
+    pub(crate) fn new(guard_home: &str, harness: &str) -> Self {
+        Self {
+            guard_home: PathBuf::from(guard_home),
+            harness: harness.to_owned(),
+            selectors: Vec::new(),
+        }
+    }
+
+    /// Records the use on the recorder's thread.
+    pub(crate) fn soon(&self) {
+        used_soon(&self.guard_home, &self.harness, self.selectors.clone());
+    }
 }
 
 /// Records, on the recorder's thread, that `selectors` answered a call of `harness`.
@@ -126,10 +142,18 @@ impl Uses {
         Ok(uses)
     }
 
-    pub(crate) fn last(&self, harness: &str, selector: &str) -> Option<i64> {
+    /// When the grant saved at `saved_unix` last answered a call. An older time belongs to a grant
+    /// for the same thing that was removed since.
+    pub(crate) fn last(
+        &self,
+        harness: &str,
+        selector: &str,
+        saved_unix: Option<i64>,
+    ) -> Option<i64> {
         self.last
             .get(&(harness.to_owned(), selector.to_owned()))
             .copied()
+            .filter(|last| saved_unix.is_none_or(|saved| *last >= saved))
     }
 
     /// The whole days a grant saved at `saved_unix` has answered nothing. Zero while Guard has
@@ -144,7 +168,7 @@ impl Uses {
         let Some(since) = self.since else {
             return 0;
         };
-        let last = self.last(harness, selector).unwrap_or(since);
+        let last = self.last(harness, selector, saved_unix).unwrap_or(since);
         let from = last.max(since).max(saved_unix.unwrap_or(since));
         (now_unix - from).max(0) / DAY
     }

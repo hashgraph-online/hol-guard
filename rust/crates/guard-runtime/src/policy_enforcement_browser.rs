@@ -34,6 +34,7 @@ use std::collections::BTreeMap;
 use super::policy_enforcement_facts::PolicyFacts;
 use super::policy_enforcement_helpers::{policy_floor_with_cause_and_delivery, FloorInput};
 use super::policy_enforcement_mcp_provider::mcp_tool_name;
+use super::policy_enforcement_policy::policy_map_action;
 use super::AdmittedPolicySnapshot;
 use crate::browser_grant_eligibility::grant_tier;
 use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
@@ -331,10 +332,15 @@ fn site_grantable(harness: &str, payload: &Value) -> bool {
     }
 }
 
+fn asks(action: &str) -> bool {
+    matches!(action, "review" | "require-reapproval")
+}
+
 /// Whether the shipped unreviewed-MCP-tool setting alone raised the generic review of a browser
 /// call to the reapproval `effective`: the same policy without that setting asks for a review at
-/// most. A custom setting for the tool, a setting the user chose, a sensitive target, a changed
-/// artifact and an extension's own finding are each some other reason to ask.
+/// most. A custom setting for the tool, a setting the user chose for the AI tool, the artifact or its
+/// publisher, a sensitive target, a changed artifact and an extension's own finding are each some
+/// other reason to ask.
 pub(super) fn shipped_reapproval(
     snapshot: &AdmittedPolicySnapshot,
     payload: &Value,
@@ -360,6 +366,18 @@ pub(super) fn shipped_reapproval(
         guard_policy_snapshot::observed_mcp_tool_action(&policy.mcp_tool_actions, harness, &tool)
             .is_some()
     }) {
+        return Ok(false);
+    }
+    let set = |map, key: &Option<String>| {
+        key.as_deref()
+            .map_or(Ok(None), |key| policy_map_action(map, key))
+    };
+    let chosen = [
+        snapshot.compiled.harness_actions.get(harness).cloned(),
+        set(&policy.artifact_actions, &facts.artifact)?,
+        set(&policy.publisher_actions, &facts.publisher)?,
+    ];
+    if chosen.iter().flatten().any(|action| asks(action)) {
         return Ok(false);
     }
     let (rest, _) = policy_floor_with_cause_and_delivery(

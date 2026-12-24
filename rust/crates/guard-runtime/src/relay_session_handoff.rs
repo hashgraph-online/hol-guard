@@ -371,6 +371,31 @@ fn has_table(connection: &Connection) -> bool {
         .is_some()
 }
 
+/// Whether the relay session `relay` is paired with a harness session.
+pub(crate) fn relay_paired(connection: &Connection, relay: &str) -> bool {
+    has_table(connection)
+        && connection
+            .query_row(
+                "select 1 from guard_relay_session_pairs where relay_session = ?1 limit 1",
+                params![relay],
+                |_| Ok(()),
+            )
+            .optional()
+            .is_ok_and(|row| row.is_some())
+}
+
+/// Removes the pairs of a relay that has ended, so the hook no longer leaves calls to it and the
+/// harness session can pair with the relay that replaces it.
+pub(crate) fn unpair(connection: &Connection, relay: &str) -> rusqlite::Result<()> {
+    if has_table(connection) {
+        connection.execute(
+            "delete from guard_relay_session_pairs where relay_session = ?1",
+            params![relay],
+        )?;
+    }
+    Ok(())
+}
+
 /// Whether `need` is a handoff need, which only the resident answers.
 pub(crate) fn is_need(need: &Value) -> bool {
     need.get("kind").and_then(Value::as_str) == Some(NEED_KIND)

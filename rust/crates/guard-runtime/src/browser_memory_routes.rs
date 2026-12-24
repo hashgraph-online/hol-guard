@@ -99,20 +99,33 @@ fn no_fields(body: &[u8]) -> Result<(), RouteAnswer> {
 }
 
 fn list(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
-    let sessions =
+    // Expired rows are left out of the answer either way, so a busy store does not refuse it.
+    let _ = history::drop_expired(context.connection, context.now_unix());
+    let (sessions, older) =
         history::sessions(context.connection, context.now_unix()).map_err(unavailable)?;
     Ok(ok(json!({
         "sessions": sessions,
+        "older_sessions": older,
         "kept_days": history::KEPT_SECONDS / DAY,
     })))
 }
 
 fn forget_history(context: &BrowserContext<'_>) -> Result<usize, RouteAnswer> {
+    forget(context, false).map_err(unavailable)
+}
+
+/// Removes the history and, with `uses`, when each grant was last used, in one write: a refused
+/// forget removes nothing.
+fn forget(context: &BrowserContext<'_>, uses: bool) -> rusqlite::Result<usize> {
+    browser_live::prepare(context.connection)?;
     let transaction =
-        Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)
-            .map_err(unavailable)?;
-    let sessions = history::forget(&transaction).map_err(unavailable)?;
-    transaction.commit().map_err(unavailable)?;
+        Transaction::new_unchecked(context.connection, TransactionBehavior::Immediate)?;
+    let now_ms = i64::try_from(context.now_ms).unwrap_or(i64::MAX);
+    let sessions = history::forget(&transaction, now_ms)?;
+    if uses {
+        grant_uses::forget(&transaction)?;
+    }
+    transaction.commit()?;
     Ok(sessions)
 }
 
@@ -177,9 +190,7 @@ fn forget_device(
     ) {
         return Err(error(403, PROOF_INVALID));
     }
-    browser_live::prepare(context.connection).map_err(unavailable)?;
-    let sessions = forget_history(context)?;
-    grant_uses::forget(context.connection).map_err(unavailable)?;
+    let sessions = forget(context, true).map_err(unavailable)?;
     Ok(DeviceForget { sessions, grants })
 }
 

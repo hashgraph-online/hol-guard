@@ -8,6 +8,8 @@
 //! The arguments are redacted as a hook payload's are. A value typed into a field the decision
 //! named as secret is dropped whole, since its text need not look like a secret.
 
+use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
+use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::hook_adapter_paths::PathEnv;
 use serde_json::{json, Map, Value};
 
@@ -16,8 +18,14 @@ const TYPED_VALUE_KEYS: [&str; 3] = ["text", "value", "values"];
 const REMOVED: &str = "[redacted]";
 
 /// Adds the server, the tool and the redacted arguments to a row that files a browser intent.
-/// Any other row, and one whose intent names no tool, is left as it is.
-pub(crate) fn name_call(item: &mut Map<String, Value>, arguments: &Map<String, Value>) {
+/// Any other row, and one whose intent names no tool, is left as it is. `metadata` is the call's
+/// artifact metadata: a server the user registered under a name of their own is filed under its
+/// driver's name when the package it launches is one a driver profile claims.
+pub(crate) fn name_call(
+    item: &mut Map<String, Value>,
+    arguments: &Map<String, Value>,
+    metadata: &Map<String, Value>,
+) {
     let Some(intent) = item.get("browser_intent").and_then(Value::as_object) else {
         return;
     };
@@ -45,7 +53,10 @@ pub(crate) fn name_call(item: &mut Map<String, Value>, arguments: &Map<String, V
         return;
     };
     envelope.insert("tool_name".to_owned(), json!(tool));
-    envelope.insert("mcp_server".to_owned(), json!(server));
+    envelope.insert(
+        "mcp_server".to_owned(),
+        json!(driver_server(&server, &tool, metadata)),
+    );
     envelope.insert("mcp_tool".to_owned(), json!(tool));
     // Arguments that cannot be redacted are not stored.
     if let Some(redacted) = redacted {
@@ -54,6 +65,29 @@ pub(crate) fn name_call(item: &mut Map<String, Value>, arguments: &Map<String, V
             json!({ "tool_input": redacted }),
         );
     }
+}
+
+/// The name the approval card finds the driver by: `server` itself when a profile claims it, else
+/// the name the profile of its launched package claims.
+fn driver_server<'a>(server: &'a str, tool: &'a str, metadata: &'a Map<String, Value>) -> &'a str {
+    let drivers = first_party_browser_drivers();
+    let named = BrowserToolCallIdentity::named(tool, Some(server), Some(tool));
+    if match_browser_driver(drivers, &named).is_some() {
+        return server;
+    }
+    metadata
+        .get("mcp_server_identity")
+        .and_then(|identity| identity.get("package_name"))
+        .and_then(Value::as_str)
+        .and_then(|package| {
+            let launched = BrowserToolCallIdentity {
+                package: Some(package),
+                ..named
+            };
+            match_browser_driver(drivers, &launched)
+        })
+        .and_then(|matched| matched.driver.matches.mcp_server_names.first())
+        .map_or(server, String::as_str)
 }
 
 fn drop_typed_values(value: &mut Value) {

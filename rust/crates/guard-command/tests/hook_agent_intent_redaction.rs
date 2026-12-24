@@ -83,3 +83,19 @@ fn a_long_description_is_cut_like_any_other_string() {
     assert!(description.chars().count() <= 241, "{description}");
     assert!(description.starts_with("xxx"), "{description}");
 }
+
+/// The arguments a relay keeps for its approval card stay plain JSON: a number is a number, not the
+/// tagged form the Python bridge reads.
+#[test]
+fn numbers_and_flags_stay_plain_json() {
+    let arguments = serde_json::json!({
+        "x": 12, "ratio": 1.5, "submit": true, "note": null, "keys": [1, "Enter"],
+        "at": {"y": -3},
+    });
+    let arguments = arguments.as_object().expect("arguments");
+    let kept = guard_command::redacted_tool_input(arguments, &PathEnv::default());
+    assert_eq!(
+        kept.as_ref().and_then(serde_json::Value::as_object),
+        Some(arguments)
+    );
+}

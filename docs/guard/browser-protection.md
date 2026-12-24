@@ -154,7 +154,7 @@ one is a click from the other. The page uses the same full-width layout as the E
   answered a call. You can revoke any of them. A grant that nothing used for 30 days shows **Not used
   for N days. Remove?**. Guard never sends a card about it and never removes it for you.
 - **Recent sessions.** One line per agent session of the last 30 days, such as "Visited 4 sites, typed
-  on 2, downloaded 1 file, 0 blocked". See [Recent sessions](#recent-sessions).
+  on 2, 1 download, 0 blocked". See [Recent sessions](#recent-sessions).
 - **Forget this device.** Removes every live grant, the recent sessions, and every connected provider
   with its key. Blocked sites stay, because removing a block would let an agent back onto that site.
   Saved browser passwords stay too: remove them with `hol-guard browser secret remove`.

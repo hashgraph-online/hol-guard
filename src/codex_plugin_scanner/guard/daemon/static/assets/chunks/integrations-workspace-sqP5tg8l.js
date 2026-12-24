@@ -18,54 +18,49 @@ function Field(props) {
     props.hint ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs text-slate-500", children: props.hint }) : null
   ] });
 }
-function isRecord$3(value) {
+function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function text$2(value) {
+function text(value) {
   return typeof value === "string" && value.trim() !== "" ? value : null;
 }
-function whole$1(value) {
+function whole(value) {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
 function normalizeHistory(payload) {
-  if (!isRecord$3(payload) || !Array.isArray(payload.sessions)) return [];
-  return payload.sessions.flatMap((row) => {
-    if (!isRecord$3(row)) return [];
-    const session = text$2(row.session);
-    const harness = text$2(row.harness);
-    const summary = text$2(row.summary);
-    const firstUnix = whole$1(row.first_unix);
-    const lastUnix = whole$1(row.last_unix);
+  if (!isRecord(payload) || !Array.isArray(payload.sessions)) return null;
+  const rows2 = payload.sessions.flatMap((row) => {
+    if (!isRecord(row)) return [];
+    const session = text(row.session);
+    const harness = text(row.harness);
+    const summary = text(row.summary);
+    const firstUnix = whole(row.first_unix);
+    const lastUnix = whole(row.last_unix);
     if (session === null || harness === null || summary === null || firstUnix === null || lastUnix === null) return [];
     const steps = (Array.isArray(row.steps) ? row.steps : []).flatMap((entry) => {
-      const step = isRecord$3(entry) ? text$2(entry.step) : null;
-      const times = isRecord$3(entry) ? whole$1(entry.times) : null;
-      return step === null || times === null || times < 1 ? [] : [{ step, site: text$2(entry.site), times }];
+      const step = isRecord(entry) ? text(entry.step) : null;
+      const times = isRecord(entry) ? whole(entry.times) : null;
+      return step === null || times === null || times < 1 ? [] : [{ step, site: text(entry.site), times }];
     });
-    return [{ session, harness, browser: text$2(row.browser) ?? "unknown", provider: text$2(row.provider), firstUnix, lastUnix, summary, steps }];
+    return [{ session, harness, browser: text(row.browser) ?? "unknown", provider: text(row.provider), firstUnix, lastUnix, summary, steps }];
   });
-}
-function isRecord$2(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function text$1(value) {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
+  return { rows: rows2, older: Math.max(0, whole(payload.older_sessions) ?? 0) };
 }
 const STATES$1 = ["on", "off", "not_available"];
 function normalizeConnections(payload) {
-  if (!isRecord$2(payload) || !Array.isArray(payload.connections)) {
+  if (!isRecord(payload) || !Array.isArray(payload.connections)) {
     throw new BrowserProtectionApiError("browser_answer_invalid", 200);
   }
   return payload.connections.flatMap((row) => {
-    if (!isRecord$2(row)) return [];
-    const driver = text$1(row.driver);
-    const harness = text$1(row.harness);
+    if (!isRecord(row)) return [];
+    const driver = text(row.driver);
+    const harness = text(row.harness);
     if (driver === null || harness === null) return [];
-    const harnessLabel = text$1(row.harness_label) ?? harness;
+    const harnessLabel = text(row.harness_label) ?? harness;
     if (row.action === "unreadable") {
       return [{ driver, harness, harnessLabel, settingsPath: null, protection: "unknown", reason: "" }];
     }
-    if (!isRecord$2(row.protocol_protection)) return [];
+    if (!isRecord(row.protocol_protection)) return [];
     const { state, reason } = row.protocol_protection;
     const protection = STATES$1.find((candidate) => candidate === state);
     if (protection === void 0) return [];
@@ -73,10 +68,10 @@ function normalizeConnections(payload) {
       driver,
       harness,
       harnessLabel,
-      settingsPath: text$1(row.settings_path),
+      settingsPath: text(row.settings_path),
       protection,
       otherBrowser: row.protocol_protection.missing_for === "browser",
-      reason: text$1(reason) ?? ""
+      reason: text(reason) ?? ""
     }];
   });
 }
@@ -94,13 +89,10 @@ function protectionLabel(state, otherBrowser = false) {
 }
 const DRIVER = /^browser\.[a-z0-9-]{1,64}$/;
 const TOOL = /^[A-Za-z0-9_.-]{1,64}$/;
-function isRecord$1(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 function normalizeUnlistedTools(payload) {
-  if (!isRecord$1(payload) || !Array.isArray(payload.tools)) return [];
+  if (!isRecord(payload) || !Array.isArray(payload.tools)) return [];
   return payload.tools.flatMap((row) => {
-    if (!isRecord$1(row)) return [];
+    if (!isRecord(row)) return [];
     const { driver, tool, asks } = row;
     if (typeof driver !== "string" || driver.trim() !== driver || !DRIVER.test(driver)) return [];
     if (typeof tool !== "string" || tool.trim() !== tool || !TOOL.test(tool)) return [];
@@ -109,7 +101,7 @@ function normalizeUnlistedTools(payload) {
   });
 }
 function normalizeUnlistedSample(payload) {
-  if (!isRecord$1(payload) || typeof payload.partial !== "boolean" || !Array.isArray(payload.tools) || payload.tools.length > 64) return null;
+  if (!isRecord(payload) || typeof payload.partial !== "boolean" || !Array.isArray(payload.tools) || payload.tools.length > 64) return null;
   const sampled = payload.sampled;
   if (typeof sampled !== "number" || !Number.isSafeInteger(sampled) || sampled < 0 || sampled > 1e3) return null;
   const tools = normalizeUnlistedTools(payload);
@@ -134,15 +126,6 @@ class BrowserProtectionApiError extends Error {
   }
 }
 const PROFILE_MODES = ["isolated", "dedicated", "remote-debugging", "shared", "unknown"];
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function text(value) {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-function whole(value) {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
-}
 function rows(payload, key, read) {
   if (!isRecord(payload) || !Array.isArray(payload[key])) {
     throw new BrowserProtectionApiError("browser_answer_invalid", 200);
@@ -312,6 +295,11 @@ function unlistedStatus(answer, sample) {
   if (sample?.partial) return "partial";
   return void 0;
 }
+function recentSessions(answer) {
+  if (!answer.present) return { history: null, historyError: answer.error };
+  const history = normalizeHistory(answer.payload);
+  return { history, historyError: history === null ? "browser_answer_invalid" : null };
+}
 async function fetchBrowserArea() {
   const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history] = await Promise.all([
     get("/v1/browser/sessions"),
@@ -333,7 +321,7 @@ async function fetchBrowserArea() {
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
-    history: history.present ? normalizeHistory(history.payload) : null,
+    ...recentSessions(history),
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample)
   };
@@ -1470,45 +1458,47 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  Group as $,
+  shortHash as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
-  previewRevoke as C,
-  previewDevice as D,
+  previewBlock as C,
+  previewForget as D,
   ErrorNote as E,
   Field as F,
-  previewHistory as G,
-  settledMessage as H,
+  previewRevoke as G,
+  previewDevice as H,
   IconTile as I,
-  Empty as J,
-  Row as K,
-  connectionDriverName as L,
-  protectionLabel as M,
-  Details as N,
-  askAgain as O,
+  previewHistory as J,
+  settledMessage as K,
+  Empty as L,
+  Row as M,
+  connectionDriverName as N,
+  protectionLabel as O,
   PULSE_INPUT_CLASS as P,
-  intentLabel as Q,
+  Details as Q,
   RowList as R,
   Section as S,
-  Identifier as T,
-  sessionHeadline as U,
-  profileModeLabel as V,
-  profileModeDetail as W,
-  targetLabel as X,
-  remainingLabel as Y,
-  shortHash as Z,
-  unlistedToolsReport as _,
+  askAgain as T,
+  intentLabel as U,
+  Identifier as V,
+  sessionHeadline as W,
+  profileModeLabel as X,
+  profileModeDetail as Y,
+  targetLabel as Z,
+  remainingLabel as _,
   PULSE_SITE_URL as a,
-  promptCountText as a0,
-  SITE_GRANT_SUGGESTION as a1,
-  siteRowLabel as a2,
-  hiddenSitesNote as a3,
-  fetchBrowserArea as a4,
-  browserHeroSummary as a5,
-  siteSections as a6,
-  isBrowserAreaPath as a7,
-  parseIntegrationsRoute as a8,
-  IntegrationsWorkspace as a9,
+  unlistedToolsReport as a0,
+  Group as a1,
+  promptCountText as a2,
+  SITE_GRANT_SUGGESTION as a3,
+  siteRowLabel as a4,
+  hiddenSitesNote as a5,
+  fetchBrowserArea as a6,
+  browserHeroSummary as a7,
+  siteSections as a8,
+  isBrowserAreaPath as a9,
+  parseIntegrationsRoute as aa,
+  IntegrationsWorkspace as ab,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
@@ -1530,8 +1520,8 @@ export {
   BROWSER_AREA_DENSITIES as t,
   useDiscoveryFeed as u,
   densityLabel as v,
-  applyBrowserChange as w,
-  previewQuestion as x,
-  previewBlock as y,
-  previewForget as z
+  isRecord as w,
+  text as x,
+  applyBrowserChange as y,
+  previewQuestion as z
 };

@@ -236,12 +236,28 @@ pub(crate) fn approved_call_admitted(
             .is_some_and(|text| !text.trim().is_empty())
     };
     let pageless = !named("target_origin") && !named("target_url");
-    if pageless && (reads(&intent) || relay_seen(Path::new(guard_home), &intent))
+    // The hook leaves only a call a site grant may cover to the relay, so any other pageless call
+    // was the user's to approve, even in a session the relay is proven to be in.
+    let left_to_relay = || {
+        untargeted(&intent, &risks(&intent)).is_some() && relay_seen(Path::new(guard_home), &intent)
+    };
+    if pageless && (reads(&intent) || left_to_relay())
         || types_saved_secret(harness, payload, &intent)
     {
         return None;
     }
     approved_call(harness, payload, guard_home, launch)
+}
+
+/// The risk categories `intent` files.
+pub(super) fn risks(intent: &Value) -> Vec<String> {
+    let filed = intent.get("risk_categories").and_then(Value::as_array);
+    filed
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The driver identity hash of a routine read that names no target, or `None` for any other call.

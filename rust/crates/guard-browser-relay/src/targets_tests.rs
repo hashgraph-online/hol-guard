@@ -460,30 +460,30 @@ fn a_load_under_way_names_the_site_it_leaves_and_the_one_it_goes_to() {
     let mut tracker = Tracker::for_browser();
     attached(&mut tracker, "s", "t", "https://shop.example.com/");
     navigated(&mut tracker, Some("s"), page("https://shop.example.com/"));
-    assert_eq!(tracker.moving(Some("s")), None, "nothing is loading");
+    assert_eq!(tracker.moving(session("s")), None, "nothing is loading");
 
     let next = json!({"frameId": "main", "url": "https://shop.example.com/mug"});
     started(&mut tracker, next.clone());
     started(&mut tracker, next);
     assert_eq!(tracker.origin(session("s")), None);
     let both = Some((shop.to_owned(), shop.to_owned()));
-    assert_eq!(tracker.moving(Some("s")), both);
+    assert_eq!(tracker.moving(session("s")), both);
 
     started(
         &mut tracker,
         json!({"frameId": "main", "url": "https://other.example.com/"}),
     );
-    assert_eq!(tracker.moving(Some("s")), None, "two destinations");
+    assert_eq!(tracker.moving(session("s")), None, "two destinations");
     navigated(
         &mut tracker,
         Some("s"),
         page("https://shop.example.com/mug"),
     );
-    assert_eq!(tracker.moving(Some("s")), None, "committed");
+    assert_eq!(tracker.moving(session("s")), None, "committed");
 
     started(&mut tracker, json!({"frameId": "main"}));
-    assert_eq!(tracker.moving(Some("s")), None, "no address named");
+    assert_eq!(tracker.moving(session("s")), None, "no address named");
     navigated(&mut tracker, Some("s"), page("https://shop.example.com/"));
     tracker.note_navigation(Some("s"), None);
-    assert_eq!(tracker.moving(Some("s")), None, "only the driver asked");
+    assert_eq!(tracker.moving(session("s")), None, "only the driver asked");
 }

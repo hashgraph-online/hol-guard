@@ -5,7 +5,7 @@ use serde_json::{json, Map, Value};
 
 use super::render::rows;
 use super::{challenge, Daemon, Failure, Session};
-use crate::daemon_cli_reply::show;
+use crate::daemon_cli_reply::{failure, show};
 use crate::guard_store_json::civil_date;
 
 const HISTORY_PATH: &str = "/v1/browser/history";
@@ -33,7 +33,15 @@ impl Session<'_> {
         self.confirm("Forget this device?")?;
         let proof = challenge(&preview)?;
         let answer = daemon.post(DEVICE_PATH, json!({ "proof": proof }))?;
-        self.emit(&answer, device_forgotten)
+        self.emit(&answer, device_forgotten)?;
+        if answer.get("forgotten") == Some(&json!(true)) {
+            return Ok(());
+        }
+        Err(failure(
+            "browser_device_partly_forgotten",
+            "Some of what Guard remembers on this device could not be removed. Run the command \
+             again.",
+        ))
     }
 }
 
@@ -56,14 +64,23 @@ fn history(answer: &Map<String, Value>) -> String {
     if sessions.is_empty() {
         return "Guard has no browser history on this device.\n".to_owned();
     }
-    sessions.iter().map(session).collect()
+    let mut text: String = sessions.iter().map(session).collect();
+    let older = count(answer, "older_sessions");
+    if older > 0 {
+        text.push_str(&format!(
+            "{older} older session(s) are kept but not listed.\n"
+        ));
+    }
+    text
 }
 
 fn session(row: &Map<String, Value>) -> String {
     let mut text = format!(
-        "{}  {}\n  {}\n",
+        "{} to {}  {}  {}\n  {}\n",
+        utc_minute(count(row, "first_unix")),
         utc_minute(count(row, "last_unix")),
         show(row.get("harness")),
+        browser(row),
         show(row.get("summary")),
     );
     for step in rows(row.get("steps")) {
@@ -76,6 +93,21 @@ fn session(row: &Map<String, Value>) -> String {
         ));
     }
     text
+}
+
+/// The kind of browser the session used, or the service that ran it.
+fn browser(row: &Map<String, Value>) -> String {
+    if let Some(provider) = row.get("provider").and_then(Value::as_str) {
+        return format!("Browser at {}", show(Some(&json!(provider))));
+    }
+    match row.get("browser").and_then(Value::as_str) {
+        Some("isolated") => "Throwaway browser",
+        Some("dedicated") => "Separate browser profile",
+        Some("shared") => "Your own browser",
+        Some("remote-debugging") => "Your own browser, through its debugging port",
+        _ => "Unknown kind of browser",
+    }
+    .to_owned()
 }
 
 fn device_preview(preview: &Map<String, Value>) -> String {

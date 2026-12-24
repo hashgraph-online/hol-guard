@@ -23,9 +23,12 @@ const row = {
     { step: "read", site: "docs.example.test", times: 0 },
   ],
 };
-const history = normalizeHistory({ sessions: [row, { ...row, session: "s2", summary: "" }, null], kept_days: 30 });
-assert.equal(history.length, 1, "a row without its summary is dropped");
-assert.deepEqual(normalizeHistory(null), []);
+const kept = normalizeHistory({ sessions: [row, { ...row, session: "s2", summary: "" }, null], kept_days: 30 });
+if (kept === null) throw new Error("the sessions were not read");
+const history = kept;
+assert.equal(history.older, 0);
+assert.equal(history.rows.length, 1, "a row without its summary is dropped");
+assert.equal(normalizeHistory(null), null);
 
 const text = historyText(history);
 assert.equal(
@@ -33,16 +36,24 @@ assert.equal(
   "2030-03-17 17:46 UTC to 2030-03-17 17:47 UTC, codex, Throwaway browser\nVisited 2 sites, typed on 1, 0 blocked.\n- open shop.example.test, 2 times\n- type a page with no known site, 1 time",
 );
 
-const markup = renderToStaticMarkup(createElement(HistorySection, { history, busy: false, onChange: noop }));
+const markup = renderToStaticMarkup(createElement(HistorySection, { history, loadError: null, busy: false, onChange: noop }));
 assert.match(markup, /Visited 2 sites, typed on 1, 0 blocked\./);
 assert.match(markup, /Copy the browser history to clipboard/);
 assert.match(markup, /Forget this history/);
 assert.doesNotMatch(markup, /Private page/);
-const empty = renderToStaticMarkup(createElement(HistorySection, { history: [], busy: false, onChange: noop }));
+const empty = renderToStaticMarkup(createElement(HistorySection, { history: { rows: [], older: 0 }, loadError: null, busy: false, onChange: noop }));
 assert.match(empty, /No agent used a browser in the last 30 days/);
 assert.doesNotMatch(empty, /Forget this history/);
-const many = Array.from({ length: 12 }, (_, index) => ({ ...history[0], session: `s${index}` }));
-assert.match(renderToStaticMarkup(createElement(HistorySection, { history: many, busy: false, onChange: noop })), /2 older sessions are in the text below/);
+const many = Array.from({ length: 12 }, (_, index) => ({ ...history.rows[0], session: `s${index}` }));
+const long = { rows: many, older: 3 };
+const longMarkup = renderToStaticMarkup(createElement(HistorySection, { history: long, loadError: null, busy: false, onChange: noop }));
+assert.match(longMarkup, /2 older sessions are in the text below/);
+assert.match(longMarkup, /3 older sessions are kept but not listed\./);
+assert.match(historyText(long), /\n\n3 older sessions are kept but not listed\.$/);
+const failed = renderToStaticMarkup(createElement(HistorySection, { history: null, loadError: "browser_request_failed", busy: false, onChange: noop }));
+assert.match(failed, /Guard could not load the recent sessions/);
+assert.match(failed, /Forget this history/);
+assert.doesNotMatch(failed, /No agent used a browser/);
 
 const device = renderToStaticMarkup(createElement(ForgetDeviceSection, { busy: false, onChange: noop }));
 assert.match(device, /Blocked sites and saved browser passwords stay/);

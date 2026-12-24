@@ -109,6 +109,22 @@ fn a_click_left_to_the_relay_is_not_the_users_approval() {
 }
 
 #[test]
+fn a_call_the_hook_keeps_is_handed_over_once_approved() {
+    let lane = Lane::new("relay-paired-kept");
+    lane.open(ALLOWED, true);
+    // No site grant covers a script, so the hook asks about it in a paired session too.
+    let script = lane.make(
+        "browser_evaluate",
+        json!({"function": "() => document.title"}),
+    );
+    assert!(!script.selectors().relay);
+    assert!(
+        approved_call_admitted(HARNESS, &script.payload, &lane.home, lane.launch()).is_some(),
+        "the user approved the script, so the relay does not ask again"
+    );
+}
+
+#[test]
 fn the_shipped_reapproval_of_a_click_is_left_to_the_paired_relay() {
     let lane = Lane::new("relay-paired-shipped");
     let click = lane.click();

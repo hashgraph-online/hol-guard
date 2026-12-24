@@ -3,8 +3,8 @@
   "version": 1,
   "known_gaps": {
     "browser-mcp-navigate-docs@pi": "native_policy_reapproval_required",
-    "browser-mcp-navigate-local-app@pi": "native_policy_reapproval_required",
-    "browser-mcp-snapshot@pi": "native_policy_reapproval_required",
+    "browser-mcp-navigate-local-app@pi": "native_browser_reapproval_required",
+    "browser-mcp-snapshot@pi": "native_browser_reapproval_required",
     "session-git-c-wt-push-feature": "native_command_review_required"
   },
   "cases": [

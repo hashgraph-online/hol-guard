@@ -4,19 +4,21 @@
 //! | ------------------------- | ------------------------------------------------------------------- |
 //! | `browser_session_history` | one row per session: agent, browser kind, times and blocked steps    |
 //! | `browser_session_steps`   | how often the session took a step on a site, and when it last did    |
+//! | `browser_memory_reset`    | when the user last forgot the history                                |
 //!
 //! A step is a fixed word and a site is an origin. No page text, typed text, path, file name or
 //! tool argument is stored. A row goes [`KEPT_SECONDS`] after the session's last browser call, or
-//! at once when the user forgets the history.
+//! at once when the user forgets the history. The recorder, the daemon's hourly sweep and the
+//! history page all drop expired rows, so they go on a device where no agent browses any more.
 //!
 //! One harness session can be recorded under two names, its hook's and its relay's, and the pair
 //! that joins them expires long before the history does. So the join is written into the rows.
-//! Both names may have seen the same call: a joined session counts a step as often as the name
-//! that saw it more often.
+//! Both names may have seen the same step, so a joined session counts it as often as the name that
+//! saw it more often. A call the hook blocks never reaches the relay, so blocked calls add up.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 /// How long the history of a session is kept after its last browser call.
@@ -41,7 +43,24 @@ create table if not exists browser_session_steps (
     times integer not null,
     last_unix integer not null,
     primary key (session_key, step, site)
+);
+create table if not exists browser_memory_reset (
+    id integer primary key check (id = 1),
+    at_ms integer not null
 );";
+
+/// The last time the user forgot the history, in milliseconds. A call recorded before it is not
+/// written back.
+pub(crate) fn forgotten_ms(connection: &Connection) -> rusqlite::Result<Option<i64>> {
+    if !super::has_table(connection, "browser_memory_reset")? {
+        return Ok(None);
+    }
+    connection
+        .query_row("select at_ms from browser_memory_reset", [], |row| {
+            row.get(0)
+        })
+        .optional()
+}
 
 /// The session a call belongs to.
 #[derive(Debug, Clone, Copy)]
@@ -127,7 +146,11 @@ fn join(connection: &Connection, key: &str, now_unix: i64) -> rusqlite::Result<(
     Ok(())
 }
 
-fn drop_expired(connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+/// Removes the rows of every session that ended [`KEPT_SECONDS`] ago or earlier.
+pub(crate) fn drop_expired(connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+    if !super::has_table(connection, "browser_session_steps")? {
+        return Ok(());
+    }
     let expired = now_unix - KEPT_SECONDS;
     connection.execute(
         "delete from browser_session_steps where session_key in \
@@ -142,8 +165,14 @@ fn drop_expired(connection: &Connection, now_unix: i64) -> rusqlite::Result<()> 
 }
 
 /// Removes the history of every session, and the sites and steps the live strip lists. Returns
-/// how many sessions were removed. A live session stays listed, so it can still be stopped.
-pub(crate) fn forget(connection: &Connection) -> rusqlite::Result<usize> {
+/// how many sessions were removed. A live session stays listed, so it can still be stopped. The
+/// caller has put the tables in place and holds the write.
+pub(crate) fn forget(connection: &Connection, now_ms: i64) -> rusqlite::Result<usize> {
+    connection.execute(
+        "insert into browser_memory_reset (id, at_ms) values (1, ?1) \
+         on conflict (id) do update set at_ms = max(at_ms, excluded.at_ms)",
+        params![now_ms],
+    )?;
     let sessions = count(connection)?;
     for table in [
         "browser_session_steps",
@@ -187,9 +216,10 @@ impl Seen {
         }
     }
 
-    /// Joins what the hook and the relays saw of the same calls.
+    /// Joins what the hook and the relays saw. A step the hook let through is the one the relay saw
+    /// next, but a call either of them blocked is one the other did not.
     fn or_more(mut self, other: Self) -> Self {
-        self.blocked = self.blocked.max(other.blocked);
+        self.blocked += other.blocked;
         for (step, times) in other.steps {
             let held = self.steps.entry(step).or_default();
             *held = times.max(*held);
@@ -208,10 +238,14 @@ struct Entry {
     relays: Seen,
 }
 
-/// The sessions still kept, newest first, with the names of one harness session joined.
-pub(crate) fn sessions(connection: &Connection, now_unix: i64) -> rusqlite::Result<Vec<Value>> {
+/// The newest sessions still kept, with the names of one harness session joined, and how many older
+/// ones the list leaves out.
+pub(crate) fn sessions(
+    connection: &Connection,
+    now_unix: i64,
+) -> rusqlite::Result<(Vec<Value>, usize)> {
     if !super::has_table(connection, "browser_session_history")? {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), 0));
     }
     let mut statement = connection.prepare(
         "select session_key, joined, harness, route, browser, first_unix, last_unix, blocked \
@@ -249,8 +283,9 @@ pub(crate) fn sessions(connection: &Connection, now_unix: i64) -> rusqlite::Resu
     }
     let mut listed: Vec<Entry> = entries.into_values().collect();
     listed.sort_by_key(|entry| std::cmp::Reverse(entry.last_unix));
+    let older = listed.len().saturating_sub(MAX_LISTED);
     listed.truncate(MAX_LISTED);
-    Ok(listed.into_iter().map(Entry::row).collect())
+    Ok((listed.into_iter().map(Entry::row).collect(), older))
 }
 
 fn steps(connection: &Connection, key: &str) -> rusqlite::Result<BTreeMap<(String, String), i64>> {
@@ -289,7 +324,7 @@ impl Entry {
     }
 }
 
-/// The session in one line: "Visited 4 sites, typed on 2, downloaded 1 file, 0 blocked."
+/// The session in one line: "Visited 4 sites, typed on 2, 1 download, 0 blocked."
 fn line(seen: &Seen) -> String {
     let sites = |step: Option<&str>| {
         seen.steps
@@ -311,9 +346,10 @@ fn line(seen: &Seen) -> String {
         // Typing on a page whose site Guard could not name still counts as typing.
         parts.push(format!("typed on {}", sites(Some("type")).max(1)));
     }
-    for (step, word) in [("download", "downloaded"), ("upload", "uploaded")] {
+    // One call can move several files, and Guard counts calls.
+    for step in ["download", "upload"] {
         if times(step) > 0 {
-            parts.push(format!("{word} {}", counted(times(step), "file")));
+            parts.push(counted(times(step), step));
         }
     }
     parts.push(format!("{} blocked", seen.blocked));

@@ -1,7 +1,10 @@
 use rusqlite::{params, Connection};
 use serde_json::Value;
 
-use super::{add, count, forget, sessions, Outcome, Session, KEPT_SECONDS};
+use super::{
+    add, count, drop_expired, forget, forgotten_ms, sessions, Outcome, Session, KEPT_SECONDS,
+    MAX_LISTED,
+};
 
 const NOW: i64 = 1_900_000_000;
 const RELAY: &str = "0123456789abcdef0123456789abcdef";
@@ -21,13 +24,33 @@ fn session<'a>(key: &'a str, route: &'a str) -> Session<'a> {
     }
 }
 
+/// Pairs the hook session `hook` with the relay session and gives the relay session's key.
+fn pair(store: &Connection) -> String {
+    let relay = crate::browser_grant_scope::session_ref_digest(Some(RELAY)).expect("key");
+    store
+        .execute_batch(
+            "create table guard_relay_session_pairs (
+                relay_session text not null, session_ref_digest text not null,
+                server_identity_hash text not null, expires_unix integer not null,
+                primary key (relay_session, server_identity_hash))",
+        )
+        .expect("pairs");
+    store
+        .execute(
+            "insert into guard_relay_session_pairs values (?1, 'hook', 'server', ?2)",
+            params![RELAY, NOW + 60],
+        )
+        .expect("pair");
+    relay
+}
+
 fn took(connection: &Connection, session: Session<'_>, step: &str, site: &str, now: i64) {
     let site = (!site.is_empty()).then_some(site);
     add(connection, session, Outcome::Took { step, site }, now).expect("step");
 }
 
 fn listed(connection: &Connection, now: i64) -> Vec<Value> {
-    sessions(connection, now).expect("sessions")
+    sessions(connection, now).expect("sessions").0
 }
 
 #[test]
@@ -45,7 +68,7 @@ fn a_session_reads_as_one_line() {
     assert_eq!(rows.len(), 1);
     assert_eq!(
         rows[0]["summary"],
-        "Visited 4 sites, typed on 2, downloaded 1 file, 0 blocked."
+        "Visited 4 sites, typed on 2, 1 download, 0 blocked."
     );
     assert_eq!(rows[0]["first_unix"], NOW);
     assert_eq!(rows[0]["last_unix"], NOW + 5);
@@ -79,21 +102,7 @@ fn a_session_is_kept_for_thirty_days() {
 #[test]
 fn the_hook_and_the_relay_of_one_session_are_not_counted_twice() {
     let store = store();
-    let relay = crate::browser_grant_scope::session_ref_digest(Some(RELAY)).expect("key");
-    store
-        .execute_batch(
-            "create table guard_relay_session_pairs (
-                relay_session text not null, session_ref_digest text not null,
-                server_identity_hash text not null, expires_unix integer not null,
-                primary key (relay_session, server_identity_hash))",
-        )
-        .expect("pairs");
-    store
-        .execute(
-            "insert into guard_relay_session_pairs values (?1, 'hook', 'server', ?2)",
-            params![RELAY, NOW + 60],
-        )
-        .expect("pair");
+    let relay = pair(&store);
     took(&store, session("hook", "hook"), "open", "a.example", NOW);
     took(&store, session(&relay, "mcp"), "open", "a.example", NOW);
     let rows = listed(&store, NOW);
@@ -136,8 +145,52 @@ fn forgetting_leaves_no_step_and_no_site() {
     let store = store();
     took(&store, session("s", "mcp"), "open", "a.example", NOW);
     took(&store, session("t", "mcp"), "open", "b.example", NOW);
-    assert_eq!(forget(&store).expect("forget"), 2);
+    assert_eq!(forget(&store, NOW).expect("forget"), 2);
     assert!(listed(&store, NOW).is_empty());
     assert_eq!(count(&store).expect("count"), 0);
-    assert_eq!(forget(&store).expect("again"), 0);
+    assert_eq!(forget(&store, NOW).expect("again"), 0);
+}
+
+#[test]
+fn a_call_the_hook_blocked_adds_to_those_the_relay_blocked() {
+    let store = store();
+    let relay = pair(&store);
+    add(&store, session("hook", "hook"), Outcome::Blocked, NOW).expect("hook");
+    add(&store, session(&relay, "mcp"), Outcome::Blocked, NOW).expect("relay");
+    add(&store, session(&relay, "mcp"), Outcome::Blocked, NOW).expect("relay");
+    let rows = listed(&store, NOW);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["summary"], "Visited 0 sites, 3 blocked.");
+}
+
+#[test]
+fn sessions_past_the_longest_list_are_counted() {
+    let store = store();
+    for number in 0..MAX_LISTED + 3 {
+        let key = format!("s{number}");
+        took(&store, session(&key, "mcp"), "open", "a.example", NOW);
+    }
+    let (rows, older) = sessions(&store, NOW).expect("sessions");
+    assert_eq!((rows.len(), older), (MAX_LISTED, 3));
+}
+
+#[test]
+fn expired_sessions_go_without_another_browser_call() {
+    let store = store();
+    took(&store, session("s", "mcp"), "open", "a.example", NOW);
+    drop_expired(&store, NOW + KEPT_SECONDS - 1).expect("sweep");
+    assert_eq!(count(&store).expect("count"), 1);
+    drop_expired(&store, NOW + KEPT_SECONDS).expect("sweep");
+    assert_eq!(count(&store).expect("count"), 0);
+    let untouched = Connection::open_in_memory().expect("store");
+    drop_expired(&untouched, NOW).expect("a store with no history yet");
+}
+
+#[test]
+fn forgetting_leaves_when_it_happened() {
+    let store = store();
+    assert_eq!(forgotten_ms(&store).expect("marker"), None);
+    forget(&store, NOW).expect("forget");
+    forget(&store, NOW + 5).expect("again");
+    assert_eq!(forgotten_ms(&store).expect("marker"), Some(NOW + 5));
 }

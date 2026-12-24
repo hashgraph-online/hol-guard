@@ -1,3 +1,5 @@
+import { isRecord, text, whole, type Json } from "./browser-area-fields";
+
 export type BrowserHistoryStep = { step: string; site: string | null; times: number };
 
 /** One finished or running browser session: verbs, sites, counts and times, and nothing else. */
@@ -8,29 +10,18 @@ export type BrowserHistoryRow = {
   provider: string | null;
   firstUnix: number;
   lastUnix: number;
-  /** One line, such as "Visited 4 sites, typed on 2, downloaded 1 file, 0 blocked." */
+  /** One line, such as "Visited 4 sites, typed on 2, 1 download, 0 blocked." */
   summary: string;
   steps: BrowserHistoryStep[];
 };
 
-type Json = Record<string, unknown>;
+/** The newest sessions, and how many older ones Guard keeps but does not list. */
+export type BrowserHistory = { rows: BrowserHistoryRow[]; older: number };
 
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-
-function whole(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
-}
-
-/** Keeps the named fields only. A Core without the route lists nothing. */
-export function normalizeHistory(payload: unknown): BrowserHistoryRow[] {
-  if (!isRecord(payload) || !Array.isArray(payload.sessions)) return [];
-  return payload.sessions.flatMap((row) => {
+/** Keeps the named fields only. An answer that is not a session list gives null. */
+export function normalizeHistory(payload: unknown): BrowserHistory | null {
+  if (!isRecord(payload) || !Array.isArray(payload.sessions)) return null;
+  const rows = payload.sessions.flatMap((row) => {
     if (!isRecord(row)) return [];
     const session = text(row.session);
     const harness = text(row.harness);
@@ -45,4 +36,5 @@ export function normalizeHistory(payload: unknown): BrowserHistoryRow[] {
     });
     return [{ session, harness, browser: text(row.browser) ?? "unknown", provider: text(row.provider), firstUnix, lastUnix, summary, steps }];
   });
+  return { rows, older: Math.max(0, whole(payload.older_sessions) ?? 0) };
 }

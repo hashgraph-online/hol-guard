@@ -104,9 +104,9 @@ export function BrowserAreaWorkspace() {
               busy={change.busy}
               onChange={onChange}
             />
-            {load.data.history === null ? null : (
+            {load.data.history === null && load.data.historyError === null ? null : (
               <>
-                <HistorySection history={load.data.history} busy={change.busy} onChange={onChange} />
+                <HistorySection history={load.data.history} loadError={load.data.historyError} busy={change.busy} onChange={onChange} />
                 <ForgetDeviceSection busy={change.busy} onChange={onChange} />
               </>
             )}

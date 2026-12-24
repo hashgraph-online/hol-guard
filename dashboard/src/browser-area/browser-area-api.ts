@@ -1,7 +1,8 @@
-import { normalizeHistory, type BrowserHistoryRow } from "./browser-area-history";
+import { normalizeHistory, type BrowserHistory } from "./browser-area-history";
 import { fetchBrowserProtectionApi } from "../guard-api";
 import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 import { normalizeUnlistedSample, type UnlistedToolRow } from "./browser-area-unlisted";
+import { isRecord, text, whole, type Json } from "./browser-area-fields";
 
 /** Mirrors the `profile_mode` text of `/v1/browser/sessions`. */
 export type BrowserProfileMode = "isolated" | "dedicated" | "remote-debugging" | "shared" | "unknown";
@@ -92,20 +93,6 @@ export class BrowserProtectionApiError extends Error {
 }
 
 const PROFILE_MODES: readonly BrowserProfileMode[] = ["isolated", "dedicated", "remote-debugging", "shared", "unknown"];
-
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-
-function whole(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
-}
 
 /** Rows with a missing required field are dropped, so one bad row never hides the rest. */
 function rows<T>(payload: unknown, key: string, read: (row: Json) => T | null): T[] {
@@ -280,7 +267,9 @@ export type BrowserAreaData = {
   /** Recent approval identities that matched a profile alias, not a live driver listing. */
   unlistedTools: UnlistedToolRow[];
   /** The sessions of the last 30 days, or null for a Core that keeps none. */
-  history: BrowserHistoryRow[] | null;
+  history: BrowserHistory | null;
+  /** Why the sessions could not be read, or null. */
+  historyError: string | null;
   unlistedStatus?: "partial" | "unavailable";
 };
 
@@ -316,6 +305,13 @@ function unlistedStatus(
   return undefined;
 }
 
+/** The kept sessions. A failed read keeps the section, so it can say why and still offer to forget them. */
+function recentSessions(answer: { present: boolean; payload: unknown; error: string | null }): Pick<BrowserAreaData, "history" | "historyError"> {
+  if (!answer.present) return { history: null, historyError: answer.error };
+  const history = normalizeHistory(answer.payload);
+  return { history, historyError: history === null ? "browser_answer_invalid" : null };
+}
+
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
   const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history] = await Promise.all([
     get("/v1/browser/sessions"),
@@ -337,7 +333,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
-    history: history.present ? normalizeHistory(history.payload) : null,
+    ...recentSessions(history),
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample),
   };

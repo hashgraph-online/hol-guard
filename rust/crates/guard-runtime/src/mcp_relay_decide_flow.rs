@@ -139,7 +139,8 @@ fn decide_once(
     }
     if legged.is_none() {
         let probe = page::probe_unknown(request, &resolved.decision)
-            .or_else(|| page::probe_mock(request, &resolved.decision));
+            .or_else(|| page::probe_mock(request, &resolved.decision))
+            .or_else(|| page::probe_stale(request, &resolved));
         if let Some(answer) = probe {
             return Ok(answer);
         }

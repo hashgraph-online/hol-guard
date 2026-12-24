@@ -6,6 +6,9 @@ fn history() -> Value {
     json!({"kept_days": 30, "sessions": [{
         "session": "s",
         "harness": "codex",
+        "browser": "isolated",
+        "provider": null,
+        "first_unix": 1_899_999_400,
         "last_unix": 1_900_000_000,
         "summary": "Visited 1 site, typed on 1, 0 blocked.",
         "steps": [
@@ -22,13 +25,31 @@ fn state_prints_each_session_as_text() {
     assert_eq!(shown.code, 0);
     assert_eq!(
         shown.out,
-        "2030-03-17 17:46 UTC  codex\n  Visited 1 site, typed on 1, 0 blocked.\n  \
+        "2030-03-17 17:36 UTC to 2030-03-17 17:46 UTC  codex  Throwaway browser\n  Visited 1 site, typed on 1, 0 blocked.\n  \
          open  https://a.example.com  2x\n  type  a page with no known site  1x\n"
     );
     assert_eq!(daemon.calls[0].1, "/v1/browser/history");
     let mut empty = FakeDaemon::with(vec![json!({"sessions": []})]);
     let shown = drive(&["state"], &mut empty, &mut prompt(false, ""));
     assert_eq!(shown.out, "Guard has no browser history on this device.\n");
+}
+
+#[test]
+fn state_says_how_many_older_sessions_it_leaves_out() {
+    let mut answer = history();
+    answer["older_sessions"] = json!(7);
+    answer["sessions"][0]["browser"] = json!("provider");
+    answer["sessions"][0]["provider"] = json!("Browserbase");
+    let mut daemon = FakeDaemon::with(vec![answer]);
+    let shown = drive(&["state"], &mut daemon, &mut prompt(false, ""));
+    assert!(
+        shown.out.contains("codex  Browser at Browserbase"),
+        "{}",
+        shown.out
+    );
+    assert!(shown
+        .out
+        .ends_with("7 older session(s) are kept but not listed.\n"));
 }
 
 #[test]
@@ -49,7 +70,7 @@ fn forget_device_shows_what_goes_and_presents_the_proof() {
     let mut daemon = FakeDaemon::with(vec![
         json!({"grants": 2, "sessions": 4, "challenge": "proof-1"}),
         json!({"grants_removed": 2, "grants_left": 0, "sessions_forgotten": 4,
-               "providers_forgotten": 1}),
+               "providers_forgotten": 1, "forgotten": true}),
     ]);
     let done = drive(&["forget-device"], &mut daemon, &mut prompt(true, "y"));
     assert_eq!(done.code, 0);
@@ -70,11 +91,12 @@ fn a_partial_forget_asks_to_run_it_again() {
     let mut daemon = FakeDaemon::with(vec![
         json!({"grants": 1, "sessions": 0, "challenge": "proof-1"}),
         json!({"grants_removed": 0, "grants_left": 1, "sessions_forgotten": 0,
-               "providers_forgotten": null}),
+               "providers_forgotten": null, "forgotten": false}),
     ]);
     let words = ["forget-device", "--yes"];
     let done = drive(&words, &mut daemon, &mut prompt(false, ""));
     assert_eq!(done.out.matches("Run the command again.").count(), 2);
+    assert_ne!(done.code, 0);
 }
 
 #[test]

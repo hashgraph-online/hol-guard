@@ -240,6 +240,8 @@ fn session_item(session: &BrowserSession) -> Value {
 fn grants(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
     let sites = known_sites(context)?;
     let live = live_grants(context)?;
+    // Uses are kept from here on, even when no agent has browsed since the update.
+    let _ = crate::browser_live::prepare(context.connection);
     let uses = Uses::read(context.connection).map_err(unavailable)?;
     let now_unix = context.now_unix();
     let items: Vec<Value> = live
@@ -379,7 +381,7 @@ fn grant_item(
     json!({
         "decision_id": grant.decision_id,
         "harness": grant.harness,
-        "last_used_unix": uses.last(&grant.harness, &grant.artifact_id),
+        "last_used_unix": uses.last(&grant.harness, &grant.artifact_id, saved_unix),
         "unused_days": unused_days,
         "unused": unused_days >= UNUSED_DAYS,
         "target": shape.target,

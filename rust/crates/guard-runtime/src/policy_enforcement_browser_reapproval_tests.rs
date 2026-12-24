@@ -56,6 +56,14 @@ fn any_other_reason_to_ask_keeps_the_generic_reapproval() {
     });
     assert_eq!(harness.minimum_action, "require-reapproval");
     assert_ne!(harness.reason_code, BROWSER);
+    // A setting for the AI tool that asks for a plain review, which the shipped setting raises.
+    let reviewed = click(SHIPPED, CLICK, |policy, _| {
+        policy
+            .harness_actions
+            .insert("codex".into(), "review".into());
+    });
+    assert_eq!(reviewed.minimum_action, "require-reapproval");
+    assert_ne!(reviewed.reason_code, BROWSER);
     // Another native finding, and a sensitive target.
     let finding = click(SHIPPED, CLICK, |_, result| {
         result.reason_code = "native_browser_debug_port".into();

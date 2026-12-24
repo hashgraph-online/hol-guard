@@ -51,6 +51,7 @@ pub(super) fn settle(
     let mut opened = None;
     let mut acted = None;
     let mut filled = None;
+    let mut used = None;
     let (blocked, outcome, source, policy_action) = match routed {
         Routed::Forward {
             source,
@@ -67,6 +68,7 @@ pub(super) fn settle(
             opened = resolved.opened.as_ref().filter(|_| allowed);
             acted = resolved.live.as_ref();
             filled = resolved.fill.as_ref().filter(|_| allowed);
+            used = resolved.used.as_ref().filter(|_| allowed);
             (None, "forward", source, policy_action)
         }
         Routed::Terminal { policy_action } => {
@@ -231,6 +233,9 @@ pub(super) fn settle(
                 }
                 if let Some(acted) = acted {
                     acted.acted_soon();
+                }
+                if let Some(used) = used {
+                    used.soon();
                 }
                 if let Some(filled) = filled {
                     filled.approved(Path::new(&request.guard_home));

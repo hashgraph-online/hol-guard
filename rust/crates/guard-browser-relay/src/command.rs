@@ -210,9 +210,7 @@ pub fn facts(command: &Command, tracker: &Tracker) -> CommandFacts {
         page_site,
         input_release: input_release(command),
         error_page: !url_bearing && tracker.error_page(command.session_id.as_deref()),
-        moving: (!url_bearing)
-            .then(|| tracker.moving(command.session_id.as_deref()))
-            .flatten(),
+        moving: (!url_bearing).then(|| tracker.moving(scope)).flatten(),
     }
 }
 

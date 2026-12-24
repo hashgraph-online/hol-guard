@@ -102,11 +102,26 @@ impl Tracker {
             .is_some_and(|target| target.error_page && !target.navigating && !target.blind)
     }
 
-    /// The site the page of `session_id` is leaving and the site it is moving to, while a load is
-    /// under way and both are known.
-    pub fn moving(&self, session_id: Option<&str>) -> Option<(String, String)> {
-        let target = self.target(session_id)?;
+    /// The site the page of `scope` is leaving and the site it is moving to, while a load is
+    /// under way and both are known. A command that names another frame than the page's own, or a
+    /// context whose frame is not known, has neither.
+    pub fn moving(&self, scope: Scope<'_>) -> Option<(String, String)> {
+        let target = self.target(scope.session_id)?;
         if !target.navigating || target.blind {
+            return None;
+        }
+        let context_frame =
+            |context_id| target.contexts.get(&context_id).map(|(id, _)| id.as_str());
+        let named = [
+            scope.frame_id.map(Some),
+            scope.context_id.map(context_frame),
+        ];
+        let main = target.main_frame.as_deref();
+        if named
+            .into_iter()
+            .flatten()
+            .any(|frame| frame.is_none() || frame != main)
+        {
             return None;
         }
         match (&target.origin, &target.heading) {

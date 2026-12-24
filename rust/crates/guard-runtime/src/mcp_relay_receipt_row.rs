@@ -94,7 +94,7 @@ pub(super) fn silent_review(
             }
         }
         file_risk(item, &categories);
-        crate::relay_row_browser_call::name_call(item, &arguments);
+        crate::relay_row_browser_call::name_call(item, &arguments, &artifact.metadata);
     }
     if let Some(group) = queue_group_id {
         args["items"][0]["queue_group_id"] = json!(group);

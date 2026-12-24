@@ -1,5 +1,5 @@
 import { r as reactExports, da as fetchExtensionCatalog, db as ExtensionControlApiError, dc as normalizeExtensionCatalogSummary, dd as normalizeExtensionPermission, de as ExtensionControlProtocolError, df as normalizeExtensionCatalogItem, dg as guardApiCacheScope, dh as fetchExtensionCatalogV2Api, di as localPermissionDraftState, dj as setLocalPermissionDraftState, dk as extensionPolicyAuthorityUnchanged, dl as newExtensionPolicyDraftIdentity, dm as extensionPolicyDraftIsDirty, dn as setLocalPermissionDraftStates, dp as buildExtensionPolicyDraftMutation, dq as fetchEffectiveExtensionControls, dr as previewExtensionMutation, ds as isCurrentExtensionPolicyDraft, dt as applyExtensionMutation, du as fetchExtensionControlHistory, j as jsxRuntimeExports, dv as managedPermissionState, aR as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aY as HiMiniExclamationTriangle, dw as controlProvenance, dx as treatmentLabel, bX as isApprovalProofSubmitDisabled, aS as HiMiniXMark, bW as ApprovalProofFieldInputs, dy as useResolvedApprovalGate, dz as groupPermissionsByFamily, i as HiMiniArrowPath, aL as HiMiniShieldCheck, dA as HiMiniInformationCircle, bY as buildApprovalProofCredentials, dB as LocalCliApiError, dC as hasSuggestedRules, dD as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dE as StyledSelect, dF as bulkCommandState, a5 as HiMiniChevronRight, dG as fetchLocalCliApi, dH as ExtensionBrandMark, a9 as HiMiniChevronDown, dI as fetchMcpProviderActions, dJ as connectorSetupReady, dK as shortIdentity, dL as customExtensionDisplayName, dM as previewLocalCliMutation, dN as applyLocalCliMutation, dO as LOCAL_CLI_CAPABILITIES, dP as loadLocalCliCommands, dQ as DiscoveryFailure, dR as readJson, cC as useConfirmDialog, dS as enrollablePackageScriptCommands, dT as seenSuggestionMeta, H as HiMiniPlus, dU as looksLikeProjectRelocatePaste, dV as packageScriptFilterNeedle, aa as HiMiniCheck, dW as initialAddCommand, dX as suggestedPackageScriptExtensions, dY as filterExtensionSuggestions, dZ as suggestedHarnessExtensions, d_ as suggestedSeenExtensions, d$ as keepsPackageScriptCatalog, e0 as prefillSuggestedStates, e1 as recognizeLocalCli, e2 as preferredPackageScriptExtension, e3 as looksLikePackageScriptPaste, e4 as enrollmentCommandStates, e5 as isBulkApproveGateReady, ci as HiMiniArrowLeft, e6 as fetchLocalCliList, e7 as normalizeLocalCliList, e8 as unreviewedToolChangeCount, e9 as connectorSetupMatch, ea as refreshMcpInventory, eb as connectorGroupOutcome, ec as allowedEarlierVersion, ed as startGuardCloudConnect, ee as extensionEffectiveState, ef as permissionEffectiveState, b$ as HiMiniArrowTopRightOnSquare, aV as HiMiniCloud, eg as fetchExtensionControlApi, eh as permissionForRule, ei as refreshEffectiveExtensionControls, bq as HiMiniClipboardDocumentCheck, br as HiMiniClipboard, bt as ApprovalProofModal, ej as discoveryFamily, ek as fetchExtensionDiscoveryApi, el as discoveryMeasurementPath, ai as HiMiniArrowRight, em as featuredWindowLabel, en as sponsoredCardLabel, c5 as HiMiniClock, eo as useProviderPlacements, ep as shelfCells, eq as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, er as startCancelableDiscoveryJob, es as waitForMcpDiscoveryJob, et as isLocalCliId, cw as guardAwareHref, eu as localCliHref, ch as isGuardDemoMode, ev as fetchPluginUpdatesApi, ew as filterCodexHostApps, ex as connectorWorkspaceItems, ey as customExtensionNeedsReview, ez as profileSetupCommand, eA as customExtensionBadge, bS as HiMiniAdjustmentsHorizontal, eB as extensionDisplayName, eC as catalogRowSecondLine, eD as extensionStateLabel, bT as HiMiniGlobeAlt, eE as HiMiniFunnel, eF as discoveryFailureMessage, eG as orderCatalogRows, eH as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eI as inFeedSlotIndexes, Y as WorkspacePageHeader, eJ as fetchDiscoveryPlacements, eK as refreshCodexHostInventory, eL as CODEX_HOST_FALLBACK, eM as CONFIGURED_CONNECTIONS_FALLBACK, eN as readExtensionDetailUrlState, eO as parseProtectionRoute, eP as canonicalExtensionId, eQ as extensionDetailHref, eR as DEFAULT_EXTENSION_DETAIL_URL_STATE, eS as addCustomExtensionPrefillHref, eT as acknowledgeDegradedExtensionControlAuthority, eU as recoverExtensionControlAuthority, eV as connectorSetupLinkFromSearch, eW as addCustomExtensionHref, eX as HiMiniCog6Tooth, eY as fetchBrowserProtectionApi, eZ as HiMiniLink, aw as HiMiniShieldExclamation, e_ as HiMiniSignal, e$ as HiMiniStop, f0 as runsAtText, f1 as HiMiniPause, f2 as HiMiniPlay, ag as HiMiniDocumentText, f3 as LoggedActionPanel, e as HiMiniComputerDesktop, f4 as fetchBrowserDriverRestarts, f5 as fetchBrowserDriverUpdates, f6 as HiMiniArrowUpCircle, f7 as browserConnectPath, c2 as commitDashboardLocation, f8 as CONNECT_HARNESSES, f9 as HiMiniWindow, aW as HiMiniQuestionMarkCircle, fa as HiMiniUserCircle, d9 as HiMiniKey } from "../guard-dashboard.js";
-import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, e as BrowserProtectionApiError, g as browserErrorMessage, w as applyBrowserChange, x as previewQuestion, y as previewBlock, z as previewForget, C as previewRevoke, D as previewDevice, G as previewHistory, H as settledMessage, S as Section, R as RowList, J as Empty, K as Row, L as connectionDriverName, M as protectionLabel, N as Details, O as askAgain, A as ACTION, Q as intentLabel, T as Identifier, U as sessionHeadline, V as profileModeLabel, W as profileModeDetail, X as targetLabel, Y as remainingLabel, Z as shortHash, _ as unlistedToolsReport, $ as Group, a0 as promptCountText, a1 as SITE_GRANT_SUGGESTION, a2 as siteRowLabel, a3 as hiddenSitesNote, a4 as fetchBrowserArea, a5 as browserHeroSummary, a6 as siteSections, a7 as isBrowserAreaPath, a8 as parseIntegrationsRoute, a9 as IntegrationsWorkspace } from "./integrations-workspace-C0n4byng.js";
+import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, w as isRecord$2, e as BrowserProtectionApiError, x as text$1, g as browserErrorMessage, y as applyBrowserChange, z as previewQuestion, C as previewBlock, D as previewForget, G as previewRevoke, H as previewDevice, J as previewHistory, K as settledMessage, S as Section, R as RowList, L as Empty, M as Row, N as connectionDriverName, O as protectionLabel, Q as Details, T as askAgain, A as ACTION, U as intentLabel, V as Identifier, W as sessionHeadline, X as profileModeLabel, Y as profileModeDetail, Z as targetLabel, _ as remainingLabel, $ as shortHash, a0 as unlistedToolsReport, a1 as Group, a2 as promptCountText, a3 as SITE_GRANT_SUGGESTION, a4 as siteRowLabel, a5 as hiddenSitesNote, a6 as fetchBrowserArea, a7 as browserHeroSummary, a8 as siteSections, a9 as isBrowserAreaPath, aa as parseIntegrationsRoute, ab as IntegrationsWorkspace } from "./integrations-workspace-sqP5tg8l.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -70,7 +70,7 @@ const CATALOG_PREPARATION_FAILED = "catalog_read_preparation_failed";
 class CatalogV2UnsupportedError extends ExtensionControlApiError {
 }
 const readCache = /* @__PURE__ */ new Map();
-function isRecord$2(value) {
+function isRecord$1(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function protocolError(message, code) {
@@ -93,13 +93,13 @@ async function readOnce(path, ifNoneMatch, signal) {
     payload = void 0;
   }
   if (!response.ok) {
-    const code = isRecord$2(payload) && typeof payload.error === "string" ? payload.error : void 0;
+    const code = isRecord$1(payload) && typeof payload.error === "string" ? payload.error : void 0;
     if (UNSUPPORTED.has(`${response.status}:${code ?? ""}`)) {
       throw new CatalogV2UnsupportedError("Guard does not serve the v2 catalog", response.status, code);
     }
     throw new ExtensionControlApiError(code ?? `Request failed (${response.status})`, response.status, code);
   }
-  if (!isRecord$2(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
+  if (!isRecord$1(payload)) throw protocolError(`Guard returned invalid JSON (${response.status})`);
   return { status: 200, etag, payload, size };
 }
 function waitBeforeRetry(delayMs, signal) {
@@ -155,7 +155,7 @@ async function readSized(route, query, signal) {
 }
 function pageFields(page) {
   const { snapshot_id, native_catalog_digest, total_count, items, next_cursor } = page;
-  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$2) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
+  if (typeof snapshot_id !== "string" || typeof native_catalog_digest !== "string" || !Number.isSafeInteger(total_count) || !Array.isArray(items) || !items.every(isRecord$1) || !(next_cursor === null || next_cursor === void 0 || typeof next_cursor === "string")) {
     throw protocolError("Guard returned an invalid catalog page");
   }
   return { snapshot_id, digest: native_catalog_digest, total: total_count, items, next: next_cursor ?? null };
@@ -217,7 +217,7 @@ function requireSnapshot(observed, expected) {
 async function v2Detail(extensionId, snapshotId) {
   const detail = (await readSized(extensionRoute(extensionId), "")).payload;
   const { extension, collections } = detail;
-  if (typeof detail.snapshot_id !== "string" || !isRecord$2(extension) || !isRecord$2(collections) || !isRecord$2(extension.catalog_defaults)) {
+  if (typeof detail.snapshot_id !== "string" || !isRecord$1(extension) || !isRecord$1(collections) || !isRecord$1(extension.catalog_defaults)) {
     throw protocolError("Guard returned an invalid catalog detail");
   }
   requireSnapshot(detail.snapshot_id, snapshotId);
@@ -7832,14 +7832,14 @@ function SkillPreflightPreview({ plan }) {
 }
 const FALLBACK_FAILURE = "Guard could not check for plugin updates. Try again in a minute.";
 const MAX_UPDATES = 200;
-function isRecord$1(value) {
+function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-function text$1(value) {
+function text(value) {
   return typeof value === "string" && value.length > 0 && value.length <= 512 ? value : null;
 }
 function safeReleasesUrl(value) {
-  const raw = text$1(value);
+  const raw = text(value);
   if (!raw) return null;
   try {
     const url = new URL(raw);
@@ -7849,11 +7849,11 @@ function safeReleasesUrl(value) {
   }
 }
 function parsePluginUpdate(value) {
-  if (!isRecord$1(value)) return null;
-  const slug = text$1(value.slug);
-  const runtime = text$1(value.runtime);
-  const installedVersion = text$1(value.installedVersion);
-  const latestVersion = text$1(value.latestVersion);
+  if (!isRecord(value)) return null;
+  const slug = text(value.slug);
+  const runtime = text(value.runtime);
+  const installedVersion = text(value.installedVersion);
+  const latestVersion = text(value.latestVersion);
   if (!slug || !runtime || !installedVersion || !latestVersion) return null;
   const reason = value.reason === "security_fix" || value.reason === "installed_high_severity" ? value.reason : null;
   return {
@@ -7869,7 +7869,7 @@ function parsePluginUpdate(value) {
 async function failureMessage(response) {
   try {
     const payload = await response.json();
-    if (isRecord$1(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
+    if (isRecord(payload) && typeof payload.message === "string" && payload.message.length <= 300) {
       return payload.message;
     }
   } catch {
@@ -7887,7 +7887,7 @@ async function checkPluginUpdates(signal) {
   }
   if (!response.ok) return { status: "failed", message: await failureMessage(response) };
   const payload = await response.json().catch(() => null);
-  if (!isRecord$1(payload) || !Array.isArray(payload.updates)) {
+  if (!isRecord(payload) || !Array.isArray(payload.updates)) {
     return { status: "failed", message: FALLBACK_FAILURE };
   }
   const updates = payload.updates.slice(0, MAX_UPDATES).map(parsePluginUpdate).filter((update) => update !== null).sort((left, right) => Number(right.urgent) - Number(left.urgent) || left.slug.localeCompare(right.slug));
@@ -10446,14 +10446,8 @@ function BrowserSettingsAction() {
   );
 }
 const MAX_LIVE_ACTIONS = 20;
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function text(value) {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
 function texts(value) {
-  return Array.isArray(value) ? value.flatMap((entry) => text(entry) ?? []) : [];
+  return Array.isArray(value) ? value.flatMap((entry) => text$1(entry) ?? []) : [];
 }
 function timeMs(value) {
   if (typeof value === "number" && Number.isSafeInteger(value)) return value * 1e3;
@@ -10463,29 +10457,29 @@ function timeMs(value) {
 function steps(value) {
   if (!Array.isArray(value)) return [];
   return value.flatMap((row) => {
-    const verb = isRecord(row) ? text(row.verb) : null;
-    return verb === null ? [] : [{ verb, site: text(row.site), atMs: timeMs(row.at) }];
+    const verb = isRecord$2(row) ? text$1(row.verb) : null;
+    return verb === null ? [] : [{ verb, site: text$1(row.site), atMs: timeMs(row.at) }];
   });
 }
 function normalizeLiveSessions(payload) {
-  if (!isRecord(payload) || !Array.isArray(payload.sessions)) {
+  if (!isRecord$2(payload) || !Array.isArray(payload.sessions)) {
     throw new BrowserProtectionApiError("browser_answer_invalid", 200);
   }
   return payload.sessions.flatMap((row) => {
-    if (!isRecord(row)) return [];
-    const session = text(row.session);
-    const harness = text(row.harness);
+    if (!isRecord$2(row)) return [];
+    const session = text$1(row.session);
+    const harness = text$1(row.harness);
     const state = row.state === "running" || row.state === "paused" || row.state === "stopped" ? row.state : null;
     if (session === null || harness === null || state === null) return [];
     return [
       {
         session,
         harness,
-        browser: text(row.browser) ?? "unknown",
-        provider: text(row.provider),
+        browser: text$1(row.browser) ?? "unknown",
+        provider: text$1(row.provider),
         state,
         cause: row.cause === "user" || row.cause === "ask-cap" ? row.cause : null,
-        site: text(row.site),
+        site: text$1(row.site),
         readSites: texts(row.read_sites),
         actSites: texts(row.act_sites),
         actions: steps(row.actions).slice(0, MAX_LIVE_ACTIONS),
@@ -10497,9 +10491,9 @@ function normalizeLiveSessions(payload) {
 async function answer(response) {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new BrowserProtectionApiError(isRecord(payload) && text(payload.error) || "browser_request_failed", response.status);
+    throw new BrowserProtectionApiError(isRecord$2(payload) && text$1(payload.error) || "browser_request_failed", response.status);
   }
-  if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
+  if (!isRecord$2(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
 async function fetchLiveSessions() {
@@ -10982,18 +10976,25 @@ function stepText(entry) {
 function historyBrowserLabel(row) {
   return row.provider === null ? browserKindLabel(row.browser) : `Browser at ${row.provider}`;
 }
-function historyText(rows) {
+function historyText({ rows, older }) {
   const utc = (unix) => `${new Date(unix * 1e3).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-  return rows.map(
+  const listed = rows.map(
     (row) => [
       `${utc(row.firstUnix)} to ${utc(row.lastUnix)}, ${row.harness}, ${historyBrowserLabel(row)}`,
       row.summary,
       ...row.steps.map((entry) => `- ${stepText(entry)}`)
     ].join("\n")
-  ).join("\n\n");
+  );
+  return (older > 0 ? [...listed, unlistedText(older)] : listed).join("\n\n");
+}
+function unlistedText(older) {
+  return `${older} older ${older === 1 ? "session is" : "sessions are"} kept but not listed.`;
 }
 function HistorySection(props) {
-  const more = props.history.length - SHOWN;
+  const rows = props.history?.rows ?? [];
+  const older = props.history?.older ?? 0;
+  const more = rows.length - SHOWN;
+  const forget = /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "history" }), children: "Forget this history" });
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     Section,
     {
@@ -11001,9 +11002,15 @@ function HistorySection(props) {
       icon: HiMiniDocumentText,
       title: "Recent sessions",
       summary: "Sites, steps, counts and times, kept on this computer for 30 days. Guard keeps no page text and nothing that was typed.",
-      count: props.history.length,
-      children: props.history.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniClock, children: "No agent used a browser in the last 30 days." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx(RowList, { children: props.history.slice(0, SHOWN).map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row, { icon: HiMiniClock, children: [
+      count: rows.length + older,
+      children: props.history === null ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsxs(Empty, { icon: HiMiniExclamationTriangle, children: [
+          "Guard could not load the recent sessions. ",
+          browserErrorMessage(props.loadError ?? "browser_request_failed")
+        ] }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: forget })
+      ] }) : rows.length === 0 && older === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniClock, children: "No agent used a browser in the last 30 days." }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx(RowList, { children: rows.slice(0, SHOWN).map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row, { icon: HiMiniClock, children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "break-words font-medium text-brand-dark", children: row.summary }),
           /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-1 text-sm text-brand-dark/75", children: [
             row.harness,
@@ -11019,6 +11026,7 @@ function HistorySection(props) {
           more === 1 ? "session is" : "sessions are",
           " in the text below."
         ] }) : null,
+        older > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-sm text-brand-dark/75", children: unlistedText(older) }) : null,
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 space-y-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx(
             LoggedActionPanel,
@@ -11030,7 +11038,7 @@ function HistorySection(props) {
               collapseAriaLabel: "Collapse the browser history"
             }
           ),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, disabled: props.busy, onClick: () => props.onChange({ kind: "history" }), children: "Forget this history" })
+          forget
         ] })
       ] })
     }
@@ -11565,8 +11573,8 @@ function BrowserAreaWorkspace() {
             onChange
           }
         ),
-        load.data.history === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(HistorySection, { history: load.data.history, busy: change.busy, onChange }),
+        load.data.history === null && load.data.historyError === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx(HistorySection, { history: load.data.history, loadError: load.data.historyError, busy: change.busy, onChange }),
           /* @__PURE__ */ jsxRuntimeExports.jsx(ForgetDeviceSection, { busy: change.busy, onChange })
         ] })
       ] })

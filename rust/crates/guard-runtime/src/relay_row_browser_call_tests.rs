@@ -41,6 +41,7 @@ fn a_relayed_click_gets_a_card_that_names_the_site() {
     name_call(
         &mut item,
         &arguments(json!({"element": "Add to cart", "ref": "e4"})),
+        &Map::new(),
     );
     let card = card(&item).expect("card");
     assert_eq!(card["site"]["origin"], "https://shop.example.test");
@@ -66,6 +67,7 @@ fn typed_text_in_a_secret_field_is_not_stored() {
             "text": "blue heron",
             "fields": [{"name": "Phrase", "value": "blue heron"}],
         })),
+        &Map::new(),
     );
     let input = &item["action_envelope_json"]["raw_payload_redacted"]["tool_input"];
     assert_eq!(input["text"], REMOVED);
@@ -79,7 +81,29 @@ fn a_row_that_files_no_browser_call_is_unchanged() {
     for filed in [Value::Null, json!({}), json!({"mcp_server_name": "shell"})] {
         let mut item = row(filed);
         let before = item.clone();
-        name_call(&mut item, &arguments(json!({"command": "ls"})));
+        name_call(&mut item, &arguments(json!({"command": "ls"})), &Map::new());
         assert_eq!(item, before);
     }
+}
+
+#[test]
+fn a_browser_server_under_a_name_of_the_users_own_still_gets_its_card() {
+    let mut aliased = intent("browser_click");
+    aliased["mcp_server_name"] = json!("shop-pages");
+    let launched = |package: &str| {
+        let identity = json!({"mcp_server_identity": {"package_name": package}});
+        let mut item = row(aliased.clone());
+        name_call(
+            &mut item,
+            &arguments(json!({"element": "Add to cart", "ref": "e4"})),
+            &arguments(identity),
+        );
+        item
+    };
+    let known = launched("@playwright/mcp");
+    let card = card(&known).expect("card");
+    assert_eq!(card["site"]["origin"], "https://shop.example.test");
+    // A package no profile claims keeps the name the user gave the server.
+    let other = launched("example-notes");
+    assert_eq!(other["action_envelope_json"]["mcp_server"], "shop-pages");
 }

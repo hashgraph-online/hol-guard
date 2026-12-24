@@ -191,18 +191,7 @@ pub fn redacted_tool_input(
 ) -> Option<serde_json::Value> {
     let input = ovalue_from_json(&serde_json::Value::Object(arguments.clone()));
     let redacted = redacted_payload(input.as_map()?, env.tilde_home.as_deref(), env).ok()?;
-    Some(plain_json(&OValue::Map(redacted)))
-}
-
-fn plain_json(value: &OValue) -> serde_json::Value {
-    match value {
-        OValue::List(items) => items.iter().map(plain_json).collect(),
-        OValue::Map(map) => serde_json::Value::Object(
-            map.iter()
-                .map(|(key, item)| (key.to_owned(), plain_json(item)))
-                .collect(),
-        ),
-        // A scalar's wire form is the JSON scalar itself.
-        scalar => scalar.to_wire(),
-    }
+    Some(super::hook_adapter_browser::plain_json(&OValue::Map(
+        redacted,
+    )))
 }

@@ -77,6 +77,36 @@ pub(crate) fn seen(
     Ok(())
 }
 
+/// Whether the store lists the session `key`.
+pub(crate) fn is_listed(connection: &Connection, key: &str) -> rusqlite::Result<bool> {
+    if !super::has_table(connection, "browser_live_sessions")? {
+        return Ok(false);
+    }
+    connection.query_row(
+        "select exists (select 1 from browser_live_sessions where session_key = ?1)",
+        params![key],
+        |row| row.get(0),
+    )
+}
+
+/// Takes the session `key` off the strip because its relay has gone. A pause or a stop stays, so
+/// the harness session it served is still held by it.
+pub(crate) fn ended(connection: &Connection, key: &str) -> rusqlite::Result<()> {
+    for table in [
+        "browser_live_actions",
+        "browser_live_sites",
+        "browser_live_sessions",
+    ] {
+        if super::has_table(connection, table)? {
+            connection.execute(
+                &format!("delete from {table} where session_key = ?1"),
+                params![key],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Adds a step to the session `key`, keeping the last [`MAX_ACTIONS`].
 pub(crate) fn acted(
     connection: &Connection,

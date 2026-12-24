@@ -250,8 +250,9 @@ struct Resolved {
     noise: Option<crate::provider_noise_session::NoiseCall>,
     /// What the ask ledger and the browser strip record about a browser call.
     live: Option<crate::browser_live::call::Call>,
-    /// How a call that types saved secrets stands (`browser_fill.rs`).
+    /// How a call that types saved secrets stands, and the saved grants that allowed the call.
     fill: Option<crate::browser_fill::Fill>,
+    used: Option<crate::browser_live::grant_uses::Use>,
 }
 
 /// What one resolve does with the package request the gate found.

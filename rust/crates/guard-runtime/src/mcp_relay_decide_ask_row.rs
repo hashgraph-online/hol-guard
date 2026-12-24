@@ -310,7 +310,7 @@ pub(super) fn args(
     redaction_level: &str,
 ) -> Map<String, Value> {
     let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
-    crate::relay_row_browser_call::name_call(&mut item, &arguments);
+    crate::relay_row_browser_call::name_call(&mut item, &arguments, &artifact.metadata);
     queue_args(
         request,
         item,

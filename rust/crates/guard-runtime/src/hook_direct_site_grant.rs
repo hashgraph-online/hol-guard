@@ -163,17 +163,7 @@ pub(crate) fn site_selectors(
         page::forget(harness, payload, guard_home);
         return SiteSelectors::default();
     };
-    let risks: Vec<String> = intent
-        .get("risk_categories")
-        .and_then(Value::as_array)
-        .map(|risks| {
-            risks
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default();
+    let risks = relay::risks(&intent);
     let read = relay::untargeted_read(&intent, &risks).is_some();
     if !read {
         page::forget(harness, payload, guard_home);

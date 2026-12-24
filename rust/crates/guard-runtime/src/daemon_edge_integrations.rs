@@ -192,6 +192,12 @@ fn lock_ledger() -> std::sync::MutexGuard<'static, ProofLedger> {
     ledger().lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
+/// Refuses every connect that is still waiting for its provider, so none finishes after the user
+/// forgot this device.
+pub(super) fn supersede_connects() {
+    lock_ledger().advance_all();
+}
+
 pub(super) fn serve(
     config: &ReadConfig,
     served: &Served<'_>,
