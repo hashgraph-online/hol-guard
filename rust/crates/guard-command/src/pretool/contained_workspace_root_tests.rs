@@ -211,7 +211,7 @@ fn packages_linked_from_a_store_leave_the_read_only_profile() {
         let decided = decide("node --test", &ws, home, &path, &[]);
         assert_eq!(decided.reason_code, NODE_TEST);
     }
-    std::fs::hard_link(&manifest, home.join("store")).unwrap();
+    std::fs::hard_link(&manifest, ws.join("store")).unwrap();
     assert!(!plans(NODE_TEST, "node --test", &ws, home, &path));
     if host() {
         // Whether or not the sandbox is on for the harness.
