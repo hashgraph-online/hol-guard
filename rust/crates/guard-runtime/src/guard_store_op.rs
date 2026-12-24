@@ -371,7 +371,8 @@ fn evaluate_mode(
         }
     };
     // A deferred verifier must not finalize unrelated outbox rows.
-    if writes && request.method == "verify_workspace_fix_proposals" && payload == Value::Bool(false) {
+    if writes && request.method == "verify_workspace_fix_proposals" && payload == Value::Bool(false)
+    {
         settle_staged(false);
         connection.execute_batch("ROLLBACK")?;
         return Ok((payload, None));

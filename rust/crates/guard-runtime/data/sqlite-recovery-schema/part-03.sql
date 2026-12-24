@@ -447,9 +447,15 @@ CREATE UNIQUE INDEX workspace_assessment_one_queued
 CREATE INDEX workspace_assessment_recent
     ON workspace_assessment_runs (codebase_key, worktree_key, created_at_ms DESC)
     ;
+CREATE INDEX workspace_assessment_verify_newest
+    ON workspace_assessment_runs (codebase_key, worktree_key, finished_at_ms)
+    WHERE state IN ('completed', 'partial');
 CREATE INDEX workspace_fix_proposals_recent
     ON workspace_fix_proposals (codebase_key, worktree_key, created_at_ms DESC)
     ;
+CREATE INDEX workspace_fix_proposals_verify_eligible
+    ON workspace_fix_proposals (codebase_key, worktree_key, proposal_id)
+    WHERE state IN ('applied', 'still_present');
 CREATE INDEX idx_guard_workflow_capability_expiry
     on guard_workflow_capabilities (revoked_at, expires_at, capability_id);
 CREATE INDEX idx_guard_workflow_receipt_capability
@@ -491,10 +497,3 @@ CREATE TRIGGER trg_guard_workflow_authority_state_no_delete
 CREATE TRIGGER trg_guard_workflow_revocation_immutable_update
     before update on guard_workflow_capability_revocations
     begin select raise(abort, 'workflow_capability_revocation_immutable'); end;
-CREATE TRIGGER trg_guard_workflow_revocation_immutable_delete
-    before delete on guard_workflow_capability_revocations
-    begin select raise(abort, 'workflow_capability_revocation_delete_forbidden'); end;
-CREATE TRIGGER trg_guard_workflow_revocation_require_parent
-    before insert on guard_workflow_capability_revocations when not exists (
-      select 1 from guard_workflow_capabilities where capability_id = new.capability_id
-    ) begin select raise(abort, 'workflow_capability_revocation_parent_missing'); end;

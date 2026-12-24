@@ -195,7 +195,11 @@ fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
     settle_with_newest(connection, args, NEWEST_RUN_SQL)
 }
 
-fn settle_with_newest(connection: &Connection, args: &Args, newest_sql: &str) -> StoreResult<Value> {
+fn settle_with_newest(
+    connection: &Connection,
+    args: &Args,
+    newest_sql: &str,
+) -> StoreResult<Value> {
     let run_id = args.str("run_id")?;
     let now = args.int("now_ms")?;
     let updates = objects(args, "updates")?;

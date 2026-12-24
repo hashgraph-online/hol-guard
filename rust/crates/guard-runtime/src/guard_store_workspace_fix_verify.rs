@@ -249,14 +249,17 @@ fn index_matches(
         "select name, coll, desc from pragma_index_xinfo(?) where key = 1 order by seqno",
         &[Value::from(index)],
         |row| {
-            columns.push((row["name"].clone(), row["coll"].clone(), row["desc"].clone()));
+            columns.push((
+                row["name"].clone(),
+                row["coll"].clone(),
+                row["desc"].clone(),
+            ));
             Ok(columns.len() <= 3)
         },
     )?;
     Ok(columns
-        == ["codebase_key", "worktree_key", last_column].map(|name| {
-            (Value::from(name), Value::from("BINARY"), Value::from(0))
-        }))
+        == ["codebase_key", "worktree_key", last_column]
+            .map(|name| (Value::from(name), Value::from("BINARY"), Value::from(0))))
 }
 
 fn scope_query_is_bounded(

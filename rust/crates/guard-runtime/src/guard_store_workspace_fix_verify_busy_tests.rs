@@ -95,7 +95,10 @@ fn positive_probe_with_contended_writer_defers_only_the_new_verification() {
     assert!(hash.is_empty(), "deferred write finalized outbox");
     writer.execute_batch("COMMIT").expect("release writer");
     writer
-        .execute("update workspace_assessment_runs set dirty_generation = 0.5", [])
+        .execute(
+            "update workspace_assessment_runs set dirty_generation = 0.5",
+            [],
+        )
         .expect("malformed run");
     let deferred = evaluate(&verification);
     assert_eq!(deferred["status"], "ok");
@@ -111,7 +114,10 @@ fn positive_probe_with_contended_writer_defers_only_the_new_verification() {
         .expect("outbox hash");
     assert!(hash.is_empty(), "refusal after BEGIN finalized outbox");
     writer
-        .execute("update workspace_assessment_runs set dirty_generation = 1", [])
+        .execute(
+            "update workspace_assessment_runs set dirty_generation = 1",
+            [],
+        )
         .expect("restore run");
     let completed = evaluate(&verification);
     assert_eq!(completed["status"], "ok");
