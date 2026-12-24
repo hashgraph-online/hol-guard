@@ -1,8 +1,4 @@
-"""Exact native build source identities from physical, nonlinked files.
-
-Git names files but filtered bytes can differ from its index. Only verified ancestry and source bytes permit reuse.
-Unknown source or compiler-state identity forces a cold build instead of backdating.
-"""
+"""Identify physical, nonlinked build inputs; unknown identity forces a cold build."""
 
 from __future__ import annotations
 
@@ -57,7 +53,7 @@ def _diagnose(error: BaseException) -> None:
         "unmerged or nonregular indexed source|invalid source directory|invalid source record file|"
         "snapshot open identity changed|source record identity changed|oversized source record|"
         "invalid native cache identity|unknown native cache identity|initial snapshot not reusable|"
-        "native cache source identity changed"
+        "native cache source identity changed|Windows birthtime unavailable"
     ).split("|")
     reason = "source identity data unavailable"
     if isinstance(error, SourceIdentityError) and str(error) in reasons:
@@ -65,6 +61,7 @@ def _diagnose(error: BaseException) -> None:
     elif isinstance(error, OSError):
         reason = "filesystem error: " + errno.errorcode.get(error.errno or 0, "UNKNOWN")
     print(f"::warning::Native cache source identity reason: {reason}", file=sys.stderr)
+
 
 def _git(root: Path, *arguments: str) -> str:
     result = subprocess.run(["git", *arguments], cwd=root, check=True, stdout=subprocess.PIPE)
@@ -120,8 +117,12 @@ def _physical_stat(root: Path, name: str) -> os.stat_result:
     return _observe_path(root, name)[0]
 
 
-def _identity(info: os.stat_result) -> tuple[int, ...]:
-    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+def _identity(info: os.stat_result, *, across_open: bool = False) -> tuple[int, ...]:
+    # CPython 3.12 Windows lstat aliases creation time to ctime; fstat uses actual change time.
+    stamp = getattr(info, "st_birthtime_ns", None) if across_open and os.name == "nt" else info.st_ctime_ns
+    if type(stamp) is not int:
+        raise SourceIdentityError("Windows birthtime unavailable")
+    return (info.st_dev, info.st_ino, info.st_mode, info.st_nlink, info.st_size, info.st_mtime_ns, stamp)
 
 
 def _descriptor_walk_supported() -> bool:
@@ -129,7 +130,7 @@ def _descriptor_walk_supported() -> bool:
 
 
 @contextmanager
-def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[int]:
+def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[tuple[int, os.stat_result]]:
     """Bind physical reads and dates to the observed checkout and ancestor identities."""
     info, ancestors = observed
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -158,24 +159,25 @@ def _opened_source(root: Path, name: str, observed: Observation) -> Iterator[int
         else:
             # Read-only hashing without dir_fd; check the entire observation before consuming bytes.
             fd = opened(str(root / name), flags)
-        if _identity(os.fstat(fd)) != _identity(info):
+        opened_info = os.fstat(fd)
+        if _identity(opened_info, across_open=True) != _identity(info, across_open=True):
             raise SourceIdentityError("source open identity changed")
         current, current_ancestors = _observe_path(root, name)
         if _identity(current) != _identity(info) or current_ancestors != ancestors:
             raise SourceIdentityError("source ancestry changed")
-        yield fd
+        yield fd, opened_info
 
 
 def _regular_id(root: Path, name: str, observed: Observation) -> str:
     info, ancestors = observed
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise SourceIdentityError("nonregular or shared source file")
-    with _opened_source(root, name, observed) as fd:
+    with _opened_source(root, name, observed) as (fd, opened_info):
         with os.fdopen(fd, "rb", closefd=False) as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         current, current_ancestors = _observe_path(root, name)
         if (
-            _identity(os.fstat(fd)) != _identity(info)
+            _identity(os.fstat(fd)) != _identity(opened_info)
             or _identity(current) != _identity(info)
             or current_ancestors != ancestors
         ):
@@ -184,7 +186,6 @@ def _regular_id(root: Path, name: str, observed: Observation) -> str:
 
 
 def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
-    """Name every physical regular file within the Git inventory."""
     root = root.resolve(strict=True)
     scope = ("--", *(paths or (".",)), *IGNORED)
     names: set[str] = set()
@@ -236,7 +237,6 @@ def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
 
 
 def directory_ids(files: Mapping[str, str], directories: Iterable[str] = ()) -> dict[str, str]:
-    """Map every directory to the identities of all descendants, including empty directories."""
     below: dict[str, list[str]] = {}
     for name, content in sorted([*files.items(), *((directory, "directory") for directory in directories)]):
         parent = name
@@ -297,10 +297,11 @@ def _read_identity_file(path: Path, limit: int) -> bytes:
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as stream:
-        if _identity(os.fstat(stream.fileno())) != _identity(info):
+        opened_info = os.fstat(stream.fileno())
+        if _identity(opened_info, across_open=True) != _identity(info, across_open=True):
             raise SourceIdentityError("snapshot open identity changed")
         data = stream.read(limit + 1)
-        if _identity(os.fstat(stream.fileno())) != _identity(info) or _identity(path.lstat()) != _identity(info):
+        if _identity(os.fstat(stream.fileno())) != _identity(opened_info) or _identity(path.lstat()) != _identity(info):
             raise SourceIdentityError("source record identity changed")
     if len(data) > limit:
         raise SourceIdentityError("oversized source record")
@@ -333,7 +334,6 @@ def read_record(path: Path) -> SourceRecord:
 
 
 def capture(root: Path) -> dict[str, str] | None:
-    """Capture a complete physical identity, or make uncertainty explicit."""
     try:
         return source_ids(root)
     except (OSError, ValueError, subprocess.CalledProcessError):
@@ -361,7 +361,6 @@ def _write_record(profile: Path, ids: Mapping[str, str] | None) -> None:
 
 
 def record(root: Path, profile: Path) -> None:
-    """Record a snapshot, for callers not using mtime-based reuse."""
     _write_record(profile, capture(root))
 
 
@@ -378,15 +377,13 @@ def _attributes(ids: Mapping[str, str]) -> dict[str, str]:
 
 
 def dating_supported() -> bool:
-    """Backdate only on a platform with descriptor-relative, no-follow timestamps."""
     return _descriptor_walk_supported() and os.utime in os.supports_fd
 
 
 def _touch_source(root: Path, name: str, observed: Observation, date: float) -> None:
-    """Change the verified object's date through its open descriptor."""
     if not dating_supported() or not _relative(name):
         raise SourceIdentityError("descriptor-bound source timestamps unavailable")
-    with _opened_source(root, name, observed) as fd:
+    with _opened_source(root, name, observed) as (fd, _opened_info):
         os.utime(fd, (date, date))
 
 
