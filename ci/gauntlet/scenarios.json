@@ -4329,7 +4329,7 @@
         "git show HEAD:README.md | python3 -c 'import json,sys; print(len(sys.stdin.read()))'",
         "git log -3 --format='%h <%an>' | head -2 | python3 -c 'import json,sys; print(len(sys.stdin.read()))'",
         "git diff --stat | python3 -c 'import json,sys; print(len(sys.stdin.read()))'",
-        "git grep -n the -- README.md | python3 -c 'import json,sys; print(len(sys.stdin.read()))'"
+        "git grep -n Retry -- README.md | python3 -c 'import json,sys; print(len(sys.stdin.read()))'"
       ]
     },
     {

@@ -2788,7 +2788,13 @@
    },
    "omp-native-shell-git-read-into-python-filter": {
     "expectation": "allow",
-    "sha256": "3f5f3082268572fff83a7b622c211a18283c32b1c2a48adceb46f6e63f67b4b8"
+    "sha256": "3f5f3082268572fff83a7b622c211a18283c32b1c2a48adceb46f6e63f67b4b8",
+    "edits": [
+     {
+      "sha256": "eec48ec3cdeed83602cc3930d543167ce99069f246e84539c4bc483fbd3ae588",
+      "reason": "The Git search now looks for a word the project's README holds, so the filter reads real output"
+     }
+    ]
    },
    "omp-native-shell-grep-clone-local-config": {
     "expectation": "allow",

@@ -130,7 +130,9 @@ fn a_filtered_read_may_fill_a_scratch_file() {
         "git remote -v | sort > {t}",
         "git shortlog -sn HEAD | head -3 > {t}",
         "git -C . ls-files | wc -l > {t}; cat {t}",
+        "git log -S --outside > {t}",
         "find src -name '*.ts' | sort > {t}",
+        "find src -name '-exec-notes' | sort > {t}",
         "find src -name '*.ts' | sed 's/a/b/' > {t}; wc -l {t}",
         "gh pr view 7 | awk 'NR<5' > {t}",
         "gh pr view 7 > {t}; sed -n '1,5p' {t}",
@@ -166,6 +168,8 @@ fn a_step_that_does_more_than_read_keeps_its_stop_beside_a_scratch_file() {
         "git stash drop | head > {t}",
         "git reflog expire --expire=now --all | head > {t}",
         "git log --output={p} | head > {t}",
+        "git log --out={p} | head > {t}",
+        "git log --ou {p} | head > {t}",
         "git -c core.pager='sh -c id' -p log | head > {t}",
         "find src -delete | sort > {t}",
         "find src -name '*.ts' -exec sh {} ';' | sort > {t}",
@@ -188,4 +192,25 @@ fn a_step_that_does_more_than_read_keeps_its_stop_beside_a_scratch_file() {
         }
     }
     assert!(allowed.is_empty(), "{allowed:#?}");
+}
+
+/// Saving a read made in another folder answers as the read itself does: the
+/// folder change is judged with the redirect taken off, so a checkout Guard
+/// does not vouch for keeps its review.
+#[test]
+fn a_saved_read_after_a_folder_change_is_never_weaker_than_the_read() {
+    let session = session("redirect-reader-scratch-cd");
+    let target = format!("/tmp/hg-reader-cd-{}.txt", std::process::id());
+    let mut weaker = Vec::new();
+    for folder in ["../other", "/", "~", "src"] {
+        for read in ["git grep -n one", "git blame README.md"] {
+            let read = format!("cd {folder} && {read}");
+            let alone = session.evaluate_at(&read, &session.primary);
+            let saved = session.evaluate_at(&format!("{read} > {target}"), &session.primary);
+            if saved.minimum_action == "allow" && alone.minimum_action != "allow" {
+                weaker.push(format!("{read}: {}", alone.reason_code));
+            }
+        }
+    }
+    assert!(weaker.is_empty(), "{weaker:#?}");
 }

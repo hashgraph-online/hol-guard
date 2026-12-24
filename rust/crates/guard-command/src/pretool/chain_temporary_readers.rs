@@ -83,7 +83,9 @@ const GH_READERS: &[(&str, &[&str])] = &[
     ("run", &["list", "view"]),
 ];
 
-/// The actions that make `find` write, delete or run something.
+/// The actions that make `find` write, delete or run something. A value that
+/// is spelled like one, as in `-name '-exec-notes'`, is told apart by
+/// `find_reads::expression_writes_nothing`.
 const FIND_ACTIONS: &[&str] = &["-exec", "-ok", "-delete", "-fprint", "-fls"];
 
 /// Whether every step of `model` only prints.
@@ -102,11 +104,14 @@ pub(in crate::pretool) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
         // checkout names, so beside a file already proven it keeps its review.
         "git" => git_read(segment) && directory_copies::git_subcommand(segment) != Some("status"),
         "gh" => gh_read(segment),
-        "find" => !segment.arguments.iter().any(|argument| {
-            FIND_ACTIONS
-                .iter()
-                .any(|action| argument.starts_with(action))
-        }),
+        "find" => {
+            crate::pretool::find_reads::expression_writes_nothing(&segment.arguments)
+                || !segment.arguments.iter().any(|argument| {
+                    FIND_ACTIONS
+                        .iter()
+                        .any(|action| argument.starts_with(action))
+                })
+        }
         // A decode is held to `base64_reads.rs`, which never admits its
         // output-file option, and is not mixed with a scratch editor.
         "base64" => !edits,
@@ -145,12 +150,19 @@ pub(in crate::pretool) fn git_read(segment: &CommandSegmentV1) -> bool {
         "reflog" => first.is_none_or(|word| word == "show" || word.starts_with('-')),
         _ => GIT_READERS.contains(&name),
     };
-    // Git accepts a shortened `--output`.
     reads
         && !segment
             .arguments
             .iter()
-            .any(|argument| argument.starts_with("--out"))
+            .any(|word| names_an_output_file(word))
+}
+
+/// Whether `word` is `--output`, with or without its value, or a shortened
+/// spelling of it, which Git accepts: `--out=notes.txt`. A search text such as
+/// `--outside` is neither.
+fn names_an_output_file(word: &str) -> bool {
+    let name = word.split_once('=').map_or(word, |(name, _)| name);
+    word.starts_with("--output") || (name.starts_with("--ou") && "--output".starts_with(name))
 }
 
 /// Whether a Git step reads the files of a checkout, as `git grep` does.

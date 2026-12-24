@@ -23823,7 +23823,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "git grep -n the -- README.md | python3 -c 'import json,sys; print(len(sys.stdin.read()))'"
+        "command": "git grep -n Retry -- README.md | python3 -c 'import json,sys; print(len(sys.stdin.read()))'"
       },
       "cwd": "worktree",
       "expect": "allow"
