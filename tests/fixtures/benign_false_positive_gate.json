@@ -23758,7 +23758,8 @@
         "command": "find . -name '*.md' -delete | sort > /tmp/hg-gate-reader-n3.txt"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "git-show-into-inline-python-filter",
@@ -23843,7 +23844,8 @@
         "command": "git diff --output=json.py | python3 -c 'import json,sys; print(len(sys.stdin.read()))'"
       },
       "cwd": "worktree",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-git-show-into-module-before-python-filter",
