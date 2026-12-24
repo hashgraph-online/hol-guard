@@ -10,7 +10,9 @@
 //! Git starts a command without shell characters itself, so this `true` is
 //! the first program of that name on the search path and not the shell's own.
 //! It has to come from a location the agent cannot plant a file in, the rule
-//! `git` itself is held to.
+//! `git` itself is held to. Git also looks in its own program folder first.
+//! That folder holds the helpers every Git command runs, so it is trusted as
+//! `git` is, and an environment that moves it (`GIT_EXEC_PATH`) is refused.
 
 use std::path::Path;
 

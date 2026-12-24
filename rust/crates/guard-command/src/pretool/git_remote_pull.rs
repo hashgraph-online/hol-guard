@@ -209,7 +209,7 @@ fn repository_restates_user(effective: &GitConfig, repository: &GitConfig, key: 
     tail == local.as_slice()
         && outer.last().is_some()
         && outer.last() == all.last()
-        && (!key.ends_with(".program") || one_openpgp_program(effective))
+        && (!matches!(key, "gpg.program" | "gpg.openpgp.program") || one_openpgp_program(effective))
 }
 
 /// `gpg.program` and `gpg.openpgp.program` fill the same slot and the later
@@ -613,5 +613,15 @@ mod tests {
             ("gpg.openpgp.program", &["gpg-two"]),
         ]));
         assert!(!restates(&[("gpg.program", &["gpg-one"])]));
+        // The two names say nothing about the program another format runs.
+        assert!(repository_restates_user(
+            &config(&[
+                ("gpg.program", &["gpg-one"]),
+                ("gpg.openpgp.program", &["gpg-two"]),
+                ("gpg.ssh.program", twice),
+            ]),
+            &config(&[("gpg.ssh.program", &["gpg-one"])]),
+            "gpg.ssh.program",
+        ));
     }
 }
