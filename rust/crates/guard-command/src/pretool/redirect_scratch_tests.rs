@@ -166,6 +166,21 @@ fn a_github_read_saved_through_a_filter_matches_the_unfiltered_save() {
 }
 
 #[test]
+fn a_github_edit_piped_through_a_filter_earns_no_project_write() {
+    let workspace = Workspace::new("filtered-edit");
+    let edit = "gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:\"PRRT_kwDOabc12345\"}){thread{isResolved}}}'";
+    for harness in HARNESSES {
+        // The edit itself is allowed, so only the write can be what holds it.
+        let filtered = format!("{edit} | jq .data");
+        let (action, reason) = workspace.action(harness, &filtered);
+        assert_eq!(action, "allow", "{harness} {filtered}: {reason}");
+        let saved = format!("{filtered} > thread.json");
+        let (action, reason) = workspace.action(harness, &saved);
+        assert_ne!(action, "allow", "{harness} {saved}: {reason}");
+    }
+}
+
+#[test]
 fn saved_reads_inspected_by_absolute_path_match_the_relative_spelling() {
     let workspace = Workspace::new("scratch-absolute");
     let cwd = &workspace.cwd;

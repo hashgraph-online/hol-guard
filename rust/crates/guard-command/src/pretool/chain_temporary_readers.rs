@@ -10,6 +10,9 @@
 //! clears a command, it only says which steps leave the proven path alone.
 
 use super::{directory_copies, plain_segments, CHAIN_PEERS, EDIT_PEERS};
+use crate::github_capability_contract::GitHubCommandCapability;
+use crate::github_capability_interaction::github_capability_requires_confirmation;
+use crate::github_command_capabilities::classify_github_cli;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 
 /// Programs that print what they read, beside [`CHAIN_PEERS`]. A program with
@@ -188,4 +191,13 @@ pub(in crate::pretool) fn gh_read(segment: &CommandSegmentV1) -> bool {
             .any(|(name, reads)| command == name && reads.contains(&subcommand.as_str())),
         _ => false,
     }
+}
+
+/// Whether the GitHub classifier calls this `gh` command a plain read of the
+/// service. [`gh_read`] goes by the command's name, which says nothing about
+/// the method or the operation `gh api` was given.
+pub(super) fn gh_only_reads(segment: &CommandSegmentV1) -> bool {
+    let assessment = classify_github_cli(&segment.arguments);
+    assessment.capability == GitHubCommandCapability::ReadRemote
+        && !github_capability_requires_confirmation(&assessment)
 }

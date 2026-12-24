@@ -9656,7 +9656,7 @@
       "expectation": "allow",
       "oracle": "native-tools",
       "commands": [
-        "gh api repos/example-org/storefront/actions/jobs/123/logs -H 'Accept: text/plain' | tail -40",
+        "gh api -H 'Accept: text/plain' repos/example-org/storefront/actions/jobs/123/logs | tail -40",
         "gh api -H 'Accept: application/json' repos/example-org/storefront/actions/jobs/123/logs | grep -i -e reviewer -e helper -e worker | head -20 > ci-lines.txt"
       ],
       "required_tools": [

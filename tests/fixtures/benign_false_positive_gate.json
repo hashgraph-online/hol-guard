@@ -125331,7 +125331,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "gh api repos/example-org/storefront/actions/jobs/123/logs -H 'Accept: text/plain' | tail -40"
+        "command": "gh api -H 'Accept: text/plain' repos/example-org/storefront/actions/jobs/123/logs | tail -40"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -125412,6 +125412,22 @@
       "tool": "shell",
       "tool_input": {
         "command": "gh api repos/example-org/storefront/pulls/12 | jq -r .body > .git/config"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-gh-graphql-edit-filtered-into-a-project-file",
+      "fix_area": "negative",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "gh api graphql -f query='mutation { resolveReviewThread(input: {threadId: \"PRRT_kwDOabc12345\"}) { thread { isResolved } } }' | jq .data > thread.json"
       },
       "cwd": "worktree",
       "expect": "not_allow"

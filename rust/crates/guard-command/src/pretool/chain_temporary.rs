@@ -14,6 +14,7 @@ mod directory_copies;
 pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
 #[path = "chain_temporary_readers.rs"]
 mod readers;
+use readers::gh_only_reads;
 pub(super) use readers::{gh_read, git_read, temporary_peers};
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
@@ -113,12 +114,14 @@ fn pipe_source(executable: &str, segment: &CommandSegmentV1) -> bool {
 /// `gh pr view 7 --json files | jq .files > files.json`. The read saved
 /// without a filter may go to a file in the project, and a stream filter adds
 /// nothing the target check has to know, so the filtered copy may go there
-/// too. A page `curl` fetched stays limited to temporary files.
+/// too. A call that changes something on GitHub earns no write here even when
+/// the call itself is allowed, and a page `curl` fetched stays limited to
+/// temporary files.
 pub(super) fn github_pipeline_write(model: &CanonicalCommandV1) -> bool {
     model
         .segments
         .first()
-        .is_some_and(|first| first.executable.as_deref() == Some("gh"))
+        .is_some_and(|first| first.executable.as_deref() == Some("gh") && gh_only_reads(first))
         && final_pipeline_write(model)
 }
 

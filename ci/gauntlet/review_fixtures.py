@@ -61,6 +61,8 @@ GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
 GITHUB_KEPT_HEADS_CASE = "omp-native-short-commit-ids-and-kept-heads"
 # Reads a pull request and runs behind settings the GitHub CLI never looks at.
 GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
+# Reads a CI job log as plain text, then saves the lines a filter keeps into the project.
+GITHUB_FILTERED_SAVE_CASE = "omp-native-filtered-github-read-into-the-project"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -89,6 +91,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_NARROWED_READ_CASE,
         GITHUB_KEPT_HEADS_CASE,
         GITHUB_BEHIND_A_SETTING_CASE,
+        GITHUB_FILTERED_SAVE_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
