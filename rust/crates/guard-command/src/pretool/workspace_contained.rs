@@ -299,9 +299,9 @@ pub(crate) fn command_shape(
     let walked_inside = cwd::moves_stay_inside(model, workspace);
     for (index, segment) in model.segments.iter().enumerate() {
         // A bare private assignment starts no program, and neither does one
-        // that keeps the last exit status (`status=$?`), a number.
+        // that keeps an exit status or a literal no other word names.
         if segment.executable.is_none()
-            && (cd::assigns_private(model, segment) || status::kept(segment).is_some())
+            && (cd::assigns_private(model, segment) || status::only_binds(model, segment))
         {
             continue;
         }

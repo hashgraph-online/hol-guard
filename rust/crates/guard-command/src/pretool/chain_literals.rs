@@ -42,7 +42,7 @@ use shell_variable::{modifies_in_place, ordinary_shell_variable};
 #[path = "chain_literals_timeout.rs"]
 mod timeout;
 #[path = "chain_literals_unused.rs"]
-mod unused;
+pub(crate) mod unused;
 #[path = "chain_literals_worktree.rs"]
 mod worktree;
 

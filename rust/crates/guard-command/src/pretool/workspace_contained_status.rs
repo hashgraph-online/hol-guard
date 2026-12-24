@@ -24,6 +24,29 @@ pub(super) fn kept(segment: &CommandSegmentV1) -> Option<&str> {
     .map(|(name, _)| name)
 }
 
+/// Whether `segment` starts no program and leaves every other command as it
+/// was: it keeps the last exit status, or it gives ordinary names literal
+/// values and nothing else in the command names them, as in
+/// `F=src/check.py; python3 src/check.py` once a use of `$F` is written out.
+/// A name something still expands, sets or unsets is refused, so a step whose
+/// words the shape cannot read never passes for one it can.
+pub(super) fn only_binds(model: &CanonicalCommandV1, segment: &CommandSegmentV1) -> bool {
+    let text = segment.text.trim();
+    kept(segment).is_some()
+        || (segment.executable.is_none()
+            // A redirect writes a file instead of binding a name.
+            && !text.contains(['<', '>'])
+            && crate::command_compatibility::sets_ordinary_variables(segment)
+            && {
+                // Were another spelling of the text removed, the assignment
+                // itself would stay and count as a mention.
+                let rest = model.normalized_text.replacen(text, " ", 1);
+                segment.environment_names.iter().all(|name| {
+                    !crate::pretool::generic::chain_literals::unused::mentions(&rest, name)
+                })
+            })
+}
+
 /// The segment at `index`, with each variable an earlier one keeps a status
 /// in written as `$?` where the segment only reports it.
 pub(super) fn spelled(model: &CanonicalCommandV1, index: usize) -> Cow<'_, CommandSegmentV1> {

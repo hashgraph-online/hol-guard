@@ -302,3 +302,48 @@ fn a_python_heredoc_behind_an_inert_setting_plans() {
     }
     assert!(!shaped(&format!("PYTHONPATH=/etc python3 - {body}"), &ws));
 }
+
+/// `F=src/check.py; python3 $F` runs what `python3 src/check.py` runs, so it
+/// has the shape that command has, and only then.
+#[test]
+fn a_program_after_a_plain_setting_plans_as_the_program_alone() {
+    let ws = tree("plain-setting");
+    for (command, alone) in [
+        ("A=1; python3 src/a.py", "python3 src/a.py"),
+        ("F=src/a.py; python3 $F", "python3 src/a.py"),
+        (
+            "F=src/a.py && python3 \"$F\" | tail -5",
+            "python3 src/a.py | tail -5",
+        ),
+        (
+            "OUT=out.txt; pytest -q > $OUT; tail -3 $OUT",
+            "pytest -q > out.txt; tail -3 out.txt",
+        ),
+        ("cd src && F=a.py && python3 $F", "cd src && python3 a.py"),
+    ] {
+        assert!(shaped(alone, &ws), "{alone}");
+        assert!(shaped(command, &ws), "{command}");
+    }
+    for (command, alone) in [
+        ("F=/etc/hosts; cat $F", "cat /etc/hosts"),
+        ("F=~/.ssh/id_rsa; cat $F", "cat ~/.ssh/id_rsa"),
+        ("F=../other; ls $F", "ls ../other"),
+        ("P=/bin/rm; $P -rf /srv/data", "/bin/rm -rf /srv/data"),
+    ] {
+        assert!(!shaped(alone, &ws), "{alone}");
+        assert!(!shaped(command, &ws), "{command}");
+    }
+    for command in [
+        "python3 $F",
+        "F=$(cat list.txt); python3 $F",
+        "F='src/a.py src/b.py'; python3 $F",
+        "PATH=tools; python3 src/a.py",
+        "PYTHONPATH=/srv/lib; python3 src/a.py",
+        "NODE_OPTIONS=--require=./x.js; node src/a.js",
+        "LD_PRELOAD=./x.so; python3 src/a.py",
+        "BASH_ENV=./x.sh; bash src/a.sh",
+        "GIT_DIR=/srv/r; git status",
+    ] {
+        assert!(!shaped(command, &ws), "{command}");
+    }
+}
