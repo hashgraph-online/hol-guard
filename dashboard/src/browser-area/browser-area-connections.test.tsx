@@ -79,6 +79,10 @@ try {
     assert.deepEqual(page.connections, []);
     assert.equal(page.connectionsError, response.error);
   }
+  globalThis.fetch = async (input) => String(input).endsWith("/v1/browser/drivers/unlisted")
+    ? Response.json({ tools: [{ driver: "browser.example-driver", tool: "hover_card", asks: 3 }], sampled: 3, partial: false })
+    : Response.json({ sessions: [], grants: [], sites: [], drivers: [], prompt_counts: [], asks: [], connections: [] });
+  assert.equal((await fetchBrowserArea()).unlistedTools.length, 1, "unlisted tools must reach the page");
 } finally {
   globalThis.fetch = originalFetch;
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);

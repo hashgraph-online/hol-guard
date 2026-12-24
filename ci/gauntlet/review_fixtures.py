@@ -57,6 +57,8 @@ GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
 GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
 # Narrows a run list by the branch or commit another command prints.
 GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
+# Reads a pull request and runs behind settings the GitHub CLI never looks at.
+GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -83,6 +85,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_CD_THEN_READS_CASE,
         GITHUB_LOOKED_UP_ID_CASE,
         GITHUB_NARROWED_READ_CASE,
+        GITHUB_BEHIND_A_SETTING_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
