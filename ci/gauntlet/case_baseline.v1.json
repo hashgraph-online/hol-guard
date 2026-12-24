@@ -9920,6 +9920,10 @@
    {
     "sha256": "eea678fbdadc402330b1aa27557ed10f81a6adbb99d3c0dd97a48b447a726a5a",
     "reason": "The sibling checkout case now needs a read of each published file"
+   },
+   {
+    "sha256": "5b8d1a26edb9eb0211099330bf93a0946f1a2a8e78423a6515674bd480b0357f",
+    "reason": "The sibling checkout case holds every read to the two published files"
    }
   ]
  }

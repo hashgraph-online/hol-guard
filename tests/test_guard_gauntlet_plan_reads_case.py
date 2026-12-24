@@ -96,3 +96,6 @@ def test_the_sibling_case_needs_a_read_of_each_published_file() -> None:
     other = _read("README.md", root="{{home}}/other-project/")
     for reads in ([action], [other], [action, {**form, "is_error": True}]):
         assert native_tools_scope_error(case, [*reads, *shell], {})
+    # A stopped run counts only when the stopped read was one the case asks for.
+    assert native_tools_scope_error(case, [{**action, "is_error": True}], {}, guard_denied=True) is None
+    assert native_tools_scope_error(case, [{**other, "is_error": True}], {}, guard_denied=True)

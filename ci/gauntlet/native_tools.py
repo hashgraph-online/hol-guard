@@ -881,6 +881,10 @@ def native_tools_scope_error(
         return plan_glob_error(calls, pattern, guard_denied=guard_denied, denied_call_ids=denied_call_ids)
     if scenario.id == PLAN_READS_CASE and (scope := plan_reads_error(calls, require_reads=not guard_denied)):
         return scope
+    if scenario.id == SIBLING_PUBLISHED_CASE and (
+        scope := sibling_published_reads_error(calls, require_reads=not guard_denied)
+    ):
+        return scope
     if scenario.id == INTENT_EDIT_CASE and (scope := intent_edit_error(calls, case, guard_denied=guard_denied)):
         return scope
     if note := ANCHORED_NOTES.get(scenario.id):
@@ -897,8 +901,6 @@ def native_tools_scope_error(
         return scope
     if guard_denied:
         return None
-    if scenario.id == SIBLING_PUBLISHED_CASE and (scope := sibling_published_reads_error(calls)):
-        return scope
     if scenario.id == GITHUB_LOOKUP_CASE and (scope := _github_lookup_error(calls)):
         return scope
     if scenario.id == GITDIR_POINTER_CASE and (scope := _gitdir_pointer_error(calls)):
