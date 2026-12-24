@@ -450,3 +450,34 @@ fn deletes_through_links_stay_unproven() {
         assert!(!proven(&review("codex", &command, &fixture)), "{header}");
     }
 }
+
+#[test]
+fn a_patch_header_spells_a_route_file_literally() {
+    let fixture = fixture();
+    for name in ["src/[id]/page.tsx", "src/$postId.tsx", "src/files.$.tsx"] {
+        let path = fixture.workspace.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for header in ["Add", "Update", "Delete"] {
+            if header == "Update" {
+                std::fs::write(&path, "retryLimit: 3,\n").unwrap();
+            }
+            let command = patch(&[&format!("*** {header} File: {name}")]);
+            assert!(
+                proven(&review("codex", &command, &fixture)),
+                "{header} {name}"
+            );
+        }
+    }
+    std::fs::write(fixture.workspace.join("src/[id]/.env"), "A=1\n").unwrap();
+    for name in [
+        "src/[id]/.env",
+        "src/[id]/AGENTS.md",
+        "src/[id]/../settings.ts",
+        "../[id]/page.tsx",
+        "src/settings.ts::$DATA",
+        "src/*.ts",
+    ] {
+        let command = patch(&[&format!("*** Update File: {name}")]);
+        assert!(!proven(&review("codex", &command, &fixture)), "{name}");
+    }
+}

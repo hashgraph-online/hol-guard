@@ -184,11 +184,22 @@ fn ordinary_targets(
         // Codex resolves patch paths literally against cwd and never expands
         // `~`, so a tilde target would be screened as a different file.
         !target.starts_with('~')
-            && (super::safe_writes::bounded_native_file_write_target(target, home_dir, cwd)
+            && (file_write_target(target, home_dir, cwd)
                 || super::safe_writes::bounded_native_temporary_write_target(target, home_dir, cwd))
             && !protected_target(target, &workspace, home_dir, cwd)
             && (!proving || !deleted || deletes_workspace_file(target, &workspace))
     })
+}
+
+/// Codex opens the name a patch header spells, so `app/[id]/page.tsx` and
+/// `$postId.tsx` are names here as they are for the host edit tools. A parent
+/// component beside such a name keeps its review.
+fn file_write_target(target: &str, home_dir: Option<&str>, cwd: Option<&str>) -> bool {
+    if target.contains(['$', '[', ']']) {
+        return !target.split(['/', '\\']).any(|part| part == "..")
+            && super::safe_writes::bounded_structured_file_write_target(target, home_dir, cwd);
+    }
+    super::safe_writes::bounded_native_file_write_target(target, home_dir, cwd)
 }
 
 /// Whether `target` is one regular file inside the workspace, itself and not

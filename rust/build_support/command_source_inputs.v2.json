@@ -1172,6 +1172,8 @@
       "src/pretool/stdin_filter_options.rs",
       "src/pretool/stdin_filter_sort.rs",
       "src/pretool/stdin_filters.rs",
+      "src/pretool/structured_read_targets.rs",
+      "src/pretool/structured_read_targets_tests.rs",
       "src/pretool/subshell_list.rs",
       "src/pretool/symlink_writes.rs",
       "src/pretool/tar_listing.rs",
