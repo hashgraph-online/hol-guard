@@ -6,7 +6,7 @@
 //! while the same command with the path written out reached review. A `cd`
 //! can fail and leave the shell where it was, so the path is looked at from
 //! every folder the shell can be in, and each one has to pass.
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use crate::pretool::PathContext;
 
@@ -40,6 +40,16 @@ pub(super) fn places(
         .iter()
         .all(|place| is_ordinary_file_path(place))
         .then_some(places)
+}
+
+/// Every folder the shell can be in at the step at `index`, or `None` when the
+/// hook cannot tell them all.
+pub(super) fn standing(
+    steps: &[Step],
+    index: usize,
+    context: PathContext<'_>,
+) -> Option<Vec<PathBuf>> {
+    Some(folders(steps, index, context)?.all)
 }
 
 /// Whether the path the step at `write` writes and the one the step at
@@ -130,13 +140,25 @@ fn target(operand: &str, context: PathContext<'_>) -> Option<PathBuf> {
     let folder = match below_home {
         Some(rest) => {
             let home = context.home_dir.filter(|_| context.shell_home_matches)?;
-            match rest {
+            if !rest.is_empty() && !rest.starts_with('/') {
+                return None;
+            }
+            // More than one slash still leads below the home folder, while a
+            // path joined with a leading one would start at the root.
+            match rest.trim_start_matches('/') {
                 "" => PathBuf::from(home),
-                rest => Path::new(home).join(plain(rest.strip_prefix('/')?)?),
+                rest => Path::new(home).join(plain(rest)?),
             }
         }
         None => PathBuf::from(plain(operand)?),
     };
+    // On Windows `/tmp/x` and `C:x` name a folder of the shell's own choosing,
+    // not one on the drive the hook runs on.
+    let elsewhere =
+        folder.has_root() || matches!(folder.components().next(), Some(Component::Prefix(_)));
+    if elsewhere && !folder.is_absolute() {
+        return None;
+    }
     let found = folder.is_absolute() || folder.starts_with(".") || context.cdpath_unset;
     found.then_some(folder)
 }

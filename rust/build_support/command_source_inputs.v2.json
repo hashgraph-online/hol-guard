@@ -402,6 +402,7 @@
       "src/native_command_unmodeled_version_query.rs",
       "src/native_command_unmodeled_wrapped.rs",
       "src/native_command_unmodeled_written.rs",
+      "src/native_command_unmodeled_written_compares.rs",
       "src/native_command_unmodeled_written_folders.rs",
       "src/native_command_unmodeled_written_launch.rs",
       "src/native_command_unmodeled_written_mixed.rs",

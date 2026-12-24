@@ -13,7 +13,7 @@
 //! reaches review whatever `g.py` held. Here the text from before is read as
 //! well, so the programs either text names count toward the owners.
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::native_command_controls::unmodeled::compound::inline_sources::commands;
 use crate::pretool::PathContext;
@@ -105,9 +105,12 @@ fn texts_before(
     if run.path.split('/').any(|part| part == "..") {
         return None;
     }
+    // A relative path in the old text is read from the folder the shell is in
+    // by then, which a `cd` may have changed or not.
+    let standing = folders::standing(steps, index, context).unwrap_or_default();
     let mut texts = Vec::new();
     for path in folders::places(&run.path, steps, index, context)? {
-        texts.extend(text_before(run, &path, context)?);
+        texts.extend(text_before(run, &path, &standing, context)?);
     }
     Some(texts)
 }
@@ -116,6 +119,7 @@ fn texts_before(
 fn text_before(
     run: &launch::Launch,
     path: &Path,
+    standing: &[PathBuf],
     context: PathContext<'_>,
 ) -> Option<Option<String>> {
     match std::fs::symlink_metadata(path) {
@@ -128,7 +132,16 @@ fn text_before(
             // Approving the text the command shows must not let a failed write
             // run a wipe the review never names.
             let read = text.len() as u64 <= EARLIER_TEXT_LIMIT
-                && !stopped_where_spelled(&text, run, context);
+                && !stopped_where_spelled(&text, run, context)
+                && standing.iter().all(|folder| {
+                    folder.to_str().is_some_and(|folder| {
+                        let there = PathContext {
+                            cwd: Some(folder),
+                            ..context
+                        };
+                        !stopped_where_spelled(&text, run, there)
+                    })
+                });
             read.then_some(Some(text))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {

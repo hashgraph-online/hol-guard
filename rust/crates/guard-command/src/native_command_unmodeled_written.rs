@@ -12,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::pretool::PathContext;
 
+#[path = "native_command_unmodeled_written_compares.rs"]
+mod compares;
 #[path = "native_command_unmodeled_written_folders.rs"]
 mod folders;
 #[path = "native_command_unmodeled_written_launch.rs"]
