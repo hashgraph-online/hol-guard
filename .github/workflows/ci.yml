@@ -377,7 +377,8 @@ jobs:
           name: pytest-shard-plan-3.12
           path: pytest-shards
           if-no-files-found: error
-          retention-days: 1
+          # A rerun of the evaluators alone repeats coverage but not this plan.
+          retention-days: 7
       - name: Bind the compiled native runtime for test discovery
         if: steps.pytest-plan-cache.outputs.cache-hit != 'true'
         run: echo "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" >> "$GITHUB_ENV"

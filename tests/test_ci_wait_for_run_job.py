@@ -68,6 +68,31 @@ def test_finds_a_job_on_a_later_page() -> None:
     assert waited == 0
 
 
+def test_sends_no_request_after_the_deadline() -> None:
+    now = [0.0]
+    limits: list[float] = []
+
+    def slow_page(_path: str, timeout: float) -> object:
+        limits.append(timeout)
+        now[0] += timeout
+        return _listing(*({"id": n + 1, "name": f"other-{n}"} for n in range(30)))
+
+    with pytest.raises(waiter.JobWaitError, match="Timed out"):
+        waiter.wait_for_job(
+            "owner/repo",
+            7,
+            2,
+            _NAME,
+            fetch_json=slow_page,
+            timeout_seconds=40,
+            clock=lambda: now[0],
+            sleep=lambda _seconds: None,
+            log=lambda _message: None,
+        )
+    assert limits == [15.0, 15.0, 10.0]
+    assert now[0] == 40
+
+
 def test_any_other_ending_fails_at_once() -> None:
     for conclusion in ("failure", "cancelled", "skipped", "timed_out", None):
         with pytest.raises(waiter.JobWaitError, match=_NAME):

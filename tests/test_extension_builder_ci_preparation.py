@@ -413,7 +413,11 @@ def test_installed_windows_discovery_shards_cover_each_fixture_once():
     proofs = {name: step["if"] for name, step in steps.items() if (name or "").startswith("Prove installed Windows")}
     assert len(proofs) == 16
     for name, condition in proofs.items():
-        proof = "mcp" if "MCP relays" in name else "lifecycle" if "lifecycle" in name else "state"
+        proof = "state"
+        if "MCP relays" in name:
+            proof = "mcp"
+        elif "lifecycle" in name:
+            proof = "lifecycle"
         kind = "prior" if "prior stable" in name else "current"
         assert condition == f"matrix.discovery-shard == '{proof}-retirement-{kind}'", name
     # Both runtimes run every relay proof; the child watchdog needs only the current one.

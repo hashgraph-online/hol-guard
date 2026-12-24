@@ -37,20 +37,20 @@ class JobWaitError(RuntimeError):
     """The awaited job cannot supply its artifacts to this attempt."""
 
 
-def _fetch_page(fetch_json: FetchJson, path: str) -> object:
+def _fetch_page(fetch: Callable[[str], object], path: str) -> object:
     """Retry one page, so a single gateway error does not restart the listing."""
     for _ in range(_PAGE_TRIES - 1):
         try:
-            return fetch_json(path, _REQUEST_SECONDS)
+            return fetch(path)
         except TransientApiError:
             continue
-    return fetch_json(path, _REQUEST_SECONDS)
+    return fetch(path)
 
 
-def _find_job(fetch_json: FetchJson, runs_path: str, name: str) -> Mapping[str, object] | None:
+def _find_job(fetch: Callable[[str], object], runs_path: str, name: str) -> Mapping[str, object] | None:
     """Return the named job of this attempt, or None while it is not listed."""
     for page in range(1, _MAX_PAGES + 1):
-        payload = _fetch_page(fetch_json, f"{runs_path}/jobs?per_page={_PAGE_SIZE}&page={page}")
+        payload = _fetch_page(fetch, f"{runs_path}/jobs?per_page={_PAGE_SIZE}&page={page}")
         jobs = payload.get("jobs") if isinstance(payload, dict) else None
         if not isinstance(jobs, list):
             raise ShardWaitError("GitHub jobs API returned an invalid job list")
@@ -88,6 +88,14 @@ def wait_for_job(
         raise JobWaitError("Poll interval must be between 1 and 60 seconds")
     runs_path = f"/repos/{repository}/actions/runs/{run_id}/attempts/{attempt}"
     deadline = clock() + timeout_seconds
+
+    def fetch(path: str) -> object:
+        """Send no request after the deadline, and let none run far past it."""
+        remaining = deadline - clock()
+        if remaining <= 0:
+            raise JobWaitError(f"Timed out waiting for {name}")
+        return fetch_json(path, min(_REQUEST_SECONDS, remaining))
+
     job_path: str | None = None
     failures = 0
     previous = ""
@@ -97,11 +105,11 @@ def wait_for_job(
         job: Mapping[str, object] | None = None
         try:
             if job_path is None:
-                job = _find_job(fetch_json, runs_path, name)
+                job = _find_job(fetch, runs_path, name)
             else:
                 # One small request per poll: the run's full list spans pages,
                 # and every workflow in the repository shares one request limit.
-                payload = fetch_json(job_path, _REQUEST_SECONDS)
+                payload = fetch(job_path)
                 if not isinstance(payload, dict) or payload.get("name") != name:
                     raise ShardWaitError("GitHub jobs API returned another job")
                 job = payload
