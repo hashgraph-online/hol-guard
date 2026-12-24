@@ -1,5 +1,5 @@
 //! A name the text itself gives a plain value is judged as that value.
-use super::super::tests::verdict;
+use super::super::tests::{verdict, verdict_for_home};
 use super::written_out;
 
 const HOME: Option<&str> = Some("/srv/home");
@@ -107,13 +107,21 @@ fn a_program_behind_a_plain_name_is_reviewed() {
         ),
         "export REGION=x; R=~/tools/.rig/bin/rig; P=$($R api GET /items | jq -r .id)".to_owned(),
         "M=~/.notes/app/docs\ncat > $M/a.md <<'E'\nready\nE".to_owned(),
-        "S=tools/report.py; while IFS= read -r l; do printf '%s\\n' \"$l\" | \
-         python3 $S > /dev/null 2>&1 || echo \"$l\"; done < notes.txt"
-            .to_owned(),
     ] {
         let (action, reason) = verdict(&command);
         assert_eq!(action, "review", "{command}: {reason}");
     }
+}
+
+/// A script beside a redirect is reviewed as a launch only for a home folder
+/// that exists, so this one names a real folder.
+#[test]
+fn a_script_behind_a_plain_name_in_a_read_loop_is_reviewed() {
+    let home = std::env::temp_dir();
+    let command = "S=tools/report.py; while IFS= read -r l; do printf '%s\\n' \"$l\" | \
+                   python3 $S > /dev/null 2>&1 || echo \"$l\"; done < notes.txt";
+    let (action, reason) = verdict_for_home(home.to_str().unwrap(), command);
+    assert_eq!(action, "review", "{command}: {reason}");
 }
 
 /// Guard's own settings and credentials are not reached by naming a folder.

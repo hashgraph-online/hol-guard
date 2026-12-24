@@ -75,7 +75,7 @@ pub(in crate::pretool) fn rejudge(
     let judged = written_out(text)
         .or_else(|| spelled.clone())
         .and_then(|written| judged_as(payload, &command, &written, &judge))
-        .filter(&counts)
+        .filter(counts)
         .or_else(|| {
             let written = plain_names::written_out(text, home)?;
             let judged = judged_as(payload, &command, &written, &judge)?;
@@ -83,7 +83,7 @@ pub(in crate::pretool) fn rejudge(
             (judged.minimum_action == "block"
                 || !crate::native_command_controls::writes_out_a_protected_path(text, &written))
             .then_some(judged)
-            .filter(&counts)
+            .filter(counts)
         });
     let Some(judged) = judged else {
         return raw;
