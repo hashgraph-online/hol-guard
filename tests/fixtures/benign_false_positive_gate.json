@@ -119593,22 +119593,6 @@
       "requires_sandbox": true
     },
     {
-      "id": "entry-on-node-heredoc-quiet",
-      "fix_area": "contained-entry",
-      "harnesses": [
-        "claude-code",
-        "omp"
-      ],
-      "tool": "shell",
-      "tool_input": {
-        "command": "node - <<'EOF'\nconst words = ['a', 'b'];\nconsole.log(words.length);\nEOF"
-      },
-      "cwd": "worktree",
-      "expect": "allow",
-      "contained_entry": true,
-      "requires_sandbox": true
-    },
-    {
       "id": "entry-on-python-heredoc-reads-sibling-notes-quiet",
       "fix_area": "contained-entry",
       "harnesses": [
@@ -119665,7 +119649,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "python3 -I -u - <<'EOF' | head -3 # it's short\nprint(1)\nEOF"
+        "command": "python3 -I -u - <<'EOF' | head -3 # keep it short\nprint(1)\nEOF"
       },
       "cwd": "worktree",
       "expect": "allow",
@@ -119673,7 +119657,7 @@
       "requires_sandbox": true
     },
     {
-      "id": "entry-on-node-heredoc-numbered-item-quiet",
+      "id": "neg-entry-on-node-heredoc-listed-member",
       "fix_area": "contained-entry",
       "harnesses": [
         "claude-code",
@@ -119681,12 +119665,12 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "node - <<'EOF'\nconst words = ['a', 'b'];\nconsole.log(words[0]);\nEOF"
+        "command": "node - <<'EOF'\nconst f = () => 1;\nObject.defineProperty(f, 'na' + 'me', { enumerable: true });\nconsole.log(Object.values(f)[0]);\nEOF"
       },
       "cwd": "worktree",
-      "expect": "allow",
+      "expect": "not_allow",
       "contained_entry": true,
-      "requires_sandbox": true
+      "sandbox_does_not_protect": true
     },
     {
       "id": "neg-entry-on-node-heredoc-joined-loader-name",

@@ -91,11 +91,27 @@ pub fn open_lending(
     if crate::contained_entry::enabled(guard_home, harness) {
         let lent =
             crate::pretool::workspace_contained::lent::lent(command, workspace, home, guard_home);
-        VIEW.with(|view| view.borrow_mut().lent = lent);
+        let named = session.zip(guard_home).map_or(0, |(session, guard)| {
+            crate::contained_prompt_reads::granted(guard, harness, session).len()
+        });
+        VIEW.with(|view| view.borrow_mut().lent = with_room(lent, named));
     }
     #[cfg(not(unix))]
     let _ = command;
     scope
+}
+
+/// `lent`, or nothing when the box may have no room for all of it: a run is
+/// given what the user approved, then the `named` paths of their prompts, and
+/// a loan only what is left. The checks then never count on a path the box
+/// would leave out.
+#[cfg(unix)]
+fn with_room(lent: Vec<PathBuf>, named: usize) -> Vec<PathBuf> {
+    use crate::contained_prompt_reads::{MAX_APPROVED_ROOTS, MAX_ROOTS};
+    if MAX_APPROVED_ROOTS + named + lent.len() > MAX_ROOTS {
+        return Vec::new();
+    }
+    lent
 }
 
 /// The paths the run in hand is lent, for the launch to hand to its box.
@@ -186,4 +202,24 @@ pub(crate) fn another_sessions(path: &Path) -> bool {
         let view = view.borrow();
         view.session.is_none() || names.get(tree + 2).copied() != view.session.as_deref()
     })
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::with_room;
+    use std::path::PathBuf;
+
+    #[test]
+    fn a_loan_is_made_only_when_the_box_has_room_for_all_of_it() {
+        let paths = |count: usize| -> Vec<PathBuf> {
+            (0..count)
+                .map(|at| PathBuf::from(format!("/data/{at}")))
+                .collect()
+        };
+        assert_eq!(with_room(paths(8), 0), paths(8));
+        assert_eq!(with_room(paths(3), 5), paths(3));
+        for (lent, named) in [(9, 0), (4, 5), (1, 8), (1, 16)] {
+            assert!(with_room(paths(lent), named).is_empty(), "{lent} {named}");
+        }
+    }
 }

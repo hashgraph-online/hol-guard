@@ -157,8 +157,18 @@ fn closed_to_others(path: &Path) -> bool {
         .is_ok_and(|metadata| metadata.permissions().mode() & 0o022 == 0)
 }
 
+/// Hidden files that only tell tools how to treat the ones beside them.
+const PLAIN_HIDDEN: [&str; 5] = [
+    ".DS_Store",
+    ".editorconfig",
+    ".gitattributes",
+    ".gitignore",
+    ".gitkeep",
+];
+
 /// Whether everything in `folder` could be looked at and nothing there is
-/// named like a credential or could be one under a second name. `left` is
+/// hidden, named like a credential or could be one under a second name. A
+/// repository's own `.git` may hold a password inside an address. `left` is
 /// what may still be looked at.
 ///
 /// The sandbox hides credentials by name as well. This keeps the review the
@@ -184,6 +194,10 @@ fn holds_nothing_private(folder: &Path, left: &mut usize) -> bool {
                 crate::credential_patterns::withholds(text)
                     || guard_secure_fs::credential_named_path(&path)
                     || is_a_key_file(text)
+                    || path.file_name().is_some_and(|name| {
+                        let name = name.to_string_lossy();
+                        name.starts_with('.') && !PLAIN_HIDDEN.contains(&name.as_ref())
+                    })
             });
             let kind = metadata.file_type();
             if private || (kind.is_file() && metadata.nlink() != 1) {

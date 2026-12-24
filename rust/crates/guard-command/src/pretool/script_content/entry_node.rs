@@ -15,7 +15,7 @@ static WAYS_OUT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"\b(require|import|module|exports|process|eval|Function|global|globalThis|GLOBAL",
         r"|Reflect|Proxy|WebAssembly|prepareStackTrace|setEngine|arguments|_stdout|_stderr",
-        r"|getOwnPropertyDescriptors?|getPrototypeOf|__proto__|__lookup[GS]etter__",
+        r"|getOwnPropertyDescriptors?|definePropert(y|ies)|getPrototypeOf|__proto__|__lookup[GS]etter__",
         r"|fetch|WebSocket|EventSource|XMLHttpRequest|Worker|localStorage|sessionStorage",
         r"|child_process|cluster|dgram|dns|fs|http|http2|https|inspector|net|os|repl|sea",
         r"|sqlite|tls|trace_events|tty|v8|vm|wasi|worker_threads|Deno|Bun)\b",
@@ -39,11 +39,52 @@ static WAYS_OUT: LazyLock<Regex> = LazyLock::new(|| {
 /// Words a list may follow. After anything else a bracket picks a member.
 const BEFORE_A_LIST: [&str; 7] = ["return", "of", "in", "case", "typeof", "else", "void"];
 
+/// Objects that hold more than a program needs, and the members it may use.
+/// Handed on whole, their values can be walked without naming one.
+const WIDE_OBJECTS: [(&str, &[&str]); 2] = [
+    (
+        "Object",
+        &[
+            "assign",
+            "entries",
+            "freeze",
+            "fromEntries",
+            "keys",
+            "values",
+        ],
+    ),
+    (
+        "console",
+        &["debug", "dir", "error", "info", "log", "table", "warn"],
+    ),
+];
+
 pub(super) fn does_more_than_compute(program: &str) -> bool {
     WAYS_OUT.is_match(program)
+        || WIDE_OBJECTS
+            .iter()
+            .any(|(object, members)| uses_more_of(program, object, members))
         || program
             .match_indices('[')
             .any(|(at, _)| picks_a_member(&program[..at]) && !a_number_closes(&program[at + 1..]))
+}
+
+/// Whether `object` stands anywhere but before a plain call of one of
+/// `members`.
+fn uses_more_of(program: &str, object: &str, members: &[&str]) -> bool {
+    let part_of_a_name = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    program.match_indices(object).any(|(at, _)| {
+        let after = &program[at + object.len()..];
+        let own_name =
+            !program[..at].ends_with(part_of_a_name) && !after.starts_with(part_of_a_name);
+        own_name
+            && !after.strip_prefix('.').is_some_and(|rest| {
+                members.iter().any(|member| {
+                    rest.strip_prefix(member)
+                        .is_some_and(|rest| rest.starts_with('('))
+                })
+            })
+    })
 }
 
 fn picks_a_member(before: &str) -> bool {
@@ -89,6 +130,8 @@ mod tests {
             "const f = () => { return [1, 2] }; for (const n of [3, 4]) console.log(n)",
             "console.log(new Date(0).toISOString(), 'a-b'.split('-').join('+'))",
             "console.log('done with a list'.replace(/[aeiou]/g, '-'))",
+            "console.log(Object.keys({ a: 1 }), Object.entries({ b: 2 })[0])",
+            "class ObjectList {} console.log(new ObjectList())",
         ] {
             assert!(!does_more_than_compute(program), "{program}");
         }
@@ -115,6 +158,11 @@ mod tests {
             "\\u0072equire('fs')",
             "Array.of['const' + 'ructor']('return 1')()",
             "fetch('https://example.com')",
+            "const k = 'const' + 'ructor'; Object.defineProperty({}, k, { enumerable: true })",
+            "Object['define' + 'Property']({}, 'a', {})",
+            "console.log(Object.values(Object)[0])",
+            "const o = Object; o.values(o)",
+            "Object.values(console).at(0)",
             "const f = [].at\nf // return\n['const' + 'ructor']('return 1')()",
             "const f = [].at; const of = f; of['const' + 'ructor']('return 1')()",
             "const f = [].at; const g = f. // a\nconstructor('return 1')",

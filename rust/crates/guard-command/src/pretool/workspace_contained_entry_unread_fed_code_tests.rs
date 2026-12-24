@@ -19,8 +19,8 @@ fn code_in_a_quoted_heredoc_is_read_as_the_interpreter_alone() {
             "python3 --version | head -3\n",
         ),
         (
-            fed("python3 -", " | head -3 # it's short"),
-            "python3 --version | head -3 # it's short\n",
+            fed("python3 -", " | head -3 # keep it short"),
+            "python3 --version | head -3 # keep it short\n",
         ),
         (
             fed("cd docs && python3.12 -", " > out.txt"),
@@ -60,6 +60,8 @@ fn any_other_heredoc_leaves_the_command_as_it_was() {
         // An operand, a setting or an option could change what the code does.
         fed("python3 - ../other/data.csv", ""),
         fed("python3 -", " ../other/data.csv"),
+        // A quote in a comment there could be one that is left open.
+        fed("python3 -", " | head -3 # it's short"),
         fed("python3 tool.py", ""),
         fed("python3 -m tool", ""),
         fed("python3 -c 'print(1)'", ""),

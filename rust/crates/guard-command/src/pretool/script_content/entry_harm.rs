@@ -2,6 +2,7 @@
 //! entry. Readable Python with no reach past the sandbox, no write, delete or
 //! child process may. Anything these screens give no answer for does not.
 
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -73,7 +74,11 @@ pub(in crate::pretool) fn reads_fed_code_in_full(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
 ) -> bool {
-    if structure(model, context).is_none() || unreadable(model, context) {
+    // The model itself holds no segments when it could not read the heredoc.
+    let Some((_, segments)) = structure(model, context) else {
+        return false;
+    };
+    if unreadable(model, context) {
         return false;
     }
     let programs = assess_programs(model, context, false);
@@ -83,41 +88,54 @@ pub(in crate::pretool) fn reads_fed_code_in_full(
     let [program] = found.sources.as_slice() else {
         return false;
     };
-    found.complete
+    // The Node screen only knows names, so Node code keeps its review here.
+    found.language == Some(Language::Python)
+        && found.complete
         && reads_as_shown(program)
         && !program_holds(found, context)
-        && !model
-            .segments
-            .iter()
-            .any(|segment| starts_a_file_of_the_project(segment, context))
+        && segments.iter().enumerate().all(|(position, segment)| {
+            segment
+                .tokens
+                .iter()
+                .chain(&segment.executable)
+                .filter(|word| word.contains('/') && is_an_interpreter(Path::new(word)))
+                .all(|program| leads_to_an_installed_interpreter(program, position == 0, context))
+        })
 }
 
-/// Whether the segment starts a file of the workspace or of a temporary folder
-/// by its full path. Named like an interpreter, it may still take the code for
-/// something else. The link a virtual environment holds leads to a real one.
-fn starts_a_file_of_the_project(
-    segment: &crate::CommandSegmentV1,
+fn is_an_interpreter(program: &Path) -> bool {
+    program
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("python"))
+}
+
+/// Whether `program`, named like an interpreter by its path, is one that was
+/// installed. A file of the workspace or of a temporary folder may take the
+/// code for something else, and so may one that cannot be looked at. The link
+/// a virtual environment holds leads to a real one. A relative path is only
+/// followed from the folder the command starts in.
+fn leads_to_an_installed_interpreter(
+    program: &str,
+    starts_there: bool,
     context: PathContext<'_>,
 ) -> bool {
     use super::super::workspace_contained::{sandbox_directory, scratch};
-    let program = segment.executable.as_deref().unwrap_or_default();
-    if !program.starts_with('/') {
+    let (Some(workspace), Some(cwd)) = (sandbox_directory(context), context.cwd) else {
+        return false;
+    };
+    if !program.starts_with('/') && !starts_there {
         return false;
     }
-    let program = std::path::Path::new(program);
-    let real = program
+    let workspace = workspace.canonicalize().unwrap_or(workspace);
+    Path::new(cwd)
+        .join(program)
         .canonicalize()
-        .unwrap_or_else(|_| program.to_path_buf());
-    let Some(workspace) = sandbox_directory(context) else {
-        return true;
-    };
-    let changeable =
-        |path: &std::path::Path| path.starts_with(&workspace) || scratch::in_temporary(path);
-    let interpreter = real
-        .file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with("python") || name.starts_with("node"));
-    changeable(&real) || (changeable(program) && !interpreter)
+        .is_ok_and(|real| {
+            is_an_interpreter(&real)
+                && !real.starts_with(&workspace)
+                && !scratch::in_temporary(&real)
+        })
 }
 
 /// Whether an interpreter splits and decodes `program` as the screens do. It

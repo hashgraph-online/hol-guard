@@ -154,7 +154,17 @@ fn a_folder_that_holds_something_private_is_not_lent() {
     place.file("work/other/data/deep/more.csv", "1\n");
     assert_eq!(place.lent(command), vec![data.clone()]);
     assert!(place.lent("python3 tool.py HOME/work/other").is_empty());
-    for name in [".env", "id_rsa", "server.pem", "store.P12"] {
+    // A file that only tells tools how to treat the others is no reason.
+    place.file("work/other/data/.gitignore", "*.tmp\n");
+    assert_eq!(place.lent(command), vec![data.clone()]);
+    for name in [
+        ".env",
+        ".git",
+        ".settings",
+        "id_rsa",
+        "server.pem",
+        "store.P12",
+    ] {
         let private = place.file(&format!("work/other/data/deep/{name}"), "x\n");
         assert!(place.lent(command).is_empty(), "{name}");
         std::fs::remove_file(private).unwrap();
@@ -349,8 +359,7 @@ fn harmless_code_in_a_heredoc_runs_contained_wherever_it_starts() {
     for command in [
         "cd docs && python3 - <<'EOF'\nx = open('table.csv').read()\nprint(len(x))\nEOF",
         "cd docs; python3 - <<'EOF' | head -3\nx = open('table.csv').read()\nprint(len(x))\nEOF",
-        "node - <<'EOF'\nconsole.log(1 + 1)\nEOF",
-        "python3 -I -u - <<'EOF' | head -3 # it's short\nprint(1)\nEOF",
+        "python3 -I -u - <<'EOF' | head -3 # keep it short\nprint(1)\nEOF",
         "python3 - <<'EOF'\nimport json\nprint(json.dumps({}))\nEOF\nls docs; echo done",
     ] {
         let after = place.decide(command, &on);
@@ -369,10 +378,13 @@ fn harmless_code_in_a_heredoc_runs_contained_wherever_it_starts() {
         "cd docs && python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['rm', 'table.csv'])\nEOF",
         "cd docs && node - <<'EOF'\nrequire('fs').rmSync('table.csv')\nEOF",
         "node - <<'EOF'\nmodule['requ' + 'ire']('fs').unlinkSync('tool.py')\nEOF",
+        "node - <<'EOF'\nconsole.log(1 + 1)\nEOF",
         "node - <<'EOF'\nfs.rmSync('tool.py')\nEOF",
         "node - <<'EOF'\n[]['fil' + 'ter']['const' + 'ructor']('return 1')()\nEOF",
         "./python3 - <<'EOF'\nprint(1)\nEOF",
         "HOME/work/project/python3 - <<'EOF'\nprint(1)\nEOF",
+        "/opt/sample/bin/python -I - <<'EOF'\nprint(1)\nEOF",
+        "cd docs && ../python3 - <<'EOF'\nprint(1)\nEOF",
         "cd docs && python3 - <<'EOF'; rm table.csv\nx = 1\nEOF",
         "cd docs && python3 - <<'EOF' > ../tool.py\nx = 1\nEOF",
         "cd docs && python3 - <<'EOF' | bash\nprint('ls')\nEOF",
