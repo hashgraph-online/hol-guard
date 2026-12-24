@@ -39,6 +39,9 @@ pub struct WorkspaceWrites {
     pub max_entries: usize,
     /// Bytes of file content the snapshot may hold and a publish may write.
     pub max_bytes: usize,
+    /// Refuse the whole publish when the run left a withheld name, instead of
+    /// dropping that name (`withheld_left`).
+    pub refuse_withheld: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]

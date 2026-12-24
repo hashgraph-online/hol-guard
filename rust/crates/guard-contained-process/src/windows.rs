@@ -59,6 +59,7 @@ mod publish;
 pub(crate) mod publish_changes;
 pub(crate) mod readonly;
 mod restricted;
+pub(crate) mod withheld_left;
 use restricted::{create_process, restricted_token};
 
 /// Builds and releases the activation context of a DLL's embedded manifest

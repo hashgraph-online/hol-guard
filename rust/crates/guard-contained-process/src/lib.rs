@@ -413,6 +413,8 @@ pub use windows::readonly::{
     ENVIRONMENT_FOLDER, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
+pub use windows::withheld_left::WITHHELD_LEFT;
+#[cfg(windows)]
 pub use windows::AppContainer;
 
 #[cfg(all(test, target_os = "macos"))]

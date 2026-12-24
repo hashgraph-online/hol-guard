@@ -269,7 +269,7 @@ fn stderr(stderr: Stderr) -> &'static str {
     }
 }
 
-fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
+pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let invalid = || error(INVALID, "Protected runs require a local command list.");
     let command = text(input, "text").ok_or_else(invalid)?;
     let workspace = text(input, "workspace").ok_or_else(invalid)?;
@@ -395,7 +395,10 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
 /// Resident `prepare_workspace_contained` on Windows.
 pub(crate) fn prepare(input: &Value) -> Value {
     match plan(input) {
-        Ok(plan) => json!({ "value": plan }),
+        Ok(mut plan) => {
+            crate::windows_box::mark(input, &mut plan);
+            json!({ "value": plan })
+        }
         Err(error) => json!({ "reason_code": error.reason_code, "message": error.message }),
     }
 }

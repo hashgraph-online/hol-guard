@@ -151,7 +151,7 @@ def _run_guard_execute_contained_test_command(
         if superseded is not None:
             raise RestrictedPytestError(OUT_OF_SYNC_REASON, superseded.message())
         # The workspace sandbox asks this store for the grant it is widened by.
-        with grant_store(store):
+        with grant_store(store, harness=str(getattr(args, "harness", "omp"))):
             return run_authorized_contained_test(
                 payload,
                 workspace=workspace,

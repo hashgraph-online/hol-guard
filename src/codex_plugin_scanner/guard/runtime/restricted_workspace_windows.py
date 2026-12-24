@@ -31,6 +31,7 @@ from .host_steps import run_git_on_host
 from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, _reject
+from .restricted_workspace_windows_box import box_launch, switch_fields
 from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
 # The runner stages a private copy of the root before the run's own deadline
@@ -474,7 +475,13 @@ def run_windows_chain(
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return None
-    planned = _prepare({"text": tool_input["command"], "workspace": workspace, "home": home_dir or Path.home()})
+    fields: dict[str, object] = {
+        "text": tool_input["command"],
+        "workspace": workspace,
+        "home": home_dir or Path.home(),
+        **switch_fields(timeout_seconds),
+    }
+    planned = _prepare(fields)
     if planned is None:
         return None
     steps = planned.get("steps")
@@ -487,6 +494,10 @@ def run_windows_chain(
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
     if result != "same":
         raise _reject("The command evidence changed before launch.")
+    if "box" in planned:
+        # One copy for the whole list; nothing here runs the steps on the live tree instead.
+        argv, bound = box_launch(planned["box"])
+        return _run_backend_process(argv, env=dict(os.environ), timeout_seconds=bound, cwd=workspace)
     current = Path(str(planned["root"]))
     status = 0
     # The status a `NAME=$?` step kept, for the `exit $NAME` that ends the list.

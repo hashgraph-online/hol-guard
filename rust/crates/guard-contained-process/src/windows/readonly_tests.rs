@@ -67,6 +67,7 @@ fn run_python_as(
     limits.workspace_writes = Some(crate::WorkspaceWrites {
         max_entries: 100,
         max_bytes: 1024 * 1024,
+        refuse_withheld: false,
     });
     limits.executable_in_place = true;
     Some(

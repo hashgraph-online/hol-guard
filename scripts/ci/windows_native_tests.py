@@ -75,6 +75,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ),
                 # Browser protocol relay.
                 ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser"),
+                # Workspace box: one copy for the whole list, one copy-back, undo.
+                ("windows_box", "--nocapture"),
             ),
         ),
     ),
@@ -101,7 +103,11 @@ SUITES: dict[str, tuple[Target, ...]] = {
         ),
         # Box layer: undo record, copy-back and restore.
         Target("guard-undo-journal", ("-p", "guard-undo-journal", "--lib"), (("write_ahead", "--nocapture"),)),
-        Target("guard-contained-process", ("-p", "guard-contained-process", "--lib"), (("box_layer", "--nocapture"),)),
+        Target(
+            "guard-contained-process",
+            ("-p", "guard-contained-process", "--lib"),
+            (("box_layer", "withheld_left", "--nocapture"),),
+        ),
         Target("guard-browser-relay", ("-p", "guard-browser-relay", "--lib"), ((),)),
     ),
 }

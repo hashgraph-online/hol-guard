@@ -3795,11 +3795,11 @@
    "body": "b4b73a423dff"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "The undo journal is kept only by the Unix box, so Windows has nothing to list or restore. `hol-guard undo` and the `/v1/undo` routes answer `undo_unsupported_platform` with a nonzero exit and never touch the workspace.",
+   "verdict": "other-platform",
+   "note": "Windows has its own arm (`undo_journal_windows.rs`), which lists and restores the records of the workspace box. This arm is for a system that is neither, where no box keeps a journal: `hol-guard undo` and the `/v1/undo` routes answer `undo_unsupported_platform` with a nonzero exit and never touch the workspace.",
    "file": "rust/crates/guard-runtime/src/undo_journal_cli.rs",
    "item": "pub(crate) mod journal",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "fb24e8b5f000"
   },
   {

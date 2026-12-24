@@ -1609,6 +1609,8 @@ mod verified_read_execute_op;
 #[cfg(unix)]
 mod verified_read_lines;
 #[cfg(windows)]
+mod windows_box;
+#[cfg(windows)]
 mod windows_node_build;
 #[cfg(windows)]
 mod windows_node_test;
@@ -1799,6 +1801,10 @@ pub fn launch() {
     #[cfg(windows)]
     if windows_readonly::is_command(&arguments) {
         std::process::exit(windows_readonly::main(&arguments));
+    }
+    #[cfg(windows)]
+    if windows_box::is_command(&arguments) {
+        std::process::exit(windows_box::main(&arguments));
     }
     if guard_command::source_cli::is_command(&arguments) {
         std::process::exit(guard_command::source_cli::main(arguments));

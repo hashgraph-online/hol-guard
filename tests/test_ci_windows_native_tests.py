@@ -80,6 +80,7 @@ def test_every_original_windows_selection_still_runs() -> None:
                 ),
             ),
             (runtime, ("browser_relay", "mcp_relay_started_browser", "mcp_relay_browser")),
+            (runtime, ("windows_box", "--nocapture")),
         ],
         "command": [
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),
@@ -89,7 +90,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("private_desktop", "--nocapture")),
             (("-p", "guard-undo-journal", "--lib"), ("write_ahead", "--nocapture")),
-            (("-p", "guard-contained-process", "--lib"), ("box_layer", "--nocapture")),
+            (("-p", "guard-contained-process", "--lib"), ("box_layer", "withheld_left", "--nocapture")),
             (("-p", "guard-browser-relay", "--lib"), ()),
         ],
     }
