@@ -23,6 +23,9 @@ from codex_plugin_scanner.guard.native_runtime_request_scope import native_statu
 # 50 ms for scheduler wakeup and the tiny compatibility fixture on hosted CI.
 _PRESENTATION_BUDGET_SECONDS = 0.15
 _SCHEDULING_MARGIN_SECONDS = 0.05
+# `(now + budget) - now` can exceed the budget by a rounding error when the
+# clock has not ticked in between, which is common on Windows.
+_CLOCK_ROUNDING_SECONDS = 1e-6
 
 
 def cases() -> list[desktop.DesktopProjectionInputs]:
@@ -105,6 +108,10 @@ def cases() -> list[desktop.DesktopProjectionInputs]:
     return outputs
 
 
+def _within_budget(remaining: float) -> bool:
+    return 0 < remaining <= native._BUDGET + _CLOCK_ROUNDING_SECONDS
+
+
 def _malformed_replies(answer: str) -> list[dict[str, object]]:
     malformed: list[dict[str, object]] = []
     for kind in ("index", "missing-row", "extra-field", "wrong-type", "selection"):
@@ -181,7 +188,7 @@ def _check_installed_projection() -> None:
             assert launcher == identity.path
             trace["stage"] = "operation"
             assert operation.keys() == {"op", "payload"} and operation["op"] == "desktop_bootstrap_projection"
-            assert 0 < deadline - time.monotonic() <= native._BUDGET
+            assert _within_budget(deadline - time.monotonic())
             trace["stage"] = "wire"
             wire = operation["payload"]
             assert isinstance(wire, str)
