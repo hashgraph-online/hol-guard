@@ -206,7 +206,23 @@ fn repository_restates_user(effective: &GitConfig, repository: &GitConfig, key: 
     else {
         return false;
     };
-    tail == local.as_slice() && outer.last().is_some() && outer.last() == all.last()
+    tail == local.as_slice()
+        && outer.last().is_some()
+        && outer.last() == all.last()
+        && (!key.ends_with(".program") || one_openpgp_program(effective))
+}
+
+/// `gpg.program` and `gpg.openpgp.program` fill the same slot and the later
+/// line wins, so a repository repeating one could override the other. The
+/// order is lost here: when both are set, they must name the same program.
+fn one_openpgp_program(effective: &GitConfig) -> bool {
+    match (
+        effective.get("gpg.program"),
+        effective.get("gpg.openpgp.program"),
+    ) {
+        (Some(plain), Some(named)) => plain.last() == named.last(),
+        _ => true,
+    }
 }
 
 /// Whether nothing the fast-forward or merge runs after the fetch can start
@@ -565,5 +581,34 @@ mod tests {
         ] {
             assert_eq!(shape(words), None, "{words:?}");
         }
+    }
+
+    #[test]
+    fn a_repository_repeats_a_signing_program_only_while_one_name_sets_it() {
+        let config = |entries: &[(&str, &[&str])]| -> GitConfig {
+            entries
+                .iter()
+                .map(|(key, values)| {
+                    let values = values.iter().map(|value| (*value).to_string());
+                    ((*key).to_string(), values.collect())
+                })
+                .collect()
+        };
+        let repository = config(&[("gpg.program", &["gpg-one"])]);
+        let restates = |entries: &[(&str, &[&str])]| {
+            repository_restates_user(&config(entries), &repository, "gpg.program")
+        };
+        let twice: &[&str] = &["gpg-one", "gpg-one"];
+        assert!(restates(&[("gpg.program", twice)]));
+        assert!(restates(&[
+            ("gpg.program", twice),
+            ("gpg.openpgp.program", &["gpg-one"]),
+        ]));
+        // The user's own `gpg.openpgp.program` was the later line.
+        assert!(!restates(&[
+            ("gpg.program", twice),
+            ("gpg.openpgp.program", &["gpg-two"]),
+        ]));
+        assert!(!restates(&[("gpg.program", &["gpg-one"])]));
     }
 }
