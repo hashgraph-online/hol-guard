@@ -12,6 +12,7 @@
 //! | `/v1/browser/sites/block...`           |        | see `browser_site_block_routes.rs`  |
 //! | `/v1/browser/asks...`                  |        | see `browser_ask_expiry.rs`         |
 //! | `/v1/browser/live...`                  |        | see `browser_live_routes.rs`        |
+//! | `/v1/browser/drivers/unlisted`         | GET    | see `browser_unlisted_tools.rs`     |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and
 //! hands the request here with the store open. A challenge is bound to the
@@ -43,6 +44,7 @@ use crate::browser_site_block_routes as block;
 pub use crate::browser_site_block_routes::SiteBlock;
 use crate::browser_sites_routes as sites;
 pub use crate::browser_sites_routes::SiteForget;
+use crate::browser_unlisted_tools as unlisted;
 use crate::guard_store_json::epoch_micros;
 pub use crate::provider_integration_proof::{ProofAction, ProofLedger};
 pub use crate::provider_integration_routes::RouteAnswer;
@@ -72,6 +74,7 @@ pub fn owns(method: &str, path: &str) -> bool {
         || block::owns(method, path)
         || asks::owns(method, path)
         || live::owns(method, path)
+        || unlisted::owns(method, path)
 }
 
 /// What a route reads besides the request.
@@ -145,6 +148,9 @@ pub fn answer(
     }
     if live::owns(method, path) {
         return Some(live::answer(context, path, body));
+    }
+    if unlisted::owns(method, path) {
+        return Some(Step::Done(unlisted::answer(context)));
     }
     if !owns(method, path) {
         return None;

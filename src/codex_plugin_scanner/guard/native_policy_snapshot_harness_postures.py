@@ -49,7 +49,7 @@ _POSTURE_COMMIT_BUSY = "native_policy_snapshot_posture_commit_busy"
 
 
 class PostureCommitBusyError(NativePolicySnapshotError):
-    """Another process held the posture lock; the same generation can still commit."""
+    """The commit never reached the record (busy lock, helper not started); the same generation can still commit."""
 
 
 def posture_commit_runtime(runtime_path: Path, features: Collection[str]) -> Path:
@@ -163,7 +163,12 @@ def commit_native_harness_postures(
         # code for every refusal here, so log the name: nothing else records
         # why Guard could not finish publishing.
         cause = "timed_out" if result.timed_out else _reported_code(result.stderr) or "no_code"
+        # Nothing ran: an earlier helper of this process may still be running.
+        if result.never_started:
+            cause = "helper_refused"
         record_reason("native_policy_posture_commit_failed", f"cause={cause}")
+        if result.never_started:
+            raise PostureCommitBusyError("native_policy_snapshot_helper_refused")
         refusal = PostureCommitBusyError if cause == _POSTURE_COMMIT_BUSY else NativePolicySnapshotError
         raise refusal("native_policy_snapshot_posture_commit_failed")
     reply = _strict_json_loads_v3(result.stdout.encode("utf-8"))

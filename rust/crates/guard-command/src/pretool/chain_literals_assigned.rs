@@ -58,6 +58,7 @@ mod scan;
 #[path = "chain_literals_assigned_word.rs"]
 mod word;
 use exported::exported_name_unread;
+pub(super) use scan::globs::only_files;
 use scan::{
     assignment_name, command_begins, commented_or_dollar_quoted, echoed, expands, expansion,
     list_end, listed, occurrences, one_pipeline, operator_after, operator_before, plain_ahead,

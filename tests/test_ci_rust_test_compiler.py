@@ -109,11 +109,15 @@ def test_the_runtime_crate_gets_threads_only_when_its_builder_asks(
     library = ["--crate-name", "hol_guard_runtime", "--crate-type", "lib", "src/lib.rs"]
     harness = ["--crate-name", "hol_guard_runtime", "src/lib.rs", "--test"]
     program = ["--crate-name", "hol_guard_runtime", "--crate-type", "bin", "src/main.rs"]
-    for arguments, threaded in ((library, True), (harness, True), (program, False)):
+    smaller = ["--crate-name", "guard_contracts", "--crate-type", "lib", "src/lib.rs"]
+    for arguments, threaded in ((library, True), (harness, True), (program, False), (smaller, True)):
         launcher, received = _launcher(tmp_path, "rust_test_compiler.sh", arguments)
         expected = threaded and fast == "true"
         assert (received[-2:] == PARALLEL) is expected
         assert launcher == ("rustc" if fast == "true" else "sccache")
+    # Questions about the compiler, and build scripts, reach it unchanged.
+    for arguments in (["-vV"], ["--crate-name", "build_script_build", "--crate-type", "bin", "build.rs"]):
+        assert _launcher(tmp_path, "rust_test_compiler.sh", arguments) == ("sccache", arguments)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="The compiler wrapper runs in Linux CI")

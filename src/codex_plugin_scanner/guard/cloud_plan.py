@@ -1,4 +1,4 @@
-"""The plan name and included credits Guard shows for a connected account.
+"""The plan name and usage Guard shows for a connected account.
 
 Display only. What Guard may do is decided from ``supply_chain_plan_id``.
 """
@@ -59,7 +59,10 @@ def cloud_plan_name(profile: object, plan_id: object) -> str | None:
 
 
 def cloud_plan_credits(profile: object, *, now: datetime | None = None) -> str | None:
-    """Say how many of this month's included credits are left, if the figure is recent."""
+    """Say what percent of the plan's usage is used, if the figure is recent.
+
+    The plan's own amount is never shown, on any HOL screen.
+    """
     if not isinstance(profile, Mapping):
         return None
     try:
@@ -80,7 +83,16 @@ def cloud_plan_credits(profile: object, *, now: datetime | None = None) -> str |
     age = current - read_at
     if not timedelta(0) <= age <= _CREDITS_MAX_AGE:
         return None
-    return f"{left:,} of {included:,} included credits left, checked {_age_text(age)}"
+    return f"{_used_text(included, left)} of plan usage used, checked {_age_text(age)}"
+
+
+def _used_text(included: int, left: int) -> str:
+    """Round down, so Guard never says more was used than really was."""
+    used = included - left
+    if included <= 0 or used <= 0:
+        return "0%"
+    percent = used * 100 // included
+    return f"{percent}%" if percent >= 1 else "Less than 1%"
 
 
 def _age_text(age: timedelta) -> str:

@@ -466,6 +466,13 @@ fn a_script_swapped_after_planning_does_not_run() {
     assert_eq!(fixture.written("swapped"), "");
 }
 
+#[path = "contained_workspace_sink_entry_lent_tests.rs"]
+mod lent;
+
 #[cfg(target_os = "linux")]
 #[path = "contained_workspace_sink_entry_tmpdir_tests.rs"]
 mod tmpdir;
+
+#[cfg(target_os = "linux")]
+#[path = "contained_workspace_sink_entry_bash_tests.rs"]
+mod bash;

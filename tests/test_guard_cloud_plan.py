@@ -20,10 +20,19 @@ def _profile(**entitlement: object) -> dict[str, str]:
     return profile
 
 
-def test_a_level_names_the_plan_and_its_credits() -> None:
+def test_a_level_names_the_plan_and_its_usage() -> None:
     profile = _profile(hol_level="gold", usage={"included": 2000, "left": 1480})
     assert cloud_plan_name(profile, "pro") == "HOL Gold"
-    assert cloud_plan_credits(profile) == "1,480 of 2,000 included credits left, checked just now"
+    assert cloud_plan_credits(profile) == "26% of plan usage used, checked just now"
+
+
+@pytest.mark.parametrize(
+    ("left", "used"),
+    [(2000, "0%"), (1999, "Less than 1%"), (1, "99%"), (0, "100%")],
+)
+def test_usage_is_a_percent_rounded_down(left: int, used: str) -> None:
+    profile = _profile(hol_level="gold", usage={"included": 2000, "left": left})
+    assert cloud_plan_credits(profile) == f"{used} of plan usage used, checked just now"
 
 
 @pytest.mark.parametrize(
@@ -98,7 +107,7 @@ def test_saved_balance_time_must_be_aware_and_not_future() -> None:
     for stamp in ("bad", now.replace(tzinfo=None).isoformat(), (now + timedelta(seconds=1)).isoformat()):
         assert cloud_plan_credits({**profile, "credits_read_at": stamp}, now=now) is None
     recent = {**profile, "credits_read_at": now.isoformat()}
-    assert cloud_plan_credits(recent, now=now) == "0 of 10 included credits left, checked just now"
+    assert cloud_plan_credits(recent, now=now) == "100% of plan usage used, checked just now"
     assert cloud_plan_credits(recent, now=now.replace(tzinfo=None)) is None
 
 
@@ -159,6 +168,6 @@ def test_dashboard_plan_is_shown_only_for_connected_account(
     assert pairing["cloud_user_profile"] == profile
     if connected and not (degraded or retry or expired or review_error):
         assert pairing["plan_name"] == "HOL Gold"
-        assert pairing["plan_credits"] == "3 of 10 included credits left, checked just now"
+        assert pairing["plan_credits"] == "70% of plan usage used, checked just now"
     else:
         assert pairing["plan_name"] is None and pairing["plan_credits"] is None

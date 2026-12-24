@@ -89,13 +89,10 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     // The first hook in a folder starts early the search its launch will run.
     #[cfg(unix)]
     if crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
-        let home = call.context.home_dir.map(Path::new);
-        if let Some(workspace) = call
-            .context
-            .cwd
-            .and_then(|cwd| workspace_admissible(Path::new(cwd), home))
-        {
-            crate::contained_box_fit::prime(&workspace, home);
+        let (home, cwd) = (call.context.home_dir.map(Path::new), call.context.cwd);
+        if let Some(workspace) = cwd.and_then(|cwd| workspace_admissible(Path::new(cwd), home)) {
+            let guard_home = call.context.guard_home.map(Path::new);
+            crate::contained_box_fit::prime_session(guard_home, &workspace, home);
         }
     }
     if !cfg!(unix)
@@ -147,7 +144,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ..*call
     };
     let session = crate::contained_box_view::session_of(call.harness, call.payload);
-    let _view = crate::contained_box_view::open(
+    let _view = crate::contained_box_view::open_lending(
+        call.command_text.unwrap_or_default(),
         call.context.guard_home.map(Path::new),
         call.harness,
         session,
@@ -497,4 +495,4 @@ mod scratch_tests;
 mod shapes_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]
-mod tests;
+pub(crate) mod tests;

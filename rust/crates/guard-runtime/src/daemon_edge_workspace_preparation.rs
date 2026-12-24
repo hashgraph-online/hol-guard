@@ -21,23 +21,33 @@ pub(super) fn ready(reply: &Map<String, Value>) -> bool {
     Preparation::deserialize(facts).is_ok_and(|facts| facts.ready())
 }
 
+/// Why a readiness check did not find the workspace prepared.
+#[derive(Debug, PartialEq)]
+pub(super) enum Unready {
+    /// The publisher answered; the error is the last one it reported.
+    Refused(Option<String>),
+    Unanswered,
+}
+
 /// Drive a cold workspace publication using small observations from the
 /// worker. A previous worker handles the whole wait in its first reply.
 pub(super) fn converge(
     deadline: Instant,
     mut call: impl FnMut(Value, Duration, Option<&RegistrationReceipt>) -> Option<Map<String, Value>>,
-) -> bool {
+) -> Result<(), Unready> {
     let first_budget = deadline.saturating_duration_since(Instant::now());
     if first_budget.is_zero() {
-        return false;
+        return Err(Unready::Unanswered);
     }
     let Some(reply) = call(json!({"action": "begin"}), first_budget, None) else {
-        return false;
+        return Err(Unready::Unanswered);
     };
     match drive(deadline, reply, false, call) {
-        Outcome::Ready => true,
-        Outcome::Legacy(reply) => Instant::now() < deadline && ready(&reply),
-        Outcome::Refused(_) | Outcome::Unanswered => false,
+        Outcome::Ready => Ok(()),
+        Outcome::Legacy(reply) if Instant::now() < deadline && ready(&reply) => Ok(()),
+        Outcome::Refused(progress) => Err(Unready::Refused(progress.last_error)),
+        // A previous worker does not say why it is not ready.
+        Outcome::Legacy(_) | Outcome::Unanswered => Err(Unready::Unanswered),
     }
 }
 
@@ -185,6 +195,13 @@ mod lock_tests;
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn converge(
+        deadline: Instant,
+        call: impl FnMut(Value, Duration, Option<&RegistrationReceipt>) -> Option<Map<String, Value>>,
+    ) -> bool {
+        super::converge(deadline, call).is_ok()
+    }
 
     #[test]
     fn a_snapshot_covers_only_settled_workspaces_and_proven_fileless_overlays() {

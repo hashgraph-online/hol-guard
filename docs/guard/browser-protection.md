@@ -152,6 +152,11 @@ one is a click from the other. The page uses the same full-width layout as the E
 - **Grants.** Live grants with their remaining time. You can revoke any of them.
 - **Connected drivers.** Each browser driver an AI tool starts, with **Protocol protection: on**,
   **off** or **not available** and the reason. See [Protocol protection](#protocol-protection).
+- **Tools Guard does not know yet.** Tools a connected driver has that its Guard profile does not
+  list, and how often each one asked. Guard asks about every such tool because it cannot tell what
+  the tool does. **Anonymized report** holds driver names, tool names and counts, with no sites and
+  no arguments. Guard sends nothing; copy the report into a public issue if you want the tools added.
+  The section is hidden when there is nothing to list.
 - **Expired asks.** Browser cards that expired before anyone answered. **Ask again** puts a card
   back in the approval queue as pending. Guard does this once per card; it never allows the action.
   A card that a newer card for the same action replaced is not listed, and the list shows the newest
@@ -491,6 +496,11 @@ site in one task:
 2. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.
 3. Open an issue with that case and the explain output. Check that no real site name, account or
    path is left; use synthetic ones such as `example.test`.
+
+A scheduled job in the public repository also compares each built-in driver profile with the tools of
+the driver's reviewed release and its newest release. The job fails when a tool was added, renamed or
+removed, so a profile does not go out of date unnoticed. A new tool keeps asking until a reviewed
+profile lists it.
 
 Do not quiet it with a broad allow rule. A site grant or "Always allow this action on this site"
 covers the task without opening sensitive surfaces.

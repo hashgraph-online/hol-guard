@@ -132,6 +132,13 @@ runs:
       if: inputs.check != 'clippy'
     # The runner image has no ripgrep, and a search is boxed only where its
     # program is installed.
+    # The runtime mounts the overlay itself for an older bubblewrap, and its
+    # tests compare that route with bubblewrap's own. This image lets only
+    # programs with an AppArmor profile make a namespace.
+    - name: Let the runtime tests make a user namespace
+      if: startsWith(inputs.check, 'test-runtime-')
+      shell: bash -e {0}
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
     - name: Install the search tool the box tests run
       if: inputs.check != 'clippy'
       uses: ./.github/actions/setup-ripgrep

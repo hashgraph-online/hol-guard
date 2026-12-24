@@ -27,7 +27,11 @@ PROGRAMS: Final = ("--bins", "--examples", "--test", "*")
 
 COMMAND_LIBRARY_TESTS: Final = "kind(lib)"
 # These library modules start the built runtime, so Cargo has to build it too.
-RUNTIME_PROGRAM_MODULES: Final = ("contained_pin_check", "contained_workspace_sink::wrapper::entry_run_tests")
+RUNTIME_PROGRAM_MODULES: Final = (
+    "contained_overlay_box",
+    "contained_pin_check",
+    "contained_workspace_sink::wrapper::entry_run_tests",
+)
 RUNTIME_LIBRARY_TESTS: Final = f"kind(lib) & !test(/^({'|'.join(RUNTIME_PROGRAM_MODULES)})::/)"
 
 

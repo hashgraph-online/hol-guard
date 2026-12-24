@@ -82,7 +82,7 @@ fn unexplained(operation: &Value, names: &[&str]) -> bool {
             .is_none_or(|reason| reason.trim().is_empty())
 }
 
-fn has_risky_word(name: &str) -> bool {
+pub(crate) fn has_risky_word(name: &str) -> bool {
     name.split(|ch: char| !ch.is_ascii_alphanumeric())
         .any(|word| RISKY_STEMS.contains(&word.to_ascii_lowercase().as_str()))
 }
