@@ -30,7 +30,7 @@ pub(super) use crate::codex_hook_response::STARTING_REASON;
 /// ran out of time or room while they did. Other refusals that reach no
 /// verdict, such as a Guard home mismatch or a command extension that failed
 /// to evaluate, are not cured by waiting and keep their own reasons.
-const STARTUP_TRANSIENT_CODES: [&str; 7] = [
+pub(super) const STARTUP_TRANSIENT_CODES: [&str; 7] = [
     "native_policy_not_ready",
     "native_policy_update_in_progress",
     "native_hook_worker_unavailable",

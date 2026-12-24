@@ -186,7 +186,8 @@ fn a_folder_that_is_no_visible_project_keeps_the_session_folder() {
     ] {
         home.keeps_the_session_folder(&format!("cd {} && {BODY}", home.at(folder)));
     }
-    // Not spelled in full, so the text alone does not say where it leads.
+    // The project is judged and run in its full spelling (`nested_spelling`),
+    // so the short one on its own names none.
     home.keeps_the_session_folder(&format!("cd app && {BODY}"));
 }
 
