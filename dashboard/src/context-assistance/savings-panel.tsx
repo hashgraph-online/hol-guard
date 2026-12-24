@@ -26,19 +26,35 @@ function rates(apps: SavingsApp[]): string {
 }
 
 function AppRows({ apps }: { apps: SavingsApp[] }) {
-  const measured = apps.filter((app) => app.measured_sessions > 0);
-  if (!measured.length) return null;
+  // An app Guard never tested has no estimate to show, read or not.
+  const shown = apps.filter((app) => app.measured_sessions > 0 || app.rate_percent === 0);
+  if (!shown.length) return null;
   return <table className="cigar-usage-table cigar-savings-apps">
     <caption className="sr-only">Tokens by app</caption>
     <thead><tr><th scope="col">App</th><th scope="col">Used</th><th scope="col">Saved (estimate)</th></tr></thead>
-    <tbody>{measured.map((app) => <tr key={app.app}>
+    <tbody>{shown.map((app) => <tr key={app.app}>
       <th scope="row">{NAMES[app.app] ?? app.app}</th>
-      <td title={exact.format(app.used_tokens) + " tokens"}>{count(app.used_tokens)}</td>
+      {app.measured_sessions > 0
+        ? <td title={exact.format(app.used_tokens) + " tokens"}>{count(app.used_tokens)}</td>
+        : <td>Could not read</td>}
       {app.rate_percent > 0
         ? <td title={"About " + exact.format(app.estimated_saved_tokens) + " tokens, at most " + app.rate_percent + "% of the work"}>~{rough.format(app.estimated_saved_tokens)}</td>
         : <td>Not tested</td>}
     </tr>)}</tbody>
   </table>;
+}
+
+function lede(used: number, saved: number, readable: boolean): string {
+  if (!readable) {
+    return "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below.";
+  }
+  if (used === 0) {
+    return "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below.";
+  }
+  if (saved === 0) {
+    return "Guard has measured no saving for those sessions, so it gives no estimate. What it did measure is below.";
+  }
+  return "That's a careful estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + ".";
 }
 
 /** What CIGAR saved: the measured facts first-hand, the token estimate labeled as one. */
@@ -67,13 +83,7 @@ export function CigarSavingsPanel({ savings }: { savings: Savings | null | undef
   const share = measured ? Math.max(4, Math.round((used / (used + saved)) * 100)) : 100;
   return <section className="cigar-savings" aria-labelledby="cigar-savings-title">
     <h3 id="cigar-savings-title">{measured ? <>CIGAR saved about <strong>{spoken.format(saved)}</strong> tokens {when}</> : <>CIGAR helped {plural(total.sessions, "session", "sessions")} {when}</>}</h3>
-    <p className="cigar-savings-lede">{measured
-      ? "That's a careful estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + "."
-      : readable
-        ? used > 0
-          ? "Guard has measured no saving for those sessions, so it gives no estimate. What it did measure is below."
-          : "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below."
-        : "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below."}</p>
+    <p className="cigar-savings-lede">{lede(used, saved, readable)}</p>
     {measured ? <>
       <div className="cigar-savings-bar" role="img" aria-label={"Used " + spoken.format(used) + " tokens. Without CIGAR, about " + spoken.format(saved) + " more."} style={{ ["--used" as string]: share + "%" }}>
         <span className="cigar-savings-used" /><span className="cigar-savings-saved" />

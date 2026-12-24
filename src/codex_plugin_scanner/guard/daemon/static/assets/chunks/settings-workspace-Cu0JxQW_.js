@@ -3813,8 +3813,8 @@ function rates(apps) {
   return named.length ? " (" + named.join(", ") + ")" : "";
 }
 function AppRows({ apps }) {
-  const measured = apps.filter((app) => app.measured_sessions > 0);
-  if (!measured.length) return null;
+  const shown = apps.filter((app) => app.measured_sessions > 0 || app.rate_percent === 0);
+  if (!shown.length) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "cigar-usage-table cigar-savings-apps", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("caption", { className: "sr-only", children: "Tokens by app" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
@@ -3822,15 +3822,27 @@ function AppRows({ apps }) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", children: "Used" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "col", children: "Saved (estimate)" })
     ] }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: measured.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: shown.map((app) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("th", { scope: "row", children: NAMES$1[app.app] ?? app.app }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("td", { title: exact$1.format(app.used_tokens) + " tokens", children: count$1(app.used_tokens) }),
+      app.measured_sessions > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("td", { title: exact$1.format(app.used_tokens) + " tokens", children: count$1(app.used_tokens) }) : /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: "Could not read" }),
       app.rate_percent > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { title: "About " + exact$1.format(app.estimated_saved_tokens) + " tokens, at most " + app.rate_percent + "% of the work", children: [
         "~",
         rough.format(app.estimated_saved_tokens)
       ] }) : /* @__PURE__ */ jsxRuntimeExports.jsx("td", { children: "Not tested" })
     ] }, app.app)) })
   ] });
+}
+function lede(used, saved, readable) {
+  if (!readable) {
+    return "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below.";
+  }
+  if (used === 0) {
+    return "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below.";
+  }
+  if (saved === 0) {
+    return "Guard has measured no saving for those sessions, so it gives no estimate. What it did measure is below.";
+  }
+  return "That's a careful estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + ".";
 }
 function CigarSavingsPanel({ savings }) {
   if (!savings) return null;
@@ -3870,7 +3882,7 @@ function CigarSavingsPanel({ savings }) {
       " ",
       when2
     ] }) }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "cigar-savings-lede", children: measured ? "That's a careful estimate. In the sessions CIGAR helped, your AI apps used " + spoken.format(used) + " tokens. Without CIGAR, the same work would likely have taken about " + spoken.format(used + saved) + "." : readable ? used > 0 ? "Guard has measured no saving for those sessions, so it gives no estimate. What it did measure is below." : "Guard read those sessions' records but found no tokens used, so it can't estimate the tokens saved. What it did measure is below." : "Guard could not read those sessions' own records, so it can't estimate the tokens saved. What it did measure is below." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "cigar-savings-lede", children: lede(used, saved, readable) }),
     measured ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "cigar-savings-bar", role: "img", "aria-label": "Used " + spoken.format(used) + " tokens. Without CIGAR, about " + spoken.format(saved) + " more.", style: { ["--used"]: share + "%" }, children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "cigar-savings-used" }),

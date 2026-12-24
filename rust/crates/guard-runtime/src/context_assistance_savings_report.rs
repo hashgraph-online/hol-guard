@@ -90,10 +90,9 @@ pub(crate) fn saved(app: &str, used: u64, requests: u64, helped: u64) -> u64 {
     };
     let percent = u64::from(measured.percent);
     let by_share = used.saturating_mul(percent) / (100 - percent);
-    let by_prompt = helped
-        .saturating_mul(measured.requests)
-        .saturating_mul(used / requests.max(1));
-    by_share.min(by_prompt)
+    let by_prompt = u128::from(helped.saturating_mul(measured.requests)) * u128::from(used)
+        / u128::from(requests.max(1));
+    by_share.min(u64::try_from(by_prompt).unwrap_or(u64::MAX))
 }
 
 impl Totals {
@@ -119,9 +118,15 @@ fn session(helped: &Helped, roots: &[PathBuf], start: u64) -> Totals {
         .filter(|file| file.last.max(file.at) >= start)
         .cloned()
         .collect();
+    let coded: u64 = days.clone().filter_map(|day| day.coded).sum();
+    let unsorted: u64 = days
+        .clone()
+        .filter(|day| day.coded.is_none())
+        .map(|day| day.prompts)
+        .sum();
     let mut totals = Totals {
         sessions: 1,
-        prompts: days.clone().map(|day| day.prompts).sum(),
+        prompts: coded + unsorted,
         context_tokens: days.map(|day| day.chars).sum::<u64>() / CHARS_PER_TOKEN,
         files_shown: files.len() as u64,
         ..Totals::default()
@@ -155,11 +160,10 @@ fn session(helped: &Helped, roots: &[PathBuf], start: u64) -> Totals {
         };
         totals.files_opened_anyway = usage.opened.len() as u64;
         totals.used_tokens = usage.tokens;
-        // The record also counts prompts that got a hint and no code. A prompt
-        // with code shows at least one file, so there are never more of those
-        // than files.
-        let prompts = totals.prompts.min(totals.files_shown);
-        totals.estimated_saved_tokens = saved(&helped.app, usage.tokens, usage.requests, prompts);
+        // Days an older Guard wrote also count prompts that got a hint and no
+        // code. The files shown are the best limit there is for those.
+        let prompts = coded + unsorted.min(totals.files_shown);
+        totals.estimated_saved_tokens = saved(&helped.app, usage.tokens, usage.sized, prompts);
     }
     totals
 }

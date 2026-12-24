@@ -114,11 +114,53 @@ fn a_long_run_after_one_prompt_saves_only_a_few_requests() {
 fn prompts_that_got_no_code_add_nothing_to_the_estimate() {
     let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
     let rig = rig(&lines);
-    help(&rig, &["src/a.rs"], NOW);
+    help(&rig, &["src/a.rs", "src/b.rs", "src/c.rs"], NOW);
     help(&rig, &[], NOW);
     help(&rig, &[], NOW);
     let total = report(&rig, NOW);
-    assert_eq!(total.prompts, 3);
+    assert_eq!((total.prompts, total.files_shown), (1, 3));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn prompts_that_got_code_from_one_file_all_count() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    for _ in 0..3 {
+        help(&rig, &["src/a.rs"], NOW);
+    }
+    let total = report(&rig, NOW);
+    assert_eq!((total.prompts, total.files_shown), (3, 1));
+    assert_eq!(total.estimated_saved_tokens, 3 * 2 * 1_000);
+}
+
+#[test]
+fn a_day_an_older_guard_wrote_counts_no_more_prompts_than_files() {
+    let lines: Vec<String> = (1..=100).map(|n| tokens(NOW + n, 1_000)).collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs"], NOW);
+    let path = rig.guard.join(FILE_NAME);
+    let written = std::fs::read_to_string(&path).unwrap();
+    let older = written.replace(r#""prompts":1,"#, r#""prompts":5,"#);
+    let older = older.replace(r#""coded":1,"#, "");
+    assert!(older.contains(r#""prompts":5"#) && !older.contains("coded"));
+    std::fs::write(&path, older).unwrap();
+    // A prompt on the same day does not turn the older count into a new one.
+    help(&rig, &["src/a.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!((total.prompts, total.files_shown), (6, 1));
+    assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
+}
+
+#[test]
+fn messages_without_tokens_do_not_shrink_the_average_request() {
+    let lines: Vec<String> = (1..=80)
+        .map(|n| tokens(NOW + n, if n % 2 == 0 { 1_000 } else { 0 }))
+        .collect();
+    let rig = rig(&lines);
+    help(&rig, &["src/a.rs"], NOW);
+    let total = report(&rig, NOW);
+    assert_eq!(total.used_tokens, 40_000);
     assert_eq!(total.estimated_saved_tokens, 2 * 1_000);
 }
 

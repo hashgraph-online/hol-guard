@@ -66,6 +66,12 @@ assert.match(untested, /Guard has measured no saving for those sessions/);
 assert.match(untested, /<td>Not tested<\/td>/);
 assert.doesNotMatch(untested, /saved about|role="img"|qoder 0%|found no tokens/);
 
+// An app Guard never tested stays in the table when its records could not be read.
+const unreadTotals = totals({ sessions: 1, measured_sessions: 0, files_checked: 0, files_opened_anyway: 0, used_tokens: 0, estimated_saved_tokens: 0 });
+const unread = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire(unreadTotals, [{ app: "qoder", rate_percent: 0, ...unreadTotals }]))} />);
+assert.match(unread, /<td>Could not read<\/td><td>Not tested<\/td>/);
+assert.match(unread, /could not read those sessions/);
+
 // Nothing helped yet, or no estimate at all.
 const empty = renderToStaticMarkup(<CigarSavingsPanel savings={parseSavings(wire(totals({ sessions: 0, prompts: 0, context_tokens: 0, files_shown: 0, files_checked: 0, files_opened_anyway: 0, measured_sessions: 0, used_tokens: 0, estimated_saved_tokens: 0 }), []))} />);
 assert.match(empty, /No savings to show yet/);

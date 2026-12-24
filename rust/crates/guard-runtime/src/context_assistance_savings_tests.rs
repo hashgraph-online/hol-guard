@@ -305,6 +305,8 @@ fn the_estimate_uses_the_lowest_measured_saving_for_each_app() {
     assert_eq!(saved("codex", 50_000, 50, 1), 2_000);
     assert_eq!(saved("claude-code", 50_000, 50, 1), 4_000);
     assert_eq!(saved("codex", 50_000, 50, 0), 0);
+    // 1.5 tokens a request: the fraction counts.
+    assert_eq!(saved("codex", 150, 100, 1), 3);
     assert_eq!(saved("qoder", 50_000, 50, 10), 0);
     assert_eq!(saved("codex", u64::MAX, 0, u64::MAX), u64::MAX / 77);
 }
