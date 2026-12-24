@@ -30,11 +30,7 @@ fn run(fixture: &Fixture, command: &str) -> Outcome<i32> {
     run_with_cwd(fixture, command, None)
 }
 
-fn run_with_cwd(
-    fixture: &Fixture,
-    command: &str,
-    cwd: Option<&std::path::Path>,
-) -> Outcome<i32> {
+fn run_with_cwd(fixture: &Fixture, command: &str, cwd: Option<&std::path::Path>) -> Outcome<i32> {
     close(fixture._root.path());
     let arguments = Arguments {
         harness: "omp".to_owned(),
@@ -94,7 +90,11 @@ fn stale_written_receipts_cannot_write_or_launch_even_if_both_halves_are_allowed
     let (text, script, outside) = command(&fixture);
     serve(&fixture, allowed(), Value::Object(receipt()));
     let refused = run(&fixture, &text).unwrap_err();
-    assert!(refused.message.contains("nothing ran"), "{}", refused.message);
+    assert!(
+        refused.message.contains("nothing ran"),
+        "{}",
+        refused.message
+    );
     assert!(!script.exists());
     assert!(!outside.exists());
     assert_eq!(fixture.written("ran"), "");
@@ -115,7 +115,11 @@ fn a_stale_written_receipt_with_cwd_is_refused_without_asking_again() {
         Value::Object(receipt())
     });
     let refused = run_with_cwd(&fixture, &text, Some(&fixture.workspace)).unwrap_err();
-    assert!(refused.message.contains("nothing ran"), "{}", refused.message);
+    assert!(
+        refused.message.contains("nothing ran"),
+        "{}",
+        refused.message
+    );
     assert_eq!(asks.load(Ordering::SeqCst), 0);
     assert!(!script.exists());
     assert!(!outside.exists());
@@ -146,7 +150,11 @@ fn an_existing_script_is_not_truncated_by_a_stale_receipt() {
         json!({"decision": "deny", "policy_action": "block"}),
     );
     let refused = run(&fixture, &text).unwrap_err();
-    assert!(refused.message.contains("nothing ran"), "{}", refused.message);
+    assert!(
+        refused.message.contains("nothing ran"),
+        "{}",
+        refused.message
+    );
     assert_eq!(
         std::fs::read_to_string(&script).unwrap(),
         "print('existing')\n"

@@ -4,7 +4,8 @@
 
 use super::*;
 
-const UNBOUND_WRITE: &str = "Guard cannot safely bind this script's write to its launch; nothing ran.";
+const UNBOUND_WRITE: &str =
+    "Guard cannot safely bind this script's write to its launch; nothing ran.";
 
 pub(super) fn run(
     _payload: &Map<String, Value>,
