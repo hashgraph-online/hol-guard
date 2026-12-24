@@ -8,7 +8,8 @@ everything else gets the current one. Cargo then skips the crates whose inputs
 are all identical and rebuilds the others.
 
 The ids are the ones Git keeps, so nothing has to be read twice. Files that Git
-does not track, or that differ from the commit, are hashed where they lie.
+does not track, or that differ from the commit, are hashed where they lie, byte
+for byte.
 """
 
 from __future__ import annotations
@@ -27,23 +28,26 @@ from pathlib import Path
 RECORD = "source-ids.json"
 # Older than any build, and not so old that a tool refuses it.
 UNCHANGED = 1_500_000_000
-# Build outputs, and Python's own cache, which holds dates.
-IGNORED = (":(exclude,glob)rust/target/**", ":(exclude,glob)**/__pycache__/**")
+# Build outputs, Python's own cache, which holds dates, and installed packages,
+# which link to places on the machine.
+IGNORED = tuple(
+    f":(exclude,glob){pattern}"
+    for pattern in ("rust/target/**", "**/__pycache__/**", "**/.venv/**", "**/node_modules/**")
+)
 SYMLINK = "120000"
 # They decide the line endings a checkout writes, which the ids do not show.
 ATTRIBUTES = ".gitattributes"
 
 
-def _git(root: Path, *arguments: str, stdin: str | None = None) -> str:
+def _git(root: Path, *arguments: str) -> str:
     # Git writes bytes and may meet any file name; surrogates carry those through.
-    result = subprocess.run(
-        ["git", *arguments],
-        cwd=root,
-        check=True,
-        stdout=subprocess.PIPE,
-        input=None if stdin is None else stdin.encode("utf-8", "surrogateescape"),
-    )
+    result = subprocess.run(["git", *arguments], cwd=root, check=True, stdout=subprocess.PIPE)
     return result.stdout.decode("utf-8", "surrogateescape")
+
+
+def _content_id(content: bytes) -> str:
+    """Name some bytes the way Git does."""
+    return hashlib.sha1(b"blob %d\0" % len(content) + content, usedforsecurity=False).hexdigest()
 
 
 def _listed(output: str) -> list[str]:
@@ -61,23 +65,20 @@ def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
     # The index describes the commit. These files may hold something else.
     differing = _listed(_git(root, "diff-files", "-z", "--name-only", *scope))
     differing += _listed(_git(root, "ls-files", "-z", "--others", *scope))
-    hashed = []
+    base = os.path.realpath(root)
     for name in sorted(set(differing)):
         mode = ids.pop(name, "untracked").split(" ")[0]
         path = root / name
-        if path.is_file() and not path.is_symlink() and "\n" not in name:
-            hashed.append((name, mode))
-        elif path.is_symlink():
-            linked = os.fsencode(os.readlink(path))
-            digest = hashlib.sha1(b"blob %d\0" % len(linked) + linked, usedforsecurity=False)
-            ids[name] = f"{SYMLINK} {digest.hexdigest()}"
+        if os.path.realpath(path.parent) != os.path.normpath(os.path.join(base, os.path.dirname(name))):
+            # A link took the place of a directory above, so this file is gone.
+            continue
+        if path.is_symlink():
+            ids[name] = f"{SYMLINK} {_content_id(os.fsencode(os.readlink(path)))}"
+        elif path.is_file():
+            ids[name] = f"{mode} {_content_id(path.read_bytes())}"
         elif path.exists():
             # Never equal to anything, so nothing is skipped because of it.
             ids[name] = f"unknown {time.time_ns()}"
-    if hashed:
-        contents = _git(root, "hash-object", "--stdin-paths", stdin="".join(f"{name}\n" for name, _ in hashed))
-        for (name, mode), content in zip(hashed, contents.splitlines(), strict=True):
-            ids[name] = f"{mode} {content}"
     return ids
 
 
@@ -117,13 +118,10 @@ def _unchanged(root: Path, ids: Mapping[str, str], records: Sequence[Mapping[str
     if any(_attributes(recorded) != _attributes(ids) for recorded in records):
         return set()
     unchanged = {name for name, content in ids.items() if all(entry.get(name) == content for entry in records)}
-    # Cargo reads the date of the file behind a link, so a link that changed
-    # makes everything it points at look changed too.
-    links = [root / name for name in ids.keys() - unchanged if (root / name).is_symlink()]
-    targets = {Path(os.path.realpath(link)) for link in links}
-    if targets:
-        base = Path(os.path.realpath(root))
-        unchanged = {name for name in unchanged if targets.isdisjoint((base / name, *(base / name).parents))}
+    # Cargo reads the date of the file behind a link, which can lie anywhere, so
+    # no date can tell it that a link changed. It has to rebuild everything.
+    if any((root / name).is_symlink() for name in ids.keys() - unchanged):
+        return set()
     return unchanged
 
 

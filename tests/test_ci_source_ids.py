@@ -133,25 +133,48 @@ def test_other_line_ending_rules_make_every_file_look_new(main: Path, checkout: 
     assert not _dated(checkout)
 
 
-@pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
-@pytest.mark.parametrize("staged", [True, False])
-def test_a_changed_link_makes_its_target_look_new(tmp_path: Path, main: Path, checkout: Path, staged: bool) -> None:
-    outside = tmp_path / "outside.txt"
-    outside.write_text("x", encoding="utf-8")
-    before = outside.stat().st_mtime_ns
-    links = {"rust/b/same": "lib.rs", "rust/b/outside": str(outside)}
-    for root, changed in ((main, "../../docs/x.md"), (checkout, "data")):
-        for name, target in {**links, "rust/a/link": changed}.items():
-            (root / name).symlink_to(target)
-    (checkout / "rust/b/new").symlink_to(outside)
-    if staged:
-        _git(checkout, "add", "-A")
+def test_files_count_by_their_exact_bytes_whatever_their_name(main: Path, checkout: Path) -> None:
+    names = ("rust/a/lib.rs", 'rust/b/"quoted.rs') if os.name != "nt" else ("rust/a/lib.rs",)
+    for root, ending in ((main, b"\n"), (checkout, b"\r\n")):
+        _write(root, {".gitattributes": "*.rs text eol=lf\n"})
+        for name in names:
+            (root / name).write_bytes(b"x" + ending)
+    assert source_ids.key(checkout, ["rust/**"]) != source_ids.key(main, ["rust/**"])
     _saved_state(main, checkout)
     source_ids.date_sources(checkout, [checkout / PROFILE])
-    dated = _dated(checkout)
-    assert {"rust/b/lib.rs", "rust/b/same", "rust/a/lib.rs", "docs/x.md"} <= dated
-    assert not {"rust/a/data", "rust/a/data/one.txt", "rust/a/data/two.txt", "rust/a", "rust/b"} & dated
-    assert outside.stat().st_mtime_ns == before
+    assert "rust/a/data" in _dated(checkout)
+    assert not {*names, "rust/a", "rust/b"} & _dated(checkout)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs permission to make links on Windows")
+@pytest.mark.parametrize("staged", [True, False])
+@pytest.mark.parametrize("replaced", ["rust/a", "rust/a/lib.rs"])
+def test_a_changed_link_makes_every_file_look_new(
+    tmp_path: Path, main: Path, checkout: Path, replaced: str, staged: bool
+) -> None:
+    outside = tmp_path / "outside"
+    shutil.copytree(checkout / "rust/a", outside)
+    before = {path: path.stat().st_mtime_ns for path in (outside, *outside.rglob("*"))}
+    for root in (main, checkout):
+        (root / "rust/b/link").symlink_to(outside)
+        (root / ".venv").mkdir()
+        (root / ".venv/python").symlink_to(root)
+    _saved_state(main, checkout)
+    # The same link on both sides, and one inside installed packages, are fine.
+    assert source_ids.date_sources(checkout, [checkout / PROFILE])
+    assert {"rust/a", "rust/a/lib.rs", "rust/b"} <= _dated(checkout)
+
+    if (checkout / replaced).is_dir():
+        shutil.rmtree(checkout / replaced)
+    else:
+        (checkout / replaced).unlink()
+    (checkout / replaced).symlink_to(outside / Path(replaced).relative_to("rust/a"))
+    if staged:
+        _git(checkout, "add", "-A")
+    assert source_ids.source_ids(checkout)[replaced].startswith(source_ids.SYMLINK)
+    assert source_ids.date_sources(checkout, [checkout / PROFILE]) == 0
+    assert not _dated(checkout)
+    assert {path: path.stat().st_mtime_ns for path in before} == before
 
 
 def test_without_a_state_no_date_changes(checkout: Path) -> None:
