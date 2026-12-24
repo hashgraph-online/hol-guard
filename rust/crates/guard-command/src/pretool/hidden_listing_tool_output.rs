@@ -25,18 +25,22 @@ const TOOL_OUTPUT_DIRECTORIES: [&str; 8] = [
     ".venv",
 ];
 
+/// Folders that hold installed packages.
+const INSTALLED_PACKAGES: [&str; 3] = ["dist-packages", "node_modules", "site-packages"];
+
 /// Whether every hidden name in `names`, a relative path below `above`, is
 /// regenerated build output or a language tool's own output. No part of an
-/// installed package is a project's tool output, however `node_modules` is
+/// installed package is a project's tool output, however its folder is
 /// capitalized, and neither is anything below a hidden folder of the
 /// repository that is there already and is not build output itself. Any other
 /// part than a plain name, such as `..`, fails.
 pub(super) fn rebuilt_hidden_names(above: &Path, names: &Path) -> bool {
     let mut parent = above.file_name();
-    let installed = above
-        .components()
-        .chain(names.components())
-        .any(|part| part.as_os_str().eq_ignore_ascii_case("node_modules"));
+    let installed = above.components().chain(names.components()).any(|part| {
+        INSTALLED_PACKAGES
+            .iter()
+            .any(|folder| part.as_os_str().eq_ignore_ascii_case(folder))
+    });
     let hidden_above = above
         .ancestors()
         .take_while(|folder| !folder.join(".git").exists())

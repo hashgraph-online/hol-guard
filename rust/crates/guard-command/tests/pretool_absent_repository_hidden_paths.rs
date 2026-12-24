@@ -232,6 +232,10 @@ fn a_missing_language_tool_folder_in_a_repository_is_allowed() {
             (format!("ls -d {sib}/node_modules/left-pad/.venv"), false),
             (format!("ls -d {sib}/node_modules/absent/.venv"), false),
             (format!("ls -d {sib}/NODE_MODULES/.venv"), false),
+            (
+                format!("ls -d {sib}/.venv/lib/python3.12/site-packages/pkg/.pytest_cache"),
+                false,
+            ),
             (format!("ls -d {sib}/.toolstate/.venv"), false),
             (format!("ls -d {sib}/.madestate/.venv"), false),
             (format!("ls -d {sib}/.venv/.toolstate"), false),
