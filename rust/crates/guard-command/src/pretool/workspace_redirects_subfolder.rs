@@ -103,11 +103,6 @@ pub(in crate::pretool) fn contained(
             redirects,
         )
     };
-    let sandboxed = |result: &PreToolResultV1| {
-        result.reason_code == workspace_contained::REASON
-            && result.minimum_action == "sandbox-required"
-            && !result.action.sensitive_target
-    };
     let inside = PathContext {
         cwd: Some(folder.to_str()?),
         ..context
@@ -135,6 +130,14 @@ pub(in crate::pretool) fn contained(
     let whole = evaluate(&projected_payload, controls, context, false);
     super::contained_shape(command, &projected, &root)?;
     sandboxed(&whole).then_some(whole)
+}
+
+/// Whether `result` sends a command that names nothing sensitive to the
+/// workspace sandbox.
+pub(super) fn sandboxed(result: &PreToolResultV1) -> bool {
+    result.reason_code == workspace_contained::REASON
+        && result.minimum_action == "sandbox-required"
+        && !result.action.sensitive_target
 }
 
 /// Whether `projected` is one `cd <word> && ` before Python fed on standard

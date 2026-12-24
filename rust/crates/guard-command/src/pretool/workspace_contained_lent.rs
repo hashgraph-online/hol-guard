@@ -39,6 +39,8 @@ const MAX_WORDS: usize = 512;
 /// The most entries the lent folders of one command hold together. Both
 /// sandboxes search far more, so neither leaves out a folder lent here.
 const MAX_ENTRIES: usize = 8_000;
+/// The most folders one command has looked through, lent or not.
+const MAX_FOLDERS: usize = 16;
 
 /// The canonical paths `command` names that its run is lent.
 pub(crate) fn lent(
@@ -56,12 +58,20 @@ pub(crate) fn lent(
         return found;
     }
     let mut entries = MAX_ENTRIES;
+    let mut looked: Vec<&Path> = Vec::new();
     for word in words {
         let Some(path) = named(word) else {
             continue;
         };
-        if found.iter().any(|root| path.starts_with(root)) {
+        if looked.contains(&path) || found.iter().any(|root| path.starts_with(root)) {
             continue;
+        }
+        if path.is_dir() {
+            // Looking takes the time the hook has to answer in.
+            if entries == 0 || looked.len() == MAX_FOLDERS {
+                return Vec::new();
+            }
+            looked.push(path);
         }
         if let Some(path) = lendable(path, workspace, home, guard_home) {
             if path.is_dir() && !holds_nothing_private(&path, &mut entries) {

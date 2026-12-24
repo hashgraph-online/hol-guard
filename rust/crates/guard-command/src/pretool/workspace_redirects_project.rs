@@ -17,6 +17,7 @@ use serde_json::Value;
 
 use super::super::command_rewrite::payload_with_command;
 use super::super::evaluate_envelope;
+use super::subfolder::sandboxed;
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::workspace_contained::{self, entry};
 use crate::pretool::PathContext;
@@ -45,11 +46,6 @@ pub(super) fn contained(
     if named.written.is_empty() || entry::raw_shape(command, &root, Some(home)).is_none() {
         return None;
     }
-    let sandboxed = |result: &PreToolResultV1| {
-        result.reason_code == workspace_contained::REASON
-            && result.minimum_action == "sandbox-required"
-            && !result.action.sensitive_target
-    };
     let inside = PathContext {
         cwd: Some(root.to_str()?),
         ..context

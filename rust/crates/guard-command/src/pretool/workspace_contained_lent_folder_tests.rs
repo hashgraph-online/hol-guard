@@ -27,6 +27,27 @@ fn a_folder_with_a_link_that_leads_out_of_it_is_not_lent() {
     }
 }
 
+/// Looking through folders takes the time the hook has to answer in, so one
+/// command has only so many looked through, and each of them once.
+#[test]
+fn a_command_has_few_folders_looked_through() {
+    let place = place("many-folders");
+    let data = place.path("work/other/data");
+    let refused = |count: usize| {
+        (0..count)
+            .map(|index| {
+                place.file(&format!("work/other/refused{index}/.env"), "1\n");
+                format!(" HOME/work/other/refused{index}")
+            })
+            .collect::<String>()
+    };
+    let named = |before: &str| place.lent(&format!("python3 tool.py{before} HOME/work/other/data"));
+    let most = super::super::MAX_FOLDERS;
+    assert_eq!(named(&refused(most - 1)), vec![data.clone()]);
+    assert_eq!(named(&refused(1).repeat(3 * most)), vec![data]);
+    assert!(named(&refused(most)).is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn a_home_in_a_temporary_folder_lends_another_projects_folder() {
