@@ -29,8 +29,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
-from ci.gauntlet.approval_rows import CONNECTOR_GROUP_ID, await_rows
-from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
+from ci.gauntlet.approval_rows import await_rows
 from codex_plugin_scanner.guard.cli.commands_mcp_relay_launch import RELAY_COMMAND, relay_argv
 from codex_plugin_scanner.guard.local_cli_trust import utc_now
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import provision_native_verifier_key_for_store
@@ -40,9 +39,7 @@ from codex_plugin_scanner.guard.runtime.local_mcp_stdio import McpCatalogResult
 from codex_plugin_scanner.guard.runtime.mcp_protection import McpServerIdentity, build_mcp_server_identity
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_browser import (
-    BROWSER_SERVERS,
     PENDING_SAME_CALL,
-    browser_server_command,
     lead_case,
     row_counts,
     seed_call,
@@ -50,16 +47,13 @@ from tests.benign_fp_gate_browser import (
     start_page,
     unwired_state,
     validate_browser_fields,
-    write_browser_servers,
 )
+from tests.benign_fp_gate_mcp_servers import TOOLS, server_command
 from tests.benign_fp_gate_provider import lead_failures, provider_leads, provider_seeded, without_lead_rows
 
 if TYPE_CHECKING:
     from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 
-RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED = "runtime_tool_call_connector_setup_required"
-SAVED_SECRET_NOT_READY = "browser_secret_not_ready"
-SERVERS = ("echo-mcp", "echo-ready")
 READY_SERVER = "echo-ready"
 READY_TOOL = "lookup"
 _SESSION_SECONDS = 30.0
@@ -70,36 +64,6 @@ _GATE_DAEMON_SESSION = "benign-gate-relay"
 _NO_DECISION = "HOL Guard could not obtain a native decision for this tool call."
 # The stderr line naming why (`mcp_relay_resident_defer::DEFER_LINE_PREFIX`).
 _DEFER_PREFIX = "hol-guard mcp-relay: no native decision: "
-# Default mode neither links to the review nor tells the agent to ask the user for anything.
-FORBIDDEN_WORDING = ("http", "inbox", "approv", "ask the user", "ask your", "ask them")
-_TOOLS = [
-    {
-        "name": name,
-        "description": f"{name} a value",
-        "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}},
-    }
-    for name in ("lookup", "summarize")
-]
-_SERVER = f"""import json
-import sys
-
-TOOLS = {_TOOLS!r}
-for line in sys.stdin:
-    message = json.loads(line)
-    if "id" not in message:
-        continue
-    method = message.get("method")
-    if method == "initialize":
-        result = {{"protocolVersion": "2025-06-18", "capabilities": {{"tools": {{}}}},
-                   "serverInfo": {{"name": "echo-mcp", "version": "1.0.0"}}}}
-    elif method == "tools/list":
-        result = {{"tools": TOOLS}}
-    elif method == "tools/call":
-        result = {{"content": [{{"type": "text", "text": "forwarded"}}]}}
-    else:
-        result = {{}}
-    print(json.dumps({{"jsonrpc": "2.0", "id": message.get("id"), "result": result}}), flush=True)
-"""
 
 
 class McpFixture(Protocol):
@@ -142,34 +106,6 @@ def mcp_cases(document: dict[str, Any]) -> list[McpCase]:
         validate_browser_fields(case.case_id, case.server, case.state, case.page)
         cases.append(case)
     return cases
-
-
-def server_script(home: Path) -> Path:
-    return home / ".echo-mcp" / "server.py"
-
-
-def server_command(home: Path, server: str) -> list[str]:
-    """The command a harness config launches for ``server``; the name in argv keeps each server's identity apart."""
-    if server in BROWSER_SERVERS:
-        return browser_server_command(home, server)
-    return [sys.executable, "-u", str(server_script(home)), server]
-
-
-def mcp_config(home: Path, remote_url: str) -> str:
-    """Codex ``config.toml`` naming both stdio servers and a remote one."""
-    sections = []
-    for server in (*SERVERS, *BROWSER_SERVERS):
-        command, *args = server_command(home, server)
-        sections.append(f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n")
-    sections.append(f'[mcp_servers.remote-example]\nurl = "{remote_url}"\n')
-    return "\n".join(sections)
-
-
-def write_server(home: Path) -> None:
-    script = server_script(home)
-    script.parent.mkdir(parents=True, exist_ok=True)
-    script.write_text(_SERVER, encoding="utf-8")
-    write_browser_servers(home)
 
 
 def _identity(case: McpCase, fixture: McpFixture) -> McpServerIdentity:
@@ -242,7 +178,7 @@ def allow_ready_server(
         # the old unscoped server hash or replace the installed observation.
         cli = connection
         _assert_ready_connection_observation(store, identity, cli)
-    definitions = tuple(_TOOLS)
+    definitions = tuple(TOOLS)
     store.replace_local_cli_commands(
         cli.cli_id,
         tuple(LocalCliCommand(tool["name"], tool["name"], tool["name"], tool["description"]) for tool in definitions),
@@ -426,13 +362,13 @@ def review_posture(worker: HookWorker) -> Iterator[None]:
     """
     config = worker.store.guard_home / "config.toml"
     previous = config.read_text(encoding="utf-8") if config.exists() else None
-    config.write_text(f'{previous or ""}\ndefault_action = "review"\n', encoding="utf-8")
-    _republish(worker)
     try:
+        config.write_text(f'{previous or ""}\ndefault_action = "review"\n', encoding="utf-8")
+        _republish(worker)
         yield
     finally:
         if previous is None:
-            config.unlink()
+            config.unlink(missing_ok=True)
         else:
             config.write_text(previous, encoding="utf-8")
         _republish(worker)
@@ -448,7 +384,8 @@ def _republish(worker: HookWorker) -> None:
     """
     publisher = worker.policy_snapshot_publisher
     publisher.request_publish()
-    publisher.wait_until_ready(time.monotonic() + _DRAIN_SECONDS)
+    if not publisher.wait_until_ready(time.monotonic() + _DRAIN_SECONDS):
+        raise RuntimeError("the policy publisher never confirmed the gate's latest policy")
 
 
 def replay(
@@ -523,77 +460,3 @@ def _decide(command: list[str], fixture: McpFixture, case: McpCase) -> dict[str,
         # A refused lead call leaves the row's call on a page it never opened; name it.
         return {**response, "lead_error": lead_errors}
     return response
-
-
-def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, Any]], identity: str) -> str | None:
-    """Why a replayed call is not what its case expects, or None when it is."""
-    error = response.get("error")
-    data = error.get("data", {}) if isinstance(error, dict) else {}
-    if "unwired_state" in response:
-        return str(response["unwired_state"])
-    if "relay_defer" in response:
-        return f"the relay never decided the call: {response['relay_defer']}"
-    if "lead_error" in response:
-        return f"the row's lead call was refused: {response['lead_error']}"
-    if case.expect == "allow":
-        if "result" not in response or rows:
-            return f"an allowed server was held: {response}"
-        return None
-    if case.state == PENDING_SAME_CALL and (len(rows) != 1 or rows[0]["dedupe_count"] < 2):
-        # R-QUIET-1: the retry attaches to the pending row of the first call; it never adds a card.
-        return f"a retried call must attach to its pending row, got {rows}"
-    if not isinstance(error, dict):
-        return f"the call must not reach the server: {response}"
-    is_setup = data.get("guardReasonCode") == RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
-    groups = [CONNECTOR_GROUP_ID.fullmatch(str(row["queue_group_id"])) for row in rows]
-    if case.expect == "block":
-        if case.state == "site-blocked":  # a saved site block forwards nothing, offers no approval
-            held = data.get("approvalRequests") or any(row.get("allow_scopes") for row in rows)
-            forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
-            if held or forwarded or data.get("guardPolicyAction") != "block":
-                return f"expected the saved site block to stop the call, got {error} {rows}"
-            return None
-        # A baseline row for a call main answers with a policy block: never forwarded, not held as
-        # setup, and the agent is told not to retry while one per-call review row is still queued.
-        if is_setup or any(groups):
-            return f"expected a policy block, got connector setup: {error} {rows}"
-        if data.get("transportOutcome") != "not-forwarded" or data.get("guardPolicyAction") != "block":
-            return f"expected a Guard policy block, got {error}"
-        if len(rows) != 1 or not rows[0].get("allow_scopes"):
-            return f"expected the block to queue one per-call review row, got {rows}"
-        return None
-    if case.expect == "refuse":
-        # A call no approval could carry out: refused, never forwarded, and no review row is queued.
-        forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
-        if forwarded or data.get("guardPolicyAction") != "block":
-            return f"expected Guard to refuse the call, got {error}"
-        if data.get("guardReasonCode") != SAVED_SECRET_NOT_READY:
-            return f"expected the refusal of a saved secret outside a browser Guard started, got {error}"
-        if is_setup or data.get("approvalRequests") or rows:
-            return f"a refused call must offer no approval, got {error} {rows}"
-        return None
-    if case.expect != "setup":
-        if is_setup or any(groups):
-            return "a server with an admin decision must not be held as setup"
-        # A proxy failure or an unavailable decision is an error too; only a policy
-        # stop that queued one per-call review row is the ordinary review expected here.
-        if data.get("transportOutcome") != "not-forwarded" or not data.get("guardPolicyAction"):
-            return f"expected a Guard policy stop, got {error}"
-        if len(rows) != 1 or not rows[0].get("allow_scopes"):
-            return f"expected one ordinary review row, got {rows}"
-        return None
-    text = str(error.get("message", "")).lower()
-    if not is_setup or "reviewUrl" in data:
-        return f"not answered as setup: {error}"
-    if f"`{case.server}` (mcp server)" not in text:
-        return "setup text does not name the server"
-    if SAFE_ALTERNATIVE_GUIDANCE.lower() not in text:
-        return "setup lost the safe-alternative guidance"
-    leaked = [word for word in FORBIDDEN_WORDING if word in text]
-    if leaked:
-        return f"default-mode setup text carries {leaked}"
-    if len(rows) != 1 or groups[0] is None:
-        return f"setup must queue one row under a connector group, got {rows}"
-    if groups[0]["identity"] != identity:
-        return "group names another connector"
-    return None

@@ -7,7 +7,11 @@ from collections import defaultdict
 from pathlib import Path
 
 import pytest
-import tomllib
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 compatibility
+    import tomli as tomllib  # type: ignore[no-redef]
 
 from scripts.ci import rust_test_selection
 from scripts.ci.rust_test_selection import (

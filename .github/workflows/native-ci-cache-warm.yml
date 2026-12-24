@@ -111,7 +111,7 @@ jobs:
           suite: ${{ matrix.suite }}
 
   # These three jobs save the compiler state that ordinary pull requests build
-  # from. Each state is made from nothing, so files for removed code never pile
+  # from. macOS has none, because building without it is faster there. Each state is made from nothing, so files for removed code never pile
   # up, and is made again only when main's newest one is three hours old.
   pull-request-state:
     runs-on: ${{ matrix.runner }}
@@ -119,7 +119,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, macos-latest, windows-latest]
+        runner: [ubuntu-24.04, windows-latest]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
