@@ -1,5 +1,8 @@
+import os
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from tests import native_payload_facts_probe as native_payload_facts
 
@@ -38,14 +41,27 @@ def test_native_payload_facts_uses_resident_artifact_identity(monkeypatch, tmp_p
     assert seen["payload"]["_guard_hook_harness"] == "claude-code"
 
 
-def test_native_hook_facts_owner_keeps_command_and_read_identity(live_hook_root: Path) -> None:
+def test_standalone_hook_facts_client_is_not_shipped() -> None:
+    from codex_plugin_scanner.guard import native_payload_facts as shipped
+
+    assert not hasattr(shipped, "NativePayloadFacts")
+    assert not hasattr(shipped, "native_hook_facts")
+
+
+@pytest.mark.skipif(
+    not os.environ.get("HOL_GUARD_NATIVE_BINARY")
+    and os.environ.get("HOL_GUARD_NATIVE_REGRESSION") != "1"
+    and os.environ.get("HOL_GUARD_TEST_USE_INSTALLED") != "1",
+    reason="requires an explicitly configured native runtime",
+)
+@pytest.mark.usefixtures("native_hook_force")
+def test_native_hook_facts_owner_keeps_command_and_read_identity(tmp_path: Path) -> None:
     from codex_plugin_scanner.guard import native_payload_facts as shipped
     from codex_plugin_scanner.guard.native_context import ensure_resident_prerequisite
     from codex_plugin_scanner.guard.native_execution import _resident_request
 
-    assert not hasattr(shipped, "NativePayloadFacts")
-    assert not hasattr(shipped, "native_hook_facts")
-    home = live_hook_root / "guard-home"
+    # Keep the synthetic resident below the per-test teardown hook's root.
+    home = tmp_path / "guard-home"
     assert ensure_resident_prerequisite(home)
     for tool, inputs, command, launch_target in (
         ("Bash", {"command": "echo hi"}, "echo hi", "echo hi"),
