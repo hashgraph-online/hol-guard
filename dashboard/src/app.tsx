@@ -771,9 +771,9 @@ export function App() {
     await refreshStateAfterAction(requireComplete);
   }, [refreshStateAfterAction]);
 
+  // Reconnecting keeps the error state on screen until there is an answer:
+  // that state shows the progress, and a loading flash would hide it.
   const handleReconnectSession = useCallback(async () => {
-    setRuntime({ kind: "loading" });
-    setRequests({ kind: "loading" });
     const reminted = await ensureGuardDashboardSession();
     if (!reminted) {
       const message = "unauthorized (401)";
@@ -1004,9 +1004,9 @@ export function App() {
   }, [refreshStateAfterAction, requests, setResolutionMessage]);
 
   const handleRetry = useCallback(() => {
-    setRuntime({ kind: "loading" });
-    setRequests({ kind: "loading" });
-    fetchInboxState()
+    setRuntime((current) => (current.kind === "error" ? current : { kind: "loading" }));
+    setRequests((current) => (current.kind === "error" ? current : { kind: "loading" }));
+    return fetchInboxState()
       .then(({ snapshot, items }) => {
         setRuntime({ kind: "ready", snapshot });
         setRequests({ kind: "ready", items });
@@ -1034,7 +1034,7 @@ export function App() {
   const handleRepair = useCallback(async () => {
     await repairApprovalCenter();
     await new Promise<void>((resolve) => setTimeout(resolve, 1200));
-    fetchInboxState()
+    await fetchInboxState()
       .then(({ snapshot, items }) => {
         setRuntime({ kind: "ready", snapshot });
         setRequests({ kind: "ready", items });
@@ -1168,8 +1168,13 @@ export function App() {
       </>}
       homeContent={
         <Suspense fallback={<LazyFallback />}>
-          <EffectReviewsPanel approvalGate={approvalGate} />
-          <EffectPolicyPanel />
+          {/* Without Guard these can only fail; the reconnect card below speaks for all of them. */}
+          {runtime.kind === "error" ? null : (
+            <>
+              <EffectReviewsPanel approvalGate={approvalGate} />
+              <EffectPolicyPanel />
+            </>
+          )}
           <HomeWorkspace
             onOpenCigar={() => navigate("/cigar")}
             requests={requests}
@@ -1279,8 +1284,6 @@ export function App() {
           loading={<LazyFallback />}
           onReconnectSession={handleReconnectSession}
           onRefreshRuntime={refreshHubRuntime}
-          onOpenInbox={handleOpenInbox}
-          onOpenSettings={handleOpenSettings}
         >
           {(snapshot) => (
             <Suspense fallback={<LazyFallback />}>

@@ -61,20 +61,43 @@ export function repairHeadline(report: GuardRepairReport): string {
   return "Nothing needed repair.";
 }
 
-export function GuardRepairStepList({ steps }: { steps: GuardRepairStep[] }) {
-  if (steps.length === 0) return null;
+/** Steps that changed something or still need something. The rest only confirm that all is well. */
+export function repairStepMatters(step: GuardRepairStep): boolean {
+  return stepNeedsAttention(step) || !["ok", "skipped"].includes(step.status);
+}
+
+function RepairStepItems({ steps }: { steps: GuardRepairStep[] }) {
   return (
-    <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100 bg-white" aria-label="Repair steps">
+    <ul className="divide-y divide-slate-100" aria-label="Repair steps">
       {steps.map((step) => (
-        <li key={step.step} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3 py-2">
+        <li key={step.step} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-2">
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium text-brand-dark">{step.title}</p>
-            <p className="break-words text-xs text-slate-500">{step.summary}</p>
+            <p className="break-words text-xs text-slate-600">{step.summary}</p>
           </div>
           <Tag tone={repairStepTone(step)}>{repairStepLabel(step)}</Tag>
         </li>
       ))}
     </ul>
+  );
+}
+
+export function GuardRepairStepList({ steps }: { steps: GuardRepairStep[] }) {
+  if (steps.length === 0) return null;
+  const shown = steps.filter(repairStepMatters);
+  const quiet = steps.filter((step) => !repairStepMatters(step));
+  return (
+    <div>
+      {shown.length > 0 ? <RepairStepItems steps={shown} /> : null}
+      {quiet.length > 0 ? (
+        <details className="py-1">
+          <summary className="cursor-pointer text-xs font-medium text-brand-primary">
+            {quiet.length} {quiet.length === 1 ? "check needed" : "checks needed"} no repair
+          </summary>
+          <RepairStepItems steps={quiet} />
+        </details>
+      ) : null}
+    </div>
   );
 }
 

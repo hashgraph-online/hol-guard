@@ -94,7 +94,7 @@ type LayoutProps = {
   onGoHome: () => void;
   onNavigate: (pathname: string) => void;
   onOpenRequest: (requestId: string) => void;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
   onResolve: (payload: {
     requestId: string;
     action: "allow" | "block";
@@ -147,7 +147,6 @@ function renderInboxContent(props: LayoutProps): ReactNode {
     return (
       <QueueConnectionError
         message={props.requests.message}
-        approvalUrl={props.runtime.kind === "ready" ? props.runtime.snapshot.approval_center_url : null}
         requestId={props.activeRequestId}
         onRetry={props.onRetry}
         onRepair={props.onRepair}

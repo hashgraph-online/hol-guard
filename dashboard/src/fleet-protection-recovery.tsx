@@ -1,21 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  HiMiniArrowPath,
   HiMiniCheckCircle,
   HiMiniChevronDown,
   HiMiniWrenchScrewdriver,
 } from "react-icons/hi2";
 import { ActionButton } from "./approval-center-primitives";
+import { ApprovalProofModal } from "./approval-proof-modal";
 import {
-  safeCloudConnectUrl,
-  startOrRecoverCloudConnect,
-  waitForAuthorizeUrl,
-  waitForCloudConnection,
-} from "./guard-cloud-connect-flow";
-import { GuardRepairControl } from "./guard-repair-control";
-import { openPackageFirewallAuthorizeFallback } from "./package-firewall-connect-browser";
-import type {
-  GuardProtectionHealth,
-} from "./guard-types";
+  AUTOMATIC_REPAIR_DELAY_MS,
+  automaticRepairDue,
+  recordAutomaticRepair,
+  repairProofRejected,
+  repairUntilSettled,
+} from "./automatic-protection-repair";
+import { CloudPolicyRecovery, type CloudPolicyRecoveryInput } from "./cloud-policy-recovery";
+import type { GuardRepairCredentials } from "./guard-repair-api";
+import type { GuardApprovalGatePublicConfig, GuardProtectionHealth } from "./guard-types";
 import { defaultConnectHarness } from "./apps/app-catalog";
 import {
   hasRepairableProtectionGap,
@@ -30,7 +31,7 @@ import {
   actionForCheck,
   ProtectionGapItem,
   StalledRepairPanel,
-  TargetedRepairButton,
+  HarnessSettingsLink,
 } from "./fleet-protection-recovery-parts";
 import {
   activeFailedHarnesses,
@@ -42,7 +43,9 @@ import {
   resetRepairOutcomeTracker,
 } from "./protection-repair-flow";
 import type { ProtectionRepairOutcomeTracker } from "./protection-repair-flow";
+import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 
+export { cloudPolicyRecoveryHint } from "./cloud-policy-recovery";
 export { hasRepairableProtectionGap, isUnsupportedPlatformCheck } from "./protection-health";
 
 type RepairState = {
@@ -51,40 +54,10 @@ type RepairState = {
   failedHarnesses?: string[];
 };
 
-export type CloudPolicyRecoveryInput = {
-  cloudState: "local_only" | "paired_waiting" | "paired_active";
-  cloudSyncState: "healthy" | "pending" | "failed" | "degraded" | "disabled" | "stale";
-  cloudPolicySyncError?: string | null;
-  connectUrl: string;
-  dashboardUrl?: string;
+type ProofRequest = {
+  gate: GuardApprovalGatePublicConfig;
+  error: string | null;
 };
-
-type CloudPolicyRecoveryHint = {
-  actionLabel: string;
-  detail: string;
-  href: string;
-  startsOAuth: boolean;
-  title: string;
-};
-
-type CloudConnectState = {
-  authorizeUrl: string | null;
-  message: string;
-  status: "working" | "pending" | "success" | "error";
-};
-
-export function cloudPolicyRecoveryHint(input: CloudPolicyRecoveryInput): CloudPolicyRecoveryHint | null {
-  const cloudFailed = input.cloudSyncState === "failed" || Boolean(input.cloudPolicySyncError);
-  if (input.cloudState !== "local_only" && (!cloudFailed || !input.dashboardUrl)) return null;
-  return {
-    actionLabel: input.cloudState === "local_only" ? "Connect Guard Cloud" : "Open Guard Cloud",
-    detail:
-      "Local Guard remains active. Guard Cloud policy proof is separate from local repair and is not changed here.",
-    href: input.cloudState === "local_only" ? input.connectUrl : input.dashboardUrl!,
-    startsOAuth: input.cloudState === "local_only",
-    title: "Guard Cloud policy proof",
-  };
-}
 
 type FleetProtectionRecoveryProps = {
   cloudPolicy: CloudPolicyRecoveryInput;
@@ -96,31 +69,11 @@ type FleetProtectionRecoveryProps = {
   onRepairHarness?: (harness: string) => void;
 };
 
-function cloudConnectPendingMessage(hasAuthorizeUrl: boolean, opened: boolean): string {
-  if (!hasAuthorizeUrl) {
-    return "Open the secure sign-in link below. This page will update automatically.";
-  }
-  if (opened) {
-    return "Complete sign-in in the opened window. This page will update automatically.";
-  }
-  return "Your browser blocked the sign-in window. Open the secure sign-in link below.";
-}
-
-function cloudConnectButtonLabel(
-  state: CloudConnectState | null,
-  defaultLabel: string,
-): string {
-  if (state?.status === "working") return "Starting sign-in…";
-  if (state?.status === "success") return "Guard Cloud connected";
-  return defaultLabel;
-}
-
 export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   const [repairState, setRepairState] = useState<RepairState | null>(null);
-  const [cloudConnectState, setCloudConnectState] = useState<CloudConnectState | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [repairOutcomeTracker, setRepairOutcomeTracker] = useState<ProtectionRepairOutcomeTracker | null>(null);
-  const cloudConnectControllerRef = useRef<AbortController | null>(null);
+  const [proofRequest, setProofRequest] = useState<ProofRequest | null>(null);
   const gaps = props.health.checks.filter((check) => check.status !== "pass");
   const hasRepairableGaps = hasRepairableProtectionGap(gaps);
   const unsupportedGaps = gaps.filter(isUnsupportedPlatformCheck);
@@ -132,20 +85,26 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   const needsConnectedApp = remainingProtectionRepairParts(props.health).needsConnectedApp;
   const currentGapSignature = protectionGapSignature(props.health.checks);
   const repairStalled = repairOutcomeIsStalled(repairOutcomeTracker, currentGapSignature);
-  const cloudPolicyHint = cloudPolicyRecoveryHint(props.cloudPolicy);
+  // A failed check repairs on its own. An unproven one often settles by itself.
+  const repairsAutomatically = failCount > 0 && !needsConnectedApp && !repairStalled;
+  const [automaticSignature, setAutomaticSignature] = useState<string | null>(() =>
+    typeof window !== "undefined" && repairsAutomatically && automaticRepairDue(currentGapSignature)
+      ? currentGapSignature
+      : null,
+  );
+  const runningRef = useRef(false);
   const repairHarnessKey = props.repairHarnesses.join("\u0000");
   const repairHarnessList = useMemo(
     () => repairHarnessKey ? repairHarnessKey.split("\u0000") : [],
     [repairHarnessKey],
   );
-  const isActiveCloudConnect = useCallback(
-    (controller: AbortController) =>
-      cloudConnectControllerRef.current === controller && !controller.signal.aborted,
-    [],
-  );
-
-  const handleRepair = useCallback(async () => {
-    if (!hasRepairableGaps) return;
+  const handleRepair = useCallback(async (options: {
+    credentials?: GuardRepairCredentials;
+    gate?: GuardApprovalGatePublicConfig | null;
+    mayRunFullRepair: boolean;
+  }) => {
+    if (!hasRepairableGaps || runningRef.current) return;
+    runningRef.current = true;
     setRepairState({
       status: "working",
       message: hasUnsupportedGaps
@@ -153,11 +112,19 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
         : "Repairing app hooks, local runtime, local rule packs, and local integrity…",
     });
     try {
-      const message = await props.onRepairProtection(props.repairHarnesses);
+      const message = await repairUntilSettled({
+        repairProtection: () => props.onRepairProtection(props.repairHarnesses),
+        credentials: options.credentials,
+        mayRunFullRepair: options.mayRunFullRepair,
+      });
       setRepairState({ status: "success", message });
       setRepairOutcomeTracker(null);
-      setDetailsOpen(true);
     } catch (error: unknown) {
+      if (options.gate && options.credentials !== undefined && repairProofRejected(error)) {
+        setRepairState(null);
+        setProofRequest({ gate: options.gate, error: error.message });
+        return;
+      }
       const message =
         error instanceof Error
           ? error.message
@@ -179,7 +146,8 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
         failedHarnesses:
           error instanceof ProtectionRepairFlowError ? error.failedHarnesses : undefined,
       });
-      setDetailsOpen(true);
+    } finally {
+      runningRef.current = false;
     }
   }, [
     hasRepairableGaps,
@@ -189,96 +157,73 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
     props.repairHarnesses,
   ]);
   const connectHarness = props.connectHarness ?? defaultConnectHarness(props.repairHarness, props.repairHarnesses);
+  const startRepair = useCallback(async () => {
+    let gate: GuardApprovalGatePublicConfig | null = null;
+    let gateKnown = true;
+    try {
+      gate = await fetchResolvedApprovalGate();
+    } catch {
+      gateKnown = false;
+    }
+    if (gate?.enabled) {
+      setProofRequest({ gate, error: null });
+      return;
+    }
+    await handleRepair({ mayRunFullRepair: gateKnown });
+  }, [handleRepair]);
   const handleRepairClick = useCallback(() => {
     if (needsConnectedApp && props.onRepairHarness) {
       props.onRepairHarness(connectHarness);
       return;
     }
-    void handleRepair();
-  }, [connectHarness, handleRepair, needsConnectedApp, props.onRepairHarness]);
+    void startRepair();
+  }, [connectHarness, needsConnectedApp, props.onRepairHarness, startRepair]);
+  const handleProofConfirm = useCallback((credentials: GuardRepairCredentials) => {
+    if (proofRequest === null) return;
+    const { gate } = proofRequest;
+    setProofRequest(null);
+    void handleRepair({ credentials, gate, mayRunFullRepair: true });
+  }, [handleRepair, proofRequest]);
+  const handleProofCancel = useCallback(() => setProofRequest(null), []);
+
+  const handleRepairRef = useRef(handleRepair);
+  handleRepairRef.current = handleRepair;
+  const idle = repairState === null && proofRequest === null;
+  useEffect(() => {
+    if (!repairsAutomatically || !idle || !automaticRepairDue(currentGapSignature)) {
+      setAutomaticSignature(null);
+      return undefined;
+    }
+    setAutomaticSignature(currentGapSignature);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Someone who protects Guard with an approval gate decides when it changes.
+    // The same holds when Guard cannot say whether there is a gate.
+    void fetchResolvedApprovalGate()
+      .then((gate) => {
+        if (cancelled) return;
+        if (gate?.enabled) {
+          setAutomaticSignature(null);
+          return;
+        }
+        timer = setTimeout(() => {
+          recordAutomaticRepair(currentGapSignature);
+          setAutomaticSignature(null);
+          void handleRepairRef.current({ mayRunFullRepair: true });
+        }, AUTOMATIC_REPAIR_DELAY_MS);
+      })
+      .catch(() => {
+        if (!cancelled) setAutomaticSignature(null);
+      });
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [currentGapSignature, idle, repairsAutomatically]);
+
   const handleDetailsToggle = useCallback(() => {
     setDetailsOpen((open) => !open);
   }, []);
-  const handleCloudConnect = useCallback(async () => {
-    cloudConnectControllerRef.current?.abort();
-    const controller = new AbortController();
-    cloudConnectControllerRef.current = controller;
-    setCloudConnectState({
-      authorizeUrl: null,
-      message: "Starting secure Guard Cloud sign-in…",
-      status: "working",
-    });
-    try {
-      const status = await waitForAuthorizeUrl(
-        await startOrRecoverCloudConnect(controller.signal),
-        controller.signal,
-      );
-      if (!isActiveCloudConnect(controller)) return;
-      if (!status.connect_required) {
-        setCloudConnectState({
-          authorizeUrl: null,
-          message: "Guard Cloud is connected.",
-          status: "success",
-        });
-        return;
-      }
-      const flow = status.connect_flow;
-      const authorizeUrl = safeCloudConnectUrl(flow?.authorize_url);
-      if (!flow || !authorizeUrl) {
-        throw new Error(
-          flow?.detail || "Guard could not generate a secure sign-in link. Try again.",
-        );
-      }
-      const opened = openPackageFirewallAuthorizeFallback(authorizeUrl, flow.browser_opened);
-      if (!isActiveCloudConnect(controller)) return;
-      setCloudConnectState({
-        authorizeUrl,
-        message: cloudConnectPendingMessage(true, opened),
-        status: "pending",
-      });
-      const connectedStatus = await waitForCloudConnection(status, {
-        signal: controller.signal,
-      });
-      if (!isActiveCloudConnect(controller)) return;
-      if (!connectedStatus.connect_required) {
-        setCloudConnectState({
-          authorizeUrl: null,
-          message: "Guard Cloud is connected.",
-          status: "success",
-        });
-        return;
-      }
-      const detail = connectedStatus.connect_flow?.detail;
-      const nextAuthorizeUrl = safeCloudConnectUrl(connectedStatus.connect_flow?.authorize_url);
-      setCloudConnectState({
-        authorizeUrl: nextAuthorizeUrl ?? authorizeUrl,
-        message:
-          connectedStatus.connect_flow?.state === "failed"
-            ? detail || "Guard Cloud sign-in could not finish. Try again."
-            : "Automatic checking stopped before sign-in finished. Complete sign-in, then try again.",
-        status: connectedStatus.connect_flow?.state === "failed" ? "error" : "pending",
-      });
-    } catch (error: unknown) {
-      if (!isActiveCloudConnect(controller)) return;
-      setCloudConnectState({
-        authorizeUrl: null,
-        message: error instanceof Error ? error.message : "Guard could not start sign-in. Try again.",
-        status: "error",
-      });
-    }
-  }, [isActiveCloudConnect]);
-  const handleCloudConnectClick = useCallback(() => {
-    void handleCloudConnect();
-  }, [handleCloudConnect]);
-
-  useEffect(() => {
-    cloudConnectControllerRef.current?.abort();
-    cloudConnectControllerRef.current = null;
-    setCloudConnectState(null);
-  }, [props.cloudPolicy.cloudState, props.cloudPolicy.connectUrl]);
-
-  useEffect(() => () => cloudConnectControllerRef.current?.abort(), []);
-
   useEffect(() => {
     setRepairState((state) => {
       if (state?.status !== "error" || !state.failedHarnesses) return state;
@@ -293,29 +238,31 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
   }, [currentGapSignature]);
 
   if (gaps.length === 0) return null;
-  const working = repairState?.status === "working";
-  const cloudConnectDisabled = ["working", "success"].includes(
-    cloudConnectState?.status ?? "",
-  );
-  const cloudConnectMessageClassName =
-    cloudConnectState?.status === "error" ? "text-sm text-red-600" : "text-sm text-slate-600";
-  let targetedRepairHarnesses: string[] = [];
-  if (repairState?.status === "error") {
-    targetedRepairHarnesses = repairState.failedHarnesses ?? [];
-  } else if (hasRepairableGaps) {
-    targetedRepairHarnesses = repairHarnessList;
-  }
-  const showTargetedRepairActions =
-    !repairStalled
-    && hasRepairableGaps
-    && targetedRepairHarnesses.length > 0
-    && Boolean(props.onRepairHarness);
+  const working = repairState?.status === "working" || automaticSignature === currentGapSignature;
+  const failedHarnesses = repairState?.status === "error" ? repairState.failedHarnesses ?? [] : [];
   const onRepairHarness = props.onRepairHarness;
   let recoveryHeading = "Restore local protection";
   if (unsupportedOnly) {
     recoveryHeading = "Containment unavailable on this platform";
   } else if (hasUnsupportedGaps) {
     recoveryHeading = "Repair supported protection";
+  }
+  if (working) recoveryHeading = "Guard is repairing itself";
+  let summary = recoverySummary(
+    failCount,
+    unknownCount,
+    needsConnectedApp,
+    repairableGaps
+      .filter((check) => check.status === "fail")
+      .map((check) => actionForCheck(check, props.repairHarness).label),
+    unsupportedGaps.length,
+  );
+  if (unsupportedOnly) {
+    summary = "Containment controls are unavailable on this platform. Guard remains fail-closed; no repair is available.";
+  } else if (working) {
+    summary = "You don't need to do anything. Guard repairs and rechecks every local protection layer.";
+  } else if (repairState && !repairStalled) {
+    summary = repairState.message;
   }
 
   return (
@@ -324,103 +271,36 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
       className="border-y border-brand-attention/20 bg-brand-attention/[0.04] px-4 py-4 sm:px-5"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
+        <div className="min-w-0" aria-live="polite">
           <div className="flex items-center gap-2">
-            <HiMiniWrenchScrewdriver
-              className="h-4 w-4 shrink-0 text-brand-attention"
-              aria-hidden="true"
-            />
+            {working ? (
+              <HiMiniArrowPath
+                className="h-4 w-4 shrink-0 animate-spin text-brand-blue motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : repairState?.status === "success" ? (
+              <HiMiniCheckCircle className="h-4 w-4 shrink-0 text-emerald-500" aria-hidden="true" />
+            ) : (
+              <HiMiniWrenchScrewdriver className="h-4 w-4 shrink-0 text-brand-attention" aria-hidden="true" />
+            )}
             <h2 className="text-sm font-semibold text-brand-dark">
               {recoveryHeading}
             </h2>
           </div>
-          <p className="mt-1 text-sm text-slate-600">
-            {unsupportedOnly
-              ? "Containment controls are unavailable on this platform. Guard remains fail-closed; no repair is available."
-              : recoverySummary(
-                  failCount,
-                  unknownCount,
-                  needsConnectedApp,
-                  repairableGaps
-                    .filter((check) => check.status === "fail")
-                    .map((check) => actionForCheck(check, props.repairHarness).label),
-                  unsupportedGaps.length,
-                )}
-          </p>
+          {repairStalled && !working ? null : <p className="mt-1 max-w-3xl text-sm text-slate-600">{summary}</p>}
         </div>
-        {hasRepairableGaps && !repairStalled ? (
-          <ActionButton onClick={handleRepairClick} disabled={working}>
+        {hasRepairableGaps && !repairStalled && !working ? (
+          <ActionButton onClick={handleRepairClick}>
             {repairButtonLabel(repairState, needsConnectedApp, hasUnsupportedGaps)}
           </ActionButton>
         ) : null}
       </div>
-      {cloudPolicyHint ? (
-        <div className="mt-3 border-t border-slate-200 pt-3 text-sm text-slate-600">
-          <p className="font-medium text-brand-dark">{cloudPolicyHint.title}</p>
-          <p className="mt-1">{cloudPolicyHint.detail}</p>
-          {cloudPolicyHint.startsOAuth ? (
-            <div className="mt-2 flex flex-wrap items-center gap-3">
-              <ActionButton
-                onClick={handleCloudConnectClick}
-                disabled={cloudConnectDisabled}
-                variant="outline"
-              >
-                {cloudConnectButtonLabel(cloudConnectState, cloudPolicyHint.actionLabel)}
-              </ActionButton>
-              {cloudConnectState?.authorizeUrl ? (
-                <ActionButton href={cloudConnectState.authorizeUrl} variant="quiet">
-                  Open secure sign-in
-                </ActionButton>
-              ) : null}
-              {cloudConnectState ? (
-                <p className={cloudConnectMessageClassName} role="status">
-                  {cloudConnectState.message}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <ActionButton href={cloudPolicyHint.href} variant="outline" className="mt-2">
-              {cloudPolicyHint.actionLabel}
-            </ActionButton>
-          )}
-        </div>
-      ) : null}
-      {repairStalled ? (
+      {repairStalled && !working ? (
         <StalledRepairPanel
           tracker={repairOutcomeTracker}
           repairableGaps={repairableGaps}
           repairHarness={props.repairHarness}
         />
-      ) : null}
-      {!repairStalled && repairState && hasRepairableGaps ? (
-        <p
-          className={`mt-3 flex items-start gap-2 text-sm ${repairState.status === "error" ? "text-red-600" : "text-slate-600"}`}
-          aria-live="polite"
-        >
-          {repairState.status === "success" ? (
-            <HiMiniCheckCircle
-              className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500"
-              aria-hidden="true"
-            />
-          ) : null}
-          {repairState.message}
-        </p>
-      ) : null}
-      {showTargetedRepairActions && onRepairHarness ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {Array.from(new Set(targetedRepairHarnesses)).map((harness) => (
-            <TargetedRepairButton
-              key={harness}
-              harness={harness}
-              onRepair={onRepairHarness}
-            />
-          ))}
-        </div>
-      ) : null}
-      {hasRepairableGaps && repairableGaps.some((check) => check.check_id === "harness_hooks") ? (
-        <div className="mt-3 border-t border-slate-200 pt-3" id="guard-repair-banner">
-          <GuardRepairControl description="Hooks timing out or an app stuck blocked? Repair Guard restarts what is stuck, clears stale state, and reinstalls broken hooks." />
-        </div>
       ) : null}
       <button
         type="button"
@@ -435,15 +315,36 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
         />
       </button>
       {detailsOpen ? (
-        <ul className="mt-2 border-t border-brand-attention/10">
-          {gaps.map((check) => (
-            <ProtectionGapItem
-              key={check.check_id}
-              action={actionForCheck(check, props.repairHarness)}
-              check={check}
-            />
-          ))}
-        </ul>
+        <div className="mt-2">
+          <ul className="border-t border-brand-attention/10">
+            {gaps.map((check) => (
+              <ProtectionGapItem
+                key={check.check_id}
+                action={actionForCheck(check, props.repairHarness)}
+                check={check}
+              />
+            ))}
+          </ul>
+          {onRepairHarness && !working && failedHarnesses.length > 0 ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 pb-3">
+              {failedHarnesses.map((harness) => (
+                <HarnessSettingsLink key={harness} harness={harness} onOpen={onRepairHarness} />
+              ))}
+            </div>
+          ) : null}
+          <CloudPolicyRecovery cloudPolicy={props.cloudPolicy} />
+        </div>
+      ) : null}
+      {proofRequest ? (
+        <ApprovalProofModal
+          title="Repair Guard"
+          detail="Enter local approval proof before Guard repairs its daemon, hooks, and stale local state."
+          confirmLabel="Repair Guard"
+          approvalGate={proofRequest.gate}
+          error={proofRequest.error}
+          onCancel={handleProofCancel}
+          onConfirm={handleProofConfirm}
+        />
       ) : null}
     </section>
   );

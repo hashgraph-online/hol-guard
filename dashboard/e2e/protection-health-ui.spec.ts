@@ -222,7 +222,8 @@ test("failed protection checks still render as degraded", async ({ page }, testI
   await page.goto(`/protect?${DAEMON}`);
   await expect(page.getByRole("heading", { name: "App protection is degraded" })).toBeVisible();
   await expect(page.getByLabel("Protection status").getByText("Degraded", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Repair protection" })).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Guard is repairing itself" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Repair protection" })).toHaveCount(0);
 
   await page.goto(`/apps/codex?tab=settings&${DAEMON}`);
   await expect(page.getByRole("heading", { name: "Codex protection is degraded" })).toBeVisible();
@@ -238,19 +239,24 @@ test("degraded protection copy remains visible on mobile", async ({ page }, test
   await page.screenshot({ path: testInfo.outputPath("protection-health-mobile.png"), fullPage: true });
 });
 
-test("one inline action repairs failed protection checks without leaving Protect", async ({ page }) => {
+test("failed protection checks repair themselves without leaving Protect", async ({ page }) => {
   const snapshot = snapshotForState("partial");
   snapshot.protection_health.checks = snapshot.protection_health.checks.map((check) =>
     check.check_id === "rule_packs" ? { ...check, status: "fail" as const } : check
   );
   await mountProtectionFixture(page, snapshot);
+  const repairs: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/protection/repair")) repairs.push(request.method());
+  });
   await page.goto(`/protect?${DAEMON}`);
 
-  await page.getByRole("button", { name: "Repair protection" }).click();
-
+  await expect(page.getByRole("heading", { name: "Guard is repairing itself" })).toBeVisible();
+  await expect.poll(() => repairs.length).toBeGreaterThan(0);
   await expect(page).toHaveURL(/\/protect/);
   await expect(page.getByRole("heading", { name: "App protection is degraded" })).toBeVisible();
   await expect(page.getByText("Command evidence still needs repair.")).toBeVisible();
+  await page.getByRole("button", { name: "View repair details" }).click();
   await expect(page.getByText("Guard attempts evidence-store recovery during repair.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Open diagnostics" })).toHaveCount(0);
   await expect(page.locator("#protection-recovery").getByRole("link", { name: /settings/i })).toHaveCount(0);
