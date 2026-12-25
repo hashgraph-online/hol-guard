@@ -7460,6 +7460,10 @@
      }
     ]
    },
+   "omp-native-loops-read-a-commit-kept-before-them": {
+    "expectation": "allow",
+    "sha256": "73947fa692b283a58593b884c89c3242b9377a979b46052fbabcc63470c0cf2e"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"

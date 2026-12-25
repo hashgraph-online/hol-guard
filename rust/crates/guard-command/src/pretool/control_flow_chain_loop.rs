@@ -17,6 +17,9 @@
 use super::super::for_loop_unroll::unroll_in_list;
 use super::next_construct;
 
+#[path = "control_flow_chain_kept.rs"]
+mod kept;
+
 const MAX_SPLICED_BYTES: usize = crate::MAX_COMMAND_BYTES;
 
 /// Write each `NAME=literal` in `before` into `$NAME` / `${NAME}` in `construct`.
@@ -26,14 +29,18 @@ const MAX_SPLICED_BYTES: usize = crate::MAX_COMMAND_BYTES;
 /// older literal and judge a different path from the one the shell opens.
 /// The loop's own name is not written in: `for M in ...` rebinds `M`.
 fn plain_assignments(before: &str, construct: &str) -> String {
-    // A comment, another line, or a quote can hide a separator or a value.
-    if before.contains(['#', '\n', '\'', '"', '`', '\\']) {
+    // A comment, or a quote around a separator, can hide a value.
+    if before.contains(['#', '\'', '`', '\\']) {
         return construct.to_owned();
     }
     let iterator = loop_name(construct);
     let mut bound = Vec::<(String, String)>::new();
-    for piece in before.split(';') {
-        let piece = piece.trim().trim_end_matches('&').trim();
+    // Past an `&&` inside the list a lookup that failed leaves the next name
+    // unset, so only the one that joins the loop itself is taken off.
+    let before = before.trim_end();
+    let before = before.strip_suffix("&&").unwrap_or(before);
+    for piece in before.split([';', '\n']) {
+        let piece = piece.trim();
         if piece.is_empty() {
             continue;
         }
@@ -41,6 +48,11 @@ fn plain_assignments(before: &str, construct: &str) -> String {
             return construct.to_owned();
         };
         let name = name.trim();
+        // The shell holds a command's output here, not an earlier literal.
+        if plain_name(name) && kept::is_masked(value) {
+            bound.retain(|(existing, _)| existing != name);
+            continue;
+        }
         if !plain_name(name) || value != value.trim() || !literal_value(value) {
             return construct.to_owned();
         }
@@ -278,14 +290,36 @@ pub(in crate::pretool) fn spliced_loops(command: &str, home_dir: Option<&str>) -
     let mut rest = command.trim();
     let mut out = String::new();
     let mut spliced_any = false;
-    while let Some(start) = next_construct(rest, "for")? {
+    // Names an earlier step of the list keeps a command's output in.
+    let mut kept = Vec::<String>::new();
+    loop {
+        let (masked, names) = kept::masked(rest);
+        let Some(start) = next_construct(&masked, "for")? else {
+            break;
+        };
         let (before, construct) = rest.split_at(start);
+        kept.extend(
+            names
+                .into_iter()
+                .filter(|(at, _)| *at < start)
+                .map(|(_, name)| name),
+        );
+        // A read after the loop would find the loop's last word, not the
+        // output the written-out list still shows in front of it.
+        if loop_name(construct).is_some_and(|name| kept.iter().any(|kept| kept == name)) {
+            return None;
+        }
+        // Beside an interpreter the output may be, or name, the program that
+        // runs, so that list keeps the answer it has with the loop unread.
+        if !kept.is_empty() && !crate::native_command_controls::interpreter_free(construct) {
+            return None;
+        }
         let joined = before.trim_end();
         let gated = joined.ends_with("&&") || joined.ends_with("||");
         // `M=docs; for f in $M/notes.md` is the loop written over `docs/notes.md`.
         // Only a literal assignment is written in, and only into this loop.
-        let rewritten = plain_assignments(before, construct);
-        let (unrolled, tail) = unroll_in_list(&rewritten, home_dir, gated)?;
+        let rewritten = plain_assignments(&masked[..start], construct);
+        let (unrolled, tail) = unroll_in_list(&rewritten, home_dir, gated, &kept)?;
         let tail = construct
             .get(construct.len().saturating_sub(tail.len())..)
             .filter(|original| *original == tail)?;
