@@ -8,6 +8,10 @@ use super::{CONTROL_WORDS, MAX_BODY_BYTES};
 mod binding;
 #[path = "for_loop_unroll_capture.rs"]
 pub(super) mod capture;
+#[path = "for_loop_unroll_literal.rs"]
+mod literal;
+#[path = "for_loop_unroll_subscript.rs"]
+mod subscript;
 #[path = "for_loop_unroll_substitution.rs"]
 mod substitution;
 
@@ -99,6 +103,8 @@ fn body_items_at<'a>(
     let mut open_loops = 0usize;
     // Names an earlier item keeps a command's output in; see [`capture`].
     let mut captured: Vec<String> = Vec::new();
+    // Names an earlier item gave a plain value; see [`literal`].
+    let mut values = literal::Values::reading(depth == 0 && mode == Mode::Substitute, name);
     let mut i = 0;
     if chars.last().map_or(0, |(index, _)| *index) > MAX_BODY_BYTES {
         return None;
@@ -167,6 +173,8 @@ fn body_items_at<'a>(
                     {
                         open_loops += 1;
                     }
+                    let joined = items.last().is_some_and(|last| last.1 != "; ");
+                    values.follow(&trimmed, joined, &captured)?;
                     items.push((trimmed, separator));
                 }
                 item.clear();
@@ -341,6 +349,7 @@ fn body_items_at<'a>(
                                 other => other,
                             };
                             let kept = capture::readable(&item, &captured);
+                            let kept = (kept, &values, true);
                             item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                         }
                         other => item.push(other),
@@ -361,6 +370,7 @@ fn body_items_at<'a>(
                     &mut captured,
                 )? {
                     let kept = capture::readable(&item, &captured);
+                    let kept = (kept, &values, false);
                     item.push_str(&reference(&chars, &mut i, name, position, mode, kept)?);
                 }
                 at_word_start = false;
@@ -405,17 +415,23 @@ pub(crate) fn rebinds(item: &str, name: &str) -> bool {
     let found = (
         binding::holds_a_binding_word(item),
         binding::rewritten(item),
+        subscript::reads_an_element(item),
     );
     may_rebind(item, name, found) || may_rebind(&unquoted(item), name, found)
 }
 
 /// A bare `NAME` only binds where something in the same item can bind a name:
 /// the word is an assignment, a builtin that takes a name is there, or the
-/// item opens an arithmetic command, which assigns without an `=` sign. A
-/// name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
-fn may_rebind(text: &str, name: &str, (binding_word, rewritten): (bool, bool)) -> bool {
+/// item opens an arithmetic command, which assigns without an `=` sign. An
+/// array subscript is arithmetic too, so `test -v a[n=6]` sets `n`. A name the item merely talks about, as in `echo "pkg: $pkg"`, binds nothing.
+fn may_rebind(
+    text: &str,
+    name: &str,
+    (binding_word, rewritten, element): (bool, bool, bool),
+) -> bool {
     let assigns = || binding::assigns(text, name, rewritten);
     names_a_target(text, name) && (assigns() || binding_word || text.contains("(("))
+        || element && (subscript::sets(text, name) || subscript::sets(text, "IFS"))
 }
 
 /// The word the shell builds once it removes the quoting, which is the text
@@ -535,7 +551,7 @@ fn reference(
     name: &str,
     position: Position,
     mode: Mode,
-    captured: &[String],
+    (captured, values, quoted): (&[String], &literal::Values, bool),
 ) -> Option<String> {
     match position {
         Position::Argument => {}
@@ -587,7 +603,15 @@ fn reference(
             format!("${ident}")
         });
     }
+    if !braced && subscript::reads_past_the_name(chars, *i) {
+        return None;
+    }
     if ident != name {
+        // Inside double quotes a `>` is text, so nothing after the read counts.
+        let rest = if quoted { &[] } else { &chars[*i..] };
+        if let Some(value) = values.read(&ident, rest.iter().map(|(_, c)| *c)) {
+            return Some(value.to_owned());
+        }
         return capture::read(&ident, braced, position == Position::Argument, captured);
     }
     // Once the braces come off, `${name}` glued to a word character spells a
@@ -959,7 +983,7 @@ pub(crate) fn reads_the_variable(item: &str) -> bool {
 }
 
 pub(crate) fn substitute(item: &str, word: &str) -> Option<String> {
-    if !(stages_are_plain(item) || capture::standalone(item)) {
+    if !(stages_are_plain(item) || capture::standalone(item) || literal::standalone(item)) {
         return None;
     }
     if word.contains('\'') {
