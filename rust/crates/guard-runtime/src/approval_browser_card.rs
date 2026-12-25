@@ -115,7 +115,7 @@ fn holds_redaction(value: &Value) -> bool {
 }
 
 /// The user-facing name of a harness id, as the approval copy names it.
-fn agent_name(harness: &str) -> &'static str {
+pub(crate) fn agent_name(harness: &str) -> &'static str {
     match harness {
         "claude-code" => "Claude Code",
         "codex" => "Codex",

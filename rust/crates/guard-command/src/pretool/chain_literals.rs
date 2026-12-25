@@ -264,6 +264,9 @@ fn project(
         return raw;
     }
     let projected = evaluate(&projected_payload);
+    let projected = launch::as_a_list(projected, &substituted, |list| {
+        evaluate(&super::payload_with_command(payload, &command, list))
+    });
     match projected.minimum_action.as_str() {
         "allow" | "warn" | "block" => projected,
         "sandbox-required" if launches_as_judged(&projected, &command, context) => projected,

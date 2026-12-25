@@ -65,5 +65,6 @@ pub(super) fn launch(
         python_path: None,
         cargo: None,
         go: None,
+        python: None,
     }))
 }

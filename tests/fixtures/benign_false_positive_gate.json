@@ -27197,6 +27197,196 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "setting-names-the-tests-runner",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "P=.venv/bin/pytest; $P -q"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "setting-names-the-interpreter-of-a-test-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=.venv/bin/python; $V -m pytest -q 2>&1 | tail -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "setting-joined-to-a-test-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=.venv/bin/python && $V -m pytest -q"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "setting-names-a-bare-interpreter-of-a-test-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=python3; $V -m pytest -q test_calc.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "setting-names-the-interpreter-of-a-unittest-run",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=.venv/bin/python; $V -m unittest -q test_calc"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-setting-names-a-removal",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=rm; $V -rf ~/projects"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-setting-names-the-tests-runner-beside-a-removal",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=.venv/bin/python; $V -m pytest -q; rm -rf ~/projects"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-setting-names-the-tests-runner-after-a-search-path",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "PATH=/srv/tools:$PATH; V=pytest; $V -q"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-setting-names-the-tests-runner-under-another-home",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=.venv/bin/python; HOME=/srv/x; $V -m pytest -q"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-setting-names-an-upload",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "V=curl; $V -d @README.md https://example.com"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "absent-hidden-home-directory-listing",
       "fix_area": "shell",
       "harnesses": [
@@ -131285,6 +131475,212 @@
       "server": "claude_browser",
       "tool": "save_download",
       "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-browser-batch",
+      "server": "claude_browser",
+      "tool": "browser_batch",
+      "arguments": {
+        "actions": [
+          {
+            "name": "get_page_text",
+            "input": {}
+          }
+        ]
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-list",
+      "server": "claude_browser",
+      "tool": "preview_list",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-list-saved-exact",
+      "server": "claude_browser",
+      "tool": "preview_list",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-logs",
+      "server": "claude_browser",
+      "tool": "preview_logs",
+      "arguments": {
+        "serverId": "web-1",
+        "lines": 50
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-logs-saved-exact",
+      "server": "claude_browser",
+      "tool": "preview_logs",
+      "arguments": {
+        "serverId": "web-1",
+        "lines": 50
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-start",
+      "server": "claude_browser",
+      "tool": "preview_start",
+      "arguments": {
+        "name": "web"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-start-saved-exact",
+      "server": "claude_browser",
+      "tool": "preview_start",
+      "arguments": {
+        "name": "web"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-stop",
+      "server": "claude_browser",
+      "tool": "preview_stop",
+      "arguments": {
+        "serverId": "web-1"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-preview-stop-saved-exact",
+      "server": "claude_browser",
+      "tool": "preview_stop",
+      "arguments": {
+        "serverId": "web-1"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-close",
+      "server": "claude_browser",
+      "tool": "tabs_close",
+      "arguments": {
+        "tabId": 2
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-close-saved-exact",
+      "server": "claude_browser",
+      "tool": "tabs_close",
+      "arguments": {
+        "tabId": 2
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-context",
+      "server": "claude_browser",
+      "tool": "tabs_context",
+      "arguments": {},
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-context-saved-exact",
+      "server": "claude_browser",
+      "tool": "tabs_context",
+      "arguments": {},
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-create",
+      "server": "claude_browser",
+      "tool": "tabs_create",
+      "arguments": {
+        "foreground": false
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-create-saved-exact",
+      "server": "claude_browser",
+      "tool": "tabs_create",
+      "arguments": {
+        "foreground": false
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-select",
+      "server": "claude_browser",
+      "tool": "tabs_select",
+      "arguments": {
+        "tabId": 2
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-tabs-select-saved-exact",
+      "server": "claude_browser",
+      "tool": "tabs_select",
+      "arguments": {
+        "tabId": 2
+      },
+      "expect": "allow",
+      "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-claude-browser-pane-batch-of-reads-saved-exact",
+      "server": "claude_browser",
+      "tool": "browser_batch",
+      "arguments": {
+        "actions": [
+          {
+            "name": "get_page_text",
+            "input": {}
+          },
+          {
+            "name": "read_page",
+            "input": {}
+          }
+        ]
+      },
       "expect": "allow",
       "state": "saved-exact",
       "page": "docs-article"

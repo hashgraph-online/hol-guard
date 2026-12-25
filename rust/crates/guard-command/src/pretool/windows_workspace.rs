@@ -100,16 +100,17 @@ pub enum Program {
     },
     /// `python3 [-u] [-I] [-S] <script>.py`: one Python script of the workspace,
     /// started by the path `script` names from the run's directory. Only
-    /// [`split_boxed`] reads arguments after it. The interpreter is an
-    /// all-users Python found on `PATH`, started on the private copy of the
-    /// root, so the script runs the same file the hook judged.
+    /// [`split_boxed`] reads arguments after it. The interpreter is the
+    /// first Python on `PATH`: an all-users one, or a copy of a complete
+    /// per-user one. It starts on the private copy of the root, so the script
+    /// runs the same file the hook judged.
     PythonScript {
         interpreter: String,
         runtime_arguments: Vec<String>,
         script: String,
     },
     /// `python3 [-u] [-I] [-S] -m unittest ...`: the standard library test
-    /// runner, started by the same all-users Python on the private copy. The
+    /// runner, started by the same Python on the private copy. The
     /// run's directory comes first on the import path, so a `unittest` of the
     /// workspace would shadow it; that is the same workspace code a script
     /// step starts, and it runs in the same sandbox. No other module is read.
@@ -1423,6 +1424,9 @@ fn enter(
     (directory.is_dir() && within(&directory, root)).then_some((directory, announce))
 }
 
+#[path = "windows_workspace_admitted.rs"]
+mod admitted_list;
+pub use admitted_list::{admitted, Admitted};
 #[path = "windows_workspace_cargo.rs"]
 pub mod cargo_step;
 #[path = "windows_workspace_go.rs"]

@@ -554,6 +554,7 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 85 | Upstream driver adds or renames tools | Code | a daily job fails when a profile and the driver's tools differ; the Browser area lists tools Guard has not typed; such a tool keeps asking | D5 |
 | 86 | Firefox or WebKit: no protocol layer | Code | the Browser area says "Protocol protection: not available for this browser"; the tool rules stay strict by profile mode | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
+| 88 | Several browser steps sent in one call | Live | `browser-blocked-batch-hides-script`; each step in the list is judged by its own rules, and the call takes the strictest answer | SBP-T010 |
 
 Totals: 87 cases. 30 live, 29 code only, 28 gaps.
 ## 13. Architecture and overlap

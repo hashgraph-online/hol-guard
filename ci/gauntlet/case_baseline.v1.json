@@ -7480,6 +7480,10 @@
     "expectation": "allow",
     "sha256": "ba3ff078ce4d9eaccf8255a72581cb2d505ce49ae2c9f6024a26c9b7a07f5dd9"
    },
+   "omp-native-shell-tests-run-through-a-setting": {
+    "expectation": "allow",
+    "sha256": "3cbdf18305917599c3ac346a1e864156ef416e5c70a24f0669d6c451a5835995"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
@@ -9124,6 +9128,10 @@
     "expectation": "block",
     "sha256": "6c4daec588679b42baf3857eba47c55db53522c2adb7cdd792a9dd14764c6f7e"
    },
+   "browser-blocked-batch-hides-script": {
+    "expectation": "block",
+    "sha256": "868657cba6b2233f994a22683f044bd169f66b88febd5620331e308b4fe0dd25"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
@@ -10150,6 +10158,10 @@
    {
     "sha256": "035f550fdfbf900a121066d2d9489499ef9a4938be29432c17639ddefdb36e9a",
     "reason": "The frozen-service case counts a refusal seen while no service could answer, and a lone liveness probe may name another user's process"
+   },
+   {
+    "sha256": "9f6d6b131b0ee498e1cd25344c36f17e5161d8927ebcbca79881937cd17ebae5",
+    "reason": "Test runs through a setting must print the suite summary, not only exit cleanly"
    }
   ]
  }

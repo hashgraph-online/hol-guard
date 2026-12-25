@@ -44,6 +44,25 @@ def print_connector_setup_line(console: Console, payload: dict[str, object]) -> 
         console.print(f"[bold yellow]{escape(line)}[/bold yellow]")
 
 
+def print_browser_protection(console: Console, payload: dict[str, object]) -> None:
+    """Print the native browser status: the one line, then a line for each browser."""
+    if "browser_protection" not in payload:
+        return
+    status = payload["browser_protection"]
+    if not isinstance(status, dict) or not isinstance(status.get("headline"), str):
+        # No answer is never shown as protection, and never left out.
+        console.print("[yellow]Guard could not check browser protection. Run `hol-guard doctor`.[/yellow]")
+        return
+    if status.get("state") == "none":
+        return
+    style = "yellow" if status.get("state") in {"attention", "stopped"} else "bold"
+    console.print(f"[{style}]{escape(status['headline'])}[/{style}]")
+    lines = status.get("lines")
+    if isinstance(lines, list):
+        for line in lines:
+            console.print(f"  {escape(str(line))}")
+
+
 def render_mcp_list(console: Console, payload: dict[str, object]) -> None:
     raw_items = payload.get("items")
     listed = raw_items if isinstance(raw_items, list) else []

@@ -21,7 +21,9 @@ It does the same work with Playwright MCP and with Chrome DevTools MCP, in each 
 `--driver <name>` or `--tool <name>` to run fewer. A session connects the driver from the dashboard, opens a page, types a password, presses a button,
 downloads a file, stops the session, and then tries once more. A second home that asks before every
 browser step shows the site card. The report has the number of asks and quiet steps per driver, the time to the first page, and a
-picture of each card at 1280 and 360 pixels. The run fails when an ordinary page raises a card, when a
+picture of each card at 1280 and 360 pixels. It also has what `hol-guard status` says about the browser
+before it is connected, after it is connected and after the first page: not set up, ready and protected.
+The run fails when the status says anything else, when an ordinary page raises a card, when a
 card is missing, when a step reaches the site before its card is answered, or when Guard does not refuse a
 call after the stop.
 
@@ -70,10 +72,19 @@ shipped settings and with the setting that asks before every browser step. The r
 finished steps and of cards for each agent tool and driver. The run fails when the job does not finish,
 takes more than one card on a new site, or takes any card on the allowed site or the local page.
 With the setting that asks before every step, the local page may take one card, for its first step. Claude
-Code has to finish the job too. Its cards are counted and not held to these limits, because Guard cannot sit
-between it and the driver.
+Code has to finish the job too. Its cards are held to the card ceiling below and not to these limits, because
+Guard cannot sit between it and the driver.
+
+## Card ceiling
+
+The live session and the routine task also hold each job to the number of cards it raised when it was last
+measured, per agent tool. The numbers are in `scripts/browser_card_ceiling.v1.json`. A check fails when a
+job asks more often than its number, and when a job has no number. A number may go down and never up. One
+job has no number: the routine task in Claude Code with the setting that asks before every step, because
+Guard pauses it before it finishes.
 
 ## Reports
 
 Dated reports are in [evidence/browser](evidence/browser/). The latest is
-[2026-12-22](evidence/browser/2026-12-22-release-checks.md).
+[2026-12-22](evidence/browser/2026-12-22-release-checks.md). The numbers before the silent browser work are in the
+[2026-12-25 baseline](evidence/browser/2026-12-25-baseline.md).

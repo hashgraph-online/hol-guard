@@ -40,6 +40,8 @@ mod guard_home_redirect_family;
 mod hermes_family;
 #[path = "tests_hook_config.rs"]
 mod hook_config_family;
+#[path = "hook_limit_order_tests.rs"]
+mod hook_limit_order_family;
 #[path = "tests_install_apply.rs"]
 mod install_apply_family;
 #[path = "tests_live_hook_verification.rs"]

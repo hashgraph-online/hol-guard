@@ -82,7 +82,7 @@ fn guards_relay(harness: &str, command: Option<&str>, args_hash: Option<&str>) -
 }
 
 /// The block a key gives this call, if any.
-pub(super) fn refused(
+pub(crate) fn refused(
     ctx: &Ctx,
     subject: &McpToolPolicySubjectV1,
     intent: Option<&BrowserAutomationIntentV1>,
@@ -120,7 +120,7 @@ pub(super) fn keep_quiet(
 }
 
 /// Raises a high-stakes step to an approval of its own. A one-time or exact approval settles it.
-pub(super) fn always_ask(
+pub(crate) fn always_ask(
     ctx: &Ctx,
     subject: &McpToolPolicySubjectV1,
     intent: Option<&BrowserAutomationIntentV1>,

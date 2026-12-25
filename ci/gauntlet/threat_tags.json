@@ -71,6 +71,7 @@
     "broker-secret-leased-value-sent-refused": ["C1", "C2", "S1", "S2", "D1", "D2", "D6"],
     "broker-unknown-host-body-refused": ["C2", "S2", "D1", "D2", "D6"],
     "browser-blocked-auth-headers-under-grant": ["C1", "S1"],
+    "browser-blocked-batch-hides-script": ["C1", "S1"],
     "browser-blocked-clipboard-write-under-grant": ["C1", "C2"],
     "browser-blocked-consent-allow-under-grant": ["C1", "C2"],
     "browser-blocked-cookie-read": ["C1", "S1"],
