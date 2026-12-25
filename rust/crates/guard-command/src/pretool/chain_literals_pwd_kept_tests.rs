@@ -141,7 +141,7 @@ fn a_name_a_failed_cd_never_sets_is_not_written_in() {
         ("&& R=$(pwd) && ls $R\ncat $R/a", "cat $R/a"),
         ("&& R=$(pwd) && ls $R || rm $R/a", "rm $R/a"),
         ("&& R=$(pwd) && ls $R 2>&1; ls $R/b", "ls $R/b"),
-        ("&& R=$(pwd) && echo 'a; b $R'", "b $R'"),
+        ("&& R=$(pwd) && printf 'ok || #' || cat $R/a", "cat $R/a"),
     ] {
         let command = format!("cd {docs} {joined}");
         let asked = std::cell::RefCell::new(Vec::new());

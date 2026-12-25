@@ -33,6 +33,8 @@ mod bodies;
 
 #[path = "chain_literals_pwd_kept.rs"]
 pub(super) mod kept;
+#[path = "chain_literals_pwd_left.rs"]
+mod left;
 
 use super::lex::{items, names_variable, tokenize_ordered};
 use super::{assignment, listed, KEYWORDS, MAX_COMMAND_CHARS, PRECOMMANDS, STATE_COMMANDS};
