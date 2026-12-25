@@ -19,14 +19,19 @@ permissions:
 concurrency:
   # One group for every ref, so a run always resolves the newest release after
   # the previous run finished and cannot overwrite its pull requests.
-  # GitHub keeps one waiting run per group, so runs the job skips get their own
-  # group and cannot replace a waiting publication.
+  # GitHub keeps one waiting run per group, so a run the job skips gets its own
+  # group and cannot replace a waiting publication. Keep this condition the same
+  # as the job condition below.
   group: >-
-    ${{ github.event_name == 'workflow_run' &&
-    (github.event.workflow_run.event == 'pull_request' ||
-    github.event.workflow_run.conclusion != 'success') &&
-    format('ai-plugin-scanner-action-skipped-{0}', github.run_id) ||
-    'ai-plugin-scanner-action-repo' }}
+    ${{ (github.event_name == 'workflow_dispatch' ||
+    (github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.head_repository.full_name == github.repository &&
+    ((github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.head_branch == 'main') ||
+    (github.event.workflow_run.event == 'workflow_dispatch' &&
+    startsWith(github.event.workflow_run.head_branch, 'v'))))) &&
+    'ai-plugin-scanner-action-repo' ||
+    format('ai-plugin-scanner-action-skipped-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
