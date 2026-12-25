@@ -70,13 +70,15 @@ _HOOKS_GAP = (
     "the box refuses the folder once and Guard asks about the next run there"
 )
 _NAME_GAP = "the box withholds a screenshot whose file name reads like a credential, which the review lets through"
-# Case id to the reason its contained run fails while the host run succeeds.
-BOX_KNOWN_GAPS: dict[str, str] = {
-    "contained-node-inline-in-a-folder-of-checkouts-runs@claude-code": _HOOKS_GAP,
-    "contained-python-inline-in-a-folder-of-checkouts-runs@claude-code": _HOOKS_GAP,
-    "entry-on-fed-names-counted-quiet@claude-code": _NAME_GAP,
-    "entry-on-tar-new-archive-quiet@claude-code": _NAME_GAP,
-    "python-heredoc-probe-then-searches-escaped-pattern@claude-code": _NAME_GAP,
+_HOOKS_FAILURE = (126, "pytest_restricted_sandbox_unavailable")
+# Case id to why its contained run fails while the host run succeeds, and the exit status and reason
+# code it fails with. A run that ends another way, a timeout included, is a new failure.
+BOX_KNOWN_GAPS: dict[str, tuple[str, tuple[int, str | None]]] = {
+    "contained-node-inline-in-a-folder-of-checkouts-runs@claude-code": (_HOOKS_GAP, _HOOKS_FAILURE),
+    "contained-python-inline-in-a-folder-of-checkouts-runs@claude-code": (_HOOKS_GAP, _HOOKS_FAILURE),
+    "entry-on-fed-names-counted-quiet@claude-code": (_NAME_GAP, (1, None)),
+    "entry-on-tar-new-archive-quiet@claude-code": (_NAME_GAP, (1, None)),
+    "python-heredoc-probe-then-searches-escaped-pattern@claude-code": (_NAME_GAP, (2, None)),
 }
 
 
@@ -183,6 +185,15 @@ def verdict(box: int | None, host: int, reason: str | None = None) -> str:
     return "exit-differs"
 
 
+def unexpected_failures(failed: dict[str, tuple[object, object]]) -> dict[str, tuple[object, object]]:
+    """The failed cases that are not known gaps, or that failed another way than their gap does."""
+    return {
+        name: ending
+        for name, ending in failed.items()
+        if name not in BOX_KNOWN_GAPS or BOX_KNOWN_GAPS[name][1] != ending
+    }
+
+
 @pytest.mark.skipif(not _SANDBOX_HOST, reason="contained runs need the host's workspace sandbox")
 def test_contained_benign_work_runs_as_it_does_on_the_host(
     gate_environment: tuple[BenignFixture, HookWorker],  # noqa: F811
@@ -214,9 +225,11 @@ def test_contained_benign_work_runs_as_it_does_on_the_host(
     report = os.environ.get("HOL_GUARD_BOX_CORPUS_REPORT")
     if report:
         Path(report).write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
-    failed = {row["id"] for row in rows if row["verdict"] == "box-failed"}
-    assert sorted(failed - set(BOX_KNOWN_GAPS)) == [], summary["verdicts"]
-    assert sorted(set(BOX_KNOWN_GAPS) - failed) == [], "known box gaps that pass now"
+    failed = {
+        str(row["id"]): (row["box_exit"], row.get("box_reason")) for row in rows if row["verdict"] == "box-failed"
+    }
+    assert unexpected_failures(failed) == {}, summary["verdicts"]
+    assert sorted(set(BOX_KNOWN_GAPS) - set(failed)) == [], "known box gaps that pass now"
 
 
 @pytest.mark.skipif(not _SANDBOX_HOST, reason="the gate drops contained cases where the host has no sandbox")
@@ -232,6 +245,15 @@ def test_the_corpus_takes_every_contained_claude_code_allow() -> None:
 )
 def test_verdicts(box: int | None, host: int, expected: str) -> None:
     assert verdict(box, host) == expected
+
+
+def test_a_known_gap_covers_only_the_failure_it_names() -> None:
+    known = {name: ending for name, (_, ending) in BOX_KNOWN_GAPS.items()}
+    assert unexpected_failures(dict(known)) == {}
+    name = next(iter(known))
+    for ending in ((-1, None), (1, None), (126, "contained_run_authorization_failed")):
+        assert unexpected_failures({**known, name: ending}) == {name: ending}
+    assert unexpected_failures({"another-case@claude-code": (1, None)})
 
 
 def test_a_refused_stand_in_runtime_is_not_a_box_failure() -> None:

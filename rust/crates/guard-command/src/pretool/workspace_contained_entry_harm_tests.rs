@@ -21,6 +21,8 @@ fn repository(name: &str) -> PathBuf {
     for file in [
         "notes.txt",
         "out/kept.txt",
+        "out/a}b.txt",
+        "out/a;b.txt",
         "unpacked/kept.txt",
         "src/a.txt",
         "a b",
@@ -398,10 +400,14 @@ fn a_sed_script_that_writes_a_new_file_runs_contained() {
             "rg --no-ignore kept | sed -n 's/[/]/w /e'",
             "rg --no-ignore kept | sed -n 's%a%b%w fresh.txt'",
             "rg --no-ignore kept | sed -n 's%a%b%w notes.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/a}b.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/a;b.txt'",
+            "rg --no-ignore kept | sed -n 'w out/a}b.txt'",
         ],
         &[
             "rg --no-ignore kept | sed -n 's/a/b/w out/fresh.txt'",
             "rg --no-ignore kept | sed -n 's|a|b|gw fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w out/c}d.txt'",
             "rg --no-ignore kept | sed -n -e 's/a\\/b/c/w fresh.txt'",
         ],
     );

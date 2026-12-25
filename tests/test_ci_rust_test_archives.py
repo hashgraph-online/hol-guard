@@ -151,6 +151,8 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
         assert restore["if"] == before_target + "github.base_ref == 'main' && " + release_head
         restore["if"] = before_target + release_head
         assert restore["with"].pop("dependency-cache") == "true"
+        # A checkout gives up on a silent download and tries again.
+        assert steps[0].pop("env") == {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "45"}
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
