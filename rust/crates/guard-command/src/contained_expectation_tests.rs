@@ -428,6 +428,9 @@ fn a_host_step_takes_the_allow_an_installed_guard_really_gives() {
         }
         for (field, value) in [
             ("reason_code", json!("native_command_review_required")),
+            // What Watch answers for a call an enforcing Guard would stop.
+            ("reason_code", json!("native_policy_observed_floor")),
+            ("reason_code", json!("watch_recording_only")),
             ("reason_code", Value::Null),
             ("policy_action", json!("review")),
             ("policy_action", json!("sandbox-required")),
