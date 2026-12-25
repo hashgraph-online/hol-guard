@@ -223,3 +223,93 @@ fn packages_linked_from_a_store_keep_the_read_only_profile() {
         }
     }
 }
+
+/// The sink takes off a leading `cd` that is spelled in full and asks again
+/// from the folder it enters. A plain folder inside the project is no root of
+/// its own, so the read-only profile could not be planned there and the run
+/// was refused after Guard had let it through.
+#[test]
+fn an_absolute_cd_into_a_plain_folder_leaves_the_read_only_profile() {
+    let ws = workspace("entered-folder", true);
+    for folder in ["word-count", "library", "beside tests"] {
+        std::fs::create_dir_all(ws.join(folder)).unwrap();
+    }
+    std::fs::write(ws.join("word-count/words.py"), "LIMIT = 3\n").unwrap();
+    std::fs::write(ws.join("library/pyproject.toml"), "[project]\n").unwrap();
+    std::fs::write(ws.join("beside tests/test_words.py"), "").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let system = "/usr/bin:/bin";
+    let root = ws.display();
+    let pytest = "native_pytest_readonly_containment_required";
+    let node = "native_node_eval_readonly_containment_required";
+    let python = "native_python_eval_readonly_containment_required";
+    for reason in [pytest, node, python] {
+        for (command, planned) in [
+            (format!("cd {root}/word-count && python3 -m pytest"), false),
+            (format!("cd '{root}/word-count' ; python3 -m pytest"), false),
+            // A folder with a project file or a test module is a root.
+            (format!("cd {root}/library && python3 -m pytest"), true),
+            (
+                format!("cd \"{root}/beside tests\" && python3 -m pytest"),
+                true,
+            ),
+            // The project itself, a folder that is not there, another
+            // project and a relative folder are judged elsewhere.
+            (format!("cd {root} && python3 -m pytest"), true),
+            (format!("cd {root}/gone && python3 -m pytest"), true),
+            ("cd /usr/share && python3 -m pytest".to_owned(), true),
+            ("cd word-count && python3 -m pytest".to_owned(), true),
+        ] {
+            assert_eq!(
+                plans(reason, &command, &ws, home, system),
+                planned,
+                "{reason}: {command}"
+            );
+        }
+    }
+    // A profile the sink does not root at the session folder is not touched.
+    let tool = "native_node_tool_readonly_containment_required";
+    let command = format!("cd {root}/word-count && npx tsc");
+    let listed = path_with(home, ".nvm/versions/node/v20.0.0/bin", "node");
+    assert!(plans(tool, &command, &ws, home, &listed));
+}
+
+/// The general sandbox takes the whole command from the project root, as it
+/// does for the same folder named relative to it.
+#[test]
+fn a_run_in_a_plain_folder_is_boxed_however_the_folder_is_spelled() {
+    let ws = workspace("entered-spelling", true);
+    for folder in ["word-count", "library"] {
+        std::fs::create_dir_all(ws.join(folder)).unwrap();
+        std::fs::write(ws.join(folder).join("check_words.py"), "").unwrap();
+    }
+    std::fs::write(ws.join("library/pyproject.toml"), "[project]\n").unwrap();
+    if !host() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let root = ws.display();
+    let run = "python3 -m pytest check_words.py";
+    for on in [&[][..], &["claude-code"]] {
+        for folder in ["word-count".to_owned(), format!("{root}/word-count")] {
+            let command = format!("cd {folder} && {run}");
+            let decided = decide(&command, &ws, home, "/usr/bin:/bin", on);
+            assert_eq!(decided.reason_code, CONTAINED, "{command}, {on:?}");
+            assert_eq!(decided.minimum_action, "sandbox-required");
+        }
+        // Still the read-only profile where the folder is a project.
+        let command = format!("cd {root}/library && {run}");
+        let decided = decide(&command, &ws, home, "/usr/bin:/bin", on);
+        assert_eq!(
+            decided.reason_code, "native_pytest_readonly_containment_required",
+            "{command}, {on:?}"
+        );
+        // The rest of the command is judged as before.
+        let command = format!("cd {root}/word-count && {run} && git push origin main");
+        let decided = decide(&command, &ws, home, "/usr/bin:/bin", on);
+        assert_ne!(decided.minimum_action, "allow", "{command}, {on:?}");
+        assert_ne!(decided.reason_code, CONTAINED, "{command}, {on:?}");
+    }
+}
