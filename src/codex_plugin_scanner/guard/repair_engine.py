@@ -71,27 +71,24 @@ def _raised(name: str, error: BaseException, **result: object) -> dict[str, obje
     return {"step": name, "error_type": type(error).__name__, "error_message": str(error), **result}
 
 
-_RECOVER_TIMEOUT_SECONDS = 20.0
+_RECOVER_TIMEOUT_SECONDS = 30.0
 _RECOVER_OUTPUT_LIMIT = 8 * 1024
 
 
 class StuckResidentNotStoppedError(RuntimeError):
-    """A resident had stuck review workers and the runtime could not stop it."""
+    """A stuck resident could not be stopped, or nothing replaced it."""
 
 
 def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
-    """Ask the native runtime to stop a resident whose review workers are stuck.
+    """Ask the native runtime to stop a resident that is stuck or unresponsive.
 
-    A resident whose evaluation workers are all blocked still answers its
-    health check, so the daemon looks healthy while every hook runs out of
-    time. Rust decides whether any worker is stuck and stops the resident; this
-    only runs it. Returns ``stuck`` when a stuck resident was found (and, unless
-    ``dry_run``, stopped), and ``ok`` otherwise, including when it cannot ask.
-    Raises ``StuckResidentNotStoppedError`` when a stuck resident was found
-    but the stop failed, so repair reports the daemon step as failed instead
-    of leaving the stuck resident looking healthy.
+    One whose evaluation workers are all blocked still answers its health check
+    while every hook runs out of time. A frozen one answers nothing and keeps a
+    replacement from starting. Rust decides and replaces it; this only runs it.
+    Returns ``stuck`` when one was found (and, unless ``dry_run``, replaced), and
+    ``ok`` otherwise, including when it cannot ask. A failed stop or start raises
+    ``StuckResidentNotStoppedError``, so repair claims no restart that did not happen.
     """
-
     import json
 
     from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
@@ -108,12 +105,15 @@ def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
             input_text="",
             timeout_seconds=_RECOVER_TIMEOUT_SECONDS,
             output_limit=_RECOVER_OUTPUT_LIMIT,
+            windows_kill_on_job_close=dry_run,  # the replacement outlives this command
         )
         payload = json.loads(answer) if answer else None
     except (OSError, RuntimeError, ValueError):
         return "ok"
-    if not isinstance(payload, dict) or payload.get("state") != "stuck":
+    if not isinstance(payload, dict) or payload.get("state") not in ("stuck", "unresponsive"):
         return "ok"
+    if unstarted := payload.get("start_error"):
+        raise StuckResidentNotStoppedError(f"stopped, but no replacement started: {unstarted}")
     if dry_run or payload.get("stopped") is True:
         return "stuck"
     reason = payload.get("stop_error")
