@@ -72,6 +72,8 @@ fn a_kept_output_another_reader_could_mistake_keeps_the_loop_closed() {
         // never kept.
         "b=$(cat list); for f in a b; do $b $f; done",
         "b=$(cat list); for f in a b; do node $b $f; done",
+        "b=$(cat list); for f in a b; do node -e 'console.log(1)' $f; done",
+        "b=$(cat list); for f in a b; do cat $f | bash; done",
         "echo $(git branch); for f in a b; do echo $f; done",
         "b=$(git branch) & for f in a b; do echo $b $f; done",
         "b=$(git branch); for f in a b; do echo $c $f; done",

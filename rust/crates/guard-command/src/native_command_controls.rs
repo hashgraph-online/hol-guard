@@ -804,8 +804,8 @@ pub(crate) use floor::{explain_timed_out_review, strengthen};
 pub(crate) use precedence::settle_with_explicit_allow;
 pub(crate) use unmodeled::hands_over_a_looked_up_setting;
 pub(crate) use unmodeled::{
-    behind_launcher_prefix, bounds_its_owners, is_named_like_a_launcher, launcher_body,
-    literal_inherited_pythonpath, local_pythonpath, prefix_reads_a_program_file,
+    behind_launcher_prefix, bounds_its_owners, interpreter_free, is_named_like_a_launcher,
+    launcher_body, literal_inherited_pythonpath, local_pythonpath, prefix_reads_a_program_file,
     python_is_builtin_only, python_stdin, unread_file_interpreter, without_local_pythonpath,
     without_python_timeouts, Handover,
 };

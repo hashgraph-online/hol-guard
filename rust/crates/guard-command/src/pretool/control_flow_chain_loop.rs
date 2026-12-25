@@ -309,6 +309,11 @@ pub(in crate::pretool) fn spliced_loops(command: &str, home_dir: Option<&str>) -
         if loop_name(construct).is_some_and(|name| kept.iter().any(|kept| kept == name)) {
             return None;
         }
+        // Beside an interpreter the output may be, or name, the program that
+        // runs, so that list keeps the answer it has with the loop unread.
+        if !kept.is_empty() && !crate::native_command_controls::interpreter_free(construct) {
+            return None;
+        }
         let joined = before.trim_end();
         let gated = joined.ends_with("&&") || joined.ends_with("||");
         // `M=docs; for f in $M/notes.md` is the loop written over `docs/notes.md`.
