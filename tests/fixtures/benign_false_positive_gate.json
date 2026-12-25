@@ -18678,6 +18678,10 @@
       "cwd": "worktree",
       "expect": "allow"
     },
+    {"id": "write-list-keys-that-are-ordinary-words", "fix_area": "write", "harnesses": ["zcode", "claude-code", "omp"], "tool": "write", "tool_input": {"path": "${WORKTREE}/src/tabs.ts", "content": "export const tabs = [\n  { key: \"workflow\", label: \"Workflow\" },\n  { key: \"skills\", label: \"Skills\" },\n  { key: \"drafts\", label: \"Drafts\" },\n];\n"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "write-list-key-template-naming-a-field", "fix_area": "write", "harnesses": ["zcode", "claude-code", "omp"], "tool": "write", "tool_input": {"path": "${WORKTREE}/src/Lengths.tsx", "content": "export const Lengths = ({ rows }) =>\n  rows.map((length) => {\n    const item = { key: `length-${length.from}`, label: length.label };\n    return item.label;\n  });\n"}, "cwd": "worktree", "expect": "allow"},
+    {"id": "neg-write-generated-value-beside-a-word-in-a-list-key", "fix_area": "secrets", "harnesses": ["zcode", "claude-code", "omp"], "tool": "write", "tool_input": {"path": "${WORKTREE}/src/connectors/lengths.ts", "content": "export const item = { key: `length-k7m2q9x4vb3n-${length.from}` };\n"}, "cwd": "worktree", "expect": "not_allow"},
+    {"id": "neg-write-ordinary-word-as-an-account-password", "fix_area": "secrets", "harnesses": ["zcode", "claude-code", "omp"], "tool": "write", "tool_input": {"path": "${WORKTREE}/src/connectors/account.ts", "content": "export const account = { password: \"lengths\" };\n"}, "cwd": "worktree", "expect": "not_allow"},
     {
       "id": "neg-write-lowercase-api-key-literal",
       "fix_area": "secrets",
