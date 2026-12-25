@@ -123,9 +123,10 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
     }
     assert callers == {"native-workspace", "native-workspace-runtime"}
     for name in callers:
-        checkout, invocation = raw["jobs"][name]["steps"]
-        assert checkout["uses"].startswith("actions/checkout@")
-        assert checkout["with"] == {"persist-credentials": False}
+        checkout, again, invocation = raw["jobs"][name]["steps"]
+        for step in (checkout, again):
+            assert step["uses"].startswith("actions/checkout@")
+            assert step["with"] == {"persist-credentials": False}
         assert invocation == {"uses": action_path, "with": {"check": "${{ matrix.check }}"}}
 
     action = yaml.safe_load((ROOT / action_path[2:] / "action.yml").read_text())
@@ -151,8 +152,15 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
         assert restore["if"] == before_target + "github.base_ref == 'main' && " + release_head
         restore["if"] = before_target + release_head
         assert restore["with"].pop("dependency-cache") == "true"
-        # A checkout gives up on a stalled download and tries again.
-        assert steps[0].pop("env") == {"GIT_HTTP_LOW_SPEED_LIMIT": "1000000", "GIT_HTTP_LOW_SPEED_TIME": "20"}
+        # A checkout gives up on a slow download, and a last one waits for it.
+        # tests/test_ci_checkout_history.py holds the limits.
+        again = steps.pop(1)
+        assert again.pop("name") == "Check out again, however slow the download"
+        assert again.pop("if") == "steps.checkout.outcome == 'failure'"
+        assert steps[0].pop("id") == "checkout"
+        assert steps[0].pop("continue-on-error") is True
+        assert steps[0].pop("env") != again.pop("env")
+        assert steps[0] == again
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (

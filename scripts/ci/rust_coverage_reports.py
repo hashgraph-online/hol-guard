@@ -17,6 +17,8 @@ from scripts.ci import wait_for_pytest_shards as api
 PARTITIONS = ("core", "command", "runtime-1", "runtime-2")
 SCHEMA = "hol-guard.rust-coverage.v1"
 REPORT = "rust-lcov.info"
+# The merged report passed 64 MiB in December 2026; most of it is function names, so it grows with the source.
+MAX_REPORT_BYTES = 256 * 1024 * 1024
 
 
 def sha256(path: Path) -> str:
@@ -31,7 +33,7 @@ def identity() -> dict:
 
 
 def validate_report(path: Path) -> None:
-    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size < 64 * 1024 * 1024:
+    if path.is_symlink() or not path.is_file() or not 0 < path.stat().st_size < MAX_REPORT_BYTES:
         raise ValueError("Rust coverage must be a bounded regular report")
     content = path.read_text(encoding="utf-8")
     if not re.search(r"^SF:.*\.rs$", content, re.M) or not re.search(r"^DA:[0-9]+,[0-9]+", content, re.M):
