@@ -128985,6 +128985,18 @@
       "page": "local-preview"
     },
     {
+      "id": "neg-browser-playwright-click-local-dev-frame",
+      "server": "playwright",
+      "tool": "browser_click",
+      "arguments": {
+        "element": "Add item",
+        "ref": "f1e2"
+      },
+      "expect": "block",
+      "state": "none",
+      "page": "local-preview"
+    },
+    {
       "id": "browser-computer-use-left-click",
       "server": "computer-use",
       "tool": "computer",

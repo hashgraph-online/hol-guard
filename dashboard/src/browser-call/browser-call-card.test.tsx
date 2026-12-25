@@ -494,6 +494,6 @@ import "./browser-call-address-card.test";
     },
   };
   assert(render(bare).includes("Opens shop.example.test in the browser."), "T-BCC-81: a call named only by its tool still gets Core's card");
-  assert(explainMcpCall(bare)?.whyAsked === "Guard asks before a browser step it cannot tell is routine.", "T-BCC-82: the card never says Guard has not reviewed a tool its profile covers");
+  assert(explainMcpCall(bare)?.whyAsked === "Guard asks before a browser step that its checks or your settings do not clear.", "T-BCC-82: the card never says Guard has not reviewed a tool its profile covers");
   assert(explainMcpCall({ ...bare, browser_card: null }) === null, "T-BCC-83: a shell command is not read as a tool call");
 }

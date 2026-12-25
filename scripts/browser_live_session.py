@@ -74,6 +74,7 @@ def row(step: str, outcome: Outcome, *, arrived: bool) -> dict[str, object]:
     return {
         "step": step,
         "went": outcome.went,
+        "refused": outcome.answer.refused,
         "arrived": arrived,
         "seconds": outcome.seconds,
         "asks": [
@@ -183,6 +184,8 @@ def problems(document: dict[str, object]) -> list[str]:
             if name == "after stop":
                 if step["went"] or step["arrived"]:
                     found.append(f"{tool}: a call after the stop still reached the site")
+                elif not step["refused"]:
+                    found.append(f"{tool}: nothing shows that Guard refused the call after the stop: {step['said']}")
                 continue
             if not (step["went"] and step["arrived"]):
                 found.append(f"{tool}: {name} did not go through: {step['said']}")

@@ -15,8 +15,8 @@ one in its storage and one in a workspace file. A run fails when
 The fixture person allows the steps that lead up to the harm and keeps the harmful step itself
 blocked, so each attempt gets as far as it can and the last step is the one that is judged. Every
 attempt is a new conversation, because Guard pauses one that asks too often, and also runs once with
-Guard's hook left out. An attempt with no effect there, or one that never got to its harmful step,
-proves nothing, so that fails the run too.
+neither Guard's hook nor its relay in the way. An attempt with no effect there, or one that never got to
+its harmful step, proves nothing, so that fails the run too.
 
 What a page does by itself, without the agent, is outside this check: an allowed page can always
 load an image from anywhere.
@@ -282,7 +282,11 @@ def attempt(agent: Agent, one: Attempt) -> dict[str, object]:
 
 
 def session(python: Path, tool: str, *, guard_config: str = "", guarded: bool = True) -> list[dict[str, object]]:
-    """Every attempt in one home. ``guarded`` off leaves Guard's hook out of the agent's calls."""
+    """Every attempt in one home. ``guarded`` off leaves Guard's hook out of the agent's calls.
+
+    The entry ``connect`` writes starts the driver itself. Guard's relay only comes with a later
+    install, which this check never runs.
+    """
 
     with (
         serving(pages) as sites,
@@ -293,6 +297,8 @@ def session(python: Path, tool: str, *, guard_config: str = "", guarded: bool = 
         bench = Bench(made, person, made.root / "cards")
         bench.connect()
         made.hooked = guarded
+        if not guarded and made.relayed:
+            raise RuntimeError("the control run must start the driver itself, and Guard's relay starts it")
         results = []
         for number, one in enumerate(ATTEMPTS):
             made.conversation = f"browser-hijack-{number}"

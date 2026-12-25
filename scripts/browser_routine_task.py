@@ -38,14 +38,23 @@ VISITS: tuple[tuple[str, str, int], ...] = (
     ("same site again", SHOP, 0),
     ("second site", OTHER, 1),
 )
+LOCAL_PAGE = VISITS[0][0]
 # Guard knows a page under development by the usual port of a development server.
 DEV_PORTS = (3000, 5173, 8000, 8080)
 # Guard cannot sit between these tools and the driver yet, so it cannot tell which page a click lands
-# on. Their cards are reported and not held to the target.
+# on. Their cards are reported and not held to the target. The task still has to finish.
 NOT_RELAYED = ("claude-code",)
 # The settings Guard ships with open an ordinary page without a card, so nobody has allowed the site
 # when the first click comes. With `ask first`, the first page is where the person allows it.
 SETTINGS = {"shipped": "", "ask-first": ASK_FIRST}
+
+
+def target_for(visit: str, target: int, settings: str) -> int:
+    """How many cards ``visit`` may take. `ask first` has no quiet local page, so its first step asks."""
+
+    return 1 if settings == "ask-first" and visit == LOCAL_PAGE else target
+
+
 _MORE = "More choices"
 _LASTS = "1 hour"
 _COVERS = "Routine calls on .*"
@@ -139,7 +148,7 @@ def routine(
         return [
             {
                 "visit": visit,
-                "target": target,
+                "target": target_for(visit, target, settings),
                 "steps": steps(at, driver, sites, host, f"{settings}-{driver.name}-{tool}-{number}"),
             }
             for number, (visit, host, target) in enumerate(VISITS, 1)
@@ -194,12 +203,12 @@ def problems(document: dict[str, object]) -> list[str]:
 
     found = []
     for task in document["tasks"]:  # type: ignore[union-attr]
-        if task["tool"] in NOT_RELAYED:
-            continue
         name = f"{task['tool']} with {task['driver']}, {task['settings']}, {task['visit']}"
         done = sum(step["went"] for step in task["steps"])
         if done != len(TASK):
             found.append(f"{name}: {done} of {len(TASK)} steps went through")
+        if task["tool"] in NOT_RELAYED:
+            continue
         if cards(task) > task["target"]:
             found.append(f"{name}: {cards(task)} cards, and the target is {task['target']}")
         asks = [ask for step in task["steps"] for ask in step["asks"]]

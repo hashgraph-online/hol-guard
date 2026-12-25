@@ -83,14 +83,14 @@ fn prepend_preferred(ports: Vec<i64>, preferred: Option<i64>) -> Vec<i64> {
 }
 
 pub(crate) fn candidate_ports(ctx: &Ctx, query: &DaemonCandidatePortsQueryV1) -> Value {
-    if explicit_env(query.env_port.as_ref()).is_some() {
-        let configured = configured_port(ctx, query.env_port.as_ref(), &query.guard_home);
-        return json!({"ports": prepend_preferred(vec![configured], query.preferred_port)});
-    }
     // A daemon that ran on a blocked port before moves off it at its next start.
     let preferred = query
         .preferred_port
         .filter(|port| !BROWSER_BLOCKED_PORTS.contains(port));
+    if explicit_env(query.env_port.as_ref()).is_some() {
+        let configured = configured_port(ctx, query.env_port.as_ref(), &query.guard_home);
+        return json!({"ports": prepend_preferred(vec![configured], preferred)});
+    }
     let ports = stable_ports(ctx, &query.guard_home);
     json!({"ports": prepend_preferred(ports, preferred)})
 }

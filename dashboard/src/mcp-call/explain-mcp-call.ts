@@ -63,6 +63,8 @@ export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation |
     (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ??
     explainGenericTool({ harness, connector, shortTool, input });
 
+  const reviewedBy = ref.server.length > 0 ? connector : null;
+
   return {
     ...body,
     consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
@@ -72,11 +74,11 @@ export function explainMcpCall(item: GuardApprovalRequest): McpCallExplanation |
     truncated: wasTruncated(item, selected),
     toolId: ref.server.length > 0 ? `${ref.server} / ${ref.tool}` : ref.tool,
     // Core only builds a browser card for a tool its driver profile covers, so the tool is not the reason.
-    whyAsked: item.browser_card ? BROWSER_STEP_ASKED : whyAskedFor(host, ref.server.length > 0 ? connector : null),
+    whyAsked: browserCard !== null ? BROWSER_STEP_ASKED : whyAskedFor(host, reviewedBy),
   };
 }
 
-const BROWSER_STEP_ASKED = "Guard asks before a browser step it cannot tell is routine.";
+const BROWSER_STEP_ASKED = "Guard asks before a browser step that its checks or your settings do not clear.";
 
 function whyAskedFor(host: HostAppTool | null, connector: string | null): string {
   if (host !== null) return `Guard asks before any tool it has not reviewed, including tools built into ${host.app}.`;

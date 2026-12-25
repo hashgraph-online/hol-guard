@@ -1,7 +1,7 @@
 use serde_json::{json, Map, Value};
 
 use super::super::tests::{drive, prompt, FakeDaemon};
-use super::asks;
+use super::{listed, page_asks};
 use crate::guard_store_approval_reads::tests::{seed, store_call};
 use crate::guard_store_cmd_vectors_tests::temp_home;
 
@@ -17,6 +17,10 @@ fn card(name: &str) -> Value {
         .find(|vector| vector["name"] == name)
         .expect("the named vector")["card"]
         .clone()
+}
+
+fn asks(page: &Map<String, Value>) -> Map<String, Value> {
+    listed(page_asks(page))
 }
 
 /// Plain typing on the user's own browser, the one card here with nothing to point out.
@@ -63,6 +67,7 @@ fn everything_else_on_a_card_makes_it_strict() {
         ("/verb", json!("other")),
         ("/site/origin", Value::Null),
         ("/site/left_granted_site", json!(true)),
+        ("/site/first_visit_in_task", json!(true)),
         ("/detail/input_masked", json!(true)),
         ("/risk_chips", json!(["cookies"])),
         ("/steps", json!(["Open a page", "Click"])),
@@ -144,6 +149,24 @@ fn the_command_reads_the_pending_list_and_changes_nothing() {
     let mut empty = FakeDaemon::with(vec![json!({"items": []})]);
     let shown = drive(&["asks"], &mut empty, &mut prompt(false, ""));
     assert_eq!(shown.out, "No browser call waits for an answer.\n");
+}
+
+#[test]
+fn a_browser_call_behind_a_full_page_of_others_is_listed() {
+    let shell = json!({"request_id": ID, "created_at": "2030-01-01T00:00:00Z"});
+    let mut daemon = FakeDaemon::with(vec![
+        json!({"items": [shell], "next_cursor": "2030-01-01T00:00:00+00:00|a"}),
+        Value::Object(pending(plain())),
+    ]);
+    let shown = drive(&["asks", "--json"], &mut daemon, &mut prompt(false, ""));
+    let answer: Value = serde_json::from_str(&shown.out).expect("one JSON answer");
+    assert_eq!(answer["asks"].as_array().map(Vec::len), Some(1));
+    assert_eq!(daemon.calls.len(), 2);
+    assert_eq!(
+        daemon.calls[1].1,
+        "/v1/requests?status=pending&include_totals=false&limit=200\
+         &cursor=2030-01-01T00%3A00%3A00%2B00%3A00%7Ca"
+    );
 }
 
 /// One page of the stored queue, as the daemon's `/v1/requests` route reads it, with `rows` on it.

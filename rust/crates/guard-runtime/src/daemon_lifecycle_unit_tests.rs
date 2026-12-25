@@ -121,6 +121,17 @@ fn the_daemon_never_picks_a_port_browsers_refuse() {
         json!({}),
     ));
     assert_eq!(chosen["port"], 5060, "a port the person set is kept");
+    // The port the person set leads over a blocked one the daemon ran on before.
+    let candidates = decide(&request(
+        json!({
+            "check": "candidate_ports",
+            "env_port": "4900",
+            "guard_home": "/h",
+            "preferred_port": 5061,
+        }),
+        json!({}),
+    ));
+    assert_eq!(candidates["ports"], json!([4900]));
 }
 
 /// Python stops asking for lifecycle facts after eight rounds.

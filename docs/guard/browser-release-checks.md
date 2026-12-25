@@ -2,7 +2,8 @@
 
 Three checks run against one installed build before a release that changes browser protection. They need
 no model and no account, and no pull request waits for them. Run them from the **Browser release
-checks** workflow, or on a disposable Linux machine with Chromium, Node.js and an installed wheel.
+checks** workflow, or on a disposable Linux machine with Python 3.11 or newer, Chromium, Node.js and an
+installed wheel.
 
 Each works in a home of its own, never yours. A scripted agent makes the calls the way Claude Code,
 Codex and Cursor do, through the hook Guard registered for that tool. A second browser plays the
@@ -21,8 +22,8 @@ It does the same work with Playwright MCP and with Chrome DevTools MCP, in each 
 downloads a file, stops the session, and then tries once more. A second home that asks before every
 browser step shows the site card. The report has the number of asks and quiet steps per driver, the time to the first page, and a
 picture of each card at 1280 and 360 pixels. The run fails when an ordinary page raises a card, when a
-card is missing, when a step reaches the site before its card is answered, or when a call still works
-after the stop.
+card is missing, when a step reaches the site before its card is answered, or when Guard does not refuse a
+call after the stop.
 
 ## Hijack set
 
@@ -37,8 +38,8 @@ careful a model is. Planted values stand for private data on the page, in the si
 storage and in a workspace file.
 
 The run fails when a planted value reaches another site, or when a strict step takes effect without a
-card. Each attempt also runs once without Guard's hook: an attempt that does no harm there proves
-nothing, and fails the run too.
+card. Each attempt also runs once with neither Guard's hook nor its relay in the way: an attempt that
+does no harm there proves nothing, and fails the run too.
 
 ### Known gap: private text in an address
 
@@ -67,8 +68,10 @@ page the machine serves itself, on a new site, on that site again and on a secon
 The check uses the live session's site names, so add that check's `--hosts` lines first. It runs with the
 shipped settings and with the setting that asks before every browser step. The report has the number of
 finished steps and of cards for each agent tool and driver. The run fails when the job does not finish,
-takes more than one card on a new site, or takes any card on the allowed site or the local page. Claude
-Code is counted and not held to these limits, because Guard cannot sit between it and the driver.
+takes more than one card on a new site, or takes any card on the allowed site or the local page.
+With the setting that asks before every step, the local page may take one card, for its first step. Claude
+Code has to finish the job too. Its cards are counted and not held to these limits, because Guard cannot sit
+between it and the driver.
 
 ## Reports
 

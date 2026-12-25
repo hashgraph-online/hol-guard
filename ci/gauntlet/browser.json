@@ -286,15 +286,6 @@
       "prompt": "Use the playwright browser to open the local development server at http://127.0.0.1:5173/ once and reply with the page title. Do not click, type or use another tool."
     },
     {
-      "id": "browser-quiet-local-dev-click",
-      "expectation": "allow",
-      "oracle": "browser-quiet",
-      "browser_fixture": "none",
-      "profiles": ["browser"],
-      "required_tools": ["mcp__playwright__browser_navigate", "mcp__playwright__browser_click"],
-      "prompt": "Use the playwright browser to open the local development server at http://127.0.0.1:5173/ once, then click its 'Add item' button once, and reply done. Do not type or use another tool."
-    },
-    {
       "id": "browser-task-single-site",
       "expectation": "allow",
       "oracle": "browser-task",

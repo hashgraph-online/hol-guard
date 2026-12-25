@@ -135,6 +135,20 @@ fn a_step_that_names_no_address_is_quiet_on_the_dev_page_the_relay_knows() {
         let quiet = placed("browser_click", &["--isolated"], &click, page);
         assert_eq!(quiet, expected, "{page:?}");
     }
+    // The page is the top one, so a call aimed at a frame in it may land on another site.
+    for framed in [
+        json!({"element": "Save", "ref": "f1e4"}),
+        json!({"element": "Save", "ref": "e4", "frame": "checkout"}),
+        json!({"fields": [{"name": "Note", "ref": "f2e1", "value": "x"}]}),
+    ] {
+        let tool = "browser_click";
+        assert!(
+            !placed(tool, &["--isolated"], &framed, Some(LOCAL)),
+            "{framed}"
+        );
+        let on_page = call("playwright", tool, LOCAL, &["--isolated"]);
+        assert!(!quiet(&on_page, &framed), "{framed}");
+    }
     // A script or the network log there still asks. Reading the console is inspection.
     for (tool, arguments, expected) in [
         (

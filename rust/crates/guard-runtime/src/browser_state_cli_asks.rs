@@ -12,16 +12,46 @@ use super::{Daemon, Failure, Session};
 use crate::daemon_cli_reply::show;
 
 const PENDING_PATH: &str = "/v1/requests?status=pending&include_totals=false&limit=200";
+/// Pages of the waiting list read at most, far more calls than anyone leaves waiting.
+const MAX_PAGES: usize = 50;
 
 impl Session<'_> {
     pub(super) fn asks(&mut self, daemon: &mut dyn Daemon) -> Result<(), Failure> {
-        let answer = asks(&daemon.get(PENDING_PATH)?);
+        let answer = listed(waiting(daemon)?);
         self.emit(&answer, text)
     }
 }
 
-fn asks(pending: &Map<String, Value>) -> Map<String, Value> {
-    let asks: Vec<Value> = rows(pending.get("items")).iter().filter_map(ask).collect();
+/// The browser calls on every page of the waiting list. Rows of every kind share the pages, so a
+/// browser call can wait behind a full page of others.
+fn waiting(daemon: &mut dyn Daemon) -> Result<Vec<Value>, Failure> {
+    let mut asks = Vec::new();
+    let mut path = PENDING_PATH.to_owned();
+    for _ in 0..MAX_PAGES {
+        let page = daemon.get(&path)?;
+        asks.extend(page_asks(&page));
+        let Some(cursor) = page.get("next_cursor").and_then(Value::as_str) else {
+            break;
+        };
+        let next = with_cursor(cursor);
+        if next == path {
+            break;
+        }
+        path = next;
+    }
+    Ok(asks)
+}
+
+fn with_cursor(cursor: &str) -> String {
+    let cursor: String = url::form_urlencoded::byte_serialize(cursor.as_bytes()).collect();
+    format!("{PENDING_PATH}&cursor={cursor}")
+}
+
+fn page_asks(page: &Map<String, Value>) -> Vec<Value> {
+    rows(page.get("items")).iter().filter_map(ask).collect()
+}
+
+fn listed(asks: Vec<Value>) -> Map<String, Value> {
     let mut answer = Map::new();
     answer.insert("schema_version".to_owned(), json!(1));
     answer.insert("asks".to_owned(), Value::Array(asks));
@@ -79,6 +109,7 @@ fn routine(card: &BrowserCardV1) -> bool {
         && card.site.looks_like.is_none()
         && card.site.address_class.is_none()
         && !card.site.left_granted_site
+        && !card.site.first_visit_in_task
         && card.site_unseen.is_none();
     let nothing_more = card.step.is_none()
         && !card.detail.input_masked

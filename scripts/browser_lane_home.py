@@ -56,10 +56,14 @@ _UNDECIDED_PAUSE_SECONDS = 2.0
 
 @dataclass(frozen=True)
 class Answer:
-    """What the agent got back for one call. ``went`` is whether the driver ran it."""
+    """What the agent got back for one call.
+
+    ``went`` is whether the driver ran it, and ``refused`` whether Guard itself said no.
+    """
 
     went: bool
     text: str
+    refused: bool = False
 
 
 @dataclass
@@ -74,10 +78,14 @@ class Lane:
     session: _ProxySession | None = None
     server: str = ""
     launch: str = ""
+    # Whether that entry starts Guard's relay, and the relay starts the driver.
+    relayed: bool = False
     # Off only for a control run: the call then goes to the server as if Guard were not installed.
     hooked: bool = True
     # Which conversation of the agent tool the calls belong to.
     conversation: str = SESSION
+    # The agent's calls so far. The hooks before and after one call name it the same way.
+    _call: int = 0
     _next: int = 10
     _listed: int = 0
 
@@ -178,8 +186,8 @@ class Lane:
         argv = [str(entry["command"]), *map(str, entry.get("args", []))]  # type: ignore[union-attr]
         self.launch = " ".join(argv)
         # An entry Guard's relay starts takes the driver's own arguments as `--arg=...`.
-        relayed = any(word.endswith("-mcp-proxy") for word in argv)
-        argv += [f"--arg={word}" if relayed else word for word in DRIVERS[self.driver].unseen]
+        self.relayed = any(word.endswith("-mcp-proxy") for word in argv)
+        argv += [f"--arg={word}" if self.relayed else word for word in DRIVERS[self.driver].unseen]
         extra = entry.get("env")
         env = {**self.env, **{str(k): str(v) for k, v in (extra if isinstance(extra, dict) else {}).items()}}
         self.session = _ProxySession(argv, env, self.workspace, self.stderr)
@@ -203,9 +211,10 @@ class Lane:
         return answer
 
     def _call_once(self, tool: str, arguments: dict[str, object]) -> Answer:
+        self._call += 1
         stopped = self._hook(tool, arguments) if self.hooked else None
         if stopped is not None:
-            return Answer(False, stopped)
+            return stopped
         session = self.session
         if session is None:
             raise RuntimeError("the agent has no server to call")
@@ -230,14 +239,14 @@ class Lane:
         for _ in self._run_hooks(event, tool, payload):
             pass
 
-    def _hook(self, tool: str, arguments: dict[str, object]) -> str | None:
-        """Why the tool's registered hook stopped the call, or None when it did not."""
+    def _hook(self, tool: str, arguments: dict[str, object]) -> Answer | None:
+        """How the tool's registered hook stopped the call, or None when it did not."""
 
         event = _HOOKS[self.tool][1]
         for done in self._run_hooks(event, tool, self._payload(event, tool, arguments)):
             stopped = hook_refusal(done.returncode, done.stdout, done.stderr)
             if stopped is not None:
-                return stopped
+                return Answer(False, stopped, refused=guard_refused(done.returncode, done.stdout, stopped))
         return None
 
     def _run_hooks(
@@ -264,7 +273,7 @@ class Lane:
             return {
                 **shared,
                 "conversation_id": self.conversation,
-                "generation_id": f"{self.conversation}-{self._next}",
+                "generation_id": f"{self.conversation}-{self._call}",
                 "workspace_roots": [str(self.workspace)],
                 "tool_name": tool,
                 "command": self.launch,
@@ -275,7 +284,7 @@ class Lane:
             "transcript_path": str(self.root / "transcript.jsonl"),
             "permission_mode": "default",
             "tool_name": f"mcp__{self.server}__{tool}",
-            "tool_use_id": f"toolu_live_{self._next:04d}",
+            "tool_use_id": f"toolu_live_{self._call:04d}",
         }
 
 
@@ -333,11 +342,31 @@ def hook_refusal(code: int, stdout: str, stderr: str) -> str | None:
     return str(output.get("permissionDecisionReason") or output["permissionDecision"])
 
 
+def guard_refused(code: int, stdout: str, stopped: str) -> bool:
+    """Whether a stopped call was refused by Guard, and not by a hook that broke, asked or ran out of time."""
+
+    if any(words in stopped for words in _UNDECIDED):
+        return False
+    if code != 0:
+        # The code each agent tool reads as "the hook blocked this". Any other one is a failure.
+        return code == 2
+    try:
+        answer = json.loads(stdout)
+    except ValueError:
+        return False
+    if not isinstance(answer, dict):
+        return False
+    output = answer.get("hookSpecificOutput")
+    said = output.get("permissionDecision") if isinstance(output, dict) else None
+    return "deny" in (answer.get("permission"), said)
+
+
 def read_answer(answer: dict[str, object]) -> Answer:
     error = answer.get("error")
     if isinstance(error, dict):
         if error.get("code") == _GUARD_STOPPED:
-            return Answer(False, str(error.get("message", "")))
+            text = str(error.get("message", ""))
+            return Answer(False, text, refused=not any(words in text for words in _UNDECIDED))
         raise RuntimeError(f"tools/call failed: {str(error.get('message'))[:300]}")
     result = answer.get("result")
     if not isinstance(result, dict):
@@ -364,6 +393,9 @@ def server_entry(tool: str, driver: str, settings: Path) -> tuple[str, dict[str,
 def lane(python: Path, tool: str, *, guard_config: str = "", driver: str = "playwright") -> Iterator[Lane]:
     """Guard installed for ``tool`` in a home of its own; everything stops when the block ends."""
 
+    # Guard's commands run in the lane's own folder, where a relative path leads nowhere. A link is
+    # kept: the interpreter of a virtual environment is one, and Guard is installed beside it.
+    python = python.absolute()
     with tempfile.TemporaryDirectory(prefix="browser-live-", ignore_cleanup_errors=True) as scratch:
         root = Path(scratch).resolve()
         made = Lane(tool, python, root, clean_env(python, root / "home"), driver)

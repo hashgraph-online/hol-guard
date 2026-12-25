@@ -1,4 +1,5 @@
 //! Current recommendation precedence over raw config, independent of saved approvals.
+use crate::browser_frame_scope::frame_scoped;
 use crate::browser_loopback_quiet::quiet_call;
 use crate::local_supply_chain::{default_risk_action, DEFAULT_SECURITY_LEVEL};
 use crate::mcp_tool_risk::evaluate_tool_risk;
@@ -190,6 +191,10 @@ pub(crate) fn loopback_dev_quiet_artifact(
     let Some(facts) = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments) else {
         return false;
     };
+    // The page is the top one; a frame in it may belong to another site.
+    if arguments.as_object().is_some_and(frame_scoped) {
+        return false;
+    }
     if facts.mocks_dev_server {
         // A page nobody can name may be any site, so the mock is quiet only on a known one.
         let named = artifact.metadata.get("browser_current_page_url");

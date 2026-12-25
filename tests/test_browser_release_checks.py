@@ -55,6 +55,39 @@ def test_only_a_clear_yes_lets_a_call_through(code: int, stdout: str, stderr: st
     assert home.hook_refusal(code, stdout, stderr) == expected
 
 
+@pytest.mark.parametrize(
+    ("code", "stdout", "stopped", "expected"),
+    [
+        (0, '{"permission": "deny"}', "deny", True),
+        (0, '{"hookSpecificOutput": {"permissionDecision": "deny"}}', "deny", True),
+        (2, "", "The user stopped this browser session.", True),
+        (0, '{"permission": "ask"}', "ask", False),
+        (0, "oops", "the hook's answer is not JSON: oops", False),
+        (1, "", "the hook ended with 1", False),
+        (2, "", "HOL Guard is still starting", False),
+    ],
+)
+def test_only_a_clear_no_counts_as_a_refusal(code: int, stdout: str, stopped: str, expected: bool) -> None:
+    assert home.guard_refused(code, stdout, stopped) is expected
+
+
+def test_the_hooks_around_one_call_name_it_the_same_way(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Session:
+        tools_changed = 0
+
+        def request(self, _: dict[str, object]) -> tuple[float, dict[str, object]]:
+            return 0.0, {"result": {"content": []}}
+
+    named: list[object] = []
+    lane = home.Lane("claude-code", tmp_path / "python", tmp_path, {}, server="browser")
+    lane.session = Session()  # type: ignore[assignment]
+    monkeypatch.setattr(lane, "_run_hooks", lambda _event, _tool, payload: named.append(payload["tool_use_id"]) or [])
+    lane.agent_call("browser_click", {})
+    lane.agent_call("browser_click", {})
+    assert len(named) == 4
+    assert named[0] == named[1] != named[2] == named[3]
+
+
 def test_a_call_no_hook_sees_is_an_error_and_not_a_pass(tmp_path: Path) -> None:
     settings = tmp_path / "settings.json"
     group = {"matcher": "mcp__.*", "hooks": [{"command": "guard hook", "args": ["--fast"]}]}
@@ -198,6 +231,7 @@ def _live_run(step: str | None = None, **changes: object) -> dict[str, object]:
     for name in live.STEPS:
         carded = name in live.CARDED
         row = {"step": name, "went": name != "after stop", "arrived": name != "after stop", "seconds": 1.0, "said": ""}
+        row["refused"] = name == "after stop"
         rows.append({**row, "asks": [ask] if carded else [], "pictures": ["a.png", "b.png"] if carded else []})
         if name == step:
             rows[-1].update(changes)
@@ -214,6 +248,7 @@ def test_a_whole_live_session_passes() -> None:
     [
         ("after stop", {"went": True}, "a call after the stop still reached the site"),
         ("after stop", {"arrived": True}, "a call after the stop still reached the site"),
+        ("after stop", {"refused": False}, "nothing shows that Guard refused the call after the stop"),
         ("download", {"went": False}, "download did not go through"),
         ("password", {"asks": [], "pictures": []}, "password raised no card"),
         ("site", {"early": True}, "reached the site before the card was answered"),
@@ -265,6 +300,20 @@ def test_a_tool_guard_cannot_relay_is_counted_and_not_judged() -> None:
     assert "| 8 | 1 |" in routine.markdown(document)
     assert "Not held to the target" in routine.markdown(document)
     assert "Not held to the target" not in routine.markdown(_routine_run())
+
+
+def test_a_tool_guard_cannot_relay_still_has_to_finish() -> None:
+    found = routine.problems(_routine_run(cards=2, done=3, tool="claude-code"))
+    assert found == ["claude-code with d, shipped, new site: 3 of 20 steps went through"]
+
+
+def test_only_the_setting_that_always_asks_allows_a_card_on_the_local_page() -> None:
+    targets = {
+        (name, mode): routine.target_for(name, n, mode) for name, _, n in routine.VISITS for mode in routine.SETTINGS
+    }
+    assert targets["local page", "shipped"] == 0
+    assert targets["local page", "ask-first"] == 1
+    assert targets["same site again", "ask-first"] == 0
 
 
 def test_every_routine_step_has_a_page_to_act_on() -> None:
