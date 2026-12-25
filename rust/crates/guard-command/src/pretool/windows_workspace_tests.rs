@@ -761,6 +761,39 @@ fn a_python_heredoc_is_one_python_run_from_the_workspace() {
 }
 
 #[test]
+fn a_python_heredoc_carries_the_harmless_settings_in_front_of_it() {
+    let fixture = fixture();
+    for (settings, carried) in [
+        ("PYTHONHASHSEED=0", vec![("PYTHONHASHSEED", "0")]),
+        (
+            "PYTHONHASHSEED=random PORT=3000",
+            vec![("PYTHONHASHSEED", "random"), ("PORT", "3000")],
+        ),
+        ("SAMPLE_MODE=quick", vec![("SAMPLE_MODE", "quick")]),
+    ] {
+        let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
+        let read = chain(&fixture, &command).unwrap_or_else(|| panic!("not read: {command}"));
+        let carried: Vec<_> = carried
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        assert_eq!(python(&read.steps[0]).3, carried, "{command}");
+    }
+    for settings in [
+        "PYTHONHASHSEED=x",
+        "PYTHONSTARTUP=a.py",
+        "PATH=src",
+        "TEMP=src",
+        "SAMPLE_MODE=/etc/hosts",
+        "SAMPLE_MODE=../up",
+        "TZ=UTC tz=UTC",
+    ] {
+        let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
+        assert_eq!(chain(&fixture, &command), None, "{command}");
+    }
+}
+
+#[test]
 fn a_python_heredoc_with_other_settings_or_flags_is_not_read() {
     let fixture = fixture();
     for command in [

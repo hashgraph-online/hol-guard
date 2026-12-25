@@ -304,6 +304,8 @@ struct Launch {
     /// A workspace-contained Python launch's import path: one folder of the
     /// private copy, relative to the run's directory.
     python_path: Option<PathBuf>,
+    /// The settings the command put in front of that Python launch.
+    settings: python_settings::Settings,
     /// A workspace-contained cargo launch: the toolchain copied beside the
     /// snapshot, and the environment the run starts with.
     cargo: Option<cargo::CargoLaunch>,
@@ -365,6 +367,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     let (mut profile, mut workspace, mut cwd, mut timeout) = (None, None, None, None);
     let mut python_path = None;
     let mut outputs = Vec::new();
+    let mut settings = python_settings::Settings::new();
     for pair in options.chunks(2) {
         let [name, value] = pair else {
             return Err(invalid());
@@ -377,6 +380,10 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             "--python-path" => &mut python_path,
             "--output" => {
                 outputs.push(PathBuf::from(value));
+                continue;
+            }
+            "--setting" => {
+                python_settings::add(&mut settings, value).ok_or_else(invalid)?;
                 continue;
             }
             _ => return Err(invalid()),
@@ -430,6 +437,11 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         }
         Some(_) => return Err(invalid()),
     };
+    // Settings the command put in front of the interpreter belong to a
+    // workspace-contained Python run alone.
+    if !(settings.is_empty() || workspace_writes && python_name(executable)) {
+        return Err(invalid());
+    }
     if pytest {
         return pytest::launch(workspace, cwd, timeout, executable, rest, python_path);
     }
@@ -455,6 +467,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes: false,
             python_path: None,
+            settings: Vec::new(),
             cargo: None,
             go: None,
             python: None,
@@ -480,6 +493,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes: false,
             python_path: None,
+            settings: Vec::new(),
             cargo: None,
             go: None,
         });
@@ -506,6 +520,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             environment_interpreter: None,
             workspace_writes,
             python_path,
+            settings,
             cargo: None,
             go: None,
         });
@@ -588,6 +603,7 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         environment_interpreter: None,
         workspace_writes,
         python_path: None,
+        settings: Vec::new(),
         cargo: None,
         go: None,
         python: None,
@@ -817,6 +833,7 @@ fn capture(
     if let Some(path) = &launch.python_path {
         environment.push(("PYTHONPATH".into(), path.into()));
     }
+    python_settings::apply(&mut environment, &launch.settings);
     // A virtual environment is an installed tree, not a source checkout, so a
     // run that copies one needs the budget a staged dependency gets.
     let (max_entries, max_bytes) = match launch.environment {
@@ -1031,6 +1048,8 @@ mod import_folder;
 mod pytest;
 #[path = "windows_readonly_python.rs"]
 pub(crate) mod python;
+#[path = "windows_readonly_python_settings.rs"]
+pub(crate) mod python_settings;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]
