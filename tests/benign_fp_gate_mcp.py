@@ -125,7 +125,7 @@ def _config_path(fixture: McpFixture) -> str:
     return str(fixture.home / ".codex" / "config.toml")
 
 
-def _relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
+def installer_relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     """The relay command an installer writes for ``case.server`` in the Codex config."""
     command, *args = server_command(fixture.home, case.server)
     options = argparse.Namespace(
@@ -147,6 +147,16 @@ def _relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     )
     binary = os.environ.get("HOL_GUARD_NATIVE_BINARY", "")
     return [binary, RELAY_COMMAND, sys.executable, *argv]
+
+
+def _relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
+    """The installer's command, with a Python that starts no Guard daemon.
+
+    The relay runs that Python only to start the daemon, and ``-c ""`` makes it do nothing. A real daemon
+    would record its port in the home that all rows share, and what later rows decide depends on that port.
+    """
+    binary, relay, python, *argv = installer_relay_command(case, fixture)
+    return [binary, relay, python, "-c", "", *argv]
 
 
 def allow_ready_server(

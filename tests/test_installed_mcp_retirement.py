@@ -222,7 +222,7 @@ def test_installed_mcp_relay_uses_real_native_decisions(
         else:
             assert launch._previous_stable_relay_executable(tmp_path) == status.identity.path
     fixture, worker = request.getfixturevalue("installed_mcp_environment")
-    original = mcp_gate._relay_command
+    original = mcp_gate.installer_relay_command
 
     def installed_proxy(case: mcp_gate.McpCase, given_fixture: mcp_gate.McpFixture) -> list[str]:
         native = original(case, given_fixture)
@@ -295,7 +295,7 @@ def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
     current = native_runtime_status()
     assert current.identity and current.capabilities and launch.RELAY_FEATURE in current.capabilities.features
     lookup = mcp_gate.McpCase("saved-v1-lookup", "echo-ready", "lookup", {"query": "status"}, "allow")
-    current_argv = mcp_gate._relay_command(lookup, fixture)
+    current_argv = mcp_gate.installer_relay_command(lookup, fixture)
     assert current_argv[1] == "mcp-relay" and current_argv[3:6] == ["-m", "codex_plugin_scanner.cli", "guard"]
     config = fixture.home / ".codex" / "config.toml"
     server_command, *server_args = mcp_servers.server_command(fixture.home, "echo-ready")
