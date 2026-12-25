@@ -158,13 +158,29 @@ test("Extensions opens by itself soon after Guard starts, with nothing to press"
   await expect(page.getByRole("button", { name: /^Git/ })).toBeVisible({ timeout: 8_000 });
 });
 
-test("Extensions stops calling it a start when the list stays closed", async ({ page }) => {
-  test.setTimeout(90_000);
+test("Extensions stops calling it a start when only the list stays closed", async ({ page }) => {
+  test.setTimeout(120_000);
+  let away = false;
   await mount(page);
-  await failWhile(page, () => true, (route) => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_model_unavailable" }) }));
+  await failWhile(page, () => true, (route) => {
+    if (away) return route.abort();
+    // Every other read answers, so the list's own quiet retries run in full.
+    return route.request().url().includes("/v2/extension-controls/catalog")
+      ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_model_unavailable" }) })
+      : route.fallback();
+  });
   await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
   await expect(page.getByRole("heading", { name: "Guard is starting" })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("heading", { name: "Guard cannot open your extension list" })).toBeVisible({ timeout: 70_000 });
+  await expect(page.getByRole("heading", { name: "Guard cannot open your extension list" })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByTestId("extensions-load-countdown")).toBeVisible();
+
+  // Guard goes away and starts again: that is a new start, not the old fault.
+  away = true;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 15_000 });
+  away = false;
+  await page.getByRole("button", { name: "Try now" }).click();
+  await expect(page.getByRole("heading", { name: "Guard is starting" })).toBeVisible({ timeout: 20_000 });
 });
 
 test("Extensions keeps one retry schedule while Guard switches between no answer and an error", async ({ page }) => {
@@ -205,4 +221,31 @@ test("a custom extension page shows one reconnecting panel while Guard is away",
   away = false;
   await expect(page.getByRole("heading", { name: "Sample Tool" }).first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("extensions-load-error")).toHaveCount(0);
+});
+
+test("a loaded custom extension page refreshes by itself after Guard was away", async ({ page }) => {
+  let away = false;
+  let name = "Sample Tool";
+  let publication: string | undefined = "pending";
+  await mount(page);
+  await page.route("**/v1/local-clis", (route) => (away ? route.abort() : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+    schema_version: "guard.daemon.local-clis.v1",
+    revision: 1,
+    items: [{
+      cli_id: "local-cli.sample-tool", name, kind: "executable", identity_hash: "a".repeat(64),
+      example_label: "sample-tool", observed_count: 1, state: "allowed", grant_revision: 1, authority_revision: 1, commands: [],
+    }],
+    ...(publication ? { native_publication: { state: publication, revision: 1 } } : {}),
+  }) })));
+  await page.goto(`/extensions/local-cli/local-cli.sample-tool?guardDaemon=${DAEMON_ORIGIN}`);
+  await expect(page.getByRole("heading", { name: "Sample Tool" }).first()).toBeVisible();
+  // The pending publication makes the page read again, and that read meets the outage.
+  away = true;
+  await expect(page.getByText("This list updates on its own when Guard is back.")).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "Sample Tool" }).first()).toBeVisible();
+  name = "Renamed Tool";
+  publication = undefined;
+  away = false;
+  await expect(page.getByRole("heading", { name: "Renamed Tool" }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("This list updates on its own when Guard is back.")).toHaveCount(0);
 });

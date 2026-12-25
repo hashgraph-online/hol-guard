@@ -864,21 +864,34 @@ function ExtensionsLoadingState(props) {
   ] }) });
 }
 const LIST_NOT_OPEN_YET = "catalog_read_model_unavailable";
-const STARTING_TRIES = 15;
+const STARTING_LIMIT_MS = 25e3;
 function ExtensionsLoadError(props) {
   const { onRetry } = props;
   const notOpenYet = props.reference === LIST_NOT_OPEN_YET || props.detail === LIST_NOT_OPEN_YET;
-  const [startingTries, setStartingTries] = reactExports.useState(0);
-  const starting = notOpenYet && startingTries < STARTING_TRIES;
+  const startingSince = reactExports.useRef(null);
+  const [stuck, setStuck] = reactExports.useState(false);
+  reactExports.useEffect(() => {
+    startingSince.current = notOpenYet ? Date.now() : null;
+    setStuck(false);
+  }, [notOpenYet]);
+  const starting = notOpenYet && !stuck;
   const retry = useAutomaticRetry(async () => {
-    if (starting) setStartingTries((tries) => tries + 1);
     await onRetry();
+    const since = startingSince.current;
+    if (since !== null && Date.now() - since >= STARTING_LIMIT_MS) setStuck(true);
   }, { soon: starting });
   if (props.unreachable || guardIsUnreachable(props.detail)) {
     return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-load-error", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceRecoveryPanel, { retry }) });
   }
   if (starting) return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsStartingState, {});
   return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadErrorCard, { ...props, retry });
+}
+function RefreshWhileShown(props) {
+  const { run } = props;
+  useAutomaticRetry(async () => {
+    await run();
+  });
+  return null;
 }
 function ExtensionsStartingState() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1569,7 +1582,7 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  targetLabel as $,
+  profileModeDetail as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
   applyBrowserChange as C,
@@ -1583,35 +1596,36 @@ export {
   previewDevice as K,
   previewHistory as L,
   settledMessage as M,
-  Empty as N,
-  Row as O,
+  RowList as N,
+  Empty as O,
   PULSE_INPUT_CLASS as P,
-  connectionDriverName as Q,
-  RowList as R,
+  Row as Q,
+  RefreshWhileShown as R,
   Section as S,
-  protectionLabel as T,
-  Details as U,
-  askAgain as V,
-  intentLabel as W,
-  Identifier as X,
-  sessionHeadline as Y,
-  profileModeLabel as Z,
-  profileModeDetail as _,
+  connectionDriverName as T,
+  protectionLabel as U,
+  Details as V,
+  askAgain as W,
+  intentLabel as X,
+  Identifier as Y,
+  sessionHeadline as Z,
+  profileModeLabel as _,
   PULSE_SITE_URL as a,
-  remainingLabel as a0,
-  shortHash as a1,
-  unlistedToolsReport as a2,
-  Group as a3,
-  promptCountText as a4,
-  SITE_GRANT_SUGGESTION as a5,
-  siteRowLabel as a6,
-  hiddenSitesNote as a7,
-  browserHeroSummary as a8,
-  siteSections as a9,
-  fetchBrowserArea as aa,
-  isBrowserAreaPath as ab,
-  parseIntegrationsRoute as ac,
-  IntegrationsWorkspace as ad,
+  targetLabel as a0,
+  remainingLabel as a1,
+  shortHash as a2,
+  unlistedToolsReport as a3,
+  Group as a4,
+  promptCountText as a5,
+  SITE_GRANT_SUGGESTION as a6,
+  siteRowLabel as a7,
+  hiddenSitesNote as a8,
+  browserHeroSummary as a9,
+  siteSections as aa,
+  fetchBrowserArea as ab,
+  isBrowserAreaPath as ac,
+  parseIntegrationsRoute as ad,
+  IntegrationsWorkspace as ae,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,

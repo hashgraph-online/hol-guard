@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { HiMiniArrowPath } from "react-icons/hi2";
 
 import { guardIsUnreachable } from "../home-runtime-error";
@@ -37,19 +37,28 @@ type ExtensionsLoadErrorProps = {
 /** What Guard answers while it still opens the extension list, which takes it some seconds after every start. */
 const LIST_NOT_OPEN_YET = "catalog_read_model_unavailable";
 
-/** Tries, two seconds apart, before a list that is still not open counts as a fault. */
-const STARTING_TRIES = 15;
+/** How long Guard may keep answering that before the page calls it a fault. */
+const STARTING_LIMIT_MS = 25_000;
 
 /** What an Extensions page shows when it could not load. It keeps trying by itself. */
 export function ExtensionsLoadError(props: ExtensionsLoadErrorProps) {
   const { onRetry } = props;
   // Held here, so a Guard that is starting up and switches between no answer and an error keeps one schedule.
   const notOpenYet = props.reference === LIST_NOT_OPEN_YET || props.detail === LIST_NOT_OPEN_YET;
-  const [startingTries, setStartingTries] = useState(0);
-  const starting = notOpenYet && startingTries < STARTING_TRIES;
+  const startingSince = useRef<number | null>(null);
+  const [stuck, setStuck] = useState(false);
+  // No answer in between means Guard went away again, so its next start gets the full time.
+  useEffect(() => {
+    startingSince.current = notOpenYet ? Date.now() : null;
+    setStuck(false);
+  }, [notOpenYet]);
+  const starting = notOpenYet && !stuck;
   const retry = useAutomaticRetry(async () => {
-    if (starting) setStartingTries((tries) => tries + 1);
     await onRetry();
+    // Judged only once Guard has answered: a try still under way may be the one that opens the list.
+    // A list that opened, or a Guard that went away, takes this card or its start time away first.
+    const since = startingSince.current;
+    if (since !== null && Date.now() - since >= STARTING_LIMIT_MS) setStuck(true);
   }, { soon: starting });
   if (props.unreachable || guardIsUnreachable(props.detail)) {
     return (
@@ -60,6 +69,13 @@ export function ExtensionsLoadError(props: ExtensionsLoadErrorProps) {
   }
   if (starting) return <ExtensionsStartingState />;
   return <ExtensionsLoadErrorCard {...props} retry={retry} />;
+}
+
+/** Runs `run` on the usual retry schedule while it is shown, for a page that keeps its last data on screen. */
+export function RefreshWhileShown(props: { run: () => Promise<unknown> }) {
+  const { run } = props;
+  useAutomaticRetry(async () => { await run(); });
+  return null;
 }
 
 /** Guard answers but has only just started. It needs nothing from the reader, so this offers nothing to press. */

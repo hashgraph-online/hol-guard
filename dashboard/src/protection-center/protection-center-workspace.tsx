@@ -36,6 +36,7 @@ import { ExtensionsOverview } from "./extensions-overview";
 import { pushExtensionHistory, replaceExtensionHistory } from "./extension-navigation";
 import {
   ExtensionsLoadError,
+  RefreshWhileShown,
   ExtensionsLoadingState,
   ExtensionsNotFound,
 } from "./protection-workspace-states";
@@ -243,6 +244,7 @@ export function ProtectionCenterWorkspace(props: {
     ? "Guard is not answering. This list updates on its own when Guard is back."
     : localClis.error;
   const retryLocalClis = useCallback(() => localClis.recover(addingCustom), [addingCustom, localClis.recover]);
+  const refreshLocalClis = useCallback(() => localClis.recover(false), [localClis.recover]);
   const retryLoad = useCallback(() => {
     if (Date.now() - loadStartedAtRef.current >= PAGE_READ_LIMIT_MS) loadInFlightRef.current = null;
     // One outage fails both reads, so one card brings both back.
@@ -508,6 +510,7 @@ export function ProtectionCenterWorkspace(props: {
           onRetry={retryLocalClis}
         />
       ) : null}
+      {localClis.error && localClis.data && !localClis.discovering ? <RefreshWhileShown run={refreshLocalClis} /> : null}
       {showLocalCli && localClis.error && localClis.data ? (
         <p role="alert" className="mb-3 text-sm font-medium text-rose-800">{localClisNotice}</p>
       ) : null}
