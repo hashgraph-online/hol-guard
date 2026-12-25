@@ -15,14 +15,12 @@
 //!   or reused PID. On owner EOF it sends `SIGTERM`, waits up to `TERM_GRACE`,
 //!   escalates to `SIGKILL` if needed, reaps the child, and exits.
 
-#![cfg(target_os = "macos")]
-
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use nix::sys::event::{EventFilter, EventFlag, FilterFlag, KEvent, Kqueue};
+use nix::sys::event::{EvFlags, EventFilter, FilterFlag, KEvent, Kqueue};
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
 
@@ -63,7 +61,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
         KEvent::new(
             stdin_fd,
             EventFilter::EVFILT_READ,
-            EventFlag::EV_ADD | EventFlag::EV_ENABLE,
+            EvFlags::EV_ADD | EvFlags::EV_ENABLE,
             FilterFlag::empty(),
             0,
             0,
@@ -71,7 +69,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
         KEvent::new(
             child_ident,
             EventFilter::EVFILT_PROC,
-            EventFlag::EV_ADD | EventFlag::EV_ENABLE | EventFlag::EV_ONESHOT,
+            EvFlags::EV_ADD | EvFlags::EV_ENABLE | EvFlags::EV_ONESHOT,
             FilterFlag::NOTE_EXIT,
             0,
             0,
@@ -85,7 +83,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
     let mut events = [KEvent::new(
         0,
         EventFilter::EVFILT_READ,
-        EventFlag::empty(),
+        EvFlags::empty(),
         FilterFlag::empty(),
         0,
         0,
@@ -113,7 +111,7 @@ pub(crate) fn run(args: &[String]) -> i32 {
                     return code;
                 }
                 Ok(EventFilter::EVFILT_READ) => {
-                    if event.flags().contains(EventFlag::EV_EOF) && event.data() == 0 {
+                    if event.flags().contains(EvFlags::EV_EOF) && event.data() == 0 {
                         terminate_and_reap(&mut child);
                         return 0;
                     }

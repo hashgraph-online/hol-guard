@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 if sys.version_info >= (3, 11):
@@ -90,6 +90,8 @@ class Lane:
     # Which conversation of the agent tool the calls belong to.
     conversation: str = SESSION
     # The agent's calls so far. The hooks before and after one call name it the same way.
+    #: Every reply the agent was given, also the ones before a call was tried again.
+    heard: list[str] = field(default_factory=list)
     _call: int = 0
     _next: int = 10
     _listed: int = 0
@@ -190,9 +192,11 @@ class Lane:
         self.server, entry = server_entry(self.tool, self.driver, self.home / _SETTINGS[self.tool])
         argv = [str(entry["command"]), *map(str, entry.get("args", []))]  # type: ignore[union-attr]
         self.launch = " ".join(argv)
-        # An entry Guard's relay starts takes the driver's own arguments as `--arg=...`.
+        # Behind Guard's relay the driver uses the browser Guard starts, and only when its
+        # arguments are exactly the ones Guard connected. So nothing is added there.
         self.relayed = any(word.endswith("-mcp-proxy") for word in argv)
-        argv += [f"--arg={word}" if self.relayed else word for word in DRIVERS[self.driver].unseen]
+        if not self.relayed:
+            argv += DRIVERS[self.driver].unseen
         extra = entry.get("env")
         env = {**self.env, **{str(k): str(v) for k, v in (extra if isinstance(extra, dict) else {}).items()}}
         self.session = _ProxySession(argv, env, self.workspace, self.stderr)
@@ -207,12 +211,17 @@ class Lane:
     def agent_call(self, tool: str, arguments: dict[str, object]) -> Answer:
         """One browser call by the agent, tried again while Guard is still warming up."""
 
-        answer = self._call_once(tool, arguments)
+        answer = self._heard_once(tool, arguments)
         for _ in range(_UNDECIDED_TRIES):
             if answer.went or not any(words in answer.text for words in _UNDECIDED):
                 break
             time.sleep(_UNDECIDED_PAUSE_SECONDS)
-            answer = self._call_once(tool, arguments)
+            answer = self._heard_once(tool, arguments)
+        return answer
+
+    def _heard_once(self, tool: str, arguments: dict[str, object]) -> Answer:
+        answer = self._call_once(tool, arguments)
+        self.heard.append(answer.text)
         return answer
 
     def _call_once(self, tool: str, arguments: dict[str, object]) -> Answer:

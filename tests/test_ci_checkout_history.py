@@ -194,3 +194,18 @@ def test_ci_fetches_only_the_history_required_by_each_consumer():
     assert sonar[0]["with"]["persist-credentials"] is False
     assert sonar[1]["run"] == "bash scripts/ci/fetch_analysis_history.sh"
     assert sonar[2]["uses"] == "./.github/actions/ci-job-sonar"
+
+
+@pytest.mark.parametrize("name", ["ci", "native-ci-cache-warm", "pull-request-compiler-state", "publish"])
+def test_every_checkout_gives_up_on_a_silent_download(name: str) -> None:
+    """Without a limit, Git waits on a stalled download until the job times out."""
+    jobs = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))["jobs"]
+    checkouts = [
+        step
+        for job in jobs.values()
+        for step in job.get("steps", [])
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkouts
+    for step in checkouts:
+        assert step["env"] == {"GIT_HTTP_LOW_SPEED_LIMIT": "1000", "GIT_HTTP_LOW_SPEED_TIME": "45"}

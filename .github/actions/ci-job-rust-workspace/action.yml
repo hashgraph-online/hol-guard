@@ -144,6 +144,12 @@ runs:
     - name: Install the search tool the box tests run
       if: inputs.check != 'clippy'
       uses: ./.github/actions/setup-ripgrep
+    - name: Add swap space for the optimized runtime build
+      if: >-
+        startsWith(inputs.check, 'test-runtime-') &&
+        steps.runtime-archive.outputs.cache-hit != 'true'
+      shell: bash -e {0}
+      run: bash scripts/ci/add_build_swap.sh
     - name: Archive the complete runtime test build
       if: >-
         inputs.check != 'clippy' &&

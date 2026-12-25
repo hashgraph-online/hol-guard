@@ -49,12 +49,18 @@ class Bench:
     person: Person
     pictures: Path
 
-    def connect(self) -> None:
-        """The person opens the link Guard printed and presses Connect; then the agent starts."""
+    def connect(self, *, relayed: bool = False) -> None:
+        """The person opens the link Guard printed and presses Connect; then the agent starts.
+
+        With ``relayed`` the person runs the install again first, as the guide says, so Guard's
+        relay starts the driver.
+        """
 
         self.person.open(self.lane.connect_link())
         self.person.press("Connect.*")
         self.person.wait_for("What Guard changed|Connected")
+        if relayed:
+            self.lane.guard("install", self.lane.tool, "--workspace", str(self.lane.workspace), "--json")
         self.lane.start_agent()
 
     def answer(self, ask: dict[str, object], allow: bool, picture: str | None) -> list[str]:

@@ -61,8 +61,6 @@ impl RelayDecider for HoldOneSite {
 pub(crate) struct Browser {
     pub(crate) address: String,
     pub(crate) methods: Arc<Mutex<Vec<String>>>,
-    /// Every connection, in the order the browser took them.
-    pub(crate) sockets: Arc<Mutex<Vec<TcpStream>>>,
     connections: Arc<AtomicUsize>,
 }
 
@@ -76,14 +74,11 @@ pub(crate) fn browser_refusing(refused: &'static str) -> Browser {
     let address = listener.local_addr().unwrap().to_string();
     let methods = Arc::new(Mutex::new(Vec::new()));
     let connections = Arc::new(AtomicUsize::new(0));
-    let sockets = Arc::new(Mutex::new(Vec::new()));
     let (seen, count, own) = (methods.clone(), connections.clone(), address.clone());
-    let taken = sockets.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(stream) = stream else { return };
             count.fetch_add(1, Ordering::SeqCst);
-            taken.lock().unwrap().push(stream.try_clone().unwrap());
             let (seen, own) = (seen.clone(), own.clone());
             std::thread::spawn(move || serve_browser(stream, &own, &seen, refused));
         }
@@ -91,12 +86,11 @@ pub(crate) fn browser_refusing(refused: &'static str) -> Browser {
     Browser {
         address,
         methods,
-        sockets,
         connections,
     }
 }
 
-/// Serves one connection, then closes it even though the test keeps a handle: on Windows a
+/// Serves one connection, then closes it even though a late reply keeps a handle: on Windows a
 /// relay thread blocked reading this socket only wakes when this side closes.
 fn serve_browser(stream: TcpStream, own: &str, seen: &Mutex<Vec<String>>, refused: &str) {
     let closing = stream.try_clone();

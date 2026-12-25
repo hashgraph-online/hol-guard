@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const RETRY_DELAYS_SECONDS = [2, 4, 8, 15, 30];
+const RETRY_DELAYS_SECONDS = [2, 4, 8, 10];
 
 /** Failed tries after which a page stops only waiting and offers a next step. */
 export const RETRIES_BEFORE_HELP = 3;
@@ -8,11 +8,19 @@ export const RETRIES_BEFORE_HELP = 3;
 /** A try that has not answered by now counts as failed, so one hung request never stops the loop. */
 const TRY_TIMEOUT_MS = 10_000;
 
+/** The work may still be running, unlike after any other failure. */
+export class DeadlineError extends Error {
+  constructor() {
+    super("Guard did not answer in time.");
+    this.name = "DeadlineError";
+  }
+}
+
 /** Fails once `ms` have passed. The work itself goes on, so a late answer must still be checked for age. */
 export async function withDeadline<T>(work: Promise<T>, ms = TRY_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
+    timer = setTimeout(() => reject(new DeadlineError()), ms);
   });
   try {
     return await Promise.race([work, deadline]);
@@ -24,6 +32,11 @@ export async function withDeadline<T>(work: Promise<T>, ms = TRY_TIMEOUT_MS): Pr
 export function retryDelaySeconds(failedTries: number): number {
   const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
   return RETRY_DELAYS_SECONDS[index];
+}
+
+/** The delay counts from the start of a try, so a request that hangs does not also cost a full wait. */
+export function waitAfterTry(failedTries: number, tryTookMs: number): number {
+  return Math.max(RETRY_DELAYS_SECONDS[0], retryDelaySeconds(failedTries) - Math.floor(tryTookMs / 1000));
 }
 
 /**
@@ -84,6 +97,7 @@ export function useAutomaticRetry(
     const run = attemptRef.current;
     if (run === undefined || runningRef.current) return;
     runningRef.current = true;
+    const startedAt = Date.now();
     setTrying(true);
     void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current)))
       .catch(() => undefined)
@@ -92,7 +106,7 @@ export function useAutomaticRetry(
         if (!mountedRef.current) return;
         failedTriesRef.current += 1;
         setFailedTries(failedTriesRef.current);
-        setSecondsLeft(retryDelaySeconds(soonRef.current ? 0 : failedTriesRef.current));
+        setSecondsLeft(waitAfterTry(soonRef.current ? 0 : failedTriesRef.current, Date.now() - startedAt));
         setTrying(false);
       });
   }, []);

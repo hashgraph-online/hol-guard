@@ -5,16 +5,13 @@
 //! only with the harness's switch on, and every twin keeps the decision it has
 //! with the switch off.
 
-#[path = "windows_chains/mod.rs"]
-mod windows_chains;
-
+use crate::windows_chains::*;
 use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use guard_contracts::PreToolResultV1;
 use serde_json::json;
 use std::path::PathBuf;
-use windows_chains::*;
 
 const HARNESS: &str = "claude-code";
 

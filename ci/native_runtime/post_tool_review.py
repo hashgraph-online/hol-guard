@@ -326,3 +326,18 @@ def review_post_tool_native(
         reason=failure_reason,
     )
     return _record_route("native_fail_safe", None)
+
+
+# The reasons for which the native check may withhold a result the recorded
+# oracle allows: a stored policy that asks for review, and its secret scan.
+STRICTER_NATIVE_REASONS = frozenset({"native_policy_review_required", "output_secret_match"})
+
+
+def withheld_output_action(harness: str) -> str:
+    """The model-output action a denied result records for ``harness``.
+
+    Claude Code runs ``PostToolUse`` after the model has the output, so Guard
+    records that no action applies. See ``edge_post_tool_delivery.rs``.
+    """
+
+    return "not_applicable" if harness == "claude-code" else "block"

@@ -229,3 +229,32 @@ fn the_legacy_rollback_path_has_no_site_scope() {
     assert!(site_scope_in(BrowserProtectionMode::Current, &intent).is_some());
     assert_eq!(site_scope_in(BrowserProtectionMode::Legacy, &intent), None);
 }
+
+#[test]
+fn a_delegated_grant_and_a_page_grant_never_answer_for_each_other() {
+    const PAGE: [&str; 3] = [
+        "browser_navigation",
+        "browser_inspection",
+        "browser_interaction",
+    ];
+    let here = scope("https://shop.example.test");
+    let there = scope("https://other.example.test");
+    let task = "browser_privileged";
+    let filed = site_selector(&here, "session-site", task).expect("selector");
+    assert!(filed.contains(":delegate:"), "{filed}");
+    for target in SITE_TARGETS {
+        if target != "session-site" {
+            assert_eq!(site_selector(&here, target, task), None, "{target}");
+            assert!(!site_covers(target, (&here, task), (&here, task)));
+        }
+        for category in PAGE {
+            assert!(!site_covers(target, (&here, category), (&here, task)));
+            assert!(!site_covers(target, (&here, task), (&here, category)));
+            assert!(!covering_selectors(&here, target, category).contains(&filed));
+        }
+    }
+    let target = "session-site";
+    assert!(site_covers(target, (&here, task), (&here, task)));
+    assert!(!site_covers(target, (&here, task), (&there, task)));
+    assert_eq!(covering_selectors(&here, target, task), [filed]);
+}

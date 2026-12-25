@@ -186,9 +186,6 @@ export function getRecoveryCapabilities(options?: {
   return { kind: "fallback", installMode: resolvedInstallMode, reason };
 }
 
-export const DESKTOP_WINDOW_RECOVERY_MESSAGE =
-  "The HOL Guard recovery screen is not reachable from this page. Use the HOL Guard icon instead.";
-
 /**
  * The page carries the `desktop_embed` hint, so it is most likely the HOL
  * Guard Desktop window, and Desktop did not inject its recovery bridge. The

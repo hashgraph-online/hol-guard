@@ -13,6 +13,7 @@
 //! under any of its names.
 use super::paths::Grant;
 use guard_command::restricted_pytest::venv_record::VenvRecords;
+#[cfg(any(target_os = "linux", test))]
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -145,6 +146,7 @@ impl Tally {
 
 /// The files that still need a rule of their own: those outside every one of `folders`, and
 /// those in `kept`, whose identity a later step replaces.
+#[cfg(any(target_os = "linux", test))]
 pub(super) fn remaining(
     files: BTreeMap<PathBuf, (u64, u64)>,
     folders: &BTreeMap<PathBuf, (u64, u64)>,
