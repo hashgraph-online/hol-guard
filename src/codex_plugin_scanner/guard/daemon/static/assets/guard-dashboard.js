@@ -27846,11 +27846,15 @@ function getFocusableElements(container2) {
     (el) => el instanceof HTMLElement && el.offsetParent !== null
   );
 }
+function focusReturnTarget(container2, current, beforeContent) {
+  return container2.contains(current) ? beforeContent : current;
+}
 function useFocusTrap(active, containerRef, initialFocusRef) {
   const previouslyFocusedRef = reactExports.useRef(null);
+  const beforeContentRef = reactExports.useRef(null);
   const trappingRef = reactExports.useRef(false);
   if (!trappingRef.current && typeof document !== "undefined") {
-    previouslyFocusedRef.current = document.activeElement;
+    beforeContentRef.current = document.activeElement;
   }
   reactExports.useEffect(() => {
     if (!active) return;
@@ -27858,6 +27862,11 @@ function useFocusTrap(active, containerRef, initialFocusRef) {
     if (!container2) return;
     const focusContainer = container2;
     trappingRef.current = true;
+    previouslyFocusedRef.current = focusReturnTarget(
+      focusContainer,
+      document.activeElement,
+      beforeContentRef.current
+    );
     const preferred = initialFocusRef?.current;
     if (preferred && getFocusableElements(focusContainer).some((element) => element === preferred)) {
       preferred.focus();
