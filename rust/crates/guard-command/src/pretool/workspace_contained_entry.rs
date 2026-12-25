@@ -465,7 +465,9 @@ mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
 pub(in crate::pretool) use harm::written_over;
-pub(in crate::pretool) use launch_folder::{judge_as_written, judge_written_as};
+pub(in crate::pretool) use launch_folder::{
+    judge_as_written, judge_written_as, judged_beside_a_write,
+};
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 pub(in crate::pretool) use reach_screens::piped_and_redirected_names_keep_review;
 use remote::{acts_on_a_remote_service, hint_program};

@@ -91,7 +91,6 @@ fn a_file_step_beside_one_that_changes_what_was_checked_is_not_cleared() {
         // The second step writes over the only copy of the moved file.
         "mv docs/a.md docs/moved.md && cp README.md docs/moved.md",
         "mv docs/a.md docs/moved.md; mv docs/b.md docs/moved.md",
-        "mv docs/a.md docs/moved.md && printf x > docs/moved.md",
         "mv docs/a.md docs/moved.md && touch docs/a.md",
         // A link the copy or the read would follow.
         "ln -s ../.ssh docs/keys && cp README.md docs/keys/config",
@@ -120,4 +119,20 @@ fn a_file_step_beside_one_that_changes_what_was_checked_is_not_cleared() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// The redirect is taken off before the steps are read, so the move would
+/// otherwise look as if it stood beside a plain `echo`.
+#[test]
+fn a_move_beside_a_write_to_a_file_keeps_its_review() {
+    let (_root, home) = home();
+    for command in [
+        "mv docs/a.md docs/moved.md && echo x > docs/moved.md",
+        "mv docs/a.md docs/moved.md && printf x > docs/moved.md",
+        "mv docs/a.md docs/moved.md; cat README.md > docs/moved.md",
+        "echo x > docs/b.md; mv docs/b.md docs/moved.md",
+    ] {
+        let action = action(&home, command);
+        assert!(action.starts_with("review "), "{command}: {action}");
+    }
 }

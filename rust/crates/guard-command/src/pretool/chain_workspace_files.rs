@@ -28,6 +28,7 @@ use super::{plain_segments, CHAIN_PEERS};
 use crate::pretool::read_paths::expand_home_read_path;
 use crate::pretool::safe_writes::attribute_flags;
 use crate::pretool::stderr_merge::without_quiet_stderr;
+use crate::pretool::workspace_contained::entry::judged_beside_a_write;
 use crate::pretool::{sed_edits, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path};
@@ -73,7 +74,9 @@ pub(super) fn copies_beside_reads(model: &CanonicalCommandV1, context: PathConte
 }
 
 /// Whether `segment` is the only step of its chain that is not a print. It
-/// covers one `mv` or one recursive `cp`.
+/// covers one `mv` or one recursive `cp`. Beside a redirect to a file neither
+/// is covered: `mv a b && echo x > b` writes over the only copy, and `model` no
+/// longer shows the redirect.
 pub(in crate::pretool) fn lone_file_step(
     model: &CanonicalCommandV1,
     segment: &CommandSegmentV1,
@@ -85,6 +88,7 @@ pub(in crate::pretool) fn lone_file_step(
             .is_some_and(|executable| only_prints(step, executable))
     };
     model.segments.len() > 1
+        && !judged_beside_a_write()
         && !names_a_hidden_place(segment)
         && lands_in_the_project(model, segment, context)
         && model.segments.iter().filter(|step| !prints(step)).count() == 1

@@ -78,7 +78,7 @@ fn ordinary_file_work_enters_only_with_the_switch_on() {
     let bench = Bench::new();
     let mut kept = Vec::new();
     for command in [
-        "mv src/one.ts src/spare.ts && cat src/spare.ts",
+        "mv src lib && cat lib/one.ts",
         "mv src/one.ts src/spare.ts && mkdir -p fresh-folder",
         "mv src lib",
         "mv src/one.ts docs/",
