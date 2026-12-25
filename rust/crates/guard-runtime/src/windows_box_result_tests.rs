@@ -150,6 +150,12 @@ fn a_node_program_that_reads_another_programs_output_is_asked_about() {
         "import('node:child_process').then(({execSync}) => execSync('cd'));",
         "new (require('worker_threads').Worker)(\"require('child_process').execSync('cd')\", {eval: true});",
         "try { require('child_process').execSync('cd'); } catch { process.exit(0); }",
+        // A negative number is a pipe, and no error output is needed to say so.
+        "require('child_process').spawnSync('cmd', ['/c'], {stdio: ['ignore', -1, 'ignore']});",
+        "require('fs').closeSync(2);\ntry { require('child_process').execSync('cd'); } catch {}",
+        // A Node.js program it starts is no different, seen or unseen.
+        "require('child_process').spawnSync(process.execPath, ['-e', \"require('child_process').execSync('cd')\"], {stdio: 'inherit'});",
+        "require('child_process').spawnSync(process.execPath, ['-e', \"require('child_process').execSync('cd')\"], {stdio: 'ignore'});",
     ];
     for reads in reads {
         let bench = Bench::new(true);
@@ -181,11 +187,14 @@ fn a_node_program_that_only_starts_another_still_runs() {
          const inherit = {stdio: 'inherit'};\n\
          execSync('echo x>made.txt', inherit);\n\
          if (spawnSync('cmd', ['/c', 'exit 3'], inherit).status !== 3) process.exit(9);\n\
-         spawnSync('cmd', ['/c', 'exit 0'], {stdio: ['ignore', 'ignore', 'ignore']});\n",
+         spawnSync('cmd', ['/c', 'exit 0'], {stdio: ['ignore', 'ignore', 'ignore']});\n\
+         const child = [\"require('fs').writeFileSync('child.txt', 'x')\"];\n\
+         if (spawnSync(process.execPath, ['-e', ...child], inherit).status) process.exit(8);\n",
     );
     let outcome = bench.run(text);
     assert_eq!(outcome.result.unwrap(), 0, "{}", outcome.stderr);
     assert!(bench.has("made.txt").is_some());
+    assert!(bench.has("child.txt").is_some());
 }
 
 /// A program Windows cannot start leaves the list as it was, so it may be

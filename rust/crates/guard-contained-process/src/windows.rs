@@ -355,7 +355,7 @@ fn capture_native(
     }
     let process_handle = unsafe { OwnedHandle::from_raw_handle(process.hProcess) };
     let thread_handle = unsafe { OwnedHandle::from_raw_handle(process.hThread) };
-    started.set(true);
+    // An error here comes before the program runs its first instruction.
     let guard = guard_runtime_windows_process::attach_suspended_process(
         process_handle,
         thread_handle,
@@ -363,6 +363,7 @@ fn capture_native(
         deadline,
         cancel,
     )?;
+    started.set(true);
     guard_runtime_windows_process::capture_owned_child(
         guard, pipes, input, cap, per_stream, deadline, cancel,
     )

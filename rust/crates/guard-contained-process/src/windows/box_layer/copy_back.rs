@@ -270,7 +270,8 @@ pub(super) fn perform(
             if unchanged {
                 let _ = log.end();
             }
-            return Err(stopped(hold, index + usize::from(!unchanged)));
+            let landed = seen == Seen::Known(step.change.after.clone());
+            return Err(stopped(hold, index + usize::from(landed)));
         }
         watch(Moment::Landed(index)).map_err(|hold| stopped(hold, index + 1))?;
         log.applied(index)

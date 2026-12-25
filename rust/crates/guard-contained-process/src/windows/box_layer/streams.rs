@@ -1,5 +1,7 @@
 //! The data a file or folder holds beside its content: NTFS alternate data
-//! streams. The copy leaves them out and the undo record does not keep them.
+//! streams, and access rules of its own. The copy leaves them out and the undo
+//! record does not keep them.
+use super::access::own_rules;
 use super::change_set::Change;
 use crate::bound_fs::Directory;
 use guard_undo_journal::write_ahead::State;
@@ -20,15 +22,16 @@ const LIST: usize = 512;
 /// Where an entry's name starts.
 const NAME: usize = 24;
 
-/// Whether the live path `change` replaces or removes holds a named stream.
-/// A path that cannot be asked is an error.
+/// Whether the live path `change` replaces or removes holds a named stream or
+/// access rules of its own. A path that cannot be asked is an error.
 pub(super) fn carries_more(live: &Directory, change: &Change) -> io::Result<bool> {
     if change.before == State::Directory {
-        return named_stream(live.directory(&change.path)?.handle());
+        let folder = live.directory(&change.path)?;
+        return Ok(named_stream(folder.handle())? || own_rules(folder.handle())?);
     }
     let mut found = false;
     live.read_held(&change.path, 0, |file| {
-        found = named_stream(file)?;
+        found = named_stream(file)? || own_rules(file)?;
         Ok(false)
     })?;
     Ok(found)

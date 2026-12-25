@@ -141,7 +141,9 @@ fn source_names_a_live_place(source: &str) -> bool {
     let bytes = source.as_bytes();
     drive_path(source, false)
         || bytes.windows(3).any(|part| {
-            matches!(part[0], b'"' | b'\'') && part[1] == b'/' && part[2].is_ascii_alphanumeric()
+            matches!(part[0], b'"' | b'\'')
+                && part[1] == b'/'
+                && (part[2].is_ascii_alphanumeric() || matches!(part[2], b'_' | b'.'))
         })
         // `"\\\\server"`, or the same in a raw text.
         || ["\"\\\\\\\\", "'\\\\\\\\", "r\"\\\\", "r'\\\\"]

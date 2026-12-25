@@ -71,6 +71,53 @@ fn a_change_that_would_drop_a_named_stream_is_refused_whole() {
     assert_eq!(tree(live), tree(&copy));
 }
 
+/// Runs the system's own tool for access rules on `path`.
+fn icacls(path: &Path, change: &[&str]) {
+    let tool = Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32/icacls.exe");
+    let done = std::process::Command::new(tool)
+        .arg(path)
+        .args(change)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+}
+
+/// What replaces a file takes the access rules of its folder, so a file with
+/// narrower ones would be opened to more people.
+#[test]
+fn a_change_that_would_drop_access_rules_is_refused_whole() {
+    // Only the owner, apart from the folder's rules, and one rule more.
+    let owner = ["/inheritance:r", "/grant:r", "*S-1-3-4:F"];
+    let below = ["/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)F"];
+    let more = ["/deny", "*S-1-5-7:R"];
+    for holder in ["edit.txt", "gone.txt", "dir"] {
+        let owner = if holder == "dir" { &below } else { &owner };
+        for rules in [&owner[..], &more[..]] {
+            let bench = Bench::new(FILES);
+            let live = bench.live.path();
+            let (layer, copy) = bench.stage();
+            icacls(&live.join(holder), rules);
+            let before = tree(live);
+            edit(&copy);
+            let stopped = bench.copy_back(&layer).unwrap_err();
+            assert!(
+                matches!(stopped.hold, Hold::MoreThanContent(_)),
+                "{holder}: {stopped:?}"
+            );
+            assert!(stopped.call.is_none(), "{holder}");
+            assert_eq!(tree(live), before, "{holder}");
+        }
+    }
+    // One the run does not touch is no reason to refuse.
+    let bench = Bench::new(FILES);
+    let live = bench.live.path();
+    icacls(&live.join("keep.txt"), &owner);
+    let (layer, copy) = bench.stage();
+    edit(&copy);
+    bench.copy_back(&layer).unwrap();
+    assert_eq!(tree(live), tree(&copy));
+}
+
 #[test]
 fn an_undo_leaves_a_file_that_gained_a_named_stream_alone() {
     let bench = Bench::new(FILES);

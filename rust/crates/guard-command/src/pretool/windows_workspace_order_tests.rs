@@ -140,6 +140,8 @@ fn a_program_text_that_names_a_live_place_keeps_its_review() {
         "open('C:/work/a.txt').read()",
         "open(\"C:\\\\work\\\\a.txt\").read()",
         "open('/work/a.txt').read()",
+        "open('/_work/a.txt').read()",
+        "open('/.env').read()",
         "open(r'\\\\server\\share').read()",
     ] {
         assert!(source_names_a_live_place(source), "{source}");

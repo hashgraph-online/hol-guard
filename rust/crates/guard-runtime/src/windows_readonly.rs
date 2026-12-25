@@ -790,6 +790,7 @@ fn capture(
     launch: &Launch,
     refuse_withheld: bool,
     started: &std::cell::Cell<bool>,
+    refused: &std::cell::Cell<bool>,
 ) -> Result<guard_contained_process::CapturedOutput, RestrictedPytestError> {
     let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
         .iter()
@@ -949,7 +950,7 @@ fn capture(
         staged_environment: outside,
         git_metadata,
         winsock: winsock(&launch.executable),
-        node_preload: preload.as_deref(),
+        node_preload: preload.map(|text| guard_contained_process::NodePreload { text, refused }),
     };
     guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
         error(
@@ -961,7 +962,8 @@ fn capture(
 
 fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
     let launch = parse(arguments)?;
-    let output = capture(&launch, false, &std::cell::Cell::new(false))?;
+    let unset = || std::cell::Cell::new(false);
+    let output = capture(&launch, false, &unset(), &unset())?;
     let _ = std::io::stdout().write_all(&output.stdout);
     let _ = std::io::stderr().write_all(&output.stderr);
     if output.output_limited {

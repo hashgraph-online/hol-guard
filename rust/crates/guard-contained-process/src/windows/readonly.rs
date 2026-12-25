@@ -90,9 +90,18 @@ pub struct ReadonlySnapshotRun<'a> {
     /// does on import). It keeps the restricted token and has no network
     /// capability; see the module notes.
     pub winsock: bool,
-    /// A CommonJS text the staged Node.js runs before the program, kept beside
-    /// the executable where the run can only read it.
-    pub node_preload: Option<&'a [u8]>,
+    /// What the staged Node.js, and every Node.js it starts with the run's
+    /// environment, loads before its program.
+    pub node_preload: Option<NodePreload<'a>>,
+}
+
+/// A CommonJS text kept beside the executable, where the run can only read it.
+pub struct NodePreload<'a> {
+    /// [`REFUSAL_FILE`] stands for the file the text creates to refuse the
+    /// run, inside a double-quoted JavaScript string.
+    pub text: &'a str,
+    /// Set when the text refused the run. Its changes are then left behind.
+    pub refused: &'a std::cell::Cell<bool>,
 }
 
 /// The part of the workspace's `.git` directory a run that reads repository
@@ -117,6 +126,8 @@ pub const STAGED_ENVIRONMENT: &str = "environment";
 /// Stands in an environment value for the staged environment folder, which
 /// only exists once the run has begun.
 pub const ENVIRONMENT_FOLDER: &str = "{hol-guard-environment}";
+/// Stands in a preload's text for the file that says it refused the run.
+pub const REFUSAL_FILE: &str = "{hol-guard-refusal}";
 /// Stands in an environment value for the run's private temporary folder.
 pub const TEMPORARY_FOLDER: &str = "{hol-guard-temp}";
 const NODE_PRELOAD: &str = "guard-preload.cjs";
@@ -255,7 +266,8 @@ pub fn run_readonly_snapshot_noted(
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
-    let mut preload: Vec<OsString> = Vec::new();
+    let mut preload = None;
+    let refusal = temp.join("hol-guard-refusal");
     let mut executable = if run.executable.is_relative() {
         bound_fs::relative_components(run.executable)?;
         snapshot.join(run.executable)
@@ -307,10 +319,10 @@ pub fn run_readonly_snapshot_noted(
             .is_some_and(|build| !build.executable_in_place)
     {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
-        if let Some(text) = run.node_preload {
+        if let Some(node) = &run.node_preload {
             let file = executable.with_file_name(NODE_PRELOAD);
-            fs::write(&file, text)?;
-            preload.extend([OsString::from("--require"), file.into_os_string()]);
+            fs::write(&file, node.text.replace(REFUSAL_FILE, &quotable(&refusal)?))?;
+            preload = Some(quotable(&file)?);
         }
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
@@ -374,11 +386,10 @@ pub fn run_readonly_snapshot_noted(
         staged_search_path(&mut environment, &executable);
     }
     anchored_launcher(&mut environment, &snapshot.join(&cwd));
-    let arguments: Vec<&OsStr> = preload
-        .iter()
-        .chain(run.arguments)
-        .map(OsString::as_os_str)
-        .collect();
+    if let Some(file) = &preload {
+        require_first(&mut environment, file);
+    }
+    let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
     // Taken last, so the activation contexts built above are part of the
     // starting state and are never mistaken for the run's own writes.
     let manifest = match run
@@ -408,6 +419,12 @@ pub fn run_readonly_snapshot_noted(
         },
         started,
     )?;
+    if let Some(node) = &run.node_preload {
+        node.refused.set(refusal.exists());
+        if node.refused.get() {
+            return Ok(output);
+        }
+    }
     if let Some(build) = &run.build {
         if let (Some(writes), Some(manifest)) = (&build.workspace_writes, &manifest) {
             // A failing run keeps the writes it made, as it does on Unix, so
@@ -600,6 +617,27 @@ fn grant_snapshot(container: &AppContainer, directory: &Path) -> io::Result<()> 
         }
     }
     container.grant(directory, false, true)
+}
+
+/// `path` as it is written between double quotes, both in JavaScript and in
+/// `NODE_OPTIONS`.
+fn quotable(path: &Path) -> io::Result<String> {
+    let text = path.to_str().ok_or_else(bound_fs::changed)?;
+    Ok(text.replace('\\', "\\\\"))
+}
+
+/// Has every Node.js the run starts load `file` before anything else. A run
+/// may not read the folders above its own, so none of them resolves links.
+fn require_first(environment: &mut Vec<(OsString, OsString)>, file: &str) {
+    let mut options = OsString::from(format!(
+        "--preserve-symlinks --preserve-symlinks-main --require \"{file}\""
+    ));
+    let given = |(name, _): &(OsString, OsString)| name.eq_ignore_ascii_case("NODE_OPTIONS");
+    if let Some(at) = environment.iter().position(given) {
+        options.push(" ");
+        options.push(environment.remove(at).1);
+    }
+    environment.push(("NODE_OPTIONS".into(), options));
 }
 
 fn private_environment(

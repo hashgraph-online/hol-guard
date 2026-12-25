@@ -16,9 +16,11 @@
 //! the journal cannot keep leaves every live root as it was.
 //!
 //! What the copy does not carry: access lists, attributes and alternate data
-//! streams. A live file or folder that holds such a stream is never replaced
-//! or removed: a change that needs it is refused whole.
+//! streams. A live file or folder that holds such a stream, or access rules it
+//! does not take from its folder, is never replaced or removed: a change that
+//! needs it is refused whole.
 
+mod access;
 mod change_set;
 mod copy_back;
 mod layer;
@@ -55,8 +57,8 @@ pub enum Hold {
     WithheldName(PathBuf),
     /// A live path is no longer what the copy began from.
     LiveChanged(PathBuf),
-    /// A live path the run replaced or removed holds data beside its content
-    /// that the journal does not keep.
+    /// A live path the run replaced or removed holds data beside its content,
+    /// or access rules of its own, that the journal does not keep.
     MoreThanContent(PathBuf),
     /// The record names a root that is not one the caller is restoring.
     OtherWorkspace,
