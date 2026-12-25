@@ -1,0 +1,46 @@
+name: Dispat package tests
+on:
+  workflow_call:
+    inputs:
+      packages:
+        description: JSON array of release packages to test in parallel
+        required: true
+        type: string
+      source:
+        description: Exact checkout to test
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Test ${{ matrix.package }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(inputs.packages) }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e # v1.11.0-rc.19
+        with:
+          version: "1.11.0-rc.19"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - name: Test package before any build
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          set -euo pipefail
+          uv sync --frozen --group ci-test --no-default-groups --no-install-project --python 3.12
+          export PATH="$PWD/.venv/bin:$PATH"
+          dispat run test --since all --package "$PACKAGE" --env-file /dev/null --config dispat.yaml -- --junitxml="$RUNNER_TEMP/package-tests.xml"
+          test -s "$RUNNER_TEMP/package-tests.xml"

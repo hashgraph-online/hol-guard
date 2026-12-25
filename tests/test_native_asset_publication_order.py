@@ -188,7 +188,7 @@ def test_all_registry_actions_are_blocked_by_the_remote_asset_gate():
     registry_jobs = {
         name
         for name, job in jobs.items()
-        if any("pypa/gh-action-pypi-publish@" in step.get("uses", "") for step in job.get("steps", []))
+        if any(step.get("uses") == "./.publisher/.github/actions/dispat-pypi" for step in job.get("steps", []))
     }
     assert len(registry_jobs) == 5
     for name in registry_jobs:

@@ -69,30 +69,8 @@ jobs:
           mode=--write
           if [[ "$MERGED" == true ]]; then mode=--verify-merge; fi
           python -m scripts.ci.dispat_plan "$mode" --github-output "$GITHUB_OUTPUT"
-      - name: Protect manual release evidence and reject stale proposals
-        id: propose
-        if: steps.review.outputs.merged == 'false' && steps.plan.outputs.version != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
-            exit 0
-          fi
-          # Never reset the release branch over a maintainer's promotion commit.
-          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:dispat--main" --jq '.[].number')
-          if [[ -n "$number" ]]; then
-            [[ "$number" =~ ^[0-9]+$ ]]
-            count=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .commits)
-            if [[ "$count" != 1 ]]; then
-              echo "Release PR has manual changes. Keeping the reviewed branch intact."
-              exit 0
-            fi
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-
       - name: Select release API token
-        if: steps.review.outputs.merged == 'true' || steps.propose.outputs.ready == 'true'
+        if: steps.plan.outputs.version != ''
         id: release-token
         uses: ./.github/actions/release-api-token
         with:
@@ -102,7 +80,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Require a token that can open pull requests
-        if: steps.review.outputs.merged == 'true' || steps.propose.outputs.ready == 'true'
+        if: steps.plan.outputs.version != ''
         env:
           APP_TOKEN_SOURCE: ${{ steps.release-token.outputs.source }}
         run: |
@@ -114,23 +92,11 @@ jobs:
           echo "Using the scoped release GitHub App installation token."
 
       - name: Open or refresh the reviewed stable release
-        if: steps.propose.outputs.ready == 'true'
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
-        with:
-          token: ${{ steps.release-token.outputs.token }}
-          base: main
-          branch: dispat--main
-          sign-commits: true
-          add-paths: |
-            CHANGELOG.md
-            pyproject.toml
-            src/codex_plugin_scanner/version.py
-            uv.lock
-          commit-message: "chore(release): ${{ steps.plan.outputs.version }}"
-          title: "chore(release): ${{ steps.plan.outputs.version }}"
-          body: |
-            Release hol-guard and plugin-scanner together at ${{ steps.plan.outputs.version }}.
-            Review the changelog and harness coverage before merging.
+        if: steps.review.outputs.merged == 'false' && steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: python -m scripts.ci.dispat_proposal
       - name: Reserve the single reviewed tag without moving an existing ref
         id: release
         if: steps.review.outputs.merged == 'true'
@@ -143,9 +109,11 @@ jobs:
           tag="v$VERSION"
           if ! git show-ref --verify --quiet "refs/tags/$tag"; then
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-              -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+              -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null || \
+              echo "Checking for a concurrent tag reservation."
           fi
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          remote_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)
+          [[ "$remote_sha" == "$GITHUB_SHA" ]] || exit 1
           {
             echo "release_created=true"
             echo "tag_name=$tag"

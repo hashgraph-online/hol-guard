@@ -82,6 +82,7 @@ def _assert_graph(jobs: dict) -> None:
             "authorize-pull-request-alpha",
             "resolve-alpha-version",
             "resolve-canary-version",
+            "package-tests",
         ]
         assert prepare["with"]["target"] == target
         assert wheel["uses"] == "./.github/workflows/release-native-wheel.yml"

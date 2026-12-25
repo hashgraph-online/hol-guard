@@ -18,9 +18,11 @@ PUBLISH_PR_PATHS = [
     "!**/*.md",
     "!.github/workflows/**",
     ".github/workflows/publish.yml",
+    ".github/workflows/dispat-tests.yml",
     ".github/workflows/release-native-prepare.yml",
     ".github/workflows/release-native-wheel.yml",
     "README.md",
+    "distributions/plugin-scanner/**",
     "src/**",
     "scripts/**",
     "rust/**",
@@ -122,7 +124,7 @@ def test_pr_canary_requires_maintainer_opt_in_for_same_repository_prs() -> None:
     }
     assert workflow["permissions"] == {"contents": "read", "pull-requests": "read"}
     job = workflow["jobs"]["publish-testpypi"]
-    assert job["permissions"] == {"id-token": "write"}
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
     assert "vars.PR_CANARY_PUBLISHING_ENABLED == 'true'" in job["if"]
     assert "github.event.pull_request.head.repo.full_name == github.repository" in job["if"]
     assert "vars.PR_CANARY_PUBLISHING_ENABLED == 'true'" in job["if"]
@@ -139,7 +141,7 @@ def test_pr_canary_requires_maintainer_opt_in_for_same_repository_prs() -> None:
     publish_step = next(
         step
         for step in job["steps"]
-        if isinstance(step, dict) and step.get("uses", "").startswith("pypa/gh-action-pypi-publish")
+        if isinstance(step, dict) and step.get("uses") == "./.publisher/.github/actions/dispat-pypi"
     )
     assert "password" not in publish_step.get("with", {})
     assert "token" not in publish_step.get("with", {})
@@ -161,7 +163,8 @@ def test_pr_canary_builds_a_unique_pep440_dev_release() -> None:
     assert "scripts/sync_repo_version.py --version" in workflow_text
     assert "python -m build" in workflow_text
     assert "twine check dist/*" in workflow_text
-    assert "repository-url: https://test.pypi.org/legacy/" in workflow_text
+    assert "registry: testpypi" in workflow_text
+    assert "https://test.pypi.org/legacy/" in (ROOT / "scripts/release/dispat_publish.py").read_text()
     assert "TestPyPI canary" in workflow_text
     assert "uv tool install --force --index https://pypi.org/simple" in workflow_text
     assert "--extra-index-url" not in workflow_text

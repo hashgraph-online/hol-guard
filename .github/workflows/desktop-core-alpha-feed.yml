@@ -26,6 +26,10 @@ on:
       - scripts/release/fix_pyinstaller_macos_exe_headers.py
       - scripts/release/verify_pyinstaller_macos_signing.py
       - scripts/release/verify_*.py
+      - scripts/release/dispat_publish.py
+      - .github/workflows/dispat-tests.yml
+      - distributions/desktop-macos-arm64/**
+      - dispat.yaml
   push:
     branches: [main]
     paths:
@@ -43,6 +47,10 @@ on:
       - scripts/release/fix_pyinstaller_macos_exe_headers.py
       - scripts/release/verify_pyinstaller_macos_signing.py
       - scripts/release/verify_*.py
+      - scripts/release/dispat_publish.py
+      - .github/workflows/dispat-tests.yml
+      - distributions/desktop-macos-arm64/**
+      - dispat.yaml
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -66,6 +74,13 @@ on:
 permissions:
   contents: read
 jobs:
+  package-tests:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dispat-tests.yml
+    with:
+      source: ${{ github.sha }}
+      packages: '["guard", "desktop-macos-arm64"]'
   validate:
     name: Validate workflow
     if: github.event_name != 'workflow_dispatch'
@@ -98,8 +113,8 @@ jobs:
     # Dispatches run the main workflow file, already linted by its push run.
     # Publication is upstream-only: on a fork this job skips instead of
     # failing the trusted-invocation check below.
-    if: ${{ !cancelled() && github.repository == 'hashgraph-online/hol-guard' && github.event_name != 'pull_request' && (needs.validate.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}
-    needs: validate
+    if: ${{ !cancelled() && needs.package-tests.result == 'success' && github.repository == 'hashgraph-online/hol-guard' && github.event_name != 'pull_request' && (needs.validate.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.validate.result == 'skipped')) }}
+    needs: [validate, package-tests]
     runs-on: macos-15
     timeout-minutes: 90
     environment: core-alpha-desktop
@@ -127,7 +142,8 @@ jobs:
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Bind automation checkout to workflow source
         shell: bash
@@ -248,6 +264,11 @@ jobs:
         with:
           version: "0.9.26"
           enable-cache: true
+      - name: Set up Dispat for Desktop publication
+        if: steps.release.outputs.available == 'true' && steps.registry.outputs.registry_ready == 'true' && steps.existing.outputs.mode == 'build'
+        uses: yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e # v1.11.0-rc.19
+        with:
+          version: "1.11.0-rc.19"
       - name: Fetch exact authorized Core source
         if: steps.release.outputs.available == 'true' && steps.registry.outputs.registry_ready == 'true' && steps.existing.outputs.mode == 'build'
         env:
@@ -762,14 +783,15 @@ jobs:
         env:
           CORE_VERSION: ${{ steps.release.outputs.version }}
           CORE_TAG: ${{ steps.release.outputs.tag }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
           GH_TOKEN: ${{ steps.release-token-write.outputs.token }}
         shell: bash
         run: |
           set -euo pipefail
-          BASE="$RUNNER_TEMP/dist/hol-guard-core-${CORE_VERSION}-${RELEASE_TARGET}"
-          gh release upload "$CORE_TAG" "$BASE" "$BASE.json" "$BASE.attested.json" \
-            "$BASE.onedir.zip" "$BASE.onedir.json" "$BASE.onedir.attested.json" \
-            --repo "$GITHUB_REPOSITORY"
+          export PUBLISH_RESULT
+          PUBLISH_RESULT=$(mktemp)
+          dispat run publish --package desktop-macos-arm64 --since all --config dispat.yaml --env-file /dev/null
+          test "$(cat "$PUBLISH_RESULT")" = "desktop-macos-arm64"
       - name: Verify final release assets and provenance
         if: steps.release.outputs.available == 'true' && steps.registry.outputs.registry_ready == 'true'
         env:

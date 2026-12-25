@@ -231,6 +231,7 @@ def test_release_dispatch_binds_channel_train_version_and_sha() -> None:
         "require-supply-chain-audit",
         "resolve-alpha-version",
         "resolve-canary-version",
+        "package-tests",
     ]
     build_condition = jobs["build"]["if"]
     assert "needs.authorize-release.result == 'success'" in build_condition

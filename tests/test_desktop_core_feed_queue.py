@@ -34,7 +34,8 @@ def test_platform_feed_writer_queue_retains_pending_versions(name: str, publishe
     assert "github.event_name != 'pull_request'" in config["jobs"][publisher]["if"]
     assert "tests/test_desktop_core_feed_queue.py" in config[True]["pull_request"]["paths"]
     commands = "\n".join(step.get("run", "") for step in config["jobs"][publisher]["steps"])
-    assert "gh release upload" in commands
+    assert f"dispat run publish --package desktop-{platform} --since all" in commands
+    assert "gh release upload" not in commands
     assert "gh release edit" not in commands
     assert "gh release create" not in commands
 
@@ -51,7 +52,8 @@ def test_trusted_dispatch_skips_relint_but_other_events_require_it(name: str, pu
     config = yaml.safe_load(workflow.read_text(encoding="utf-8"))
     assert config["jobs"]["validate"]["if"] == "github.event_name != 'workflow_dispatch'"
     job = config["jobs"][publisher]
-    assert job["needs"] == "validate"
+    assert job["needs"] == ["validate", "package-tests"]
+    assert "needs.package-tests.result == 'success'" in job["if"]
     condition = job["if"]
     assert condition.startswith("${{ !cancelled() &&")
     assert "github.event_name != 'pull_request'" in condition
@@ -217,7 +219,7 @@ def test_named_discovery_rejects_unpublished_prerelease_or_malformed_versions(tm
 )
 def test_feeds_discover_through_the_shared_script(name: str, platform: str) -> None:
     config = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
-    publisher = next(job for job_name, job in config["jobs"].items() if job_name != "validate")
+    publisher = next(job for job_name, job in config["jobs"].items() if job_name.startswith("publish-"))
     step = next(step for step in publisher["steps"] if step.get("id") == "release")
     assert step["run"] == f"bash scripts/release/discover_core_release.sh '{platform}' >> \"$GITHUB_OUTPUT\""
     assert step["env"]["REQUESTED_CORE_VERSION"] == "${{ inputs.core_version || '' }}"

@@ -1,13 +1,13 @@
-# Dispat 1.11.0-rc.19. One repository, two distributions, one stable tag.
+# Dispat 1.11.0-rc.19. One repository, four packages, one stable tag.
 repository: hol-guard
 runtime: {type: os}
 tagFormat: 'v{version}'
 versionGroups:
-  python:
+  products:
     versioning: fixed
 
 # Historical subsystem scopes are not distribution names. The preview is
-# advisory. CI prepares the whole group even at an already tagged commit.
+# advisory. The release workflow selects the approved packages even on a tag.
 nonPackageScopes:
   - release
   - browser
@@ -39,9 +39,11 @@ parser:
 packages:
   guard:
     path: src
-    versionGroup: python
+    versionGroup: products
     manifestNames: [hol-guard]
     scripts:
+      test: cd .. && python -m pytest --noconftest -q tests/test_dispat_plan.py tests/test_dispat_workflow.py tests/test_dispat_publish.py tests/test_sync_repo_version.py
+      publish: python3 -I ../scripts/release/dispat_publish.py guard
       prepare: |
         set -eu
         cd ..
@@ -57,17 +59,34 @@ packages:
           --directory-output "${STAGING_DIR:?}/directory"
   scanner:
     path: distributions/plugin-scanner
-    versionGroup: python
+    versionGroup: products
     manifestNames: [plugin-scanner]
     dependencies: [guard]
     scripts:
+      test: cd ../.. && python -m pytest --noconftest -q tests/test_plugin_scanner_distribution.py tests/test_verify_release_registry.py
+      publish: python3 -I ../../scripts/release/dispat_publish.py scanner
       prepare: |
         set -eu
         cd ../..
         python3 scripts/build_plugin_scanner_dist.py --output-dir "${STAGING_DIR:?}/plugin-scanner"
 
-# The reviewed workflow owns the shared tag. A scripts-only release must never
-# record publication merely because preparation succeeded.
+  desktop-macos-arm64:
+    path: distributions/desktop-macos-arm64
+    versionGroup: products
+    dependencies: [guard]
+    scripts:
+      test: cd ../.. && python -m pytest --noconftest -q tests/test_desktop_core_alpha_feed_security.py tests/test_desktop_core_alpha_channel_feed.py tests/test_desktop_core_alpha_feed_macos_signing.py
+      publish: python3 -I ../../scripts/release/dispat_publish.py desktop-macos-arm64
+  desktop-linux-x64:
+    path: distributions/desktop-linux-x64
+    versionGroup: products
+    dependencies: [guard]
+    scripts:
+      test: cd ../.. && python -m pytest --noconftest -q tests/test_linux_desktop_alpha_feed.py tests/test_desktop_core_feed_queue.py tests/test_core_feed_publication_handoff.py
+      publish: python3 -I ../../scripts/release/dispat_publish.py desktop-linux-x64
+
+# The reviewed workflow owns the shared tag. Each authorized job selects
+# its own publish script after its tests, registry checks and approvals.
 run:
   beforeAll: require-workflow
 scripts:

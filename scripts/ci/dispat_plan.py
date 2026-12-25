@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -14,6 +15,12 @@ from scripts.ci.generate_release_notes import STABLE_TAG_PATTERN, parse_subject
 from scripts.sync_repo_version import assert_repo_version, sync_repo_version
 
 ROOT = Path(__file__).resolve().parents[2]
+PACKAGES = {
+    "guard": "src",
+    "scanner": "distributions/plugin-scanner",
+    "desktop-macos-arm64": "distributions/desktop-macos-arm64",
+    "desktop-linux-x64": "distributions/desktop-linux-x64",
+}
 
 
 def git(*args: str, root: Path = ROOT) -> str:
@@ -21,7 +28,7 @@ def git(*args: str, root: Path = ROOT) -> str:
 
 
 def release_units(history: str) -> list[str]:
-    """Subsystem scopes describe the change, not which Python package ships."""
+    """Subsystem scopes describe the change, not which product ships."""
     counts: Counter[str] = Counter()
     for message in history.split("\0"):
         subject, _, body = message.strip().partition("\n")
@@ -43,11 +50,12 @@ def planned_version(baseline: str, units: list[str]) -> str | None:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         git("init", "-q", "-b", "main", root=root)
-        for folder in ("src", "distributions/plugin-scanner"):
+        for folder in PACKAGES.values():
             (root / folder).mkdir(parents=True)
         config = (ROOT / "dispat.yaml").read_text(encoding="utf-8")
+        initials = dict.fromkeys(PACKAGES, baseline)
         (root / "dispat.yaml").write_text(
-            config + f'\ncommitErrors: error\ninitials: {{guard: "{baseline}", scanner: "{baseline}"}}\n',
+            config + f"\ncommitErrors: error\ninitials: {json.dumps(initials)}\n",
             encoding="utf-8",
         )
         for unit in units or ["chore(release): no pending changes"]:
@@ -64,8 +72,10 @@ def planned_version(baseline: str, units: list[str]) -> str | None:
                 root=root,
             )
         result = subprocess.run(
-            ["dispat", "status", "--group", "python", "--strict", "--require-release", "--log-format", "json"],
+            ["dispat", "status", "--group", "products", "--strict", "--require-release", "--log-format", "json"],
             cwd=root,
+            # A nested invocation otherwise resolves back to the caller's checkout.
+            env={k: v for k, v in os.environ.items() if not k.startswith("DISPAT_")},
             text=True,
             capture_output=True,
             check=False,
@@ -80,7 +90,7 @@ def planned_version(baseline: str, units: list[str]) -> str | None:
         if any(event["level"] == "error" for event in events):
             raise ValueError("Dispat reported a planning error")
         versions = {row["package"]: row["version"] for row in events if "package" in row and "version" in row}
-        if set(versions) != {"guard", "scanner"} or len(set(versions.values())) != 1:
+        if set(versions) != PACKAGES.keys() or len(set(versions.values())) != 1:
             raise ValueError("Dispat did not plan the complete fixed group")
         old, _, new = versions["guard"].partition(" -> ")
         if old != baseline or not STABLE_TAG_PATTERN.fullmatch(f"v{new}"):
@@ -123,7 +133,7 @@ def main() -> None:
             raise ValueError("Missing or ambiguous changelog insertion point")
         sync_repo_version(ROOT, version)
         path.write_text(text.replace(marker, f"{marker}\n{heading}\n"), encoding="utf-8")
-    print(f"Dispat stable plan for hol-guard and plugin-scanner: {baseline} -> {version or 'unchanged'}")
+    print(f"Dispat stable plan for the products group: {baseline} -> {version or 'unchanged'}")
     if args.github_output:
         with args.github_output.open("a", encoding="utf-8") as output:
             output.write(f"version={version or ''}\n")

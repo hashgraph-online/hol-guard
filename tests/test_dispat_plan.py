@@ -37,11 +37,11 @@ def test_cli_fixed_group(subject, expected):
     assert planner.planned_version("1.2.3", planner.release_units(subject)) == expected
 
 
-@pytest.mark.parametrize("versions", [[], ["1.2.4"], ["1.2.4", "1.3.0"], ["1.2.4", "1.2.4-rc.1"]])
+@pytest.mark.parametrize("versions", [[], ["1.2.4"], ["1.2.4"] * 3, ["1.2.4"] * 3 + ["1.3.0"], ["1.2.4-rc.1"] * 4])
 def test_incomplete_or_divergent_plans_block_release(monkeypatch, versions):
     events = [
         json.dumps({"level": "info", "package": package, "version": f"1.2.3 -> {version}"})
-        for package, version in zip(("guard", "scanner"), versions, strict=False)
+        for package, version in zip(planner.PACKAGES, versions, strict=False)
     ]
     monkeypatch.setattr(planner, "git", lambda *args, **kwargs: "")
     monkeypatch.setattr(
@@ -54,23 +54,25 @@ def test_incomplete_or_divergent_plans_block_release(monkeypatch, versions):
 def test_release_build_prepares_all_packages_even_on_a_stable_tag():
     config = yaml.safe_load((planner.ROOT / "dispat.yaml").read_text())
     assert config["tagFormat"] == "v{version}"
-    assert config["versionGroups"]["python"]["versioning"] == "fixed"
+    assert config["versionGroups"]["products"]["versioning"] == "fixed"
     packages = config["packages"]
-    assert {package["versionGroup"] for package in packages.values()} == {"python"}
-    assert packages["scanner"]["dependencies"] == ["guard"]
+    assert {package["versionGroup"] for package in packages.values()} == {"products"}
+    assert {name: package["path"] for name, package in packages.items()} == planner.PACKAGES
+    for name in planner.PACKAGES.keys() - {"guard"}:
+        assert packages[name]["dependencies"] == ["guard"]
     assert "--prepare-directory" in packages["guard"]["scripts"]["prepare"]
     assert "build_plugin_scanner_dist.py" in packages["scanner"]["scripts"]["prepare"]
     workflow = yaml.safe_load((planner.ROOT / ".github/workflows/publish.yml").read_text())
     steps = workflow["jobs"]["build"]["steps"]
     prepare = next(step for step in steps if step.get("id") == "projections")
-    assert "dispat run prepare --since all --group python" in prepare["run"]
+    assert "dispat run prepare --since all --group products" in prepare["run"]
     assert prepare["env"]["VERSION"] == "${{ steps.version.outputs.version }}"
     assert 'if [[ "$REPAIR" == true && ! -f dispat.yaml ]]' in prepare["run"]
     assert Path(packages["scanner"]["path"]).name == "plugin-scanner"
 
 
 def test_error_event_blocks_an_apparently_complete_plan(monkeypatch):
-    events = [{"level": "info", "package": package, "version": "1.2.3 -> 1.2.4"} for package in ("guard", "scanner")]
+    events = [{"level": "info", "package": package, "version": "1.2.3 -> 1.2.4"} for package in planner.PACKAGES]
     events.append({"level": "error", "message": "invalid scope"})
     monkeypatch.setattr(planner, "git", lambda *args, **kwargs: "")
     result = subprocess.CompletedProcess([], 0, "\n".join(map(json.dumps, events)), "")

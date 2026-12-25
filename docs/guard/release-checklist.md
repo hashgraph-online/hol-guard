@@ -77,7 +77,7 @@ Guard uses two isolated release lines:
 - `main` is the stable 3.x source. Merge the Dispat pull request, or dispatch `Publish to PyPI` as a break-glass path, to publish from `main`.
 - `release/3.0` remains the long-lived 3.x alpha release branch. It receives compatible `main` fixes by regular forward merges, never by backporting unfinished alpha-only behavior into `main`.
 - PyPI 3.x alpha versions use public PEP 440 versions such as `3.0.0a1`. Package installers ignore these prereleases unless users opt in with an exact version or an explicit prerelease flag.
-- `plugin-scanner` remains on its stable release line during Guard 3.x alpha publishing. The alpha workflow removes its distributions before upload.
+- TestPyPI receives only Guard. Production alpha publishing also stages `plugin-scanner` at the matching prerelease version and checks each project separately.
 
 ### Publish a stable 3.x release from main
 
@@ -92,26 +92,28 @@ Normal pushes to `main` still build and verify packages without publishing.
 ### Dispat package inventory and release checks
 
 The [Dispat configuration](../../dispat.yaml) names one repository and one fixed
-version group, `python`. Both stable distributions share the tag `vX.Y.Z`.
+version group, `products`. All four packages share the stable tag `vX.Y.Z`.
 
 | Dispat package | Distribution | Release inputs |
 | --- | --- | --- |
 | `guard` | `hol-guard` | Root `pyproject.toml`, Python version module and editable `uv.lock` entry. Includes the native runtime and dashboard. |
 | `scanner` | `plugin-scanner` | Thin console scripts and metadata generated from the same project. Its dependency and optional extras pin the exact Guard version. |
+| `desktop-macos-arm64` | macOS Desktop Core | Signed and notarized executable and onedir archive, each with a manifest and attestation marker. |
+| `desktop-linux-x64` | Linux Desktop Core | GNU x64 executable, update manifest and attestation marker. |
 
-Rust crates and the private dashboard build with Guard. Platform wheels, container
-images, desktop feeds, MCPB and registry metadata follow the release they package.
-None needs a separate stable tag here. Alpha publication remains Guard-only.
+Guard supplies the version and runtime for the other three packages. Rust crates and
+the private dashboard build with Guard. Container images, MCPB and registry metadata
+follow the release they package.
 
 With Dispat `1.11.0-rc.19`, Python 3.12 and `packaging` in a full checkout, run
 `python -m scripts.ci.dispat_plan` to preview the stable proposal without writing files.
 The planner reads commits since the latest reachable stable tag and translates
 subsystem scopes into group-wide conventional changes in a temporary repository.
-It runs `dispat status --strict --require-release --group python` and checks both
-versions. Running status directly in the checkout can omit subsystem scopes.
+It runs `dispat status --strict --require-release --group products` and requires
+all four packages to agree. Running status directly in the checkout can omit subsystem scopes.
 
 The [Dispat workflow](../../.github/workflows/dispat.yml) updates `dispat--main`.
-Adding a second commit pauses automatic updates to preserve manual evidence.
+A manual commit pauses automatic updates. Automatic updates are signed and fast-forward only.
 Before merging, reconcile those changes with the current plan. The workflow rechecks
 the first parent of the merge and all version files, then creates the tag at the
 reviewed SHA. A retry accepts the same tag and SHA and refuses to move the tag.
@@ -124,21 +126,47 @@ enabled, two packages sharing a tag can collide on a receipt (`E224`) or on
 different commits (`E335`). Even with a common HEAD, a partial publish can leave
 the tag visible for both packages. Direct `dispat release` is disabled here.
 
+#### Test and publish stages
+
+The [package test workflow](../../.github/workflows/dispat-tests.yml) runs one
+`dispat run test` job per selected package in parallel. The main release requires
+all four jobs before packaging or native precompilation. Each desktop workflow
+requires Guard and its own platform tests before building. All Dispat checkouts
+need full Git history, even with `--since all`.
+
+Before publication, the assembly job runs native artifact validation and Twine
+metadata checks in parallel. Both must pass. Each upload job selects a single
+`publish` script through `dispat run` with the authorized version and verified files.
+The release workflow still controls approvals, tag reservations, quotas, immutable
+repair inputs and post-upload checks. Use that workflow for retries.
+
+- The PyPI jobs use the workflow revision for publishing code, or the base
+  revision for PR canaries. They sign with the locked `release-signing` group
+  and use `uv publish` with trusted publishing and PEP 740 attestations.
+  Guard runs first. The stable scanner upload waits when Guard is deferred.
+- Each desktop feed keeps its own runner, queue and signing policy. After the
+  registry check, its package verifies the tag, source commit, target and hashes
+  again before adding the declared assets to the existing release. The feed
+  downloads the published files and verifies provenance.
+
+#### Reproduce the input checks
+
 To reproduce the release input checks, use a disposable checkout. Preparation
 writes generated files there. With the release toolchains installed, run
 
 ```sh
 uv sync --frozen --extra dev --extra publish --extra cisco
+PATH="$PWD/.venv/bin:$PATH" dispat run test --since all --group products --env-file /dev/null
 python scripts/refresh_extension_artifacts.py --trust-only
 cargo +1.89.0 build --manifest-path rust/Cargo.toml --locked --release \
   -p guard-command --bin guard-command-source -p hol-guard-runtime --bin hol-guard-runtime
 VERSION=$(uv run --no-sync python scripts/sync_repo_version.py --check)
 STAGING_DIR=$(mktemp -d)
 export VERSION STAGING_DIR
-dispat run prepare --since all --group python --config dispat.yaml --env-file /dev/null
+dispat run prepare --since all --group products --config dispat.yaml --env-file /dev/null
 ```
 
-`--since all` prepares both packages even on a tagged commit. Inspect
+`--since all` prepares both Python distributions even on a tagged commit. Inspect
 `$STAGING_DIR/plugin-scanner` and `$STAGING_DIR/directory/summary.json`.
 The build regenerates and checks the Markdown directory and extension count.
 It stages both legacy catalogs when they fit the size limits, or the verified
