@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-Co7p1v7B.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-NE-bhL4c.js","assets/chunks/connect-guard-cloud-button-Bvcd86lS.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-DJunoO4u.js","assets/chunks/home-protection-module-Du5DpjVZ.js","assets/chunks/supply-chain-protection-stats-BxuzcELu.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-D89ntbqn.js","assets/chunks/harness-version-label-DbSrEBet.js","assets/chunks/settings-workspace-Dhvujzfq.js","assets/chunks/integrations-workspace-Dmnwl4JW.js","assets/chunks/protection-workspace-states-cYWCXYxR.js","assets/chunks/selection-settings-mzThbv7K.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BNw-B2Bl.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/app-detail-workspace-TL2PGVj0.js","assets/chunks/harness-action-errors-Cghwrj_9.js","assets/chunks/supply-chain-hub-workspace-Cvnu14fN.js","assets/chunks/policy-workspace-page-BQrASc-o.js","assets/chunks/about-workspace-D0dHAl7E.js","assets/about-workspace.css","assets/chunks/protection-repair-page-C1SO9PdH.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-Co7p1v7B.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-NE-bhL4c.js","assets/chunks/connect-guard-cloud-button-Bvcd86lS.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-DJunoO4u.js","assets/chunks/home-protection-module-Du5DpjVZ.js","assets/chunks/supply-chain-protection-stats-BxuzcELu.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-Cs99w3NN.js","assets/chunks/harness-version-label-DbSrEBet.js","assets/chunks/settings-workspace-Dhvujzfq.js","assets/chunks/integrations-workspace-Dmnwl4JW.js","assets/chunks/protection-workspace-states-cYWCXYxR.js","assets/chunks/selection-settings-mzThbv7K.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-Dxcf1vty.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/app-detail-workspace-TL2PGVj0.js","assets/chunks/harness-action-errors-Cghwrj_9.js","assets/chunks/supply-chain-hub-workspace-Cvnu14fN.js","assets/chunks/policy-workspace-page-BQrASc-o.js","assets/chunks/about-workspace-D0dHAl7E.js","assets/about-workspace.css","assets/chunks/protection-repair-page-C1SO9PdH.js"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -42686,6 +42686,108 @@ function useShownRequestCheck(requestId) {
   }, [requestId]);
   return reactExports.useCallback((expected) => shown.current === expected, []);
 }
+const RETRY_DELAYS_SECONDS = [2, 4, 8, 10];
+const RETRIES_BEFORE_HELP = 3;
+const TRY_TIMEOUT_MS = 1e4;
+async function withDeadline(work, ms = TRY_TIMEOUT_MS) {
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function retryDelaySeconds(failedTries) {
+  const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
+  return RETRY_DELAYS_SECONDS[index];
+}
+function waitAfterTry(failedTries, tryTookMs) {
+  return Math.max(RETRY_DELAYS_SECONDS[0], retryDelaySeconds(failedTries) - Math.floor(tryTookMs / 1e3));
+}
+function createAnswerOrder() {
+  let started = 0;
+  let newest = 0;
+  return {
+    /** Call before a request; the result says whether its answer may still be shown. */
+    begin() {
+      const turn = ++started;
+      return () => {
+        if (turn < newest) return false;
+        newest = turn;
+        return true;
+      };
+    }
+  };
+}
+function retryStatus(trying, secondsLeft) {
+  if (trying || secondsLeft <= 0) return "Trying now…";
+  return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
+}
+function useAutomaticRetry(attempt, options = {}) {
+  const soon = options.soon === true;
+  const [failedTries, setFailedTries] = reactExports.useState(0);
+  const [secondsLeft, setSecondsLeft] = reactExports.useState(retryDelaySeconds(0));
+  const [trying, setTrying] = reactExports.useState(false);
+  const attemptRef = reactExports.useRef(attempt);
+  const failedTriesRef = reactExports.useRef(0);
+  const runningRef = reactExports.useRef(false);
+  const mountedRef = reactExports.useRef(true);
+  const soonRef = reactExports.useRef(soon);
+  attemptRef.current = attempt;
+  soonRef.current = soon;
+  const tryNow = reactExports.useCallback(() => {
+    const run = attemptRef.current;
+    if (run === void 0 || runningRef.current) return;
+    runningRef.current = true;
+    const startedAt = Date.now();
+    setTrying(true);
+    void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current))).catch(() => void 0).finally(() => {
+      runningRef.current = false;
+      if (!mountedRef.current) return;
+      failedTriesRef.current += 1;
+      setFailedTries(failedTriesRef.current);
+      setSecondsLeft(waitAfterTry(soonRef.current ? 0 : failedTriesRef.current, Date.now() - startedAt));
+      setTrying(false);
+    });
+  }, []);
+  reactExports.useEffect(() => {
+    if (soon) setSecondsLeft((seconds) => Math.min(seconds, retryDelaySeconds(0)));
+  }, [soon]);
+  const automatic = attempt !== void 0;
+  reactExports.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  reactExports.useEffect(() => {
+    if (!automatic || trying) return void 0;
+    if (secondsLeft <= 0) {
+      tryNow();
+      return void 0;
+    }
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") setSecondsLeft((seconds) => seconds - 1);
+    }, 1e3);
+    return () => clearInterval(timer);
+  }, [automatic, secondsLeft, tryNow, trying]);
+  reactExports.useEffect(() => {
+    if (!automatic) return void 0;
+    const handleReturn = () => {
+      if (document.visibilityState !== "hidden") tryNow();
+    };
+    document.addEventListener("visibilitychange", handleReturn);
+    window.addEventListener("online", handleReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", handleReturn);
+      window.removeEventListener("online", handleReturn);
+    };
+  }, [automatic, tryNow]);
+  return { failedTries, secondsLeft, trying, tryNow };
+}
 async function fetchResolvedApprovalGate(fetcher = fetchSettings) {
   const payload = await fetcher();
   return payload.settings.approval_gate ?? null;
@@ -42695,10 +42797,12 @@ function useResolvedApprovalGate(initialGate) {
   reactExports.useEffect(() => {
     setResolvedApprovalGate(initialGate);
   }, [initialGate]);
+  const answerOrderRef = reactExports.useRef(createAnswerOrder());
   const refreshApprovalGate = reactExports.useCallback(async (options) => {
+    const mayShow = answerOrderRef.current.begin();
     try {
       const gate = await fetchResolvedApprovalGate();
-      setResolvedApprovalGate(gate);
+      if (mayShow()) setResolvedApprovalGate(gate);
       return gate;
     } catch (error) {
       if (options?.failClosed) {
@@ -46684,108 +46788,6 @@ async function runAutomaticProtectionRepair(input) {
     { ...repairCheckReasons, ...gapReasons(remainingHealth.checks) }
   );
 }
-const RETRY_DELAYS_SECONDS = [2, 4, 8, 10];
-const RETRIES_BEFORE_HELP = 3;
-const TRY_TIMEOUT_MS = 1e4;
-async function withDeadline(work, ms = TRY_TIMEOUT_MS) {
-  let timer;
-  const deadline = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
-  });
-  try {
-    return await Promise.race([work, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-function retryDelaySeconds(failedTries) {
-  const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
-  return RETRY_DELAYS_SECONDS[index];
-}
-function waitAfterTry(failedTries, tryTookMs) {
-  return Math.max(RETRY_DELAYS_SECONDS[0], retryDelaySeconds(failedTries) - Math.floor(tryTookMs / 1e3));
-}
-function createAnswerOrder() {
-  let started = 0;
-  let newest = 0;
-  return {
-    /** Call before a request; the result says whether its answer may still be shown. */
-    begin() {
-      const turn = ++started;
-      return () => {
-        if (turn < newest) return false;
-        newest = turn;
-        return true;
-      };
-    }
-  };
-}
-function retryStatus(trying, secondsLeft) {
-  if (trying || secondsLeft <= 0) return "Trying now…";
-  return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
-}
-function useAutomaticRetry(attempt, options = {}) {
-  const soon = options.soon === true;
-  const [failedTries, setFailedTries] = reactExports.useState(0);
-  const [secondsLeft, setSecondsLeft] = reactExports.useState(retryDelaySeconds(0));
-  const [trying, setTrying] = reactExports.useState(false);
-  const attemptRef = reactExports.useRef(attempt);
-  const failedTriesRef = reactExports.useRef(0);
-  const runningRef = reactExports.useRef(false);
-  const mountedRef = reactExports.useRef(true);
-  const soonRef = reactExports.useRef(soon);
-  attemptRef.current = attempt;
-  soonRef.current = soon;
-  const tryNow = reactExports.useCallback(() => {
-    const run = attemptRef.current;
-    if (run === void 0 || runningRef.current) return;
-    runningRef.current = true;
-    const startedAt = Date.now();
-    setTrying(true);
-    void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current))).catch(() => void 0).finally(() => {
-      runningRef.current = false;
-      if (!mountedRef.current) return;
-      failedTriesRef.current += 1;
-      setFailedTries(failedTriesRef.current);
-      setSecondsLeft(waitAfterTry(soonRef.current ? 0 : failedTriesRef.current, Date.now() - startedAt));
-      setTrying(false);
-    });
-  }, []);
-  reactExports.useEffect(() => {
-    if (soon) setSecondsLeft((seconds) => Math.min(seconds, retryDelaySeconds(0)));
-  }, [soon]);
-  const automatic = attempt !== void 0;
-  reactExports.useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  reactExports.useEffect(() => {
-    if (!automatic || trying) return void 0;
-    if (secondsLeft <= 0) {
-      tryNow();
-      return void 0;
-    }
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") setSecondsLeft((seconds) => seconds - 1);
-    }, 1e3);
-    return () => clearInterval(timer);
-  }, [automatic, secondsLeft, tryNow, trying]);
-  reactExports.useEffect(() => {
-    if (!automatic) return void 0;
-    const handleReturn = () => {
-      if (document.visibilityState !== "hidden") tryNow();
-    };
-    document.addEventListener("visibilitychange", handleReturn);
-    window.addEventListener("online", handleReturn);
-    return () => {
-      document.removeEventListener("visibilitychange", handleReturn);
-      window.removeEventListener("online", handleReturn);
-    };
-  }, [automatic, tryNow]);
-  return { failedTries, secondsLeft, trying, tryNow };
-}
 const AUTOMATIC_REPAIR_DELAY_MS = 2e3;
 const AUTOMATIC_REPAIR_INTERVAL_MS = 10 * 6e4;
 const STORAGE_KEY = "hol-guard.automatic-repair";
@@ -47249,7 +47251,6 @@ function ServiceRecoveryPanel(props) {
   const [opening, setOpening] = reactExports.useState(false);
   const [handoffError, setHandoffError] = reactExports.useState(null);
   const [handoffStatus, setHandoffStatus] = reactExports.useState(null);
-  const [copyState, setCopyState] = reactExports.useState("idle");
   const automatic = props.retry !== void 0 || props.onRetryConnection !== void 0;
   const needsHelp = !automatic || retry.failedTries >= (props.triesBeforeHelp ?? RETRIES_BEFORE_HELP);
   const native = capability.kind === "native";
@@ -47270,15 +47271,6 @@ function ServiceRecoveryPanel(props) {
       setHandoffError("The trusted Recovery view could not be opened. Use the local recovery steps below.");
     } finally {
       setOpening(false);
-    }
-  };
-  const handleCopyCommand = async () => {
-    if (!instructions.command) return;
-    try {
-      await navigator.clipboard.writeText(instructions.command);
-      setCopyState("copied");
-    } catch {
-      setCopyState("failed");
     }
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -47305,12 +47297,7 @@ function ServiceRecoveryPanel(props) {
         showSteps ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5", "data-testid": "service-recovery-instructions", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-semibold text-brand-dark", children: instructions.title }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-2 max-w-2xl list-decimal space-y-2 pl-5 text-sm text-slate-700", children: instructions.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: step }, step)) }),
-          instructions.command ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex max-w-2xl items-center gap-2", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100", "data-testid": "service-recovery-command", children: instructions.command }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void handleCopyCommand(), "aria-label": "Copy command", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocument, { className: "h-4 w-4", "aria-hidden": "true" }) })
-          ] }) : null,
-          copyState === "copied" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-emerald-700", role: "status", children: "Recovery command copied." }) : null,
-          copyState === "failed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-slate-700", role: "status", children: "Copy was unavailable. Select the command above instead." }) : null,
+          instructions.command ? /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "mt-4 block max-w-2xl select-all overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100", "data-testid": "service-recovery-command", children: instructions.command }) : null,
           props.reported ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-3 break-words text-xs text-slate-600", children: [
             "Guard reported: ",
             props.reported
@@ -49747,12 +49734,12 @@ const HOME_QUEUE_PREVIEW_LIMIT = 50;
 const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-Co7p1v7B.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
 const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-NE-bhL4c.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
 const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-DJunoO4u.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-D89ntbqn.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-Cs99w3NN.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
 const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-Dhvujzfq.js"), true ? __vite__mapDeps([17,7,8,18,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-BNw-B2Bl.js"), true ? __vite__mapDeps([22,19,23,18,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-Dxcf1vty.js"), true ? __vite__mapDeps([22,19,23,18,13]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
 const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-TL2PGVj0.js"), true ? __vite__mapDeps([24,25,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-vZI7Q2Ii.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));

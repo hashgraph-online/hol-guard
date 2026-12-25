@@ -156,6 +156,6 @@ const cliMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
 }));
 assert(cliMarkup.includes("hol-guard daemon recovery restart"), "T06/R13: CLI fallback shows the supported local command");
 assert(!cliMarkup.includes("Try now"), "T06: the page retries by itself, so it offers no retry button");
-assert(cliMarkup.split("<button").length === 2 && cliMarkup.includes("Copy command"), "T06: copying the command is the only button");
+assert(!cliMarkup.includes("<button"), "T06: the command is plain text to select, so an outage shows no buttons");
 
 console.log("service-recovery.test.ts: all assertions passed");

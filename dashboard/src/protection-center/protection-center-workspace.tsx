@@ -323,6 +323,10 @@ export function ProtectionCenterWorkspace(props: {
         if (effective.health !== "protected") throw new Error("Guard could not verify repaired protection.");
         setRecoveryStatus("Local protection repaired and verified.");
       }
+      // A read that started before this result would bring the old state back.
+      answerOrderRef.current.begin()();
+      loadInFlightRef.current = null;
+      refreshInFlightRef.current = null;
       if (state.kind === "ready") setState({ ...state, effective });
     } catch (error) {
       const fresh = await load();

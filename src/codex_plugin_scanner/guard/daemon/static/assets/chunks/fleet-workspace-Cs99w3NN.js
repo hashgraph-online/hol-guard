@@ -631,7 +631,7 @@ function FleetProtectionRecovery(props) {
             check.check_id
           )) }),
           onRepairHarness && !working && failedHarnesses.length > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-x-4 gap-y-1 pb-3", children: failedHarnesses.map((harness) => /* @__PURE__ */ jsxRuntimeExports.jsx(HarnessSettingsLink, { harness, onOpen: onRepairHarness }, harness)) }) : null,
-          working ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(CloudPolicyRecovery, { cloudPolicy: props.cloudPolicy })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("div", { hidden: working, children: /* @__PURE__ */ jsxRuntimeExports.jsx(CloudPolicyRecovery, { cloudPolicy: props.cloudPolicy }) })
         ] }) : null,
         proofRequest ? /* @__PURE__ */ jsxRuntimeExports.jsx(
           ApprovalProofModal,

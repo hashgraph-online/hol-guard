@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { HiMiniArrowPath, HiMiniClipboardDocument, HiMiniShieldExclamation } from "react-icons/hi2";
+import { HiMiniArrowPath, HiMiniShieldExclamation } from "react-icons/hi2";
 
 import { ActionButton } from "./approval-center-primitives";
 import { connectionLostCopy } from "./home-runtime-error";
@@ -74,7 +74,6 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
   const [opening, setOpening] = useState(false);
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
   const automatic = props.retry !== undefined || props.onRetryConnection !== undefined;
   const needsHelp = !automatic || retry.failedTries >= (props.triesBeforeHelp ?? RETRIES_BEFORE_HELP);
@@ -100,16 +99,6 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
       setHandoffError("The trusted Recovery view could not be opened. Use the local recovery steps below.");
     } finally {
       setOpening(false);
-    }
-  };
-
-  const handleCopyCommand = async () => {
-    if (!instructions.command) return;
-    try {
-      await navigator.clipboard.writeText(instructions.command);
-      setCopyState("copied");
-    } catch {
-      setCopyState("failed");
     }
   };
 
@@ -162,17 +151,10 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
             {instructions.steps.map((step) => <li key={step}>{step}</li>)}
           </ol>
           {instructions.command ? (
-            <div className="mt-4 flex max-w-2xl items-center gap-2">
-              <code className="min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100" data-testid="service-recovery-command">
-                {instructions.command}
-              </code>
-              <ActionButton variant="outline" onClick={() => void handleCopyCommand()} aria-label="Copy command">
-                <HiMiniClipboardDocument className="h-4 w-4" aria-hidden="true" />
-              </ActionButton>
-            </div>
+            <code className="mt-4 block max-w-2xl select-all overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100" data-testid="service-recovery-command">
+              {instructions.command}
+            </code>
           ) : null}
-          {copyState === "copied" ? <p className="mt-2 text-xs text-emerald-700" role="status">Recovery command copied.</p> : null}
-          {copyState === "failed" ? <p className="mt-2 text-xs text-slate-700" role="status">Copy was unavailable. Select the command above instead.</p> : null}
           {props.reported ? <p className="mt-3 break-words text-xs text-slate-600">Guard reported: {props.reported}</p> : null}
         </div>
       ) : null}
