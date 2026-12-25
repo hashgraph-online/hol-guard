@@ -146,6 +146,7 @@ pub(super) fn module_roots(runtime_roots: &[PathBuf], system_roots: &[PathBuf]) 
 /// The packages a linked worktree borrows from its main checkout, among the read-only folders of
 /// a run. Their native modules load as those of the workspace's own packages do; no other
 /// read-only folder offers one.
+#[cfg(target_os = "linux")]
 pub(super) fn borrowed_packages(read_only_roots: &[PathBuf]) -> Vec<PathBuf> {
     read_only_roots
         .iter()
