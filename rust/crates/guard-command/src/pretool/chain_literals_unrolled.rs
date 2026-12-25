@@ -8,7 +8,7 @@
 //! steps written inside it.
 
 use super::{inert, lex};
-use crate::pretool::PathContext;
+use crate::pretool::{quoted_brackets, PathContext};
 
 /// `command` unrolled, with its value producers projected; `None` when no loop
 /// opens or `allowed` refuses a producer inside it.
@@ -19,9 +19,13 @@ pub(super) fn project(
 ) -> Option<String> {
     let home = context.home_dir.filter(|_| context.shell_home_matches);
     let masked = crate::shell_comment_lines::mask_comments(command);
+    let steps = |raw: &str, masked: &str| {
+        crate::pretool::for_loop_unroll::unroll_at(raw, home)
+            .or_else(|| crate::pretool::control_flow_chain::flattened_poll(masked))
+    };
     let unrolled: String = crate::pretool::listed_commits::rewritten(&masked, home)
-        .or_else(|| crate::pretool::for_loop_unroll::unroll_at(command, home))
-        .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
+        .or_else(|| steps(command, &masked))
+        .or_else(|| quoted_brackets::reread(&masked, |text| steps(text, text)))
         .or_else(|| crate::pretool::for_loop_glob_words::unrolled(command, context, home))?;
     // A name the body sets to a plain word is dropped later, once every read
     // of it is written out. A list that still holds a substitution is one

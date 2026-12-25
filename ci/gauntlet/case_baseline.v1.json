@@ -7468,6 +7468,10 @@
     "expectation": "allow",
     "sha256": "1907aef568251c860894f2e710eb3f8e06152da8dd354ae5e4150dad9cc50385"
    },
+   "omp-native-loops-keep-a-bracketed-github-filter": {
+    "expectation": "allow",
+    "sha256": "c1b57ce5dc1215b9c0f51365a3257f5cebc873cb66a0c0c9dc60ce220035f4a3"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
@@ -10126,6 +10130,10 @@
    {
     "sha256": "28f2e097e6d4fde0da751fe217648ff14a8090ad0ea94030269260c56263c715",
     "reason": "The loop-names scenario requires the recorded lookup of each pull request; no other judging rule changed."
+   },
+   {
+    "sha256": "8f7e4117371b4e2e73a5c313680b436157e46e08c2b5d3d401989cdd191f0371",
+    "reason": "The GitHub stand-in answers an interpolated title read, pr checks and a count of open jobs. No verdict changes."
    }
   ]
  }
