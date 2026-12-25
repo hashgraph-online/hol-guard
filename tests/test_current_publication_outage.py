@@ -15,6 +15,10 @@ from codex_plugin_scanner.guard.native_resident_client import close_native_resid
 from tests.current_publication_support import periodic, read
 from tests.current_publication_support import publication as publication
 
+# The shared fixture needs the compiled runtime. Naming that here lets the
+# change planner see it when only this file changes.
+pytestmark = pytest.mark.usefixtures("native_hook_force")
+
 
 def test_invalid_incomplete_outage_and_restart_retain_complete_view(publication, monkeypatch):
     state = publication

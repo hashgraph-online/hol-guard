@@ -166,8 +166,10 @@ def _bound_expressions(path: Path) -> list[tuple[int, ast.expr]]:
 
     found: list[tuple[int, ast.expr]] = []
     # Parsing every module takes seconds, and each run that collects this file
-    # pays for it. A module that never spells the keyword offers no bound.
-    if _BOUND_KEYWORD not in path.read_text(encoding="utf-8"):
+    # pays for it. A module that never spells the keyword offers no bound. Python
+    # also accepts other Unicode spellings of a name, so only ASCII is skipped.
+    source = path.read_text(encoding="utf-8")
+    if source.isascii() and _BOUND_KEYWORD not in source:
         return found
     for node in ast.walk(_parse(path)):
         if isinstance(node, ast.Call):

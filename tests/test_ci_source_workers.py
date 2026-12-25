@@ -147,4 +147,4 @@ def test_the_program_shares_the_work_when_run_as_a_script(tmp_path: Path) -> Non
         subprocess.run(
             [sys.executable, *start, "--snapshot", str(snapshot), "src/**", "tests/**"], cwd=ROOT, check=True
         )
-        assert json.loads(snapshot.read_text(encoding="utf-8"))
+        assert json.loads(snapshot.read_text(encoding="utf-8"))["reusable"] is True

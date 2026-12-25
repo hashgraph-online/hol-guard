@@ -15,6 +15,10 @@ from codex_plugin_scanner.guard.native_command_control_authority_store import _k
 from tests.current_publication_support import ADDED, commit_initial, periodic, read, workers
 from tests.current_publication_support import publication as publication
 
+# The shared fixture needs the compiled runtime. Naming that here lets the
+# change planner see it when only this file changes.
+pytestmark = pytest.mark.usefixtures("native_hook_force")
+
 
 def test_periodic_publisher_advances_complete_readiness_and_enable_without_package_update(publication):
     state = publication
