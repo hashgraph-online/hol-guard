@@ -89,6 +89,8 @@ fn a_program_that_only_mentions_a_word_runs_beside_a_protected_file() {
 #[test]
 fn a_program_that_could_open_a_protected_file_asks() {
     let project = project("credential-words-paths");
+    std::fs::write(project.0.join(".env"), "MARKER=synthetic\n").unwrap();
+    std::os::unix::fs::symlink(".env", project.0.join("ordinary.txt")).unwrap();
     let with_path = "from pathlib import Path\n";
     for program in [
         "print(open('config/secret.txt').read())".to_owned(),
@@ -110,6 +112,7 @@ fn a_program_that_could_open_a_protected_file_asks() {
         format!("{with_path}Path('docs/a').symlink_to('config')\nprint('secret')"),
         format!("{with_path}p = Path('config') / 'secret.txt'\nprint(p.read_text())"),
         "def f():\n    '../secret.txt'\nprint(open(f.__code__.co_consts[0]).read())".to_owned(),
+        format!("{with_path}print('client secret', Path('ordinary.txt').read_text())"),
         "import os; print(os.environ['AWS_SECRET_ACCESS_KEY'])".to_owned(),
         "open('json.py', 'w').write('secret')".to_owned(),
         "open('json/__init__.py', 'w').write('secret')".to_owned(),
