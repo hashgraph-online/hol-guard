@@ -1628,6 +1628,8 @@ mod verified_read_execute_op;
 mod verified_read_lines;
 #[cfg(windows)]
 mod windows_box;
+#[cfg(all(test, windows))]
+mod windows_box_activation_tests;
 #[cfg(windows)]
 mod windows_node_build;
 #[cfg(windows)]

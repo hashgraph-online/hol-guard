@@ -1242,6 +1242,7 @@
       "src/pretool/windows_host_steps.rs",
       "src/pretool/windows_pytest_base.rs",
       "src/pretool/windows_workspace.rs",
+      "src/pretool/windows_workspace_admitted.rs",
       "src/pretool/windows_workspace_cargo.rs",
       "src/pretool/windows_workspace_cargo_manifest.rs",
       "src/pretool/windows_workspace_control.rs",

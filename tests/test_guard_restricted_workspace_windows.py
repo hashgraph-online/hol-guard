@@ -262,6 +262,16 @@ def test_a_command_the_windows_runner_does_not_take_is_not_started(windows_sink,
     assert launches == []
 
 
+def test_the_reason_the_runtime_gave_reaches_the_agent(windows_sink):
+    state, launches, _, root = windows_sink
+    state["refuse"] = True
+    with pytest.raises(RestrictedPytestError) as refused:
+        _run_from_a_workspace_receipt(root)
+    assert str(refused.value).endswith("so it was not started. not a list")
+    assert refused.value.reason_code == "pytest_restricted_invalid_command"
+    assert launches == []
+
+
 def test_a_refusal_is_not_asked_again(windows_sink):
     state, launches, call, _ = windows_sink
     state["refuse"] = True

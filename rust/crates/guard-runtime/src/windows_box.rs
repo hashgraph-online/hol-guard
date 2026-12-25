@@ -13,7 +13,7 @@
 //! the command with an error and leaves the live files as they were.
 use crate::windows_readonly::box_run::{self, Withholding};
 use crate::windows_readonly::canonical;
-use guard_command::pretool::windows_workspace::{one_copy_runs, split_boxed, FileStep};
+use guard_command::pretool::windows_workspace::{admitted, one_copy_runs, FileStep};
 use guard_command::pretool::{fits_command_line, reads_past_the_copy};
 use guard_command::restricted_command::RestrictedPytestError;
 use guard_command::{contained_box_refusal, contained_entry};
@@ -87,7 +87,8 @@ fn entry(input: &Value, plan: &Value) -> Option<Value> {
     if !fits_command_line(text) || !eligible(plan, Path::new(guard_home)) {
         return None;
     }
-    if !split_boxed(text, Path::new(workspace), Some(home)).is_some_and(|c| one_copy_runs(&c)) {
+    let list = admitted(text, Path::new(workspace), Some(home), true)?;
+    if !one_copy_runs(&list.chain) {
         return None;
     }
     let count = runs(plan["steps"].as_array()?).count() as u64;
@@ -164,14 +165,14 @@ fn note(input: &Value, folder: bool) -> bool {
         return false;
     };
     // The folder the hook reads for the same text.
-    let Some(chain) = split_boxed(text, Path::new(workspace), field("home")) else {
+    let Some(list) = admitted(text, Path::new(workspace), field("home"), true) else {
         return false;
     };
     let guard_home = Path::new(guard_home);
     if folder {
-        contained_box_refusal::record(guard_home, &chain.root)
+        contained_box_refusal::record(guard_home, &list.chain.root)
     } else {
-        contained_box_refusal::record_command(guard_home, &chain.root, text)
+        contained_box_refusal::record_command(guard_home, &list.chain.root, &list.text)
     }
 }
 

@@ -457,8 +457,11 @@ def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
 _NO_ANSWER = "Native restricted execution preparation is unavailable ("
 
 
-def _prepare(fields: dict[str, object]) -> dict[str, object] | None:
+def _prepare(
+    fields: dict[str, object], refusals: list[RestrictedPytestError] | None = None
+) -> dict[str, object] | None:
     """The command list native authority reads, or `None` when it refuses one.
+    `refusals` receives what it said, for a caller with no other route.
 
     A runtime that did not answer in time says nothing about the command, so
     ask once more and then stop, rather than hand the command to routes built
@@ -471,6 +474,8 @@ def _prepare(fields: dict[str, object]) -> dict[str, object] | None:
                 if fields.get("boxed"):
                     # It entered unproven, so no other route may run it.
                     raise
+                if refusals is not None:
+                    refusals.append(error)
                 return None
             if attempt:
                 raise _reject(
@@ -506,6 +511,7 @@ def run_workspace_contained(
             merge_stderr=merge_stderr,
         )
     status = None
+    refusals: list[RestrictedPytestError] = []
     if not merge_stderr and cwd.resolve(strict=True) == workspace.resolve(strict=True):
         status = run_windows_chain(
             payload,
@@ -514,9 +520,13 @@ def run_workspace_contained(
             first_receipt=first_receipt,
             home_dir=home_dir,
             timeout_seconds=timeout_seconds,
+            refusals=refusals,
         )
     if status is None:
-        raise _reject("Guard could not prepare this command for the Windows sandbox, so it was not started.")
+        message = "Guard could not prepare this command for the Windows sandbox, so it was not started."
+        if refusals:
+            raise RestrictedPytestError(refusals[-1].reason_code, f"{message} {refusals[-1]}") from refusals[-1]
+        raise _reject(message)
     return status
 
 
@@ -528,9 +538,11 @@ def run_windows_chain(
     first_receipt: Mapping[str, object],
     home_dir: Path | None,
     timeout_seconds: int,
+    refusals: list[RestrictedPytestError] | None = None,
 ) -> int | None:
     """Run the command list the workspace receipt names, or `None` when native
-    authority reads no list there and the caller's other routes apply."""
+    authority reads no list there and the caller's other routes apply. What it
+    said about the command then is added to `refusals`."""
     first_receipt = dict(first_receipt)
     chain = workspace_evidence("chain", first_receipt) if sys.platform == "win32" else None
     if chain not in ("sandbox", "boxed"):
@@ -545,7 +557,7 @@ def run_windows_chain(
         **switch_fields(timeout_seconds),
         **({"boxed": True} if chain == "boxed" else {}),
     }
-    planned = _prepare(fields)
+    planned = _prepare(fields, refusals)
     if planned is None:
         return None
     steps = planned.get("steps")
