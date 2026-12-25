@@ -47,7 +47,8 @@ fn a_fresh_store_gets_every_native_table_and_no_migration_row() {
             "provider_integrations",
             "provider_lookup_queue",
             "provider_quiet",
-            "provider_noise"
+            "provider_noise",
+            "provider_compared"
         ])
     );
     let tables = table_names(&connection);
@@ -157,6 +158,12 @@ fn an_older_shape_of_a_create_if_absent_table_fails_its_step() {
              subject_digest text, revision integer, effect text, reason_codes text, \
              at_ms integer, allowed_at_ms integer);",
             "provider_noise",
+        ),
+        (
+            "create table compared_provider_answers (provider_id text, capability text, \
+             subject_digest text, revision integer, warned integer, guard_stopped integer, \
+             at_ms integer);",
+            "provider_compared",
         ),
     ] {
         let connection = Connection::open_in_memory().unwrap();

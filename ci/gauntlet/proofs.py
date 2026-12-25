@@ -35,6 +35,7 @@ from .review_fixtures import (
     GITHUB_GUARD_NAMED_REPOSITORY_CASE,
     GITHUB_KEPT_HEADS_CASE,
     GITHUB_LOOKUP_CASE,
+    GITHUB_LOOP_NAMES_CASE,
     GITHUB_METADATA_CASE,
     GITHUB_METADATA_CONTROL,
     GITHUB_REVIEW_CASE,
@@ -146,6 +147,8 @@ def required_checks(scenario: Scenario) -> set[str]:
         checks.add("github-guard-named-repository-call-exact")
     if scenario.id == GITHUB_LOOKUP_CASE:
         checks.add("github-lookup-ran-once")
+    if scenario.id == GITHUB_LOOP_NAMES_CASE:
+        checks.add("github-loop-names-each-number-queried")
     if scenario.id == GITHUB_KEPT_HEADS_CASE:
         checks.add("github-kept-head-runs-queried")
     if scenario.id == GITHUB_METADATA_CASE:

@@ -117,7 +117,11 @@ pub(super) fn allowed_handoff(
 }
 
 /// Whether the call types a saved browser secret by its placeholder.
-fn types_saved_secret(harness: &str, payload: &Map<String, Value>, intent: &Value) -> bool {
+pub(crate) fn types_saved_secret(
+    harness: &str,
+    payload: &Map<String, Value>,
+    intent: &Value,
+) -> bool {
     let text = |key| intent.get(key).and_then(Value::as_str);
     let Some(tool) = text("mcp_tool_name") else {
         return false;

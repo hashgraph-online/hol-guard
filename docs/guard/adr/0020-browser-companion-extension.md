@@ -4,6 +4,9 @@ Status: accepted. This is the design gate for phase 5 of the
 [browser protection design](../browser-protection-prd.md), section 5.7. Acceptance settles the design
 only: phase 5 code still starts only after phases 1 to 4 have shipped and been measured.
 
+Update: [ADR 0026](0026-browser-protection-next-spikes.md), section 7, decided not to build the
+extension in the Browser Protection Next program. The design below still stands.
+
 ## Context
 
 Guard sees browser work at three layers: the shell launch (L1), the MCP tool call (L2) and, once

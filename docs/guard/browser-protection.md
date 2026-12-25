@@ -4,6 +4,9 @@ Coding agents drive browsers through MCP tools such as Playwright MCP and Chrome
 reviews those tool calls the same way it reviews shell commands: it reads what the call does, which site
 it acts on and which browser profile it runs in, then lets it run, asks you, or blocks it.
 
+New here? Read [How Guard protects browser use](how-guard-protects-browser-use.md) first. To find out what
+a card means, [look it up by its headline](browser-card-troubleshooting.md).
+
 This page explains what you see and how to change it. The design is in
 [browser-protection-prd.md](browser-protection-prd.md), and the remaining work is tracked in
 [browser-protection-todo.md](browser-protection-todo.md).
@@ -238,6 +241,48 @@ When the AI tool closes a browser driver that runs through Guard:
 - Guard writes the folder that holds the session's downloads to the driver's log. The files stay.
 
 A browser you started yourself stays open.
+
+### Browser rules for a team or this computer
+
+These keys make browser protection stricter, or name sites that need no card. Set them in Guard's own
+settings file (`config.toml` in Guard's home folder) or in a managed policy. The first five are also
+under **Settings → Browser → Browser rules**. Guard ignores all of them in a project file.
+
+| Key | Default | What it does |
+| --- | --- | --- |
+| `browser_own_browser_allowed` | `true` | `false` refuses every call that drives the user's own browser. |
+| `browser_high_stakes_always_ask` | `false` | Asks for each high-stakes step, such as paying, sending or deleting, even where you chose **Always allow**. |
+| `browser_site_bound_passwords` | `false` | Refuses a password the agent types itself. A [password saved for the site](#save-a-secret-for-one-site) still works. |
+| `browser_relay_required` | `false` | Refuses the user's own browser unless [protocol protection](#protocol-protection) covers it. |
+| `browser_pinned_drivers_only` | `false` | Refuses a driver whose launch does not name one exact version. |
+| `browser_read_sites` | empty | Opening and reading these sites needs no card. |
+| `browser_act_sites` | empty | Reading and routine steps, such as clicking a link or typing in a search box, need no card on these sites. High-stakes steps still ask. |
+| `browser_blocked_sites` | empty | Refuses every call on these sites. |
+| `browser_ask_cap` | `5` | Pauses a session that asks for more approvals than this in ten minutes. |
+
+A site is a host name, such as `docs.example.com`, and covers its subdomains. The read and act lists hold
+up to 200 sites each. They apply to browsers started for the agent, never to the user's own browser,
+and only to pages opened over HTTPS.
+
+When a managed policy and the settings file both set a key:
+
+- a switch takes the stricter of the two;
+- blocked sites from both apply;
+- a managed read or act list replaces the one in the settings file.
+
+If the managed policy locks a switch or the blocked sites, you can still save a stricter value of your
+own: turn a protection on, or block more sites.
+
+A refusal here beats every saved approval and grant, and it shows no card. It names the setting instead.
+
+What these rules do not cover:
+
+- With `browser_pinned_drivers_only`, a driver started as a plain program, from a version tag, from a
+  remote address, or built into the AI tool counts as not pinned.
+- `browser_site_bound_passwords` works from what the tool says about the field. A tool that types without
+  naming a password field is not recognized.
+- If Guard cannot tell which site or browser a call is for, the call gets its ordinary review.
+- In Watch, Guard records what a rule would have stopped and stops nothing.
 
 ## Connect a browser driver
 

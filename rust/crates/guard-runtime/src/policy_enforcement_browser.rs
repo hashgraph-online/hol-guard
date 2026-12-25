@@ -14,6 +14,7 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
+pub(crate) use super::browser_launch::own_executable;
 use super::browser_launch::{
     claude_code_declares, declared_entries, env_names, server_launches, server_relayed,
 };
@@ -176,6 +177,35 @@ pub(crate) fn hook_launch_relayed(
             server_launches(harness, server, cwd, home_dir)
         });
         relayed && matches!(args, Ok(Some(_)))
+    })
+    .unwrap_or(false)
+}
+
+/// Whether every launch the harness declares for a hook browser call's server names one exact
+/// version of its package. A bare command, a range, a tag, a remote server and a
+/// command-line driver name none.
+pub(crate) fn hook_launch_pinned(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    if cli_browser_call(payload).is_some() {
+        return false;
+    }
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut pinned = false;
+        let args = hook_browser_launch_args(request, |server| {
+            let launches = server_launches(harness, server, cwd, home_dir)?;
+            pinned = !launches.is_empty()
+                && launches.iter().all(|launch| {
+                    let version = launch.version.as_deref().unwrap_or_default();
+                    crate::browser_driver_update::exact_version(version)
+                });
+            Some(launches)
+        });
+        pinned && matches!(args, Ok(Some(_)))
     })
     .unwrap_or(false)
 }

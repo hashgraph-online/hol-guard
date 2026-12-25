@@ -864,6 +864,10 @@ const CAPABILITIES = {
   "browser.site-policy": {
     label: "Site policy",
     checks: "Whether your organization allows agents to use a website."
+  },
+  "browser.action-check": {
+    label: "Action check",
+    checks: "Whether an action fits what you asked the agent to do. It never sees the page."
   }
 };
 const FACTS = {
@@ -874,7 +878,8 @@ const FACTS = {
   "action.intent": "A short label for what the agent is trying to do",
   "page.script_hashes": "Fingerprints of the scripts on the page, never their contents",
   "download.sha256": "The fingerprint of a downloaded file, never the file",
-  "guard.version": "The HOL Guard version"
+  "guard.version": "The HOL Guard version",
+  "asked.line": 'The "You asked" line from the card, which quotes your own request'
 };
 const STATES = {
   not_connected: "Not connected",
@@ -893,7 +898,7 @@ function capabilityLabel(capability) {
 function capabilityChecks(capability) {
   return CAPABILITIES[capability]?.checks ?? null;
 }
-const OPT_IN_ONLY_FACTS = /* @__PURE__ */ new Set(["target.path_prefix"]);
+const OPT_IN_ONLY_FACTS = /* @__PURE__ */ new Set(["target.path_prefix", "asked.line"]);
 function factIsOptIn(fact) {
   return OPT_IN_ONLY_FACTS.has(fact);
 }
@@ -1177,6 +1182,28 @@ function ProviderNoiseSection(props) {
     ] })
   ] });
 }
+function progress(row) {
+  return row.compared < row.needed ? `${row.compared} of ${row.needed} answers compared so far.` : `${row.compared} answers compared. The trial is complete.`;
+}
+function ProviderTrialSection(props) {
+  if (props.comparisons.length === 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "provider-trial", className: EXTENSION_PANEL_CLASS, children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "provider-trial", className: "text-base font-semibold text-brand-dark", children: "Trial" }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-sm text-brand-dark/70", children: "Guard records these answers and compares them with its own decisions. They do not change what Guard does." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("ul", { className: "mt-3 space-y-4", children: props.comparisons.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsxs("li", { children: [
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm font-medium text-brand-dark", children: capabilityLabel(row.capability) }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark/70", children: progress(row) }),
+      row.compared > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("dl", { className: "mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3", children: [
+        { label: "Agreed with Guard", value: row.agreed },
+        { label: "Questions it would add", value: row.providerOnly },
+        { label: "Stops it had no warning for", value: row.guardOnly }
+      ].map((entry) => /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dt", { className: "text-xs text-brand-dark/70", children: entry.label }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("dd", { className: "text-lg font-semibold tabular-nums text-brand-dark", children: entry.value })
+      ] }, entry.label)) }) : null
+    ] }, row.capability)) })
+  ] });
+}
 function ProviderQuietedSection(props) {
   const [pending, setPending] = reactExports.useState(null);
   const [failure, setFailure] = reactExports.useState(null);
@@ -1360,6 +1387,7 @@ function ProviderDetailView(props) {
         ] }) : null
       ] }, setting.capability)) })
     ] }),
+    summary.state === "connected" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderTrialSection, { comparisons: detail.comparisons }) : null,
     summary.state === "connected" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderNoiseSection, { noise: detail.noise }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       ProviderQuietedSection,

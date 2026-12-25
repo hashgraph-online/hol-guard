@@ -156,3 +156,79 @@ fn malformed_quiet_bodies_are_refused() {
     let answer = fixture.call("POST", &path("/quiet/undo"), extra);
     assert_eq!((answer.status, code(&answer)), (400, INVALID_REQUEST));
 }
+
+/// The rows the detail answer shows, sent back as a settings change.
+fn read_back(fixture: &mut Fixture) -> Value {
+    let settings = serde_json::to_value(detail(fixture).settings).unwrap();
+    json!({ "settings": settings, "enabled_opt_in_facts": [] })
+}
+
+fn change_settings(fixture: &mut Fixture, change: &Value) -> RouteAnswer {
+    let preview = fixture.call("POST", &path("/settings/preview"), change.clone());
+    assert_eq!(preview.status, 200, "{}", preview.body);
+    let mut body = change.clone();
+    body["proof"] = preview.body["challenge"].clone();
+    fixture.call("POST", &path("/settings"), body)
+}
+
+#[test]
+fn settings_sent_back_as_read_keep_a_quieted_reason() {
+    let mut fixture = offered();
+    let proof = challenge(&mut fixture);
+    assert_eq!(apply(&mut fixture, &proof).status, 200);
+    let mut change = read_back(&mut fixture);
+    assert_eq!(
+        change["settings"][0]["quieted_reason_codes"],
+        json!([REASON])
+    );
+    let answer = change_settings(&mut fixture, &change);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    // Leaving the code out does not bring its review back either.
+    for row in change["settings"].as_array_mut().unwrap() {
+        row["quieted_reason_codes"] = json!([]);
+    }
+    let answer = change_settings(&mut fixture, &change);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let shown = detail(&mut fixture);
+    assert_eq!(
+        shown.settings[0].quieted_reason_codes,
+        vec![REASON.to_owned()]
+    );
+}
+
+#[test]
+fn the_settings_route_quiets_a_reason_only_while_it_is_on_offer() {
+    let mut fixture = Fixture::connected();
+    allow_through(&fixture, 1);
+    let mut change = read_back(&mut fixture);
+    change["settings"][0]["quieted_reason_codes"] = json!([REASON]);
+    let answer = fixture.call("POST", &path("/settings/preview"), change);
+    assert_eq!((answer.status, code(&answer)), (409, QUIET_NOT_OFFERED));
+    assert!(detail(&mut fixture).settings[0]
+        .quieted_reason_codes
+        .is_empty());
+
+    let mut fixture = offered();
+    let mut change = read_back(&mut fixture);
+    change["settings"][0]["quieted_reason_codes"] = json!([REASON]);
+    let answer = change_settings(&mut fixture, &change);
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let shown = detail(&mut fixture);
+    assert!(shown.quiet_offers.is_empty());
+    assert_eq!(
+        shown.settings[0].quieted_reason_codes,
+        vec![REASON.to_owned()]
+    );
+}
+
+#[test]
+fn a_reason_quieted_after_a_read_makes_that_read_stale() {
+    let mut fixture = offered();
+    let read = detail(&mut fixture).settings_baseline;
+    let mut change = read_back(&mut fixture);
+    let proof = challenge(&mut fixture);
+    assert_eq!(apply(&mut fixture, &proof).status, 200);
+    change["baseline"] = json!(read);
+    let answer = fixture.call("POST", &path("/settings/preview"), change);
+    assert_eq!(answer.status, 409, "{}", answer.body);
+}
