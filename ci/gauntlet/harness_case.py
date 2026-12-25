@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import time
 from contextlib import nullcontext
 from datetime import datetime, timezone
@@ -405,6 +406,9 @@ def run_harness_case(
                 identity=identity,
                 register_workspace_policy=not realistic,
                 environment=browser.environment() if browser is not None else None,
+                # A Windows install answers from the fast path, which can decide differently from the
+                # worker. Every call still leaves the rows the judge reads.
+                fast_path=sys.platform == "win32",
             )
             if browser is not None:
                 case["provider_integration"] = browser.connect(daemon.port, daemon.auth_token)

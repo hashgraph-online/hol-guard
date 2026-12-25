@@ -709,8 +709,8 @@ def _start_installed_daemon(
     started with.
 
     ``fast_path`` lets the native runtime answer hooks itself, as it does under an installed
-    daemon. A lane whose judge reads the hook worker leaves it off, because such an answer never
-    passes through the worker.
+    daemon. A lane whose judge reads the hook worker may use it only where every call still
+    reaches the worker; otherwise such an answer leaves the judge nothing to read.
     """
     from ci.guard_daemon_harness import GuardDaemonServer
     from ci.native_runtime.scoped_process_environment import apply_process_environment

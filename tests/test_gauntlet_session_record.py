@@ -55,6 +55,9 @@ class _Tap:
         return None
 
 
+STARTED: list[dict[str, object]] = []
+
+
 def _run(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -100,7 +103,12 @@ def _run(
     monkeypatch.setattr(harness_case, "install_harness_hooks", lambda *_args, **_kwargs: {})
     monkeypatch.setattr(harness_case, "resident_direct_answers", lambda *_args: 0)
     monkeypatch.setattr(harness_case, "cleanup_case_resources", lambda *_args: {"cleanup_ok": True})
-    monkeypatch.setattr(harness_case.probe, "_start_installed_daemon", lambda **_kwargs: daemon)
+
+    def start(**options: object) -> object:
+        STARTED.append(options)
+        return daemon
+
+    monkeypatch.setattr(harness_case.probe, "_start_installed_daemon", start)
     monkeypatch.setattr(harness_case.probe, "_prepare_installed_daemon_workspace", lambda *_args: None)
     monkeypatch.setattr(hook_fault_cases.time, "sleep", lambda _seconds: None)
     if identifier not in {BROKER_KILLED_CASE, BROKER_FROZEN_CASE}:
@@ -119,6 +127,16 @@ def _run(
 
 
 FAILED_READ = "case execution raised ApprovalScopeUnavailableError"
+
+
+@pytest.mark.parametrize(("platform", "opened"), [("win32", True), ("darwin", False), ("linux", False)])
+def test_a_windows_case_uses_the_fast_path_of_an_installed_guard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, platform: str, opened: bool
+) -> None:
+    STARTED.clear()
+    monkeypatch.setattr(harness_case, "sys", SimpleNamespace(platform=platform))
+    _run(monkeypatch, tmp_path, SERVICE_KILLED_CASE, failures=0)
+    assert [options["fast_path"] for options in STARTED] == [opened]
 
 
 def test_a_direct_request_is_judged_when_the_store_raises(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
