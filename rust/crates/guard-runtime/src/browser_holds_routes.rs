@@ -16,7 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::{json, Value};
 
 use crate::browser_ask_expiry::{
-    approvals_exist, intent_fields, now_text, request_id, ASK_NOT_FOUND,
+    approvals_exist, forget_deleted, intent_fields, now_text, request_id, ASK_NOT_FOUND,
 };
 use crate::browser_leak::sentence;
 use crate::browser_report_prompt_command::gate_row;
@@ -141,21 +141,7 @@ fn save(connection: &Connection, id: &str, now: &str, row: &Value) -> rusqlite::
 /// Forget the reports whose approval row storage cleanup deleted, so they never outgrow the
 /// approval table's own limits.
 pub(crate) fn forget_deleted_reports(connection: &Connection) -> rusqlite::Result<usize> {
-    let kept = connection
-        .query_row(
-            "select 1 from sqlite_master where type = 'table' and name = 'browser_hold_reports'",
-            [],
-            |_| Ok(()),
-        )
-        .optional()?;
-    if kept.is_none() || !approvals_exist(connection)? {
-        return Ok(0);
-    }
-    connection.execute(
-        "delete from browser_hold_reports where request_id not in \
-         (select request_id from approval_requests)",
-        [],
-    )
+    forget_deleted(connection, "browser_hold_reports")
 }
 
 #[cfg(test)]

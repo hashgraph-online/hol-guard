@@ -29,7 +29,9 @@ impl SafeRoute {
             return None;
         }
         match call.steps.as_slice() {
-            [LeakStep::Script(_)] if call.alone && !call.stored => Some(Self::ReadPage),
+            [step] if matches!(step.step, LeakStep::Script(_)) && call.alone && !call.stored => {
+                Some(Self::ReadPage)
+            }
             _ => None,
         }
     }
@@ -48,7 +50,7 @@ impl SafeRoute {
 
     /// What a second try is told by: the step and the site, not the words of the script.
     pub(super) fn binding(self, call: &Call, session: &Session) -> String {
-        let page = session.page(&call.tab).unwrap_or_default();
+        let page = session.pages.get(&call.tab).unwrap_or_default();
         let site = guard_command::browser_leak_address::site_of(page).unwrap_or_default();
         match self {
             Self::ReadPage => format!("script:{site}"),

@@ -116,7 +116,7 @@ impl<'a> Relayed<'a> {
             for name in names {
                 sessions.with(name, |session| {
                     if let Some(page) = self.page {
-                        session.set_page(&self.call.tab, page);
+                        session.pages.set(&self.call.tab, page);
                     }
                     self.call.note(session);
                 });
@@ -124,25 +124,33 @@ impl<'a> Relayed<'a> {
         });
     }
 
-    /// Private text any of the sessions knows comes first. An address one of them was given is
+    /// All private text any of the sessions knows comes first. An address one of them was given is
     /// given.
     fn leaks(&self, sessions: &mut Sessions, names: &[String]) -> Vec<Leak> {
+        let mut private: Vec<Leak> = Vec::new();
         let mut fewest: Option<Vec<Leak>> = None;
         for name in names {
             let leaks = sessions.with(name, |session| {
-                let known = session.page(&self.call.tab).map(str::to_owned);
-                let page = self.page.or(known.as_deref()).filter(|_| !self.call.web);
-                session.leaks.check_steps(&self.call.steps, page)
+                let mut pages = session.pages.clone();
+                if let Some(page) = self.page {
+                    pages.set(&self.call.tab, page);
+                }
+                session.leaks.check_steps(&self.call.steps, &pages)
             });
-            let private = |leak: &Leak| matches!(leak.finding, LeakFinding::PrivateText { .. });
-            if leaks.iter().any(private) {
-                return leaks;
+            let (theirs, leaks): (Vec<Leak>, Vec<Leak>) = leaks
+                .into_iter()
+                .partition(|leak| matches!(leak.finding, LeakFinding::PrivateText { .. }));
+            for leak in theirs {
+                if !private.contains(&leak) {
+                    private.push(leak);
+                }
             }
             if fewest.as_ref().is_none_or(|few| leaks.len() < few.len()) {
                 fewest = Some(leaks);
             }
         }
-        fewest.unwrap_or_default()
+        private.extend(fewest.unwrap_or_default());
+        private
     }
 }
 
@@ -165,6 +173,16 @@ fn with_names<T>(
             .into_iter()
             .filter(|name| name != key && sessions.has(name)),
     );
+    if names.len() > 1 {
+        // The person's request reaches only the hook, and stands for the relay's calls too.
+        let mut requests = Vec::new();
+        for name in &names {
+            requests.extend(sessions.with(name, |session| session.leaks.requests().to_vec()));
+        }
+        for name in &names {
+            sessions.with(name, |session| session.leaks.share_requests(&requests));
+        }
+    }
     work(&mut sessions, &names)
 }
 
@@ -215,8 +233,8 @@ enum Step {
 
 /// Answers `request`: whether it was recorded, and whether the page load would leak.
 pub(crate) fn answer(request: &Request) -> Result<Vec<u8>, String> {
-    let key = session_ref_digest(Some(&request.session))
-        .ok_or_else(|| "browser_leak_session_invalid".to_owned())?;
+    // As for a call, a name Guard cannot use leaves nothing to remember.
+    let key = session_ref_digest(Some(&request.session)).unwrap_or_default();
     let leaves = with_names(&request.guard_home, &key, |sessions, names| {
         // Private text any of the sessions knows counts. An address one of them was given is given.
         let (mut private, mut all) = (false, true);
@@ -263,18 +281,14 @@ impl Step {
 
 /// What loading `url` would leak.
 ///
-/// A page may send its reader on with its own text, as a sign-in does. So text of a page that is
-/// open does not count, unless the agent's last step was a script: then the page's words are the
+/// A page may send its reader on with its own text, as a sign-in does. So text of the page
+/// used last does not count, unless the agent's last step was a script: then the page's words are the
 /// agent's, and the load is judged like an address the agent wrote.
 fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<LeakFinding> {
     let own = !session.scripted;
     if own {
-        let open: Vec<String> = session
-            .pages
-            .iter()
-            .filter_map(|(_, page)| site_of(page))
-            .collect();
-        for site in open {
+        // Only the page the agent used last can have sent it there.
+        if let Some(site) = session.pages.get("").and_then(site_of) {
             session.leaks.note_link(&site, url);
         }
     }

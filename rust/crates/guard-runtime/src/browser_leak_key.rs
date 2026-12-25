@@ -69,7 +69,11 @@ pub(crate) fn name_in(envelope: &mut Map<String, Value>, code: &str, reason: &st
 }
 
 /// The same for a queued relay `item`. One that names no exact call offers no Always allow.
+/// The review says what would leave, which the tool's own description cannot.
 pub(crate) fn name_in_item(item: &mut Map<String, Value>, code: &str, reason: &str) {
+    if code == REASON_CODE {
+        item.insert("risk_summary".to_owned(), json!(reason));
+    }
     if let Some(Value::Object(envelope)) = item.get_mut("action_envelope_json") {
         mark_held(envelope, code, reason);
         name_in(envelope, code, reason);

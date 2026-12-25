@@ -57,6 +57,8 @@ pub mod browser_leak_address;
 pub mod browser_leak_check;
 mod browser_leak_finding;
 pub mod browser_leak_index;
+mod browser_leak_memory;
+pub mod browser_leak_pages;
 mod browser_leak_random;
 pub mod browser_leak_step;
 mod browser_leak_values;

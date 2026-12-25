@@ -127,6 +127,8 @@ pub(crate) struct ResidentRelayAuthority {
     report: Option<report::CatalogReport>,
     /// The last browser answer, on its way to the resident.
     feed: Option<leak::Feed>,
+    /// Answers the resident has not confirmed yet, oldest first.
+    unfed: std::collections::VecDeque<Vec<u8>>,
     clean: clean::CleanSession,
     /// `_inline_prompt_available`: the client declared the `elicitation`
     /// capability in its `initialize`, so a route may ask for the prompt.
@@ -197,6 +199,7 @@ impl ResidentRelayAuthority {
             warming: false,
             report: None,
             feed: None,
+            unfed: Default::default(),
             clean: clean::CleanSession::of_launch(&args.args, &launch.launch_env),
             inline_available: false,
             inline_answer: None,

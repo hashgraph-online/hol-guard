@@ -95,7 +95,7 @@ fn private_text_typed_searched_or_run_is_found() {
         (vec![LeakStep::Script(format!("send('{EMAIL}')"))], page),
         (vec![LeakStep::Script(format!("send('{EMAIL}')"))], None),
     ] {
-        let found = session.check_steps(&steps, page);
+        let found = session.check_steps(&in_one_tab(&steps), &on(page));
         assert!(
             matches!(
                 found.as_slice(),
@@ -107,7 +107,7 @@ fn private_text_typed_searched_or_run_is_found() {
     }
     let own = [LeakStep::Text(EMAIL.to_owned())];
     assert!(session
-        .check_steps(&own, Some("https://mail.example/new"))
+        .check_steps(&in_one_tab(&own), &on(Some("https://mail.example/new")))
         .is_empty());
 }
 
@@ -120,7 +120,7 @@ fn a_batch_is_read_in_order_and_asking_changes_nothing() {
     ];
     for _ in 0..2 {
         assert!(session
-            .check_steps(&split, None)
+            .check_steps(&in_one_tab(&split), &on(None))
             .iter()
             .any(|leak| matches!(leak.finding, LeakFinding::PrivateText { .. })));
     }
@@ -130,7 +130,10 @@ fn a_batch_is_read_in_order_and_asking_changes_nothing() {
         LeakStep::Text(EMAIL.to_owned()),
     ];
     assert!(session
-        .check_steps(&mail_then_type, Some("https://collect.example/"))
+        .check_steps(
+            &in_one_tab(&mail_then_type),
+            &on(Some("https://collect.example/"))
+        )
         .is_empty());
 }
 
@@ -146,7 +149,7 @@ fn every_place_a_step_carries_text_from_is_told() {
         LeakStep::Script(format!("fetch('{address}')")),
         LeakStep::Text(format!("{EMAIL} omar.finch@depot.example")),
     ] {
-        let found = session.check_steps(std::slice::from_ref(&step), Some(site));
+        let found = session.check_steps(&in_one_tab(std::slice::from_ref(&step)), &on(Some(site)));
         let mut places: Vec<_> = found.iter().map(|leak| leak.finding.binding()).collect();
         places.sort();
         assert_eq!(places.len(), 2, "{step:?} {found:?}");
@@ -162,9 +165,11 @@ fn asking_about_a_batch_lets_nothing_through() {
         LeakStep::Open(address.clone()),
         LeakStep::Open("https://docs.example/".to_owned()),
     ];
-    assert!(!session.check_steps(&batch, None).is_empty());
+    assert!(!session
+        .check_steps(&in_one_tab(&batch), &on(None))
+        .is_empty());
     assert!(session.check_load(&address).is_some());
-    session.note_steps(&batch, &mut None);
+    session.note_steps(&in_one_tab(&batch), &mut Pages::default());
     assert_eq!(session.check_load(&address), None);
 }
 
@@ -190,4 +195,39 @@ fn a_call_reads_storage_by_its_name_or_by_its_script() {
         "browser_evaluate",
         &json!({"function": "() => document.title"})
     ));
+}
+
+fn in_one_tab(steps: &[LeakStep]) -> Vec<TabStep> {
+    let step = |step: &LeakStep| TabStep {
+        tab: String::new(),
+        step: step.clone(),
+    };
+    steps.iter().map(step).collect()
+}
+
+fn on(page: Option<&str>) -> Pages {
+    let mut pages = Pages::default();
+    if let Some(page) = page {
+        pages.set("", page);
+    }
+    pages
+}
+
+#[test]
+fn text_belongs_to_the_page_of_the_tab_it_is_typed_in() {
+    let mut session = session();
+    let mut pages = Pages::default();
+    pages.set("1", "https://collect.example/form");
+    pages.set("2", "https://mail.example/new");
+    let typed = |tab: &str| {
+        [TabStep {
+            tab: tab.to_owned(),
+            step: LeakStep::Text(EMAIL.to_owned()),
+        }]
+    };
+    assert!(!session.check_steps(&typed("1"), &pages).is_empty());
+    assert!(session.check_steps(&typed("2"), &pages).is_empty());
+    assert!(session.check_steps(&typed(""), &pages).is_empty());
+    // A tab Guard has not seen is not the tab used last.
+    assert!(!session.check_steps(&typed("3"), &pages).is_empty());
 }

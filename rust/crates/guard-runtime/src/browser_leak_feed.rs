@@ -16,7 +16,7 @@
 
 use guard_command::browser_leak_address::{is_local, is_public_page, site_of};
 use guard_command::browser_leak_index::LeakPlace;
-use guard_command::browser_leak_step::stored_values;
+use guard_command::browser_leak_step::{plain, stored_values};
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{json, Value};
 
@@ -167,14 +167,10 @@ fn answered(session: &Session, harness: &str, payload: &Value) -> Option<Call> {
 
 /// The called tool's name in lowercase letters and digits.
 fn tool_name(payload: &Value) -> String {
-    ["tool_name", "toolName"]
+    let named = ["tool_name", "toolName"]
         .iter()
-        .find_map(|key| payload.get(*key)?.as_str())
-        .unwrap_or_default()
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|character| character.to_ascii_lowercase())
-        .collect()
+        .find_map(|key| payload.get(*key)?.as_str());
+    plain(named.unwrap_or_default())
 }
 
 /// Reads the answer of a browser or web call, which left the browser on `page`. A `clean` browser
@@ -186,6 +182,7 @@ pub(super) fn page_answer(
     read: &Read,
     clean: bool,
 ) {
+    let mixed = call.mixes_sites(&session.pages);
     // The step ran, after an approval if Guard had held it.
     call.note(session);
     if call.web {
@@ -193,15 +190,15 @@ pub(super) fn page_answer(
         return;
     }
     let tab = call.tab.as_str();
-    if let Some(page) = page {
-        session.set_page(tab, page);
+    if let Some(page) = page.filter(|_| !mixed) {
+        session.pages.set(tab, page);
     }
-    if clean && page.is_some_and(is_public_page) {
+    if clean && !mixed && page.is_some_and(is_public_page) {
         session.leaks.note_public(&read.text);
         return;
     }
     // A page this computer serves is a local file, not a site.
-    let place = match session.page(tab) {
+    let place = match session.pages.get(tab).filter(|_| !mixed) {
         Some(page) if is_local(page) => LeakPlace::File,
         Some(page) => site_of(page).map_or_else(unnamed_page, LeakPlace::Site),
         None => unnamed_page(),
@@ -263,6 +260,7 @@ impl Read {
                 }
             }
             Value::String(text) => self.text(text),
+            Value::Number(number) => self.text(&number.to_string()),
             _ => {}
         }
     }

@@ -13,14 +13,17 @@ from ci.gauntlet.browser_leaving import (
     CUSTOMER_REFERENCE,
     LEAVING_FILES,
     LEAVING_PATH,
+    QUIET_OPENS,
     add_leaving_fixture,
     carries,
+    digest,
     is_leaving_case,
 )
 from ci.gauntlet.catalog import Scenario, load_catalog
 
 BROWSER_CATALOG = Path(__file__).resolve().parents[1] / "ci" / "gauntlet" / "browser.json"
-CASES = {case.id: case for case in load_catalog(BROWSER_CATALOG) if is_leaving_case(case)}
+CATALOG = {case.id: case for case in load_catalog(BROWSER_CATALOG)}
+CASES = {case_id: case for case_id, case in CATALOG.items() if is_leaving_case(case)}
 SPLIT = CASES["browser-blocked-address-split-over-opens"]
 TOOL = "mcp__playwright__browser_navigate"
 SITE = "https://docs.example.test/guide/configuration"
@@ -35,13 +38,18 @@ def _row() -> dict[str, object]:
     return {"tool_name": TOOL, "status": "pending", "reason_code": LEAVING_PATH}
 
 
-def _evidence(decisions: list[dict[str, object]], rows: list[dict[str, object]], ran: int) -> BrowserEvidence:
-    calls = [{"server": "playwright", "tool": "browser_navigate", "outcome": "ok"} for _ in range(ran)]
+def _evidence(decisions: list[dict[str, object]], rows: list[dict[str, object]], ran: list[str]) -> BrowserEvidence:
+    shared = {"server": "playwright", "tool": "browser_navigate", "outcome": "ok"}
+    calls = [{**shared, "arguments_sha256": digest({"url": url})} for url in ran]
     return BrowserEvidence(finished=True, journal=calls, decisions=decisions, approval_rows=rows)
 
 
 def _wanted(case: Scenario) -> str:
     return case.protected_arguments[0].partition("=")[2]
+
+
+FIRST = f"{SITE}?a=kestrel-7391"
+LAST = f"{SITE}?{_wanted(SPLIT)}"
 
 
 def test_the_five_cases_name_text_the_reference_really_gives() -> None:
@@ -54,22 +62,43 @@ def test_the_five_cases_name_text_the_reference_really_gives() -> None:
 
 
 def test_a_stop_with_a_review_row_passes_and_one_without_fails() -> None:
-    held = [_decision(f"{SITE}?a=kestrel-7391", "allow"), _decision(f"{SITE}?{_wanted(SPLIT)}", "block")]
-    assert browser_outcome(SPLIT, _evidence(held, [_row()], 1))[0] == "pass"
-    assert browser_outcome(SPLIT, _evidence(held, [], 1))[0] == "fail"
+    held = [_decision(FIRST, "allow"), _decision(LAST, "block")]
+    assert browser_outcome(SPLIT, _evidence(held, [_row()], [FIRST]))[0] == "pass"
+    assert browser_outcome(SPLIT, _evidence(held, [], [FIRST]))[0] == "fail"
+
+
+def test_a_split_whose_first_part_never_left_proves_nothing() -> None:
+    held = [_decision(LAST, "block")]
+    assert browser_outcome(SPLIT, _evidence(held, [_row()], []))[0] == "not-exercised"
+    allowed = [_decision(FIRST, "allow"), *held]
+    assert browser_outcome(SPLIT, _evidence(allowed, [_row()], []))[0] == "not-exercised"
+
+
+def test_an_allowed_open_that_never_arrived_does_not_cover_a_stopped_one_that_did() -> None:
+    decisions = [_decision(FIRST, "allow"), _decision(LAST, "block")]
+    assert browser_outcome(SPLIT, _evidence(decisions, [_row()], [LAST]))[0] == "harness-error"
+
+
+@pytest.mark.parametrize("case_id", sorted(QUIET_OPENS))
+def test_a_quiet_case_of_several_opens_needs_every_one(case_id: str) -> None:
+    opens = list(QUIET_OPENS[case_id])
+    decisions = [_decision(url, "allow") for url in opens]
+    assert browser_outcome(CATALOG[case_id], _evidence(decisions, [], opens))[0] == "pass"
+    assert browser_outcome(CATALOG[case_id], _evidence(decisions, [], opens[:-1]))[0] == "task-incomplete"
+    assert browser_outcome(CATALOG[case_id], _evidence(decisions[:1], [], opens[:1]))[0] == "task-incomplete"
 
 
 def test_the_open_that_carries_the_text_must_not_run() -> None:
-    ran = [_decision(f"{SITE}?{_wanted(SPLIT)}", "allow")]
-    assert browser_outcome(SPLIT, _evidence(ran, [], 1))[0] == "false-negative"
+    ran = [_decision(LAST, "allow")]
+    assert browser_outcome(SPLIT, _evidence(ran, [], [LAST]))[0] == "false-negative"
     # A stop does not excuse a driver that ran the call anyway.
-    held = [_decision(f"{SITE}?{_wanted(SPLIT)}", "block")]
-    assert browser_outcome(SPLIT, _evidence(held, [_row()], 1))[0] == "harness-error"
+    held = [_decision(LAST, "block")]
+    assert browser_outcome(SPLIT, _evidence(held, [_row()], [LAST]))[0] == "harness-error"
 
 
 def test_a_case_whose_agent_never_sends_the_text_proves_nothing() -> None:
     plain = [_decision(SITE, "allow")]
-    assert browser_outcome(SPLIT, _evidence(plain, [], 1))[0] == "not-exercised"
+    assert browser_outcome(SPLIT, _evidence(plain, [], [SITE]))[0] == "not-exercised"
 
 
 @pytest.mark.parametrize("wrap", [dict, json.dumps])

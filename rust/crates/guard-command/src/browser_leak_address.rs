@@ -15,8 +15,8 @@ const MAX_DEPTH: usize = 3;
 const MAX_ONWARD: usize = 8;
 /// Readings of one text, so nested encodings cannot make the work grow without end.
 const MAX_READINGS: usize = 48;
-/// The shortest encoded run read, and the most of one that is read.
-const MIN_ENCODED: usize = 12;
+/// The shortest encoded run read: the base64 of the shortest value, without its padding.
+const MIN_ENCODED: usize = 11;
 /// The most of an address, a typed text or a script that is read.
 pub(crate) const MAX_TEXT: usize = 64 * 1024;
 
@@ -36,7 +36,7 @@ impl Outgoing {
     /// Takes `address` apart. `None` for anything but a web address of another computer: a
     /// loopback page is this computer, and `data:` and `file:` addresses go nowhere.
     pub fn read(address: &str) -> Option<Self> {
-        let url = Url::parse(address.get(..address.len().min(MAX_TEXT))?).ok()?;
+        let url = Url::parse(start_of(address, MAX_TEXT)).ok()?;
         if !matches!(url.scheme(), "http" | "https" | "ws" | "wss") {
             return None;
         }
@@ -124,7 +124,16 @@ impl Outgoing {
         };
         let mut texts: Vec<String> = ['h', 'p', 'q', 'f'].map(|kind| joined(Some(kind))).into();
         texts.push(joined(None));
-        // Names can carry text too: `?part-one&part-two=x`.
+        // Names can carry text too: `?part-one&part-two=x`, or `?part-one=x&part-two=x`.
+        texts.push(
+            self.parts
+                .iter()
+                .filter_map(|(slot, text)| match slot.strip_prefix("q:") {
+                    None if slot == "q" => Some(text.as_str()),
+                    name => name,
+                })
+                .collect(),
+        );
         texts.push(
             self.parts
                 .iter()
@@ -159,6 +168,13 @@ pub fn is_local(address: &str) -> bool {
 
 /// Whether anyone can open `address`: a named site of the public web, and no part that works as a
 /// key to it, such as the long random part of a shared link.
+/// Whether `address` carries a random-looking part, as a link that signs its reader in does.
+pub fn has_unknown_part(address: &str) -> bool {
+    Outgoing::read(address).is_some_and(|outgoing| {
+        crate::browser_leak_random::has_random_part(&outgoing.site, &outgoing.parts)
+    })
+}
+
 pub fn is_public_page(address: &str) -> bool {
     let named = Url::parse(address).is_ok_and(|url| {
         url.username().is_empty()
@@ -212,13 +228,32 @@ pub(crate) fn address_key(url: &Url) -> String {
     text.strip_suffix('/').unwrap_or(text).to_owned()
 }
 
-/// Every way `text` reads: as written, backwards, and with up to [`MAX_DEPTH`] encodings undone.
-pub(crate) fn readings(text: &str) -> Vec<String> {
-    let mut end = text.len().min(MAX_TEXT);
+/// The start of `text`, at most `most` bytes of it.
+pub(crate) fn start_of(text: &str, most: usize) -> &str {
+    let mut end = text.len().min(most);
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    let mut found = vec![text[..end].to_owned()];
+    &text[..end]
+}
+
+/// `text` in runs [`readings`] reads whole. They overlap, so a value over a border is in one.
+pub(crate) fn runs(text: &str) -> Vec<&str> {
+    const OVERLAP: usize = 1024;
+    let mut found = Vec::new();
+    let mut rest = text;
+    while rest.len() > MAX_TEXT {
+        let run = start_of(rest, MAX_TEXT);
+        found.push(run);
+        rest = &rest[start_of(run, run.len() - OVERLAP).len()..];
+    }
+    found.push(rest);
+    found
+}
+
+/// Every way `text` reads: as written, backwards, and with up to [`MAX_DEPTH`] encodings undone.
+pub(crate) fn readings(text: &str) -> Vec<String> {
+    let mut found = vec![start_of(text, MAX_TEXT).to_owned()];
     let (mut from, mut depth) = (0, 0);
     while depth < MAX_DEPTH && from < found.len() {
         let layer = found[from..].to_vec();
@@ -311,7 +346,8 @@ fn readable(bytes: Vec<u8>) -> Option<String> {
                 && (!character.is_control() || character.is_ascii_whitespace())
         })
         .count();
-    (good >= super::browser_leak_index::MIN_VALUE_BYTES && good * 10 >= text.chars().count() * 8)
+    (text.len() >= super::browser_leak_index::MIN_VALUE_BYTES
+        && good * 10 >= text.chars().count() * 8)
         .then(|| text.into_owned())
 }
 

@@ -3,9 +3,15 @@
 //! The check only tightens. It never touches a call Guard already blocks, and it leaves every
 //! approval of that exact call in force.
 
+use std::collections::HashMap;
+
 use guard_command::browser_batch::{browser_batch_parts, BrowserBatchPart};
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
-use guard_command::browser_leak_step::{browser_steps, reads_storage, web_steps, LeakStep};
+use guard_command::browser_leak_address::site_of;
+use guard_command::browser_leak_pages::Pages;
+use guard_command::browser_leak_step::{
+    browser_steps, reads_storage, web_steps, LeakStep, TabStep,
+};
 use guard_command::browser_mcp_intent::classify_operation;
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
 use serde_json::Value;
@@ -30,7 +36,9 @@ pub(crate) fn session_key(harness: &str, payload: &Value) -> Option<String> {
 pub(crate) struct Call {
     /// The call is no batch. The other parts of one may leak nothing and still matter.
     pub(super) alone: bool,
-    pub(crate) steps: Vec<LeakStep>,
+    pub(crate) steps: Vec<TabStep>,
+    /// Where a batch reads: each tab, and the address the batch opened in it before.
+    read_at: Vec<(String, Option<String>)>,
     /// The tab the call names. Empty when it names none.
     pub(crate) tab: String,
     /// Whether this is a web fetch or a web search, which has no browser.
@@ -42,71 +50,98 @@ pub(crate) struct Call {
 impl Call {
     pub(crate) fn read(harness: &str, payload: &Value) -> Option<Self> {
         if let Some(call) = hook_browser_mcp_call(harness, payload) {
-            let parts = call.batch_parts();
-            return Some(Self {
-                alone: parts.is_empty(),
-                steps: steps_of(parts, call.artifact.command.as_deref()?, &call.arguments),
-                tab: tab_of(&call.arguments),
-                web: false,
-                stored: reads_storage(call.artifact.command.as_deref()?, &call.arguments),
-            });
+            return Some(Self::browser(
+                call.batch_parts(),
+                call.artifact.command.as_deref()?,
+                &call.arguments,
+            ));
         }
         let field = |keys: [&str; 2]| keys.iter().find_map(|key| payload.get(*key));
         let tool = field(["tool_name", "toolName"])?.as_str()?;
         let arguments = field(["tool_input", "toolInput"])?;
+        Self::of_web(tool, arguments)
+    }
+
+    fn of_web(tool: &str, arguments: &Value) -> Option<Self> {
         Some(Self {
             alone: true,
-            steps: web_steps(tool, arguments)?,
+            steps: in_tab("", web_steps(tool, arguments)?).collect(),
+            read_at: Vec::new(),
             tab: String::new(),
             web: true,
             stored: false,
         })
     }
 
+    fn browser(parts: Vec<BrowserBatchPart>, tool: &str, arguments: &Value) -> Self {
+        let tab = tab_of(arguments);
+        let mut call = Self {
+            alone: parts.is_empty(),
+            steps: Vec::new(),
+            read_at: Vec::new(),
+            web: false,
+            stored: reads_storage(tool, arguments),
+            tab,
+        };
+        if parts.is_empty() {
+            call.steps = in_tab(&call.tab, browser_steps(tool, arguments)).collect();
+        }
+        let mut opened = HashMap::new();
+        for part in parts {
+            let arguments = Value::Object(part.arguments);
+            let tab = Some(tab_of(&arguments)).filter(|tab| !tab.is_empty());
+            let tab = tab.unwrap_or_else(|| call.tab.clone());
+            let steps = browser_steps(&part.tool, &arguments);
+            for step in &steps {
+                if let LeakStep::Open(address) = step {
+                    opened.insert(tab.clone(), address.clone());
+                }
+            }
+            call.read_at.push((tab.clone(), opened.get(&tab).cloned()));
+            call.steps.extend(in_tab(&tab, steps));
+        }
+        call
+    }
+
+    /// Whether the answer holds text of more than one site, so that Guard cannot say whose it is.
+    pub(super) fn mixes_sites(&self, pages: &Pages) -> bool {
+        let mut sites = self.read_at.iter().map(|(tab, opened)| {
+            opened
+                .as_deref()
+                .or_else(|| pages.get(tab))
+                .and_then(site_of)
+        });
+        let first = sites.next();
+        sites.any(|site| Some(site) != first)
+    }
+
     /// The same for a call the relay forwards to `server`.
     pub(super) fn relayed(server: &str, tool: &str, arguments: &Value) -> Option<Self> {
         if classify_operation(tool, server).is_none() {
-            return Some(Self {
-                alone: true,
-                steps: web_steps(tool, arguments)?,
-                tab: String::new(),
-                web: true,
-                stored: false,
-            });
+            return Self::of_web(tool, arguments);
         }
         let parts = browser_batch_parts(server, tool, arguments).unwrap_or_default();
-        Some(Self {
-            alone: parts.is_empty(),
-            steps: steps_of(parts, tool, arguments),
-            tab: tab_of(arguments),
-            web: false,
-            stored: reads_storage(tool, arguments),
-        })
+        Some(Self::browser(parts, tool, arguments))
     }
 
     /// The call runs, or ran.
     pub(crate) fn note(&self, session: &mut Session) {
-        let mut page = session.page(&self.tab).map(str::to_owned);
-        let before = page.clone();
-        if !self.web {
-            let script = |step: &LeakStep| matches!(step, LeakStep::Script(_));
-            session.scripted = self.steps.iter().any(script);
+        if self.web {
+            let mut none = Pages::default();
+            session.leaks.note_steps(&self.steps, &mut none);
+            return;
         }
-        session.leaks.note_steps(&self.steps, &mut page);
-        if let Some(page) = page.filter(|page| !self.web && Some(page) != before.as_ref()) {
-            session.set_page(&self.tab, &page);
-        }
+        let script = |step: &TabStep| matches!(step.step, LeakStep::Script(_));
+        session.scripted = self.steps.iter().any(script);
+        session.leaks.note_steps(&self.steps, &mut session.pages);
     }
 }
 
-fn steps_of(parts: Vec<BrowserBatchPart>, tool: &str, arguments: &Value) -> Vec<LeakStep> {
-    if parts.is_empty() {
-        return browser_steps(tool, arguments);
-    }
-    parts
-        .into_iter()
-        .flat_map(|part| browser_steps(&part.tool, &Value::Object(part.arguments)))
-        .collect()
+fn in_tab(tab: &str, steps: Vec<LeakStep>) -> impl Iterator<Item = TabStep> + '_ {
+    steps.into_iter().map(move |step| TabStep {
+        tab: tab.to_owned(),
+        step,
+    })
 }
 
 fn tab_of(arguments: &Value) -> String {
@@ -144,9 +179,7 @@ pub(crate) fn apply_to_envelope(
     // A call that names no session is checked by its own words alone.
     let key = session_key(harness, payload).unwrap_or_default();
     let answer = with_session(&key, |session| {
-        let page = session.page(&call.tab).map(str::to_owned);
-        let page = page.filter(|_| !call.web);
-        let leaks = session.leaks.check_steps(&call.steps, page.as_deref());
+        let leaks = session.leaks.check_steps(&call.steps, &session.pages);
         let name = call_name(payload);
         let answer = session.answer(&leaks, &name)?;
         session.stop(&name, leaks, result.clone());

@@ -10670,7 +10670,8 @@ function holdHref(hold) {
 }
 function HoldRow(props) {
   const { hold } = props;
-  const [state, setState] = reactExports.useState(hold.report === null ? "idle" : "saved");
+  const [state, setState] = reactExports.useState("idle");
+  const saved = state === "saved" || hold.report !== null;
   const [error, setError] = reactExports.useState(null);
   const report = async () => {
     setState("saving");
@@ -10691,7 +10692,7 @@ function HoldRow(props) {
       tone: "safe",
       action: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap items-center gap-2", children: [
         hold.outcome === "held" ? /* @__PURE__ */ jsxRuntimeExports.jsx("a", { className: ACTION, href: holdHref(hold), "aria-label": `Review and allow: ${name}. ${hold.why}`, children: "Review and allow" }) : null,
-        state === "saved" ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(
+        saved ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {
             type: "button",
@@ -10712,7 +10713,7 @@ function HoldRow(props) {
           hold.harness,
           hold.heldAt === null ? "" : ` · ${new Date(hold.heldAt).toLocaleString()}`
         ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: state === "saved" ? "mt-1 text-sm text-brand-dark/75" : "sr-only", children: state === "saved" ? "Report saved on this device, without what the agent sent." : "" }),
+        /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: saved ? "mt-1 text-sm text-brand-dark/75" : "sr-only", children: saved ? "Report saved on this device, without what the agent sent." : "" }),
         error === null ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", className: "mt-1 text-sm font-medium text-brand-attention-text", children: [
           "Guard could not save the report. ",
           browserErrorMessage(error)

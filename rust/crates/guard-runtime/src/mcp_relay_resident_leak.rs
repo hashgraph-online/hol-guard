@@ -46,29 +46,50 @@ impl ResidentRelayAuthority {
             return;
         };
         let state_base = Path::new(&facts.guard_home).join(STATE_DIRECTORY);
-        self.await_feed();
-        let (sender, recorded) = mpsc::channel();
+        // What the resident did not take yet goes first, and what it never took stays.
+        if !self.await_feed() {
+            return self.unfed.push_back(payload);
+        }
+        let (sender, answered) = mpsc::channel();
+        let sent = payload.clone();
         let started = std::thread::Builder::new()
             .name("browser-leak-feed".to_owned())
             .spawn(move || {
                 let deadline = Instant::now() + LEAK_TIMEOUT;
-                if let Some(resident) = discover(&state_base) {
-                    let _ = send(&resident, &payload, deadline);
-                }
-                let _ = sender.send(());
+                let answer = discover(&state_base)
+                    .and_then(|resident| send(&resident, &sent, deadline).ok());
+                let _ = sender.send(answer.is_some_and(|answer| recorded(&answer)));
             });
-        self.feed = started.is_ok().then_some(recorded);
+        self.feed = started.is_ok().then_some(answered);
+        self.unfed.push_back(payload);
     }
 
-    /// Waits until the resident has read the last answer.
-    pub(super) fn await_feed(&mut self) {
-        if let Some(recorded) = self.feed.take() {
-            let _ = recorded.recv_timeout(LEAK_TIMEOUT);
+    /// Waits until the resident has read every answer so far. An answer it did not confirm is sent
+    /// again. While one is left, Guard does not know what the agent read, so nothing goes on.
+    pub(super) fn await_feed(&mut self) -> bool {
+        if let Some(answered) = self.feed.take() {
+            if answered.recv_timeout(LEAK_TIMEOUT) == Ok(true) {
+                self.unfed.pop_front();
+            }
         }
+        let Some(guard_home) = self.facts.as_ref().map(|facts| facts.guard_home.clone()) else {
+            return self.unfed.is_empty();
+        };
+        let deadline = Instant::now() + LEAK_TIMEOUT;
+        while let Some(payload) = self.unfed.pop_front() {
+            let answer = self.exchange_until(Path::new(&guard_home), &payload, deadline);
+            if !answer.is_some_and(|answer| recorded(&answer)) {
+                self.unfed.push_front(payload);
+                return false;
+            }
+        }
+        true
     }
 
     pub(super) fn ask_load(&mut self, url: &str, redirected: bool) -> Option<bool> {
-        self.await_feed();
+        if !self.await_feed() {
+            return None;
+        }
         let guard_home = self.facts.as_ref()?.guard_home.clone();
         let step = json!({"load": {"url": url, "redirected": redirected}});
         let payload = leak_payload(&guard_home, step)?;
@@ -77,7 +98,7 @@ impl ResidentRelayAuthority {
     }
 }
 
-pub(super) type Feed = Receiver<()>;
+pub(super) type Feed = Receiver<bool>;
 
 fn leak_payload(guard_home: &str, step: Value) -> Option<Vec<u8>> {
     let session = request::noise_session()?;
@@ -86,6 +107,14 @@ fn leak_payload(guard_home: &str, step: Value) -> Option<Vec<u8>> {
         "request": {"guard_home": guard_home, "session": session, "step": step},
     });
     serde_json::to_vec(&payload).ok()
+}
+
+/// Whether the resident says it read an answer.
+fn recorded(output: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(output).is_ok_and(|answer| {
+        answer.get("schema").and_then(Value::as_str) == Some(RESULT_SCHEMA)
+            && answer.get("recorded") == Some(&Value::Bool(true))
+    })
 }
 
 /// What the resident said about a page load. Any other answer is none.
@@ -99,6 +128,15 @@ fn leaves(output: &[u8]) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_residents_own_word_confirms_an_answer() {
+        let said = |answer: Value| super::recorded(answer.to_string().as_bytes());
+        assert!(said(json!({"schema": RESULT_SCHEMA, "recorded": true})));
+        assert!(!said(json!({"schema": RESULT_SCHEMA, "recorded": false})));
+        assert!(!said(json!({"schema": "other", "recorded": true})));
+        assert!(!super::recorded(b"busy"));
+    }
 
     #[test]
     fn only_the_residents_own_answer_lets_a_page_load() {

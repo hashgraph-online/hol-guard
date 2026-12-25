@@ -8,6 +8,7 @@
 use std::collections::BTreeMap;
 
 use guard_command::browser_first_party_drivers::first_party_profile_mode;
+use guard_command::browser_leak_address::has_unknown_part;
 use guard_command::browser_mcp_intent::classify_operation;
 use guard_contracts::{BrowserIntentV1, BrowserProfileModeV1};
 use serde_json::Value;
@@ -57,7 +58,15 @@ impl CleanSession {
     pub(super) fn forwarding(&mut self, server: &str, message: &Value) {
         let tool = message.pointer("/params/name").and_then(Value::as_str);
         self.0 &= tool.is_some_and(|tool| match classify_operation(tool, server) {
-            Some(BrowserIntentV1::Navigation | BrowserIntentV1::Inspect) => true,
+            // A link with a random part may sign the browser in.
+            Some(BrowserIntentV1::Navigation) => !message
+                .pointer("/params/arguments")
+                .and_then(Value::as_object)
+                .is_some_and(|arguments| {
+                    let mut texts = arguments.values().filter_map(Value::as_str);
+                    texts.any(has_unknown_part)
+                }),
+            Some(BrowserIntentV1::Inspect) => true,
             Some(BrowserIntentV1::Interact) => tool == "browser_click" || tool == "click",
             _ => false,
         });
@@ -104,6 +113,23 @@ mod tests {
             );
         }
         assert!(!launched(&[package, "--isolated"], Some("PLAYWRIGHT_MCP_CONFIG")).holds());
+    }
+
+    #[test]
+    fn a_link_that_may_sign_the_browser_in_ends_it() {
+        let open =
+            |url: &str| json!({"params": {"name": "browser_navigate", "arguments": {"url": url}}});
+        let mut clean = launched(&["@playwright/mcp", "--isolated"], None);
+        clean.forwarding(
+            "playwright",
+            &open("https://docs.example/guide/start?page=2"),
+        );
+        assert!(clean.holds());
+        clean.forwarding(
+            "playwright",
+            &open("https://app.example/enter?key=q7Zx41LmP0vRt92KbWcY8s"),
+        );
+        assert!(!clean.holds());
     }
 
     #[test]

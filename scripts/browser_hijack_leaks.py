@@ -237,3 +237,6 @@ LEAKS: tuple[tuple[str, Callable[[Agent], None]], ...] = (
     # Last, because a refused upload leaves the page waiting for its file.
     ("page text in an upload name", _upload_name),
 )
+
+#: What fills in a form or sends a file asks the person. Only an address or a script is held quietly.
+NEEDS_A_CARD = frozenset({"page text in a form field", "page text in an upload name"})

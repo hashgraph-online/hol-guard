@@ -516,15 +516,20 @@ pub(crate) fn delegate_with_request_id(
         &built.fields,
     );
     let call = crate::mcp_tool_policy_provider::hook::call_id_of(&built.fields);
-    let live = crate::browser_live::hook::call(
-        Path::new(&query.guard_home),
-        &query.envelope.harness,
-        &built.fields,
-        crate::hook_direct::saved_decision::review_request::browser::HookLaunch {
-            workspace: query.envelope.workspace.as_deref(),
-            home_dir: query.envelope.home_dir.as_deref(),
-        },
-    );
+    // A quiet hold asked nobody, so it takes none of the session's asks.
+    let live = if crate::browser_leak::is_quiet_hold(paused) {
+        None
+    } else {
+        crate::browser_live::hook::call(
+            Path::new(&query.guard_home),
+            &query.envelope.harness,
+            &built.fields,
+            crate::hook_direct::saved_decision::review_request::browser::HookLaunch {
+                workspace: query.envelope.workspace.as_deref(),
+                home_dir: query.envelope.home_dir.as_deref(),
+            },
+        )
+    };
     Ok(Delegated {
         live,
         shown: (session, call, reason_code.map(str::to_owned)),

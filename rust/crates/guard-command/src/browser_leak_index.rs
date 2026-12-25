@@ -15,10 +15,11 @@
 //!   are not a leak (B7), so a shorter copy does not match.
 
 use std::collections::hash_map::{HashMap, RandomState};
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::hash::BuildHasher;
 
+use crate::browser_leak_address::start_of;
 use crate::browser_leak_values::{lines_worth_reading, values, Compact};
 
 /// The letters and digits, in bytes, a copied stretch of prose needs to match.
@@ -28,8 +29,9 @@ pub(crate) const MIN_VALUE_BYTES: usize = 8;
 pub(crate) const MAX_VALUE_BYTES: usize = 71;
 /// The bytes of a value its length table is found by.
 const HEAD_BYTES: usize = MIN_VALUE_BYTES;
-/// Fingerprints kept before the oldest half is dropped.
-const HALF_CAPACITY: usize = 60_000;
+/// Fingerprints kept. Past that, the place that holds the most loses its oldest half, so a page
+/// that floods the index loses its own text and never another place's.
+const CAPACITY: usize = 120_000;
 /// The most text one feed reads.
 const MAX_FEED_BYTES: usize = 512 * 1024;
 /// The places remembered for one fingerprint.
@@ -67,19 +69,23 @@ impl LeakPlace {
     }
 }
 
-#[derive(Default)]
-struct Half {
-    marks: HashMap<u64, Vec<u16>>,
-    /// The lengths of the values that start with a given head, one bit per length.
-    heads: HashMap<u64, u64>,
+/// One fingerprint of a place. A value also has the head it is found by, and its length's bit.
+#[derive(Clone, Copy)]
+struct Kept {
+    mark: u64,
+    value: Option<(u64, u64)>,
 }
 
 /// The fingerprints of one session's private text.
 pub struct PrivateTextIndex {
     key: RandomState,
     places: Vec<LeakPlace>,
-    recent: Half,
-    older: Half,
+    marks: HashMap<u64, Vec<u16>>,
+    /// The lengths of the values that start with a given head, one bit per length.
+    heads: HashMap<u64, u64>,
+    /// What each place added, oldest first, and how much that is together.
+    kept: Vec<VecDeque<Kept>>,
+    count: usize,
     /// Text the person typed in their own request. It may go anywhere (B7).
     released: HashSet<u64>,
     dropped: bool,
@@ -90,8 +96,10 @@ impl Default for PrivateTextIndex {
         Self {
             key: RandomState::new(),
             places: Vec::new(),
-            recent: Half::default(),
-            older: Half::default(),
+            marks: HashMap::new(),
+            heads: HashMap::new(),
+            kept: Vec::new(),
+            count: 0,
             released: HashSet::new(),
             dropped: false,
         }
@@ -111,7 +119,7 @@ impl fmt::Debug for PrivateTextIndex {
 impl PrivateTextIndex {
     /// How many fingerprints are held.
     pub fn len(&self) -> usize {
-        self.recent.marks.len() + self.older.marks.len()
+        self.marks.len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -126,35 +134,47 @@ impl PrivateTextIndex {
     /// Adds the values and prose of `text`, read at `place`.
     pub fn feed(&mut self, place: &LeakPlace, text: &str) {
         let place = self.place(place);
-        let text = clip(text, MAX_FEED_BYTES);
+        let text = start_of(text, MAX_FEED_BYTES);
         for value in values(text) {
             self.add_value(place, value.text.as_bytes());
         }
-        for line in lines_worth_reading(text) {
+        let output = self.places.get(usize::from(place)) == Some(&LeakPlace::Command);
+        for line in lines_worth_reading(text, output) {
             let line = Compact::of(line);
             for start in line.word_starts() {
                 if let Some(stretch) = line.stretch(start, PROSE_BYTES) {
-                    self.mark(place, self.key.hash_one(stretch));
+                    self.mark(place, self.key.hash_one(stretch), None);
                 }
             }
         }
     }
 
     /// Adds what an address a command or a file named carries. An identifier in it belongs to the
-    /// address's own site; a person's text in it still came from `place`.
+    /// address's own site; a person's text in it still came from `place`. An agent can have a
+    /// command print any address, so there an identifier already read elsewhere stays where it was.
     pub(crate) fn feed_address(&mut self, place: &LeakPlace, site: &str, text: &str) {
+        let printed = *place == LeakPlace::Command;
         let (own, place) = (
             self.place(&LeakPlace::Site(site.to_owned())),
             self.place(place),
         );
         for value in values(text) {
-            let place = if value.identifier { own } else { place };
+            let bytes = value.text.as_bytes();
+            let mark = self
+                .key
+                .hash_one(&bytes[..bytes.len().min(MAX_VALUE_BYTES)]);
+            let known = self
+                .marks
+                .get(&mark)
+                .is_some_and(|places| places.iter().any(|known| *known != place && *known != own));
+            let theirs = value.identifier && !(printed && known);
+            let place = if theirs { own } else { place };
             self.add_value(place, value.text.as_bytes());
         }
         let text = Compact::of(text);
         for start in text.word_starts() {
             if let Some(stretch) = text.stretch(start, PROSE_BYTES) {
-                self.mark(place, self.key.hash_one(stretch));
+                self.mark(place, self.key.hash_one(stretch), None);
             }
         }
     }
@@ -162,18 +182,18 @@ impl PrivateTextIndex {
     /// Adds one whole value whatever its shape: a cookie, a storage entry or a saved secret.
     pub fn feed_value(&mut self, place: &LeakPlace, value: &str) {
         let place = self.place(place);
-        let value = Compact::of(clip(value, MAX_FEED_BYTES));
+        let value = Compact::of(start_of(value, MAX_FEED_BYTES));
         self.add_value(place, value.bytes());
         for start in value.word_starts() {
             if let Some(stretch) = value.stretch(start, PROSE_BYTES) {
-                self.mark(place, self.key.hash_one(stretch));
+                self.mark(place, self.key.hash_one(stretch), None);
             }
         }
     }
 
     /// The person wrote `text` in their request, so it is theirs to send.
     pub fn release(&mut self, text: &str) {
-        let text = clip(text, MAX_FEED_BYTES);
+        let text = start_of(text, MAX_FEED_BYTES);
         for value in values(text) {
             let value = value.text.as_bytes();
             let whole = &value[..value.len().min(MAX_VALUE_BYTES)];
@@ -186,22 +206,23 @@ impl PrivateTextIndex {
                 self.released.insert(self.key.hash_one(stretch));
             }
         }
-        if self.released.len() > HALF_CAPACITY {
+        if self.released.len() > CAPACITY / 2 {
             self.released.clear();
         }
     }
 
     /// The first place `text` carries private text from, other than the places `at_home` accepts.
     pub fn find(&self, text: &str, at_home: impl Fn(&LeakPlace) -> bool) -> Option<&LeakPlace> {
-        self.find_all(text, at_home).into_iter().next()
+        let first = self.find_all(text, |_, place| at_home(place));
+        first.into_iter().next().map(|(_, place)| place)
     }
 
-    /// Every such place, in the order their text is met.
+    /// Every fingerprint in `text` that comes from elsewhere, with its place, in the order met.
     pub(crate) fn find_all(
         &self,
         text: &str,
-        at_home: impl Fn(&LeakPlace) -> bool,
-    ) -> Vec<&LeakPlace> {
+        at_home: impl Fn(u64, &LeakPlace) -> bool,
+    ) -> Vec<(u64, &LeakPlace)> {
         let mut places = Vec::new();
         if self.is_empty() {
             return places;
@@ -219,8 +240,7 @@ impl PrivateTextIndex {
                 break;
             };
             let head = self.key.hash_one(head);
-            let mut lengths = self.recent.heads.get(&head).copied().unwrap_or(0)
-                | self.older.heads.get(&head).copied().unwrap_or(0);
+            let mut lengths = self.heads.get(&head).copied().unwrap_or(0);
             while lengths != 0 {
                 let length = MIN_VALUE_BYTES + lengths.trailing_zeros() as usize;
                 lengths &= lengths - 1;
@@ -241,28 +261,30 @@ impl PrivateTextIndex {
         self.key.hash_one(text.as_bytes())
     }
 
-    fn away(&self, mark: u64, at_home: &impl Fn(&LeakPlace) -> bool) -> Option<&LeakPlace> {
+    fn away(
+        &self,
+        mark: u64,
+        at_home: &impl Fn(u64, &LeakPlace) -> bool,
+    ) -> Option<(u64, &LeakPlace)> {
         if self.released.contains(&mark) {
             return None;
         }
         let places = || {
-            [&self.recent, &self.older]
-                .into_iter()
-                .filter_map(|half| half.marks.get(&mark))
-                .flatten()
-                .filter_map(|place| self.places.get(usize::from(*place)))
+            let known = self.marks.get(&mark).into_iter().flatten();
+            known.filter_map(|place| self.places.get(usize::from(*place)))
         };
         // Text the destination already has, from any of its pages, does not leave by going there.
-        if places().any(at_home) {
+        if places().any(|place| at_home(mark, place)) {
             return None;
         }
-        places().next()
+        places().next().map(|place| (mark, place))
     }
 
     fn place(&mut self, place: &LeakPlace) -> u16 {
         let index = self.places.iter().position(|known| known == place);
         let index = index.unwrap_or_else(|| {
             self.places.push(place.clone());
+            self.kept.push(VecDeque::new());
             self.places.len() - 1
         });
         u16::try_from(index).unwrap_or(u16::MAX)
@@ -274,29 +296,47 @@ impl PrivateTextIndex {
         }
         let value = &value[..value.len().min(MAX_VALUE_BYTES)];
         let head = self.key.hash_one(&value[..HEAD_BYTES]);
-        self.mark(place, self.key.hash_one(value));
-        *self.recent.heads.entry(head).or_default() |= 1 << (value.len() - MIN_VALUE_BYTES);
+        let bit = 1 << (value.len() - MIN_VALUE_BYTES);
+        *self.heads.entry(head).or_default() |= bit;
+        self.mark(place, self.key.hash_one(value), Some((head, bit)));
     }
 
-    fn mark(&mut self, place: u16, mark: u64) {
-        if self.recent.marks.len() >= HALF_CAPACITY {
-            self.older = std::mem::take(&mut self.recent);
-            self.dropped = true;
+    fn mark(&mut self, place: u16, mark: u64, value: Option<(u64, u64)>) {
+        let places = self.marks.entry(mark).or_default();
+        if places.contains(&place) || places.len() >= MAX_PLACES {
+            return;
         }
-        let places = self.recent.marks.entry(mark).or_default();
-        if !places.contains(&place) && places.len() < MAX_PLACES {
-            places.push(place);
+        places.push(place);
+        if let Some(kept) = self.kept.get_mut(usize::from(place)) {
+            kept.push_back(Kept { mark, value });
+            self.count += 1;
+        }
+        if self.count > CAPACITY {
+            self.drop_oldest();
         }
     }
-}
 
-/// The start of `text` that fits in `limit` bytes.
-fn clip(text: &str, limit: usize) -> &str {
-    let mut end = text.len().min(limit);
-    while !text.is_char_boundary(end) {
-        end -= 1;
+    /// Forgets the oldest half of the place that holds the most.
+    fn drop_oldest(&mut self) {
+        let Some(most) = (0..self.kept.len()).max_by_key(|place| self.kept[*place].len()) else {
+            return;
+        };
+        let half = self.kept[most].len().div_ceil(2);
+        for old in self.kept[most].drain(..half) {
+            if let Some(places) = self.marks.get_mut(&old.mark) {
+                places.retain(|place| usize::from(*place) != most);
+                if places.is_empty() {
+                    self.marks.remove(&old.mark);
+                }
+            }
+        }
+        self.count -= half;
+        self.dropped = true;
+        self.heads.clear();
+        for (head, bit) in self.kept.iter().flatten().filter_map(|kept| kept.value) {
+            *self.heads.entry(head).or_default() |= bit;
+        }
     }
-    &text[..end]
 }
 
 #[cfg(test)]

@@ -133,7 +133,7 @@ fn a_page_may_not_send_on_text_of_another_place() {
         &session_ref_digest(Some(session)).expect("key"),
         |all, names| {
             all.with(&names[0], |one| {
-                one.set_page("", "https://news.example-daily.org/")
+                one.pages.set("", "https://news.example-daily.org/")
             });
         },
     );

@@ -19,7 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -257,8 +257,7 @@ class Lane:
             payload["tool_response"] = result or {}
         else:
             payload["tool_response"] = content or []
-        for _ in self._run_hooks(event, tool, payload):
-            pass
+        taken_in(event, self._run_hooks(event, tool, payload))
 
     def tell(self, command: str, output: str) -> None:
         """Tell the tool's hook what a command of its own shell gave the agent."""
@@ -274,8 +273,7 @@ class Lane:
             payload["tool_response"] = output
         else:
             payload["tool_response"] = {"stdout": output}
-        for _ in self._run_hooks(event, "Bash", payload, name="Bash"):
-            pass
+        taken_in(event, self._run_hooks(event, "Bash", payload, name="Bash"))
 
     def _hook(self, tool: str, arguments: dict[str, object]) -> Answer | None:
         """How the tool's registered hook stopped the call, or None when it did not."""
@@ -352,6 +350,14 @@ def handler_argv(handler: dict[str, object]) -> list[str]:
     command, arguments = handler.get("command"), handler.get("args")
     argv = shlex.split(command) if isinstance(command, str) else command
     return [str(part) for given in (argv, arguments) if isinstance(given, list) for part in given]
+
+
+def taken_in(event: str, ran: Iterable[subprocess.CompletedProcess[str]]) -> None:
+    """Run the hooks that hear what the agent read. One that fails would leave every later check unproven."""
+
+    for done in ran:
+        if done.returncode != 0:
+            raise RuntimeError(f"the {event} hook failed with {done.returncode}, so Guard never took the answer in")
 
 
 def hook_refusal(code: int, stdout: str, stderr: str) -> str | None:

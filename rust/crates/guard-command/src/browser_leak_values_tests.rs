@@ -45,7 +45,7 @@ fn a_tools_own_message_is_not_prose() {
     let text = "error[E0308]: mismatched types in the argument list of this call\n\
                 The quarterly plan moves the warehouse to the northern site in May\n\
                 short line";
-    let lines: Vec<&str> = lines_worth_reading(text).collect();
+    let lines: Vec<&str> = lines_worth_reading(text, true).collect();
     assert_eq!(lines.len(), 1);
     assert!(lines[0].starts_with("The quarterly"));
 }

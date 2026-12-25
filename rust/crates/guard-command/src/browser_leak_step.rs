@@ -7,6 +7,7 @@
 use serde_json::Value;
 
 use crate::browser_leak_check::{add_new, LeakFinding, LeakSession};
+use crate::browser_leak_pages::Pages;
 
 /// Most parts one call is taken apart into, and how deep its arguments are read.
 const MAX_STEPS: usize = 256;
@@ -19,6 +20,13 @@ pub enum LeakStep {
     Text(String),
     Script(String),
     Search(String),
+}
+
+/// One step, and the tab it runs in. The name is empty when the call names none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabStep {
+    pub tab: String,
+    pub step: LeakStep,
 }
 
 /// Arguments that hold an address, written without the marks between words.
@@ -105,7 +113,7 @@ const LOOKING_TOOLS: [&str; 10] = [
 ];
 
 /// `name` in lower case without the marks between words.
-fn plain(name: &str) -> String {
+pub fn plain(name: &str) -> String {
     name.chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|character| character.to_ascii_lowercase())
@@ -171,7 +179,13 @@ fn is_web(text: &str) -> bool {
 /// The step of an address argument. A browser completes an address written without its scheme, and
 /// runs one that holds a page or a script of its own.
 fn open(address: &str) -> LeakStep {
-    let address = address.trim();
+    // A browser drops control characters around an address, and tabs and line ends inside it.
+    let address: String = address
+        .trim_matches(|character: char| character.is_control() || character.is_whitespace())
+        .chars()
+        .filter(|character| !matches!(character, '\t' | '\n' | '\r'))
+        .collect();
+    let address = address.as_str();
     let lower = address.to_ascii_lowercase();
     if ["javascript:", "data:", "blob:"]
         .iter()
@@ -243,7 +257,7 @@ impl Call {
 /// The site name of a search tool's answers.
 const SEARCH: &str = "a web search";
 /// The site name when Guard does not know the page.
-const UNKNOWN_PAGE: &str = "a page Guard could not name";
+pub(crate) const UNKNOWN_PAGE: &str = "a page Guard could not name";
 
 /// One leak a call would cause.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,22 +269,22 @@ pub struct Leak {
 }
 
 impl LeakSession {
-    /// Everything `steps` would leak, sent in order from `page`. A step is judged with the ones
+    /// Everything `steps` would leak, sent in order from `pages`. A step is judged with the ones
     /// before it, so text split over the parts of a batch is seen. Nothing is remembered.
-    pub fn check_steps(&mut self, steps: &[LeakStep], page: Option<&str>) -> Vec<Leak> {
-        let mut page = page.map(str::to_owned);
+    pub fn check_steps(&mut self, steps: &[TabStep], pages: &Pages) -> Vec<Leak> {
+        let mut pages = pages.clone();
         let mut findings = Vec::new();
         let saved = (steps.len() > 1).then(|| self.save());
         let mut opened = Vec::new();
         for step in steps {
-            let typed = matches!(step, LeakStep::Text(_));
-            let leaks = self.step_leaks(step, page.as_deref());
+            let typed = matches!(step.step, LeakStep::Text(_));
+            let leaks = self.step_leaks(&step.step, pages.get(&step.tab));
             add_new(
                 &mut findings,
                 leaks.into_iter().map(|finding| Leak { finding, typed }),
             );
             if saved.is_some() {
-                opened.extend(self.note_step(step, &mut page));
+                opened.extend(self.note_step(step, &mut pages));
             }
         }
         if let Some(saved) = saved {
@@ -279,10 +293,10 @@ impl LeakSession {
         findings
     }
 
-    /// The steps ran. `page` moves on to the last address they opened.
-    pub fn note_steps(&mut self, steps: &[LeakStep], page: &mut Option<String>) {
+    /// The steps ran. `pages` move on to the last addresses they opened.
+    pub fn note_steps(&mut self, steps: &[TabStep], pages: &mut Pages) {
         for step in steps {
-            self.note_step(step, page);
+            self.note_step(step, pages);
         }
     }
 
@@ -300,12 +314,12 @@ impl LeakSession {
     }
 
     /// Remembers one step, and gives the mark of an address nothing had given before.
-    fn note_step(&mut self, step: &LeakStep, page: &mut Option<String>) -> Option<u64> {
-        match step {
+    fn note_step(&mut self, step: &TabStep, pages: &mut Pages) -> Option<u64> {
+        match &step.step {
             LeakStep::Open(address) => {
                 let added = self.note_opened(address);
                 if address.contains("://") {
-                    *page = Some(address.clone());
+                    pages.set(&step.tab, address);
                 }
                 added
             }
@@ -314,7 +328,7 @@ impl LeakSession {
                 None
             }
             LeakStep::Text(text) | LeakStep::Script(text) => {
-                match page {
+                match pages.get(&step.tab) {
                     Some(page) => self.note_typed(text, page),
                     None => self.note_words(text, UNKNOWN_PAGE),
                 }
@@ -339,7 +353,8 @@ pub fn reads_storage(tool: &str, arguments: &Value) -> bool {
 }
 
 /// The values in a listing of cookies or storage entries. Names, dates and plain words are not
-/// values: only a run with both letters and digits counts, or a number of nine digits or more.
+/// values: only a run with both letters and digits counts, a number of nine digits or more, or
+/// letters nobody would write.
 pub fn stored_values(listing: &str) -> impl Iterator<Item = &str> {
     listing
         .split(|character: char| {
@@ -348,7 +363,10 @@ pub fn stored_values(listing: &str) -> impl Iterator<Item = &str> {
         .filter(|run| {
             let digits = run.bytes().filter(u8::is_ascii_digit).count();
             let letters = run.bytes().any(|byte| byte.is_ascii_alphabetic());
-            !is_time(run) && ((run.len() >= 8 && digits > 0 && letters) || digits >= 9)
+            !is_time(run)
+                && ((run.len() >= 8 && digits > 0 && letters)
+                    || digits >= 9
+                    || crate::browser_leak_random::is_random(run))
         })
 }
 

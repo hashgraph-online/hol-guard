@@ -12,6 +12,8 @@ use serde_json::Value;
 
 /// The relay could not build session facts for its launch.
 pub(super) const FACTS_UNAVAILABLE: &str = "mcp_relay_facts_unavailable";
+/// The resident did not confirm that it read what the browser answered before.
+pub(super) const ANSWER_UNRECORDED: &str = "mcp_relay_answer_unrecorded";
 /// The call cannot be sent as the proxy would see it.
 pub(super) const REQUEST_UNSENDABLE: &str = "mcp_relay_request_unsendable";
 /// No live resident answered within the decision deadline.
@@ -124,5 +126,6 @@ mod tests {
             format!("{DEFER_LINE_PREFIX}{REPLY_INVALID}\n")
         );
         assert!(is_code(FACTS_UNAVAILABLE));
+        assert!(is_code(ANSWER_UNRECORDED));
     }
 }

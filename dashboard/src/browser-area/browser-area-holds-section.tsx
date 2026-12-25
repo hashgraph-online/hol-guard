@@ -26,7 +26,8 @@ function holdHref(hold: BrowserHold): string {
 
 function HoldRow(props: { hold: BrowserHold; density: BrowserAreaDensity }) {
   const { hold } = props;
-  const [state, setState] = useState<"idle" | "saving" | "saved">(hold.report === null ? "idle" : "saved");
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const saved = state === "saved" || hold.report !== null;
   const [error, setError] = useState<string | null>(null);
   const report = async () => {
     setState("saving");
@@ -51,7 +52,7 @@ function HoldRow(props: { hold: BrowserHold; density: BrowserAreaDensity }) {
               Review and allow
             </a>
           ) : null}
-          {state === "saved" ? null : (
+          {saved ? null : (
             <button
               type="button"
               className={ACTION}
@@ -71,8 +72,8 @@ function HoldRow(props: { hold: BrowserHold; density: BrowserAreaDensity }) {
         {OUTCOME[hold.outcome]} · {hold.harness}
         {hold.heldAt === null ? "" : ` · ${new Date(hold.heldAt).toLocaleString()}`}
       </p>
-      <p role="status" className={state === "saved" ? "mt-1 text-sm text-brand-dark/75" : "sr-only"}>
-        {state === "saved" ? "Report saved on this device, without what the agent sent." : ""}
+      <p role="status" className={saved ? "mt-1 text-sm text-brand-dark/75" : "sr-only"}>
+        {saved ? "Report saved on this device, without what the agent sent." : ""}
       </p>
       {error === null ? null : (
         <p role="alert" className="mt-1 text-sm font-medium text-brand-attention-text">

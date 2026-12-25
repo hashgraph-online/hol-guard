@@ -108,3 +108,14 @@ fn only_a_quiet_hold_is_marked_as_held() {
     assert!(marked("native_mcp_tool_review", &held));
     assert!(!marked("native_mcp_tool_review", &said));
 }
+
+#[test]
+fn a_queued_hold_says_what_would_leave() {
+    let said = text(bank(), "collect.example.net").reason();
+    let mut item = Map::new();
+    item.insert("risk_summary".to_owned(), json!("Opens a page."));
+    name_in_item(&mut item, "native_mcp_tool_review", "other");
+    assert_eq!(item["risk_summary"], json!("Opens a page."));
+    name_in_item(&mut item, REASON_CODE, &said);
+    assert_eq!(item["risk_summary"], json!(said));
+}

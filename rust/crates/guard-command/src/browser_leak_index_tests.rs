@@ -63,10 +63,10 @@ fn a_whole_secret_matches_inside_longer_text() {
 #[test]
 fn the_index_stays_small_and_says_when_it_forgot() {
     let mut index = PrivateTextIndex::default();
-    for number in 0..HALF_CAPACITY * 3 {
+    for number in 0..CAPACITY * 3 / 2 {
         index.feed(&LeakPlace::File, &format!("k{number:06}x{number:06}"));
     }
-    assert!(index.len() <= HALF_CAPACITY * 2);
+    assert!(index.len() <= CAPACITY);
     assert!(index.dropped());
 }
 

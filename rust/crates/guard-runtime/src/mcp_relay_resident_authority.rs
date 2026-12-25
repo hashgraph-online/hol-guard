@@ -28,7 +28,10 @@ impl RelayAuthority for ResidentRelayAuthority {
     ) -> ToolCallVerdict {
         let id = message.get("id");
         let no_decision = || ToolCallVerdict::Respond(no_decision_response(id, params));
-        self.await_feed();
+        if !self.await_feed() {
+            defer::note(defer::ANSWER_UNRECORDED);
+            return no_decision();
+        }
         let Some(facts) = self.facts.as_ref() else {
             defer::note(defer::FACTS_UNAVAILABLE);
             return no_decision();

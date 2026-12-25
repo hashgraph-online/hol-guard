@@ -8,59 +8,31 @@
 //! What the agent says, what a page says and what a tool calls itself never relax an answer (N16).
 //! Only the person's own request does, and an address that was offered word for word.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::hash::Hash;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
-use crate::browser_leak_address::{address_key, addresses_in, is_local, readings, Outgoing};
+use crate::browser_leak_address::{
+    address_key, addresses_in, is_local, readings, runs, start_of, Outgoing, MAX_TEXT,
+};
 pub use crate::browser_leak_finding::{LeakFinding, ADVICE};
 use crate::browser_leak_index::{LeakPlace, PrivateTextIndex};
+use crate::browser_leak_memory::{Recent, Streams, KEPT_ADDRESSES, KEPT_STREAMS, TYPED};
 use crate::browser_leak_random::has_random_part;
 
 /// Addresses the agent may write itself on one unfamiliar site before Guard asks (B4).
 pub const MANY_ADDRESSES: usize = 15;
-/// Parts of earlier steps read together with the next one, per site and slot.
-const KEPT_PARTS: usize = 16;
-/// The most of one part that is kept for that.
-const KEPT_PART_BYTES: usize = 512;
-/// Sites whose earlier parts are kept.
-const KEPT_STREAMS: usize = 512;
-/// Addresses remembered before the oldest half is dropped.
-const KEPT_ADDRESSES: usize = 20_000;
-
-/// A set that forgets its oldest half when it is full.
-struct Recent<T> {
-    new: HashSet<T>,
-    old: HashSet<T>,
-}
-
-impl<T> Default for Recent<T> {
-    fn default() -> Self {
-        Self {
-            new: HashSet::new(),
-            old: HashSet::new(),
-        }
-    }
-}
-
-impl<T: Eq + Hash> Recent<T> {
-    fn add(&mut self, item: T) {
-        if self.new.len() >= KEPT_ADDRESSES / 2 {
-            self.old = std::mem::take(&mut self.new);
-        }
-        self.new.insert(item);
-    }
-
-    fn has(&self, item: &T) -> bool {
-        self.new.contains(item) || self.old.contains(item)
-    }
-}
+/// The person's requests kept to share with a paired session.
+const KEPT_REQUESTS: usize = 32;
 
 /// The parts of a session that a step changes.
 pub(crate) struct Saved {
     used_sites: HashSet<String>,
     written: HashMap<String, HashSet<u64>>,
-    streams: HashMap<(String, String), VecDeque<String>>,
+    streams: Streams,
     passed: HashSet<String>,
+    sent: HashSet<(u64, u64)>,
+    /// Only when the steps could push a given address out.
+    seen: Option<(HashSet<u64>, HashSet<u64>)>,
 }
 
 /// What one agent session has seen and sent.
@@ -75,13 +47,17 @@ pub struct LeakSession {
     /// Sites the request named, and sites a step already ran on.
     asked_sites: HashSet<String>,
     used_sites: HashSet<String>,
-    /// What the person let go, by [`LeakFinding::binding`]: text of a place to a site, and many
-    /// addresses on a site.
+    /// Sites the person let the agent write many addresses on, by [`LeakFinding::binding`].
     passed: HashSet<String>,
+    /// The private text that went out with a step the person let go: its fingerprint, and the
+    /// site's. The page that step loads carries the same text, and no other.
+    sent: HashSet<(u64, u64)>,
+    /// The person's last requests, for a session that turns out to be the same one.
+    requests: Vec<Arc<str>>,
     /// The agent's own addresses by unfamiliar site.
     written: HashMap<String, HashSet<u64>>,
     /// Earlier parts by site and slot, oldest first.
-    streams: HashMap<(String, String), VecDeque<String>>,
+    streams: Streams,
 }
 
 impl std::fmt::Debug for LeakSession {
@@ -115,11 +91,29 @@ impl LeakSession {
 
     /// The person's own request. Its words may go anywhere, and its addresses are given.
     pub fn note_request(&mut self, text: &str) {
+        if self.requests.len() >= KEPT_REQUESTS {
+            self.requests.remove(0);
+        }
+        self.requests.push(start_of(text, MAX_TEXT).into());
         self.index.release(text);
         for address in addresses_in(text) {
             if let Some(outgoing) = Outgoing::read(address) {
                 self.seen.add(self.index.fingerprint(&outgoing.key));
                 self.asked_sites.insert(outgoing.site);
+            }
+        }
+    }
+
+    /// The last requests [`Self::note_request`] got.
+    pub fn requests(&self) -> &[Arc<str>] {
+        &self.requests
+    }
+
+    /// Requests noted in another memory of the same agent session.
+    pub fn share_requests(&mut self, requests: &[Arc<str>]) {
+        for text in requests {
+            if !self.requests.contains(text) {
+                self.note_request(text);
             }
         }
     }
@@ -193,10 +187,21 @@ impl LeakSession {
     /// Everything that opening `address` would leak. An approval covers one pair of places, so
     /// text of a second place is told too.
     pub(crate) fn address_leaks(&self, address: &str) -> Vec<LeakFinding> {
+        self.leaks_of(address, false)
+    }
+
+    /// The same. A page that `loads` may carry what the person already let go to its site.
+    fn leaks_of(&self, address: &str, loads: bool) -> Vec<LeakFinding> {
         let mut leaks = Vec::new();
         let Some(outgoing) = Outgoing::read(address) else {
             return leaks;
         };
+        // Nobody writes an address this long, and its end was not read.
+        if self.private_seen && address.len() > MAX_TEXT {
+            leaks.push(LeakFinding::UnknownPart {
+                site: outgoing.site.clone(),
+            });
+        }
         // The relay names a saved secret it found in an address, and never tells its value.
         if outgoing.names_a_secret() {
             leaks.push(LeakFinding::PrivateText {
@@ -206,16 +211,20 @@ impl LeakSession {
         }
         let key = self.index.fingerprint(&outgoing.key);
         // A page may send its reader on with its own text: the link was there word for word.
-        let offered_by = |place: &LeakPlace| {
+        let offered = |place: &LeakPlace| {
             matches!(place, LeakPlace::Site(site)
                 if self.offered.has(&(key, self.index.fingerprint(site))))
         };
         for stop in std::iter::once(&outgoing).chain(&outgoing.onward(address)) {
+            let to = self.index.fingerprint(&stop.site);
+            let offered_by = |mark: u64, place: &LeakPlace| {
+                offered(place) || (loads && self.sent.contains(&(mark, to)))
+            };
             let mut texts = stop.texts();
-            texts.extend(self.joined(&stop.site, stop.parts.iter()));
+            texts.extend(self.streams.joined(&stop.site, stop.parts.iter()));
             add_new(&mut leaks, self.find(&texts, &stop.site, offered_by));
         }
-        leaks.extend(self.own_address(key, outgoing));
+        add_new(&mut leaks, self.own_address(key, outgoing));
         leaks
     }
 
@@ -259,8 +268,8 @@ impl LeakSession {
     pub(crate) fn word_leaks(&self, text: &str, site: &str) -> Vec<LeakFinding> {
         let part = (TYPED.to_owned(), text.to_owned());
         let mut texts = vec![text.to_owned()];
-        texts.extend(self.joined(site, std::iter::once(&part)));
-        self.find(&texts, site, |_| false)
+        texts.extend(self.streams.joined(site, std::iter::once(&part)));
+        self.find(&texts, site, |_, _| false)
     }
 
     /// The first leak that running `script` on `page` would cause: by its own text, or by an
@@ -294,6 +303,11 @@ impl LeakSession {
         let found = self.address_leaks(address);
         let settled = !found.is_empty();
         self.let_through(&found);
+        if settled {
+            for stop in std::iter::once(&outgoing).chain(&outgoing.onward(address)) {
+                self.note_sent(&stop.texts(), &stop.site);
+            }
+        }
         let own = !self.is_given(key)
             && !self.asked_sites.contains(&outgoing.site)
             && !self.is_next_page(
@@ -307,7 +321,7 @@ impl LeakSession {
             }
         }
         if !settled {
-            self.keep(&outgoing.site, outgoing.parts);
+            self.streams.keep(&outgoing.site, outgoing.parts);
         }
         self.used_sites.insert(outgoing.site);
         let added = !self.seen.has(&key);
@@ -325,16 +339,32 @@ impl LeakSession {
     pub(crate) fn note_words(&mut self, text: &str, site: &str) {
         let found = self.word_leaks(text, site);
         if found.is_empty() {
-            self.keep(site, vec![(TYPED.to_owned(), text.to_owned())]);
+            self.streams
+                .keep(site, vec![(TYPED.to_owned(), text.to_owned())]);
         }
         self.let_through(&found);
+        if !found.is_empty() {
+            self.note_sent(&[text.to_owned()], site);
+        }
+    }
+
+    /// `texts` go to `site` with the person's word.
+    fn note_sent(&mut self, texts: &[String], site: &str) {
+        let to = self.index.fingerprint(site);
+        for reading in texts.iter().flat_map(|text| runs(text)).flat_map(readings) {
+            for (mark, _) in self.index.find_all(&reading, |_, _| false) {
+                if self.sent.len() < KEPT_ADDRESSES {
+                    self.sent.insert((mark, to));
+                }
+            }
+        }
     }
 
     /// The person let the step go although it leaks. An address with an unknown part is let go by
     /// itself: from then on it is given.
     fn let_through(&mut self, found: &[LeakFinding]) {
         for leak in found {
-            if !matches!(leak, LeakFinding::UnknownPart { .. }) && self.passed.len() < KEPT_STREAMS
+            if matches!(leak, LeakFinding::ManyAddresses { .. }) && self.passed.len() < KEPT_STREAMS
             {
                 self.passed.insert(leak.binding());
             }
@@ -342,11 +372,9 @@ impl LeakSession {
     }
 
     /// Whether loading `address` would leak. The step that caused the load was checked already, so
-    /// text the person let through to the site goes on.
+    /// the text the person let go to the site goes on.
     pub fn check_load(&self, address: &str) -> Option<LeakFinding> {
-        self.address_leaks(address)
-            .into_iter()
-            .find(|leak| !self.passed.contains(&leak.binding()))
+        self.leaks_of(address, true).into_iter().next()
     }
 
     /// What a step can change, so a question can be asked about steps that have not run.
@@ -356,6 +384,9 @@ impl LeakSession {
             written: self.written.clone(),
             streams: self.streams.clone(),
             passed: self.passed.clone(),
+            sent: self.sent.clone(),
+            seen: (self.seen.new.len() + 256 >= KEPT_ADDRESSES / 2)
+                .then(|| (self.seen.new.clone(), self.seen.old.clone())),
         }
     }
 
@@ -364,6 +395,11 @@ impl LeakSession {
         self.written = saved.written;
         self.streams = saved.streams;
         self.passed = saved.passed;
+        self.sent = saved.sent;
+        if let Some((new, old)) = saved.seen {
+            self.seen = Recent { new, old };
+            return;
+        }
         for key in opened {
             self.seen.new.remove(key);
             self.seen.old.remove(key);
@@ -404,73 +440,29 @@ impl LeakSession {
         &self,
         texts: &[String],
         site: &str,
-        offered_by: impl Fn(&LeakPlace) -> bool,
+        offered_by: impl Fn(u64, &LeakPlace) -> bool,
     ) -> Vec<LeakFinding> {
         let mut leaks = Vec::new();
         if self.index.is_empty() {
             return leaks;
         }
-        let at_home = |place: &LeakPlace| {
-            matches!(place, LeakPlace::Site(own) if own == site) || offered_by(place)
+        // Two pages Guard could not name may be two sites.
+        let named = site != crate::browser_leak_step::UNKNOWN_PAGE;
+        let at_home = |mark: u64, place: &LeakPlace| {
+            (named && matches!(place, LeakPlace::Site(own) if own == site))
+                || offered_by(mark, place)
         };
-        for reading in texts.iter().flat_map(|text| readings(text)) {
+        for reading in texts.iter().flat_map(|text| runs(text)).flat_map(readings) {
             let places = self.index.find_all(&reading, at_home);
-            let found = places.into_iter().map(|place| LeakFinding::PrivateText {
-                place: place.clone(),
-                site: site.to_owned(),
-            });
+            let found = places
+                .into_iter()
+                .map(|(_, place)| LeakFinding::PrivateText {
+                    place: place.clone(),
+                    site: site.to_owned(),
+                });
             add_new(&mut leaks, found);
         }
         leaks
-    }
-
-    /// Each part read after the earlier parts that sat in the same slot, and all of them together.
-    fn joined<'a>(
-        &self,
-        site: &str,
-        parts: impl Iterator<Item = &'a (String, String)>,
-    ) -> Vec<String> {
-        let mut whole = String::new();
-        let mut texts = Vec::new();
-        for (slot, text) in parts {
-            whole.push_str(text);
-            texts.extend(self.after(site, slot, text));
-        }
-        texts.extend(self.after(site, WHOLE, &whole));
-        texts
-    }
-
-    fn after(&self, site: &str, slot: &str, text: &str) -> Option<String> {
-        let stream = self.streams.get(&(site.to_owned(), slot.to_owned()))?;
-        let mut joined: String = stream.iter().map(String::as_str).collect();
-        joined.push_str(text);
-        Some(joined)
-    }
-
-    fn keep(&mut self, site: &str, mut parts: Vec<(String, String)>) {
-        let whole: String = parts.iter().map(|(_, text)| text.as_str()).collect();
-        parts.push((WHOLE.to_owned(), whole));
-        for (slot, mut text) in parts {
-            // Keep the end: that is what the next part would continue.
-            let mut start = text.len().saturating_sub(KEPT_PART_BYTES);
-            while !text.is_char_boundary(start) {
-                start += 1;
-            }
-            text.drain(..start);
-            let slot = (site.to_owned(), slot);
-            if self.streams.len() >= KEPT_STREAMS && !self.streams.contains_key(&slot) {
-                self.streams.clear();
-            }
-            let stream = self.streams.entry(slot).or_default();
-            // One step reaches both routes, and a site keeps the same words in the same slot.
-            if stream.back() == Some(&text) {
-                continue;
-            }
-            if stream.len() >= KEPT_PARTS {
-                stream.pop_front();
-            }
-            stream.push_back(text);
-        }
     }
 }
 
@@ -481,10 +473,6 @@ pub(crate) fn add_new<T: PartialEq>(all: &mut Vec<T>, new: impl IntoIterator<Ite
         }
     }
 }
-
-/// The slots of a step's text as a whole, and of typed text.
-const WHOLE: &str = "*";
-const TYPED: &str = "t";
 
 #[cfg(test)]
 #[path = "browser_leak_check_tests.rs"]

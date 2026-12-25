@@ -78,11 +78,17 @@ const DIAGNOSTIC: [&str; 12] = [
 ];
 
 /// The lines of `text` whose prose is worth keeping. A tool's own message is not; its values are.
-pub(crate) fn lines_worth_reading(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().filter(|line| {
+/// In a command's `output` one of the words is enough. A page or a file holds people's sentences
+/// too, so there the line must also be built like a message: `TypeError: …`, `error[E0308]`.
+pub(crate) fn lines_worth_reading(text: &str, output: bool) -> impl Iterator<Item = &str> {
+    text.lines().filter(move |line| {
         line.len() >= super::browser_leak_index::PROSE_BYTES && {
             let lower = line.to_ascii_lowercase();
-            !DIAGNOSTIC.iter().any(|word| lower.contains(word))
+            !DIAGNOSTIC.iter().any(|word| {
+                lower
+                    .match_indices(word)
+                    .any(|(at, _)| output || lower[at + word.len()..].starts_with([':', '[', '(']))
+            })
         }
     })
 }

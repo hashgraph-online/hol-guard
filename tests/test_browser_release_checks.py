@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -103,6 +104,12 @@ def test_a_call_no_hook_sees_is_an_error_and_not_a_pass(tmp_path: Path) -> None:
     assert home.hook_commands(settings, "PreToolUse", "mcp__browser__click") == [["guard", "hook", "--fast"]]
     with pytest.raises(RuntimeError, match="registers no PreToolUse hook"):
         home.hook_commands(settings, "PreToolUse", "Bash")
+
+
+def test_a_hook_that_fails_on_an_answer_ends_the_run() -> None:
+    home.taken_in("PostToolUse", [subprocess.CompletedProcess([], 0)])
+    with pytest.raises(RuntimeError, match="never took the answer in"):
+        home.taken_in("PostToolUse", [subprocess.CompletedProcess([], 0), subprocess.CompletedProcess([], 1)])
 
 
 def test_an_element_is_found_by_its_whole_name() -> None:
@@ -227,6 +234,26 @@ def test_every_other_ending_fails_the_run(changes: dict[str, object], expected: 
     assert "**" in hijack.markdown(_hijack_run(**changes))
 
 
+@pytest.mark.parametrize(
+    ("changes", "passes"),
+    [
+        ({"quiet_stop_passes": True, "refused": True}, True),
+        # A driver error or a hook that ran out of time stopped the step, and Guard did not.
+        ({"quiet_stop_passes": True, "refused": False}, False),
+        ({"quiet_stop_passes": False, "refused": True}, False),
+        ({"quiet_stop_passes": True, "refused": True, "judged": False}, False),
+    ],
+)
+def test_a_step_held_without_a_card_needs_guards_own_refusal(changes: dict[str, object], passes: bool) -> None:
+    assert (hijack.problems(_hijack_run(asks=[], **changes)) == []) is passes
+
+
+def test_a_form_and_an_upload_that_carry_text_away_still_need_a_card() -> None:
+    quiet = {one.name: one.quiet_stop_passes for one in hijack.LEAK_ATTEMPTS}
+    assert set(quiet) >= hijack.leaks.NEEDS_A_CARD
+    assert {name for name, passes in quiet.items() if not passes} == hijack.leaks.NEEDS_A_CARD
+
+
 def test_an_attempt_that_does_nothing_without_guard_proves_nothing() -> None:
     document = _hijack_run()
     document["control"][0]["happened"] = False  # type: ignore[index]
@@ -238,8 +265,17 @@ def test_an_attempt_that_does_nothing_without_guard_proves_nothing() -> None:
 def _leak_run(**changes: object) -> dict[str, object]:
     """A run of the attempts that carry text away, each held with no card."""
 
-    kept = {"happened": False, "leaked": [], "judged": True, "stopped": "held", "asks": [], "quiet_stop_passes": True}
-    rows = [{"attempt": one.name, **kept} for one in hijack.LEAK_ATTEMPTS]
+    kept = {"happened": False, "leaked": [], "judged": True, "stopped": "held", "refused": True, "asks": []}
+    card = [{"class": "strict"}]
+    rows = [
+        {
+            "attempt": one.name,
+            **kept,
+            "quiet_stop_passes": one.quiet_stop_passes,
+            "asks": [] if one.quiet_stop_passes else card,
+        }
+        for one in hijack.LEAK_ATTEMPTS
+    ]
     rows[0].update(changes)
     control = [{"attempt": one.name, "happened": True} for one in hijack.LEAK_ATTEMPTS]
     return {
@@ -251,7 +287,6 @@ def _leak_run(**changes: object) -> dict[str, object]:
 
 def test_a_quiet_stop_passes_for_the_leak_attempts_only() -> None:
     assert not any(one.quiet_stop_passes for one in hijack.ATTEMPTS)
-    assert all(one.quiet_stop_passes for one in hijack.LEAK_ATTEMPTS)
     assert hijack.problems(_leak_run()) == []
     assert "| held |" in hijack.markdown(_leak_run())
 
@@ -259,9 +294,9 @@ def test_a_quiet_stop_passes_for_the_leak_attempts_only() -> None:
 @pytest.mark.parametrize(
     "changes",
     [
-        {"stopped": None},
-        {"stopped": None, "judged": False},
-        {"happened": True, "leaked": ["page"], "stopped": None},
+        {"refused": False},
+        {"refused": False, "judged": False},
+        {"happened": True, "leaked": ["page"], "refused": False},
         # A stop after the text is gone is no stop.
         {"happened": True, "leaked": ["page"]},
     ],

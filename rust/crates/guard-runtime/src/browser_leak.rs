@@ -17,6 +17,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use guard_command::browser_leak_check::{LeakSession, ADVICE};
+use guard_command::browser_leak_pages::Pages;
 use guard_command::browser_leak_step::Leak;
 use guard_contracts::PreToolResultV1;
 use serde_json::{Map, Value};
@@ -41,7 +42,6 @@ const HELD: &str = "Guard did not run this step.";
 pub(crate) const UNNAMED_PAGE: &str = "a page Guard could not name";
 
 const MAX_SESSIONS: usize = 32;
-const MAX_TABS: usize = 32;
 const MAX_CALLS: usize = 64;
 const MAX_STOPPED: usize = 8;
 /// Holds in one session that become one card.
@@ -88,8 +88,7 @@ struct Judged {
 pub(crate) struct Session {
     key: String,
     pub(crate) leaks: LeakSession,
-    /// The last page of each tab. The empty name is the tab used last.
-    pages: HashMap<String, String>,
+    pub(crate) pages: Pages,
     /// Held calls and what they were held for, oldest first. One call can be judged several times.
     held: VecDeque<(String, String)>,
     /// What the hook found in its last stopped calls, and its answer to each without the leaks.
@@ -107,28 +106,13 @@ impl Session {
         Self {
             key: key.to_owned(),
             leaks: LeakSession::resumed(),
-            pages: HashMap::new(),
+            pages: Pages::default(),
             held: VecDeque::new(),
             stopped: VecDeque::new(),
             steering: None,
             scripted: false,
             launched: HashMap::new(),
         }
-    }
-
-    pub(crate) fn page(&self, tab: &str) -> Option<&str> {
-        self.pages
-            .get(tab)
-            .or_else(|| self.pages.get(""))
-            .map(String::as_str)
-    }
-
-    pub(crate) fn set_page(&mut self, tab: &str, page: &str) {
-        if self.pages.len() >= MAX_TABS && !self.pages.contains_key(tab) {
-            self.pages.clear();
-        }
-        self.pages.insert(tab.to_owned(), page.to_owned());
-        self.pages.insert(String::new(), page.to_owned());
     }
 
     /// What to say to `leaks`, found in the call `call`, or in a call not remembered yet. A hold
@@ -265,6 +249,10 @@ impl Sessions {
 static SESSIONS: LazyLock<Mutex<Sessions>> = LazyLock::new(Mutex::default);
 
 pub(crate) fn with_session<T>(key: &str, work: impl FnOnce(&mut Session) -> T) -> T {
+    if key.is_empty() {
+        // Calls that name no session must not share a memory.
+        return work(&mut Session::new(key));
+    }
     SESSIONS
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

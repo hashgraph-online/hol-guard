@@ -242,6 +242,14 @@ fn a_load_that_would_send_private_text_away_is_asked_even_during_an_allowed_navi
 }
 
 #[test]
+fn a_leaking_load_no_call_covers_is_asked_about_once() {
+    let mut decider = gate(&[], &["forward"], false);
+    decider.authority.leaves = Some(true);
+    assert_eq!(decider.page_load(&load(OPENED)), RelayDecision::Forward);
+    assert_eq!(asked(&mut decider).len(), 1);
+}
+
+#[test]
 fn a_load_nothing_could_check_in_time_is_held() {
     let mut decider = gate(&[], &[], true);
     decider.authority.leaves = None;

@@ -137,8 +137,9 @@ struct State {
     held_keys: Vec<String>,
     /// Every secret typed so far, or about to be.
     scrubs: Vec<Scrub>,
-    /// The site each of them was typed on, by placeholder.
-    sites: Vec<(String, String)>,
+    /// The site each of them was typed on, by its place in `scrubs`. A name that is used again
+    /// for another value does not bring the first value to the new site.
+    sites: Vec<(usize, String)>,
 }
 
 /// The orders and typed secrets of one relay.
@@ -204,14 +205,11 @@ impl Fills {
     /// carries none, or only secrets that were typed on the site it leads to (`own_site`).
     pub fn carried(&self, address: &str, own_site: impl Fn(&str) -> bool) -> Option<String> {
         let state = self.lock();
-        let foreign = |scrub: &&Scrub| {
-            scrub.holds(address)
-                && !state
-                    .sites
-                    .iter()
-                    .any(|(placeholder, site)| scrub.names(placeholder) && own_site(site))
+        let foreign = |(index, scrub): &(usize, &Scrub)| {
+            let own = |(typed, site): &(usize, String)| typed == index && own_site(site);
+            scrub.holds(address) && !state.sites.iter().any(own)
         };
-        state.scrubs.iter().find(foreign)?;
+        state.scrubs.iter().enumerate().find(foreign)?;
         let mut written = Value::String(address.to_owned());
         clean_value(&state.scrubs.iter().collect::<Vec<_>>(), &mut written);
         written.as_str().map(str::to_owned)
@@ -327,17 +325,15 @@ impl State {
             return false;
         };
         *times += 1;
-        let site = (order.placeholder.clone(), order.site.clone());
-        if !self.sites.contains(&site) {
-            self.sites.push(site);
-        }
-        if !self
-            .scrubs
-            .iter()
-            .any(|scrub| scrub.is_for(&order.placeholder, &order.value))
-        {
+        let known = |scrub: &Scrub| scrub.is_for(&order.placeholder, &order.value);
+        let index = self.scrubs.iter().position(known).unwrap_or_else(|| {
             self.scrubs
                 .push(Scrub::new(&order.placeholder, &order.value));
+            self.scrubs.len() - 1
+        });
+        let site = (index, order.site.clone());
+        if !self.sites.contains(&site) {
+            self.sites.push(site);
         }
         true
     }

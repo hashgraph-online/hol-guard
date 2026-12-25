@@ -137,21 +137,28 @@ pub(crate) fn expired_asks(
 /// Forget asked-again marks whose approval row storage cleanup deleted, so the
 /// marks never outgrow the approval table's own limits.
 pub(crate) fn forget_deleted_asks(connection: &Connection) -> rusqlite::Result<usize> {
-    let marks = connection
+    forget_deleted(connection, "browser_ask_again")
+}
+
+/// Deletes the rows of `table` whose approval row is gone. `table` is a name written in Guard.
+pub(crate) fn forget_deleted(
+    connection: &Connection,
+    table: &'static str,
+) -> rusqlite::Result<usize> {
+    let kept = connection
         .query_row(
-            "select 1 from sqlite_master where type = 'table' and name = 'browser_ask_again'",
-            [],
+            "select 1 from sqlite_master where type = 'table' and name = ?1",
+            [table],
             |_| Ok(()),
         )
         .optional()?;
-    if marks.is_none() || !approvals_exist(connection)? {
+    if kept.is_none() || !approvals_exist(connection)? {
         return Ok(0);
     }
-    connection.execute(
-        "delete from browser_ask_again where request_id not in \
-         (select request_id from approval_requests)",
-        [],
-    )
+    let delete = format!(
+        "delete from {table} where request_id not in (select request_id from approval_requests)"
+    );
+    connection.execute(&delete, [])
 }
 
 /// The rows of one expiry pass that expired for the first time. A request

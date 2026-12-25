@@ -429,6 +429,12 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             Some(false) => {}
             // Asked as the driver's own call to open the page, so the person can let it through.
             Some(true) => match self.ask_page(secret.as_deref().unwrap_or(&load.url), LEAVES) {
+                // The answer was for opening this very page, so nothing is left to ask.
+                RelayDecision::Forward
+                    if load.method == "GET" && facts.destination.as_ref() == Some(&load.url) =>
+                {
+                    return RelayDecision::Forward;
+                }
                 RelayDecision::Forward => {}
                 held => return held,
             },
