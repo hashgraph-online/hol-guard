@@ -312,12 +312,14 @@ class ExtensionControlApiService:
         return self.effective()
 
     def test_command(self, payload: dict[str, object]) -> dict[str, object]:
-        from .extension_control_test_api import evaluate_extension_control_test
+        from .extension_control_test_api import evaluate_extension_control_test, matching_controls
 
+        registry, snapshot = matching_controls(self.recommendation_inputs)
         return evaluate_extension_control_test(
-            registry=self._registry,
+            registry=registry,
             runtime=self._runtime,
             payload=payload,
+            snapshot=snapshot,
         )
 
     def inspect_command(self, payload: dict[str, object]) -> dict[str, object]:
@@ -334,13 +336,17 @@ class ExtensionControlApiService:
             if not path.is_absolute():
                 raise ExtensionControlApiError(400, f"invalid_{field}")
             paths[field] = path
+        from .extension_control_test_api import matching_controls
+
+        registry, snapshot = matching_controls(self.recommendation_inputs)
         try:
             return command_inspection.inspect_command(
                 command,
                 cwd=paths["cwd"],
                 home_dir=paths["home_dir"],
                 guard_home=self._store.guard_home,
-                extension_control_snapshot=self._runtime.current(),
+                extension_control_snapshot=snapshot,
+                registry=registry,
             )
         except ValueError as exc:
             raise ExtensionControlApiError(400, "invalid_inspection_command") from exc

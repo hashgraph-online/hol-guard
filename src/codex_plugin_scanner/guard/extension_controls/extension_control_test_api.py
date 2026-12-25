@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
 from ..runtime.command_extensions import CommandSafetyExtensionRegistry
-from ..runtime.extension_control_runtime import ExtensionControlRuntime
+from ..runtime.extension_control_runtime import ExtensionControlRuntime, ExtensionControlRuntimeSnapshot
 from ..runtime.native_command_evaluation import evaluate_command_native
 from .extension_control_errors import ExtensionControlApiError
 
@@ -16,6 +18,26 @@ _MAX_TEST_EXTENSION_ID_CHARS = 256
 _MAX_TEST_MATCHES = 32
 _MAX_SAFER_ALTERNATIVES = 8
 _MAX_TEXT_CHARS = 320
+_MATCH_WAIT_SECONDS = 0.5
+_MATCH_POLL_SECONDS = 0.01
+
+
+def matching_controls(
+    read: Callable[[], tuple[CommandSafetyExtensionRegistry, ExtensionControlRuntimeSnapshot]],
+) -> tuple[CommandSafetyExtensionRegistry, ExtensionControlRuntimeSnapshot]:
+    """Read a catalog and the snapshot made for it.
+
+    A settings change publishes the two one after the other, so a read in
+    between pairs one catalog with the other's snapshot. That gap is short:
+    wait for it to close, then answer from whatever is there.
+    """
+
+    deadline = time.monotonic() + _MATCH_WAIT_SECONDS
+    registry, snapshot = read()
+    while snapshot.catalog_digest != registry.catalog_digest and time.monotonic() < deadline:
+        time.sleep(_MATCH_POLL_SECONDS)
+        registry, snapshot = read()
+    return registry, snapshot
 
 
 def _bounded_text(value: str, *, limit: int = _MAX_TEXT_CHARS) -> str:
@@ -37,6 +59,7 @@ def evaluate_extension_control_test(
     runtime: ExtensionControlRuntime,
     payload: dict[str, object],
     guard_home: Path | None = None,
+    snapshot: ExtensionControlRuntimeSnapshot | None = None,
 ) -> dict[str, object]:
     """Evaluate a command without executing it, persisting it, or returning it."""
 
@@ -60,11 +83,12 @@ def evaluate_extension_control_test(
             raise ExtensionControlApiError(404, "unknown_extension")
         extension_id = extension.extension_id
 
-    snapshot = runtime.current()
+    snapshot = snapshot or runtime.current()
     evaluation = evaluate_command_native(
         command,
         guard_home=guard_home or Path.home(),
         extension_control_snapshot=snapshot,
+        registry=registry,
     )
     if evaluation is None:
         return {
