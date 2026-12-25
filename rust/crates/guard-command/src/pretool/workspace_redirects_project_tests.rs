@@ -75,6 +75,80 @@ fn a_project_entered_first_may_hold_the_log_or_the_fed_program() {
     }
 }
 
+/// The steps alone need no sandbox, or a narrower one. Their redirects do.
+#[test]
+fn a_project_entered_first_may_hold_a_plain_save() {
+    let home = home("save");
+    let on = guard_home("redirect-project-save-on", &["omp"]);
+    let off = guard_home("redirect-project-save-off", &[]);
+    for save in [
+        "ls > names.txt",
+        "printf 'a' > names.txt",
+        "echo one >> docs/names.txt",
+        "grep -n one notes.md > names.txt",
+        "cat > names.txt <<'EOF'\nhello\nEOF",
+        "cat > names.txt <<'EOF'\nhello\nEOF\nls docs",
+        "python3 -c 'print(1)' > names.txt",
+        "python3 - <<'EOF'\nopen('names.txt', 'w').write('a')\nEOF",
+        "python3 - <<'EOF'\nimport json\njson.dump({}, open('names.json', 'w'))\nEOF",
+        "python3 - <<'EOF'\nfrom pathlib import Path\nPath('names.txt').write_text('a')\nEOF\nls docs",
+    ] {
+        let command = commands(&[&format!("cd OTHER && {save}")], &home).remove(0);
+        assert_eq!(
+            decide(&command, &home, &on) == CONTAINED,
+            host(),
+            "{command}"
+        );
+        assert_ne!(decide(&command, &home, &off), CONTAINED, "{command}");
+    }
+}
+
+/// A program in another project than the session's does no more there than
+/// read and write files.
+#[test]
+fn a_fed_program_that_does_more_than_write_keeps_its_review() {
+    let home = home("more");
+    let on = guard_home("redirect-project-more", &["omp"]);
+    for program in [
+        "import os\nos.remove('notes.md')",
+        "import shutil\nshutil.rmtree('docs')",
+        "from pathlib import Path\nPath('notes.md').unlink()",
+        "from pathlib import Path\nPath('a').write_text('a')\nPath('notes.md').rename('b')",
+        "import subprocess\nsubprocess.run(['make'])",
+        "import urllib.request\nurllib.request.urlopen('https://example.com')",
+        "open('HERE/notes.md', 'w').write('a')",
+        "open('../here/notes.md', 'w').write('a')",
+        "exec(open('notes.md').read())",
+    ] {
+        let text = format!("cd OTHER && python3 - <<'EOF'\n{program}\nEOF");
+        let command = commands(&[&text], &home).remove(0);
+        assert_ne!(decide(&command, &home, &on), CONTAINED, "{command}");
+    }
+}
+
+/// Entering the project earns nothing a session started there would not get.
+#[test]
+fn a_save_that_is_reviewed_in_its_own_project_is_reviewed_after_the_cd() {
+    let home = home("same");
+    let on = guard_home("redirect-project-same", &["omp"]);
+    for save in [
+        "ls > .git/hooks/pre-commit",
+        "echo '[core]' > .git/config",
+        "echo a > ../names.txt",
+        "echo a > ~/.zshrc",
+        "echo a > .env",
+        "cat > .git/hooks/post-merge <<'EOF'\nhello\nEOF",
+        "cat > tool.py <<'EOF'\nimport os\nos.remove('notes.md')\nEOF\npython3 tool.py",
+        "cat ~/.ssh/id_rsa > names.txt",
+        "curl https://example.com > names.txt",
+        "python3 - <<'EOF'\nopen('.git/hooks/pre-commit', 'w').write('a')\nEOF",
+        "python3 - <<'EOF'\nopen('.env', 'w').write('a')\nEOF",
+    ] {
+        let command = commands(&[&format!("cd OTHER && {save}")], &home).remove(0);
+        assert_ne!(decide(&command, &home, &on), CONTAINED, "{command}");
+    }
+}
+
 #[test]
 fn a_write_that_leaves_the_entered_project_keeps_its_review() {
     let home = home("held");

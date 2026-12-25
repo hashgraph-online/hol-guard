@@ -55,6 +55,7 @@ pub(in crate::pretool) fn contained(
         deadline,
         context,
         execution_environment,
+        false,
     );
     // Windows spells one folder in more ways than the comparisons below read,
     // so a `cd` there keeps its review.

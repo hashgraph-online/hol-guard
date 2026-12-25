@@ -165,6 +165,24 @@ pub(in crate::pretool) fn stays_in_workspace(
         .is_some_and(|found| !found.is_empty() && found.iter().all(|found| !found.host_reach))
 }
 
+/// Whether `command` is one Python program fed on standard input that does no
+/// more than compute, read and write files, with every module it imports read.
+/// It removes, moves and links nothing, starts no program and names no place
+/// past the workspace.
+pub(in crate::pretool) fn only_reads_and_writes_here(
+    command: &str,
+    context: crate::pretool::PathContext<'_>,
+) -> bool {
+    findings(command, context).is_some_and(|found| {
+        let [program] = found.as_slice() else {
+            return false;
+        };
+        program.language == Some(super::Language::Python)
+            && !program.host_reach
+            && !super::entry_harm::holds_beyond_writes(program, context)
+    })
+}
+
 fn assessed(
     command: &str,
     context: crate::pretool::PathContext<'_>,

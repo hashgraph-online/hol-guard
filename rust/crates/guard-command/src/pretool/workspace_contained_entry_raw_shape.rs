@@ -1,6 +1,7 @@
 //! The shape the sink gives a command that entered the sandbox as issued.
 
 use super::{issued_text_keeps_review, parse, text_keeps_review, unread};
+use crate::shell_structure::extract_heredocs;
 use crate::CanonicalCommandV1;
 use std::path::Path;
 
@@ -16,7 +17,13 @@ pub(crate) fn raw_shape(
     // The hook read the text without a `cd` into the folder it starts in too.
     let text = super::launch_folder::without_entering(text, workspace, home).unwrap_or(text);
     let model = parse(text)?;
-    let keeps = match without_its_outputs(&model, text, workspace) {
+    // The text of a note is data: only the file it lands in is judged.
+    let judged = without_notes(text);
+    let outputs = match judged.as_deref() {
+        Some(bare) => without_its_outputs(&parse(bare)?, bare, workspace),
+        None => without_its_outputs(&model, text, workspace),
+    };
+    let keeps = match outputs {
         Some((bare, read)) => {
             issued_text_keeps_review(&model, Some(text), workspace, home)
                 || text_keeps_review(&read, Some(&bare), workspace, home)
@@ -30,6 +37,106 @@ pub(crate) fn raw_shape(
         init_span: None,
         read_files: Vec::new(),
     })
+}
+
+/// `text` without the body of each note it writes, `cat > FILE <<'E'` or
+/// `cat <<'E' > FILE`. The quoted delimiter keeps the body as it is and the
+/// redirection takes all `cat` prints, so no other program reads it. `None`
+/// when there is no heredoc or one of them is anything else, and when a
+/// program that could run a note comes after it: that one keeps its review.
+fn without_notes(text: &str) -> Option<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let part = |from: usize, to: usize| chars.get(from..to).map(|part| part.iter().collect());
+    let (mut out, mut at) = (String::with_capacity(text.len()), 0);
+    let notes = extract_heredocs(text);
+    let mut first = None;
+    for note in &notes {
+        let closed: String = part(note.body_end, note.end)?;
+        // One heredoc a line, closed by its delimiter: a body that runs to
+        // the end of the text says nothing about where the shell ends it.
+        if !note.quoted || note.operator_start < at || closed.trim() != note.delimiter {
+            return None;
+        }
+        let head: String = part(at, note.operator_start)?;
+        let tail: String = part(note.declaration_end, note.body_start)?;
+        let (earlier, line) = head.rsplit_once('\n').unwrap_or(("", &head));
+        // `bash -s \\` on the line before makes `cat` its argument, and the
+        // name after `>&` is a file: another program would read the body.
+        if earlier.ends_with('\\') || line.contains(">&") || line.contains("<&") {
+            return None;
+        }
+        // Quotes, substitutions, groups and comments could move the words
+        // ahead of the operator into another command. None is read here.
+        if line.contains(['\'', '"', '\\', '`', '$', '(', ')', '{', '}', '#', '|']) {
+            return None;
+        }
+        let command = line.rsplit([';', '&']).next()?.trim();
+        if !writes_a_note(command, tail.trim()) {
+            return None;
+        }
+        let start = out.len() + head.trim_end().len() - command.len();
+        first.get_or_insert(start);
+        out.push_str(&head);
+        out.push(' ');
+        out.push_str(&tail);
+        at = note.end;
+    }
+    let rest: String = part(at, chars.len())?;
+    out.push_str(&rest);
+    // A function, an alias or a remembered path can make `cat` a shell.
+    let renamed = out.contains("()")
+        || out.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| {
+            matches!(
+                word,
+                "alias" | "function" | "hash" | "enable" | "PATH" | "trap"
+            )
+        });
+    let inert = !renamed && !out.contains("<<") && runs_no_note(&out, first?);
+    inert.then_some(out)
+}
+
+/// Whether nothing in `text` can run a file written from `first` on: only
+/// programs that print follow, and none before it is left in the background.
+fn runs_no_note(text: &str, first: usize) -> bool {
+    let joined = text.replace("2>&1", "").replace("&&", ";");
+    let background = joined.replace(">&", "").replace("&>", "").contains('&');
+    let after = text[first..].replace("2>&1", "");
+    !background
+        && !["`", "$(", "<(", ">("]
+            .iter()
+            .any(|form| after.contains(form))
+        && after
+            .split([';', '&', '|', '\n'])
+            .filter_map(|step| step.split_whitespace().next())
+            .all(|program| PRINTERS.contains(&program))
+}
+
+/// Programs that print what they are given and start no other.
+const PRINTERS: [&str; 10] = [
+    "cat", "echo", "printf", "ls", "wc", "head", "tail", "stat", "pwd", "true",
+];
+
+/// Whether the words around a heredoc are `cat` and one file that takes all
+/// it prints.
+fn writes_a_note(before: &str, after: &str) -> bool {
+    let ends = |rest: &str| rest.is_empty() || rest.starts_with(';') || rest.starts_with("&&");
+    match before.strip_prefix("cat") {
+        Some("") => after_one_file(after).is_some_and(ends),
+        Some(written) if written.starts_with([' ', '>']) => {
+            after_one_file(written.trim_start()) == Some("") && ends(after)
+        }
+        _ => false,
+    }
+}
+
+/// What follows `> FILE` or `>> FILE` at the start of `text`.
+fn after_one_file(text: &str) -> Option<&str> {
+    let target = text.strip_prefix(">>").or_else(|| text.strip_prefix('>'))?;
+    let name = target.trim_start();
+    let end = name
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "/._-+@".contains(c)))
+        .unwrap_or(name.len());
+    (end > 0).then(|| name[end..].trim_start())
 }
 
 /// `text` without the files it writes, as the hook read it. A redirection

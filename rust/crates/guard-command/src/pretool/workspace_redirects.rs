@@ -276,6 +276,9 @@ fn rejoin(chars: &[char], mut index: usize, out: &mut String) -> usize {
 /// the raw text targets nothing sensitive. The sandbox confines the files the
 /// redirects open, which the single-segment projection cannot prove.
 /// [`contained`] adds the folder a leading `cd` enters.
+///
+/// `boxed` sends a command there too that would run directly in this folder,
+/// for a caller whose whole command does not.
 #[allow(clippy::too_many_arguments)]
 fn contained_here(
     harness: &str,
@@ -286,6 +289,7 @@ fn contained_here(
     deadline: Option<Instant>,
     context: crate::pretool::PathContext<'_>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    boxed: bool,
 ) -> Option<PreToolResultV1> {
     if !crate::pretool::workspace_contained::host_eligible(harness, event, payload) {
         return None;
@@ -385,9 +389,10 @@ fn contained_here(
     // A projection that earns a plain allow runs in the sandbox too: the
     // redirects still need its confinement, and the command needs nothing
     // the sandbox withholds when it stays offline.
-    let single = direct.is_none();
-    let runs_directly = direct
-        .is_some_and(|projection| projection.bounded_writes && projection.git_chain.is_none());
+    let single = boxed || direct.is_none();
+    let runs_directly = !boxed
+        && direct
+            .is_some_and(|projection| projection.bounded_writes && projection.git_chain.is_none());
     // File-free redirects need no sandbox, so keep the extension Allow.
     let allowed = projected.minimum_action == "allow"
         && !projected.action.sensitive_target

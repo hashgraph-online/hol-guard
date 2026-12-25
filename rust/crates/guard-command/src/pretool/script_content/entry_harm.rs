@@ -14,11 +14,14 @@ use super::{
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
 
-/// A file written over, a file or directory removed or moved, or a program
-/// started. The reach screen leaves these to the sandbox.
+/// A path that writes a whole file.
+static PYTHON_WRITES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bwrite_(text|bytes)\b").expect("static pattern"));
+/// A file or directory removed, moved or linked, or a program started. The
+/// reach screen leaves these to the sandbox.
 static PYTHON_CHANGES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"\bwrite_(text|bytes)\b|\.(unlink|rmdir|touch|chmod|symlink_to|hardlink_to)\s*\(",
+        r"\.(unlink|rmdir|touch|chmod|symlink_to|hardlink_to)\s*\(",
         r"|\b(os|shutil)\s*\.\s*(remove|unlink|rmdir|removedirs|rename|renames|replace|truncate|",
         r"rmtree|move|copy\w*|chmod|chown|symlink|link|system|popen|kill\w*|fork\w*|exec\w*|",
         r"spawn\w*|posix_spawn\w*)\b|\bfrom\s+(os|shutil)\s+import\b|\bimport\s+(os|shutil)\s+as\b",
@@ -311,6 +314,13 @@ fn spells_ascii_otherwise(program: &str) -> bool {
 }
 
 fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
+    let writes = |program: &String| PYTHON_WRITES.is_match(program) || opens_to_write(program);
+    holds_beyond_writes(found, context)
+        || found.language == Some(Language::Python) && found.sources.first().is_some_and(writes)
+}
+
+/// [`program_holds`] for a program that may also write files.
+pub(super) fn holds_beyond_writes(found: &Findings, context: PathContext<'_>) -> bool {
     if found.names_network || found.credential_store || !found.complete {
         return true;
     }
@@ -324,7 +334,6 @@ fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
             spells_ascii_otherwise(program)
                 || host_reach::python_reaches_host(&lent_reads::as_local(program), &graph)
                 || PYTHON_CHANGES.is_match(program)
-                || opens_to_write(program)
                 || found.sources[1..].iter().any(|source| {
                     host_reach::python_reaches_host_beyond_library_text(source, &graph)
                 })

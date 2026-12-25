@@ -19,6 +19,7 @@ use super::super::command_rewrite::payload_with_command;
 use super::super::evaluate_envelope;
 use super::subfolder::sandboxed;
 use crate::native_command_controls::CompiledNativeCommandControls;
+use crate::pretool::script_content::fed;
 use crate::pretool::workspace_contained::{self, entry};
 use crate::pretool::PathContext;
 
@@ -43,13 +44,17 @@ pub(super) fn contained(
     let root = crate::contained_box_fit::launch_root(command, &session, home)?;
     let rest = entry::launch_folder::without_entering(command, &root, Some(home))?;
     let (projected, _, named, _) = super::project_scan(command, Some(&root))?;
-    if named.written.is_empty() || entry::raw_shape(command, &root, Some(home)).is_none() {
-        return None;
-    }
+    entry::raw_shape(command, &root, Some(home))?;
     let inside = PathContext {
         cwd: Some(root.to_str()?),
         ..context
     };
+    // Without a redirect that writes, only a fed program is left to judge. The
+    // session's own folder is not the one it runs in, so it may do no more than
+    // read and write files there.
+    if named.written.is_empty() && !fed::only_reads_and_writes_here(rest, inside) {
+        return None;
+    }
     let there = super::contained_here(
         harness,
         event,
@@ -59,12 +64,13 @@ pub(super) fn contained(
         deadline,
         inside,
         execution_environment,
+        true,
     )?;
     if !sandboxed(&there) {
         return None;
     }
     let _written = entry::judge_as_written(command, &named.written);
-    let whole = evaluate_envelope(
+    let mut whole = evaluate_envelope(
         harness,
         event,
         &payload_with_command(payload, command, &projected),
@@ -74,7 +80,19 @@ pub(super) fn contained(
         execution_environment,
         false,
     );
-    sandboxed(&whole).then_some(whole)
+    if sandboxed(&whole) {
+        return Some(whole);
+    }
+    // Steps that need no sandbox without their redirects still write in it.
+    // What follows the `cd` was judged above by the same two rules.
+    let harmless = whole.minimum_action == "allow" && super::stays_offline(&projected, true);
+    let narrower = whole.minimum_action == "sandbox-required"
+        && super::super::redirect_projection::redirected_profile(&whole.reason_code);
+    if whole.action.sensitive_target || !(harmless || narrower) {
+        return None;
+    }
+    workspace_contained::mark_contained(&mut whole);
+    Some(whole)
 }
 
 #[cfg(test)]
