@@ -32,7 +32,6 @@ use expand::ReplacementBudget;
 pub(super) mod fixed;
 #[path = "chain_literals_home.rs"]
 mod home;
-pub(crate) use home::project as with_home;
 #[path = "chain_literals_pwd.rs"]
 mod pwd;
 #[path = "chain_literals_shell_variable.rs"]

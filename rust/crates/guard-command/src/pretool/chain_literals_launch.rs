@@ -65,7 +65,7 @@ pub(in crate::pretool) fn launches_as_judged(
 ) -> bool {
     let home = context.home_dir.map(std::path::Path::new);
     // The launcher reads the text under the session's home, which is where a
-    // home tool script or `V=$HOME/app/.venv/bin/python` gets its shape.
+    // home tool script or a leading `cd ~/app` gets its shape.
     projected.reason_code == REASON
         && crate::pretool::workspace_session_home(home, || {
             crate::pretool::workspace_contained::admitted_workspace(context).is_some_and(

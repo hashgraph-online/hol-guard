@@ -58,11 +58,6 @@ pub(crate) fn with_session_home<T>(home: Option<&Path>, run: impl FnOnce() -> T)
     run()
 }
 
-/// The home the decision on this thread was made for.
-pub(crate) fn session_home() -> Option<PathBuf> {
-    SESSION_HOME.with(|slot| slot.borrow().clone())
-}
-
 impl Drop for SessionHome {
     fn drop(&mut self) {
         let previous = self.0.take();

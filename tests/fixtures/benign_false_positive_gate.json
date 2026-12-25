@@ -27212,7 +27212,8 @@
         "command": "P=.venv/bin/pytest; $P -q"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_sandbox": true
     },
     {
       "id": "setting-names-the-interpreter-of-a-test-run",
@@ -27230,7 +27231,8 @@
         "command": "V=.venv/bin/python; $V -m pytest -q 2>&1 | tail -5"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_sandbox": true
     },
     {
       "id": "setting-joined-to-a-test-run",
@@ -27248,7 +27250,8 @@
         "command": "V=.venv/bin/python && $V -m pytest -q"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_sandbox": true
     },
     {
       "id": "setting-names-a-bare-interpreter-of-a-test-run",
@@ -27266,7 +27269,8 @@
         "command": "V=python3; $V -m pytest -q test_calc.py"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_sandbox": true
     },
     {
       "id": "setting-names-the-interpreter-of-a-unittest-run",
@@ -27284,7 +27288,8 @@
         "command": "V=.venv/bin/python; $V -m unittest -q test_calc"
       },
       "cwd": "worktree",
-      "expect": "allow"
+      "expect": "allow",
+      "requires_sandbox": true
     },
     {
       "id": "neg-setting-names-a-removal",

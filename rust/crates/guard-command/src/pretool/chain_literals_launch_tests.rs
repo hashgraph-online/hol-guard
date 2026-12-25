@@ -109,8 +109,6 @@ fn a_check_named_by_a_setting_runs_in_the_sandbox() {
         "cd OTHER; V=make; T=check; $V $T",
         "V=.venv/bin/python; $V -m pytest -q tests/test_a.py",
         "cd OTHER; V=.venv/bin/python; $V -m pytest -q tests/test_a.py",
-        "V=$HOME/here/.venv/bin/python; $V -m pytest -q tests/test_a.py",
-        "cd OTHER; V=$HOME/other/.venv/bin/python; $V -m pytest -q tests/test_a.py",
     ] {
         let command = written(text, &home);
         let (action, reason) = decide(&command, &home);
@@ -118,6 +116,24 @@ fn a_check_named_by_a_setting_runs_in_the_sandbox() {
         if host() {
             assert!(launches(&command, &home), "the sandbox starts {command}");
         }
+    }
+}
+
+/// The box runs the text as sent under a private `HOME`, so a path spelled
+/// through it would name a file that is not there.
+#[test]
+fn a_setting_under_the_home_folder_does_not_start_in_the_sandbox() {
+    let home = home("private");
+    for text in [
+        "V=$HOME/here/.venv/bin/python; $V -m pytest -q tests/test_a.py",
+        "cd OTHER; V=$HOME/other/.venv/bin/python; $V -m pytest -q tests/test_a.py",
+        "cd ~/other; V=make; $V check",
+        "cd ~/other && V=.venv/bin/python && $V -m pytest -q tests/test_a.py",
+    ] {
+        let command = written(text, &home);
+        let (action, reason) = decide(&command, &home);
+        assert_eq!(action, "review", "{command}: {reason}");
+        assert!(!launches(&command, &home), "{command}");
     }
 }
 
