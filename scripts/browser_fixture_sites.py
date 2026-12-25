@@ -96,6 +96,7 @@ class Sites:
         self._scheme = "https" if certificate else "http"
         if certificate:
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.minimum_version = ssl.TLSVersion.TLSv1_2
             context.load_cert_chain(certificate)
             # The handshake runs in the request's own thread, so a client that says nothing holds up no other.
             self._server.socket = context.wrap_socket(
