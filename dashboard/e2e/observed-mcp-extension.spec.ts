@@ -386,6 +386,7 @@ for (const width of [1280, 390]) {
       ],
     };
     let applied: Record<string, unknown> | null = null;
+    const refreshes = new Set<string>();
     let discovered = false;
     let registryRequests = 0;
     await mount(page);
@@ -404,9 +405,14 @@ for (const width of [1280, 390]) {
         }] };
       }
       if (path.endsWith("/refresh-job")) {
-        expect(route.request().postDataJSON()).toEqual({ operation: "configured-connections", client_job_id: expect.stringMatching(/^[a-f0-9]{32}$/) });
-        discovered = true;
-        body = { job_id: "d".repeat(32), cli_id: "inventory:configured", state: "complete", error: null };
+        const request = route.request().postDataJSON();
+        expect(request).toEqual({ operation: expect.stringMatching(/^(configured|codex-host)-connections$/),
+          client_job_id: expect.stringMatching(/^[a-f0-9]{32}$/) });
+        refreshes.add(request.operation);
+        const configured = request.operation === "configured-connections";
+        if (configured) discovered = true;
+        body = { job_id: (configured ? "d" : "e").repeat(32),
+          cli_id: configured ? "inventory:configured" : "inventory:codex-host", state: "complete", error: null };
       }
       if (path.endsWith("/discover")) {
         body = { ...body, discovery_issue: "configured_host_scan_failed" };
@@ -426,6 +432,7 @@ for (const width of [1280, 390]) {
     await showCustomExtensions(page);
     await expect(page.getByRole("button", { name: /composio.*Detected/i })).toBeVisible();
     expect(discovered).toBe(true);
+    await expect.poll(() => [...refreshes].sort()).toEqual(["codex-host-connections", "configured-connections"]);
     await page.getByRole("button", { name: "Add custom extension", exact: true }).click();
     await expect(page.getByText("MCP servers and connectors", { exact: true })).toBeVisible();
     await expect(page.getByRole("status").filter({ hasText: "could not read configured host connections" })).toBeVisible();
