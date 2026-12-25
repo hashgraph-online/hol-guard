@@ -83,16 +83,6 @@ impl Listed {
             Self::Batched { path, .. } => std::fs::symlink_metadata(path),
         }
     }
-
-    /// The identity of a regular file that had this one name when its folder
-    /// was read. `None` says nothing: such an entry must be read.
-    pub(super) fn single(&self) -> Option<FileId> {
-        match self {
-            Self::Entry(_) => None,
-            #[cfg(target_os = "macos")]
-            Self::Batched { single, .. } => *single,
-        }
-    }
 }
 
 /// Lists one folder at a time.
@@ -111,23 +101,20 @@ impl Lister {
         if self.batches.open(directory) {
             return Ok(());
         }
-        self.reopen(directory)
-    }
-
-    /// Begins to list `directory` the ordinary way, each entry read on its own.
-    pub(super) fn reopen(&mut self, directory: &Path) -> io::Result<()> {
         self.ordinary = Some(std::fs::read_dir(directory)?);
         Ok(())
     }
 
-    /// Whether names of the folder listed last changed while it was listed, so
-    /// that what `Listed::single` said of them may be out of date.
-    pub(super) fn outdated(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        if self.ordinary.is_none() {
-            return self.batches.outdated;
+    /// The identity of a regular file that has this one name, for the entry
+    /// listed last. `None` says nothing: such an entry must be read. So must
+    /// every entry left once a name in the folder came or went, since what
+    /// the listing said may then be true of a file that is gone.
+    pub(super) fn single(&self, entry: &Listed) -> Option<FileId> {
+        match entry {
+            Listed::Entry(_) => None,
+            #[cfg(target_os = "macos")]
+            Listed::Batched { single, .. } => single.filter(|_| self.batches.current()),
         }
-        false
     }
 
     /// The next entry of the open folder. An error ends the listing.
@@ -159,14 +146,12 @@ mod batches {
         folder: Option<guard_folder_read::Folder>,
         directory: PathBuf,
         batch: std::vec::IntoIter<guard_folder_read::Entry>,
-        pub(super) outdated: bool,
     }
 
     impl Batches {
         /// Whether `directory` can be read this way: its first batch was.
         pub(super) fn open(&mut self, directory: &Path) -> bool {
             self.folder = None;
-            self.outdated = false;
             self.batch = Vec::new().into_iter();
             let Ok(folder) = guard_folder_read::Folder::open(directory) else {
                 return false;
@@ -180,6 +165,11 @@ mod batches {
             true
         }
 
+        /// Whether the folder still holds the names it held when it was opened.
+        pub(super) fn current(&self) -> bool {
+            self.folder.as_ref().is_some_and(|folder| !folder.changed())
+        }
+
         pub(super) fn next_entry(&mut self) -> Option<io::Result<Listed>> {
             if self.batch.as_slice().is_empty() {
                 match self.reader.next_batch(self.folder.as_ref()?) {
@@ -190,11 +180,7 @@ mod batches {
                     }
                 }
             }
-            let Some(entry) = self.batch.next() else {
-                let folder = self.folder.take()?;
-                self.outdated = folder.changed();
-                return None;
-            };
+            let entry = self.batch.next()?;
             Some(Ok(Listed::Batched {
                 path: self.directory.join(&entry.name),
                 name: entry.name,

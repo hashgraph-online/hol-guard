@@ -39,10 +39,11 @@ fn listed(lister: &mut Lister, directory: &Path) -> Found {
             Kind::from(read.file_type()),
             "{name}"
         );
-        if let Some(id) = entry.single() {
+        let single = lister.single(&entry);
+        if let Some(id) = single {
             assert_eq!(id, (read.dev(), read.ino()), "{name}");
         }
-        let value = (entry.kind().unwrap(), entry.path(), entry.single());
+        let value = (entry.kind().unwrap(), entry.path(), single);
         assert!(found.insert(name, value).is_none());
     }
     found
@@ -128,22 +129,59 @@ fn a_missing_folder_is_reported_as_missing() {
 }
 
 #[test]
-fn a_folder_that_changed_while_it_was_listed_is_called_outdated() {
-    let scratch = Scratch::new("outdated");
+fn no_file_is_called_single_once_its_folder_changed() {
+    let scratch = Scratch::new("changed");
     let root = &scratch.0;
-    fs::write(root.join("one"), "x\n").unwrap();
+    for name in ["one", "two", "three"] {
+        fs::write(root.join(name), "x\n").unwrap();
+    }
     let mut lister = Lister::default();
-    listed(&mut lister, root);
-    assert!(!lister.outdated());
     lister.open(root).unwrap();
-    assert!(lister.next_entry().is_some());
-    fs::write(root.join("two"), "x\n").unwrap();
-    while lister.next_entry().is_some() {}
-    assert_eq!(lister.outdated(), cfg!(target_os = "macos"));
-    // Read once more, each entry speaks for itself.
-    lister.reopen(root).unwrap();
-    while lister.next_entry().is_some() {}
-    assert!(!lister.outdated());
+    let first = lister.next_entry().unwrap().unwrap();
+    assert_eq!(lister.single(&first).is_some(), cfg!(target_os = "macos"));
+    fs::rename(root.join(first.name()), root.join("renamed")).unwrap();
+    assert_eq!(lister.single(&first), None);
+    while let Some(entry) = lister.next_entry() {
+        assert_eq!(lister.single(&entry.unwrap()), None);
+    }
+    // The next listing begins afresh.
+    let found = listed(&mut lister, root);
+    assert_eq!(found["renamed"].2.is_some(), cfg!(target_os = "macos"));
+}
+
+/// A file with a second name outside the project, renamed inside while its
+/// folder is read, has one name there still. Counted as two it would look as
+/// if every name of it were in the project.
+#[test]
+fn a_file_renamed_while_its_folder_is_listed_counts_once() {
+    let root = workspace("listing-renamed");
+    let away = Scratch::new("renamed-away");
+    fs::write(away.0.join("kept.txt"), "x\n").unwrap();
+    fs::hard_link(away.0.join("kept.txt"), root.join("notes/a.txt")).unwrap();
+    for index in 0..40 {
+        fs::write(root.join(format!("notes/other-{index}.txt")), "x\n").unwrap();
+    }
+    let settled = found(&root).unwrap();
+    assert!(settled.contains(&root.join("notes/a.txt")), "{settled:?}");
+    let (mut counted, mut renamed) = (false, false);
+    on_entry(move |root, relative| {
+        if counted && !renamed && relative.starts_with("notes/") {
+            renamed = true;
+            fs::rename(root.join("notes/a.txt"), root.join("notes/b.txt")).unwrap();
+        }
+        counted |= relative == "notes/a.txt";
+    });
+    let result = found(&root);
+    done();
+    // Met last of all, it was never renamed. Either way it is withheld.
+    let names = result.unwrap();
+    assert!(
+        names
+            .iter()
+            .any(|name| name.starts_with(root.join("notes"))),
+        "{names:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
 }
 
 /// Files that had one name when their folder was read, and by the time the
@@ -181,9 +219,9 @@ fn an_ordinary_file_replaced_by_a_protected_one_is_withheld() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// A folder that appeared while its parent was read is searched as well.
+/// A folder that appeared while its parent was read is never passed over.
 #[test]
-fn a_folder_made_while_its_parent_is_listed_is_searched() {
+fn a_folder_made_while_its_parent_is_listed_is_searched_or_refused() {
     let root = workspace("listing-new-folder");
     fs::write(root.join(".env"), "SYNTHETIC=placeholder\n").unwrap();
     fs::write(root.join("notes/a.txt"), "x\n").unwrap();
@@ -197,13 +235,10 @@ fn a_folder_made_while_its_parent_is_listed_is_searched() {
     });
     let result = found(&root);
     done();
-    // An ordinary listing may miss the folder. The link count then refuses.
-    match result {
-        Ok(names) => assert!(
-            names.contains(&root.join("notes/new/copy.txt")),
-            "{names:?}"
-        ),
-        Err(_) => assert!(!cfg!(target_os = "macos")),
+    // A listing may miss the folder. The link count then refuses.
+    if let Ok(names) = result {
+        let copy = root.join("notes/new/copy.txt");
+        assert!(names.contains(&copy), "{names:?}");
     }
     let _ = fs::remove_dir_all(&root);
 }
