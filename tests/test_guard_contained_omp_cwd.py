@@ -184,7 +184,7 @@ def run_rooted(monkeypatch: pytest.MonkeyPatch, original: dict[str, object], wor
     authorized: list[tuple[str, object, bool]] = []
     launched: list[tuple[dict[str, object], Path, Path]] = []
 
-    def launch(payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr):
+    def launch(payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr, refusals):
         launched.append((payload, workspace, cwd))
         return 0
 
@@ -239,7 +239,7 @@ def test_a_cwd_outside_any_project_never_roots_the_sandbox(monkeypatch, tmp_path
     authorized: list[object] = []
     launched: list[Path] = []
 
-    def launch(payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr):
+    def launch(payload, *, workspace, cwd, authorize, first_receipt, home_dir, timeout_seconds, merge_stderr, refusals):
         launched.append(workspace)
         return 0
 
