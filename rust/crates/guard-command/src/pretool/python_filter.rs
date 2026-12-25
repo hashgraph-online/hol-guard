@@ -20,6 +20,8 @@
 
 mod names;
 mod program;
+mod spelled;
+pub(super) use spelled::spelled;
 #[cfg(test)]
 mod tests;
 
@@ -91,6 +93,28 @@ fn interpreter_options(arguments: &[String]) -> Option<Options> {
     None
 }
 
+/// The program `arguments` give after `-c`, behind switches that change no
+/// more than buffering, bytecode writing or the module path.
+pub(super) fn inline_source(arguments: &[String]) -> Option<&str> {
+    interpreter_options(arguments).map(|options| arguments[options.program].as_str())
+}
+
+/// Whether `path`, relative to the directory a program starts in, is a module
+/// that program could load in place of one from the standard library:
+/// `json.py`, or the `json/__init__.py` that makes a folder a package.
+pub(super) fn names_a_standard_module(path: &std::path::Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    let importable = match parts.as_slice() {
+        [file] => MODULE_SUFFIXES.iter().any(|suffix| file.ends_with(suffix)),
+        [_, file] => file.starts_with("__init__."),
+        _ => false,
+    };
+    importable && names::shadows_standard_library(parts[0].split('.').next().unwrap_or(""))
+}
+
 /// An unquoted `*`, `?` or `[` expands to file names before the interpreter
 /// starts, so `python3 -c *` would run whichever name matched first rather
 /// than the screened text. Quoted or escaped, the shell leaves them alone.
@@ -123,7 +147,7 @@ fn unquoted_glob(text: &str) -> bool {
 /// `.venv/bin/python3`, runs the `.pth` startup files of that environment
 /// before the program; `-S` skips them. A bare name or a path outside the
 /// working directory resolves the way every other command does.
-fn interpreter_outside_workspace(
+pub(super) fn interpreter_outside_workspace(
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
@@ -262,7 +286,14 @@ fn working_directory_clean(
     if !peers_settled {
         return false;
     }
-    let Ok(entries) = std::fs::read_dir(cwd) else {
+    no_standard_module_beside(std::path::Path::new(cwd))
+}
+
+/// Whether `directory` holds no module or package the interpreter would load
+/// in place of one from the standard library. An unreadable or very large
+/// directory answers `false`.
+pub(super) fn no_standard_module_beside(directory: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(directory) else {
         return false;
     };
     let mut count = 0;
