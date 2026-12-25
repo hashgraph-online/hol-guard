@@ -560,7 +560,7 @@
    "file": "rust/crates/guard-command/src/pretool/home_script_spelling.rs",
    "item": "fn in_full -- cfg! expression",
    "cfg": "unix",
-   "body": "42eaa67395a4"
+   "body": "e53803445d42"
   },
   {
    "verdict": "windows-permissive",
