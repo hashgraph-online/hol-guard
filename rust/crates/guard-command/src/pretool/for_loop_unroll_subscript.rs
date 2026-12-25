@@ -84,6 +84,9 @@ fn spells_an_element(text: &str) -> bool {
     // `awk -v name=value` hands awk a setting, while `test -v a[n=6]` looks
     // an element up.
     let looks_up = text.match_indices("-v").any(|(at, _)| {
+        if ends_a_longer_name(&text[..at]) {
+            return false;
+        }
         let operand = text[at + 2..].trim_start();
         let rest = operand.trim_start_matches(in_name);
         rest.len() == operand.len() || !rest.starts_with('=')
@@ -99,6 +102,15 @@ fn spells_an_element(text: &str) -> bool {
         || braces_more_than_a_name(text)
         || runs_test(text)
         || forms.iter().any(|form| text.contains(form))
+}
+
+/// Whether `before` ends in letters or digits written out, so that a `-v` right
+/// behind them is part of a longer word, as in `/srv/app-v2/index.html`, and no
+/// option. In `$e-v` the letters name a variable that may be empty, and behind
+/// a backslash they may spell a space, so neither counts.
+fn ends_a_longer_name(before: &str) -> bool {
+    let name = before.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || c == '_');
+    name.len() < before.len() && !name.ends_with(['$', '\\'])
 }
 
 /// Whether the word `test` stands in `text`. Inside a longer name, as in
@@ -244,6 +256,8 @@ mod tests {
             "grep 'x[a-z]' notes.md",
             "sed 's/x[0-9]*/n=6/' notes.md",
             "${HOME}/bin/dump notes.md | awk -F'[<>]' '{print page, $3}' page=\"$page\"",
+            "dump \"file:///srv/app-v2/$page\" | awk -F'[<>]' '{print page, $3}' page=\"$page\"",
+            "dump /srv/site_1-views/notes.md | awk -F'[<>]' '{print $3}'",
         ] {
             assert!(!reads_an_element(text), "{text}");
         }
@@ -251,6 +265,12 @@ mod tests {
             "test -v a[n=6]",
             "te''st -\"v\" 'a[n=6]'",
             "$T -v a[n=6]",
+            "test $e-v a[n=6]",
+            "test ${e}-v a[n=6]",
+            "test $(e)-v a[n=6]",
+            "test \"\"-v a[n=6]",
+            "test\\t-v a[n=6]",
+            "dump /srv/app-v2/a; test -v a[n=6]",
             "[ -t 'a[n=6]' ]",
             "echo $a[n=6]",
             "echo ${a[n=6]}",

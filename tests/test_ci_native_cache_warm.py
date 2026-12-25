@@ -155,8 +155,8 @@ def test_warmer_and_ci_share_builds_profiles_and_per_commit_deduplication() -> N
     # Capacity changes must not silently collapse the behavioral matrix.
     assert raw_ci["env"]["CI_PYTEST_COVERAGE_SHARDS"] == "128"
     gates = raw_ci["jobs"]["macos-gates"]["strategy"]
-    assert gates["max-parallel"] == 12
-    assert len(gates["matrix"]["shard-index"]) == 24
+    assert gates["max-parallel"] == 18
+    assert len(gates["matrix"]["shard-index"]) == 36
 
 
 def test_warmer_and_ci_share_the_windows_test_builds() -> None:
