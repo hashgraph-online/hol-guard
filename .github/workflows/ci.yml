@@ -656,6 +656,7 @@ jobs:
           path: rust/target/release
       - name: Download native command evaluators again after a stall
         if: steps.evaluators.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: pytest-native-command-evaluators
@@ -768,6 +769,7 @@ jobs:
           path: rust/target/release
       - name: Download native command evaluators again after a stall
         if: steps.evaluators.outcome == 'failure'
+        timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: pytest-native-command-evaluators
@@ -3030,9 +3032,11 @@ jobs:
           persist-credentials: false
           sparse-checkout: scripts/ci/merge_freeze.py
           sparse-checkout-cone-mode: false
+        # Git fetches this one file after the action's own retries are over, so
+        # only a silent download is dropped here.
         env:
-          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
-          GIT_HTTP_LOW_SPEED_TIME: "20"
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Merge freeze gate
         if: ${{ !cancelled() }}
         env:

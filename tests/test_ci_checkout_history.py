@@ -218,7 +218,11 @@ def test_every_checkout_gives_up_on_a_stalled_download(name: str, limit: str, se
     ]
     assert checkouts
     for step in checkouts:
-        assert step["env"] == {"GIT_HTTP_LOW_SPEED_LIMIT": limit, "GIT_HTTP_LOW_SPEED_TIME": seconds}
+        # A sparse checkout downloads its files after the action's own retries are
+        # over, so only a silent download is dropped there.
+        expected = ("1000", "45") if "sparse-checkout" in step.get("with", {}) else (limit, seconds)
+        assert (step["env"]["GIT_HTTP_LOW_SPEED_LIMIT"], step["env"]["GIT_HTTP_LOW_SPEED_TIME"]) == expected
+        assert len(step["env"]) == 2
 
 
 def test_a_stalled_program_download_is_started_again() -> None:
@@ -232,4 +236,5 @@ def test_a_stalled_program_download_is_started_again() -> None:
         # The second try is the last one, and its failure fails the job.
         assert again["if"] == "steps.evaluators.outcome == 'failure'"
         assert "continue-on-error" not in again
+        assert again["timeout-minutes"] == 5
         assert (again["uses"], again["with"]) == (download["uses"], download["with"])
