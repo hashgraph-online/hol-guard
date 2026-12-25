@@ -172,7 +172,7 @@
     "capabilities": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 5,
+      "maxItems": 6,
       "items": {
         "$ref": "#/$defs/capability"
       }
@@ -264,7 +264,8 @@
             "browser.script-integrity",
             "browser.page-data-risk",
             "browser.download-reputation",
-            "browser.site-policy"
+            "browser.site-policy",
+            "browser.action-check"
           ]
         },
         "request": {
@@ -307,7 +308,8 @@
                       "action.intent",
                       "page.script_hashes",
                       "download.sha256",
-                      "guard.version"
+                      "guard.version",
+                      "asked.line"
                     ]
                   }
                 }
@@ -424,7 +426,8 @@
               "action.intent",
               "page.script_hashes",
               "download.sha256",
-              "guard.version"
+              "guard.version",
+              "asked.line"
             ]
           }
         }

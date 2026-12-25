@@ -60,7 +60,7 @@ const OTHER_SITE: Refusal = (
 
 /// Arguments whose text a typing tool types, alone or inside a form's field list. A placeholder
 /// anywhere else, such as in the name of the field, is plain text: nothing is typed for it.
-const TYPED_KEYS: [&str; 3] = ["text", "value", "values"];
+pub(crate) const TYPED_KEYS: [&str; 3] = ["text", "value", "values"];
 
 /// The secrets one call's arguments name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

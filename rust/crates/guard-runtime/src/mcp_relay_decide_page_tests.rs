@@ -406,3 +406,35 @@ fn a_review_that_takes_its_site_from_a_remembered_page_probes_it_first() {
         json!({"name": "browser_navigate", "arguments": {"url": "https://docs.example.test/"}});
     assert_eq!(probed(&goes, review), None);
 }
+
+/// The settings raise an ask or refuse a blocked site on the page the relay remembers. The browser
+/// may have moved on since, so that page is read again before either stands.
+#[test]
+fn the_settings_answer_on_a_remembered_page_probes_it_first() {
+    let page = |confirmed: bool| {
+        Some(json!({"url": "https://shop.example.test/cart", "confirmed": confirmed}))
+    };
+    let answered = |action: GuardAction, summary: &str| {
+        let mut resolved = resolved(action, "browser-team-policy");
+        resolved.decision.summary = summary.to_owned();
+        let identity = json!({"server_name": "playwright"});
+        resolved.identity.artifact.metadata = identity.as_object().unwrap().clone();
+        resolved
+    };
+    let asked = answered(
+        GuardAction::RequireReapproval,
+        browser_team_policy::ALWAYS_ASK,
+    );
+    let blocked = answered(GuardAction::Block, browser_team_policy::BLOCKED_SITE.1);
+    let other = answered(GuardAction::Block, browser_team_policy::NOT_PINNED.1);
+    let remembered = request("playwright", "browser_click", page(false));
+    assert!(probe_stale(&remembered, &asked).is_some());
+    assert!(probe_stale(&remembered, &blocked).is_some());
+    assert!(probe_stale(&remembered, &other).is_none());
+    let confirmed = request("playwright", "browser_click", page(true));
+    assert!(probe_stale(&confirmed, &blocked).is_none());
+    let mut unknown = request("playwright", "browser_click", None);
+    unknown.browser_page_probe = true;
+    assert!(probe_unknown(&unknown, &asked.decision).is_some());
+    assert!(probe_unknown(&unknown, &blocked.decision).is_none());
+}

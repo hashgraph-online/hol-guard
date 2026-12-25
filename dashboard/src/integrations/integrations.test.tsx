@@ -152,6 +152,24 @@ assert.match(noisyPage, /new_domain<\/span> · 5 times/);
 assert.match(noisyPage, /phishing<\/span> · 1 time</);
 assert.doesNotMatch(noisyPage, /bogus/, "a malformed count is dropped, not shown");
 
+// The trial (BPN-T100): counts show only while a check records findings; an older answer has none.
+assert.deepEqual(detail.comparisons, []);
+assert.doesNotMatch(connectedPage, /provider-trial/);
+const trial = (compared: number) => renderToStaticMarkup(createElement(ProviderDetailView, {
+  detail: normalizeProviderDetail({
+    ...rawDetail,
+    summary: { ...summary, state: "connected" },
+    comparisons: [{
+      capability: "browser.origin-reputation", compared, agreed: compared, provider_only: 0, guard_only: 0, needed: 20,
+    }],
+  }),
+  onConnect: () => undefined,
+}));
+assert.match(trial(7), /7 of 20 answers compared/);
+assert.match(trial(7), /Agreed with Guard<\/dt><dd[^>]*>7</);
+assert.match(trial(20), /20 answers compared\. The trial is complete\./);
+assert.doesNotMatch(trial(0), /Agreed with Guard/, "no counts before the first answer");
+
 // Quieted reasons (BP-T177): listed once each with Undo; nothing shows when none is quieted.
 assert.deepEqual(detail.quietedReasons, []);
 assert.doesNotMatch(connectedPage, /Reasons you stopped being asked about/);

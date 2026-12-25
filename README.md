@@ -430,6 +430,7 @@ For enrollment or stale native authority errors, see [extension-control recovery
 | [Get started](docs/guard/get-started.md) | Installation, manual setup, package protection, and common commands. |
 | [Agent support](docs/guard/harness-support.md) | Integration coverage and approval behavior. |
 | [Architecture](docs/guard/architecture.md) | Runtime components and decision flow. |
+| [How Guard protects browser use](docs/guard/how-guard-protects-browser-use.md) | What runs quietly, what asks once and what asks every time. |
 | [Browser protection](docs/guard/browser-protection.md) | Browser reviews, site grants, the Browser area, and how to report a prompt. |
 | [Provider integrations](docs/guard/provider-integrations.md) | Site-reputation providers: settings, signals, effect levels, and failure modes. |
 | [Policy specification](spec/guard-policy/v1alpha1/README.md) | GuardPolicy document format. |
