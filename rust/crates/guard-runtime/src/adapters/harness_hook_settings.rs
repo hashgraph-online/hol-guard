@@ -71,7 +71,7 @@ impl Harness {
     }
 
     /// `is_guard_managed_hook_command`: only a string command can be Guard's.
-    fn owns(self, command: Option<&Value>) -> bool {
+    pub(crate) fn owns(self, command: Option<&Value>) -> bool {
         command
             .and_then(Value::as_str)
             .is_some_and(|command| match self {

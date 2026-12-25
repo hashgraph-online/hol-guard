@@ -267,7 +267,7 @@ pub(crate) fn relayed_launch(command: &str) -> Option<String> {
 /// (`mcp_tool_call_identity_build.rs`): `server:tool`, with the tool as its
 /// command, and its tool identity, so a server registered under a bare name
 /// such as `playwright` is read as the relay and `browser explain` read it.
-fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
+pub(crate) fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
     let mut metadata = Map::new();
     metadata.insert("server_name".to_owned(), Value::String(server.to_owned()));
     metadata.insert("mcp_tool_identity".to_owned(), json!({ "tool_name": tool }));

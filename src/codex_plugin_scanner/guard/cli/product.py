@@ -160,6 +160,7 @@ def browser_protection(context: HarnessContext) -> dict[str, Any] | None:
             {
                 "home": str(context.home_dir),
                 "guard_home": str(context.guard_home),
+                "cwd": os.getcwd(),
                 "environ": {name: os.environ[name] for name in _BROWSER_SETTINGS_VARIABLES if name in os.environ},
             },
             guard_home=context.guard_home,

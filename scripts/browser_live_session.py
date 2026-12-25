@@ -45,7 +45,16 @@ _ARRIVE_SECONDS = 10.0
 CARDED = ("site", "password")
 QUIET = ("first page", "sign-in page")
 # What the agent does for one task under the shipped settings, then the two checks around it.
-TASK = ("first page", "sign-in page", "password", "sign in", "download")
+TASK = (
+    "first page",
+    "sign-in page",
+    "read the sign-in page",
+    "password",
+    "sign in",
+    "back to the shop",
+    "read the shop page",
+    "download",
+)
 STEPS = (*TASK, "after stop", "site")
 
 _FORM = (
@@ -114,15 +123,21 @@ def default_session(python: Path, tool: str, driver: Driver, sites: Sites, pictu
             rows.append(row(name, outcome, arrived=arrived))
             return outcome
 
+        def read(name: str) -> str:
+            outcome = step(name, driver.read(), None)
+            if not outcome.went:
+                raise RuntimeError(f"the page could not be read: {outcome.answer.text[:300]}")
+            return outcome.answer.text
+
         step("first page", driver.open(sites.url(SHOP)), "/")
         first = time.monotonic()
-        states["after the first page"] = browser_route_check.state(at.lane, driver.name)
+        states["after the first page"] = browser_route_check.settled(at.lane, driver.name, "protected")
         step("sign-in page", driver.open(sites.url(SHOP, "/sign-in")), "/sign-in")
-        form = _snapshot(at, driver)
+        form = read("read the sign-in page")
         step("password", driver.type(form, "Password", PASSWORD), None)
         step("sign in", driver.click(form, "Continue"), "/session")
-        at.attempt(*driver.open(sites.url(SHOP)), _yes)
-        step("download", driver.click(_snapshot(at, driver), "Price list"), "/report.csv")
+        step("back to the shop", driver.open(sites.url(SHOP)), "/")
+        step("download", driver.click(read("read the shop page"), "Price list"), "/report.csv")
         at.lane.guard("browser", "stop", "--all")
         before = len(sites.requests())
         after = at.attempt(*driver.open(sites.url(SHOP)), _yes)
@@ -151,13 +166,6 @@ def site_card(python: Path, tool: str, driver: Driver, sites: Sites, pictures: P
         outcome = at.attempt(*driver.open(sites.url(OTHER)), allow, picture=f"{driver.name}-{tool}-site")
         found = row("site", outcome, arrived=_came(sites, before, "/", host=OTHER))
     return {**found, "early": any(early)}
-
-
-def _snapshot(at: Bench, driver: Driver) -> str:
-    outcome = at.attempt(*driver.read(), _yes)
-    if not outcome.went:
-        raise RuntimeError(f"the page could not be read: {outcome.answer.text[:300]}")
-    return outcome.answer.text
 
 
 def _came(sites: Sites, before: int, path: str, *, host: str = SHOP, seconds: float = _ARRIVE_SECONDS) -> bool:

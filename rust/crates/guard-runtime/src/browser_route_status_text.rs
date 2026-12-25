@@ -41,6 +41,9 @@ impl Status {
                     .map(|route| harness_name(&route.harness))
                     .collect();
                 tools.dedup();
+                if tools.is_empty() {
+                    return "Guard cannot read its own records.".to_owned();
+                }
                 format!("Guard does not protect the browser in {}.", listed(&tools))
             }
         }

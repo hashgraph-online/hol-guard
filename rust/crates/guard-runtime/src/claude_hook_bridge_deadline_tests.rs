@@ -78,8 +78,6 @@ fn a_daemon_that_never_answers_stops_the_call_before_claude_gives_up() {
     let took = started.elapsed();
     drop(daemon);
     assert!(took < CLAUDE_TOOL_HOOK_TIMEOUT, "{took:?}");
-    // No answer text is the bridge's exit 2, which also stops the call.
-    if let Some(text) = answer {
-        assert!(text.contains(r#""permissionDecision":"deny""#), "{text}");
-    }
+    let text = answer.expect("a call that Guard could not check is denied in words");
+    assert!(text.contains(r#""permissionDecision":"deny""#), "{text}");
 }

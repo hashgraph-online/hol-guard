@@ -44,8 +44,8 @@ def print_connector_setup_line(console: Console, payload: dict[str, object]) -> 
         console.print(f"[bold yellow]{escape(line)}[/bold yellow]")
 
 
-def print_browser_protection(console: Console, payload: dict[str, object], *, routes: bool = False) -> None:
-    """Print the native browser status: the one line, and with `routes` a line for each browser."""
+def print_browser_protection(console: Console, payload: dict[str, object]) -> None:
+    """Print the native browser status: the one line, then a line for each browser."""
     if "browser_protection" not in payload:
         return
     status = payload["browser_protection"]
@@ -58,7 +58,7 @@ def print_browser_protection(console: Console, payload: dict[str, object], *, ro
     style = "yellow" if status.get("state") in {"attention", "stopped"} else "bold"
     console.print(f"[{style}]{escape(status['headline'])}[/{style}]")
     lines = status.get("lines")
-    if (routes or status.get("state") == "attention") and isinstance(lines, list):
+    if isinstance(lines, list):
         for line in lines:
             console.print(f"  {escape(str(line))}")
 

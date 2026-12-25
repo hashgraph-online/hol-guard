@@ -36,6 +36,8 @@ pub(crate) struct Call {
     /// The word the session's history counts this call under.
     step: &'static str,
     digest: String,
+    /// Whether Guard only watched the call, which proves nothing about its route.
+    watched: bool,
 }
 
 /// How many records may wait to be written. More than that are dropped, never waited for.
@@ -243,6 +245,7 @@ impl Call {
             verb,
             step: step(named("mcp_server_name"), tool, arguments, verb),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
+            watched: false,
         })
     }
 
@@ -270,10 +273,11 @@ impl Call {
     /// The answer the relay gave this call. A call the agent's hook reported is counted once by the
     /// hook lane itself (`routes::note_hook_answer`).
     fn relay_answer(&self, held: bool) -> Option<Answer> {
-        (self.route == MCP_ROUTE).then(|| Answer {
+        (self.route == MCP_ROUTE && !self.watched).then(|| Answer {
             guard_home: self.guard_home.clone(),
             harness: self.harness.clone(),
             driver: self.driver,
+            renamed: None,
             lane: self.route,
             session: Some(self.key.clone()),
             held,
@@ -296,9 +300,14 @@ impl Call {
         if let Some(store) = super::open(&self.guard_home) {
             let _ = self.seen(&store.connection, now);
             let _ = self.carded_in(&store.connection, now);
-            if let Some(answer) = self.relay_answer(false) {
-                let _ = answer.write(&store.connection, true, now);
-            }
+        }
+    }
+
+    /// Counts the relay's answer to a call that neither ran nor was refused outright. `held` says
+    /// that Guard stopped it and asked nobody. The other answers are counted with their step.
+    pub(crate) fn answered_soon(&self, held: bool) {
+        if let Some(answer) = self.relay_answer(held) {
+            answered_soon(answer);
         }
     }
 
@@ -346,6 +355,14 @@ impl Call {
     /// does not wait for it, and a claim still holding its transaction commits first.
     pub(crate) fn acted_soon(&self) {
         record_soon(Record::Acted(self.clone()));
+    }
+
+    /// `acted_soon` for a step Watch mode let through.
+    pub(crate) fn watched_soon(&self) {
+        record_soon(Record::Acted(Self {
+            watched: true,
+            ..self.clone()
+        }));
     }
 
     pub(crate) fn acted_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {

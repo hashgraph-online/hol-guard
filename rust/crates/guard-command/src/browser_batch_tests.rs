@@ -169,6 +169,23 @@ fn a_batch_that_opens_guards_own_page_is_refused_like_the_step_alone() {
     }
 }
 
+fn approval(call: &HookBrowserMcpCall) -> crate::mcp_tool_approval::ToolApprovalHash {
+    let request = serde_json::from_value(json!({
+        "artifact": call.artifact,
+        "artifact_id": "batch",
+        "config_path": "settings.json",
+        "harness": "claude-code",
+        "publisher": null,
+        "source_scope": "project",
+        "transport": null,
+        "arguments": call.arguments,
+        "config": null,
+        "workspace": null,
+    }))
+    .unwrap();
+    crate::mcp_tool_approval::build_tool_approval_digest(&request).unwrap()
+}
+
 #[test]
 fn an_approval_saved_for_a_batch_keeps_its_own_material() {
     let batch = call(
@@ -177,19 +194,29 @@ fn an_approval_saved_for_a_batch_keeps_its_own_material() {
     );
     let alone =
         crate::mcp_tool_risk::evaluate_call_risk(&batch.artifact, &batch.arguments).unwrap();
-    let request = serde_json::from_value(json!({
-        "artifact": batch.artifact,
-        "artifact_id": "batch",
-        "config_path": "settings.json",
-        "harness": "claude-code",
-        "publisher": null,
-        "source_scope": "project",
-        "transport": null,
-        "arguments": batch.arguments,
-        "config": null,
-        "workspace": null,
-    }))
-    .unwrap();
-    let digest = crate::mcp_tool_approval::build_tool_approval_digest(&request).unwrap();
-    assert_eq!(digest.risk_categories, alone);
+    assert_eq!(approval(&batch).risk_categories, alone);
+}
+
+#[test]
+fn a_tool_the_profile_named_later_keeps_the_approvals_saved_before() {
+    let bound = |server: &str, tool: &str| {
+        let payload = json!({
+            "hook_event_name": "PreToolUse",
+            "tool_name": format!("mcp__{server}__{tool}"),
+            "tool_input": {"tabId": "1", "actions": []},
+        });
+        let call = hook_browser_mcp_call("claude-code", &payload).unwrap();
+        approval(&call).browser_intent_was_applied
+    };
+    for tool in [
+        "browser_batch",
+        "preview_start",
+        "preview_logs",
+        "tabs_context",
+        "tabs_select",
+    ] {
+        assert!(!bound("Claude_Browser", tool), "{tool}");
+    }
+    assert!(bound("Claude_Browser", "navigate"));
+    assert!(bound("claude-in-chrome", "browser_batch"));
 }

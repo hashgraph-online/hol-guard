@@ -16,13 +16,15 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use guard_command::browser_hook_mcp::hook_browser_mcp_call;
-use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
-use rusqlite::{params, Connection};
-use serde_json::Value;
+use guard_command::browser_hook_route::hook_browser_route;
+use guard_contracts::GuardHookEnvelopeV2;
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use serde_json::{json, Value};
 
 use super::call::HOOK_ROUTE;
 use super::history::KEPT_SECONDS;
+use super::words::OTHER_DRIVER;
+use crate::browser_driver_connect::{plan, Environment, DRIVERS};
 use crate::hook_direct::saved_decision::review_request::browser::session_ref_digest;
 
 pub(super) const CREATE: &str = "create table if not exists browser_route_answers (
@@ -48,39 +50,68 @@ pub(crate) struct Answer {
     pub(super) guard_home: PathBuf,
     pub(super) harness: String,
     pub(super) driver: &'static str,
+    /// Where to look up a server the user named themselves. Used once and never written down.
+    pub(super) renamed: Option<Renamed>,
     pub(super) lane: &'static str,
     pub(super) session: Option<String>,
     /// Whether Guard stopped the call without asking anyone.
     pub(super) held: bool,
 }
 
-/// Records, on the recorder's thread, the browser call the agent's hook reported and `verdict`
-/// answered. A call that names no session counts for its route too: it was answered.
+/// A server no driver profile names, and the settings that say what it starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Renamed {
+    server: String,
+    home: PathBuf,
+}
+
+impl Renamed {
+    /// The first-party driver the settings of `harness` start under this name.
+    fn driver(&self, harness: &str) -> Option<&'static str> {
+        let environment = Environment {
+            home: self.home.clone(),
+            variables: Environment::current().map_or_else(Default::default, |own| own.variables),
+        };
+        DRIVERS.iter().find_map(|driver| {
+            let plan = plan(driver.id, harness, &environment).ok()?;
+            let named = plan.server.connected_as.contains(&self.server);
+            (plan.server.action == "already_connected" && named).then_some(driver.id)
+        })
+    }
+}
+
+/// Records, on the recorder's thread, the browser call the agent's hook reported and `result`
+/// answered. The caller passes the answer the agent gets, after every check of it. A call that
+/// names no session counts for its route too: it was answered. A call Guard only watched does not:
+/// nothing stood between it and the browser.
 pub(crate) fn note_hook_answer(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
-    verdict: &PreToolResultV1,
+    event_name: &str,
+    result: &Value,
 ) {
-    if verdict.action.event != "PreToolUse" || envelope.source.guard_home.is_empty() {
+    let source = &envelope.source;
+    if event_name != "PreToolUse" || envelope.recording_only || source.guard_home.is_empty() {
         return;
     }
-    let Some(called) = hook_browser_mcp_call(harness, &envelope.raw_payload) else {
+    let Some((server, tool)) = hook_browser_route(harness, &envelope.raw_payload) else {
         return;
     };
-    let server = called.artifact.metadata.get("server_name");
+    let driver = super::words::driver_id(Some(&server), &tool);
     super::call::answered_soon(Answer {
-        guard_home: PathBuf::from(&envelope.source.guard_home),
+        guard_home: PathBuf::from(&source.guard_home),
         harness: harness.to_owned(),
-        driver: super::words::driver_id(
-            server.and_then(Value::as_str),
-            called.artifact.command.as_deref().unwrap_or_default(),
-        ),
+        driver,
+        renamed: (driver == OTHER_DRIVER && !source.home_dir.is_empty()).then(|| Renamed {
+            server,
+            home: PathBuf::from(&source.home_dir),
+        }),
         lane: HOOK_ROUTE,
         session: envelope
             .raw_payload
             .as_object()
             .and_then(|payload| session_ref_digest(harness, payload)),
-        held: verdict.minimum_action == "block" && !envelope.recording_only,
+        held: result.get("minimum_action").and_then(Value::as_str) == Some("block"),
     });
 }
 
@@ -94,6 +125,10 @@ impl Answer {
         now_unix: i64,
     ) -> rusqlite::Result<()> {
         let session = self.session.as_deref().filter(|_| listed);
+        let renamed = self.renamed.as_ref();
+        let driver = renamed
+            .and_then(|renamed| renamed.driver(&self.harness))
+            .unwrap_or(self.driver);
         connection.execute(
             "insert into browser_route_answers \
              (harness, driver, lane, session_key, answered, held, made_safe, last_unix, version) \
@@ -103,7 +138,7 @@ impl Answer {
              last_unix = max(last_unix, excluded.last_unix), version = excluded.version",
             params![
                 self.harness,
-                self.driver,
+                driver,
                 self.lane,
                 session.unwrap_or(NO_SESSION),
                 i64::from(self.held),
@@ -164,47 +199,46 @@ pub(crate) struct Counts {
     pub(crate) made_safe: i64,
 }
 
-/// What Guard did in the session `key`.
-fn counts(connection: &Connection, key: &str) -> rusqlite::Result<Counts> {
-    let mut counts = Counts::default();
-    if super::has_table(connection, "browser_route_answers")? {
-        (counts.answered, counts.held, counts.made_safe) = connection.query_row(
-            "select coalesce(sum(answered), 0), coalesce(sum(held), 0), \
-             coalesce(sum(made_safe), 0) from browser_route_answers where session_key = ?1",
-            params![key],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        )?;
-    }
-    if super::has_table(connection, "browser_ask_ledger")? {
-        counts.cards = connection.query_row(
-            "select count(*) from browser_ask_ledger where session_key = ?1",
-            params![key],
-            |row| row.get(0),
-        )?;
-    }
-    Ok(counts)
-}
-
 impl Counts {
-    /// What Guard did in a session listed under several names. The hook and the relay may both have
-    /// seen one call, so each count is that of the name that saw the most.
+    /// What Guard did in a session listed under several names.
+    ///
+    /// The hook and the relay may both have seen one call, so for each driver the lane that saw the
+    /// most counts; calls of two names in one lane are different calls and add up. A card is the
+    /// same card when both lanes raised it for the same step.
     pub(crate) fn of_session(
         connection: &Connection,
         names: &BTreeSet<String>,
     ) -> rusqlite::Result<Self> {
-        names.iter().try_fold(Self::default(), |most, name| {
-            let seen = counts(connection, name)?;
-            Ok(Self {
-                answered: most.answered.max(seen.answered),
-                cards: most.cards.max(seen.cards),
-                held: most.held.max(seen.held),
-                made_safe: most.made_safe.max(seen.made_safe),
-            })
-        })
+        let names = json!(names).to_string();
+        let mut counts = Self::default();
+        if super::has_table(connection, "browser_route_answers")? {
+            (counts.answered, counts.held, counts.made_safe) = connection.query_row(
+                "select coalesce(sum(answered), 0), coalesce(sum(held), 0), \
+                 coalesce(sum(made_safe), 0) from (select max(answered) as answered, \
+                 max(held) as held, max(made_safe) as made_safe from (select driver, \
+                 sum(answered) as answered, sum(held) as held, sum(made_safe) as made_safe \
+                 from browser_route_answers \
+                 where session_key in (select value from json_each(?1)) \
+                 group by driver, lane) group by driver)",
+                params![names],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?;
+        }
+        if super::has_table(connection, "browser_ask_ledger")? {
+            counts.cards = connection.query_row(
+                "select coalesce(sum(cards), 0) from (select max(cards) as cards from (select \
+                 call_digest, count(*) as cards from browser_ask_ledger \
+                 where session_key in (select value from json_each(?1)) \
+                 group by call_digest, route) group by call_digest)",
+                params![names],
+                |row| row.get(0),
+            )?;
+        }
+        Ok(counts)
     }
 
-    pub(crate) fn row(self) -> serde_json::Value {
-        serde_json::json!({
+    pub(crate) fn row(self) -> Value {
+        json!({
             "answered": self.answered,
             "cards": self.cards,
             "held": self.held,
@@ -229,8 +263,18 @@ pub(super) fn drop_expired(connection: &Connection, now_unix: i64) -> rusqlite::
 }
 
 /// Adds the counts of every session last seen before `before_unix` to its route's row without a
-/// session, and drops the session's own row.
+/// session, and drops the session's own row. Both happen or neither does, so no call is counted
+/// twice.
 fn fold(connection: &Connection, before_unix: i64) -> rusqlite::Result<()> {
+    if !connection.is_autocommit() {
+        return fold_in(connection, before_unix);
+    }
+    let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+    fold_in(&write, before_unix)?;
+    write.commit()
+}
+
+fn fold_in(connection: &Connection, before_unix: i64) -> rusqlite::Result<()> {
     connection.execute(
         "insert into browser_route_answers \
          (harness, driver, lane, session_key, answered, held, made_safe, last_unix, version) \

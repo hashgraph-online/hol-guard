@@ -70,3 +70,15 @@ def test_an_unreadable_list_is_never_a_clean_check(repository: Path, content: st
     (repository / _LISTS / "claude_browser" / "tools.json").write_text(content, encoding="utf-8")
     assert len(drift(repository, {})) == 1
     assert main(["--repository", str(repository)]) == 1
+
+
+def test_a_saved_protocol_answer_is_read_only_when_it_is_the_whole_list(repository: Path):
+    recorded = json.loads((repository / _LISTS / "claude_browser" / "tools.json").read_text(encoding="utf-8"))
+    listed = repository / "listed.json"
+    answer = {"jsonrpc": "2.0", "id": 2, "result": {"tools": recorded["tools"]}}
+    listed.write_text(json.dumps(answer), encoding="utf-8")
+    assert drift(repository, {"claude_browser": listed}) == []
+    answer["result"]["nextCursor"] = "more"
+    listed.write_text(json.dumps(answer), encoding="utf-8")
+    findings = drift(repository, {"claude_browser": listed})
+    assert len(findings) == 1 and "one page of a longer tool list" in findings[0]

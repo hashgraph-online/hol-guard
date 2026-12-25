@@ -9,6 +9,7 @@ use super::facts::Install;
 use super::{routes, Facts, Route, State, Status};
 use crate::browser_driver_connect::Environment;
 use crate::browser_live::routes::Answered;
+use crate::browser_live::words::OTHER_DRIVER;
 use crate::local_store_read::STORE_FILE_NAME;
 
 const PANE: &str = "browser.claude-browser-pane";
@@ -53,6 +54,7 @@ impl Home {
     fn status(&self, facts: &Facts, running: bool) -> Status {
         Status {
             running,
+            unreadable: facts.unreadable() || facts.settings_unreadable,
             routes: routes(&self.environment(), facts),
         }
     }
@@ -247,10 +249,16 @@ fn a_home_without_an_ai_tool_has_no_route() {
 }
 
 #[test]
-fn another_tool_counts_once_guard_answered_it() {
+fn another_tool_is_listed_before_and_after_guard_answered_it() {
     let home = Home::new();
     let mut facts = installed(&[("opencode", true)]);
-    assert!(home.status(&facts, true).routes.is_empty());
+    // Nobody used a browser there yet, and its hooks cannot be shown to stand.
+    let unused = home.status(&facts, true);
+    assert_eq!(unused.routes.len(), 1);
+    assert_eq!(unused.routes[0].driver, OTHER_DRIVER);
+    assert_eq!(unused.routes[0].state, State::NotProtected);
+    let reason = unused.routes[0].reason.as_deref().unwrap();
+    assert!(reason.contains("could not check"), "{reason}");
     facts.answered = Some(vec![answer("opencode", "browser.playwright-mcp")]);
     // Its install recorded no proof, so the hooks are not shown to stand.
     let status = home.status(&facts, true);
@@ -268,4 +276,57 @@ fn the_text_has_one_line_for_each_route_and_the_fix_under_it() {
     let answer = home.status(&installed(&[]), true).to_json();
     assert_eq!(answer["routes"][0]["state"], "not_protected");
     assert_eq!(answer["routes"][0]["harness_name"], "Claude Code");
+}
+
+#[test]
+fn a_browser_the_person_took_out_of_the_settings_is_gone() {
+    let home = Home::new().claude_with_guard();
+    let mut facts = installed(&[("claude-code", true)]);
+    facts.answered = Some(vec![answer("claude-code", "browser.playwright-mcp")]);
+    let status = home.status(&facts, true);
+    assert!(status
+        .routes
+        .iter()
+        .all(|route| route.driver != "browser.playwright-mcp"));
+}
+
+#[test]
+fn settings_that_cannot_be_read_are_a_problem_to_name() {
+    let home = Home::new().claude_with_guard();
+    let mut facts = installed(&[("claude-code", true)]);
+    facts.settings_unreadable = true;
+    let status = home.status(&facts, true);
+    assert_eq!(pane(&status).state, State::NotProtected);
+    assert_eq!(
+        pane(&status).reason.as_deref(),
+        Some("Guard cannot read its own settings.")
+    );
+}
+
+#[test]
+fn a_store_that_cannot_be_read_is_named_even_with_no_ai_tool() {
+    let home = Home::new();
+    let guard_home = home.path().join("guard");
+    fs::create_dir_all(&guard_home).unwrap();
+    fs::write(guard_home.join(STORE_FILE_NAME), "this is no database").unwrap();
+    let status = home.status(&Facts::read(&guard_home), true);
+    assert!(status.routes.is_empty());
+    assert_eq!(status.word(), "attention");
+    assert_eq!(status.headline(), "Guard cannot read its own records.");
+}
+
+#[test]
+fn the_operation_reads_only_the_guard_home_that_was_checked() {
+    let home = Home::new().claude_with_guard();
+    let guard_home = home.path().join("guard").to_string_lossy().into_owned();
+    let args = json!({
+        "guard_home": guard_home,
+        "home": home.path(),
+        "cwd": home.path(),
+        "environ": {"CLAUDE_CONFIG_DIR": ".claude"},
+    });
+    let status = super::dispatch(&args, &guard_home).unwrap();
+    // The relative settings folder was found from where the command ran.
+    assert_eq!(status["routes"][0]["driver"], PANE);
+    assert!(super::dispatch(&args, "/another/home").is_err());
 }

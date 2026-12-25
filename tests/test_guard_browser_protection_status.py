@@ -25,9 +25,9 @@ def _context(tmp_path: Path) -> HarnessContext:
     return HarnessContext(home_dir=tmp_path, workspace_dir=None, guard_home=tmp_path / "guard")
 
 
-def _printed(payload: dict[str, object], *, routes: bool = False) -> str:
+def _printed(payload: dict[str, object]) -> str:
     console = Console(file=io.StringIO(), width=200, color_system=None)
-    print_browser_protection(console, payload, routes=routes)
+    print_browser_protection(console, payload)
     return console.file.getvalue()  # type: ignore[attr-defined]
 
 
@@ -46,6 +46,8 @@ def test_the_native_answer_is_passed_on_as_it_came(tmp_path: Path, monkeypatch: 
     assert browser_protection(_context(tmp_path)) == reply
     [(kind, request)] = asked
     assert kind == "browser_route_status"
+    # A relative settings folder is read from where the caller runs, not from where the resident does.
+    assert request["cwd"] == str(Path.cwd())
     assert request["environ"] == {"CODEX_HOME": str(tmp_path / "codex")}
 
 
@@ -77,19 +79,13 @@ def test_a_payload_without_the_field_prints_nothing() -> None:
 
 def test_no_browser_in_use_prints_nothing() -> None:
     status = {"state": "none", "headline": "No AI tool uses a browser.", "lines": []}
-    assert _printed({"browser_protection": status}, routes=True) == ""
+    assert _printed({"browser_protection": status}) == ""
 
 
-def test_status_names_each_browser_only_when_one_needs_attention() -> None:
-    on = {"state": "on", "headline": "Browser protection is on.", "lines": LINES}
-    assert _printed({"browser_protection": on}).splitlines() == ["Browser protection is on."]
-    attention = {"state": "attention", "headline": "Codex is not protected.", "lines": LINES}
-    assert _printed({"browser_protection": attention}).splitlines() == [
-        "Codex is not protected.",
+@pytest.mark.parametrize("state", ["on", "ready", "off", "attention", "stopped"])
+def test_every_browser_gets_its_own_line(state: str) -> None:
+    status = {"state": state, "headline": "The one line.", "lines": LINES}
+    assert _printed({"browser_protection": status}).splitlines() == [
+        "The one line.",
         *(f"  {line}" for line in LINES),
     ]
-
-
-def test_doctor_names_every_browser() -> None:
-    on = {"state": "on", "headline": "Browser protection is on.", "lines": LINES}
-    assert _printed({"browser_protection": on}, routes=True).splitlines()[1:] == [f"  {line}" for line in LINES]

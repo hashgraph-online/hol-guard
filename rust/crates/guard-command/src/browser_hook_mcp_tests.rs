@@ -1,4 +1,5 @@
 use super::*;
+use crate::browser_hook_route::hook_browser_route;
 use serde_json::json;
 
 const HARNESSES: [&str; 6] = ["claude-code", "codex", "cursor", "zcode", "omp", "pi"];
@@ -252,4 +253,16 @@ fn only_an_acting_task_on_this_machine_counts_as_delegated() {
             assert!(!delegates(server, tool), "{harness} {tool}");
         }
     }
+}
+
+#[test]
+fn a_counted_call_names_its_server_and_tool_in_every_harness() {
+    for harness in HARNESSES {
+        let seen = payload(harness, "playwright", "browser_click", json!({}));
+        let route = hook_browser_route(harness, &seen);
+        let (_, tool) = route.unwrap_or_else(|| panic!("{harness}"));
+        assert!(tool.ends_with("browser_click"), "{harness}: {tool}");
+    }
+    let shell = json!({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {}});
+    assert_eq!(hook_browser_route("claude-code", &shell), None);
 }

@@ -26,6 +26,8 @@ from .case_baseline import CATALOGS
 
 ROOT = Path(__file__).resolve().parents[2]
 FREEZE = Path(__file__).resolve().parent / "browser_freeze.v1.json"
+# The digest of the list as it was frozen. A pin taken out of the list, or added to it, fails here.
+SEAL = "80e9de7f9873609a255cefc29827c427d96eb29c82b9764893b8007c109a583c"
 SCHEMA = "hol.guard-gauntlet.browser-freeze.v1"
 GATE = "tests/fixtures/benign_false_positive_gate.json"
 GATE_SECTIONS = ("cases", "mcp_cases")
@@ -87,6 +89,15 @@ def check(freeze: dict[str, Any], root: Path = ROOT) -> list[str]:
     return errors
 
 
+def sealed(freeze: dict[str, Any]) -> list[str]:
+    """Whether the list itself is still the one that was frozen, with nothing added beside it."""
+    if freeze.keys() != {"schema", "excused", "sections"}:
+        return ["the browser freeze list has a missing or unknown field"]
+    if digest(freeze) != SEAL:
+        return ["the browser freeze list itself changed; a frozen row is never taken out or judged again"]
+    return []
+
+
 def load(path: Path = FREEZE) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -101,7 +112,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         FREEZE.write_text(json.dumps(build(), indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
         return 0
-    errors = check(load())
+    freeze = load()
+    errors = sealed(freeze) or check(freeze)
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0

@@ -72,6 +72,12 @@ export function routeStateLabel(row: BrowserRouteRow): string {
   }
 }
 
+/** When Guard last answered a step from this route, to the minute. */
+export function lastAnswered(row: BrowserRouteRow): string {
+  if (row.lastAnsweredUnix === null) return "no step yet";
+  return `${new Date(row.lastAnsweredUnix * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 /** A browser Guard does not protect, or a status it cannot read, outranks what the page opens with. */
 export function withRouteStatus(summary: BrowserHeroSummary, read: BrowserRoutesRead): BrowserHeroSummary {
   if (read === null) return summary;
@@ -82,6 +88,16 @@ export function withRouteStatus(summary: BrowserHeroSummary, read: BrowserRoutes
       badge: "Status not known",
       title: "Guard could not read its browser status.",
       detail: "Reload to try again. If it stays, run hol-guard doctor.",
+    };
+  }
+  // A choice to turn Guard off warns of nothing, but the page must not say that Guard is ready.
+  if (read.status.state === "off") {
+    return {
+      ...summary,
+      tone: "review",
+      badge: "Off by your choice",
+      title: read.status.headline,
+      detail: "Guard does not stop browser steps in these AI tools. Browsers your AI tools use shows which ones.",
     };
   }
   if (read.status.state !== "attention" && read.status.state !== "stopped") return summary;

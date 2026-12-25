@@ -51,6 +51,7 @@ pub mod browser_first_party_drivers;
 pub mod browser_frame_scope;
 pub mod browser_guard_origin;
 pub mod browser_hook_mcp;
+pub mod browser_hook_route;
 pub(crate) mod browser_launch_args;
 pub mod browser_local_reach;
 pub mod browser_lookalike;

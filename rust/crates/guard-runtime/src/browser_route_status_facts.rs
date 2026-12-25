@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use crate::browser_driver_connect::Environment;
 use crate::browser_live::routes::{answered, Answered};
+use crate::guard_config_resolve::{watch_deadlines, WatchInput};
 use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
 
 /// One AI tool Guard was installed into or removed from.
@@ -27,6 +28,8 @@ pub(crate) struct Facts {
     /// have their own.
     pub(super) records: bool,
     pub(super) records_in: BTreeMap<String, bool>,
+    /// Guard's settings are there and cannot be loaded, so nobody knows what it enforces.
+    pub(super) settings_unreadable: bool,
 }
 
 impl Facts {
@@ -36,13 +39,16 @@ impl Facts {
             Ok(Some(connection)) => (installs(&connection).ok(), answered(&connection).ok()),
             Err(_) => (None, None),
         };
-        let (records, records_in) = posture(guard_home);
+        let posture = posture(guard_home, chrono::Utc::now().timestamp_micros());
+        let settings_unreadable = posture.is_none();
+        let (records, records_in) = posture.unwrap_or_default();
         Self {
             guard_home: guard_home.to_owned(),
             installs,
             answered: answers,
             records,
             records_in,
+            settings_unreadable,
         }
     }
 
@@ -117,22 +123,63 @@ fn installs(connection: &Connection) -> rusqlite::Result<BTreeMap<String, Instal
     rows.collect()
 }
 
-/// Whether Guard only records, for every AI tool and for the ones with a posture of their own. A
-/// configuration that cannot be loaded relaxes nothing.
-fn posture(guard_home: &Path) -> (bool, BTreeMap<String, bool>) {
+/// Whether Guard only records at `now_micros`, for every AI tool and for the ones with a posture of
+/// their own. `None` when the configuration cannot be loaded.
+fn posture(guard_home: &Path, now_micros: i64) -> Option<(bool, BTreeMap<String, bool>)> {
     use crate::managed_policy_floor::effective_managed_policy;
     use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
 
     let policy = effective_managed_policy(&load_managed_policy(&ManagedPolicySource::native()));
-    let Ok(config) = crate::guard_config_load::load_under(guard_home, None, policy.as_ref()) else {
-        return (false, BTreeMap::new());
-    };
+    let config = crate::guard_config_load::load_under(guard_home, None, policy.as_ref()).ok()?;
+    Some(posture_of(&config, now_micros))
+}
+
+/// Watch mode ends by itself after the time the settings give it. The settings keep the word until
+/// Guard next writes them, so the deadline decides here.
+fn posture_of(config: &Value, now_micros: i64) -> (bool, BTreeMap<String, bool>) {
+    let input = json!({
+        "auto_revert_hours": config["watch_auto_revert_hours"],
+        "protection_posture": config["protection_posture"],
+        "watch_entered_at": config["watch_entered_at"],
+        "harness_postures": config["harness_postures"],
+        "harness_watch_entered_at": config["harness_watch_entered_at"],
+    });
+    let (deadline, deadlines) = serde_json::from_value::<WatchInput>(input)
+        .map(|input| watch_deadlines(&input))
+        .unwrap_or_default();
+    let over = |deadline: Option<&i64>| deadline.is_some_and(|at| *at <= now_micros);
     let own = config["harness_postures"]
         .as_object()
         .into_iter()
         .flatten()
-        .map(|(harness, posture)| (harness.clone(), posture == "watch"))
+        .map(|(harness, posture)| {
+            let watches = posture == "watch" && !over(deadlines.get(harness));
+            (harness.clone(), watches)
+        })
         .collect();
-    let records = config["protection_posture"] == "watch" || config["mode"] == "observe";
-    (records, own)
+    let watches = config["protection_posture"] == "watch" && !over(deadline.as_ref());
+    (watches || config["mode"] == "observe", own)
+}
+
+#[cfg(test)]
+#[test]
+fn watch_mode_that_ran_out_is_over() {
+    let config = |entered: &str| {
+        json!({
+            "mode": "prompt",
+            "watch_auto_revert_hours": 24,
+            "protection_posture": "watch",
+            "watch_entered_at": entered,
+            "harness_postures": {"codex": "watch"},
+            "harness_watch_entered_at": {"codex": entered},
+        })
+    };
+    let hour = 3_600_000_000;
+    let entered = chrono::DateTime::parse_from_rfc3339("2026-01-01T00:00:00+00:00").unwrap();
+    let at = entered.timestamp_micros();
+    let config = config("2026-01-01T00:00:00+00:00");
+    let (all, own) = posture_of(&config, at + 23 * hour);
+    assert!(all && own["codex"]);
+    let (all, own) = posture_of(&config, at + 25 * hour);
+    assert!(!all && !own["codex"]);
 }

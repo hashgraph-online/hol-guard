@@ -91,3 +91,13 @@ def test_write_does_not_replace_the_list(capsys: pytest.CaptureFixture[str]) -> 
     assert freeze.main(["write"]) == 2
     assert freeze.FREEZE.read_bytes() == before
     assert "not replaced" in capsys.readouterr().err
+
+
+def test_the_list_itself_is_sealed() -> None:
+    frozen = freeze.load()
+    assert freeze.sealed(frozen) == []
+    section = next(name for name, pins in frozen["sections"].items() if pins)
+    shorter = json.loads(json.dumps(frozen))
+    shorter["sections"][section].popitem()
+    assert "changed" in freeze.sealed(shorter)[0]
+    assert "unknown field" in freeze.sealed({**frozen, "note": "0" * 64})[0]

@@ -65,8 +65,8 @@ use super::runner_authority_signature as signature;
 use super::zcode_detect;
 use super::zcode_hook_surface;
 use super::{
-    cloud_receipt_payload as receipt, cloud_request_snapshot as snapshot,
-    cloud_sync_privacy as privacy,
+    browser_route_status as route_status, cloud_receipt_payload as receipt,
+    cloud_request_snapshot as snapshot, cloud_sync_privacy as privacy,
 };
 use super::{runner_authority_detector as detector, runner_authority_evaluation as evaluation};
 use super::{
@@ -186,7 +186,6 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "workspace_runtime_findings" => crate::workspace_runtime_findings::dispatch(args),
         "workspace_findings_carry" => crate::workspace_findings_carry::dispatch(args),
         "shell_request_authority" => crate::shell_request_authority_op::dispatch(args),
-        "browser_route_status" => crate::browser_route_status::dispatch(args),
         "guard_product_copy" => crate::guard_product_copy::dispatch(args),
         "consumer_mode_contract" => crate::consumer_mode_contract::dispatch(args),
         "surface_server_handshake" => crate::surface_server_handshake::dispatch(args),
@@ -415,6 +414,7 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         }
         // The usage meter keeps how far it read each record in that home.
         "context_usage" => crate::context_usage_meter::dispatch(&request.args, &request.guard_home),
+        "browser_route_status" => route_status::dispatch(&request.args, &request.guard_home),
         // The Codex config switches take the Codex install lock as that home's owner.
         "codex_config" => crate::codex_config_switch::dispatch(&request.args, &request.guard_home),
         // The detector debug trace is written under that home.

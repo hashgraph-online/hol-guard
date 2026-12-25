@@ -29,6 +29,9 @@ assert.match(markup, /Off by your choice/);
 assert.match(markup, /hol-guard install claude-code/);
 assert.equal(markup.match(/<button/g)?.length, 1, "only the route that needs a step has a button");
 assert.match(section(all, "developer"), /9\.9\.9/);
+// The time and the version are two facts, each under its own name.
+assert.match(section(all, "developer"), /2025-06-15 15:06 UTC/);
+assert.match(section(all, "developer"), /Guard version that answered/);
 
 // A tool turned off on purpose, or one not used yet, asks for nothing and is not green.
 const quiet = section(read("off", [{ ...base, state: "off" }, { ...base, driver: "browser.second", state: "ready" }]));
@@ -44,6 +47,7 @@ for (const broken of [null, {}, answer("on", [{ ...base, state: "maybe" }]), ans
   assert.throws(() => normalizeBrowserRoutes(broken), BrowserProtectionApiError);
 }
 assert.match(section({ error: "browser_answer_invalid" }), /could not read its browser status/);
+assert.doesNotMatch(section({ error: "browser_answer_invalid" }), /checks each step before it runs/);
 assert.equal(section(null), "");
 assert.equal(section(read("none", [])), "");
 
@@ -53,6 +57,10 @@ assert.equal(withRouteStatus(idle, read("on", [])), idle);
 assert.equal(withRouteStatus(idle, all).tone, "review");
 assert.equal(withRouteStatus(idle, all).title, "Headline from Guard.");
 assert.equal(withRouteStatus(idle, read("stopped", [])).tone, "review");
+const off = withRouteStatus(idle, read("off", [{ ...base, state: "off" }]));
+assert.equal(off.badge, "Off by your choice");
+assert.equal(off.title, "Headline from Guard.");
+assert.notEqual(off.badge, idle.badge);
 assert.equal(withRouteStatus(idle, { error: "browser_request_failed" }).tone, "review");
 
 // The page's own list of paths must hold the route, or every answer becomes "could not read".

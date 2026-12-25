@@ -22,6 +22,8 @@ const MAX_HOOK_FILE_BYTES: u64 = 4 * 1024 * 1024;
 /// What stands between the driver's calls and Guard.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Gap {
+    /// The hooks could not be checked, which proves nothing.
+    Unknown,
     /// No handler of Guard's covers the driver's tools on this event.
     Event(&'static str),
     /// The settings in this file turn the tool's hooks off.
@@ -275,6 +277,11 @@ pub(super) fn check(
         None => pass(
             "hooks",
             format!("Guard's hooks are installed in {tool}, so it reviews the driver's tool calls."),
+        ),
+        Some(Gap::Unknown) => fail(
+            "hooks",
+            format!("Guard could not check its hooks in {tool}."),
+            format!("Run `hol-guard install {harness}`."),
         ),
         Some(Gap::Event(event)) => fail(
             "hooks",

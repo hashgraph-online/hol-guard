@@ -1050,7 +1050,7 @@ def _render_doctor(console: Console, payload: dict[str, object]) -> None:
         supply_chain = payload.get("supply_chain")
         if isinstance(supply_chain, dict):
             console.print(_build_supply_chain_posture_panel(supply_chain))
-    print_browser_protection(console, payload, routes=True)
+    print_browser_protection(console, payload)
     _print_bundled_runtime_warning(console, payload)
     _print_native_availability_note(console, payload)
     print_resident_lifecycle_note(console, payload)

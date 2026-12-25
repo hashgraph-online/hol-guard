@@ -140,7 +140,6 @@ pub(crate) fn evaluate_pre_tool_chain(
     }
     // Read again: a pause given while an earlier check blocked the call left no refusal of its own.
     envelope.recording_only = only_recorded(envelope, harness, event_name) && !refused(&evaluated);
-    crate::browser_live::routes::note_hook_answer(envelope, harness, &evaluated);
     Ok(evaluated)
 }
 

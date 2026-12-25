@@ -133,8 +133,13 @@ def test_each_driver_gets_its_own_tool_and_arguments() -> None:
 
 def test_a_live_report_counts_the_cards_of_the_task_only() -> None:
     session = _live_run()["sessions"][0]  # type: ignore[index]
-    assert live.tally(session) == (1, 4, 5)
-    assert "| playwright | codex | 1 | 1 | 1 | 4 of 5 |" in live.markdown(_live_run())
+    assert live.tally(session) == (1, 7, 8)
+    # A card on a read between two steps is work the person did, so it counts too.
+    asks = next(step["asks"] for step in session["steps"] if step["asks"])
+    read = next(step for step in session["steps"] if step["step"] == "read the shop page")
+    carded = [{**step, "asks": asks} if step is read else step for step in session["steps"]]
+    assert live.tally({**session, "steps": carded}) == (2, 6, 8)
+    assert "| playwright | codex | 1 | 1 | 1 | 7 of 8 |" in live.markdown(_live_run())
 
 
 # The pages.

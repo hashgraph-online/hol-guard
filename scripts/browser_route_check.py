@@ -7,6 +7,7 @@ answered makes it protected. The live session fails when the status says anythin
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterable
 from typing import Protocol
 
@@ -30,6 +31,15 @@ def state(home: GuardHome, driver: str) -> str:
         if route["harness"] == home.tool and route["driver"] == f"browser.{driver}-mcp":
             return str(route["state"])
     return "not set up"
+
+
+def settled(home: GuardHome, driver: str, wanted: str, seconds: float = 10.0) -> str:
+    """The state once it is ``wanted``, or the last one read. Guard records an answer after it gives it."""
+
+    until = time.monotonic() + seconds
+    while (found := state(home, driver)) != wanted and time.monotonic() < until:
+        time.sleep(0.25)
+    return found
 
 
 def problems(states: object) -> list[str]:

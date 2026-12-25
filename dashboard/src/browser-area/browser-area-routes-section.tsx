@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   HiMiniClipboard,
   HiMiniClipboardDocumentCheck,
@@ -10,9 +9,10 @@ import {
   HiMiniShieldExclamation,
 } from "react-icons/hi2";
 
+import { useCopyFeedbackTimeout } from "../use-copy-feedback-timeout";
 import type { BrowserAreaDensity } from "./browser-area-model";
 import { ACTION, Details, Empty, Row, RowList, Section, type TileTone } from "./browser-area-rows";
-import { routeStateLabel, type BrowserRouteRow, type BrowserRoutesRead, type BrowserRouteState } from "./browser-area-routes";
+import { lastAnswered, routeStateLabel, type BrowserRouteRow, type BrowserRoutesRead, type BrowserRouteState } from "./browser-area-routes";
 
 const VISUAL: Record<BrowserRouteState, { icon: typeof HiMiniShieldCheck; tone: TileTone; text: string }> = {
   protected: { icon: HiMiniShieldCheck, tone: "safe", text: "text-brand-green-text" },
@@ -23,11 +23,11 @@ const VISUAL: Record<BrowserRouteState, { icon: typeof HiMiniShieldCheck; tone: 
 
 /** The one step that fixes a route. A step in a terminal is copied, because a page cannot run it. */
 function FixStep(props: { fix: NonNullable<BrowserRouteRow["fix"]> }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, flashCopied, resetCopied } = useCopyFeedbackTimeout(2000);
   const { label, command } = props.fix;
   if (command === null) return <p className="mt-1 max-w-prose text-sm font-medium text-brand-dark">{label}.</p>;
   const copy = () => {
-    void navigator.clipboard?.writeText(command).then(() => setCopied(true), () => setCopied(false));
+    void navigator.clipboard?.writeText(command).then(flashCopied, resetCopied);
   };
   const Icon = copied ? HiMiniClipboardDocumentCheck : HiMiniClipboard;
   return (
@@ -51,7 +51,7 @@ export function RoutesSection(props: { read: BrowserRoutesRead; density: Browser
       id="browser-routes"
       icon={HiMiniGlobeAlt}
       title="Browsers your AI tools use"
-      summary={status === null ? "Guard checks each step before it runs." : status.headline}
+      summary={status === null ? "Guard could not check which browsers it protects." : status.headline}
       count={status?.routes.length}
     >
       {status === null ? (
@@ -70,7 +70,10 @@ export function RoutesSection(props: { read: BrowserRoutesRead; density: Browser
                 {row.fix === null ? null : <FixStep fix={row.fix} />}
                 <Details
                   density={props.density}
-                  advanced={[["Last answered by Guard", row.version ?? "no step yet"]]}
+                  advanced={[
+                    ["Last answered by Guard", lastAnswered(row)],
+                    ...(row.version === null ? [] : [["Guard version that answered", row.version] as [string, string]]),
+                  ]}
                   developer={[["Driver", row.driver], ["AI tool", row.harness]]}
                 />
               </Row>

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use guard_contracts::GuardHookEnvelopeV2;
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 
 use super::super::call::{flush_records_for_test, Call, HOOK_ROUTE, MCP_ROUTE};
 use super::super::words::OTHER_DRIVER;
@@ -33,9 +34,13 @@ fn payload(session: Option<&str>, tool: &str, input: Value) -> Value {
 
 /// Sends one call through the whole pre-tool chain, as the daemon does for the agent's hook.
 fn answer(home: &Path, payload: Value, watch: bool) {
+    answer_in(CLAUDE, home, payload, watch);
+}
+
+fn answer_in(harness: &str, home: &Path, payload: Value, watch: bool) {
     let mut envelope: GuardHookEnvelopeV2 = serde_json::from_value(json!({
         "schema": "guard-hook-envelope.v2",
-        "harness": CLAUDE,
+        "harness": harness,
         "event": "PreToolUse",
         "raw_payload": payload,
         "policy_generation": 1,
@@ -49,7 +54,9 @@ fn answer(home: &Path, payload: Value, watch: bool) {
         "recording_only": watch,
     }))
     .unwrap();
-    evaluate_pre_tool_chain(&mut envelope, CLAUDE, "PreToolUse", None).unwrap();
+    let verdict = evaluate_pre_tool_chain(&mut envelope, harness, "PreToolUse", None).unwrap();
+    let result = serde_json::to_value(verdict).unwrap();
+    note_hook_answer(&envelope, harness, "PreToolUse", &result);
     flush_records_for_test();
 }
 
@@ -60,6 +67,10 @@ fn key(session: &str) -> String {
         json!({}),
     );
     session_ref_digest(CLAUDE, payload.as_object().unwrap()).unwrap()
+}
+
+fn counts(connection: &Connection, name: &str) -> rusqlite::Result<Counts> {
+    Counts::of_session(connection, &BTreeSet::from([name.to_owned()]))
 }
 
 fn seen(home: &Path) -> Vec<(String, String, i64)> {
@@ -186,11 +197,15 @@ fn a_session_counts_its_answers_cards_and_holds() {
     call.refused_soon();
     flush_records_for_test();
     call.asked();
+    call.answered_soon(false);
+    call.answered_soon(true);
+    call.watched_soon();
+    flush_records_for_test();
     let store = open(home.path()).unwrap();
     let expected = Counts {
-        answered: 5,
+        answered: 6,
         cards: 1,
-        held: 2,
+        held: 3,
         made_safe: 0,
     };
     assert_eq!(counts(&store.connection, &key("task")).unwrap(), expected);
@@ -206,6 +221,7 @@ fn one(home: &Path, session: &str, at: i64, version: &str) {
         guard_home: PathBuf::from(home),
         harness: CLAUDE.to_owned(),
         driver: OTHER_DRIVER,
+        renamed: None,
         lane: HOOK_ROUTE,
         session: Some(session.to_owned()),
         held: true,
@@ -269,4 +285,110 @@ fn a_store_that_cannot_be_read_is_not_a_route_never_seen() {
     )
     .unwrap();
     assert_eq!(answered_at(home.path()), Err(()));
+}
+
+/// Watch mode answers nothing, so the route is not proved protected.
+#[test]
+fn a_call_guard_only_watched_is_no_answer() {
+    let home = home();
+    let input = json!({"url": "https://docs.example/start", "tabId": 1});
+    let call = payload(Some("task"), "mcp__claude-in-chrome__navigate", input);
+    answer(home.path(), call, true);
+    assert_eq!(seen(home.path()), []);
+}
+
+#[test]
+fn a_cline_call_is_recorded_under_its_driver() {
+    let home = home();
+    let call = json!({
+        "hookName": "PreToolUse",
+        "taskId": "task",
+        "preToolUse": {
+            "toolName": "use_mcp_tool",
+            "parameters": {
+                "server_name": "playwright",
+                "tool_name": "browser_navigate",
+                "arguments": "{\"url\":\"https://docs.example/start\"}",
+            },
+        },
+    });
+    answer_in("cline", home.path(), call, false);
+    assert_eq!(
+        seen(home.path()),
+        [(
+            "browser.playwright-mcp".to_owned(),
+            HOOK_ROUTE.to_owned(),
+            1
+        )]
+    );
+}
+
+/// A name the user gave a known server says nothing by itself; the settings say what it starts.
+#[test]
+fn a_renamed_server_counts_for_the_driver_it_starts() {
+    let home = home();
+    let servers = json!({"mcpServers": {"web": {
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp@latest"],
+    }}});
+    std::fs::write(home.path().join(".claude.json"), servers.to_string()).unwrap();
+    for name in ["web", "other-browser"] {
+        let tool = format!("mcp__{name}__browser_navigate");
+        let input = json!({"url": "https://docs.example/start"});
+        answer(home.path(), payload(Some("task"), &tool, input), false);
+    }
+    assert_eq!(
+        seen(home.path()),
+        [
+            (OTHER_DRIVER.to_owned(), HOOK_ROUTE.to_owned(), 1),
+            (
+                "browser.playwright-mcp".to_owned(),
+                HOOK_ROUTE.to_owned(),
+                1
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_session_with_two_names_adds_its_calls_and_counts_a_shared_one_once() {
+    let home = home();
+    let store = open(home.path()).unwrap();
+    let write = |name: &str, lane: &'static str, times: usize| {
+        for _ in 0..times {
+            let answer = Answer {
+                guard_home: home.path().to_owned(),
+                harness: CLAUDE.to_owned(),
+                driver: OTHER_DRIVER,
+                renamed: None,
+                lane,
+                session: Some(name.to_owned()),
+                held: false,
+            };
+            answer.write(&store.connection, true, now_unix()).unwrap();
+        }
+    };
+    write("first", HOOK_ROUTE, 2);
+    write("second", HOOK_ROUTE, 3);
+    write("second", MCP_ROUTE, 4);
+    let names = BTreeSet::from(["first".to_owned(), "second".to_owned()]);
+    let counted = Counts::of_session(&store.connection, &names).unwrap();
+    assert_eq!(counted.answered, 5);
+}
+
+/// A fold that stops half way leaves the counts as they were.
+#[test]
+fn a_fold_that_fails_changes_nothing() {
+    let home = home();
+    one(home.path(), "a", 10, "1.0.0");
+    let store = open(home.path()).unwrap();
+    store
+        .connection
+        .execute_batch(
+            "create trigger keep before delete on browser_route_answers \
+             begin select raise(abort, 'kept'); end",
+        )
+        .unwrap();
+    assert!(drop_expired(&store.connection, now_unix()).is_err());
+    assert_eq!(answered_at(home.path()).unwrap()[0].answered, 1);
 }

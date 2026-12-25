@@ -102,7 +102,7 @@ pub(crate) const HARNESSES: [(&str, &str); 3] = [
 ];
 
 /// The variables that move an AI tool's settings file.
-const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+pub(crate) const SETTINGS_VARIABLES: [&str; 2] = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
 
 impl Driver {
     /// Whether the entry runs the driver with its own temporary profile.

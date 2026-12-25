@@ -97,8 +97,8 @@ fn collect(arguments: &Value, depth: usize, parts: &mut Vec<BrowserBatchPart>) -
     Some(())
 }
 
-/// The artifact of one part: the batch's own, under the part's tool name.
-fn part_artifact(batch: &BrowserMcpArtifactV1, tool: &str) -> BrowserMcpArtifactV1 {
+/// The artifact of one step of the batched call `artifact` describes, as if it came alone.
+pub fn part_artifact(batch: &BrowserMcpArtifactV1, tool: &str) -> BrowserMcpArtifactV1 {
     let mut metadata = batch.metadata.clone();
     // These describe the batch tool, not the part.
     for key in ["tool_schema", "tool_description"] {

@@ -33,6 +33,12 @@ class RecordedListError(Exception):
 
 
 def _names(value: Any, source: str) -> set[str]:
+    # A saved protocol answer holds the list one level down.
+    if isinstance(value, dict) and isinstance(value.get("result"), dict):
+        value = value["result"]
+    # A partial list would report every tool on the next page as gone, or hide a new one.
+    if isinstance(value, dict) and value.get("nextCursor"):
+        raise RecordedListError(f"{source} is one page of a longer tool list")
     tools = value.get("tools") if isinstance(value, dict) else value
     if not isinstance(tools, list) or not tools:
         raise RecordedListError(f"{source} holds no tool list")
