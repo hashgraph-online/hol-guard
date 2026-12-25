@@ -585,7 +585,7 @@ fn remove_redirect(
         index += 1;
     }
     let target: String = chars[target_start..index].iter().collect();
-    if !literal_target(&target) {
+    if !input::literal_target(&target) {
         return None;
     }
     if merged_streams {
@@ -612,17 +612,6 @@ fn remove_redirect(
     }
     out.push(' ');
     Some(index)
-}
-
-/// A path the shell opens exactly as written: no expansion, glob, quote or
-/// home prefix. The sandbox decides whether it may be written.
-fn literal_target(target: &str) -> bool {
-    !target.is_empty()
-        && target.len() <= 4096
-        && !target.starts_with(['-', '~'])
-        && target
-            .chars()
-            .all(|value| value.is_ascii_alphanumeric() || "._-/+@%,=:".contains(value))
 }
 
 #[path = "workspace_redirects_cd.rs"]

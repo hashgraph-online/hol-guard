@@ -49,11 +49,13 @@ pub(super) fn contained(
         cwd: Some(root.to_str()?),
         ..context
     };
-    // Without a redirect that writes, only a fed program is left to judge. The
-    // session's own folder is not the one it runs in, so it may do no more than
-    // read and write files there.
-    if named.written.is_empty() && !fed::only_reads_and_writes_here(rest, inside) {
-        return None;
+    // The session's own folder is not the one a spelled-out program runs in, so
+    // it may do no more than read and write files there. Without a redirect that
+    // writes, such a program is all there is to judge.
+    match fed::only_reads_and_writes_here(rest, inside) {
+        Some(true) => {}
+        None if !named.written.is_empty() => {}
+        _ => return None,
     }
     let there = super::contained_here(
         harness,

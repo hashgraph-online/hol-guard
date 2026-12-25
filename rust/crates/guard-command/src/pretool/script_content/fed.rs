@@ -165,21 +165,23 @@ pub(in crate::pretool) fn stays_in_workspace(
         .is_some_and(|found| !found.is_empty() && found.iter().all(|found| !found.host_reach))
 }
 
-/// Whether `command` is one Python program fed on standard input that does no
-/// more than compute, read and write files, with every module it imports read.
-/// It removes, moves and links nothing, starts no program and names no place
-/// past the workspace.
+/// Whether each Python or Node program `command` spells out, inline or on
+/// standard input, does no more than compute, read and write files in the
+/// folder it runs in, with every module it imports read. Such a program
+/// removes, moves and links nothing, starts no program and names no place past
+/// the workspace. `None` when the command spells out no program.
 pub(in crate::pretool) fn only_reads_and_writes_here(
     command: &str,
     context: crate::pretool::PathContext<'_>,
-) -> bool {
-    findings(command, context).is_some_and(|found| {
-        let [program] = found.as_slice() else {
-            return false;
-        };
-        program.language == Some(super::Language::Python)
-            && !program.host_reach
-            && !super::entry_harm::holds_beyond_writes(program, context)
+) -> Option<bool> {
+    let Some(model) = parsed(command) else {
+        return Some(false);
+    };
+    let found = super::assess_programs(&model, context, false);
+    (!found.is_empty()).then(|| {
+        found.iter().all(|program| {
+            !program.host_reach && !super::entry_harm::holds_beyond_writes_here(program, context)
+        })
     })
 }
 
@@ -197,6 +199,10 @@ fn findings(
     command: &str,
     context: crate::pretool::PathContext<'_>,
 ) -> Option<Vec<super::Findings>> {
+    parsed(command).map(|model| super::assess(&model, context))
+}
+
+fn parsed(command: &str) -> Option<crate::CanonicalCommandV1> {
     crate::parse_command(&crate::CommandModelRequestV1 {
         command: command.to_owned(),
         dialect: "posix".to_owned(),
@@ -204,7 +210,6 @@ fn findings(
         extraction_provenance: "guard-shell".to_owned(),
     })
     .ok()
-    .map(|model| super::assess(&model, context))
 }
 
 /// Whether a shell script's `text` names none of `network_clients` anywhere

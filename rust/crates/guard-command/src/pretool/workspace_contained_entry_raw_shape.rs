@@ -134,9 +134,10 @@ fn after_one_file(text: &str) -> Option<&str> {
     let target = text.strip_prefix(">>").or_else(|| text.strip_prefix('>'))?;
     let name = target.trim_start();
     let end = name
-        .find(|c: char| !(c.is_ascii_alphanumeric() || "/._-+@".contains(c)))
+        .find(|c: char| !(c.is_ascii_alphanumeric() || "/._-+@,%=:".contains(c)))
         .unwrap_or(name.len());
-    (end > 0).then(|| name[end..].trim_start())
+    // zsh reads a leading `=` as the program of that name.
+    (end > 0 && !name.starts_with('=')).then(|| name[end..].trim_start())
 }
 
 /// `text` without the files it writes, as the hook read it. A redirection

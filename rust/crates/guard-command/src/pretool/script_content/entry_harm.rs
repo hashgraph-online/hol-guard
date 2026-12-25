@@ -313,14 +313,48 @@ fn spells_ascii_otherwise(program: &str) -> bool {
         })
 }
 
+fn writes(program: &str) -> bool {
+    PYTHON_WRITES.is_match(program) || opens_to_write(program)
+}
+
 fn program_holds(found: &Findings, context: PathContext<'_>) -> bool {
-    let writes = |program: &String| PYTHON_WRITES.is_match(program) || opens_to_write(program);
     holds_beyond_writes(found, context)
-        || found.language == Some(Language::Python) && found.sources.first().is_some_and(writes)
+        || found.language == Some(Language::Python)
+            && found.sources.first().is_some_and(|program| writes(program))
+}
+
+/// [`holds_beyond_writes`] for a program in another project than the
+/// session's. The modules it imports are held to what it is held to itself.
+/// When any of them writes, none may name a place past the project, not even
+/// one a program that only reads may name: a folder its run is lent, or the
+/// shared temporary directory.
+pub(super) fn holds_beyond_writes_here(found: &Findings, context: PathContext<'_>) -> bool {
+    if holds_beyond_writes(found, context) {
+        return true;
+    }
+    if found.language != Some(Language::Python) {
+        return false;
+    }
+    let sources = &found.sources;
+    if sources
+        .iter()
+        .any(|source| PYTHON_CHANGES.is_match(source) || spells_ascii_otherwise(source))
+    {
+        return true;
+    }
+    let workspace = super::super::workspace_contained::sandbox_directory(context);
+    let graph = host_reach::Graph::of(sources).within(workspace.as_deref());
+    sources.iter().any(|source| writes(source))
+        && (sources
+            .first()
+            .is_some_and(|program| host_reach::python_reaches_host(program, &graph))
+            || sources
+                .iter()
+                .any(|source| host_reach::names_shared_temporary(source)))
 }
 
 /// [`program_holds`] for a program that may also write files.
-pub(super) fn holds_beyond_writes(found: &Findings, context: PathContext<'_>) -> bool {
+fn holds_beyond_writes(found: &Findings, context: PathContext<'_>) -> bool {
     if found.names_network || found.credential_store || !found.complete {
         return true;
     }

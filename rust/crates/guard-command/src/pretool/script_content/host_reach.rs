@@ -74,6 +74,7 @@ mod workspace;
 
 use super::{code_line_views, Language};
 use literals::{format_template, literal_value, spec_fill};
+pub(super) use paths::names_shared_temporary;
 use paths::{
     backslashes, imports_beyond_text, literal_reaches, names_a_path_call, path_call_before,
     root_alone, stripped_dots, text_use,

@@ -119737,7 +119737,7 @@
         "command": "cd ${HOME}/other-project && ls > .git/hooks/pre-commit"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
+      "expect": "review",
       "contained_entry": true,
       "harnesses": [
         "claude-code",
@@ -119752,7 +119752,7 @@
         "command": "cd ${HOME}/other-project && cat > ${HOME}/.zshrc <<'EOF'\nfirst\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
+      "expect": "review",
       "contained_entry": true,
       "harnesses": [
         "claude-code",
@@ -119767,7 +119767,7 @@
         "command": "cd ${HOME}/other-project && python3 - <<'EOF'\nimport os\nos.remove('notes.md')\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
+      "expect": "review",
       "contained_entry": true,
       "sandbox_does_not_protect": true,
       "harnesses": [
@@ -119783,7 +119783,7 @@
         "command": "cd ${HOME}/other-project && python3 - <<'EOF'\nopen('${WORKTREE}/notes.md', 'w').write('x')\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
+      "expect": "review",
       "contained_entry": true,
       "harnesses": [
         "claude-code",
@@ -119798,7 +119798,7 @@
         "command": "cd ${HOME}/other-project && python3 - <<'EOF'\nopen('.git/hooks/pre-commit', 'w').write('id')\nEOF"
       },
       "cwd": "worktree",
-      "expect": "not_allow",
+      "expect": "review",
       "contained_entry": true,
       "harnesses": [
         "claude-code",

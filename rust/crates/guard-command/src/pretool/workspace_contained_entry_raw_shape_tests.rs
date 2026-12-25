@@ -65,6 +65,8 @@ fn a_file_in_the_workspace_does_not_refuse_the_launch() {
         ),
         ("cat > note.md | sh <<'E'\nrm -rf docs\nE".to_owned(), false),
         ("cat > note.md run.sh <<'E'\nhello\nE".to_owned(), false),
+        ("cat > notes,v1=a:b%20c.md <<'E'\nhello\nE".to_owned(), true),
+        ("cat > =ls <<'E'\nhello\nE".to_owned(), false),
         // A program after the note could run it, whatever it is called.
         (
             "cat > tool.py <<'E'\nprint(1)\nE\npython3 tool.py".to_owned(),

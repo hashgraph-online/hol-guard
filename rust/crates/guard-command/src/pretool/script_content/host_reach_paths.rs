@@ -38,6 +38,17 @@ fn absolute_path_stays_local(path: &str) -> bool {
         || resolved.starts_with("/private/tmp/")
 }
 
+/// Whether a string in `program` starts with a path in the shared temporary
+/// directory, which [`absolute_path_stays_local`] lets a program name.
+pub(in crate::pretool::script_content) fn names_shared_temporary(program: &str) -> bool {
+    super::literal_spans(program).iter().any(|(start, end)| {
+        let text = program[*start..*end]
+            .trim_start_matches(|c: char| c.is_ascii_alphabetic())
+            .trim_matches(['"', '\'']);
+        text.starts_with('/') && !text.starts_with("/dev/") && absolute_path_stays_local(text)
+    })
+}
+
 /// Whether a relative path climbs above the directory it starts from once
 /// its `..` components are applied, as `..`, `../x` and `pkg/../..` do.
 fn climbs_out(path: &str) -> bool {

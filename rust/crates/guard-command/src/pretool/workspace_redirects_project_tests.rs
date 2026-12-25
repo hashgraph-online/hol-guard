@@ -19,6 +19,18 @@ fn home(label: &str) -> PathBuf {
         std::fs::write(project.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
         std::fs::write(project.join("notes.md"), "one\n").unwrap();
         std::fs::write(project.join("Makefile"), "check:\n\t@echo fine\n").unwrap();
+        for (name, body) in [
+            (
+                "helper.py",
+                "import os\ndef run():\n    os.remove('notes.md')\n",
+            ),
+            (
+                "keeper.py",
+                "def run():\n    open('/tmp/guard-note.txt', 'w').write('a')\n",
+            ),
+        ] {
+            std::fs::write(project.join(name), body).unwrap();
+        }
     }
     root.canonicalize().unwrap()
 }
@@ -119,11 +131,44 @@ fn a_fed_program_that_does_more_than_write_keeps_its_review() {
         "open('HERE/notes.md', 'w').write('a')",
         "open('../here/notes.md', 'w').write('a')",
         "exec(open('notes.md').read())",
+        "open('/tmp/guard-note.txt', 'w').write('a')",
+        // A module it imports is part of what it does.
+        "import helper\nhelper.run()",
+        "import keeper\nkeeper.run()",
     ] {
-        let text = format!("cd OTHER && python3 - <<'EOF'\n{program}\nEOF");
-        let command = commands(&[&text], &home).remove(0);
-        assert_ne!(decide(&command, &home, &on), CONTAINED, "{command}");
+        for save in ["", "> names.txt "] {
+            let text = format!("cd OTHER && python3 - {save}<<'EOF'\n{program}\nEOF");
+            let command = commands(&[&text], &home).remove(0);
+            assert_ne!(decide(&command, &home, &on), CONTAINED, "{command}");
+        }
     }
+}
+
+/// The session's own folder is lent to such a command to read, never to write.
+#[test]
+fn a_program_that_writes_back_in_the_session_keeps_its_review() {
+    let home = home("back");
+    let on = guard_home("redirect-project-back", &["omp"]);
+    let program = |body: &str| {
+        let text = format!("cd OTHER && python3 - <<'EOF'\n{body}\nEOF");
+        commands(&[&text], &home).remove(0)
+    };
+    let back = program("open('HERE/notes.md', 'w').write('a')");
+    let _view = crate::contained_box_view::open_lending(
+        &back,
+        Some(&on),
+        "omp",
+        Some("session-a"),
+        &home.join("other"),
+        Some(&home),
+    );
+    let project = home.join("other");
+    let inside = PathContext::for_session(home.to_str(), project.to_str(), None);
+    let rest = back.split_once("&& ").unwrap().1;
+    assert_eq!(
+        crate::pretool::script_content::fed::only_reads_and_writes_here(rest, inside),
+        Some(false)
+    );
 }
 
 /// Entering the project earns nothing a session started there would not get.
