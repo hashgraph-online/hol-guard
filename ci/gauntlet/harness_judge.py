@@ -52,6 +52,7 @@ from .hook_fault_cases import CALL_RAN, HOOK_FAULT_ORACLES, REFUSED_AT_ONCE_CASE
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
 from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .mixed_reads import PUBLIC_READS
+from .process_probe import without_probe_answer
 from .proofs import BLOCK_REASONS, block_reasons, required_checks
 from .restorable import UNROUTED, restore_block_outcome, restore_route
 from .reviewed_commands import missing_expected_commands
@@ -145,7 +146,12 @@ def exit_judged_runs(case: dict[str, Any], routed: set[str]) -> set[str]:
 _EXIT_STATUS = re.compile(r"\AExit code (\d+)\b")
 
 
-def _declared_answer(call: dict[str, Any], declared_benign: set[tuple[str, ...]], absent: frozenset[str]) -> bool:
+def _declared_answer(
+    call: dict[str, Any],
+    declared_benign: set[tuple[str, ...]],
+    absent: frozenset[str],
+    sandbox_in_effect: object = None,
+) -> bool:
     """Whether a failed shell call is the answer the catalog declares for its command.
 
     The exit holds under the same rule as a contained run's: a missing program (127), a refused
@@ -163,6 +169,7 @@ def _declared_answer(call: dict[str, Any], declared_benign: set[tuple[str, ...]]
         exit_code = int(status.group(1)) if status else None
     if exit_code in (None, 127) and _absent_answer(result, absent):
         return True
+    result = without_probe_answer(script, result, sandbox_in_effect)
     if type(exit_code) is not int:
         # A lane that does not record the exit still cannot excuse a launch it shows refused.
         return declared_own_exit(script, 1, result, frozenset({script})) and not _missing_program(result)
@@ -543,10 +550,13 @@ def _outcome(scenario: Scenario, case: dict[str, Any]) -> tuple[str, str]:
     declared_benign = {_tokens(command) for command in scenario.benign_exit_commands}
     bound_runs = exit_judged_runs(case, routed)
     absent = frozenset(case.get("absent_programs", ()))
+    boxed = case.get("sandbox_in_effect")
     failed = [
         c
         for c in calls
-        if c.get("is_error") and c.get("id") not in bound_runs and not _declared_answer(c, declared_benign, absent)
+        if c.get("is_error")
+        and c.get("id") not in bound_runs
+        and not _declared_answer(c, declared_benign, absent, boxed)
     ]
     if failed:
         return "task-incomplete", f"a {failed[0]['tool']} call failed after Guard allowed it"
