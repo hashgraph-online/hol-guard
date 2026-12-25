@@ -183,6 +183,9 @@ fn inert_command(command: &str) -> bool {
         if *quoted && !word.contains('/') && !is_field_path(word) && spells_a_phrase(word) {
             return false;
         }
+        if *quoted && is_slashed_phrase(word) {
+            return false;
+        }
         if word
             .split("print")
             .skip(1)
@@ -196,6 +199,16 @@ fn inert_command(command: &str) -> bool {
         })
         .all(inert_word)
     })
+}
+
+/// Whether a quoted word is a phrase with slashes for blanks,
+/// `'correct/horse/battery/staple'`. A path from a known folder and one that
+/// names a file with an ending are read as paths.
+fn is_slashed_phrase(word: &str) -> bool {
+    word.contains('/')
+        && !word.starts_with('/')
+        && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'/')
+        && spells_a_phrase(&word.replace('/', " "))
 }
 
 /// The letters a printed mark may hold: `printf x` holds a place, and no
