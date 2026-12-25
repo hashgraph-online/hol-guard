@@ -128556,7 +128556,7 @@
       },
       "expect": "allow",
       "state": "none",
-      "page": "local-dev"
+      "page": "local-preview"
     },
     {
       "id": "browser-computer-use-left-click",
