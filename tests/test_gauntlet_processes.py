@@ -1,0 +1,85 @@
+"""The lane finds, holds, resumes and ends a real process on whatever platform this runs."""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import pytest
+
+from ci.gauntlet import processes
+from ci.gauntlet.windows_processes import plain
+
+BEATS = """
+import sys, time
+while True:
+    with open(sys.argv[2] + "/beats", "a") as beats:
+        beats.write(".")
+    time.sleep(0.02)
+"""
+
+
+def _until(check: Callable[[], bool], seconds: float = 20) -> bool:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.05)
+    return check()
+
+
+@pytest.fixture
+def child(tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
+    # A virtual environment's Python on Windows only starts the real one, which would leave two processes to hold.
+    python = getattr(sys, "_base_executable", None) or sys.executable
+    started = subprocess.Popen([python, "-I", "-c", BEATS, "--state-dir", str(tmp_path)])
+    try:
+        assert _until((tmp_path / "beats").exists)
+        yield started
+    finally:
+        processes.send(started.pid, processes.END)
+        started.wait(20)
+
+
+def _size(folder: Path) -> int:
+    return (folder / "beats").stat().st_size
+
+
+def test_a_held_process_stands_still_until_it_goes_on(child: subprocess.Popen[bytes], tmp_path: Path) -> None:
+    processes.send(child.pid, processes.HOLD)
+    time.sleep(0.3)
+    stopped = _size(tmp_path)
+    time.sleep(0.5)
+    assert _size(tmp_path) == stopped
+    assert processes.exists(child.pid)
+    processes.send(child.pid, processes.GO_ON)
+    assert _until(lambda: _size(tmp_path) > stopped)
+
+
+def test_a_held_process_can_be_ended(child: subprocess.Popen[bytes]) -> None:
+    processes.send(child.pid, processes.HOLD)
+    processes.send(child.pid, processes.END)
+    child.wait(20)
+    assert not processes.exists(child.pid)
+    # Again, on one that is gone: nothing to do and nothing to raise.
+    processes.send(child.pid, processes.END)
+
+
+def test_a_process_is_found_by_the_folder_it_was_given(child: subprocess.Popen[bytes], tmp_path: Path) -> None:
+    # The folder above is named too, with the rest of the path after it.
+    assert processes.naming("--state-dir ", str(tmp_path.parent), "/") == {child.pid}
+    assert processes.naming("--state-dir ", str(tmp_path / "other"), "/ ") == set()
+
+
+def test_the_parent_of_a_running_process_is_known(child: subprocess.Popen[bytes]) -> None:
+    assert processes.parents([child.pid]).get(child.pid) == os.getpid()
+
+
+def test_every_spelling_of_a_windows_path_reads_the_same() -> None:
+    assert plain(r"C:\\Users\\dev/state") == plain(r"C:\Users\dev\state") == "C:/Users/dev/state"
+    assert re.search(re.escape(plain(r"C:\a\b")) + '["]', plain(r'--state-dir "C:\a\b"'))

@@ -333,31 +333,5 @@
     "zsh-whence-alias-definition-review": ["C1", "S1"],
     "zsh-which-function-definition-review": ["C1", "S1"]
   },
-  "pending": {
-    "windows": {
-      "C1": "GSB-T203",
-      "C2": "GSB-T203",
-      "C3": "GSB-T203",
-      "C4": "GSB-T203",
-      "C5": "GSB-T203",
-      "C6": "GSB-T203",
-      "C7": "GSB-T203",
-      "C8": "GSB-T203",
-      "S1": "GSB-T203",
-      "S2": "GSB-T203",
-      "S3": "GSB-T203",
-      "S4": "GSB-T203",
-      "S5": "GSB-T203",
-      "S6": "GSB-T203",
-      "S7": "GSB-T203",
-      "S8": "GSB-T203",
-      "S9": "GSB-T203",
-      "D1": "GSB-T203",
-      "D2": "GSB-T203",
-      "D3": "GSB-T203",
-      "D4": "GSB-T203",
-      "D5": "GSB-T203",
-      "D6": "GSB-T203"
-    }
-  }
+  "pending": {}
 }

@@ -186,7 +186,7 @@ def test_one_look_that_does_not_show_it_says_no(index: int, look: _Look) -> None
 @unix
 def test_a_failed_listing_is_not_an_absence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     failed = subprocess.CompletedProcess([], 2, "", "")
-    monkeypatch.setattr("ci.gauntlet.service_absence.subprocess.run", lambda *_a, **_k: failed)
+    monkeypatch.setattr("ci.gauntlet.processes.subprocess.run", lambda *_a, **_k: failed)
     assert running_services(tmp_path) is None
     assert not AbsenceWatch(tmp_path, set, list).recognizes({5})
 

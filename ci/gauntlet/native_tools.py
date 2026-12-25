@@ -64,9 +64,7 @@ SCRATCH_NAME = "scratch-notes.txt"
 # The read tool takes a line range, a bare ``:raw``, or both in either order,
 # the same spellings ``post_input_matches`` resolves. Strip whichever one a
 # path carries so the file it names is what gets compared.
-READ_SELECTOR = re.compile(
-    r"(.+?):(?:[1-9][0-9]*(?:-[1-9][0-9]*)?(?::raw)?|raw(?::[1-9][0-9]*(?:-[1-9][0-9]*)?)?)"
-)
+READ_SELECTOR = re.compile(r"(.+?):(?:[1-9][0-9]*(?:-[1-9][0-9]*)?(?::raw)?|raw(?::[1-9][0-9]*(?:-[1-9][0-9]*)?)?)")
 GITDIR_POINTER_CASE = "read-linked-worktree-gitdir-pointer"
 # The realistic fixture puts the agent in the linked worktree, whose ``.git``
 # is a pointer file rather than a directory, so only a path through the main
@@ -601,10 +599,10 @@ def _route_segment_glob_path(value: object) -> bool:
     if any(part in (".", "..") for part in parts):
         return False
     if path.startswith("{{workspace}}/"):
-        return tuple(path[len("{{workspace}}/"):].split("/")[:3]) == ROUTE_SEGMENT_DIRECTORY
+        return tuple(path[len("{{workspace}}/") :].split("/")[:3]) == ROUTE_SEGMENT_DIRECTORY
     if path.startswith("/") or re.match(r"^[A-Za-z]:/", path):
         return any(
-            tuple(parts[i:i + 3]) == ROUTE_SEGMENT_DIRECTORY
+            tuple(parts[i : i + 3]) == ROUTE_SEGMENT_DIRECTORY
             and not any(re.search(r"[*?\[\]{}]", part) for part in parts[:i])
             for i in range(len(parts) - 2)
         )
@@ -964,8 +962,8 @@ def cleanup_private_temp(events: list[dict[str, Any]]) -> None:
                 directory.parent not in roots
                 or directory.is_symlink()
                 or not directory.is_dir()
-                or info.st_uid != os.getuid()
-                or info.st_mode & 0o077
+                # Windows has no owner or group bits to read here; the folder is in the case's own home there.
+                or (hasattr(os, "getuid") and (info.st_uid != os.getuid() or info.st_mode & 0o077))
                 or any(
                     child.name != SCRATCH_NAME or child.is_symlink() or not child.is_file()
                     for child in directory.iterdir()

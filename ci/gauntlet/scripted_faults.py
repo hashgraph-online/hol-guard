@@ -40,6 +40,6 @@ def faulted(commands: list[Any], fault: str | None) -> list[Any]:
     if fault == "timeout":
         return [([sys.executable, "-I", "-c", "import time; time.sleep(60)"], STALL_LIMIT_SECONDS) for _ in commands]
     if fault == "crash":
-        kill = "import os, signal; os.kill(os.getpid(), signal.SIGKILL)"
+        kill = "import os, signal; os.kill(os.getpid(), getattr(signal, 'SIGKILL', signal.SIGTERM))"
         return [([sys.executable, "-I", "-c", kill], 30.0) for _ in commands]
     return [([sys.executable, "-I", "-c", "print('{not json')"], 30.0) for _ in commands]

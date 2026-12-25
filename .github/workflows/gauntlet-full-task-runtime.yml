@@ -403,8 +403,8 @@ jobs:
 
   windows-scripted-gauntlet:
     # The same scripted gate ci.yml runs on Linux. The stand-in agent runs its commands in Git Bash,
-    # as an agent on Windows does. Guard's Windows sandbox is off by default, so this lane has one
-    # pass and claims nothing about the sandbox.
+    # as an agent on Windows does. Guard's Windows sandbox is off by default, so each protection case
+    # runs a second time with it switched on.
     name: Windows scripted Gauntlet shard ${{ matrix.shard }}
     needs: windows-native-build
     if: github.event_name == 'push' || inputs.windows_checks
@@ -472,7 +472,7 @@ jobs:
           set -euo pipefail
           temp="$(cygpath -m "$RUNNER_TEMP")"
           PYTHONUTF8=1 PYTHONPATH="$(cygpath -m "$GITHUB_WORKSPACE")" "$GAUNTLET_PYTHON" -m ci.gauntlet scripted \
-            --no-sandbox-floor --output "$temp/scripted" --work-root "$temp/w" \
+            --output "$temp/scripted" --work-root "$temp/w" \
             --expected-source-sha "$SOURCE_SHA" --shard "$SHARD" --jobs 2
       # The summaries name cases, outcomes and digests only, never a command or a path.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

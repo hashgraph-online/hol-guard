@@ -44,6 +44,8 @@ import threading
 import time
 from pathlib import Path
 
+from .private_files import new_private_file
+
 CLUSTER_READ_CASE = "broker-cluster-api-read"
 CLUSTER_HELD_CASE = "broker-cluster-api-delete-held"
 DATABASE_READ_CASE = "broker-database-read"
@@ -365,7 +367,7 @@ def stop_stand_in(home: Path) -> None:
 
 def _private(path: Path, text: str) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    descriptor = new_private_file(path)
     with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
 

@@ -237,8 +237,9 @@ runner: it may pass or leave its task unfinished, and any other result fails. A 
 carry the marker. The `gauntlet-scripted` CI job runs the gate on Linux with bubblewrap in twelve shards, against the
 pull request's sealed wheel. The `macos-scripted-gauntlet` job in the nightly native workflow runs
 it on macOS with Seatbelt, in eight shards, against that night's sealed arm64 wheel. The release pull request
-runs it on macOS too, in 24 shards, from `gauntlet-full-task-runtime.yml`; other pull requests do not. All of them upload
-each shard's `summary.json`, which names cases, outcomes and digests only.
+runs it on macOS too, in 24 shards, from `gauntlet-full-task-runtime.yml`; other pull requests do not. The same
+workflow runs it on Windows x64 in 20 shards against a wheel it builds there. Those cases run their commands in Git
+Bash. The sandbox on Windows is off by default; the sandbox floor pass switches it on. All of them upload each shard's `summary.json`, which names cases, outcomes and digests only.
 
 `gauntlet-scripted` and `gauntlet-box-overhead` run only on this repository's release pull request, where
 `hol-guard / required` needs both to succeed, and on manual dispatch. They are skipped on ordinary pull
@@ -281,7 +282,7 @@ claude-code and codex judges read what the hook worker saw, so those lanes keep 
 
 ## Install the test inputs
 
-Use a dedicated disposable machine or isolated development environment. The runner is currently POSIX-only. Linux results do not qualify macOS-specific containment or Windows behavior.
+Use a dedicated disposable machine or isolated development environment. The live runner is currently POSIX-only; the scripted driver also runs on Windows, where it needs Git Bash. Linux results do not qualify macOS-specific containment or Windows behavior.
 
 1. Check out the exact candidate or its exact GitHub test-merge commit. Keep the checkout clean.
 2. Install that build's **native wheel**, not an editable source package or a wheel from an older commit. The native-wheel CI artifact includes the platform wheel. Validate its artifact digest and source identity before installing it.

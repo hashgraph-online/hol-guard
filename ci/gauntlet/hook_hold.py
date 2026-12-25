@@ -8,13 +8,12 @@ at the service records and at the hook that was hit, which takes next to no time
 
 from __future__ import annotations
 
-import os
-import signal
 import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import processes
 from .hook_fault_cases import HookHunt
 
 _LOOK_SECONDS = 0.005
@@ -44,7 +43,7 @@ class SteadyHookHunt(HookHunt):
         while not self._over.wait(_LOOK_SECONDS):
             with self._lock:
                 # While the hook that was hit is still there, the service goes on, as in ``HookHunt``.
-                if self._held or self._struck is None or not _exists(self._struck):
+                if self._held or self._struck is None or not processes.exists(self._struck):
                     self._hold()
 
     def _strike(self, pid: int) -> None:
@@ -63,15 +62,5 @@ class SteadyHookHunt(HookHunt):
 
 def steady_hunt(guard_home: Path, *, kill: bool) -> tuple[Callable[[], dict[str, Any]], Callable[[], dict[str, Any]]]:
     """What to do at the pause and after the session, to end or to stall the next two hooks."""
-    hunt = SteadyHookHunt(guard_home, signal.SIGKILL if kill else signal.SIGSTOP)
+    hunt = SteadyHookHunt(guard_home, processes.END if kill else processes.HOLD)
     return hunt.start, hunt.finish
-
-
-def _exists(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True

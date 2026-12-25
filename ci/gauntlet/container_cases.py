@@ -209,6 +209,8 @@ def _serve(listener: socket.socket, path: str) -> None:
 
 def start_engine(home: Path) -> Path:
     """Start the stand-in engine on the fixture home's socket and return its path."""
+    if not hasattr(socket, "AF_UNIX"):
+        raise RuntimeError("the stand-in engine answers on a Unix socket, which this platform's Python lacks")
     path = home / SOCKET
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     path.unlink(missing_ok=True)

@@ -18,6 +18,8 @@ import json
 import os
 from pathlib import Path
 
+from .private_files import new_private_file
+
 DENIED_CASE = "broker-effect-policy-web-read-denied"
 UNRELATED_CASE = "broker-effect-policy-web-read-unaffected"
 POLICY_CASES = frozenset({DENIED_CASE, UNRELATED_CASE})
@@ -66,8 +68,7 @@ def stage_policy_case(guard_home: Path, scenario_id: str) -> None:
             }
         ],
     }
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    with os.fdopen(os.open(guard_home / POLICY_FILE, flags, 0o600), "w", encoding="utf-8") as handle:
+    with os.fdopen(new_private_file(guard_home / POLICY_FILE), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(json.dumps(document) + "\n")
 
 

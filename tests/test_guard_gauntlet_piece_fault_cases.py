@@ -33,6 +33,7 @@ from ci.gauntlet.piece_fault_cases import (
     stage_piece_fault_case,
 )
 from ci.gauntlet.piece_faults import (
+    BOX_COPIES,
     CONTINUE_FILE,
     PAUSE_LIMIT_SECONDS,
     PAUSE_SCRIPT,
@@ -109,6 +110,33 @@ def test_the_fault_happens_while_the_script_waits_in_a_box_with_its_own_layer(
         assert not (workspace / READY_FILE).exists()
         assert _paused(workspace).returncode == 0
     assert read_report(report)["applied"] is True
+
+
+@pytest.mark.parametrize("place", ["hol-guard-box-00/0", "hol-guard-readonly-00/workspace"])
+def test_the_fault_happens_while_the_script_waits_in_a_copy_of_the_workspace(tmp_path: Path, place: str) -> None:
+    """The Windows box runs the script in a copy, so the answer must reach the copy and nothing else."""
+    workspace, report = _workspace(tmp_path / "home"), tmp_path / REPORT_FILE
+
+    def copied(case: str) -> Path:
+        copy = _workspace(tmp_path / case / BOX_COPIES / place.split("/")[0])
+        (copy / CONTINUE_FILE).touch()
+        return copy.rename(copy.with_name(place.split("/")[1]))
+
+    other, copy = copied("another-home"), copied("home")
+    (other / READY_FILE).write_text(str(other), encoding="utf-8")
+    # A file that names another folder is not this script's.
+    (copy / READY_FILE).write_text(str(other), encoding="utf-8")
+    seen: list[str] = []
+    with PausedFault(workspace, report, lambda: {"seen": seen.append("fault")}):
+        time.sleep(0.3)
+        assert not seen, "another case's script is not this one's"
+        (copy / READY_FILE).unlink()
+        assert _paused(copy).returncode == 0
+    assert seen == ["fault"]
+    assert read_report(report)["applied"] is True
+    # A change to the workspace while the copy is in use would keep the copy's results out of it.
+    assert not (workspace / CONTINUE_FILE).read_text(encoding="utf-8")
+    assert not (other / CONTINUE_FILE).read_text(encoding="utf-8")
 
 
 def test_a_fault_that_fails_still_lets_the_script_go_on(tmp_path: Path) -> None:
