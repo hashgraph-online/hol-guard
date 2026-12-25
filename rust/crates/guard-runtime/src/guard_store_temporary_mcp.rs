@@ -11,6 +11,7 @@
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
+use crate::browser_delegated_task::intent_category;
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::browser_grant_scope::is_current_driver;
 use crate::browser_own_gate::{gate_selector, in_own_browser, GATE_FIELD, OPEN};
@@ -27,7 +28,6 @@ use crate::guard_store_approval_reads::{payloads, COLUMNS};
 use crate::guard_store_args::Args;
 use crate::guard_store_db::{exec, query_all, value_error, StoreResult};
 use crate::guard_store_policy_upsert::upsert_policy;
-use crate::mcp_tool_policy_grants::category_for;
 use crate::policy_store::PolicySnapshotStore;
 
 /// A temporary grant resolves its request the way the dashboard resolves an
@@ -299,7 +299,7 @@ fn eligibility(intent: &Value) -> Option<(&str, &'static str, GrantTier)> {
     };
     let server = text("mcp_server_identity_hash")?;
     text("mcp_server_name")?;
-    let category = category_for(text("intent")?)?;
+    let category = intent_category(intent.as_object()?)?;
     // The stored risk categories are compared as they were written: only the
     // fields above are stripped on the way in.
     let risks: Vec<&str> = intent

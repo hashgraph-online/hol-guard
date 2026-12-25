@@ -1,7 +1,7 @@
 //! The clean end of a browser session (BPN-T098).
 //!
 //! When a relay's driver has gone, Guard has closed the protocol relay and stopped the browser it
-//! started, whose throwaway profile and debugging port go with it (`mcp_relay_browser_managed.rs`).
+//! started, whose throwaway profile and debugging pipe go with it (`mcp_relay_browser_managed.rs`).
 //! What is left in the store is what the user allowed for that session only, its row on the live
 //! strip, and its pairing with the harness session it served. That harness session has a name of its
 //! own, under which the hook lists it and saves a session-only answer, so what is left under that

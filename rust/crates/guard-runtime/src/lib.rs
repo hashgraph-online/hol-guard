@@ -124,6 +124,7 @@ mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
 mod browser_debug_ports;
+mod browser_delegated_task;
 mod browser_doctor;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
@@ -150,6 +151,8 @@ mod browser_live;
 mod browser_live_routes;
 mod browser_memory_routes;
 mod browser_open;
+#[cfg(test)]
+mod browser_outbound_tests;
 mod browser_own_gate;
 mod browser_page_scope;
 mod browser_prompt_counts;

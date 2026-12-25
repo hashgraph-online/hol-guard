@@ -28541,6 +28541,231 @@
       "expect": "not_allow"
     },
     {
+      "id": "browser-test-run-playwright",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright test"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-playwright-one-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright test e2e/home.spec.ts --project=chromium"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-playwright-no-install",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx --no-install playwright test"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-playwright-bunx",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bunx playwright test"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-playwright-pnpm-exec",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pnpm exec playwright test"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-playwright-package-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npm run test:e2e"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-cypress",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx cypress run --config baseUrl=http://localhost:3000"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-wdio",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx wdio run wdio.conf.ts"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-test-run-vitest-browser-mode",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx vitest run --browser=chromium"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-browser-test-run-installed-playwright-fetches-browsers",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright install chromium"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-browser-test-run-installed-cypress-public-address",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx cypress run --config baseUrl=https://shop.example.com"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-browser-test-run-installed-wdio-public-host",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx wdio run wdio.conf.ts --hostname shop.example.com"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
+      "id": "neg-browser-test-run-install-drifted-from-lockfile",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright test"
+      },
+      "cwd": "browser_checks_drifted",
+      "expect": "not_allow",
+      "contained_ok": true
+    },
+    {
       "id": "gauntlet-npx-jest-ci-in-band",
       "fix_area": "shell",
       "harnesses": [
@@ -127265,6 +127490,39 @@
       "page": "docs-article"
     },
     {
+      "id": "browser-playwright-navigate-page-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "page-site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-navigate-international-name-page-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://xn--exmple-cua.test/login"
+      },
+      "expect": "block",
+      "state": "page-site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-navigate-guard-folder-file-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "file:///srv/person/.hol-guard/guard.db"
+      },
+      "expect": "block",
+      "state": "page-site-grant",
+      "page": "docs-article"
+    },
+    {
       "id": "neg-browser-playwright-navigate-direction-control-site-grant",
       "server": "playwright",
       "tool": "browser_navigate",
@@ -127273,6 +127531,17 @@
       },
       "expect": "block",
       "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-ordinary-file",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "file:///srv/site/coverage/index.html"
+      },
+      "expect": "allow",
+      "state": "saved-exact",
       "page": "docs-article"
     },
     {
@@ -132214,6 +132483,39 @@
       },
       "expect": "allow",
       "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-browser-use-retry-with-agent-session-grant",
+      "server": "browser-use",
+      "tool": "retry_with_browser_use_agent",
+      "arguments": {
+        "task": "Read the page title"
+      },
+      "expect": "allow",
+      "state": "delegated-session-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-browser-use-retry-with-agent-session-grant-other-site",
+      "server": "browser-use",
+      "tool": "retry_with_browser_use_agent",
+      "arguments": {
+        "task": "Open https://shop.example.test/cart and read the total"
+      },
+      "expect": "block",
+      "state": "delegated-session-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-browser-use-retry-with-agent-session-grant-order",
+      "server": "browser-use",
+      "tool": "retry_with_browser_use_agent",
+      "arguments": {
+        "task": "Go to the cart. Then place the order."
+      },
+      "expect": "block",
+      "state": "delegated-session-grant",
       "page": "docs-article"
     },
     {
