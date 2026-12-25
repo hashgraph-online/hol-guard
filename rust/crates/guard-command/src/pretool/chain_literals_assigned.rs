@@ -272,7 +272,7 @@ fn inline_span(
             masked,
             spans,
             assignment.value_end,
-            super::git_value::stand_in(&assignment.body).is_some(),
+            super::git_value::only_a_commit(&assignment.body),
         )
     {
         return None;

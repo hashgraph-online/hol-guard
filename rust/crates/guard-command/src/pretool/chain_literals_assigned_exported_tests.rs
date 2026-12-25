@@ -26,7 +26,12 @@ fn a_capitalised_name_is_kept_for_programs_that_only_read() {
 
 #[test]
 fn a_kept_commit_may_reach_a_git_read_that_starts_the_repositorys_programs() {
-    for lookup in ["git merge-base HEAD main", "git rev-parse HEAD"] {
+    for lookup in [
+        "git merge-base HEAD main",
+        "git rev-parse HEAD~1",
+        "git rev-parse 'HEAD^{commit}'",
+        "git rev-parse --short main",
+    ] {
         for later in [
             "git diff $B",
             "git diff $B..HEAD --stat",
@@ -46,6 +51,9 @@ fn a_kept_commit_may_reach_a_git_read_that_starts_the_repositorys_programs() {
         "cat notes",
         "git config user.name",
         "git log -3 --format=%h",
+        // Printed back as typed when no ref has the name.
+        "git rev-parse sh",
+        "git rev-parse 'tools/run^{commit}'",
     ] {
         assert!(!read(&format!("B=$({kept}); git diff $B")), "{kept}");
     }

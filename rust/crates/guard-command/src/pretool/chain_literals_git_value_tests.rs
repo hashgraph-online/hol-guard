@@ -149,6 +149,9 @@ fn a_literal_path_after_a_colon_names_a_file_of_the_commit() {
         "git -C lib show $(git rev-parse HEAD):a.md",
         "git cat-file -p $(git rev-parse HEAD):a.md",
         "git diff $(git rev-parse HEAD):a.md a.md",
+        "git \"show\" $(git rev-parse HEAD):a.md",
+        "git -C \"my lib\" show $(git rev-parse HEAD):a.md",
+        "git diff $(git rev-parse HEAD~1):a.md $(git rev-parse HEAD):a.md",
     ] {
         assert!(file_of_a_commit(command), "{command}");
     }
@@ -158,6 +161,9 @@ fn a_literal_path_after_a_colon_names_a_file_of_the_commit() {
         "git fetch origin $(git rev-parse HEAD):main",
         "git checkout $(git rev-parse HEAD):main",
         "cat $(git rev-parse HEAD):a.md",
+        // The words ahead are read as the shell reads them.
+        "git -C \"my show\" push origin $(git rev-parse HEAD):main",
+        "git -C $(echo x show ) push origin $(git rev-parse HEAD):main",
         // The lookup or the path is not a whole part of the word.
         "git show x$(git rev-parse HEAD):a.md",
         "git show HEAD:$(git rev-parse HEAD):a.md",

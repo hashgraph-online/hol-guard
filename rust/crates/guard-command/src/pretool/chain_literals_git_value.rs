@@ -69,6 +69,21 @@ pub(super) fn stand_in(body: &str) -> Option<&'static str> {
     printed.then_some(COMMIT_VALUE)
 }
 
+/// Whether the lookup prints a hash, a word spelled from `HEAD`, or nothing.
+/// `git rev-parse NAME` prints `NAME` itself when no ref has it, and that word
+/// could be the name of a program.
+pub(super) fn only_a_commit(body: &str) -> bool {
+    stand_in(body).is_some()
+        && match body
+            .split(' ')
+            .filter(|word| !word.is_empty())
+            .collect::<Vec<_>>()[..]
+        {
+            ["git", "rev-parse", operand] => head_relative(peeled(operand).unwrap_or(operand)),
+            _ => true,
+        }
+}
+
 /// The word a bare `git rev-parse` lookup prints when it cannot resolve its
 /// operand: the operand itself, after the shell has removed the quotes
 /// around a peeled `'REV^{}'`. `None` for a lookup that prints a hash or
@@ -291,16 +306,36 @@ pub(super) fn names_a_file(
         && chars.get(after).is_none_or(|&next| {
             next.is_ascii_whitespace() || matches!(next, ';' | '|' | '&' | ')' | '>')
         })
-        && command_before(chars, spans, start).is_some_and(|segment| {
-            let words: Vec<String> = segment
-                .split_ascii_whitespace()
-                .map(str::to_owned)
-                .collect();
+        && words_before(chars, spans, word_start.unwrap_or(start)).is_some_and(|words| {
             words.split_first().is_some_and(|(program, arguments)| {
                 program == "git"
                     && crate::command_compatibility::git_prints_a_named_object(arguments)
             })
         })
+}
+
+/// The words of the command ahead of the word at `word_start`, as the shell
+/// reads them. An earlier lookup counts as one plain word, whatever it holds.
+fn words_before(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    word_start: usize,
+) -> Option<Vec<String>> {
+    let segment = command_before(chars, spans, word_start)?;
+    let begins = word_start - segment.chars().count();
+    let text: String = (begins..word_start)
+        .filter_map(|at| {
+            match spans
+                .iter()
+                .find(|span| (span.start..span.end).contains(&at))
+            {
+                Some(span) if span.start == at => Some('x'),
+                Some(_) => None,
+                None => Some(chars[at]),
+            }
+        })
+        .collect();
+    crate::parser_segments::shell_tokens_preserving_redirects(&text).ok()
 }
 
 fn body_character(character: char) -> bool {
