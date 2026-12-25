@@ -8,11 +8,19 @@ export const RETRIES_BEFORE_HELP = 3;
 /** A try that has not answered by now counts as failed, so one hung request never stops the loop. */
 const TRY_TIMEOUT_MS = 10_000;
 
+/** The work may still be running, unlike after any other failure. */
+export class DeadlineError extends Error {
+  constructor() {
+    super("Guard did not answer in time.");
+    this.name = "DeadlineError";
+  }
+}
+
 /** Fails once `ms` have passed. The work itself goes on, so a late answer must still be checked for age. */
 export async function withDeadline<T>(work: Promise<T>, ms = TRY_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
+    timer = setTimeout(() => reject(new DeadlineError()), ms);
   });
   try {
     return await Promise.race([work, deadline]);

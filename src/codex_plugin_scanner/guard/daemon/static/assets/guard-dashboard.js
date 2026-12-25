@@ -42689,10 +42689,16 @@ function useShownRequestCheck(requestId) {
 const RETRY_DELAYS_SECONDS = [2, 4, 8, 10];
 const RETRIES_BEFORE_HELP = 3;
 const TRY_TIMEOUT_MS = 1e4;
+class DeadlineError extends Error {
+  constructor() {
+    super("Guard did not answer in time.");
+    this.name = "DeadlineError";
+  }
+}
 async function withDeadline(work, ms = TRY_TIMEOUT_MS) {
   let timer;
   const deadline = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
+    timer = setTimeout(() => reject(new DeadlineError()), ms);
   });
   try {
     return await Promise.race([work, deadline]);
@@ -46873,6 +46879,7 @@ async function repairUntilSettled(input) {
   try {
     quick = await repairProtection();
   } catch (error) {
+    if (error instanceof DeadlineError) throw error;
     failure2 = error;
   }
   if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick;

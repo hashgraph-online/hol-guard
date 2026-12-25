@@ -10,7 +10,7 @@ import {
   RECHECK_UNAVAILABLE_SIGNATURE,
   type ProtectionRepairResult,
 } from "./protection-repair-flow";
-import { withDeadline } from "./use-automatic-retry";
+import { DeadlineError, withDeadline } from "./use-automatic-retry";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 
 /** How long a problem must stay the same before Guard repairs it, so a normal restart settles first. */
@@ -166,6 +166,8 @@ export async function repairUntilSettled(input: {
   try {
     quick = await repairProtection();
   } catch (error: unknown) {
+    // It may still be running, and two repairs must not run at once.
+    if (error instanceof DeadlineError) throw error;
     failure = error;
   }
   if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick;

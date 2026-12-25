@@ -120,11 +120,17 @@ await assert.rejects(repairUntilSettled({
   repairProtection: async () => { throw left; },
   runFullRepair: () => new Promise(() => undefined),
 }), left, "a full repair that never answers still ends, so the page offers its next step");
+let fullRepairsStarted = 0;
 await assert.rejects(repairUntilSettled({
-  mayRunFullRepair: false,
+  mayRunFullRepair: true,
   stepLimitMs: 5,
   repairProtection: () => new Promise(() => undefined),
+  runFullRepair: async () => {
+    fullRepairsStarted += 1;
+    return healthyReport;
+  },
 }), /did not answer in time/);
+assert.equal(fullRepairsStarted, 0, "a quick repair that may still be running never overlaps with a full one");
 
 const gated = run({ protection: [left], mayRunFullRepair: false });
 await assert.rejects(gated.done, left);
