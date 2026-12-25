@@ -24,7 +24,8 @@ export function CatalogExtensionDetail(props: Omit<ComponentProps<typeof Protect
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    setState({ kind: "loading", key });
+    // The error card runs the automatic retries, so it stays up while its own retry reads.
+    setState((current) => (current.kind === "error" && current.key === key ? current : { kind: "loading", key }));
     readModel.detail(summary.extension_id).then(
       (extension) => { if (!cancelled) setState({ kind: "ready", key, extension }); },
       (error: unknown) => {
@@ -46,7 +47,7 @@ export function CatalogExtensionDetail(props: Omit<ComponentProps<typeof Protect
 
   if (state.key !== key || state.kind === "loading") return <ExtensionsLoadingState label="Loading extension" />;
   if (state.kind === "error") {
-    return <ExtensionsLoadError title="Extension details unavailable" detail={state.message} onRetry={() => { void retry(); }} />;
+    return <ExtensionsLoadError title="Extension details unavailable" detail={state.message} onRetry={retry} />;
   }
   return <ProtectionModuleDetail {...detailProps} extension={state.extension} />;
 }

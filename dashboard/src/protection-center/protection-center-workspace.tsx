@@ -119,9 +119,9 @@ export function ProtectionCenterWorkspace(props: {
   const localClis = useLocalCliCatalog();
   const startLoad = useCallback((): Promise<EffectiveExtensionControls | null> => {
     const request = (async (): Promise<EffectiveExtensionControls | null> => {
-      // Keep the already-rendered protection data mounted while a refresh is in
-      // flight so an applied change's confirmation toast survives the reload.
-      setState((current) => (current.kind === "ready" ? current : { kind: "loading" }));
+      // Whatever is on screen stays mounted while a read is in flight: loaded data,
+      // so an applied change's confirmation toast survives the reload, and the
+      // error card, which runs the automatic retries.
       try {
         const { catalog: fresh, effective, consistent } = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
         // An unchanged catalog keeps its model (and loaded details); effective state always refreshes.
@@ -224,8 +224,8 @@ export function ProtectionCenterWorkspace(props: {
     openLocalCliDetail(cliId);
   }, [localClis.load, openLocalCliDetail]);
 
-  const retryLocalClis = useCallback(() => { void localClis.load(); }, [localClis.load]);
-  const retryLoad = useCallback(() => { void load(); }, [load]);
+  const retryLocalClis = useCallback(() => localClis.load(), [localClis.load]);
+  const retryLoad = useCallback(() => load(), [load]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     const request = (async () => {

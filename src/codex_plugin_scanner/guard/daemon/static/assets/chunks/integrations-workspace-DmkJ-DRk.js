@@ -1,4 +1,4 @@
-import { j as jsxRuntimeExports, e$ as fetchBrowserProtectionApi, cB as guardAwareHref, ff as loadCurrentDashboardBuild, fg as isProviderId, fh as DASHBOARD_LOCATION_EVENT, r as reactExports, fi as parseDiscoveryProjection, fj as joinDiscoveryPlacements, i as HiMiniArrowPath, fk as ProviderIntegrationApiError, fl as safeHttpsUrl, fm as previewProviderConnect, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, A as ActionButton, fn as connectProvider, c3 as HiMiniArrowTopRightOnSquare, fo as undoProviderQuiet, fp as sponsoredProviderIds, fq as joinProviderPlacements, fr as fetchProviderDetail, eM as fetchDiscoveryPlacements, fs as fetchProviderList, aE as HiMiniShieldCheck, a5 as HiMiniChevronRight, eq as sponsoredCardLabel, cn as HiMiniArrowLeft, ft as HiMiniCheckBadge } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, e$ as fetchBrowserProtectionApi, cB as guardAwareHref, ff as loadCurrentDashboardBuild, fg as isProviderId, fh as DASHBOARD_LOCATION_EVENT, r as reactExports, fi as parseDiscoveryProjection, fj as joinDiscoveryPlacements, i as HiMiniArrowPath, fk as guardIsUnreachable, ay as ServiceRecoveryPanel, fl as useAutomaticRetry, fm as ProviderIntegrationApiError, fn as safeHttpsUrl, fo as previewProviderConnect, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, A as ActionButton, fp as connectProvider, c3 as HiMiniArrowTopRightOnSquare, fq as undoProviderQuiet, fr as sponsoredProviderIds, fs as joinProviderPlacements, ft as fetchProviderDetail, eM as fetchDiscoveryPlacements, fu as fetchProviderList, aE as HiMiniShieldCheck, a5 as HiMiniChevronRight, eq as sponsoredCardLabel, cn as HiMiniArrowLeft, fv as HiMiniCheckBadge } from "../guard-dashboard.js";
 const PULSE_SITE_URL = "https://pulse.yanez.ai/?referrer_id=holguard";
 const PULSE_LABEL_CLASS = "text-xs font-semibold uppercase tracking-[0.18em] text-slate-500";
 const PULSE_INPUT_CLASS = "mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-dark focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
@@ -810,10 +810,23 @@ function ExtensionsLoadingState(props) {
   ] }) });
 }
 function ExtensionsLoadError(props) {
+  const { onRetry } = props;
+  if (guardIsUnreachable(props.detail)) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-load-error", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceRecoveryPanel, { onRetryConnection: async () => {
+      await onRetry();
+    } }) });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadErrorCard, { ...props });
+}
+function ExtensionsLoadErrorCard(props) {
+  const { onRetry } = props;
+  const retry = useAutomaticRetry(async () => {
+    await onRetry();
+  });
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-load-error", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `${EXTENSION_PANEL_CLASS} guard-extensions-tone-danger`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-xl font-semibold text-red-950", children: props.title }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: props.detail }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-xs font-medium text-red-900", children: "Local protection continues on this device." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-xs font-medium text-red-900", children: "Local protection continues on this device. This page keeps trying on its own." }),
     props.reference ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 text-xs text-red-900", children: [
       "Reference: ",
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono break-all", children: props.reference })
@@ -822,7 +835,7 @@ function ExtensionsLoadError(props) {
       "button",
       {
         type: "button",
-        onClick: props.onRetry,
+        onClick: retry.tryNow,
         className: "mt-4 min-h-11 rounded-xl bg-red-800 px-4 text-sm font-semibold text-white",
         children: "Try again"
       }
@@ -1425,14 +1438,14 @@ function ProviderDetailView(props) {
   ] });
 }
 function ProviderListPanel() {
-  const [state, retry] = useLoad(fetchProviderList);
+  const [state, , refresh] = useLoad(fetchProviderList);
   const feed = useDiscoveryFeed(true, fetchDiscoveryPlacements);
   const placements = feed.status === "ready" ? feed.projection?.snapshot.placements ?? [] : [];
   const providers = state.kind === "ready" ? state.value : [];
   const sponsored = reactExports.useMemo(() => sponsoredProviderIds(joinProviderPlacements(placements, providers, Date.now())), [placements, providers]);
   if (state.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading providers" });
   if (state.kind === "error") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Providers unavailable", detail: providerErrorMessage(state.code), onRetry: retry });
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Providers unavailable", detail: providerErrorMessage(state.code), onRetry: refresh });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderListView, { providers: state.value, sponsoredIds: sponsored });
 }
@@ -1464,7 +1477,7 @@ function ProviderDetailPage(props) {
     );
   }
   if (state.kind === "error") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Provider unavailable", detail: providerErrorMessage(state.code), onRetry: retry });
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Provider unavailable", detail: providerErrorMessage(state.code), onRetry: refresh });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailView, { detail: state.value, onConnect: () => openConnect(true), onChanged: reloadAfterUndo }),

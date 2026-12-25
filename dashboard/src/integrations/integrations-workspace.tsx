@@ -269,7 +269,7 @@ export function ProviderDetailView(props: { detail: ProviderDetail; onConnect: (
 
 /** The provider list with its own load and error states, for Settings > Browser. */
 export function ProviderListPanel() {
-  const [state, retry] = useLoad(fetchProviderList);
+  const [state, , refresh] = useLoad(fetchProviderList);
   // The paid label comes only from a live placement in the discovery feed, never from a manifest.
   const feed = useDiscoveryFeed(true, fetchDiscoveryPlacements);
   const placements = feed.status === "ready" ? feed.projection?.snapshot.placements ?? [] : [];
@@ -277,7 +277,7 @@ export function ProviderListPanel() {
   const sponsored = useMemo(() => sponsoredProviderIds(joinProviderPlacements(placements, providers, Date.now())), [placements, providers]);
   if (state.kind === "loading") return <ExtensionsLoadingState label="Loading providers" />;
   if (state.kind === "error") {
-    return <ExtensionsLoadError title="Providers unavailable" detail={providerErrorMessage(state.code)} onRetry={retry} />;
+    return <ExtensionsLoadError title="Providers unavailable" detail={providerErrorMessage(state.code)} onRetry={refresh} />;
   }
   return <ProviderListView providers={state.value} sponsoredIds={sponsored} />;
 }
@@ -313,7 +313,7 @@ function ProviderDetailPage(props: { providerId: string }) {
     );
   }
   if (state.kind === "error") {
-    return <ExtensionsLoadError title="Provider unavailable" detail={providerErrorMessage(state.code)} onRetry={retry} />;
+    return <ExtensionsLoadError title="Provider unavailable" detail={providerErrorMessage(state.code)} onRetry={refresh} />;
   }
   return (
     <>

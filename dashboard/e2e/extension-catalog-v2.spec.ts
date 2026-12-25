@@ -1,7 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 import {
   catalog,
+  DAEMON_ORIGIN,
   extension,
   initialize,
   mount,
@@ -92,7 +93,45 @@ test("a replaced snapshot during a detail read asks for a fresh index", async ({
   await page.getByRole("button", { name: /^Git/ }).click();
   await expect(page.getByRole("heading", { name: "Extension details unavailable" })).toBeVisible();
   const indexReads = paths.filter((path) => path.startsWith(`${CATALOG_V2}index?`)).length;
-  await page.getByRole("button", { name: "Try again" }).click();
+  // The error card retries by itself, so nobody has to click.
   await expect(page.getByTestId("protection-module-detail")).toBeVisible();
   expect(paths.filter((path) => path.startsWith(`${CATALOG_V2}index?`)).length).toBeGreaterThan(indexReads);
+});
+
+/** Fails every Guard read for as long as `failing` says so, then lets the fixtures answer. */
+async function failWhile(page: Page, failing: () => boolean, fail: (route: Route) => Promise<void>): Promise<void> {
+  // Registered after the fixtures so it wins: Playwright matches the newest route first.
+  await page.route(/\/v[12]\//, (route) => (failing() ? fail(route) : route.fallback()));
+}
+
+test("Extensions reconnects by itself after Guard was away", async ({ page }) => {
+  test.setTimeout(60_000);
+  let away = true;
+  await mount(page);
+  await failWhile(page, () => away, (route) => route.abort());
+  await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
+  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
+  await expect(page.getByText(/Failed to fetch|Extensions unavailable/)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Try (now|again)$/ })).toHaveCount(0);
+  // Only reached when the panel stays up between tries; starting over would never count to three.
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+
+  away = false;
+  await expect(page.getByRole("button", { name: /^Git/ })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("extensions-load-error")).toHaveCount(0);
+});
+
+test("Extensions retries by itself when Guard answers with an error", async ({ page }) => {
+  let failing = true;
+  await mount(page);
+  await failWhile(page, () => failing, (route) => (
+    route.request().url().includes("/extension-controls/")
+      ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_model_unavailable" }) })
+      : route.fallback()
+  ));
+  await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
+  await expect(page.getByRole("heading", { name: "Guard cannot open your extension list" })).toBeVisible();
+
+  failing = false;
+  await expect(page.getByRole("button", { name: /^Git/ })).toBeVisible({ timeout: 20_000 });
 });

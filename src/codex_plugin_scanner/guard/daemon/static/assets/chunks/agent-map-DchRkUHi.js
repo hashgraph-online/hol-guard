@@ -1,4 +1,4 @@
-import { j as jsxRuntimeExports, b as HiMiniFolder, a as HiMiniCommandLine, c as HiMiniCircleStack, gI as HiMiniArrowUpRight } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, b as HiMiniFolder, a as HiMiniCommandLine, c as HiMiniCircleStack, gK as HiMiniArrowUpRight } from "../guard-dashboard.js";
 import { p as projectsFor, c as contextFor, s as stateLabel } from "./swarm-Ca_1fpkG.js";
 import { g as goalOf } from "./work-DPWaZlHI.js";
 import "./swarm-handoff-BIqKreGh.js";
