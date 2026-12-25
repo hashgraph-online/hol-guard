@@ -1,5 +1,6 @@
 import { normalizeHistory, type BrowserHistory } from "./browser-area-history";
 import { fetchBrowserProtectionApi } from "../guard-api";
+import { normalizeBrowserRoutes, type BrowserRoutesRead } from "./browser-area-routes";
 import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 import { normalizeUnlistedSample, type UnlistedToolRow } from "./browser-area-unlisted";
 import { isRecord, text, whole, type Json } from "./browser-area-fields";
@@ -253,6 +254,8 @@ async function post(path: string, body: Json): Promise<Json> {
 }
 
 export type BrowserAreaData = {
+  /** Which browsers Guard answers for. */
+  routes: BrowserRoutesRead;
   sessions: BrowserSessionRow[];
   grants: BrowserGrantRow[];
   sites: BrowserSiteRow[];
@@ -296,6 +299,17 @@ async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "
   }
 }
 
+/** Whether Guard protects each browser. An answer this page cannot read is an error, never "protected". */
+async function getRoutes(): Promise<BrowserRoutesRead> {
+  const { present, payload, error } = await getOptional("/v1/browser/routes");
+  if (!present) return error === null ? null : { error };
+  try {
+    return { status: normalizeBrowserRoutes(payload) };
+  } catch {
+    return { error: "browser_answer_invalid" };
+  }
+}
+
 function unlistedStatus(
   answer: { present: boolean; error: string | null },
   sample: { partial?: boolean } | null,
@@ -313,7 +327,7 @@ function recentSessions(answer: { present: boolean; payload: unknown; error: str
 }
 
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
@@ -322,9 +336,11 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     getConnections(),
     getOptional("/v1/browser/drivers/unlisted"),
     getOptional("/v1/browser/history"),
+    getRoutes(),
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
+    routes,
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),

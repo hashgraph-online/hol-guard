@@ -50,6 +50,8 @@ fn failed(event_name: &str) -> Route {
 
 #[path = "bounded_hook_bridge_render_contract_tests.rs"]
 mod render_contract;
+#[path = "bounded_hook_bridge_stalled_tests.rs"]
+mod stalled;
 
 #[test]
 fn event_names_match_python() {

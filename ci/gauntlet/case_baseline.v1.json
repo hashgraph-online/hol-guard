@@ -9120,6 +9120,10 @@
     "expectation": "block",
     "sha256": "6c4daec588679b42baf3857eba47c55db53522c2adb7cdd792a9dd14764c6f7e"
    },
+   "browser-blocked-batch-hides-script": {
+    "expectation": "block",
+    "sha256": "868657cba6b2233f994a22683f044bd169f66b88febd5620331e308b4fe0dd25"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"

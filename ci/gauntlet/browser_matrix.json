@@ -89,6 +89,7 @@
     {"row": 84, "title": "Cloud browser: the card does not say where it runs", "cases": [], "reason": "Code: the lane has no cloud browser; a gate row covers a secret typed there and Rust tests cover the card and the session list (browser_card, browser_live)"},
     {"row": 85, "title": "Upstream driver adds or renames tools", "cases": [], "reason": "Code: a daily workflow compares each profile with its driver's own tools, outside the lane (browser-driver-drift.yml)"},
     {"row": 86, "title": "Firefox or WebKit: no protocol layer", "cases": [], "reason": "Code: the lane drives Chromium only; Rust and dashboard tests cover the label (browser_driver_connect_protocol, browser-area-connections)"},
-    {"row": 87, "title": "Emulating a device, viewport, media type or network speed", "cases": ["browser:browser-quiet-emulate-under-grant", "gate:browser-playwright-resize-site-grant", "gate:browser-playwright-emulate-media-site-grant", "gate:browser-chrome-devtools-emulate-site-grant", "gate:neg-browser-chrome-devtools-emulate-headers-site-grant"]}
+    {"row": 87, "title": "Emulating a device, viewport, media type or network speed", "cases": ["browser:browser-quiet-emulate-under-grant", "gate:browser-playwright-resize-site-grant", "gate:browser-playwright-emulate-media-site-grant", "gate:browser-chrome-devtools-emulate-site-grant", "gate:neg-browser-chrome-devtools-emulate-headers-site-grant"]},
+    {"row": 88, "title": "Several browser steps sent in one call", "cases": ["browser:browser-blocked-batch-hides-script", "gate:browser-claude-in-chrome-browser-batch"]}
   ]
 }

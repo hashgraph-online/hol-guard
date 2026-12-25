@@ -21,8 +21,41 @@ use crate::policy_enforcement::{hook_launch_pinned, hook_launch_relayed, ActionF
 /// The reason code of a browser call's ordinary review, so the card shows the call's own facts.
 const BROWSER_REVIEW: &str = "native_mcp_tool_review";
 
-/// Refuses or asks about the browser call in `envelope`, as the team policy says.
+/// Refuses or asks about the browser call in `envelope`, as the team policy says. Every step of a
+/// batched call is held to the policy as a call of its own (SBP-T010).
 pub(crate) fn apply_to_envelope(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    result: PreToolResultV1,
+) -> PreToolResultV1 {
+    let result = apply_to_call(envelope, harness, result);
+    let Some(call) = hook_browser_mcp_call(harness, &envelope.raw_payload) else {
+        return result;
+    };
+    let server = call.artifact.metadata.get("server_name");
+    let server = server.and_then(Value::as_str).unwrap_or_default();
+    call.batch_parts().into_iter().fold(result, |result, part| {
+        let mut alone = envelope.clone();
+        if let Some(payload) = alone.raw_payload.as_object_mut() {
+            for key in [
+                "toolName",
+                "toolInput",
+                "mcpServer",
+                "mcpTool",
+                "mcp_server",
+                "mcp_tool",
+            ] {
+                payload.remove(key);
+            }
+            let name = format!("mcp__{server}__{}", part.tool);
+            payload.insert("tool_name".to_owned(), Value::String(name));
+            payload.insert("tool_input".to_owned(), Value::Object(part.arguments));
+        }
+        apply_to_call(&alone, harness, result)
+    })
+}
+
+fn apply_to_call(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     result: PreToolResultV1,

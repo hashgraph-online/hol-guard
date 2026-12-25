@@ -156,7 +156,12 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
     let (timing_key, timing) = if spec.harness == "muse" {
         ("bridge_seconds", muse_bridge_seconds(ctx)?)
     } else {
-        ("wait_seconds", approval_wait(ctx)?)
+        // Devin's limit is this wait plus a grace. A shorter approval wait
+        // would end the hook before Guard's own bridge answers.
+        (
+            "wait_seconds",
+            approval_wait(ctx)?.max(HOOK_TIMEOUT_SECONDS),
+        )
     };
     let command = hook_command(ctx, fields)?;
     let (backup, state) = state_paths(spec, ctx)?;

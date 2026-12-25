@@ -31,11 +31,15 @@ impl Home {
     }
 
     fn decide(&self, tool: &str, input: Value, before: &str) -> PreToolResultV1 {
+        self.decide_on("playwright", tool, input, before)
+    }
+
+    fn decide_on(&self, server: &str, tool: &str, input: Value, before: &str) -> PreToolResultV1 {
         let payload = json!({
             "hook_event_name": "PreToolUse",
             "session_id": "task",
             "cwd": self.0,
-            "tool_name": format!("mcp__playwright__{tool}"),
+            "tool_name": format!("mcp__{server}__{tool}"),
             "tool_input": input,
         });
         let envelope = serde_json::from_value(json!({
@@ -194,4 +198,33 @@ fn a_high_stakes_step_asks_again_and_a_routine_one_does_not() {
 fn unset_keys_change_nothing() {
     let home = Home::new("unset", &["-y", "@playwright/mcp", "--extension"], "");
     untouched(&home.opens(PAGE, "allow"));
+}
+
+#[test]
+fn a_blocked_site_inside_a_batch_is_refused_like_the_step_alone() {
+    let settings = "browser_blocked_sites = [\"bad.example.com\"]\n";
+    let home = Home::new("batch", &["-y", PINNED], settings);
+    let open =
+        |site: &str| json!({"name": "navigate", "input": {"url": format!("https://{site}/")}});
+    let read = json!({"name": "read_page", "input": {}});
+    for server in ["Claude_Browser", "claude-in-chrome"] {
+        let batch = |actions: Value| {
+            home.decide_on(
+                server,
+                "browser_batch",
+                json!({"actions": actions}),
+                "review",
+            )
+        };
+        let hidden = batch(json!([read, open("bad.example.com"), read]));
+        assert_eq!(
+            hidden.minimum_action, "block",
+            "{server}: {}",
+            hidden.reason
+        );
+        let nested =
+            json!({"name": "browser_batch", "input": {"actions": [open("bad.example.com")]}});
+        assert_eq!(batch(json!([read, nested])).minimum_action, "block");
+        untouched(&batch(json!([read, open("docs.example.com"), read])));
+    }
 }

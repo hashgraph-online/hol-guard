@@ -237,7 +237,9 @@ fn shared_material(
         "artifact_id": request.artifact_id,
         "config_path": request.config_path,
     }))?;
-    let risk_categories = mcp_tool_risk::evaluate_tool_risk(&request.artifact, &request.arguments)?;
+    // The call's own risks only, so an approval saved for a batch before its parts were opened
+    // still answers it. The arguments, and every part with them, are in the content digest.
+    let risk_categories = mcp_tool_risk::evaluate_call_risk(&request.artifact, &request.arguments)?;
     Ok((
         content_arguments,
         content_digest,

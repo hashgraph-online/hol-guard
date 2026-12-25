@@ -19,6 +19,7 @@
 //! A call this module cannot read, or whose server is not a browser server,
 //! keeps the ordinary MCP review.
 
+use crate::browser_batch::{browser_batch_parts, BrowserBatchPart};
 use crate::browser_first_party_drivers::first_party_delegates_task;
 use crate::browser_mcp_intent::{browser_risk_facts, is_browser_server};
 use crate::mcp_tool_policy::{loopback_dev_quiet_artifact, routine_browser, GUARD_ORIGIN};
@@ -39,6 +40,17 @@ pub struct HookBrowserMcpCall {
 }
 
 impl HookBrowserMcpCall {
+    /// The steps of a batched call, each as a call of its own. Empty for any other call and for a
+    /// batch Guard cannot read in full, which keeps the outcome of the batch tool.
+    pub fn batch_parts(&self) -> Vec<BrowserBatchPart> {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .and_then(|(server, tool)| browser_batch_parts(server, tool, &self.arguments))
+            .unwrap_or_default()
+    }
+
     /// Whether this call hands an acting task to the tool's own agent (`Delegate`), by the driver's
     /// table. A hook names no launch, so the driver's default browser decides: one that always
     /// attaches to a shared or remote browser does not count (BPN-T041a).

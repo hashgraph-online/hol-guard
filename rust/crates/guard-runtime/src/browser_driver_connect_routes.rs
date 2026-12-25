@@ -36,12 +36,14 @@ use crate::provider_integration_routes::RouteAnswer;
 pub(crate) const CONNECTIONS: &str = "/v1/browser/drivers/connections";
 pub(crate) const CONNECT_PREVIEW: &str = "/v1/browser/drivers/connect/preview";
 pub(crate) const CONNECT: &str = "/v1/browser/drivers/connect";
+/// What each AI tool's browser is worth to Guard now (SBP-T003).
+pub(crate) const ROUTES: &str = "/v1/browser/routes";
 pub(crate) const UPDATES: &str = "/v1/browser/drivers/updates";
 
 pub(crate) fn owns(method: &str, path: &str) -> bool {
     matches!(
         (method, path),
-        ("GET", CONNECTIONS | UPDATES) | ("POST", CONNECT_PREVIEW | CONNECT)
+        ("GET", CONNECTIONS | UPDATES | ROUTES) | ("POST", CONNECT_PREVIEW | CONNECT)
     )
 }
 
@@ -65,6 +67,11 @@ pub(crate) fn answer(
     };
     let answered = match path {
         CONNECTIONS => Ok(connections(environment)),
+        ROUTES => Ok(ok(crate::browser_route_status::now(
+            environment,
+            context.guard_home,
+        )
+        .to_json())),
         UPDATES => Ok(updates(context, environment)),
         CONNECT_PREVIEW => preview(ledger, context, environment, body),
         _ => write(ledger, context, environment, body),

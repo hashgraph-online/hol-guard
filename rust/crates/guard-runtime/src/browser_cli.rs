@@ -204,13 +204,26 @@ fn doctor(
     };
     let sections = browser_doctor::diagnose(&probe, harness);
     let healthy = browser_doctor::healthy(&sections);
+    let routes = guard_home
+        .map(|home| crate::browser_route_status::now(&environment, std::path::Path::new(home)));
     if json {
         let rows: Vec<Value> = sections
             .iter()
             .map(browser_doctor::Section::to_json)
             .collect();
-        let _ = writeln!(out, "{}", json!({"ok": healthy, "sections": rows}));
+        let _ = writeln!(
+            out,
+            "{}",
+            json!({
+                "ok": healthy,
+                "sections": rows,
+                "protection": routes.map(|routes| routes.to_json()),
+            })
+        );
     } else {
+        if let Some(routes) = routes {
+            let _ = writeln!(out, "{}", crate::browser_route_status::render(&routes));
+        }
         let _ = out.write_all(browser_doctor::render(&sections).as_bytes());
     }
     i32::from(!healthy)

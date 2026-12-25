@@ -1,0 +1,20 @@
+{
+  "schema": "browser-card-ceiling.v1",
+  "about": "Most cards one job may raise on an installed Guard, as measured in the reports named here. A number may go down and never up.",
+  "measured": ["docs/guard/evidence/browser/2026-12-22-release-checks.md", "docs/guard/evidence/browser/2026-12-22-fatigue.md"],
+  "standard": {"claude-code": 3, "codex": 3, "cursor": 3},
+  "routine": {
+    "shipped": {
+      "claude-code": {"local page": 8, "new site": 8, "same site again": 8, "second site": 8},
+      "codex": {"local page": 0, "new site": 1, "same site again": 0, "second site": 1},
+      "cursor": {"local page": 0, "new site": 1, "same site again": 0, "second site": 1}
+    },
+    "ask-first": {
+      "codex": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1},
+      "cursor": {"local page": 1, "new site": 1, "same site again": 0, "second site": 1}
+    }
+  },
+  "not_held": {
+    "ask-first claude-code": "Guard pauses this job after six cards, so its count says nothing about how often a finished job asks."
+  }
+}

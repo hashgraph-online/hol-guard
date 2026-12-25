@@ -25,6 +25,13 @@
   },
   "tools": [
     {
+      "name": "browser_batch",
+      "verb": "Evaluate",
+      "script": [
+        "actions"
+      ]
+    },
+    {
       "name": "browser_repl",
       "verb": "Evaluate",
       "script": [
@@ -119,6 +126,26 @@
       ]
     },
     {
+      "name": "preview_list",
+      "verb": "Other",
+      "otherReason": "Lists the project's development servers. It does not drive a page, and it keeps the review it has today."
+    },
+    {
+      "name": "preview_logs",
+      "verb": "Other",
+      "otherReason": "Reads what a development server printed. It does not read a page, and it keeps the review it has today."
+    },
+    {
+      "name": "preview_start",
+      "verb": "Other",
+      "otherReason": "Opens an address or starts a development server the project names. Starting a server runs a command, and no verb names that."
+    },
+    {
+      "name": "preview_stop",
+      "verb": "Other",
+      "otherReason": "Stops a development server. No verb names that."
+    },
+    {
       "name": "read_console_messages",
       "verb": "Read"
     },
@@ -140,6 +167,22 @@
       "file": [
         "path"
       ]
+    },
+    {
+      "name": "tabs_close",
+      "verb": "TabControl"
+    },
+    {
+      "name": "tabs_context",
+      "verb": "TabControl"
+    },
+    {
+      "name": "tabs_create",
+      "verb": "TabControl"
+    },
+    {
+      "name": "tabs_select",
+      "verb": "TabControl"
     }
   ]
 }

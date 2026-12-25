@@ -313,7 +313,10 @@ pub fn risk_category_names() -> &'static [&'static str] {
     &NAMES
 }
 
-pub fn evaluate_tool_risk(
+pub use crate::browser_batch::evaluate_tool_risk;
+
+/// The risks of one call, with a batched call read as the single step its tool is.
+pub(crate) fn evaluate_call_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
 ) -> Result<Vec<String>, &'static str> {

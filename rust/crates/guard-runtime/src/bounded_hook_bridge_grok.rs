@@ -489,3 +489,7 @@ fn stamp_remaining(payload: &mut Vec<(String, PyVal)>, deadline: Instant) -> Opt
 #[cfg(all(test, unix))]
 #[path = "bounded_hook_bridge_grok_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "bounded_hook_bridge_grok_stalled_tests.rs"]
+mod stalled_tests;

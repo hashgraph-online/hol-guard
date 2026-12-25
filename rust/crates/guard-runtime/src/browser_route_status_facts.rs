@@ -1,0 +1,138 @@
+//! What the route status reads from Guard's own home: its installs, its answers and its posture.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+use serde_json::{json, Value};
+
+use crate::browser_driver_connect::Environment;
+use crate::browser_live::routes::{answered, Answered};
+use crate::local_store_read::{open_read_only, STORE_FILE_NAME};
+
+/// One AI tool Guard was installed into or removed from.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Install {
+    pub(super) active: bool,
+    pub(super) manifest: Value,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Facts {
+    pub(super) guard_home: PathBuf,
+    /// `None` when the store is there and cannot be read.
+    pub(super) installs: Option<BTreeMap<String, Install>>,
+    pub(super) answered: Option<Vec<Answered>>,
+    /// Whether the posture of every AI tool without its own is to record only, and the tools that
+    /// have their own.
+    pub(super) records: bool,
+    pub(super) records_in: BTreeMap<String, bool>,
+}
+
+impl Facts {
+    pub(super) fn read(guard_home: &Path) -> Self {
+        let (installs, answers) = match open_read_only(&guard_home.join(STORE_FILE_NAME)) {
+            Ok(None) => (Some(BTreeMap::new()), Some(Vec::new())),
+            Ok(Some(connection)) => (installs(&connection).ok(), answered(&connection).ok()),
+            Err(_) => (None, None),
+        };
+        let (records, records_in) = posture(guard_home);
+        Self {
+            guard_home: guard_home.to_owned(),
+            installs,
+            answered: answers,
+            records,
+            records_in,
+        }
+    }
+
+    pub(super) fn unreadable(&self) -> bool {
+        self.installs.is_none() || self.answered.is_none()
+    }
+
+    /// Whether Guard is on in `harness`; `None` when it was never set up or removed there.
+    pub(super) fn managed(&self, harness: &str) -> Option<bool> {
+        let install = self.installs.as_ref()?.get(harness)?;
+        Some(install.active)
+    }
+
+    /// Whether hooks found in `harness` are leftovers: Guard answers them with nothing once it is
+    /// set up in another AI tool and not in this one.
+    pub(super) fn leftover(&self, harness: &str) -> bool {
+        self.installs.as_ref().is_some_and(|installs| {
+            !installs.contains_key(harness) && installs.values().any(|install| install.active)
+        })
+    }
+
+    pub(super) fn only_records(&self, harness: &str) -> bool {
+        *self.records_in.get(harness).unwrap_or(&self.records)
+    }
+
+    /// Whether the hooks the install of `harness` recorded still stand; `None` when that cannot be
+    /// read, which proves nothing either way.
+    pub(super) fn hooks_stand(&self, environment: &Environment, harness: &str) -> Option<bool> {
+        let install = self.installs.as_ref()?.get(harness)?;
+        let answer = crate::harness_adapter::dispatch(&json!({
+            "op": "live_hook_verification",
+            "context": {
+                "home": environment.home,
+                "user_home": environment.home,
+                "guard_home": self.guard_home,
+                "workspace": null,
+                "home_override_explicit": false,
+                "env": environment.variables,
+            },
+            "managed_installs": [{
+                "harness": harness, "active": install.active, "manifest": install.manifest,
+            }],
+        }))
+        .ok()?;
+        answer["verified"][harness].as_bool()
+    }
+}
+
+fn installs(connection: &Connection) -> rusqlite::Result<BTreeMap<String, Install>> {
+    let kept: bool = connection.query_row(
+        "select exists(select 1 from sqlite_master where type = 'table' and name = 'managed_installs')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !kept {
+        return Ok(BTreeMap::new());
+    }
+    let mut statement =
+        connection.prepare("select harness, active, manifest_json from managed_installs")?;
+    let rows = statement.query_map([], |row| {
+        let manifest: Option<String> = row.get(2)?;
+        Ok((
+            row.get::<_, String>(0)?,
+            Install {
+                active: row.get::<_, i64>(1)? != 0,
+                manifest: manifest
+                    .and_then(|text| serde_json::from_str(&text).ok())
+                    .unwrap_or(Value::Null),
+            },
+        ))
+    })?;
+    rows.collect()
+}
+
+/// Whether Guard only records, for every AI tool and for the ones with a posture of their own. A
+/// configuration that cannot be loaded relaxes nothing.
+fn posture(guard_home: &Path) -> (bool, BTreeMap<String, bool>) {
+    use crate::managed_policy_floor::effective_managed_policy;
+    use crate::managed_policy_load::{load_managed_policy, ManagedPolicySource};
+
+    let policy = effective_managed_policy(&load_managed_policy(&ManagedPolicySource::native()));
+    let Ok(config) = crate::guard_config_load::load_under(guard_home, None, policy.as_ref()) else {
+        return (false, BTreeMap::new());
+    };
+    let own = config["harness_postures"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(harness, posture)| (harness.clone(), posture == "watch"))
+        .collect();
+    let records = config["protection_posture"] == "watch" || config["mode"] == "observe";
+    (records, own)
+}

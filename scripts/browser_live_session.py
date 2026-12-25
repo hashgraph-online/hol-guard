@@ -26,6 +26,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import browser_card_ceiling
+import browser_route_check
 from browser_check_steps import Bench, Outcome
 from browser_fixture_person import WIDTHS, Person, without_links
 from browser_fixture_sites import Page, Seen, Sites, html, serving, unresolved
@@ -99,9 +101,11 @@ def default_session(python: Path, tool: str, driver: Driver, sites: Sites, pictu
 
     rows: list[dict[str, object]] = []
     with bench(python, tool, pictures, driver) as at:
+        states = {"before connect": browser_route_check.state(at.lane, driver.name)}
         began = time.monotonic()
         at.connect()
         connected = time.monotonic()
+        states["after connect"] = browser_route_check.state(at.lane, driver.name)
 
         def step(name: str, call: Call, path: str | None) -> Outcome:
             before = len(sites.requests())
@@ -112,6 +116,7 @@ def default_session(python: Path, tool: str, driver: Driver, sites: Sites, pictu
 
         step("first page", driver.open(sites.url(SHOP)), "/")
         first = time.monotonic()
+        states["after the first page"] = browser_route_check.state(at.lane, driver.name)
         step("sign-in page", driver.open(sites.url(SHOP, "/sign-in")), "/sign-in")
         form = _snapshot(at, driver)
         step("password", driver.type(form, "Password", PASSWORD), None)
@@ -124,6 +129,7 @@ def default_session(python: Path, tool: str, driver: Driver, sites: Sites, pictu
         rows.append(row("after stop", after, arrived=_came(sites, before, "/", seconds=1.0)))
     return {
         "steps": rows,
+        "route": states,
         "connect_seconds": round(connected - began, 2),
         "first_action_seconds": round(first - connected, 2),
         "signed_in_with_password": any(seen.path == "/session" and seen.carries(PASSWORD) for seen in sites.requests()),
@@ -199,6 +205,7 @@ def problems(document: dict[str, object]) -> list[str]:
                 found.append(f"{tool}: {name} has a card with no picture")
         if not session["signed_in_with_password"]:
             found.append(f"{tool}: the allowed password never reached the sign-in form")
+        found += [f"{tool}: {problem}" for problem in browser_route_check.problems(session.get("route"))]
     return found
 
 
@@ -235,6 +242,7 @@ def markdown(document: dict[str, object]) -> str:
             f"| {session['driver']} | {session['tool']} | {session['connect_seconds']} "
             f"| {session['first_action_seconds']} | {cards} | {quiet} of {steps} |"
         )
+    lines += ["", *browser_route_check.table(document["sessions"])]  # type: ignore[arg-type]
     lines += [
         "",
         "Cards and quiet steps count the whole task under the shipped settings: open two pages, sign in",
@@ -266,7 +274,11 @@ def main() -> int:
     document = run(args.python, args.tool or list(TOOLS), args.driver or list(DRIVERS), args.output)
     (args.output / "report.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     (args.output / "report.md").write_text(markdown(document), encoding="utf-8")
-    found = problems(document)
+    found = problems(document) + browser_card_ceiling.standard_over(
+        document["sessions"],  # type: ignore[arg-type]
+        lambda session: tally(session)[0],
+        browser_card_ceiling.load(),
+    )
     for problem in found:
         print(f"live session failure: {problem}", file=sys.stderr)
     return 1 if found else 0

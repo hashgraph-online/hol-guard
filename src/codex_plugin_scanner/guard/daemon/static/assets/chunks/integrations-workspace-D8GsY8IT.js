@@ -47,6 +47,67 @@ function normalizeHistory(payload) {
   });
   return { rows: rows2, older: Math.max(0, whole(payload.older_sessions) ?? 0) };
 }
+const STATES$2 = ["protected", "ready", "not_protected", "off"];
+function routeRow(row) {
+  const state = isRecord(row) ? STATES$2.find((candidate) => candidate === row.state) : void 0;
+  const harness = isRecord(row) ? text(row.harness) : null;
+  const driver = isRecord(row) ? text(row.driver) : null;
+  if (!isRecord(row) || state === void 0 || harness === null || driver === null) {
+    throw new BrowserProtectionApiError("browser_answer_invalid", 200);
+  }
+  const label = isRecord(row.fix) ? text(row.fix.label) : null;
+  return {
+    harness,
+    harnessName: text(row.harness_name) ?? harness,
+    driver,
+    driverName: text(row.driver_name) ?? driver,
+    state,
+    reason: text(row.reason),
+    fix: label === null || !isRecord(row.fix) ? null : { label, command: text(row.fix.command) },
+    lastAnsweredUnix: whole(row.last_answered_unix),
+    version: text(row.version)
+  };
+}
+function normalizeBrowserRoutes(payload) {
+  const headline = isRecord(payload) ? text(payload.headline) : null;
+  const state = isRecord(payload) ? text(payload.state) : null;
+  if (!isRecord(payload) || headline === null || state === null || !Array.isArray(payload.routes)) {
+    throw new BrowserProtectionApiError("browser_answer_invalid", 200);
+  }
+  return { state, headline, routes: payload.routes.map(routeRow) };
+}
+function routeStateLabel(row) {
+  switch (row.state) {
+    case "protected":
+      return row.lastAnsweredUnix === null ? "Protected" : `Protected, last checked a step on ${new Date(row.lastAnsweredUnix * 1e3).toISOString().slice(0, 10)}`;
+    case "ready":
+      return "Ready, no browser step seen yet";
+    case "not_protected":
+      return "Not protected";
+    case "off":
+      return "Off by your choice";
+  }
+}
+function withRouteStatus(summary, read) {
+  if (read === null) return summary;
+  if ("error" in read) {
+    return {
+      ...summary,
+      tone: "review",
+      badge: "Status not known",
+      title: "Guard could not read its browser status.",
+      detail: "Reload to try again. If it stays, run hol-guard doctor."
+    };
+  }
+  if (read.status.state !== "attention" && read.status.state !== "stopped") return summary;
+  return {
+    ...summary,
+    tone: "review",
+    badge: "Needs a step from you",
+    title: read.status.headline,
+    detail: "See which browser it is and what to do under Browsers your AI tools use."
+  };
+}
 const STATES$1 = ["on", "off", "not_available"];
 function normalizeConnections(payload) {
   if (!isRecord(payload) || !Array.isArray(payload.connections)) {
@@ -291,6 +352,15 @@ async function getConnections() {
     return { connections: [], connectionsError: "browser_answer_invalid" };
   }
 }
+async function getRoutes() {
+  const { present, payload, error } = await getOptional("/v1/browser/routes");
+  if (!present) return error === null ? null : { error };
+  try {
+    return { status: normalizeBrowserRoutes(payload) };
+  } catch {
+    return { error: "browser_answer_invalid" };
+  }
+}
 function unlistedStatus(answer, sample) {
   if (answer.error || answer.present && !sample) return "unavailable";
   if (sample?.partial) return "partial";
@@ -302,7 +372,7 @@ function recentSessions(answer) {
   return { history, historyError: history === null ? "browser_answer_invalid" : null };
 }
 async function fetchBrowserArea() {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
@@ -310,10 +380,12 @@ async function fetchBrowserArea() {
     getOptional("/v1/browser/asks/expired"),
     getConnections(),
     getOptional("/v1/browser/drivers/unlisted"),
-    getOptional("/v1/browser/history")
+    getOptional("/v1/browser/history"),
+    getRoutes()
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
+    routes,
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),
@@ -1431,41 +1503,43 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  hiddenSitesNote as $,
+  siteRowLabel as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
   Empty as C,
   Row as D,
   ErrorNote as E,
   Field as F,
-  connectionDriverName as G,
-  protectionLabel as H,
+  routeStateLabel as G,
+  Details as H,
   IconTile as I,
-  Details as J,
-  askAgain as K,
-  intentLabel as L,
-  Identifier as M,
-  sessionHeadline as N,
-  profileModeLabel as O,
+  connectionDriverName as J,
+  protectionLabel as K,
+  askAgain as L,
+  intentLabel as M,
+  Identifier as N,
+  sessionHeadline as O,
   PULSE_INPUT_CLASS as P,
-  profileModeDetail as Q,
+  profileModeLabel as Q,
   RowList as R,
   Section as S,
-  targetLabel as T,
-  remainingLabel as U,
-  shortHash as V,
-  unlistedToolsReport as W,
-  Group as X,
-  promptCountText as Y,
-  SITE_GRANT_SUGGESTION as Z,
-  siteRowLabel as _,
+  profileModeDetail as T,
+  targetLabel as U,
+  remainingLabel as V,
+  shortHash as W,
+  unlistedToolsReport as X,
+  Group as Y,
+  promptCountText as Z,
+  SITE_GRANT_SUGGESTION as _,
   PULSE_SITE_URL as a,
-  browserHeroSummary as a0,
-  siteSections as a1,
-  fetchBrowserArea as a2,
-  isBrowserAreaPath as a3,
-  parseIntegrationsRoute as a4,
-  IntegrationsWorkspace as a5,
+  hiddenSitesNote as a0,
+  withRouteStatus as a1,
+  browserHeroSummary as a2,
+  siteSections as a3,
+  fetchBrowserArea as a4,
+  isBrowserAreaPath as a5,
+  parseIntegrationsRoute as a6,
+  IntegrationsWorkspace as a7,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,

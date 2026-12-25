@@ -1,5 +1,5 @@
 import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, v as fetchWithGuardAuth, f as fetchContextAssistance, E as fetchSettings, a3 as controlContextAssistance, l as listContextWorkspaces, cd as manageContextWorkspace, cc as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-0ZpXyaYY.js";
+import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-DHTuRx_8.js";
 import "./index-B2Yi2bAE.js";
 import "./workspace-model-BB4u2Iu2.js";
 function ClusterAppSetup({ app, name, network, device, gate, disabled, children }) {

@@ -186,6 +186,7 @@ pub(crate) fn dispatch(kind: &str, args: &Value) -> KindResult {
         "workspace_runtime_findings" => crate::workspace_runtime_findings::dispatch(args),
         "workspace_findings_carry" => crate::workspace_findings_carry::dispatch(args),
         "shell_request_authority" => crate::shell_request_authority_op::dispatch(args),
+        "browser_route_status" => crate::browser_route_status::dispatch(args),
         "guard_product_copy" => crate::guard_product_copy::dispatch(args),
         "consumer_mode_contract" => crate::consumer_mode_contract::dispatch(args),
         "surface_server_handshake" => crate::surface_server_handshake::dispatch(args),

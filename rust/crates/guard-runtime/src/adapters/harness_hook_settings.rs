@@ -102,10 +102,12 @@ impl Harness {
         Ok(match self {
             Self::Muse => {
                 let long = timing.checked_add(GRACE_SECONDS).ok_or(ERR_INVALID)?;
+                // Every event that can stop work outlasts the bridge: a hook
+                // Muse ends first would be a check nobody answered.
                 vec![
                     group("PreToolUse", None, long),
-                    group("PermissionRequest", None, SHORT_TIMEOUT_SECONDS),
-                    group("UserPromptSubmit", None, SHORT_TIMEOUT_SECONDS),
+                    group("PermissionRequest", None, long),
+                    group("UserPromptSubmit", None, long),
                     group("PostToolUse", None, long),
                     group("SessionStart", None, SHORT_TIMEOUT_SECONDS),
                     group("Stop", None, SHORT_TIMEOUT_SECONDS),

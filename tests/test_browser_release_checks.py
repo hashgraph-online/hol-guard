@@ -17,6 +17,7 @@ try:
     import browser_lane_drivers as drivers
     import browser_lane_home as home
     import browser_live_session as live
+    import browser_route_check
     import browser_routine_task as routine
     import check_browser_hijack as hijack
 finally:
@@ -242,6 +243,7 @@ def _live_run(step: str | None = None, **changes: object) -> dict[str, object]:
         if name == step:
             rows[-1].update(changes)
     session = {"driver": "playwright", "tool": "codex", "steps": rows, "connect_seconds": 1, "first_action_seconds": 1}
+    session["route"] = dict(browser_route_check.EXPECTED)
     return {"date": "2026-01-01", "sessions": [{**session, "signed_in_with_password": True}]}
 
 
