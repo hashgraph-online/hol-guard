@@ -35,6 +35,7 @@ fn state_commands_go_to_browser_state_after_the_guard_home() {
         "--help"
     ])));
     assert!(state_command(&words(&["status"])));
+    assert!(state_command(&words(&["asks", "--json"])));
     assert!(state_command(&words(&[
         "--guard-home",
         "/g",

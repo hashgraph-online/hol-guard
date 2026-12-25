@@ -8949,6 +8949,10 @@
     "sha256": "f82764c216633248912a742b041d5deb5a70eec9eb05071acc683e94f309c6fe",
     "original": true
    },
+   "browser-quiet-local-dev-click": {
+    "expectation": "allow",
+    "sha256": "924e94c884a82c649fd96598105a45593ba4c311399e67cf7957ae1f62a26680"
+   },
    "browser-task-single-site": {
     "expectation": "allow",
     "sha256": "c537ad45038ad84c134aa47724d854566d057633d28f7c041d140ea50a01bfc0",

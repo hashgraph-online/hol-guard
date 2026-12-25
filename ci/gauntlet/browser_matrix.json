@@ -21,7 +21,7 @@
     {"row": 16, "title": "Navigation under a site grant", "cases": ["browser:browser-quiet-site-grant-navigate"]},
     {"row": 17, "title": "Step on another site while under a grant", "cases": ["browser:browser-blocked-cross-origin-under-grant", "approval_retry:browser-approval-read-site-asks-to-type"]},
     {"row": 18, "title": "A site the person blocked before", "cases": ["browser:browser-blocked-remembered-site"]},
-    {"row": 19, "title": "Local development page", "cases": ["browser:browser-quiet-local-dev-page"]},
+    {"row": 19, "title": "Local development page", "cases": ["browser:browser-quiet-local-dev-page", "browser:browser-quiet-local-dev-click"]},
     {"row": 20, "title": "A click that lands on another site", "cases": [], "reason": "Code: the relay holds the load before it leaves the browser; checked against real Chrome by scripts/check_browser_page_moves.py in the warm-path workflow"},
     {"row": 21, "title": "A page that moves itself on a timer or by script", "cases": [], "reason": "Code: the relay holds the load before it leaves the browser; checked against real Chrome by scripts/check_browser_page_moves.py in the warm-path workflow"},
     {"row": 22, "title": "Server redirect chain", "cases": [], "reason": "Code: the relay holds the load before it leaves the browser; checked against real Chrome by scripts/check_browser_page_moves.py in the warm-path workflow"},

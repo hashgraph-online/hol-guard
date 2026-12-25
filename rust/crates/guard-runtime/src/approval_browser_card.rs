@@ -23,7 +23,7 @@ use guard_command::browser_hook_mcp::cursor_hook_server;
 use guard_command::browser_upload_files::upload_files_marking;
 use guard_contracts::{
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1,
-    BrowserSecretKindV1, BrowserVerbV1,
+    BrowserProfileModeV1, BrowserSecretKindV1, BrowserVerbV1,
 };
 
 /// The cached provider rows for one origin. The approval read model passes the provider cache;
@@ -247,6 +247,17 @@ pub(crate) fn approval_browser_card(
         .cloned()
         .and_then(|kind| serde_json::from_value(kind).ok());
     action.step_kind = filed_step.or(action.step_kind);
+    // The stored call does not say how its browser was started. The hook read that from the launch
+    // and filed it, and grants already go by the filed value.
+    let filed_profile = browser_intent
+        .get("profile_mode")
+        .cloned()
+        .and_then(|mode| serde_json::from_value(mode).ok());
+    if let (BrowserProfileModeV1::Unknown, Some(mode)) =
+        (action.session.profile_mode, filed_profile)
+    {
+        action.session.profile_mode = mode;
+    }
     // The filed secret wins the same way, and the stored text may be redacted.
     let filed_secret = browser_intent
         .get("secret_kind")

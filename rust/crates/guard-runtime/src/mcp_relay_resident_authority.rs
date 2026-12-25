@@ -37,6 +37,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         let answer = self.inline_answer.take();
         // A decide carrying an answer never offers the probe: the probe's
         // offer returns before the answer is read, which would drop it.
+        self.page.aim(params);
         let may_probe = self.page.may_probe() && answer.is_none();
         let inline = json!({
             "available": self.inline_available,

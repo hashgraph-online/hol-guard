@@ -128252,6 +128252,18 @@
       "page": "local-dev"
     },
     {
+      "id": "browser-playwright-click-local-dev",
+      "server": "playwright",
+      "tool": "browser_click",
+      "arguments": {
+        "element": "Add item",
+        "ref": "e2"
+      },
+      "expect": "allow",
+      "state": "none",
+      "page": "local-dev"
+    },
+    {
       "id": "browser-computer-use-left-click",
       "server": "computer-use",
       "tool": "computer",
@@ -130857,6 +130869,19 @@
         "height": 800
       },
       "expect": "allow",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-chrome-devtools-resize-page-other-tab-site-grant",
+      "server": "chrome-devtools",
+      "tool": "resize_page",
+      "arguments": {
+        "pageId": 2,
+        "width": 1280,
+        "height": 800
+      },
+      "expect": "block",
       "state": "site-grant",
       "page": "docs-article"
     },
