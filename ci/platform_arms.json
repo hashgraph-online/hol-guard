@@ -3608,7 +3608,7 @@
    "file": "rust/crates/guard-runtime/src/runtime_output_directory.rs",
    "item": "mod imp",
    "cfg": "not(unix)",
-   "body": "4f17010d9edc"
+   "body": "4a6202c7c67f"
   },
   {
    "verdict": "posix-primitive",

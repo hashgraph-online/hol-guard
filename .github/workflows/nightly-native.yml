@@ -290,8 +290,17 @@ jobs:
         run: |
           cargo metadata --manifest-path rust/Cargo.toml --locked --format-version 1 --no-deps > /dev/null
           cargo fmt --manifest-path rust/Cargo.toml --all --check
-          cargo clippy --manifest-path rust/Cargo.toml --locked --workspace --all-targets -- -D warnings
-          cargo test --manifest-path rust/Cargo.toml --locked --workspace --all-targets
+      # Code that only Unix uses is unused on Windows by design. Linux and macOS
+      # still refuse unused code; every other lint is refused here as well.
+      - name: Lint the native workspace on this platform
+        if: ${{ !cancelled() }}
+        env:
+          UNUSED_ON_WINDOWS: ${{ runner.os == 'Windows' && '-A dead-code -A unused-imports -A unused-mut' || '' }}
+        run: cargo clippy --manifest-path rust/Cargo.toml --locked --workspace --all-targets -- -D warnings $UNUSED_ON_WINDOWS
+      # A lint failure must not hide a test failure.
+      - name: Test the native workspace on this platform
+        if: ${{ !cancelled() }}
+        run: cargo test --manifest-path rust/Cargo.toml --locked --workspace --all-targets --no-fail-fast
       - name: Build the version-matched runtime and source compiler
         if: ${{ !cancelled() }}
         env:
