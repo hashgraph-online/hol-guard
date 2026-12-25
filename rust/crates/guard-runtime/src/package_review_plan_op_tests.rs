@@ -440,8 +440,16 @@ fn a_leading_cd_into_the_workspace_moves_the_plan() {
         "cd {} && npm ci --ignore-scripts",
         linked.to_string_lossy().replace('\\', "/")
     );
+    // Only a leading `/` proves the operand is not searched for, so a path
+    // that starts with a drive letter needs the declared environment too.
+    let undeclared = planned_in(workspace, &absolute, None);
+    if cfg!(windows) {
+        assert_eq!(undeclared["workspace"], Value::Null);
+    } else {
+        assert_eq!(undeclared["workspace"], json!(linked.to_string_lossy()));
+    }
     assert_eq!(
-        planned_in(workspace, &absolute, None)["workspace"],
+        planned_in(workspace, &absolute, Some(declared.clone()))["workspace"],
         json!(linked.to_string_lossy())
     );
 
