@@ -282,6 +282,38 @@ fn a_package_shim_dry_run_plans_only_shims_that_are_damaged_or_off_path() {
 }
 
 #[test]
+fn a_shim_repair_reports_only_what_it_changed() {
+    let run = |dry_run: bool, integrity: &str, on_path: bool, profile_changed: bool| {
+        only_step(
+            dry_run,
+            json!({"step": "package_shims", "managers": ["npm", "uv"],
+            "shell_profile_configured": true, "profile_changed": profile_changed,
+            "manager_states": [
+                {"manager": "npm", "integrity": "ok", "path_active": true},
+                {"manager": "uv", "integrity": integrity, "path_active": on_path},
+            ]}),
+        )
+    };
+    let damaged = run(false, "stale", true, false);
+    assert_eq!(damaged["status"], "changed");
+    assert_eq!(damaged["summary"], "Regenerated shims for: uv.");
+    assert_eq!(run(false, "ok", true, false)["status"], "ok");
+    assert_eq!(run(false, "ok", false, true)["status"], "changed");
+    // An open terminal that finds another copy first is not something a repair
+    // can fix, so neither run plans or claims one.
+    for dry_run in [true, false] {
+        let bypassed = run(dry_run, "ok", false, false);
+        assert_eq!(bypassed["status"], "skipped");
+        let summary = bypassed["summary"].as_str().unwrap();
+        assert!(
+            summary.contains("finds another copy first for: uv. "),
+            "{summary}"
+        );
+        assert!(summary.contains("Open a new terminal."), "{summary}");
+    }
+}
+
+#[test]
 fn an_unknown_step_or_op_is_refused() {
     let bytes = serde_json::to_vec(&json!({"schema": SCHEMA, "op": "report", "dry_run": false,
         "results": [{"step": "other"}]}))

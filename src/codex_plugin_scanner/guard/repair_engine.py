@@ -323,13 +323,20 @@ def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str
             if isinstance(installed, list)
             else ()
         )
-        if not managers or dry_run:
-            # The runtime plans only shims that are not intact and on PATH.
-            return {"step": "package_shims", "managers": list(managers), "manager_states": _states(status)}
-        payload = activate_package_shims(context, managers=managers, repair=True)
-        return {
+        # The runtime reports only the shims these states show need a repair.
+        found: dict[str, object] = {
             "step": "package_shims",
             "managers": list(managers),
+            "manager_states": _states(status),
+            "shell_profile_configured": status.get("shell_profile_configured") is True,
+        }
+        if not managers or dry_run:
+            return found
+        payload = activate_package_shims(context, managers=managers, repair=True)
+        profile = payload.get("profile")
+        return {
+            **found,
+            "profile_changed": isinstance(profile, dict) and profile.get("changed") is True,
             "restart_shell_required": bool(payload.get("restart_shell_required")),
         }
     except Exception as error:

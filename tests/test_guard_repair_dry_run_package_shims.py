@@ -1,4 +1,4 @@
-"""A repair dry run hands the runtime each shim's integrity and PATH state."""
+"""A repair hands the runtime each shim's integrity and PATH state."""
 
 from __future__ import annotations
 
@@ -26,6 +26,7 @@ def test_a_dry_run_forwards_each_shims_integrity_and_path_state(
 ) -> None:
     status = {
         "installed_managers": ["npm", "uv"],
+        "shell_profile_configured": True,
         "manager_details": [
             {"manager": "npm", "integrity": "ok", "path_active": True, "shim_path": "ignored"},
             {"manager": "uv", "integrity": "stale", "path_active": False},
@@ -40,10 +41,47 @@ def test_a_dry_run_forwards_each_shims_integrity_and_path_state(
             {"manager": "npm", "integrity": "ok", "path_active": True},
             {"manager": "uv", "integrity": "stale", "path_active": False},
         ],
+        "shell_profile_configured": True,
     }
 
 
 def test_a_dry_run_without_details_forwards_no_states(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(shims, "package_shim_dashboard_status", lambda _context: {"installed_managers": ["npm"]})
 
-    assert _dry_run(tmp_path) == {"step": "package_shims", "managers": ["npm"], "manager_states": []}
+    assert _dry_run(tmp_path) == {
+        "step": "package_shims",
+        "managers": ["npm"],
+        "manager_states": [],
+        "shell_profile_configured": False,
+    }
+
+
+def test_a_repair_forwards_the_state_it_found_and_what_it_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    found = {"manager": "uv", "integrity": "ok", "path_active": False}
+    monkeypatch.setattr(
+        shims,
+        "package_shim_dashboard_status",
+        lambda _context: {
+            "installed_managers": ["uv"],
+            "shell_profile_configured": True,
+            "manager_details": [found],
+        },
+    )
+    monkeypatch.setattr(
+        shims,
+        "activate_package_shims",
+        lambda _context, **_options: {"profile": {"changed": False}, "restart_shell_required": False},
+    )
+
+    result = repair_engine._package_shims_result(_context(tmp_path), dry_run=False)  # pyright: ignore[reportPrivateUsage]
+
+    assert result == {
+        "step": "package_shims",
+        "managers": ["uv"],
+        "manager_states": [found],
+        "shell_profile_configured": True,
+        "profile_changed": False,
+        "restart_shell_required": False,
+    }
