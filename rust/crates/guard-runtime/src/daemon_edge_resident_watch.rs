@@ -82,8 +82,10 @@ impl Watch {
     /// one, or an earlier check did and there is still none. A stop that failed
     /// may have ended it all the same, so that is owed a replacement too.
     fn needs_start(&mut self, recovery: &Recovery) -> bool {
-        if recovery.stopped || recovery.stop_error.is_some() {
+        if recovery.stopped {
             self.pending = Some((recovery.state, 0));
+        } else if recovery.stop_error.is_some() {
+            self.pending.get_or_insert((recovery.state, 0));
         }
         let absent = recovery.stopped || recovery.state == "absent";
         match self.pending.as_mut().filter(|_| absent) {
@@ -182,6 +184,16 @@ mod tests {
         assert!(!watch.needs_start(&failed));
         assert_eq!(watch.settle(false), None);
         assert!(watch.needs_start(&recovery("absent", false, None)));
+        let replaced = Some(("resident_replaced", "unresponsive"));
+        assert_eq!(watch.settle(true), replaced);
+    }
+
+    #[test]
+    fn a_failed_stop_keeps_the_starts_already_counted() {
+        let mut watch = Watch::default();
+        assert!(watch.needs_start(&recovery("unresponsive", true, None)));
+        assert_eq!(watch.settle(false), None);
+        assert!(!watch.needs_start(&recovery("unresponsive", false, Some("busy"))));
         let replaced = Some(("resident_replaced", "unresponsive"));
         assert_eq!(watch.settle(true), replaced);
     }

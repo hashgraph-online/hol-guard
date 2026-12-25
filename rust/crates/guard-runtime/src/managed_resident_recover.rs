@@ -92,10 +92,17 @@ impl Recovery {
         }
     }
 
-    /// The outcome of ending the resident, with a replacement for a repair.
-    fn ended(self, state_base: &Path, action: Action, stop_error: Option<String>) -> Self {
+    /// The outcome of ending the resident, with a replacement for a repair. A
+    /// stop can fail after the resident is `gone`, which leaves none serving.
+    fn ended(
+        self,
+        state_base: &Path,
+        action: Action,
+        stop_error: Option<String>,
+        gone: bool,
+    ) -> Self {
         let stopped = stop_error.is_none();
-        let start_error = (stopped && action == Action::Repair)
+        let start_error = ((stopped || gone) && action == Action::Repair)
             .then(|| start_replacement(state_base).err())
             .flatten();
         Self {
@@ -356,7 +363,10 @@ pub(crate) fn recover(state_base: &Path, action: Action) -> Result<Recovery, Str
         STOP_TIMEOUT,
     )
     .err();
-    Ok(Recovery::left("stuck", stuck_workers, workers).ended(state_base, action, stop_error))
+    Ok(
+        Recovery::left("stuck", stuck_workers, workers)
+            .ended(state_base, action, stop_error, false),
+    )
 }
 
 /// Nothing answered the first question. A frozen resident holds the home's
@@ -377,7 +387,8 @@ fn recover_unresponsive(state_base: &Path, action: Action, silent: &[Published])
             stop_error.get_or_insert(error);
         }
     }
-    left.ended(state_base, action, stop_error)
+    let gone = !silent.iter().any(|(_, _, state)| still_running(state));
+    left.ended(state_base, action, stop_error, gone)
 }
 
 #[cfg(test)]
