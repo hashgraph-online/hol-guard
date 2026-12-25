@@ -127510,7 +127510,7 @@
         "url": "file:///srv/person/.hol-guard/guard.db"
       },
       "expect": "block",
-      "state": "site-grant",
+      "state": "page-site-grant",
       "page": "docs-article"
     },
     {

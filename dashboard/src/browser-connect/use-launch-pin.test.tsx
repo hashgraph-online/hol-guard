@@ -8,7 +8,7 @@ import { normalizeApprovalRequest } from "../guard-api";
 import type { GuardApprovalRequest } from "../guard-types";
 import { ReviewDecisionControls } from "../review-decision-controls";
 import { BrowserConnectError, normalizeFloats } from "./browser-connect-api";
-import { launchCanBePinned, launchFloat, launchPinCopy, pinLaunch } from "./use-launch-pin";
+import { launchCanBePinned, launchFloat, launchPinCopy, notRecorded, pinLaunch } from "./use-launch-pin";
 
 const FROM = "@playwright/mcp@latest";
 const COMMAND = `npx -y ${FROM}`;
@@ -94,7 +94,7 @@ function card(eligible: boolean, checked: boolean): string {
   const previousFetch = globalThis.fetch;
   try {
     let calls: Array<{ path: string; body: Record<string, unknown> }> = [];
-    const answerWith = (pinnedEntry: unknown, extra: Record<string, unknown> = {}) => {
+    const answerWith = (pinnedEntry: unknown, extra: Record<string, unknown> = {}, recorded = true) => {
       calls = [];
       globalThis.fetch = async (input, init) => {
         const path = new URL(String(input), "http://localhost:4174").pathname;
@@ -106,12 +106,12 @@ function card(eligible: boolean, checked: boolean): string {
           pin: { version: "0.0.86", shipped: true, warnings: [] },
           action: "repin", challenge: "synthetic-challenge", before_sha256: "synthetic-digest",
           pinned_entry: pinnedEntry, ...extra,
-        } : { connected: true, driver_recorded: true }), { status: 200 });
+        } : { connected: true, driver_recorded: recorded }), { status: 200 });
       };
     };
     const change = { name: "web", from: FROM, to: "@playwright/mcp@0.0.86", entry_sha256: "synthetic-entry" };
     answerWith(change);
-    await pinLaunch(float);
+    assert.deepEqual(await pinLaunch(float), { recorded: true });
     assert.deepEqual(calls.map((call) => call.path.replace(/.*\/drivers\//, "")), ["connect/preview", "connect"]);
     assert.deepEqual(calls[1]!.body, {
       driver: row.driver, harness: row.harness, before_sha256: "synthetic-digest", proof: "synthetic-challenge", version: "0.0.86",
@@ -121,14 +121,24 @@ function card(eligible: boolean, checked: boolean): string {
       await assert.rejects(pinLaunch(float), (error: unknown) => error instanceof BrowserConnectError && error.code === "settings_changed");
       assert.equal(calls.length, 1);
     }
+    // Guard pinned the entry but could not record the version: the caller hears it, and the card says so.
+    answerWith(change, {}, false);
+    assert.deepEqual(await pinLaunch(float), { recorded: false });
+    assert.match(notRecorded(float).message, /pinned your web entry .* could not record that version yet/);
     // The answer to a confirmation was lost: the entry is pinned, so nothing is written again.
     const pinned = { action: "already_connected", connected_as: ["web"], floating_entries: [] };
     answerWith(null, pinned);
-    await pinLaunch(float, { tried: true });
+    assert.deepEqual(await pinLaunch(float, { tried: true }), { recorded: true });
     assert.equal(calls.length, 1);
+    answerWith(null, { ...pinned, unrecorded_version: "0.0.86" });
+    assert.deepEqual(await pinLaunch(float, { tried: true }), { recorded: false });
+    // A second entry may be the one at that version, so nothing is taken as pinned.
+    answerWith(null, { ...pinned, connected_as: ["other", "web"] });
+    await assert.rejects(pinLaunch(float, { tried: true }), /could not confirm that the web entry is pinned/);
+    answerWith(null, pinned);
     await assert.rejects(pinLaunch(float), /entry changed/);
     answerWith(null, { ...pinned, floating_entries: ["web"] });
-    await assert.rejects(pinLaunch(float, { tried: true }), /entry changed/);
+    await assert.rejects(pinLaunch(float, { tried: true }), /could not confirm/);
   } finally {
     globalThis.fetch = previousFetch;
     delete (globalThis as { window?: unknown }).window;

@@ -242,7 +242,8 @@ fn publish(
             .map_err(|error| io_failure("write_failed", path, &error).into());
     }
     // `temporary` now holds the file that was at `path` until the swap.
-    if read_settings(temporary)?.as_deref() == Some(before) {
+    // One that cannot be read is another program's, so it is swapped back or kept.
+    if read_settings(temporary).is_ok_and(|text| text.as_deref() == Some(before)) {
         return Ok(());
     }
     let restored = exchange(temporary, path).unwrap_or(false)

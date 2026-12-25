@@ -9,7 +9,7 @@
 //! A connection's other end is a socket inside this process, so the relay's reading, framing and
 //! hanging up are the same as for a browser that has a port.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -60,6 +60,8 @@ struct Routes {
     connections: HashMap<String, Connection>,
     /// The connection each session belongs to.
     owners: HashMap<String, String>,
+    /// Sessions the browser opened for Guard that have no connection yet and have not ended.
+    opened: HashSet<String>,
 }
 
 enum Waiting {
@@ -272,7 +274,7 @@ impl Shared {
         let writing = (ours.try_clone()?, connection.queued.clone());
         {
             let mut routes = lock(&self.routes);
-            if routes.ended {
+            if routes.ended || !routes.opened.remove(&session) {
                 return Err(ended());
             }
             routes.owners.insert(session.clone(), session.clone());
@@ -427,6 +429,7 @@ impl Shared {
                             hang_up(&connection.socket);
                         }
                         routes.owners.remove(child);
+                        routes.opened.remove(child);
                     }
                     _ => {}
                 }
@@ -439,6 +442,10 @@ impl Shared {
                     .and_then(|id| routes.waiting.remove(&id));
                 match answered {
                     Some(Waiting::Guard(asker)) => {
+                        let result = message.value("result").and_then(Members::read);
+                        if let Some(opened) = result.and_then(|result| result.string("sessionId")) {
+                            routes.opened.insert(opened.to_owned());
+                        }
                         let _ = asker.send(text.to_vec());
                         return;
                     }

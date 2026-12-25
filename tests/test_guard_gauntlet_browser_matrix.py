@@ -82,7 +82,8 @@ def test_every_file_a_reason_names_exists() -> None:
         for path in (ROOT / folder).rglob("*")
         if path.suffix in {".rs", ".ts", ".tsx", ".py", ".yml"}
     }
-    assert {name for name in named if Path(name).name not in present} == set()
+    missing = {name for name in named if not ((ROOT / name).is_file() if "/" in name else name in present)}
+    assert missing == set()
 
 
 def test_every_named_case_exists() -> None:

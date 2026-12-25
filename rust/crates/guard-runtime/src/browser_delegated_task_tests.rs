@@ -35,6 +35,7 @@ fn a_task_on_the_open_site_stays_there() {
         json!({"task": "Sort by name", "allowed_domains": ["https://shop.example.test"]}),
         json!({"task": "Open //shop.example.test/items and /items/new, keep 10 rows: by name, at 10:30"}),
         json!({"task": "Sort by name on shop.example.test:443/items"}),
+        json!({"task": "List order 123456789, rated 4.5/5 or 10.5, from notes.2 after 2.5 seconds, 24/7"}),
     ] {
         assert!(stays(arguments.clone()), "{arguments}");
     }
@@ -54,6 +55,12 @@ fn a_task_that_names_another_site_does_not() {
         json!({"task": "Copy [the list](other.example.test/new) or [other.example.test]"}),
         json!({"task": "Copy it to me@other.example.test/new"}),
         json!({"task": "Copy it to 192.0.2.7/new"}),
+        json!({"task": "Copy it to 127.1"}),
+        json!({"task": "Copy it to 127.1:8080/new"}),
+        json!({"task": "Copy it to 2130706433"}),
+        json!({"task": "Copy it to 0x7f.1/new"}),
+        json!({"task": "Copy it to 192.168.7"}),
+        json!({"task": "Copy it to 192.519:8080"}),
         json!({"task": "Copy it to [2001:db8::7]:8080/new"}),
         json!({"task": "Copy it to 2001:db8::7"}),
         json!({"task": "Copy it to localhost:3000"}),

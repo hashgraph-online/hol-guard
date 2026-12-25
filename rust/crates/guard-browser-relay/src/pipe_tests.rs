@@ -67,8 +67,15 @@ pub(crate) fn browser_refusing(refused: &'static str) -> PipedBrowser {
                     reply["error"] = json!({"code": -32000, "message": "refused"});
                 }
             }
+            let mut text = reply.to_string();
+            if command["params"]["targetId"] == "CLOSING" {
+                // The page closes right after it was attached to.
+                let ended = json!({"method": "Target.detachedFromTarget",
+                    "params": {"sessionId": reply["result"]["sessionId"]}});
+                text = format!("{text}\0{ended}");
+            }
             if method != "Test.silent" {
-                write(&answers, &reply.to_string());
+                write(&answers, &text);
             }
         }
     });
@@ -261,6 +268,20 @@ fn a_session_the_browser_ends_closes_its_connection() {
     assert!(one.ended());
     two.send(&json!({"id": 1, "method": "Test.after"}));
     assert_eq!(two.read()["id"], 1);
+}
+
+#[test]
+fn a_page_that_closes_while_it_is_opened_leaves_no_open_connection() {
+    let browser = browser();
+    for _ in 0..20 {
+        // The end may arrive before the connection exists or just after.
+        if let Ok(stream) = browser.pipe.connect("/devtools/page/CLOSING") {
+            stream.set_read_timeout(Some(WAIT)).unwrap();
+            let buf = Vec::new();
+            assert!(Driver { stream, buf }.ended());
+        }
+    }
+    assert!(browser.pipe.connect(STARTED_BROWSER_PATH).is_ok());
 }
 
 #[test]

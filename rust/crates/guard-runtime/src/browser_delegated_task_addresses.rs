@@ -7,7 +7,7 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use url::Url;
+use url::{Host, Url};
 
 /// One destination a word names.
 pub(super) enum Address {
@@ -59,7 +59,10 @@ fn word_addresses(word: &str) -> Vec<Address> {
             let path_only = piece.starts_with('/') && !written_as_host;
             let named = !path_only
                 && !host.is_empty()
-                && (written_as_host || host_shaped(host) || port.is_some_and(|_| has_letter(host)));
+                && (written_as_host
+                    || host_shaped(host)
+                    || short_ipv4(host, port)
+                    || port.is_some_and(|_| has_letter(host)));
             named.then(|| Address::FromHost(rest.to_owned()))
         })
         .collect()
@@ -94,6 +97,27 @@ fn ipv6_literal(word: &str) -> Option<Address> {
 
 fn has_letter(word: &str) -> bool {
     word.chars().any(char::is_alphabetic)
+}
+
+/// Whether `host` is an IPv4 address in a short spelling browsers accept, such as `127.1` or
+/// `2130706433`. Plain numbers and decimals are ordinary words in a task, so one counts only when
+/// it leads to this machine or its own network, or when a dotted one carries a port.
+fn short_ipv4(host: &str, port: Option<&str>) -> bool {
+    if !host.starts_with(|first: char| first.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(url) = Url::parse(&format!("http://{host}/")) else {
+        return false;
+    };
+    let Some(Host::Ipv4(address)) = url.host() else {
+        return false;
+    };
+    let dots = host.matches('.').count();
+    let own_network = address.is_private() || address.is_link_local();
+    // `10.5` is a decimal far more often than an address.
+    address.is_loopback()
+        || (own_network && dots != 1)
+        || (dots > 0 && port.is_some_and(|port| port.len() > 1))
 }
 
 /// Whether `word` reads as a host: an IPv4 address, this machine's own name, or dotted labels

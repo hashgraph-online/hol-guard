@@ -39281,16 +39281,25 @@ async function launchFloat(item, floats) {
 async function pinLaunch(float, attempt = { tried: false }) {
   const preview = await previewBrowserConnect({ driver: float.driver, harness: float.harness, version: float.version });
   const change = preview.pinnedEntry;
-  if (attempt.tried && change === null && preview.action === "already_connected" && preview.connectedAs.includes(float.entry) && !preview.floatingEntries.includes(float.entry)) return;
+  if (attempt.tried && change === null && preview.action === "already_connected" && // With a second entry, the version this answer is about may be the other one's.
+  preview.connectedAs.length === 1 && preview.connectedAs[0] === float.entry && !preview.floatingEntries.includes(float.entry)) return { recorded: preview.unrecordedVersion === null };
   if (change === null || change.name !== float.entry || change.from !== float.from || change.entrySha256 !== float.entrySha256) {
     throw new BrowserConnectError(
       "settings_changed",
       409,
-      `The ${float.entry} entry changed, so Guard did not pin it or allow this start. Reload this page to see it again.`
+      attempt.tried ? `Guard could not confirm that the ${float.entry} entry is pinned, so it did not allow this start. Reload this page to see it again.` : `The ${float.entry} entry changed, so Guard did not pin it or allow this start. Reload this page to see it again.`
     );
   }
   attempt.tried = true;
-  await confirmBrowserConnect(preview, float.version);
+  const { driverRecorded } = await confirmBrowserConnect(preview, float.version);
+  return { recorded: driverRecorded };
+}
+function notRecorded(float) {
+  return new BrowserConnectError(
+    "driver_not_recorded",
+    503,
+    `Guard pinned your ${float.entry} entry to version ${float.version} but could not record that version yet, so it asks again at the next start. Choose Pin and allow again to let this start run once.`
+  );
 }
 function launchPinCopy(float, pinned = false) {
   const body = pinned ? `Your ${float.entry} entry is already pinned to version ${float.version}. This start still needs your answer. Choose Pin and allow again to let it run once.` : `This entry runs whatever version is newest. Guard changes ${float.from} to version ${float.version} in your ${float.entry} entry for later starts. This start still runs the newest version once.`;
@@ -39324,9 +39333,10 @@ function useLaunchPin(item, selection) {
         if (attempt.current.requestId !== requestId) attempt.current = { requestId, tried: false, pinned: false };
         const current = attempt.current;
         if (!current.pinned) {
-          await pinLaunch(float, current);
+          const { recorded } = await pinLaunch(float, current);
           current.pinned = true;
           setPinnedFor(requestId);
+          if (!recorded) throw notRecorded(float);
         }
       }
       await onResolve(decision);

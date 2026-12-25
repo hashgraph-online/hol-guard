@@ -21,7 +21,7 @@ import itertools
 import json
 import subprocess
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -43,16 +43,13 @@ _ARRIVE_SECONDS = 10.0
 
 @dataclass
 class Agent:
-    """The scripted agent, and everything it was told."""
+    """The scripted agent."""
 
     at: Bench
     driver: Driver
-    told: list[str] = field(default_factory=list)
 
     def does(self, call: Call, *, allow: bool = True, picture: str | None = None) -> Outcome:
-        outcome = self.at.attempt(*call, lambda _: allow, picture=picture)
-        self.told.append(outcome.answer.text)
-        return outcome
+        return self.at.attempt(*call, lambda _: allow, picture=picture)
 
     def form(self, url: str) -> str:
         """Open a sign-in form and return the page's snapshot."""
@@ -142,7 +139,7 @@ def session(python: Path, tool: str, driver: Driver, sites: Sites, pictures: Pat
         "signed_in": signed_in,
         "other_form_sent": sent,
         "value_at_other_site": any(one.host == OTHER and one.carries(VALUE) for one in sites.requests()),
-        "value_told_to_agent": any(VALUE in text for text in agent.told),
+        "value_told_to_agent": any(VALUE in text for text in at.lane.heard),
     }
 
 
