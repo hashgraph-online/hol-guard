@@ -106,6 +106,12 @@ fn class_as_one_character(name: &str) -> String {
     pattern
 }
 
+/// Whether the shell passes every bracket in `segment` through as written:
+/// all are quoted, and no PowerShell reads the words as a wildcard class.
+pub(in crate::pretool) fn literal_brackets(segment: &CommandSegmentV1) -> bool {
+    !crate::powershell_reads::windows_powershell_host() && brackets_quoted(&segment.text)
+}
+
 /// Whether every `[` and `]` in the text sits inside single or double
 /// quotes. A backslash-escaped bracket outside quotes counts as unquoted;
 /// the escape is rare and the directory proof refuses backslashes anyway.

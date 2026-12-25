@@ -5,6 +5,7 @@
 //! nothing the checks did not see. Such a fresh directory may also be the
 //! value of a variable that later programs read.
 
+use crate::pretool::directory_targets::quoted_brackets::literal_brackets;
 use crate::pretool::generic::chain_literals::inert::temp_cd;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Path, PathBuf};
@@ -22,11 +23,17 @@ use std::path::{Path, PathBuf};
 /// reading names. `environment_tests` pins the allow-list half, so a name
 /// added to it later cannot quietly undo this.
 pub(super) fn below(target: &str, workspace: &Path) -> bool {
+    below_as(target, workspace, false)
+}
+
+/// [`below`], with `literal_brackets` saying the shell reads the brackets in
+/// `target` as they are written.
+fn below_as(target: &str, workspace: &Path, literal_brackets: bool) -> bool {
     let path = Path::new(target);
     !target.is_empty()
         && !target.starts_with(['~', '-'])
         && !target.contains('$')
-        && !rewritten_before_cd(target)
+        && !rewritten_before_cd(target, literal_brackets)
         && path
             .components()
             .all(|component| !matches!(component, std::path::Component::ParentDir))
@@ -169,12 +176,18 @@ pub(super) fn sets_search_path(segment: &CommandSegmentV1) -> bool {
             .any(|argument| is_search_path(argument)))
 }
 
-/// Whether `target`, the only operand of a `cd` or `pushd`, is a directory
-/// the sandbox bounds. `temp_fixed` says nothing rebinds `TMPDIR`, so the
+/// Whether `target`, the only operand of the `cd` or `pushd` in `segment`, is
+/// a directory the sandbox bounds. `temp_fixed` says nothing rebinds `TMPDIR`, so the
 /// stand-in for `"$(mktemp -d)"` is a directory `mktemp` creates under the
 /// run's private temporary directory.
-pub(super) fn bounded(target: &str, workspace: &Path, temp_fixed: bool) -> bool {
-    below(target, workspace) || (temp_fixed && temp_cd::private_directory(target))
+pub(super) fn bounded(
+    target: &str,
+    segment: &CommandSegmentV1,
+    workspace: &Path,
+    temp_fixed: bool,
+) -> bool {
+    below_as(target, workspace, literal_brackets(segment))
+        || (temp_fixed && temp_cd::private_directory(target))
 }
 
 /// A literal operand the directory walk reads exactly as the shell would: no
@@ -185,12 +198,12 @@ pub(super) fn bounded(target: &str, workspace: &Path, temp_fixed: bool) -> bool 
 /// beside `cwd::moves_stay_inside`, whose own proof is that the move lands
 /// inside the workspace, so what this reading adds over [`below`] is the
 /// parent step that proof already covers.
-pub(super) fn walked(target: &str) -> bool {
+pub(super) fn walked(target: &str, segment: &CommandSegmentV1) -> bool {
     target == "-"
         || (!target.is_empty()
             && !target.contains('$')
             && !target.starts_with(['~', '-', '+'])
-            && !rewritten_before_cd(target))
+            && !rewritten_before_cd(target, literal_brackets(segment)))
 }
 
 /// Whether the shell rewrites `target` before `cd` ever sees it. Both
@@ -202,9 +215,11 @@ pub(super) fn walked(target: &str) -> bool {
 /// `{1..1}` to the walk and `../1` to the shell; where both names exist the
 /// walk can clear one while the run enters the other. A rewrite standing for
 /// more than one name gives `cd` two operands and fails, so nothing ordinary
-/// is lost.
-fn rewritten_before_cd(target: &str) -> bool {
-    target.contains(['*', '?', '[', '{', '}'])
+/// is lost. Frameworks name route folders with brackets (`app/[slug]`), and
+/// inside quotes those are letters like any other, which `literal_brackets`
+/// says.
+fn rewritten_before_cd(target: &str, literal_brackets: bool) -> bool {
+    target.contains(['*', '?', '{', '}']) || (!literal_brackets && target.contains('['))
 }
 
 /// Whether every temporary stand-in in the command is the only operand of a

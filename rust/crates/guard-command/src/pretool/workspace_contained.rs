@@ -371,7 +371,7 @@ pub(crate) fn command_shape(
         let walked_move = matches!(executable, "cd" | "pushd")
             && walked_inside
             && matches!(segment.arguments.as_slice(),
-                [target] if cd::walked(target) && !names_git_metadata(target));
+                [target] if cd::walked(target, segment) && !names_git_metadata(target));
         let data = match &script {
             Some((operand, _)) => script_data::data_files(segment, operand, workspace),
             None => Vec::new(),
@@ -408,8 +408,8 @@ pub(crate) fn command_shape(
             )
             || (moves
                 && !matches!(segment.arguments.as_slice(),
-                    [target] if cd::bounded(target, workspace, fixed.temp)
-                        || (walked_inside && cd::walked(target))))
+                    [target] if cd::bounded(target, segment, workspace, fixed.temp)
+                        || (walked_inside && cd::walked(target, segment))))
         {
             return None;
         }
