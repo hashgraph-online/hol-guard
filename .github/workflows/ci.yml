@@ -51,7 +51,7 @@ jobs:
     name: plan
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -62,8 +62,11 @@ jobs:
     steps:
       # A download from GitHub can go silent, or trickle for five minutes at a tenth
       # of its usual speed. Every checkout gives up on one that stays under 1 MB/s
-      # for 20 seconds, and the action tries again on a new connection.
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      # for 20 seconds, and the action tries again on a new connection. After three
+      # slow tries, one last checkout waits for whatever speed it gets.
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -71,6 +74,15 @@ jobs:
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -164,12 +176,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-quality
 
   python-focused:
@@ -185,13 +207,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           fetch-depth: 2
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/setup-ci-python
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -229,12 +262,22 @@ jobs:
       matrix:
         check: [clippy, test-core, test-command-1, test-command-2, test-command-programs-1, test-command-programs-2]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-rust-workspace
         with:
           check: ${{ matrix.check }}
@@ -277,12 +320,22 @@ jobs:
       matrix:
         check: [test-runtime-1, test-runtime-2, test-runtime-3, test-runtime-4, test-runtime-5, test-runtime-6, test-runtime-programs]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-rust-workspace
         with:
           check: ${{ matrix.check }}
@@ -308,12 +361,22 @@ jobs:
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-native-command-build
         with:
           prepare-directory: "true"
@@ -357,12 +420,22 @@ jobs:
       shard-indices: ${{ steps.shard-indices.outputs.indices }}
       shard-count: ${{ steps.shard-indices.outputs.count }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/setup-ci-python
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -444,14 +517,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
-      - name: Check out matching historical client and native sources
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
+      - name: Check out matching historical client and native sources
+        id: previous-client
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           ref: ${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}
           path: previous-client
@@ -459,6 +544,16 @@ jobs:
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out matching historical client and native sources again, however slow the download
+        if: steps.previous-client.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}
+          path: previous-client
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Identify prior native build inputs
         id: previous-platform
         run: |
@@ -556,14 +651,26 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
-      - name: Check out matching historical client
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
+      - name: Check out matching historical client
+        id: previous-client
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           ref: ${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}
           path: previous-client
@@ -571,6 +678,16 @@ jobs:
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out matching historical client again, however slow the download
+        if: steps.previous-client.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ env.NATIVE_OFFLINE_PREVIOUS_SHA }}
+          path: previous-client
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/setup-ci-python
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -635,12 +752,22 @@ jobs:
                       48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59,
                       60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/setup-ci-python
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -743,12 +870,22 @@ jobs:
       matrix:
         shard-index: ${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/setup-ci-python
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -862,13 +999,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           fetch-depth: 2
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/setup-ci-python
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -896,12 +1044,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Download pytest duration reports
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -966,12 +1124,22 @@ jobs:
       matrix:
         partition: [core, command, runtime-1, runtime-2]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/prepare-rust-coverage
         with:
           partition: ${{ matrix.partition }}
@@ -992,13 +1160,24 @@ jobs:
       actions: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           fetch-depth: 1
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - name: Fetch complete analyzed history and main baseline
         run: bash scripts/ci/fetch_analysis_history.sh
       - uses: ./.github/actions/ci-job-sonar
@@ -1021,12 +1200,22 @@ jobs:
         python-version: ["3.12.14", "3.14.7"]
         slice: [0, 1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-scheduling-sensitive
         with:
           python-version: ${{ matrix.python-version }}
@@ -1041,18 +1230,28 @@ jobs:
       (github.event_name != 'pull_request' ||
        (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-compatibility
         with:
           python-version: ${{ matrix.python-version }}
@@ -1068,12 +1267,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: pytest-native-command-projections
@@ -1090,12 +1299,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.3.14"
@@ -1126,12 +1345,22 @@ jobs:
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/setup-ci-python
         with:
           python-version: ${{ env.CI_PYTHON_VERSION }}
@@ -1270,12 +1499,22 @@ jobs:
         # universal wheel is compared with the evidence of the mcp shard.
         discovery-shards: [cli cli-schema help, cli-reviewed click, oclif-colon large, oclif-space, mcp]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -1351,12 +1590,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -1429,12 +1678,22 @@ jobs:
         # Each runtime answers on its own machine; both must pass.
         runtime: [current, previous]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -1701,12 +1960,22 @@ jobs:
         # seeds its own Guard home.
         part: [installed, read, mutating]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -1879,12 +2148,22 @@ jobs:
       matrix:
         shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -2027,12 +2306,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: scripted-gauntlet-linux-*
@@ -2068,12 +2357,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-cisco-full
 
   windows-source-dating:
@@ -2087,12 +2386,22 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: "3.12"
@@ -2136,12 +2445,22 @@ jobs:
         os: [macos-latest, windows-latest]
         python-version: ["3.12"]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-cross-platform
         with:
           python-version: ${{ matrix.python-version }}
@@ -2162,12 +2481,22 @@ jobs:
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-installed-wheel
         with:
           python-version: "3.12"
@@ -2183,12 +2512,22 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-pi-recovery
         with:
           python-version: "3.12"
@@ -2209,12 +2548,22 @@ jobs:
       matrix:
         discovery-shard: [cli, help, cli-schema, cli-reviewed, click, oclif-colon, oclif-space, mcp, large, mcp-retirement-current, mcp-retirement-prior, state-retirement-current, state-retirement-prior, lifecycle-retirement-current, lifecycle-retirement-prior]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -2652,12 +3001,22 @@ jobs:
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-native-runtime
 
   windows-native-tests:
@@ -2682,12 +3041,22 @@ jobs:
       matrix:
         suite: [runtime, command]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-native-tests
         with:
           suite: ${{ matrix.suite }}
@@ -2713,12 +3082,22 @@ jobs:
         # family remains in the complete main and explicit full-validation run.
         shim-gate: ${{ github.event_name == 'pull_request' && fromJSON('["vectors", "mcp"]') || fromJSON('["vectors", "native-op", "mcp"]') }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-shim-admin
         with:
           shim-gate: ${{ matrix.shim-gate }}
@@ -2738,12 +3117,22 @@ jobs:
       matrix:
         native-diagnostics: ["0", "1"]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-windows-packaged-daemon
         with:
           python-version: "3.12"
@@ -2771,12 +3160,22 @@ jobs:
     env:
       HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-macos-native-runtime
 
   macos-skill-identity:
@@ -2790,12 +3189,22 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-macos-skill-identity
         with:
           python-version: "3.12"
@@ -2824,12 +3233,22 @@ jobs:
       matrix:
         shard-index: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+      - id: checkout
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        continue-on-error: true
         with:
           persist-credentials: false
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
           GIT_HTTP_LOW_SPEED_TIME: "20"
+      - name: Check out again, however slow the download
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
       - uses: ./.github/actions/ci-job-macos-skill-identity
         with:
           python-version: "3.12"
