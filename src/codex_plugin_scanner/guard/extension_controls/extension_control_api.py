@@ -341,6 +341,7 @@ class ExtensionControlApiService:
                 home_dir=paths["home_dir"],
                 guard_home=self._store.guard_home,
                 extension_control_snapshot=self._runtime.current(),
+                registry=self._registry,
             )
         except ValueError as exc:
             raise ExtensionControlApiError(400, "invalid_inspection_command") from exc

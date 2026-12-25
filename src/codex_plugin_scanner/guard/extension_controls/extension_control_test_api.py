@@ -65,6 +65,7 @@ def evaluate_extension_control_test(
         command,
         guard_home=guard_home or Path.home(),
         extension_control_snapshot=snapshot,
+        registry=registry,
     )
     if evaluation is None:
         return {
