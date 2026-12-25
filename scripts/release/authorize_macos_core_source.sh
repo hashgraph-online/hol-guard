@@ -112,7 +112,7 @@ verify_pull_request_alpha() {
     --run-id "$PUBLICATION_RUN_ID" --source-sha "$SOURCE_SHA" \
     --version "$CORE_VERSION" --attested-commit "$attested_commit"
 }
-# Release Please attests the tag. A manual stable dispatch attests main.
+# Dispat attests the tag. A manual stable dispatch attests main.
 # A repair dispatch attests the later main commit that checked out this tag.
 if [[ "$PULL_REQUEST_ALPHA" == "true" ]]; then
   verify_pull_request_alpha

@@ -1,0 +1,95 @@
+# Dispat 1.11.0-rc.19. One repository, four packages, one stable tag.
+repository: hol-guard
+runtime: {type: os}
+tagFormat: 'v{version}'
+versionGroups:
+  products:
+    versioning: fixed
+
+# Historical subsystem scopes are not distribution names. The preview is
+# advisory. The release workflow selects the approved packages even on a tag.
+nonPackageScopes:
+  - release
+  - browser
+  - ci
+  - cigar
+  - clusters
+  - daemon
+  - dashboard
+  - extensions
+  - files
+  - gate
+  - gauntlet
+  - git
+  - hooks
+  - mcp
+  - mcp-servers
+  - runtime
+  - rust
+  - sandbox
+  - search
+  - shell
+  - store
+  - update
+  - windows
+parser:
+  issueTrailers: [Closes, Fixes, Refs, Resolves, PR]
+  separator: '---release-unit---'
+
+packages:
+  guard:
+    path: src
+    versionGroup: products
+    manifestNames: [hol-guard]
+    scripts:
+      test: cd .. && python -m pytest --noconftest -q tests/test_dispat_plan.py tests/test_dispat_workflow.py tests/test_dispat_publish.py tests/test_sync_repo_version.py
+      publish: python3 -I ../scripts/release/dispat_publish.py guard
+      prepare: |
+        set -eu
+        cd ..
+        actual=$(uv run --no-sync python scripts/sync_repo_version.py --check)
+        if [ "$actual" != "${VERSION:?}" ]; then
+          echo "Repository version differs from the authorized build version" >&2
+          exit 1
+        fi
+        export HOL_GUARD_NATIVE=force
+        export HOL_GUARD_NATIVE_BINARY="$PWD/rust/target/release/hol-guard-runtime"
+        uv run --no-sync python scripts/ci/verify_native_command_program.py \
+          --compiler rust/target/release/guard-command-source --prepare-directory \
+          --directory-output "${STAGING_DIR:?}/directory"
+  scanner:
+    path: distributions/plugin-scanner
+    versionGroup: products
+    manifestNames: [plugin-scanner]
+    dependencies: [guard]
+    scripts:
+      test: cd ../.. && python -m pytest --noconftest -q tests/test_plugin_scanner_distribution.py tests/test_verify_release_registry.py
+      publish: python3 -I ../../scripts/release/dispat_publish.py scanner
+      prepare: |
+        set -eu
+        cd ../..
+        python3 scripts/build_plugin_scanner_dist.py --output-dir "${STAGING_DIR:?}/plugin-scanner"
+
+  desktop-macos-arm64:
+    path: distributions/desktop-macos-arm64
+    versionGroup: products
+    dependencies: [guard]
+    scripts:
+      test: cd ../.. && python -m pytest --noconftest -q tests/test_desktop_core_alpha_feed_security.py tests/test_desktop_core_alpha_channel_feed.py tests/test_desktop_core_alpha_feed_macos_signing.py
+      publish: python3 -I ../../scripts/release/dispat_publish.py desktop-macos-arm64
+  desktop-linux-x64:
+    path: distributions/desktop-linux-x64
+    versionGroup: products
+    dependencies: [guard]
+    scripts:
+      test: cd ../.. && python -m pytest --noconftest -q tests/test_linux_desktop_alpha_feed.py tests/test_desktop_core_feed_queue.py tests/test_core_feed_publication_handoff.py
+      publish: python3 -I ../../scripts/release/dispat_publish.py desktop-linux-x64
+
+# The reviewed workflow owns the shared tag. Each authorized job selects
+# its own publish script after its tests, registry checks and approvals.
+run:
+  beforeAll: require-workflow
+scripts:
+  require-workflow: |
+    echo "Use the repository release workflow for publication." >&2
+    exit 1

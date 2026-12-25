@@ -95,7 +95,7 @@ def test_version_probe_answers_before_guard_imports(tmp_path: Path) -> None:
 def test_frozen_version_probe_reads_bundled_version_without_guard_imports(tmp_path: Path) -> None:
     bundle = tmp_path / "bundle"
     bundle.mkdir()
-    (bundle / "version.py").write_text('__version__ = "9.9.9"  # x-release-please-version\n', encoding="utf-8")
+    (bundle / "version.py").write_text('__version__ = "9.9.9"  # version marker\n', encoding="utf-8")
     marker = tmp_path / "guard-imported"
     package = tmp_path / "codex_plugin_scanner"
     package.mkdir()
@@ -296,7 +296,3 @@ def test_non_frozen_daemon_launcher_drops_desktop_environment(
 
     assert "PYINSTALLER_RESET_ENVIRONMENT" not in child_env
     assert "HOL_GUARD_DESKTOP" not in child_env
-
-
-
-

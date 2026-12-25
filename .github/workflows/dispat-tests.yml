@@ -1,0 +1,107 @@
+name: Dispat package tests
+on:
+  workflow_call:
+    inputs:
+      packages:
+        description: JSON array of release packages to test in parallel
+        required: true
+        type: string
+      source:
+        description: Exact checkout to test
+        required: true
+        type: string
+      authorized-alpha-sha:
+        description: Admin-approved PR head eligible for pre-Dispat tests
+        type: string
+        default: ""
+      stable-version:
+        description: Stable version whose existing tag takes precedence over the dispatch commit
+        type: string
+        default: ""
+    outputs:
+      stable-sha:
+        description: Exact stable source selected for every package
+        value: ${{ jobs.resolve-stable.outputs.sha }}
+permissions:
+  contents: read
+jobs:
+  resolve-stable:
+    if: inputs.stable-version != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      repair: ${{ steps.source.outputs.repair }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ inputs.source }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - name: Pin the stable source once for the whole matrix
+        id: source
+        env:
+          VERSION: ${{ inputs.stable-version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          sha=$(git rev-parse HEAD)
+          tag="refs/tags/v$VERSION"
+          if git show-ref --verify --quiet "$tag"; then
+            sha=$(git rev-parse "$tag^{commit}")
+            git merge-base --is-ancestor "$sha" HEAD
+            echo "repair=$sha" >> "$GITHUB_OUTPUT"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+  test:
+    name: Test ${{ matrix.package }}
+    needs: resolve-stable
+    if: >-
+      !cancelled() && (inputs.stable-version == '' ||
+      (needs.resolve-stable.result == 'success' && needs.resolve-stable.outputs.sha != ''))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(inputs.packages) }}
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ needs.resolve-stable.outputs.sha || inputs.source }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - uses: yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e # v1.11.0-rc.19
+        with:
+          version: "1.11.0-rc.19"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: false
+      - name: Test package before any build
+        env:
+          PACKAGE: ${{ matrix.package }}
+          LEGACY_SHA: ${{ needs.resolve-stable.outputs.repair || inputs.authorized-alpha-sha }}
+        run: |
+          set -euo pipefail
+          uv sync --frozen --group ci-test --no-default-groups --no-install-project --python 3.12
+          export PATH="$PWD/.venv/bin:$PATH"
+          if [[ -f dispat.yaml ]]; then
+            dispat run test --since all --package "$PACKAGE" --env-file /dev/null --config dispat.yaml -- --junitxml="$RUNNER_TEMP/package-tests.xml"
+          else
+            # Test the authorized source even when it predates the package scripts.
+            [[ -n "$LEGACY_SHA" && "$(git rev-parse HEAD)" == "$LEGACY_SHA" ]] || exit 1
+            previous=$(git log -1 --format=%H -- dispat.yaml)
+            [[ -z "$previous" ]] || exit 1
+            case "$PACKAGE" in
+              guard) suite=tests/test_sync_repo_version.py ;;
+              scanner) suite=tests/test_verify_release_registry.py ;;
+              desktop-macos-arm64) suite=tests/test_desktop_core_alpha_feed_security.py ;;
+              desktop-linux-x64) suite=tests/test_linux_desktop_alpha_feed.py ;;
+              *) exit 1 ;;
+            esac
+            python -m pytest --noconftest -q "$suite" --junitxml="$RUNNER_TEMP/package-tests.xml"
+          fi
+          test -s "$RUNNER_TEMP/package-tests.xml"

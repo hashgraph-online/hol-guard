@@ -97,6 +97,9 @@ cisco-mcp = [
 dev = [
     "mutmut>=3.4,<4",
 ]
+release-signing = [
+    "pypi-attestations==0.0.29 ; python_full_version >= '3.12'",
+]
 
 [tool.uv]
 override-dependencies = [

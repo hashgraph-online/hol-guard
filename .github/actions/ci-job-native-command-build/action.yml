@@ -24,7 +24,7 @@ runs:
           rust/target/release/guard-command-source
           rust/target/release/hol-guard-runtime
         # Include the two CI profile overrides ignored by the shipping helper,
-        # and the package version the runtime reports: a Release Please PR
+        # and the package version the runtime reports: a Dispat PR
         # changes only version files, so without it the release head restores
         # the runtime main built under its previous version.
         # Resolve the exact key before restoring any Cargo target outputs.

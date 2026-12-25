@@ -30,31 +30,6 @@ _SAFE_TEXT = re.compile(r"[^\"\\\n]*")
 _EXTRA_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 _UNPUBLISHED_EXTRAS = frozenset({"dev"})
 
-README = """# plugin-scanner
-
-Lint, verify, and gate plugin ecosystems for maintainers, CI, and publish workflows.
-
-`plugin-scanner` installs the matching `hol-guard` release and exposes its scanner as the
-`plugin-scanner` and `plugin-ecosystem-scanner` commands. See the hol-guard project for
-documentation.
-
-## Upgrading from a release that bundled the scanner
-
-Earlier `plugin-scanner` releases shipped the scanner modules themselves. When pip upgrades one of
-those in place, removing the old package also removes the modules that `hol-guard` just installed.
-If `plugin-scanner` then fails to start, reinstall it:
-
-```bash
-pipx reinstall plugin-scanner
-```
-
-or, in a virtual environment:
-
-```bash
-pip install --force-reinstall plugin-scanner
-```
-"""
-
 
 def _quote(value: str) -> str:
     if _SAFE_TEXT.fullmatch(value) is None:
@@ -134,7 +109,7 @@ def stage(repo_root: Path, output_dir: Path) -> Path:
     source = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
     output_dir.mkdir(parents=True, exist_ok=False)
     (output_dir / "pyproject.toml").write_text(render_pyproject(source), encoding="utf-8")
-    (output_dir / "README.md").write_text(README, encoding="utf-8")
+    (output_dir / "README.md").write_bytes((repo_root / "distributions/plugin-scanner/README.md").read_bytes())
     (output_dir / "LICENSE").write_bytes((repo_root / "LICENSE").read_bytes())
     return output_dir
 

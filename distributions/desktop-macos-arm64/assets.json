@@ -1,0 +1,4 @@
+{
+  "target": "aarch64-apple-darwin",
+  "suffixes": ["", ".json", ".attested.json", ".onedir.zip", ".onedir.json", ".onedir.attested.json"]
+}

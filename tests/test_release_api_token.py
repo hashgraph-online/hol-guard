@@ -14,7 +14,7 @@ from tests.release_workflow_helpers import PUBLISH_WORKFLOW, ROOT, load_workflow
 ACTION_DIR = ROOT / ".github" / "actions" / "release-api-token"
 RETRY_SCRIPT = ACTION_DIR / "gh-retry.sh"
 WORKFLOWS = ROOT / ".github" / "workflows"
-RELEASE_PLEASE_WORKFLOW = WORKFLOWS / "release-please.yml"
+DISPAT_WORKFLOW = WORKFLOWS / "dispat.yml"
 DELETE_ALPHA_WORKFLOW = WORKFLOWS / "delete-alpha-release.yml"
 CORE_FEED_WORKFLOW = WORKFLOWS / "desktop-core-alpha-feed.yml"
 APP_TOKEN_ACTION = "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
@@ -355,7 +355,7 @@ def test_release_api_calls_use_a_scoped_app_token_minted_before_use(
 @pytest.mark.parametrize(
     ("path", "job"),
     [(path, job) for path, job, *_ in APP_TOKEN_STEPS if path != CORE_FEED_WORKFLOW]
-    + [(RELEASE_PLEASE_WORKFLOW, "dispatch-alpha-publish"), (PUBLISH_WORKFLOW, "wake-alpha-core-feed")],
+    + [(DISPAT_WORKFLOW, "dispatch-alpha-publish"), (PUBLISH_WORKFLOW, "wake-alpha-core-feed")],
 )
 def test_tooling_comes_from_the_workflow_commit_after_the_source_checkout(path: Path, job: str) -> None:
     steps = _steps(path, job)
@@ -391,14 +391,14 @@ def test_dispatches_keep_the_workflow_token_for_actor_gates() -> None:
                     assert step["env"]["GH_TOKEN"] in {WORKFLOW_TOKEN, "${{ secrets.GITHUB_TOKEN }}"}, path.name
 
     assert dispatches >= 4
-    for path, job in ((RELEASE_PLEASE_WORKFLOW, "dispatch-alpha-publish"), (PUBLISH_WORKFLOW, "wake-alpha-core-feed")):
+    for path, job in ((DISPAT_WORKFLOW, "dispatch-alpha-publish"), (PUBLISH_WORKFLOW, "wake-alpha-core-feed")):
         wrapper = _step(_steps(path, job), "Route gh through the rate-limit retry wrapper")
         assert wrapper["uses"] == TOOLING_ACTION
         assert "with" not in wrapper
 
 
 def test_attestation_verification_keeps_the_workflow_token() -> None:
-    for path in (PUBLISH_WORKFLOW, DELETE_ALPHA_WORKFLOW, CORE_FEED_WORKFLOW, RELEASE_PLEASE_WORKFLOW):
+    for path in (PUBLISH_WORKFLOW, DELETE_ALPHA_WORKFLOW, CORE_FEED_WORKFLOW, DISPAT_WORKFLOW):
         for job in load_workflow(path)["jobs"].values():
             for step in job.get("steps", []):
                 run = str(step.get("run", ""))

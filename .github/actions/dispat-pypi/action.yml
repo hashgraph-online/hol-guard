@@ -1,0 +1,37 @@
+name: Publish one Dispat distribution
+description: Sign the verified files and publish from the trusted workflow checkout.
+inputs:
+  package:
+    required: true
+    description: Dispat distribution
+  registry:
+    required: true
+    description: Target package index
+  packages-dir:
+    required: true
+    description: Directory containing only the admitted files
+  version:
+    required: true
+    description: Authorized build version
+runs:
+  using: composite
+  steps:
+    - uses: yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e # v1.11.0-rc.19
+      with:
+        version: "1.11.0-rc.19"
+    - name: Publish with trusted publishing and PEP 740 attestations
+      shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+        REGISTRY: ${{ inputs.registry }}
+        VERSION: ${{ inputs.version }}
+        UPLOAD_DIR: ${{ github.workspace }}/${{ inputs.packages-dir }}
+      run: |
+        set -euo pipefail
+        cd "$GITHUB_ACTION_PATH/../../.."
+        uv sync --frozen --only-group release-signing --no-install-project --no-build --python 3.12
+        export SIGNING_PYTHON="$PWD/.venv/bin/python"
+        export PUBLISH_RESULT
+        PUBLISH_RESULT=$(mktemp)
+        dispat run publish --package "$PACKAGE" --since all --config dispat.yaml --env-file /dev/null
+        test "$(cat "$PUBLISH_RESULT")" = "$PACKAGE"

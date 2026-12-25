@@ -6,12 +6,12 @@ name: Gauntlet full-task runtime
 # It runs for releases only. On the release pull request's branch it also runs the scripted Gauntlet
 # on macOS from that wheel, where contained commands run under Seatbelt. Other pull requests never
 # start it. A manual dispatch can build the wheels, and ask for the macOS jobs, on any branch.
-# Every push to the Release Please branch rebuilds the wheels for that exact head, so release
+# Every push to the Dispat branch rebuilds the wheels for that exact head, so release
 # qualification never waits on a manual dispatch after a rebase. No other branch builds on push.
 on:
   push:
     branches:
-      - release-please--branches--main--components--hol-guard
+      - dispat--main
   workflow_dispatch:
     inputs:
       release_profile:
@@ -26,7 +26,7 @@ on:
 permissions:
   contents: read
 
-# One build per ref: a newer Release Please head cancels the stale head's build.
+# One build per ref: a newer Dispat head cancels the stale head's build.
 concurrency:
   group: gauntlet-full-task-runtime-${{ github.ref }}
   cancel-in-progress: true
@@ -82,7 +82,7 @@ jobs:
           targets: ${{ matrix.target }}
           # Dependencies only. The release branch reuses its own previous build; PR branches
           # cannot write here and Actions never restores their caches on this ref.
-          save-push-ref: refs/heads/release-please--branches--main--components--hol-guard
+          save-push-ref: refs/heads/dispat--main
       - name: Install static Linux linker
         if: runner.os == 'Linux'
         run: |

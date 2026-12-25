@@ -12,12 +12,17 @@ from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
+
 from scripts.ci.wait_for_pytest_shards import github_json
 
 REPOSITORY = "hashgraph-online/hol-guard"
 CONTEXT_PATH = Path("sonar-scan-context.json")
 SETTINGS_PATH = Path("sonar-scan.properties")
-VERSION_MANIFEST_PATH = Path(".release-please-manifest.json")
+VERSION_MANIFEST_PATH = Path("pyproject.toml")
 # SemVer: MAJOR.MINOR.PATCH with optional prerelease and build identifiers,
 # each a nonempty dot-separated alphanumeric run.
 _SEMVER_IDENTIFIERS = r"[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*"
@@ -136,11 +141,11 @@ def read_context(environment: Mapping[str, str], checkout_sha: str) -> dict:
 
 
 def package_version() -> str:
-    """Use the Release Please version so Sonar's new-code period follows releases."""
-    manifest = json.loads(VERSION_MANIFEST_PATH.read_text(encoding="utf-8"))
-    version = manifest.get(".") if isinstance(manifest, dict) else None
+    """Use the project version so Sonar's new-code period follows releases."""
+    manifest = tomllib.loads(VERSION_MANIFEST_PATH.read_text(encoding="utf-8")).get("project")
+    version = manifest.get("version") if isinstance(manifest, dict) else None
     if not isinstance(version, str) or re.fullmatch(_PACKAGE_VERSION, version) is None:
-        raise ValueError("Release Please manifest does not carry a valid package version")
+        raise ValueError("Project manifest does not carry a valid package version")
     return version
 
 

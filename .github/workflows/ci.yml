@@ -250,7 +250,7 @@ jobs:
     env:
       # The same rule as the runtime tests below: ordinary pull requests skip
       # optimizing the largest crates, main and the release pull request do not.
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
     # Required main consumers are the archive producers. Shards of one package
     # share an archive, so main runs them in turn; other work stays independent.
     concurrency:
@@ -299,10 +299,10 @@ jobs:
     env:
       # Optimizing the two largest crates is most of this build. When no exact
       # archive is cached, ordinary pull requests skip that and never save the
-      # result. Main and the Release Please pull request keep the optimized
+      # result. Main and the Dispat pull request keep the optimized
       # tests, so those still have to pass before a release. The runtime that
       # other jobs install and time is always optimized.
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
       # The compiler wrapper keeps the optimized runtime library and its tests
       # from compiling together, so every event builds four crates at a time.
       # The job turns this into
@@ -359,7 +359,7 @@ jobs:
     # keep room for that build.
     timeout-minutes: 18
     env:
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
     steps:
       - id: checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -740,7 +740,7 @@ jobs:
       # All runs share one account-wide limit on running jobs. A merge starts the
       # whole suite on main and again on the release pull request, so those two take
       # turns here and leave runners for the pull requests people wait on.
-      max-parallel: ${{ (github.ref == 'refs/heads/main' || startsWith(github.head_ref, 'release-please--')) && 32 || 256 }}
+      max-parallel: ${{ (github.ref == 'refs/heads/main' || startsWith(github.head_ref, 'dispat--')) && 32 || 256 }}
       matrix:
         # The gate selects about 94,000 cases, roughly eight minutes per job
         # across 30 shards. These jobs start only after the evaluators build,
@@ -866,7 +866,7 @@ jobs:
     strategy:
       fail-fast: false
       # Same turn-taking as native-gates.
-      max-parallel: ${{ (github.ref == 'refs/heads/main' || startsWith(github.head_ref, 'release-please--')) && 32 || 256 }}
+      max-parallel: ${{ (github.ref == 'refs/heads/main' || startsWith(github.head_ref, 'dispat--')) && 32 || 256 }}
       matrix:
         shard-index: ${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}
     steps:
@@ -1343,7 +1343,7 @@ jobs:
     # Up to 45 of these minutes may be spent waiting for the evaluators.
     timeout-minutes: 60
     env:
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
     steps:
       - id: checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -2141,7 +2141,7 @@ jobs:
       needs.dashboard-integration-wheel.result == 'success' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event_name == 'pull_request' &&
-        startsWith(github.event.pull_request.head.ref, 'release-please--') &&
+        startsWith(github.event.pull_request.head.ref, 'dispat--') &&
         github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -2485,7 +2485,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
     steps:
       - id: checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -3009,7 +3009,7 @@ jobs:
     # Retain the cold optimized Windows runtime build budget.
     timeout-minutes: 65
     env:
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
     steps:
       - id: checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -3045,7 +3045,7 @@ jobs:
     # compile without workspace optimization.
     timeout-minutes: 65
     env:
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
     strategy:
       fail-fast: false
       matrix:
@@ -3161,14 +3161,14 @@ jobs:
     # Ordinary pull requests compile the program on Linux, because the hosted Macs
     # are slow and uneven: the same crate took from 2 to 8 minutes there. The next
     # job links it on Apple silicon, where all of its tests run.
-    runs-on: ${{ (github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--')) && 'ubuntu-24.04' || 'macos-latest' }}
+    runs-on: ${{ (github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--')) && 'ubuntu-24.04' || 'macos-latest' }}
     # Raised 15 -> 25 for the one-time cold crate-graph compile on this branch:
     # the new catalog-data/host-build crates have no main-seeded sccache
     # entries and PR runs read the compiler cache read-only, so a PR build
     # measures ~19 min until main seeds the namespace. The cap stays a hang guard.
     timeout-minutes: 40
     env:
-      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+      HOL_GUARD_CI_FAST_NATIVE: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
     steps:
       - id: checkout
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
@@ -3349,7 +3349,7 @@ jobs:
           # design; on the release pull request it must succeed on every plan.
           gauntlet = ["gauntlet-scripted", "gauntlet-box-overhead"]
           release_pr = (event == "pull_request"
-                        and os.environ.get("PR_HEAD_REF", "").startswith("release-please--")
+                        and os.environ.get("PR_HEAD_REF", "").startswith("dispat--")
                         and os.environ.get("PR_HEAD_REPO", "") == os.environ.get("GITHUB_REPOSITORY"))
           gauntlet_required = release_pr or event == "workflow_dispatch"
           def _provider_ok(name):

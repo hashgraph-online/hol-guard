@@ -69,8 +69,10 @@ def test_release_build_uses_the_thin_scanner_distribution() -> None:
     steps = workflow["jobs"]["build"]["steps"]
     step = next(step for step in steps if step.get("name") == "Build scanner package (plugin-scanner)")
     run = step["run"]
-    staged, legacy = run.split("exit 0\n", 1)
-    assert staged.startswith("if [[ -f scripts/build_plugin_scanner_dist.py ]]; then")
+    current, staged, legacy = run.split("exit 0\nfi\n")
+    assert step["env"]["STAGING_DIR"] == "${{ steps.projections.outputs.staging }}"
+    assert 'python -m build --outdir dist "$STAGING_DIR/plugin-scanner"' in current
+    assert staged.lstrip().startswith("if [[ -f scripts/build_plugin_scanner_dist.py ]]; then")
     assert "python3 scripts/build_plugin_scanner_dist.py --output-dir" in staged
     # Release tags older than the staging script keep the full build they shipped with.
     assert 'name = "plugin-scanner"' in legacy

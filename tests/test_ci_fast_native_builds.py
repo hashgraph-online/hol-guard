@@ -29,8 +29,7 @@ FAST_JOBS = {
     *PLATFORM_RUNTIMES,
 }
 ORDINARY_PR = (
-    "github.event_name == 'pull_request' && github.base_ref == 'main' && "
-    "!startsWith(github.head_ref, 'release-please--')"
+    "github.event_name == 'pull_request' && github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--')"
 )
 TRUSTED_MAIN = (
     "(github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'"
@@ -48,11 +47,11 @@ def test_only_ordinary_pull_requests_skip_optimization() -> None:
     ("event", "base", "head", "expected"),
     [
         ("pull_request", "main", "feature/ordinary", True),
-        ("pull_request", "main", "release-please--branches--main", False),
+        ("pull_request", "main", "dispat--main", False),
         ("pull_request", "release/3.0", "fix/ordinary-name", False),
         ("pull_request", "release/3.2", "fix/ordinary-name", False),
         ("pull_request", "release/3.63", "fix/ordinary-name", False),
-        ("pull_request", "release/3.2", "release-please--branches--release-3.2", False),
+        ("pull_request", "release/3.2", "dispat--release-3.2", False),
         ("pull_request", "", "feature/ordinary", False),
         ("pull_request", "maintenance", "feature/ordinary", False),
         ("push", "main", "feature/ordinary", False),
@@ -66,7 +65,7 @@ def test_fast_paths_require_an_ordinary_main_target(event: str, base: str, head:
     clauses = {
         "github.event_name == 'pull_request'": event == "pull_request",
         "github.base_ref == 'main'": base == "main",
-        "!startsWith(github.head_ref, 'release-please--')": not head.startswith("release-please--"),
+        "!startsWith(github.head_ref, 'dispat--')": not head.startswith("dispat--"),
     }
 
     def selected(expression: str) -> bool:

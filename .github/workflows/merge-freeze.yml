@@ -23,8 +23,8 @@ name: Merge freeze
 #
 #   gh variable set MERGE_FREEZE_ALLOW --body "123,456" --repo hashgraph-online/hol-guard
 #
-# To ship a hotfix release during a freeze, add the Release Please pull request
-# to MERGE_FREEZE_ALLOW. Its number stays the same as Release Please updates it.
+# To ship a hotfix release during a freeze, add the Dispat pull request
+# to MERGE_FREEZE_ALLOW. Its number stays the same as Dispat updates it.
 # No branch name is exempt by itself, because anyone who can push a branch can
 # choose its name.
 #

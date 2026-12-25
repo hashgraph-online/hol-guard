@@ -62,7 +62,7 @@ runs:
         steps.runtime-archive.outputs.cache-hit != 'true' &&
         github.event_name == 'pull_request' &&
         github.base_ref == 'main' &&
-        !startsWith(github.head_ref, 'release-please--')
+        !startsWith(github.head_ref, 'dispat--')
       uses: ./.github/actions/restore-compiler-state
       with:
         family: ${{ steps.state-family.outputs.family }}

@@ -106,7 +106,7 @@ These do **not** establish coverage:
 
 ### When promotion happens
 
-Promote on the **release PR** (the Release Please PR), never on a feature
+Promote on the **release PR** (the Dispat PR), never on a feature
 branch. There `__version__` already holds the version being released, and the
 promotion command reads it, so the record is bound to the build that ships. A
 record promoted earlier names an older Guard version and stops applying at
@@ -168,7 +168,7 @@ same change that records the finding, and bump `revision`.
 
 Records are bound to a Guard version, so a new Guard release starts with no
 applicable coverage. `--release` fails while any record names another Guard
-version, and it runs in two places: the quality job on the Release Please PR,
+version, and it runs in two places: the quality job on the Dispat PR,
 and the stable build in `publish.yml`, so a stale record cannot ship even if the
 PR check was bypassed. Alpha and canary builds do not run it: their versions
 never equal the release a record is promoted for, and an alpha cannot promote

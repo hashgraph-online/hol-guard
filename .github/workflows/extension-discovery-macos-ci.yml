@@ -178,7 +178,7 @@ permissions:
 env:
   CARGO_PROFILE_RELEASE_LTO: "false"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
-  HOL_GUARD_CI_FAST_NATIVE: ${{ github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
+  HOL_GUARD_CI_FAST_NATIVE: ${{ github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--') }}
 
 concurrency:
   group: installed-macos-discovery-${{ github.event.pull_request.number }}
@@ -190,7 +190,7 @@ jobs:
   # on Apple silicon, where all of its tests run. The release pull request still
   # builds the optimized program on a Mac.
   macos-discovery-runtime:
-    if: github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--')
+    if: github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

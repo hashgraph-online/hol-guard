@@ -74,20 +74,129 @@ every release candidate:
 
 Guard uses two isolated release lines:
 
-- `main` is the stable 3.x source. Merge the Release Please pull request, or dispatch `Publish to PyPI` as a break-glass path, to publish from `main`.
+- `main` is the stable 3.x source. Merge the Dispat pull request, or dispatch `Publish to PyPI` as a break-glass path, to publish from `main`.
 - `release/3.0` remains the long-lived 3.x alpha release branch. It receives compatible `main` fixes by regular forward merges, never by backporting unfinished alpha-only behavior into `main`.
 - PyPI 3.x alpha versions use public PEP 440 versions such as `3.0.0a1`. Package installers ignore these prereleases unless users opt in with an exact version or an explicit prerelease flag.
-- `plugin-scanner` remains on its stable release line during Guard 3.x alpha publishing. The alpha workflow removes its distributions before upload.
+- TestPyPI receives only Guard. Production alpha publishing also stages `plugin-scanner` at the matching prerelease version and checks each project separately.
 
 ### Publish a stable 3.x release from main
 
 1. Land the intended changes on `main` with conventional commits (`feat` for minor, `fix` for patch, `feat!` or `BREAKING CHANGE` for major).
-2. The `Release Please` workflow opens or updates a `chore(release): <version>` pull request with changelog and version metadata.
+2. The `Dispat` workflow opens or updates a `chore(release): <version>` pull request with changelog and version metadata.
 3. Merge that pull request when the batch is ready. Merging it tags the release commit and dispatches `Publish to PyPI` for `release_channel=stable` and `release_train=main`.
 4. Confirm the dispatched publish builds native wheels, uploads to PyPI, and creates the GitHub release assets.
 5. Maintainers can still dispatch `Publish to PyPI` from `main`, or from the existing `v<version>` tag if `main` has moved, with the exact version and `expected_sha`.
 
 Normal pushes to `main` still build and verify packages without publishing.
+
+### Dispat package inventory and release checks
+
+The [Dispat configuration](../../dispat.yaml) names one repository and one fixed
+version group, `products`. All four packages share the stable tag `vX.Y.Z`.
+
+| Dispat package | Distribution | Release inputs |
+| --- | --- | --- |
+| `guard` | `hol-guard` | Root `pyproject.toml`, Python version module and editable `uv.lock` entry. Includes the native runtime and dashboard. |
+| `scanner` | `plugin-scanner` | Thin console scripts and metadata generated from the same project. Its dependency and optional extras pin the exact Guard version. |
+| `desktop-macos-arm64` | macOS Desktop Core | Signed and notarized executable and onedir archive, each with a manifest and attestation marker. |
+| `desktop-linux-x64` | Linux Desktop Core | GNU x64 executable, update manifest and attestation marker. |
+
+Guard supplies the version and runtime for the other three packages. Rust crates and
+the private dashboard build with Guard. Container images, MCPB and registry metadata
+follow the release they package.
+
+With Dispat `1.11.0-rc.19`, Python 3.12 and `packaging` in a full checkout, run
+`python -m scripts.ci.dispat_plan` to preview the stable proposal without writing files.
+The planner reads commits since the latest reachable stable tag and translates
+subsystem scopes into group-wide conventional changes in a temporary repository.
+It runs `dispat status --strict --require-release --group products` and requires
+all four packages to agree. Running status directly in the checkout can omit subsystem scopes.
+
+The [Dispat workflow](../../.github/workflows/dispat.yml) updates `dispat--main`.
+A manual commit pauses automatic updates. Automatic updates are signed and fast-forward only.
+Before merging, reconcile those changes with the current plan. The workflow rechecks
+the first parent of the merge and all version files, then creates the tag at the
+reviewed SHA. A retry accepts the same tag and SHA and refuses to move the tag.
+Retire any previous release proposal and update branch rules tied to the old workflow
+when enabling this workflow.
+
+Use the reviewed workflow for publication. In rc.19, fixed versioning coordinates
+the plan but each package records publication separately. With release commits
+enabled, two packages sharing a tag can collide on a receipt (`E224`) or on
+different commits (`E335`). Even with a common HEAD, a partial publish can leave
+the tag visible for both packages. Direct `dispat release` is disabled here.
+
+#### Reconcile a manual stable release
+
+A break-glass dispatch can publish a newer version while leaving the source
+version on `main` unchanged. Automatic planning stops on this mismatch.
+
+1. Confirm the stable publication completed. Repair any incomplete release first.
+   Start a clean branch from current `main` with full history and up-to-date tags.
+   Use an ordinary branch name distinct from `dispat--main`.
+2. With the GitHub CLI available, run `python -m scripts.ci.dispat_plan --reconcile`.
+   It checks the newest reachable stable tag, the version in the tagged source,
+   and the successful publication status for that version and commit. It writes
+   only the three version files and changelog in your checkout.
+3. If the command reports that Unreleased notes changed, compare them with
+   `git show vX.Y.Z:CHANGELOG.md` for the confirmed publication. Move only the
+   shipped notes to the new section and leave later changes under Unreleased.
+   Run `python scripts/sync_repo_version.py --version X.Y.Z` for that same version.
+4. Preview with `python -m scripts.ci.dispat_plan` and review the metadata in a
+   `chore` pull request. Merging resumes planning from the published tag.
+   Leave the tag intact and do not dispatch another publication for that version.
+
+#### Test and publish stages
+
+The [package test workflow](../../.github/workflows/dispat-tests.yml) runs one
+`dispat run test` job per selected package in parallel. The main release requires
+all four jobs before packaging or native precompilation. Each desktop workflow
+requires Guard and its own platform tests before building. All Dispat checkouts
+need full Git history, even with `--since all`.
+For stable repairs the workflow resolves the tag once before the matrix starts.
+Every package tests that commit. The build rechecks the resolved source and
+checkout against the tested commit, stopping if the tag changed in between.
+Repairs of tags predating Dispat use the same focused suites as older PR alphas.
+
+Before publication, the assembly job runs native artifact validation and Twine
+metadata checks in parallel. Both must pass. Each upload job selects a single
+`publish` script through `dispat run` with the authorized version and verified files.
+The release workflow still controls approvals, tag reservations, quotas, immutable
+repair inputs and post-upload checks. Use that workflow for retries.
+
+- The PyPI jobs use the workflow revision for publishing code, or the base
+  revision for PR canaries. A canary targeting a pre-Dispat base uses the
+  previous pinned TestPyPI action. Dispat jobs sign with the locked `release-signing` group
+  and use `uv publish` with trusted publishing and PEP 740 attestations.
+  Guard runs first. The stable scanner upload waits when Guard is deferred.
+- Each desktop feed keeps its own runner, queue and signing policy. After the
+  registry check, its package verifies the tag, source commit, target and hashes
+  again before adding the declared assets to the existing release. The feed
+  downloads the published files and verifies provenance.
+
+#### Reproduce the input checks
+
+To reproduce the release input checks, use a disposable checkout. Preparation
+writes generated files there. With the release toolchains installed, run
+
+```sh
+uv sync --frozen --extra dev --extra publish --extra cisco
+PATH="$PWD/.venv/bin:$PATH" dispat run test --since all --group products --env-file /dev/null
+python scripts/refresh_extension_artifacts.py --trust-only
+cargo +1.89.0 build --manifest-path rust/Cargo.toml --locked --release \
+  -p guard-command --bin guard-command-source -p hol-guard-runtime --bin hol-guard-runtime
+VERSION=$(uv run --no-sync python scripts/sync_repo_version.py --check)
+STAGING_DIR=$(mktemp -d)
+export VERSION STAGING_DIR
+dispat run prepare --since all --group products --config dispat.yaml --env-file /dev/null
+```
+
+`--since all` prepares both Python distributions even on a tagged commit. Inspect
+`$STAGING_DIR/plugin-scanner` and `$STAGING_DIR/directory/summary.json`.
+The build regenerates and checks the Markdown directory and extension count.
+It stages both legacy catalogs when they fit the size limits, or the verified
+unavailability marker when they exceed them. The existing extension delivery
+workflow publishes the signed paged directory. Keep generated catalogs out of PRs.
 
 ### Publish a 3.x alpha
 
@@ -122,9 +231,9 @@ gh workflow run desktop-core-alpha-feed.yml --ref main \
 
 ### Cut an optional test alpha from main
 
-Use this to try a large batch on real machines before the stable Release Please PR merges. A main alpha never changes the stable version line, the Release Please PR, or the default installer path.
+Use this to try a large batch on real machines before the stable Dispat PR merges. A main alpha never changes the stable version line, the Dispat PR, or the default installer path.
 
-1. Run the `Release Please` workflow from `main` with `workflow_dispatch`. Leave `alpha_version` as `next`, or name an exact unused `X.Y.0aN`. Only maintainers may start it.
+1. Run the `Dispat` workflow from `main` with `workflow_dispatch`. Leave `alpha_version` as `next`, or name an exact unused `X.Y.0aN`. Only maintainers may start it.
 2. The workflow dispatches `Publish to PyPI` with `release_channel=alpha`, `release_train=main`, and `expected_sha` set to the current `main` commit. `next` resolves to the next minor after the current stable version, for example `3.43.0a1` while `3.42.0` is current, then `3.43.0a2` for the next request.
 3. The publish reserves `alpha/v<VERSION>`, uploads the verified artifact to PyPI, creates the `alpha/v<VERSION>` GitHub prerelease, and dispatches the Desktop Core feed with `release_channel=alpha` so the signed sidecars land on that prerelease.
 4. Main may keep moving during the publish; the source commit only has to remain part of `main`'s history.
@@ -150,6 +259,7 @@ gh workflow run "Publish to PyPI" --repo hashgraph-online/hol-guard --ref main \
 ```
 
 - `expected_sha` must be that pull request's head at dispatch, including a head that lives in a fork. The workflow builds that commit and publishes the next `X.Y.0aN`.
+- If the approved commit predates `dispat.yaml`, all four package jobs run focused tests directly from that checkout and the build uses its original preparation scripts. Removing an existing configuration fails the gate.
 - A person who is not a repository admin can start the workflow, and the admin check stops it before it builds. The GitHub Actions bot cannot use this input. Any repository admin can publish; the two-maintainer allowlist applies only to an ordinary main alpha.
 - Release scripts in the publish jobs come from `main`. The pull request is the source that gets compiled. That build does not write the main release caches, and it does not publish a container image.
 - Leave `pull_request` empty for a normal main or `release/3.0` alpha. This path does not change those dispatches.
@@ -171,6 +281,6 @@ PyPI never allows a published version to be deleted or reused. The PyPI files st
 
 ### Continue alpha maintenance
 
-1. Land compatible fixes on `main` and publish them through the stable Release Please path.
+1. Land compatible fixes on `main` and publish them through the stable Dispat path.
 2. Forward-merge compatible `main` fixes into `release/3.0`.
 3. Let both branch CI matrices pass before the next alpha.

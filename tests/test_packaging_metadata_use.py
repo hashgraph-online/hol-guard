@@ -267,7 +267,8 @@ def _selects(name: str, flag: str, text: str) -> bool:
     """
 
     escaped = re.escape(name)
-    if re.search(rf"{flag}[= ]{escaped}(?![\w.-])", text):
+    selector = r"--(?:only-)?group" if flag == "--group" else re.escape(flag)
+    if re.search(rf"{selector}[= ]{escaped}(?![\w.-])", text):
         return True
     # `hol-guard[cisco]`, `.[dev,publish]`: the extras bracket of a spec.
     return flag == "--extra" and bool(re.search(rf"\[(?:[\w.-]+,\s*)*{escaped}(?:\s*,\s*[\w.-]+)*\]", text))
@@ -308,6 +309,9 @@ def test_a_name_that_merely_appears_somewhere_is_not_a_selection() -> None:
         assert not _selects(name, "--group", quoted), name
     assert _selects("publish", "--extra", "uv sync --frozen --extra publish --python 3.12")
     assert _selects("ci-test", "--group", "uv sync --no-dev --group ci-test")
+    assert _selects("tools", "--group", "uv sync --only-group tools")
+    assert not _selects("tools", "--group", "uv sync --only-group tools-extra")
+    assert not _selects("tools", "--group", "uv sync --no-group tools")
     assert _selects("cisco", "--extra", "uv tool install 'hol-guard[cisco]'")
     # A longer name that merely starts with this one is a different selection.
     assert not _selects("dev", "--extra", "uv sync --extra dev-tools")

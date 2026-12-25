@@ -84,7 +84,7 @@ def require_prerelease(release_json: Path, tag: str) -> None:
 
 
 def discover_release(tags_file: Path, requested_version: str = "", channel: str = "stable") -> None:
-    """Select a Release Please stable tag, or the one exact requested alpha tag."""
+    """Select a Dispat stable tag, or the one exact requested alpha tag."""
     if _require_channel(channel) == "alpha":
         if ALPHA_VERSION.fullmatch(requested_version) is None:
             raise SystemExit("Alpha Desktop Core discovery requires an exact alpha version")

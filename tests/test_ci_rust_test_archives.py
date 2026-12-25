@@ -83,7 +83,7 @@ def test_main_test_locks_follow_archive_families_and_leave_other_runs_independen
         "github.ref == 'refs/heads/main' && format('trusted-rust-tests-{0}-runtime', github.sha) || "
         "format('rust-workspace-{0}-{1}-{2}', github.run_id, github.run_attempt, matrix.check) }}"
     )
-    # Main and the Release Please pull request optimize one crate at a time.
+    # Main and the Dispat pull request optimize one crate at a time.
     assert runtime["timeout-minutes"] >= 40
     assert runtime["runs-on"] == ci["runs-on"]
     assert "max-parallel" not in ci["strategy"] and "max-parallel" not in runtime["strategy"]
@@ -148,7 +148,7 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
         # can be changed by this normalization.
         restore = named(steps, "Restore main's compiler state for this check")
         before_target = "steps.runtime-archive.outputs.cache-hit != 'true' && github.event_name == 'pull_request' && "
-        release_head = "!startsWith(github.head_ref, 'release-please--')"
+        release_head = "!startsWith(github.head_ref, 'dispat--')"
         assert restore["if"] == before_target + "github.base_ref == 'main' && " + release_head
         restore["if"] = before_target + release_head
         assert restore["with"].pop("dependency-cache") == "true"
@@ -164,7 +164,7 @@ def test_workspace_composite_preserves_every_existing_step_and_shell():
         # Exact matrix recipe, after input substitution.
         # A real change to the test recipe must update this reviewed contract.
         assert hashlib.sha256(json.dumps(steps, sort_keys=True).encode()).hexdigest() == (
-            "789e56fd65653ca211d1732a88da86afab94d36c8c3e2881a1a6511ace66a6df"
+            "d974964e5e580a990f077c094228b88d5fb2bb1b29c59e257dbaa5da231c0579"
         )
 
 

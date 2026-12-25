@@ -17,7 +17,7 @@ WORKFLOWS = Path(__file__).resolve().parents[1] / ".github/workflows"
 
 
 class TagRunFixture(GitHubFixture):
-    """A first-attempt stable publication that Release Please dispatched on its tag."""
+    """A first-attempt stable publication that Dispat dispatched on its tag."""
 
     def __init__(self) -> None:
         """Report the tag as head_branch, exactly as GitHub does for a tag-ref dispatch."""
@@ -96,7 +96,7 @@ def test_tagged_commit_must_still_be_on_main() -> None:
         ("v3.57.0\nbranch=release/3.0", "workflow_dispatch"),
     ],
 )
-def test_only_canonical_stable_tags_dispatched_by_release_please_qualify(branch: str, event: str) -> None:
+def test_only_canonical_stable_tags_dispatched_by_dispat_qualify(branch: str, event: str) -> None:
     fixture = TagRunFixture()
     for run in (fixture.run, fixture.event["workflow_run"]):
         run.update(head_branch=branch, event=event)

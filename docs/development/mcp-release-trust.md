@@ -16,7 +16,7 @@ attempt, and a `push` or `workflow_dispatch` on `main` or `release/3.0`. The eve
 and live run must agree on the immutable source SHA, branch, and event type.
 The release-skip marker remains authoritative.
 
-Release Please dispatches each stable publication on its tag, so GitHub reports
+Dispat dispatches each stable publication on its tag, so GitHub reports
 `vX.Y.Z` as that run's branch. The verifier accepts a canonical stable tag only for
 a `workflow_dispatch` run, requires the tag to point at the run's exact SHA
 (following an annotated tag to its commit), and then treats the release as a

@@ -47,15 +47,19 @@ def test_alpha_native_wheels_never_reach_pypi() -> None:
     steps = PUBLISH["publish-alpha-pypi"]["steps"]
     plan = next(s for s in steps if s.get("id") == "pypi")["run"]
     assert "--artifact-set pure" in plan
-    publishers = [s for s in steps if "gh-action-pypi-publish" in s.get("uses", "")]
+    publishers = [s for s in steps if s.get("uses") == "./.publisher/.github/actions/dispat-pypi"]
     assert [s["with"]["packages-dir"] for s in publishers] == ["upload-dist-hol-guard/", "dist-plugin-scanner/"]
     verify = "\n".join(
         s.get("run", "") for s in steps if "retry_verify_published.py --registry pypi" in s.get("run", "")
     )
     assert "--artifact-set pure" in verify
     # The only other alpha upload target is the TestPyPI index, never PyPI or a stable release.
-    testpypi = [s for s in PUBLISH["publish-alpha-testpypi"]["steps"] if "gh-action-pypi-publish" in s.get("uses", "")]
-    assert testpypi and all(s["with"]["repository-url"] == "https://test.pypi.org/legacy/" for s in testpypi)
+    testpypi = [
+        s
+        for s in PUBLISH["publish-alpha-testpypi"]["steps"]
+        if s.get("uses") == "./.publisher/.github/actions/dispat-pypi"
+    ]
+    assert testpypi and all(s["with"]["registry"] == "testpypi" for s in testpypi)
 
 
 def test_stable_publishing_never_consumes_fast_binaries() -> None:

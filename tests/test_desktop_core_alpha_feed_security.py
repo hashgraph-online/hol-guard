@@ -289,7 +289,7 @@ def test_complete_feed_assets_are_attested_uploaded_and_reloaded() -> None:
     text = workflow_text()
     assert "Attest complete hardened Core asset set" in text
     assert "Publish immutable Core assets" in text
-    assert 'gh release upload "$CORE_TAG" "$BASE" "$BASE.json" "$BASE.attested.json"' in text
+    assert "dispat run publish --package desktop-macos-arm64 --since all" in text
     assert 'for asset in "$BASE" "$BASE.json" "$BASE.attested.json"; do' in text
     assert 'PUBLISHED="$RUNNER_TEMP/published-assets"' in text
     assert 'gh attestation verify "$PUBLISHED/$asset"' in text

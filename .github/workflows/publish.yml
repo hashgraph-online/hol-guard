@@ -47,9 +47,11 @@ on:
       - "!**/*.md"
       - "!.github/workflows/**"
       - ".github/workflows/publish.yml"
+      - ".github/workflows/dispat-tests.yml"
       - ".github/workflows/release-native-prepare.yml"
       - ".github/workflows/release-native-wheel.yml"
       - "README.md"
+      - "distributions/plugin-scanner/**"
       - "src/**"
       - "scripts/**"
       - "rust/**"
@@ -131,7 +133,7 @@ jobs:
               fi
               ;;
             alpha:main:refs/heads/main)
-              # Release Please dispatches main alphas only after checking the requesting maintainer.
+              # Dispat dispatches main alphas only after checking the requesting maintainer.
               if [[ "$GITHUB_ACTOR_ID" != "6068672" && "$GITHUB_ACTOR_ID" != "301892678" && "$GITHUB_ACTOR_ID" != "41898282" ]]; then
                 echo "Release dispatch actor is not an authorized maintainer" >&2
                 exit 1
@@ -366,9 +368,24 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Resolved PR canary version: $VERSION"
 
+  package-tests:
+    needs: [authorize-release, authorize-pull-request-alpha]
+    if: >-
+      !cancelled() && needs.authorize-release.result == 'success' &&
+      (github.event_name != 'workflow_dispatch' || inputs.pull_request == '' || needs.authorize-pull-request-alpha.result == 'success') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'publish-testpypi-canary')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dispat-tests.yml
+    with:
+      stable-version: ${{ inputs.release_channel == 'stable' && inputs.release_version || '' }}
+      authorized-alpha-sha: ${{ needs.authorize-pull-request-alpha.outputs.source_sha }}
+      source: ${{ needs.authorize-pull-request-alpha.outputs.source_sha || (github.event_name == 'pull_request' && github.event.pull_request.head.sha) || github.sha }}
+      packages: '["guard", "scanner", "desktop-macos-arm64", "desktop-linux-x64"]'
+
   precompile-native-linux-x64:
     name: Prepare native release binaries (x86_64-unknown-linux-musl)
-    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version]
+    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version, package-tests]
     # Stable tag dispatches, authorized main alpha dispatches and opted-in PR canaries
     # compile once, beside Build + Verify. The wheel jobs then only verify, self-test on
     # native hardware, and package. A failed version resolution skips this job, so wheels
@@ -377,6 +394,7 @@ jobs:
     # size budgets, and their compiles only read the trusted caches.
     if: >-
       always() && !cancelled() &&
+      needs.package-tests.result == 'success' &&
       needs.authorize-release.result == 'success' &&
       (github.event_name != 'workflow_dispatch' || inputs.pull_request == '' || needs.authorize-pull-request-alpha.result == 'success') &&
       (
@@ -417,7 +435,7 @@ jobs:
 
   precompile-native-macos-x64:
     name: Prepare native release binaries (x86_64-apple-darwin)
-    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version]
+    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version, package-tests]
     # Stable tag dispatches, authorized main alpha dispatches and opted-in PR canaries
     # compile once, beside Build + Verify. The wheel jobs then only verify, self-test on
     # native hardware, and package. A failed version resolution skips this job, so wheels
@@ -426,6 +444,7 @@ jobs:
     # size budgets, and their compiles only read the trusted caches.
     if: >-
       always() && !cancelled() &&
+      needs.package-tests.result == 'success' &&
       needs.authorize-release.result == 'success' &&
       (github.event_name != 'workflow_dispatch' || inputs.pull_request == '' || needs.authorize-pull-request-alpha.result == 'success') &&
       (
@@ -466,7 +485,7 @@ jobs:
 
   precompile-native-macos-arm64:
     name: Prepare native release binaries (aarch64-apple-darwin)
-    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version]
+    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version, package-tests]
     # Stable tag dispatches, authorized main alpha dispatches and opted-in PR canaries
     # compile once, beside Build + Verify. The wheel jobs then only verify, self-test on
     # native hardware, and package. A failed version resolution skips this job, so wheels
@@ -475,6 +494,7 @@ jobs:
     # size budgets, and their compiles only read the trusted caches.
     if: >-
       always() && !cancelled() &&
+      needs.package-tests.result == 'success' &&
       needs.authorize-release.result == 'success' &&
       (github.event_name != 'workflow_dispatch' || inputs.pull_request == '' || needs.authorize-pull-request-alpha.result == 'success') &&
       (
@@ -515,7 +535,7 @@ jobs:
 
   precompile-native-windows-x64:
     name: Prepare native release binaries (x86_64-pc-windows-msvc)
-    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version]
+    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version, package-tests]
     # Stable tag dispatches, authorized main alpha dispatches and opted-in PR canaries
     # compile once, beside Build + Verify. The wheel jobs then only verify, self-test on
     # native hardware, and package. A failed version resolution skips this job, so wheels
@@ -524,6 +544,7 @@ jobs:
     # size budgets, and their compiles only read the trusted caches.
     if: >-
       always() && !cancelled() &&
+      needs.package-tests.result == 'success' &&
       needs.authorize-release.result == 'success' &&
       (github.event_name != 'workflow_dispatch' || inputs.pull_request == '' || needs.authorize-pull-request-alpha.result == 'success') &&
       (
@@ -564,7 +585,7 @@ jobs:
 
   precompile-native-windows-arm64:
     name: Prepare native release binaries (aarch64-pc-windows-msvc)
-    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version]
+    needs: [authorize-release, authorize-pull-request-alpha, resolve-alpha-version, resolve-canary-version, package-tests]
     # Stable tag dispatches, authorized main alpha dispatches and opted-in PR canaries
     # compile once, beside Build + Verify. The wheel jobs then only verify, self-test on
     # native hardware, and package. A failed version resolution skips this job, so wheels
@@ -573,6 +594,7 @@ jobs:
     # size budgets, and their compiles only read the trusted caches.
     if: >-
       always() && !cancelled() &&
+      needs.package-tests.result == 'success' &&
       needs.authorize-release.result == 'success' &&
       (github.event_name != 'workflow_dispatch' || inputs.pull_request == '' || needs.authorize-pull-request-alpha.result == 'success') &&
       (
@@ -617,6 +639,7 @@ jobs:
     # event); the authorization result still gates it.
     if: >-
       always() && !cancelled() &&
+      needs.package-tests.result == 'success' &&
       needs.authorize-release.result == 'success' &&
       needs.require-supply-chain-audit.result == 'success' &&
       (github.event_name != 'workflow_dispatch' || inputs.pull_request == '' || needs.authorize-pull-request-alpha.result == 'success') &&
@@ -624,7 +647,7 @@ jobs:
       (github.event_name != 'push' || github.run_attempt == 1) &&
       (github.event_name != 'push' || !contains(github.event.head_commit.message || '', '[skip release publish]')) &&
       (github.event.action != 'labeled' || github.event.label.name == 'publish-testpypi-canary')
-    needs: [authorize-release, authorize-pull-request-alpha, require-supply-chain-audit, resolve-alpha-version, resolve-canary-version]
+    needs: [authorize-release, authorize-pull-request-alpha, require-supply-chain-audit, resolve-alpha-version, resolve-canary-version, package-tests]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -992,6 +1015,16 @@ jobs:
           echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           echo "Computed $CHANNEL version: $VERSION"
+      - name: Bind stable builds to the tested source
+        if: steps.version.outputs.channel == 'stable'
+        env:
+          TESTED_SHA: ${{ needs.package-tests.outputs.stable-sha }}
+          SOURCE_SHA: ${{ steps.version.outputs.source_sha }}
+        run: |
+          if [[ -z "$TESTED_SHA" || "$SOURCE_SHA" != "$TESTED_SHA" || "$(git rev-parse HEAD)" != "$TESTED_SHA" ]]; then
+            echo "The stable source changed after package tests. Start a fresh dispatch." >&2
+            exit 1
+          fi
       - name: Require current harness protection claims
         # Runs after the version step may have checked out a repaired release
         # tag, so it checks the source the package is built from. An expired or
@@ -1116,8 +1149,16 @@ jobs:
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
         with:
           version: v0.18.0
+      - name: Set up Dispat for release preparation
+        uses: yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e # v1.11.0-rc.19
+        with:
+          version: "1.11.0-rc.19"
       - name: Generate projections for release source distributions
+        id: projections
         env:
+          REPAIR: ${{ steps.version.outputs.release_repair }}
+          ALPHA_SHA: ${{ needs.authorize-pull-request-alpha.outputs.source_sha }}
+          VERSION: ${{ steps.version.outputs.version }}
           HOL_GUARD_BUILD_SHA: ${{ steps.version.outputs.source_sha }}
           HOL_GUARD_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
           # Content-addressed reuse survives fresh-checkout mtimes. Only trusted
@@ -1128,13 +1169,43 @@ jobs:
           SCCACHE_GHA_RW_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
           SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         run: |
-          rustup toolchain install 1.89.0 --profile minimal
+          # Only pinned repairs and authorized PR alphas can predate Dispat.
+          legacy=false
+          if [[ ! -f dispat.yaml ]]; then
+            if [[ "$REPAIR" != true ]]; then
+              [[ -n "$ALPHA_SHA" && "$ALPHA_SHA" == "$HOL_GUARD_BUILD_SHA" && "$(git rev-parse HEAD)" == "$ALPHA_SHA" ]] || exit 1
+            fi
+            previous=$(git log -1 --format=%H -- dispat.yaml)
+            [[ -z "$previous" ]] || exit 1
+            legacy=true
+          fi
+          targets=(-p guard-command --bin guard-command-source)
+          if [[ "$legacy" == false ]]; then
+            targets+=(-p hol-guard-runtime --bin hol-guard-runtime)
+          fi
           cargo +1.89.0 build --manifest-path rust/Cargo.toml --locked --release \
             --config 'profile.release.lto="off"' --config 'profile.release.codegen-units=16' \
-            -p guard-command --bin guard-command-source
-          python scripts/build_native_command_program.py --compiler rust/target/release/guard-command-source
-          echo "HOL_GUARD_BUILD_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
+            "${targets[@]}"
           "$SCCACHE_PATH" --show-stats
+          if [[ "$legacy" == true ]]; then
+            python scripts/build_native_command_program.py --compiler rust/target/release/guard-command-source
+            echo "HOL_GUARD_BUILD_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # Stable dispatches already have a tag. Always prepare both packages.
+          export STAGING_DIR
+          STAGING_DIR=$(mktemp -d "$RUNNER_TEMP/inputs.XXXXXXXX")
+          dispat run prepare --since all --group products --config dispat.yaml --env-file /dev/null
+          test -s "$STAGING_DIR/directory/summary.json"
+          test -s "$STAGING_DIR/plugin-scanner/pyproject.toml"
+          echo "staging=$STAGING_DIR" >> "$GITHUB_OUTPUT"
+      - name: Retain the checked extension directory and counts
+        if: steps.projections.outputs.staging != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extension-directory-${{ steps.version.outputs.version }}
+          path: ${{ steps.projections.outputs.staging }}/directory/
+          if-no-files-found: error
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.3.14"
@@ -1173,10 +1244,14 @@ jobs:
         # those sources keep the full scanner build they shipped with.
         env:
           HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
+          STAGING_DIR: ${{ steps.projections.outputs.staging }}
         run: |
+          if [[ -n "$STAGING_DIR" ]]; then
+            uv run --no-sync python -m build --outdir dist "$STAGING_DIR/plugin-scanner"
+            exit 0
+          fi
           if [[ -f scripts/build_plugin_scanner_dist.py ]]; then
-            stage_dir="$RUNNER_TEMP/plugin-scanner"
-            rm -rf "$stage_dir"
+            stage_dir="$(mktemp -d)/plugin-scanner"
             python3 scripts/build_plugin_scanner_dist.py --output-dir "$stage_dir"
             uv run --no-sync python -m build --outdir dist "$stage_dir"
             exit 0
@@ -1811,11 +1886,18 @@ jobs:
           SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
+          # Run independent byte and metadata tests against the same immutable
+          # files. Reap both checks before admitting any registry or feed upload.
+          set -euo pipefail
           uv run --no-sync python scripts/verify_native_runtime_release.py validate-local \
-            --version "$VERSION" \
-            --source-sha "$SOURCE_SHA" \
-            --dist-dir dist
-          uv run --no-sync --with 'twine==7.0.0' twine check dist/*
+            --version "$VERSION" --source-sha "$SOURCE_SHA" --dist-dir dist &
+          native=$!
+          uv run --no-sync --with 'twine==7.0.0' twine check dist/* &
+          metadata=$!
+          failed=0
+          wait "$native" || failed=1
+          wait "$metadata" || failed=1
+          exit "$failed"
       - name: Record aggregate immutable hashes
         run: |
           find dist -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum > distribution-sha256-native.txt
@@ -1843,15 +1925,52 @@ jobs:
     runs-on: ubuntu-24.04
     environment: testpypi
     permissions:
+      contents: read
       id-token: write
     steps:
+      - &publisher
+        name: Check out trusted Dispat publisher
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: .publisher
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "45"
+      - name: Select the canary publisher from the trusted base
+        id: canary-publisher
+        run: |
+          if [[ -f .publisher/.github/actions/dispat-pypi/action.yml ]]; then
+            echo "mode=dispat" >> "$GITHUB_OUTPUT"
+          elif [[ ! -f .publisher/dispat.yaml ]]; then
+            echo "mode=legacy" >> "$GITHUB_OUTPUT"
+          else
+            echo "Missing Dispat publisher on the base branch" >&2
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: distributions-native
           path: dist/
       - name: Keep only the Guard canary distribution
         run: rm -f dist/plugin_scanner-* dist/plugin-scanner-*
-      - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+      - name: Publish Guard to TestPyPI
+        if: steps.canary-publisher.outputs.mode == 'dispat'
+        uses: ./.publisher/.github/actions/dispat-pypi
+        with:
+          package: guard
+          registry: testpypi
+          version: ${{ needs.build.outputs.version }}
+          packages-dir: dist/
+      - name: Publish the Guard canary on a pre-Dispat base
+        if: steps.canary-publisher.outputs.mode == 'legacy'
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
         with:
           repository-url: https://test.pypi.org/legacy/
       - name: Show canary install command
@@ -2148,6 +2267,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
+      - *publisher
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: distributions-native
@@ -2225,10 +2345,13 @@ jobs:
           else
             echo "upload=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+      - name: Publish Guard to TestPyPI
+        uses: ./.publisher/.github/actions/dispat-pypi
         if: steps.testpypi.outputs.upload == 'true'
         with:
-          repository-url: https://test.pypi.org/legacy/
+          package: guard
+          registry: testpypi
+          version: ${{ needs.build.outputs.version }}
           packages-dir: upload-dist/
       - name: Remove generated upload attestations
         run: rm -f dist/*.publish.attestation upload-dist/*.publish.attestation
@@ -2290,6 +2413,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
+      - *publisher
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: distributions-native
@@ -2405,9 +2529,12 @@ jobs:
           HOL_GUARD_PYPI_PROJECT_LIMIT_BYTES: ${{ vars.HOL_GUARD_PYPI_PROJECT_LIMIT_BYTES }}
         run: uv run --with packaging==25.0 python scripts/pypi_project_storage.py --fail-if-over-limit
       - name: Publish HOL Guard to PyPI
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+        uses: ./.publisher/.github/actions/dispat-pypi
         if: steps.pypi.outputs.hol_guard_upload == 'true'
         with:
+          package: guard
+          registry: pypi
+          version: ${{ needs.build.outputs.version }}
           packages-dir: upload-dist-hol-guard/
       - name: Skip plugin-scanner when its PyPI project is over quota
         id: scanner_quota
@@ -2424,9 +2551,12 @@ jobs:
             echo "blocked=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Publish plugin-scanner to PyPI
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+        uses: ./.publisher/.github/actions/dispat-pypi
         if: steps.pypi.outputs.plugin_scanner_upload == 'true' && steps.scanner_quota.outputs.blocked != 'true'
         with:
+          package: scanner
+          registry: pypi
+          version: ${{ needs.build.outputs.version }}
           packages-dir: dist-plugin-scanner/
       - name: Remove generated upload attestations
         run: rm -f upload-dist-hol-guard/*.publish.attestation dist-plugin-scanner/*.publish.attestation
@@ -2547,6 +2677,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
+      - *publisher
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: distributions-native
@@ -2598,10 +2729,14 @@ jobs:
             echo "Unexpected TestPyPI status: $status" >&2
             exit 1
           fi
-      - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+      - name: Publish Guard to TestPyPI
+        uses: ./.publisher/.github/actions/dispat-pypi
         if: steps.testpypi.outputs.upload == 'true'
         with:
-          repository-url: https://test.pypi.org/legacy/
+          package: guard
+          registry: testpypi
+          version: ${{ needs.build.outputs.version }}
+          packages-dir: dist/
       - name: Remove generated upload attestations
         run: rm -f dist/*.publish.attestation
       - name: Download and verify exact TestPyPI artifacts
@@ -2753,6 +2888,7 @@ jobs:
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
+      - *publisher
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: distributions-native
@@ -2944,9 +3080,12 @@ jobs:
             exit "$quota_exit"
           fi
       - name: Publish HOL Guard to PyPI
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+        uses: ./.publisher/.github/actions/dispat-pypi
         if: steps.pypi.outputs.hol_guard_upload == 'true' && steps.pypi_quota.outputs.blocked != 'true'
         with:
+          package: guard
+          registry: pypi
+          version: ${{ needs.build.outputs.version }}
           packages-dir: pypi-hol-guard/
       - name: Skip plugin-scanner when its PyPI project is over quota
         id: scanner_quota
@@ -2980,9 +3119,12 @@ jobs:
             echo "blocked=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Publish plugin-scanner to PyPI
-        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+        uses: ./.publisher/.github/actions/dispat-pypi
         if: steps.pypi.outputs.plugin_scanner_upload == 'true' && steps.scanner_quota.outputs.blocked != 'true'
         with:
+          package: scanner
+          registry: pypi
+          version: ${{ needs.build.outputs.version }}
           packages-dir: pypi-plugin-scanner/
       - name: Remove generated upload attestations
         run: rm -f pypi-hol-guard/*.publish.attestation pypi-plugin-scanner/*.publish.attestation
@@ -3271,7 +3413,7 @@ jobs:
           fi
           mapfile -d '' local_files < <(find dist -maxdepth 1 -type f -print0 | sort -z)
           [[ "${#local_files[@]}" -gt 0 ]]
-          # Release Please usually creates this release first. Only "not found"
+          # A repair can find an existing release. Only "not found"
           # may fall through to create; a rate-limited or failed lookup retries.
           release_json=""
           for attempt in 1 2 3 4 5; do

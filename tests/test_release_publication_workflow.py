@@ -223,7 +223,7 @@ def test_publish_jobs_use_registered_protected_environments() -> None:
     assert jobs["publish-alpha-pypi"]["environment"] == "pypi"
     assert jobs["publish-main-testpypi"]["environment"] == "testpypi"
     assert jobs["publish-main-pypi"]["environment"] == "pypi"
-    assert jobs["publish-testpypi"]["permissions"] == {"id-token": "write"}
+    assert jobs["publish-testpypi"]["permissions"] == {"contents": "read", "id-token": "write"}
     assert jobs["publish-alpha-testpypi"]["permissions"] == {"contents": "read", "id-token": "write"}
     assert jobs["publish-alpha-pypi"]["permissions"] == {"contents": "read", "id-token": "write"}
     assert jobs["publish-main-testpypi"]["permissions"] == {"contents": "read", "id-token": "write"}
@@ -244,7 +244,9 @@ def test_registry_state_is_revalidated_at_each_publication_boundary() -> None:
 
     alpha_test_steps = jobs["publish-alpha-testpypi"]["steps"]
     alpha_test_plan = next(step for step in alpha_test_steps if step.get("name") == "Plan TestPyPI release upload")
-    alpha_test_publish = next(step for step in alpha_test_steps if str(step.get("uses", "")).startswith("pypa/"))
+    alpha_test_publish = next(
+        step for step in alpha_test_steps if step.get("uses") == "./.publisher/.github/actions/dispat-pypi"
+    )
     alpha_test_cleanup = next(
         step for step in alpha_test_steps if step.get("name") == "Remove generated upload attestations"
     )
@@ -276,7 +278,9 @@ def test_registry_state_is_revalidated_at_each_publication_boundary() -> None:
 
     main_test_steps = jobs["publish-main-testpypi"]["steps"]
     main_test_inspect = next(step for step in main_test_steps if step.get("name") == "Inspect TestPyPI release state")
-    main_test_publish = next(step for step in main_test_steps if str(step.get("uses", "")).startswith("pypa/"))
+    main_test_publish = next(
+        step for step in main_test_steps if step.get("uses") == "./.publisher/.github/actions/dispat-pypi"
+    )
     main_test_cleanup = next(
         step for step in main_test_steps if step.get("name") == "Remove generated upload attestations"
     )
@@ -344,7 +348,7 @@ def test_registry_state_is_revalidated_at_each_publication_boundary() -> None:
     for job_name in ("publish-main-pypi",):
         steps = jobs[job_name]["steps"]
         inspect_step = next(step for step in steps if step.get("name") == "Inspect PyPI release state")
-        publish_steps = [step for step in steps if str(step.get("uses", "")).startswith("pypa/")]
+        publish_steps = [step for step in steps if step.get("uses") == "./.publisher/.github/actions/dispat-pypi"]
         cleanup_step = next(step for step in steps if step.get("name") == "Remove generated upload attestations")
         verify_step = next(step for step in steps if step.get("name") == "Download and verify exact PyPI artifacts")
         assert "--project hol-guard" in inspect_step["run"]
@@ -383,7 +387,7 @@ def test_registry_state_is_revalidated_at_each_publication_boundary() -> None:
 
     alpha_steps = jobs["publish-alpha-pypi"]["steps"]
     alpha_inspect = next(step for step in alpha_steps if step.get("name") == "Inspect PyPI release state")
-    alpha_publishers = [step for step in alpha_steps if str(step.get("uses", "")).startswith("pypa/")]
+    alpha_publishers = [step for step in alpha_steps if step.get("uses") == "./.publisher/.github/actions/dispat-pypi"]
     alpha_cleanup = next(step for step in alpha_steps if step.get("name") == "Remove generated upload attestations")
     assert "plan-upload --registry pypi" in alpha_inspect["run"]
     assert "--artifact-set pure" in alpha_inspect["run"]

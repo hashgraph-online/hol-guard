@@ -43,7 +43,7 @@ def test_effective_cache_write_privilege_is_limited_to_trusted_main_builds(ref, 
     assert _cache_write_allowed(ref, event, platform, opt_in, None) is allowed
 
 
-RELEASE_REF = "refs/heads/release-please--branches--main--components--hol-guard"
+RELEASE_REF = "refs/heads/dispat--main"
 
 
 @pytest.mark.parametrize(
