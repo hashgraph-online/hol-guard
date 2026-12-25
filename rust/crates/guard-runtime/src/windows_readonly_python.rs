@@ -80,12 +80,14 @@ impl PythonLaunch {
             return Ok(None);
         }
         let root = root_of(executable, workspace).ok_or_else(changed)?;
-        // The planner admits `-S` alone or joined with `-I`.
+        // Only plain flags at the front are read. The word after `-X` or `-W`
+        // is a value even when it looks like a flag, so any other option ends
+        // the scan and the packages are kept.
         let unused = environment.is_some_and(|environment| !shares_base_packages(environment))
             || arguments
                 .iter()
                 .take_while(|argument| {
-                    argument.starts_with('-') && !matches!(argument.as_str(), "-c" | "-m")
+                    matches!(argument.as_str(), "-I" | "-S" | "-IS" | "-SI" | "-u")
                 })
                 .any(|argument| matches!(argument.as_str(), "-S" | "-IS" | "-SI"));
         let packages = if unused {

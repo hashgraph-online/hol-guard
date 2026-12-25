@@ -282,6 +282,10 @@ fn base_packages_are_copied_only_when_the_run_uses_them_and_they_fit() {
     assert_eq!(of(&["-I", "a.py"], None).packages, Packages::Copied);
     assert_eq!(of(&["a.py", "-S"], None).packages, Packages::Copied);
     assert_eq!(of(&["-c", "-S"], None).packages, Packages::Copied);
+    for option in ["-X", "-W", "-bX"] {
+        let run = [option, "-IS", "-m", "pytest"];
+        assert_eq!(of(&run, None).packages, Packages::Copied, "{run:?}");
+    }
     let environment = profile.join("environment");
     // Python shares the base's packages unless the last value says otherwise.
     for (recorded, packages) in [
