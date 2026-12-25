@@ -155,7 +155,7 @@ fn inert_command(command: &str) -> bool {
         return false;
     };
     let is_printer = |word: &str| PRINTERS.contains(&word.rsplit('/').next().unwrap_or(word));
-    let mut prints = false;
+    let mut prints = None;
     let mut printed_letters = 0;
     words.iter().all(|(word, quoted)| {
         let filter = word.contains(PATTERN_MARKS);
@@ -164,16 +164,17 @@ fn inert_command(command: &str) -> bool {
         }
         if word.is_empty() && !quoted {
             // Text printed by one command joins what the next one prints.
-            prints = false;
+            prints = None;
             return true;
         }
         // A printer inside a quoted word is not followed any further.
         if word.contains("$(") && word.split([' ', '(']).any(is_printer) {
             return false;
         }
-        if prints {
-            // One phrase may be spread over several arguments.
-            printed_letters += text_letters(word);
+        if let Some(formats) = &mut prints {
+            // One phrase may be spread over several arguments. Only the first
+            // one of `printf` is a format; `%` is text in every other.
+            printed_letters += text_letters(word, std::mem::take(formats));
             if printed_letters > MAX_TEXT_LETTERS {
                 return false;
             }
@@ -193,7 +194,9 @@ fn inert_command(command: &str) -> bool {
         {
             return false;
         }
-        prints = prints || is_printer(word);
+        if prints.is_none() && is_printer(word) {
+            prints = Some(word.ends_with("printf"));
+        }
         word.split(|c: char| {
             c.is_whitespace() || PATTERN_MARKS.contains(&c) || "(){}]$;&'\"".contains(c)
         })
@@ -201,10 +204,15 @@ fn inert_command(command: &str) -> bool {
     })
 }
 
-/// Whether a quoted word is letters and digits alone, `'hunter2'`. Nothing in
-/// it says path, format or filter, and `basename 'hunter2'` prints it.
+/// Whether a quoted word is one name or slug, `'hunter2'` or
+/// `'winter-harbour-29'`. Nothing in it says path, format or filter, and
+/// `basename 'hunter2'` prints it.
 fn is_bare_text(word: &str) -> bool {
-    word.len() > 1 && word.bytes().all(|b| b.is_ascii_alphanumeric())
+    word.len() > 1
+        && !word.starts_with(['-', '.'])
+        && word
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.,:+@!~".contains(&b))
 }
 
 /// Whether a quoted word is a phrase with slashes for blanks,
@@ -223,7 +231,7 @@ const MAX_TEXT_LETTERS: usize = 1;
 
 /// Whether what a printer is handed is a variable, a format or a short mark.
 fn prints_no_text(word: &str) -> bool {
-    text_letters(word) <= MAX_TEXT_LETTERS
+    text_letters(word, true) <= MAX_TEXT_LETTERS
 }
 
 /// Steps over what follows the `%` of a format: `-10s`, `.8s`, `02x`, `lu`.
@@ -251,13 +259,14 @@ fn skip_conversion(characters: &mut std::iter::Peekable<std::str::Chars<'_>>) {
 }
 
 /// How many letters and digits of its own a printed word holds. A pass phrase
-/// stays one with a `%` or a `*` beside it.
-fn text_letters(word: &str) -> usize {
+/// stays one with a `%` or a `*` beside it. Conversions are none of it where
+/// the word `formats`.
+fn text_letters(word: &str, formats: bool) -> usize {
     let mut letters = 0;
     let mut characters = word.chars().peekable();
     while let Some(character) = characters.next() {
         match character {
-            '%' => skip_conversion(&mut characters),
+            '%' if formats => skip_conversion(&mut characters),
             '\\' => {
                 characters.next();
             }
