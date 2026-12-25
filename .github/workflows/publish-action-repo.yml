@@ -17,7 +17,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ai-plugin-scanner-action-repo-${{ github.ref }}
+  # One group for every ref, so a run always resolves the newest release after
+  # the previous run finished and cannot overwrite its pull requests.
+  group: ai-plugin-scanner-action-repo
   cancel-in-progress: false
 
 jobs:
@@ -99,6 +101,15 @@ jobs:
         with:
           ref: ${{ env.SOURCE_REF }}
           fetch-depth: 0
+
+      # A rerun can publish an older SOURCE_REF that predates these scripts.
+      - name: Checkout workflow scripts
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow-source
+          persist-credentials: false
+          sparse-checkout: scripts/ci
 
       - name: Resolve published scanner version
         id: scanner_version
@@ -407,7 +418,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.awesome_app_token.outputs.token || secrets.AWESOME_CODEX_PLUGINS_TOKEN }}
           SCANNER_VERSION: ${{ steps.scanner_version.outputs.version }}
-        run: bash "${GITHUB_WORKSPACE}/scripts/ci/merge_awesome_codex_guides.sh"
+        run: bash "${GITHUB_WORKSPACE}/workflow-source/scripts/ci/merge_awesome_codex_guides.sh"
 
       - name: Select token for this repository
         id: own_token
@@ -426,4 +437,4 @@ jobs:
           ACTION_TAG: ${{ steps.newest_action.outputs.tag }}
           GH_TOKEN: ${{ steps.own_token.outputs.token }}
           TOKEN_SOURCE: ${{ steps.own_token.outputs.source }}
-        run: bash scripts/ci/propose_scanner_action_pin.sh
+        run: bash workflow-source/scripts/ci/propose_scanner_action_pin.sh

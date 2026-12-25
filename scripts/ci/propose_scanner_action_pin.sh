@@ -20,6 +20,12 @@ base="$(gh api "repos/${SOURCE_REPOSITORY}/git/ref/heads/main" --jq .object.sha)
 echo '[]' > "$work/additions.json"
 for file in README.md src/codex_plugin_scanner/ci_scaffold.py; do
   gh api -H "Accept: application/vnd.github.raw+json" "repos/${SOURCE_REPOSITORY}/contents/${file}?ref=${base}" > "$work/current"
+  while read -r current_tag; do
+    if is_older "$ACTION_TAG" "$current_tag"; then
+      echo "${file} already uses the newer ${current_tag}."
+      exit 0
+    fi
+  done < <(sed -nE 's|.*hashgraph-online/ai-plugin-scanner-action@[0-9a-f]{40} # (v[0-9]+\.[0-9]+\.[0-9]+).*|\1|p' "$work/current")
   sed -E "s|(hashgraph-online/ai-plugin-scanner-action@)[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+|\1${ACTION_PIN}|g" \
     "$work/current" > "$work/updated"
   if ! grep -Fq "ai-plugin-scanner-action@${ACTION_PIN}" "$work/updated"; then
