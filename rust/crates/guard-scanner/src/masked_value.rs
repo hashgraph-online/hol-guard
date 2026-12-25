@@ -6,8 +6,12 @@
 //! so blocking that output stopped agents from checking their login.
 
 /// Whether an assignment value is a masked display: a run of at least four
-/// mask characters and no more than eight visible letters or digits.
+/// mask characters and no more than eight visible letters or digits, or the
+/// bare `***` that build logs print in place of a secret.
 pub(crate) fn is_masked(value: &str) -> bool {
+    if value.trim_end_matches(['"', '\'', '`', ',', ';', ')', '\\', '.']) == "***" {
+        return true;
+    }
     let mut run = 0usize;
     let mut longest = 0usize;
     let mut visible = 0usize;
@@ -43,6 +47,9 @@ mod tests {
         assert!(is_masked(&format!("gho_{}", "*".repeat(36))));
         assert!(is_masked("****abcd"));
         assert!(is_masked("••••••••"));
+        assert!(is_masked("***"));
+        assert!(is_masked("***\","));
+        assert!(!is_masked("***hunter2"));
         assert!(!is_masked("gho_***"));
         assert!(!is_masked("abcdefghij****"));
         assert!(!is_masked("****abcdefghijklmnopqrstuvwx"));

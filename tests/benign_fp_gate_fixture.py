@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, release_archive, scenario_files
+from ci.gauntlet.backfill_fixtures import CREDENTIAL_CODE_CASE, TYPED_PARAMETER_CASE, release_archive, scenario_files
 from ci.gauntlet.docstring_module_fixture import (
     CACHED_MODULE,
     CACHED_MODULE_PATH,
@@ -236,8 +236,9 @@ def build_fixture(root: Path) -> BenignFixture:
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
     # The typed-parameter helpers the live Gauntlet prints with `cat`.
-    for relative, data in scenario_files(TYPED_PARAMETER_CASE).items():
-        _write(worktree / relative, data.decode())
+    for case in (TYPED_PARAMETER_CASE, CREDENTIAL_CODE_CASE):
+        for relative, data in scenario_files(case).items():
+            _write(worktree / relative, data.decode())
     # A package whose tests keep an environment fixture, searched through `..`
     # from the package's source folder. It is a checkout of its own, so the
     # shared worktree's whole-tree searches never meet the fixture.

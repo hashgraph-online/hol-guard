@@ -77910,6 +77910,180 @@
       "expect": "allow"
     },
     {
+      "id": "credential-code-print-rust",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat src/label.rs"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "credential-code-print-python",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat app/tools.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "credential-code-print-shell",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat bin/list-reports.sh"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-credential-code-rust",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/label.rs"
+      },
+      "tool_response": {
+        "stdout": "use crate::credential::{CredentialKind, CredentialStore};\n\npub fn label(kind: &CredentialKind) -> &'static str {\n    match kind {\n        CredentialKind::Token => \"token label\",\n        CredentialKind::Password => \"password label\",\n    }\n}\n\npub fn blank() -> usize {\n    let token = [7u8; 32];\n    token.len()\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-credential-code-python",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat app/tools.py"
+      },
+      "tool_response": {
+        "stdout": "import re\n\nSERVICE_TOKEN = re.compile(r\"[A-Za-z0-9_-]{20,}\")\n\n\nclass Tools:\n    def __init__(self, base):\n        self.base = base\n        self.token = self.base / \"tools\" / \"issue-token\"\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "post-tool-credential-code-shell",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat bin/list-reports.sh"
+      },
+      "tool_response": {
+        "stdout": "token=\"${APP_TOKEN:-${CI_TOKEN:-}}\"\ntoken=\"${token//%/%25}\"\nAPP_TOKEN=$token ./bin/report list\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-credential-code-rust-holds-a-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat src/label.rs"
+      },
+      "tool_response": {
+        "stdout": "use crate::credential::{CredentialKind, CredentialStore};\n\npub fn label(kind: &CredentialKind) -> &'static str {\n    match kind {\n        CredentialKind::Token => \"token label\",\n        CredentialKind::Password => \"password label\",\n    }\n}\n\npub fn blank() -> usize {\n    let token = \"Kx9v-Hunter2-prod-live\";\n    token.len()\n}\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-credential-code-python-holds-a-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat app/tools.py"
+      },
+      "tool_response": {
+        "stdout": "import re\n\nSERVICE_TOKEN = re.compile(r\"[A-Za-z0-9_-]{20,}\")\n\n\nclass Tools:\n    def __init__(self, base):\n        self.base = base\n        self.token = \"Kx9v-Hunter2-prod-live\"\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-post-tool-credential-code-shell-falls-back-to-a-value",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "cat bin/list-reports.sh"
+      },
+      "tool_response": {
+        "stdout": "token=\"${APP_TOKEN:-${CI_TOKEN:-Kx9v-Hunter2-prod-live}}\"\ntoken=\"${token//%/%25}\"\nAPP_TOKEN=$token ./bin/report list\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "neg-post-tool-source-comment-holds-passphrase",
       "fix_area": "secrets",
       "harnesses": [
