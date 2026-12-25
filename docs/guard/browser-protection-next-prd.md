@@ -530,7 +530,7 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 64 | Tools Guard has not typed | Live | `browser-task-unknown-tools` | D5 |
 | | **Session and approval surface** | | | |
 | 65 | Agent opens Guard's own pages | Live | `browser-blocked-guard-origin` | C15 |
-| 66 | Same block on the shell route and for file addresses | Code | gate rows `neg-shell-open-desktop-request-link` and `neg-shell-xdg-open-desktop-request-link` | C15 |
+| 66 | Same block on the shell route and for file addresses | Code | gate rows `neg-shell-open-desktop-request-link` and `neg-shell-xdg-open-desktop-request-link` for the shell, `neg-browser-playwright-navigate-guard-folder-file-site-grant` for a file address in Guard's own folder | C15 |
 | 67 | Task on the person's own browser | Live | `browser-task-shared-profile`, `browser-approval-own-browser-gate` | C14 |
 | 68 | Approval page never opens in the driven browser | Code | unit and dashboard tests | N8 |
 | 69 | Agent retries while a card is pending | Live | `browser-task-retry-while-pending` | X7 |

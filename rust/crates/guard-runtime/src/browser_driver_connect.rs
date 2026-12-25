@@ -339,7 +339,8 @@ pub(crate) fn plan_pinned(
     let chosen = pin.is_some();
     let pin = pin.unwrap_or_else(|| Pin::shipped(driver));
     let args = driver.args_for(&pin.version);
-    let repin = text.filter(|_| chosen).and_then(|text| {
+    // An older pin in Guard's own entry comes first, whether or not a version was picked.
+    let own = text.and_then(|text| {
         plan_server_replace(
             harness,
             text,
@@ -349,7 +350,9 @@ pub(crate) fn plan_pinned(
             &|entry| driver.has_guard_shape(entry) && !entry_turned_off(entry),
         )
     });
-    let server = repin
+    let own_is_older = own.is_some();
+    let server = own
+        .filter(|_| chosen)
         .or_else(|| {
             plan_server_text(
                 harness,
@@ -362,7 +365,8 @@ pub(crate) fn plan_pinned(
         })
         .ok_or_else(|| Failure::new("harness_unknown", "Guard does not edit this AI tool."))?;
     let mut active = active_servers(harness, text.unwrap_or_default());
-    let found = floating::pin_floating(driver, harness, text, &active, &server, &pin.version);
+    let entries = text.filter(|_| !own_is_older);
+    let found = floating::pin_floating(driver, harness, entries, &active, &server, &pin.version);
     let (server, pinned_entry, pin_offer) = match found {
         Some((entry, server)) if chosen => (server, Some(entry), None),
         found => (server, None, found.map(|(entry, _)| entry)),
@@ -438,6 +442,7 @@ pub(crate) fn connect(
             harness: plan.harness,
             before: plan.before.as_deref(),
             after: after.as_bytes(),
+            must_swap: plan.pinned_entry.is_some(),
         })?;
     } else if plan.server.action != "already_connected" {
         let problem = plan.server.problem.as_deref();

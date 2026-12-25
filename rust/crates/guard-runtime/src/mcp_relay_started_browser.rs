@@ -301,11 +301,14 @@ impl GuardBrowser {
         crate::cloud_actions_host_apply::files::private_dir(&holding)?;
         crate::browser_relay_download::holding(&holding);
         let arguments = chrome_arguments(&profile.folder, has_display(&self.environment));
-        let (process, ends) = process::Chrome::spawn(&self.chrome, &arguments, &self.environment)?;
+        let (mut process, ends) =
+            process::Chrome::spawn(&self.chrome, &arguments, &self.environment)?;
+        let pipe = BrowserPipe::open(ends.from_browser, ends.to_browser)
+            .inspect_err(|_| process.stop())?;
         // From here on dropping `running` stops the browser.
         let running = Running {
             process,
-            pipe: BrowserPipe::open(ends.from_browser, ends.to_browser)?,
+            pipe,
             _profile: profile,
         };
         running.pipe.wait_ready(START_LIMIT)?;
@@ -319,7 +322,7 @@ impl StartedBrowser for GuardBrowser {
         match &mut *state {
             State::Closed => return Err(io::Error::other("the browser session is over")),
             State::Running(running) => {
-                if !running.process.exited() {
+                if !running.process.exited() && !running.pipe.ended() {
                     return Ok(running.pipe.clone());
                 }
             }

@@ -26,6 +26,7 @@ pub mod peer;
 pub mod pipe;
 mod pipe_message;
 mod pipe_socket;
+mod pipe_writer;
 mod pump;
 mod scrub;
 mod scrub_escape;

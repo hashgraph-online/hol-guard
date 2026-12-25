@@ -77,11 +77,7 @@ export function McpDecisionChoice(props: McpDecisionChoiceProps) {
         {props.alwaysAvailable === false ? null : <ChoiceCard
           checked={exact && props.rememberExactAction}
           title={pin ? LAUNCH_ALWAYS_LABEL : props.alwaysAllowLabel ?? "Always allow this call"}
-          body={
-            pin ? "Guard remembers this start command. It can run a newer version than the one you checked." : props.alwaysAllowLabel
-              ? "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first."
-              : "Lets the agent make exactly this call whenever it asks. A different call still asks you first."
-          }
+          body={alwaysBody(pin !== null && pin !== undefined, Boolean(props.alwaysAllowLabel))}
           onChoose={chooseAlways}
         />}
       </div>
@@ -93,6 +89,12 @@ export function McpDecisionChoice(props: McpDecisionChoiceProps) {
       </details>
     </div>
   );
+}
+
+function alwaysBody(startsDriver: boolean, coversSite: boolean): string {
+  if (startsDriver) return "Guard remembers this start command. It can run a newer version than the one you checked.";
+  if (coversSite) return "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first.";
+  return "Lets the agent make exactly this call whenever it asks. A different call still asks you first.";
 }
 
 function ChoiceCard(props: { checked: boolean; title: string; body: string; onChoose: () => void }) {

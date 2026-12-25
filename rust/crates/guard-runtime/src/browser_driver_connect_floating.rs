@@ -7,7 +7,9 @@
 //! An entry Guard already starts through its own relay is left alone: the
 //! relay's setup owns that text.
 
-use serde_json::{json, Value};
+use guard_command::package_intent_common::redacted_command;
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use super::launch::Started;
 use super::{starts_at, Driver, Plan};
@@ -21,11 +23,22 @@ pub(crate) struct Pinned {
     pub(crate) name: String,
     from: String,
     to: String,
+    /// Digest of the entry as this plan read it, so a later plan can tell it changed.
+    entry_sha256: String,
+    /// Digest of the command text a review of this entry's start shows. `None`
+    /// when another floating entry starts the same command, since a held start
+    /// then does not say which entry it came from.
+    launch_sha256: Option<String>,
 }
 
 impl Pinned {
     pub(crate) fn to_json(&self) -> Value {
-        json!({"name": self.name, "from": self.from, "to": self.to})
+        json!({
+            "name": self.name,
+            "from": self.from,
+            "to": self.to,
+            "entry_sha256": self.entry_sha256,
+        })
     }
 
     /// The change in words. It repeats nothing else from the entry, which can
@@ -37,10 +50,15 @@ impl Pinned {
 
 impl Plan {
     pub(crate) fn pin_offer_json(&self) -> Value {
-        self.pin_offer.as_ref().map_or(
-            Value::Null,
-            |entry| json!({"entry": entry.name, "from": entry.from, "version": self.pin.version}),
-        )
+        self.pin_offer.as_ref().map_or(Value::Null, |entry| {
+            json!({
+                "entry": entry.name,
+                "from": entry.from,
+                "version": self.pin.version,
+                "entry_sha256": entry.entry_sha256,
+                "launch_sha256": entry.launch_sha256,
+            })
+        })
     }
 
     /// The command that offers to pin [`Plan::pin_offer`], when there is one.
@@ -72,6 +90,9 @@ impl Plan {
 
 /// The plan that pins the first floating entry Guard can change alone, when
 /// `server` found the driver connected and no entry starts `version` yet.
+///
+/// The person wrote that entry, so Guard offers this only where it can swap the
+/// file in one step and give back an edit saved in between.
 pub(super) fn pin_floating(
     driver: &Driver,
     harness: &str,
@@ -80,7 +101,7 @@ pub(super) fn pin_floating(
     server: &ServerPlan,
     version: &str,
 ) -> Option<(Pinned, ServerPlan)> {
-    let text = text.filter(|_| server.action == "already_connected")?;
+    let text = text.filter(|_| server.action == "already_connected" && super::write::SWAPS)?;
     let started: Vec<_> = active
         .iter()
         .filter_map(|entry| Some((driver.started(entry)?, &entry.entry)))
@@ -92,26 +113,41 @@ pub(super) fn pin_floating(
         return None;
     }
     let to = format!("{}@{version}", driver.package());
-    started
-        .iter()
-        .filter(|(entry, _)| entry.floats_in(driver))
-        .find_map(|(entry, settings)| {
-            let from = driver.spec_of(settings).filter(|spec| plain(spec))?;
-            let after = plan_server_word(harness, text, &entry.name, &from, &to)?;
-            let pinned = Pinned {
-                name: entry.name.clone(),
-                from,
-                to: to.clone(),
-            };
-            let server = ServerPlan {
-                action: "repin",
-                connected_as: vec![pinned.name.clone()],
-                problem: None,
-                after: Some(after),
-                entry: json!({"package": pinned.to}),
-            };
-            Some((pinned, server))
-        })
+    let floating = || started.iter().filter(|(entry, _)| entry.floats_in(driver));
+    floating().find_map(|(entry, settings)| {
+        let from = driver.spec_of(settings).filter(|spec| plain(spec))?;
+        let after = plan_server_word(harness, text, &entry.name, &from, &to)?;
+        let pinned = Pinned {
+            name: entry.name.clone(),
+            from,
+            to: to.clone(),
+            entry_sha256: hash(&Value::Object((*settings).clone()).to_string()),
+            launch_sha256: launch_hash(settings).filter(|launch| {
+                let same =
+                    floating().filter(|(_, other)| launch_hash(other).as_ref() == Some(launch));
+                same.count() == 1
+            }),
+        };
+        let server = ServerPlan {
+            action: "repin",
+            connected_as: vec![pinned.name.clone()],
+            problem: None,
+            after: Some(after),
+            entry: json!({"package": pinned.to}),
+        };
+        Some((pinned, server))
+    })
+}
+
+fn hash(text: &str) -> String {
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
+/// The digest of an entry's command, spelled the way a held package start is.
+fn launch_hash(entry: &Map<String, Value>) -> Option<String> {
+    let (command, args) = super::protocol::launch(entry)?;
+    let tokens: Vec<String> = std::iter::once(command).chain(args).collect();
+    Some(hash(&redacted_command(&tokens)))
 }
 
 /// Whether a spec is a package name with a tag or a range. A spec that names

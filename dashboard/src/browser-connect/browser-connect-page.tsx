@@ -159,6 +159,17 @@ function PinWarnings(props: { preview: BrowserConnectPreview }) {
 }
 
 /** The one word that changes in the person's own entry. The rest of the entry is not repeated. */
+function changeSentence(preview: BrowserConnectPreview): string {
+  const settings = `${preview.harnessLabel}'s settings`;
+  if (preview.pinnedEntry) {
+    return `Guard changes only the package version in your ${preview.pinnedEntry.name} entry in ${settings}, and records that version.`;
+  }
+  if (preview.action === "repin") {
+    return `Guard changes the version its ${preview.driverLabel} entry starts in ${settings}, and records the new version.`;
+  }
+  return `Guard adds one MCP server entry to ${settings}.`;
+}
+
 function PinnedChange(props: { entry: NonNullable<BrowserConnectPreview["pinnedEntry"]> }) {
   const { name, from, to } = props.entry;
   return (
@@ -394,17 +405,14 @@ export function ReadyBody(props: {
   return (
     <>
       <p className="mt-6 max-w-prose text-base leading-7 text-brand-dark/80">
-        {pinned
-          ? `Guard changes only the package version in your ${pinned.name} entry in ${preview.harnessLabel}'s settings, and records that version.`
-          : repin
-          ? `Guard changes the version its ${preview.driverLabel} entry starts in ${preview.harnessLabel}'s settings, and records the new version.`
-          : `Guard adds one MCP server entry to ${preview.harnessLabel}'s settings.`}{" "}
+        {changeSentence(preview)}{" "}
         Other settings stay as they are, and Guard keeps a copy of the old file.
       </p>
       <ChangeFacts preview={preview} />
       <PinWarnings preview={preview} />
       <OtherEntries preview={preview} />
-      {pinned ? <PinnedChange entry={pinned} /> : <EntryPreview preview={preview} caption={repin ? "Entry after the change" : "Entry to add"} />}
+      {pinned ? <PinnedChange entry={pinned} /> : null}
+      {pinned ? null : <EntryPreview preview={preview} caption={repin ? "Entry after the change" : "Entry to add"} />}
       <p className="mt-6 text-sm leading-6 text-brand-dark/75">{preview.restartNote}</p>
       {props.error ? <Notice tone="attention" role="alert">{props.error}</Notice> : null}
       <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row">

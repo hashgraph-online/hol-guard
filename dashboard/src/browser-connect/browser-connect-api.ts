@@ -46,9 +46,20 @@ export type BrowserDriverPin = {
   warnings: string[];
 };
 
-export type BrowserPinnedEntry = { name: string; from: string; to: string };
-/** `from` is the package word the entry starts now, such as `example-driver@latest`. */
-export type BrowserPinOffer = { entry: string; from: string; version: string };
+/** `entrySha256` is a digest of the whole entry, so a change to any other part of it shows. */
+export type BrowserPinnedEntry = { name: string; from: string; to: string; entrySha256: string };
+/**
+ * `from` is the package word the entry starts now, such as `example-driver@latest`.
+ * `launchSha256` is a digest of its start command, and `null` when another
+ * floating entry starts the same command.
+ */
+export type BrowserPinOffer = {
+  entry: string;
+  from: string;
+  version: string;
+  entrySha256: string;
+  launchSha256: string | null;
+};
 
 export type BrowserConnectPreview = {
   driverId: string;
@@ -127,7 +138,9 @@ function normalizePinnedEntry(value: unknown): BrowserPinnedEntry | null {
   const name = text(value.name);
   const from = text(value.from);
   const to = text(value.to);
-  return name === null || from === null || to === null ? null : { name, from, to };
+  const entrySha256 = text(value.entry_sha256);
+  if (name === null || from === null || to === null || entrySha256 === null) return null;
+  return { name, from, to, entrySha256 };
 }
 
 function normalizePinOffer(value: unknown): BrowserPinOffer | null {
@@ -135,7 +148,9 @@ function normalizePinOffer(value: unknown): BrowserPinOffer | null {
   const entry = text(value.entry);
   const from = text(value.from);
   const version = text(value.version);
-  return entry === null || from === null || version === null ? null : { entry, from, version };
+  const entrySha256 = text(value.entry_sha256);
+  if (entry === null || from === null || version === null || entrySha256 === null) return null;
+  return { entry, from, version, entrySha256, launchSha256: text(value.launch_sha256) };
 }
 
 export function normalizePreview(payload: unknown): BrowserConnectPreview {

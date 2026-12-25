@@ -37,7 +37,7 @@ function render(payload: Record<string, unknown>): string {
     connected_as: ["web"],
     floating_entries: ["web"],
     pin_note: "Run the command by hand.",
-    pin_offer: { entry: "web", from: "@playwright/mcp@latest", version: "0.0.86" },
+    pin_offer: { entry: "web", from: "@playwright/mcp@latest", version: "0.0.86", entry_sha256: "synthetic-entry" },
     challenge: null,
   });
   assert.match(page, /Pin this driver/);
@@ -61,7 +61,7 @@ for (const pin_offer of [null, undefined, {}, { entry: "web" }, "web"]) {
 
 // The confirmation names the one change in the person's own entry, and claims nothing about its profile.
 {
-  const page = render({ pinned_entry: { name: "web", from: "@playwright/mcp@latest", to: "@playwright/mcp@0.0.86" } });
+  const page = render({ pinned_entry: { name: "web", from: "@playwright/mcp@latest", to: "@playwright/mcp@0.0.86", entry_sha256: "synthetic-entry" } });
   assert.match(page, /changes only the package version in your web entry/);
   assert.match(page, /- @playwright\/mcp@latest\n\+ @playwright\/mcp@0\.0\.86/);
   assert.match(page, /Pin version 0\.0\.86/);
@@ -76,7 +76,7 @@ assert.match(render({}), /Browser profile/);
   const row = { driver: "browser.playwright-mcp", driver_label: "Playwright MCP", harness: "claude-code", harness_label: "Claude Code" };
   const floats = normalizeFloats({
     connections: [
-      { ...row, pin_offer: { entry: "web", from: "@playwright/mcp@latest", version: "0.0.86" } },
+      { ...row, pin_offer: { entry: "web", from: "@playwright/mcp@latest", version: "0.0.86", entry_sha256: "synthetic-entry" } },
       { ...row, harness: "codex", harness_label: "Codex", pin_offer: null },
       { ...row, harness: "cursor" },
       7,

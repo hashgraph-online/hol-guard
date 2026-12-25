@@ -104,6 +104,16 @@ function PinWarnings(props) {
     warnings.map((warning) => /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: warning }, warning))
   ] });
 }
+function changeSentence(preview) {
+  const settings = `${preview.harnessLabel}'s settings`;
+  if (preview.pinnedEntry) {
+    return `Guard changes only the package version in your ${preview.pinnedEntry.name} entry in ${settings}, and records that version.`;
+  }
+  if (preview.action === "repin") {
+    return `Guard changes the version its ${preview.driverLabel} entry starts in ${settings}, and records the new version.`;
+  }
+  return `Guard adds one MCP server entry to ${settings}.`;
+}
 function PinnedChange(props) {
   const { name, from, to } = props.entry;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("figure", { className: "mt-6", children: [
@@ -328,14 +338,15 @@ function ReadyBody(props) {
   const pinned = preview.pinnedEntry;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-6 max-w-prose text-base leading-7 text-brand-dark/80", children: [
-      pinned ? `Guard changes only the package version in your ${pinned.name} entry in ${preview.harnessLabel}'s settings, and records that version.` : repin ? `Guard changes the version its ${preview.driverLabel} entry starts in ${preview.harnessLabel}'s settings, and records the new version.` : `Guard adds one MCP server entry to ${preview.harnessLabel}'s settings.`,
+      changeSentence(preview),
       " ",
       "Other settings stay as they are, and Guard keeps a copy of the old file."
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ChangeFacts, { preview }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(PinWarnings, { preview }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(OtherEntries, { preview }),
-    pinned ? /* @__PURE__ */ jsxRuntimeExports.jsx(PinnedChange, { entry: pinned }) : /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: repin ? "Entry after the change" : "Entry to add" }),
+    pinned ? /* @__PURE__ */ jsxRuntimeExports.jsx(PinnedChange, { entry: pinned }) : null,
+    pinned ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(EntryPreview, { preview, caption: repin ? "Entry after the change" : "Entry to add" }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-6 text-sm leading-6 text-brand-dark/75", children: preview.restartNote }),
     props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(Notice, { tone: "attention", role: "alert", children: props.error }) : null,
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-6 flex flex-col-reverse gap-3 sm:flex-row", children: [

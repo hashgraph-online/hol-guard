@@ -15,7 +15,7 @@ use std::net::TcpStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender as Queue};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
@@ -26,6 +26,7 @@ use crate::hang_up::hang_up;
 use crate::message::{to_frame, Message};
 use crate::pipe_message::Members;
 use crate::pipe_socket::private_pair;
+use crate::pipe_writer::PipeWriter;
 use crate::pump::Reader;
 use crate::upstream::STARTED_BROWSER_PATH;
 
@@ -45,7 +46,7 @@ pub struct BrowserPipe(Arc<Shared>);
 
 struct Shared {
     /// `None` once the pipe ended.
-    writer: Mutex<Option<Box<dyn Write + Send>>>,
+    writer: Mutex<Option<PipeWriter>>,
     routes: Mutex<Routes>,
 }
 
@@ -108,7 +109,7 @@ impl BrowserPipe {
         to_browser: impl Write + Send + 'static,
     ) -> io::Result<Self> {
         let shared = Arc::new(Shared {
-            writer: Mutex::new(Some(Box::new(to_browser))),
+            writer: Mutex::new(Some(PipeWriter::start(to_browser)?)),
             routes: Mutex::default(),
         });
         let reading = shared.clone();
@@ -117,6 +118,11 @@ impl BrowserPipe {
             reading.end();
         })?;
         Ok(Self(shared))
+    }
+
+    /// Whether the pipe is over, so only a new browser can answer.
+    pub fn ended(&self) -> bool {
+        lock(&self.0.routes).ended
     }
 
     /// Waits until the browser answers, for at most `limit`.
@@ -213,13 +219,13 @@ impl Routes {
 }
 
 impl Shared {
-    fn write(&self, command: &Value) -> io::Result<()> {
+    /// Sends one command before `deadline`. A browser that stops reading may hold part of a
+    /// command, so nothing can follow it and the pipe is over for every connection.
+    fn write(&self, command: &Value, deadline: Instant) -> io::Result<()> {
         let mut bytes = serde_json::to_vec(command).map_err(io::Error::other)?;
         bytes.push(0);
-        let mut writer = lock(&self.writer);
-        let pipe = writer.as_mut().ok_or_else(ended)?;
-        pipe.write_all(&bytes)?;
-        pipe.flush()
+        let writer = lock(&self.writer).clone().ok_or_else(ended)?;
+        writer.write(bytes, deadline).inspect_err(|_| self.end())
     }
 
     /// Sends Guard's own command and waits for its result.
@@ -234,16 +240,18 @@ impl Shared {
             routes.waiting.insert(id, Waiting::Guard(answer));
             id
         };
-        let answer = self
-            .write(&json!({"id": id, "method": method, "params": params}))
-            .and_then(|()| {
-                answered.recv_timeout(limit).map_err(|error| match error {
+        let deadline = Instant::now() + limit;
+        let command = json!({"id": id, "method": method, "params": params});
+        let answer = self.write(&command, deadline).and_then(|()| {
+            answered
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .map_err(|error| match error {
                     RecvTimeoutError::Timeout => {
                         io::Error::new(io::ErrorKind::TimedOut, "the browser did not answer")
                     }
                     RecvTimeoutError::Disconnected => ended(),
                 })
-            });
+        });
         lock(&self.routes).waiting.remove(&id);
         let mut answer: Value = serde_json::from_slice(&answer?).map_err(io::Error::other)?;
         match answer.get_mut("result") {
@@ -298,11 +306,12 @@ impl Shared {
         };
         if let Some(connection) = connection {
             hang_up(&connection.socket);
-            let _ = self.write(&json!({
+            let command = json!({
                 "id": id,
                 "method": "Target.detachFromTarget",
                 "params": {"sessionId": session},
-            }));
+            });
+            let _ = self.write(&command, Instant::now() + ANSWER_TIMEOUT);
         }
     }
 
@@ -364,7 +373,7 @@ impl Shared {
         };
         command.insert("id".to_owned(), json!(sent));
         command.insert("sessionId".to_owned(), Value::String(session));
-        self.write(&Value::Object(command))
+        self.write(&Value::Object(command), Instant::now() + ANSWER_TIMEOUT)
     }
 
     /// Reads the browser's messages until the pipe ends.

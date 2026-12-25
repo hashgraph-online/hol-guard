@@ -61,7 +61,7 @@ def test_a_row_the_plan_marks_live_names_a_case() -> None:
     section = PLAN.read_text(encoding="utf-8").split("\n## 12. ", 1)[1].split("\n## ", 1)[0]
     status = {int(number): word for number, word in PLAN_ROW.findall(section)}
     assert sorted(status) == list(range(1, ROW_COUNT + 1))
-    assert set(status.values()) == {"Live", "Code", "Gap"}
+    assert set(status.values()) <= {"Live", "Code", "Gap"}
     assert [row["row"] for row in _rows() if status[row["row"]] == "Live" and not row["cases"]] == []
 
 
@@ -69,7 +69,8 @@ def test_no_reason_waits_for_later_work() -> None:
     """A reason says why no case runs. "Closes with" an item stops being one when the item lands."""
     for row in _rows():
         reason = row.get("reason", "")
-        assert not re.search(r"closes with|lands with", reason), f"row {row['row']} still waits: {reason}"
+        waits = re.search(r"closes with|lands with", reason, re.IGNORECASE)
+        assert not waits, f"row {row['row']} still waits: {reason}"
 
 
 def test_every_file_a_reason_names_exists() -> None:

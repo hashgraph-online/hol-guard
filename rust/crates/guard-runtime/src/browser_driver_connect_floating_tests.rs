@@ -19,6 +19,11 @@ fn preview(rig: &mut Rig, body: &Value) -> Value {
     answer
 }
 
+fn digest(text: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(text.as_bytes()))
+}
+
 fn write(rig: &Rig, servers: &Value) {
     let text = json!({ "mcpServers": servers }).to_string();
     fs::write(rig.home.path().join(".claude.json"), text).unwrap();
@@ -45,7 +50,13 @@ fn one_confirmation_pins_the_entry_and_records_the_version() {
     assert_eq!(offered["action"], "already_connected");
     assert_eq!(
         offered["pin_offer"],
-        json!({"entry": "web", "from": "@playwright/mcp@latest", "version": VERSION})
+        json!({
+            "entry": "web",
+            "from": "@playwright/mcp@latest",
+            "version": VERSION,
+            "entry_sha256": digest(&entry.to_string()),
+            "launch_sha256": digest("npx -y @playwright/mcp@latest --viewport-size=1280,720"),
+        })
     );
     assert_eq!(offered["challenge"], Value::Null);
     assert!(offered["pin_note"]
@@ -56,6 +67,10 @@ fn one_confirmation_pins_the_entry_and_records_the_version() {
     let shown = preview(&mut rig, &target("claude-code"));
     assert_eq!(shown["action"], "repin");
     assert_eq!(shown["server_name"], "web");
+    assert_eq!(
+        shown["pinned_entry"]["entry_sha256"],
+        offered["pin_offer"]["entry_sha256"]
+    );
     assert_eq!(shown["floating_entries"], json!([]));
     assert_eq!(shown["pin_offer"], Value::Null);
     assert_eq!(shown["isolated_profile"], false);
@@ -173,4 +188,38 @@ fn the_command_line_names_one_command_and_then_the_one_change() {
     assert!(text.contains("Server web"), "{text}");
     assert!(text.contains(&words), "{text}");
     assert!(!text.contains("--port"), "{text}");
+}
+
+#[test]
+fn a_start_two_entries_share_names_neither() {
+    let mut rig = Rig::new();
+    let entry = |port: &str| json!({"command": "npx", "args": ["@playwright/mcp@latest", port]});
+    let body = json!({"driver": "playwright", "harness": "claude-code"});
+    for (other, named) in [("--port=9000", false), ("--port=9001", true)] {
+        write(
+            &rig,
+            &json!({"web": entry("--port=9000"), "again": entry(other)}),
+        );
+        let offer = preview(&mut rig, &body)["pin_offer"].clone();
+        assert!(offer["entry"].is_string(), "{offer}");
+        assert_eq!(offer["launch_sha256"].is_string(), named, "{offer}");
+    }
+}
+
+#[test]
+fn an_older_pin_in_guards_own_entry_leaves_the_floating_one_alone() {
+    let mut rig = Rig::new();
+    let own = crate::browser_driver_connect::driver("playwright").unwrap();
+    write(
+        &rig,
+        &json!({
+            (own.server): {"type": "stdio", "command": "npx", "args": own.args_for("0.0.80")},
+            "web": {"command": "npx", "args": ["@playwright/mcp@latest"]},
+        }),
+    );
+    let shown = preview(
+        &mut rig,
+        &json!({"driver": "playwright", "harness": "claude-code"}),
+    );
+    assert_eq!(shown["pin_offer"], Value::Null, "{shown}");
 }

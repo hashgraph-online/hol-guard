@@ -24,6 +24,9 @@ use crate::mcp_tool_policy_grants::category_for;
 
 /// The risk, and so the grant category, of an acting delegated call.
 pub(crate) const DELEGATION_CATEGORY: &str = "browser_privileged";
+#[path = "browser_delegated_task_addresses.rs"]
+mod addresses;
+
 const PRIVILEGED_INTENT: &str = "browser.privileged";
 pub(crate) const DELEGATE_VERB: &str = "delegate";
 /// How deep the text screen looks into nested arguments; deeper ones fail it.
@@ -97,32 +100,9 @@ fn domain_stays(entry: &str, site: &Url) -> bool {
 /// Whether every address `text` spells is on `site`. A word shaped like a host name counts as an
 /// address, so a file name such as `notes.md` costs a card, never a missed site.
 fn addresses_stay(text: &str, site: &Url) -> bool {
-    text.split(|character: char| character.is_whitespace() || "\"'<>`(),;".contains(character))
-        .map(|word| {
-            word.trim_end_matches(['.', ':', '!', '?'])
-                .to_ascii_lowercase()
-        })
-        .all(|word| {
-            if word.contains("://") {
-                return on_site(&word, site);
-            }
-            let named = word.split(['/', ':', '?', '#']).next().unwrap_or_default();
-            !host_shaped(named) || site.host_str() == Some(named)
-        })
-}
-
-/// Whether `word` reads as a host name: dotted labels, the last of them letters.
-fn host_shaped(word: &str) -> bool {
-    word.rsplit_once('.').is_some_and(|(name, last)| {
-        last.len() >= 2
-            && last.bytes().all(|byte| byte.is_ascii_alphabetic())
-            && name.split('.').all(|label| {
-                !label.is_empty()
-                    && label
-                        .chars()
-                        .all(|character| character.is_alphanumeric() || character == '-')
-            })
-    })
+    addresses::written_in(text)
+        .iter()
+        .all(|address| address.on(site))
 }
 
 fn on_site(address: &str, site: &Url) -> bool {

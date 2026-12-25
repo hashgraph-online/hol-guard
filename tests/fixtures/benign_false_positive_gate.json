@@ -28524,7 +28524,8 @@
         "command": "npx playwright install chromium"
       },
       "cwd": "browser_checks",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-browser-test-run-installed-cypress-public-address",
@@ -28541,7 +28542,8 @@
         "command": "npx cypress run --config baseUrl=https://shop.example.com"
       },
       "cwd": "browser_checks",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-browser-test-run-installed-wdio-public-host",
@@ -28558,7 +28560,8 @@
         "command": "npx wdio run wdio.conf.ts --hostname shop.example.com"
       },
       "cwd": "browser_checks",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "neg-browser-test-run-install-drifted-from-lockfile",
@@ -28575,7 +28578,8 @@
         "command": "npx playwright test"
       },
       "cwd": "browser_checks_drifted",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "gauntlet-npx-jest-ci-in-band",
@@ -127312,6 +127316,17 @@
       },
       "expect": "block",
       "state": "page-site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-navigate-guard-folder-file-site-grant",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "file:///srv/person/.hol-guard/guard.db"
+      },
+      "expect": "block",
+      "state": "site-grant",
       "page": "docs-article"
     },
     {

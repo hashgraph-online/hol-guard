@@ -2,14 +2,20 @@ import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { createHash } from "node:crypto";
+
+import { normalizeApprovalRequest } from "../guard-api";
 import type { GuardApprovalRequest } from "../guard-types";
 import { ReviewDecisionControls } from "../review-decision-controls";
 import { BrowserConnectError, normalizeFloats } from "./browser-connect-api";
 import { launchCanBePinned, launchFloat, launchPinCopy, pinLaunch } from "./use-launch-pin";
 
 const FROM = "@playwright/mcp@latest";
+const COMMAND = `npx -y ${FROM}`;
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+const OFFER = { entry: "web", from: FROM, version: "0.0.86", entry_sha256: "synthetic-entry", launch_sha256: digest(COMMAND) };
 const row = { driver: "browser.playwright-mcp", driver_label: "Playwright MCP", harness: "claude-code", harness_label: "Claude Code" };
-const floats = normalizeFloats({ connections: [{ ...row, pin_offer: { entry: "web", from: FROM, version: "0.0.86" } }] });
+const floats = normalizeFloats({ connections: [{ ...row, pin_offer: OFFER }] });
 const float = floats[0]!;
 
 function held(targets: string[], extra: Record<string, unknown> = {}): GuardApprovalRequest {
@@ -18,21 +24,45 @@ function held(targets: string[], extra: Record<string, unknown> = {}): GuardAppr
     harness: "claude-code",
     artifact_type: "package_request",
     artifact_id: "claude-code:project:package-request:synthetic",
-    action_envelope_json: { package_targets: targets },
+    package_start: { targets, command: COMMAND },
     allowed_scopes: ["artifact"],
     ...extra,
   } as unknown as GuardApprovalRequest;
 }
 
 // Only the start of that same entry's package word, in the same AI tool, can be pinned.
-assert.equal(launchFloat(held([FROM]), floats), float);
+assert.equal(await launchFloat(held([FROM]), floats), float);
 for (const targets of [[], ["@playwright/mcp"], ["@playwright/mcp@0.0.86"], ["left-pad@latest"], [FROM, "left-pad"]]) {
-  assert.equal(launchFloat(held(targets), floats), null, targets.join());
+  assert.equal(await launchFloat(held(targets), floats), null, targets.join());
 }
-assert.equal(launchFloat(held([FROM], { harness: "codex" }), floats), null);
-assert.equal(launchFloat(held([FROM], { artifact_type: "tool_action_request" }), floats), null);
+assert.equal(await launchFloat(held([FROM], { harness: "codex" }), floats), null);
+assert.equal(await launchFloat(held([FROM], { artifact_type: "tool_action_request" }), floats), null);
 assert.equal(launchCanBePinned(held([FROM], { scope_restrictions: ["retry_cannot_reuse_approval"] })), false);
-assert.equal(launchFloat(held([FROM]), []), null);
+assert.equal(await launchFloat(held([FROM]), []), null);
+// Another command with the same package word is not this entry's start, and a start two entries share names neither.
+assert.equal(await launchFloat(held([FROM], { package_start: { targets: [FROM], command: `${COMMAND} --port 9000` } }), floats), null);
+assert.equal(await launchFloat(held([FROM]), [{ ...float, launchSha256: null }]), null);
+assert.equal(await launchFloat(held([FROM]), [float, { ...float, entry: "other" }]), null);
+
+// The stored review keeps the start it holds; a command an agent tool ran is not a driver start.
+{
+  const stored = (extra: Record<string, unknown>) => normalizeApprovalRequest({
+    ...held([FROM]),
+    package_start: undefined,
+    policy_action: "require-reapproval",
+    action_envelope_json: {
+      invoking_harness: "claude-code", package_manager: "npx", package_targets: [FROM],
+      policy_action: "require-reapproval", policy_version: "synthetic", redacted_command: COMMAND, ...extra,
+    },
+  } as unknown as Parameters<typeof normalizeApprovalRequest>[0]);
+  assert.deepEqual(stored({}).package_start, { targets: [FROM], command: COMMAND });
+  assert.equal(await launchFloat(stored({}), floats), float);
+  assert.equal(await launchFloat(stored({ tool_name: "Bash" }), floats), null);
+}
+
+// The card says what this start runs, and says so when only the pin went through.
+assert.match(launchPinCopy(float).body, /later starts\. This start still runs the newest version once/);
+assert.match(launchPinCopy(float, true).body, /already pinned to version 0\.0\.86\. This start still needs your answer/);
 
 // The card offers the pin first, then once, then the entry as it is, and keeps the wider choices.
 function card(eligible: boolean, checked: boolean): string {
@@ -64,7 +94,7 @@ function card(eligible: boolean, checked: boolean): string {
   const previousFetch = globalThis.fetch;
   try {
     let calls: Array<{ path: string; body: Record<string, unknown> }> = [];
-    const answerWith = (pinnedEntry: unknown) => {
+    const answerWith = (pinnedEntry: unknown, extra: Record<string, unknown> = {}) => {
       calls = [];
       globalThis.fetch = async (input, init) => {
         const path = new URL(String(input), "http://localhost:4174").pathname;
@@ -75,21 +105,30 @@ function card(eligible: boolean, checked: boolean): string {
           settings_path: "~/.claude.json", server_name: "web", entry: { package: "@playwright/mcp@0.0.86" },
           pin: { version: "0.0.86", shipped: true, warnings: [] },
           action: "repin", challenge: "synthetic-challenge", before_sha256: "synthetic-digest",
-          pinned_entry: pinnedEntry,
+          pinned_entry: pinnedEntry, ...extra,
         } : { connected: true, driver_recorded: true }), { status: 200 });
       };
     };
-    answerWith({ name: "web", from: FROM, to: "@playwright/mcp@0.0.86" });
+    const change = { name: "web", from: FROM, to: "@playwright/mcp@0.0.86", entry_sha256: "synthetic-entry" };
+    answerWith(change);
     await pinLaunch(float);
     assert.deepEqual(calls.map((call) => call.path.replace(/.*\/drivers\//, "")), ["connect/preview", "connect"]);
     assert.deepEqual(calls[1]!.body, {
       driver: row.driver, harness: row.harness, before_sha256: "synthetic-digest", proof: "synthetic-challenge", version: "0.0.86",
     });
-    for (const changed of [null, { name: "other", from: FROM, to: "@playwright/mcp@0.0.86" }, { name: "web", from: "@playwright/mcp", to: "@playwright/mcp@0.0.86" }]) {
+    for (const changed of [null, { ...change, name: "other" }, { ...change, from: "@playwright/mcp" }, { ...change, entry_sha256: "edited" }]) {
       answerWith(changed);
       await assert.rejects(pinLaunch(float), (error: unknown) => error instanceof BrowserConnectError && error.code === "settings_changed");
       assert.equal(calls.length, 1);
     }
+    // The answer to a confirmation was lost: the entry is pinned, so nothing is written again.
+    const pinned = { action: "already_connected", connected_as: ["web"], floating_entries: [] };
+    answerWith(null, pinned);
+    await pinLaunch(float, { tried: true });
+    assert.equal(calls.length, 1);
+    await assert.rejects(pinLaunch(float), /entry changed/);
+    answerWith(null, { ...pinned, floating_entries: ["web"] });
+    await assert.rejects(pinLaunch(float, { tried: true }), /entry changed/);
   } finally {
     globalThis.fetch = previousFetch;
     delete (globalThis as { window?: unknown }).window;

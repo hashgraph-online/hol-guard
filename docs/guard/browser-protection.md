@@ -339,9 +339,13 @@ confirmation changes one entry. An entry that already runs through Guard's relay
 entry's pinned version stands in the way of, is changed by hand: put in the exact version Guard shows,
 then connect again so Guard records it.
 
-The card that holds such a start offers three answers. "Pin and allow" makes that same change and then
-allows this start once. Restart the AI tool afterwards so it reads the new version. If the entry
-changed since the card was shown, Guard pins nothing and allows nothing. "Allow once" leaves the entry
+The card that holds such a start can offer three answers. "Pin and allow" makes that same change and
+then allows this start once. The held start still runs the newest version that one time; later starts
+use the pinned one, so restart the AI tool afterwards. If anything in the entry changed since the card
+was shown, Guard pins nothing and allows nothing. The answer appears only when exactly one of your
+entries has the start command on the card. Guard does not offer to pin an entry of yours on Windows,
+or on a disk that cannot replace a file in one step: change the version by hand there. "Allow once"
+leaves the entry
 as it is, and "Always allow this entry as it is" remembers the start command, which can then run a
 newer version than the one you checked. Blocking and wider choices stay under "More choices". Guard moves the
 pinned version forward in its own releases, after the newer driver has been out for at least a week.

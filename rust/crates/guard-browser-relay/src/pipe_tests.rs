@@ -1,6 +1,6 @@
 //! Several connections over one debugging pipe.
 
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -156,7 +156,22 @@ impl Driver {
     }
 
     fn ended(&mut self) -> bool {
-        read_message(&mut self.stream, &mut self.buf, Sender::Server).is_none()
+        // A read that only timed out is an open connection, so it must not count as an end.
+        let mut chunk = [0_u8; 4096];
+        loop {
+            match self.stream.read(&mut chunk) {
+                Ok(0) => return true,
+                Ok(_) => {}
+                Err(error) => {
+                    return matches!(
+                        error.kind(),
+                        ErrorKind::ConnectionReset
+                            | ErrorKind::ConnectionAborted
+                            | ErrorKind::BrokenPipe
+                    )
+                }
+            }
+        }
     }
 }
 

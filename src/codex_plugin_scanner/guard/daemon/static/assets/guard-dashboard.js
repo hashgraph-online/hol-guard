@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-Co7p1v7B.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BoymTfWW.js","assets/chunks/connect-guard-cloud-button-Dyv5QecE.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-BNiGolWW.js","assets/chunks/home-protection-module-C6gJd54O.js","assets/chunks/supply-chain-protection-stats-CDBSnogf.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-CoED5C3U.js","assets/chunks/harness-version-label-BLtxXOf4.js","assets/chunks/settings-workspace-Ge4HLSeV.js","assets/chunks/integrations-workspace-biHPmwEX.js","assets/chunks/selection-settings-CriKcajI.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BH98HjYq.js","assets/chunks/pin-driver-link-Oq_1wkEk.js","assets/chunks/app-detail-workspace-C-SP0UqF.js","assets/chunks/harness-action-errors-teHNuK2I.js","assets/chunks/supply-chain-hub-workspace-DBL51-Gr.js","assets/chunks/policy-workspace-page-CKXiNRFr.js","assets/chunks/about-workspace-BDVsK90i.js","assets/about-workspace.css","assets/chunks/browser-connect-page-C6QmR896.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-Co7p1v7B.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BoymTfWW.js","assets/chunks/connect-guard-cloud-button-Dyv5QecE.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-BNiGolWW.js","assets/chunks/home-protection-module-C6gJd54O.js","assets/chunks/supply-chain-protection-stats-CDBSnogf.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-CoED5C3U.js","assets/chunks/harness-version-label-BLtxXOf4.js","assets/chunks/settings-workspace-Ge4HLSeV.js","assets/chunks/integrations-workspace-biHPmwEX.js","assets/chunks/selection-settings-CriKcajI.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BH98HjYq.js","assets/chunks/pin-driver-link-Oq_1wkEk.js","assets/chunks/app-detail-workspace-C-SP0UqF.js","assets/chunks/harness-action-errors-teHNuK2I.js","assets/chunks/supply-chain-hub-workspace-DBL51-Gr.js","assets/chunks/policy-workspace-page-CKXiNRFr.js","assets/chunks/about-workspace-BDVsK90i.js","assets/about-workspace.css","assets/chunks/browser-connect-page-CmgpN0j1.js"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -23760,7 +23760,11 @@ function parseLegacyPackageActionMetadata(raw) {
     return { recognized: false, action: null };
   }
   const action = raw["policy_action"];
-  return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
+  return {
+    recognized: true,
+    action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null,
+    ...raw["tool_name"] == null ? { start: { targets: raw["package_targets"], command: raw["redacted_command"] } } : {}
+  };
 }
 function isExactToolTargetEnvelope(raw) {
   return isRecord$7(raw) && raw["exact_identity_kind"] === "tool-target" && typeof raw["exact_context_token"] === "string" && raw["schema_version"] === void 0 && raw["event_name"] === void 0 && !Object.keys(raw).some(isActionBearingKey);
@@ -23891,6 +23895,7 @@ function normalizeApprovalRequest(item) {
     scope_restrictions: hasScopeContract ? scopeRestrictions ?? [] : void 0,
     task_capability_eligibility: hasScopeContract ? taskCapabilityEligibility : void 0,
     action_envelope_json: hasDecisionContractError ? null : actionEnvelope,
+    package_start: hasDecisionContractError ? null : legacyActionMetadata.start ?? null,
     decision_v2_json: hasDecisionContractError ? null : decisionV2,
     ...extensionRecommendation !== null && !hasDecisionContractError ? { extension_recommendation: extensionRecommendation } : {},
     ...extensionCoverage !== null && !hasDecisionContractError ? { extension_coverage: extensionCoverage } : {},
@@ -39016,7 +39021,7 @@ function McpDecisionChoice(props) {
         {
           checked: exact && props.rememberExactAction,
           title: pin ? LAUNCH_ALWAYS_LABEL : props.alwaysAllowLabel ?? "Always allow this call",
-          body: pin ? "Guard remembers this start command. It can run a newer version than the one you checked." : props.alwaysAllowLabel ? "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first." : "Lets the agent make exactly this call whenever it asks. A different call still asks you first.",
+          body: alwaysBody(pin !== null && pin !== void 0, Boolean(props.alwaysAllowLabel)),
           onChoose: chooseAlways
         }
       )
@@ -39026,6 +39031,11 @@ function McpDecisionChoice(props) {
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-3", children: props.moreChoices })
     ] })
   ] });
+}
+function alwaysBody(startsDriver, coversSite) {
+  if (startsDriver) return "Guard remembers this start command. It can run a newer version than the one you checked.";
+  if (coversSite) return "Guard remembers this answer for this kind of step on this site. Other steps and other sites still ask you first.";
+  return "Lets the agent make exactly this call whenever it asks. A different call still asks you first.";
 }
 function ChoiceCard(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -39099,14 +39109,18 @@ function normalizePinnedEntry(value) {
   const name = text$1(value.name);
   const from = text$1(value.from);
   const to = text$1(value.to);
-  return name === null || from === null || to === null ? null : { name, from, to };
+  const entrySha256 = text$1(value.entry_sha256);
+  if (name === null || from === null || to === null || entrySha256 === null) return null;
+  return { name, from, to, entrySha256 };
 }
 function normalizePinOffer(value) {
   if (!isRecord$4(value)) return null;
   const entry = text$1(value.entry);
   const from = text$1(value.from);
   const version2 = text$1(value.version);
-  return entry === null || from === null || version2 === null ? null : { entry, from, version: version2 };
+  const entrySha256 = text$1(value.entry_sha256);
+  if (entry === null || from === null || version2 === null || entrySha256 === null) return null;
+  return { entry, from, version: version2, entrySha256, launchSha256: text$1(value.launch_sha256) };
 }
 function normalizePreview(payload) {
   if (!isRecord$4(payload)) throw new BrowserConnectError("browser_answer_invalid", 200);
@@ -39249,43 +39263,51 @@ async function fetchBrowserDriverFloats() {
   return normalizeFloats(await response.json().catch(() => null));
 }
 function launchCanBePinned(item) {
-  return item.artifact_type === "package_request" && item.action_envelope_json?.package_targets?.length === 1 && !isWatchOnlyObservation(item) && !retryCannotReuseApproval(item) && requestSupportsScope(item, "allow", "artifact");
+  return item.artifact_type === "package_request" && item.package_start?.targets.length === 1 && !isWatchOnlyObservation(item) && !retryCannotReuseApproval(item) && requestSupportsScope(item, "allow", "artifact");
 }
-function launchFloat(item, floats) {
-  if (!launchCanBePinned(item)) return null;
-  const started = item.action_envelope_json?.package_targets?.[0];
-  return floats.find((float) => float.harness === item.harness && float.from === started) ?? null;
+async function sha256(text2) {
+  if (globalThis.crypto?.subtle === void 0) return null;
+  const digest2 = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text2));
+  return Array.from(new Uint8Array(digest2), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-async function pinLaunch(float) {
+async function launchFloat(item, floats) {
+  const start = item.package_start;
+  if (!start || !launchCanBePinned(item)) return null;
+  const launch = await sha256(start.command);
+  if (launch === null) return null;
+  const found = floats.filter((float) => float.harness === item.harness && float.from === start.targets[0] && float.launchSha256 === launch);
+  return found.length === 1 ? found[0] : null;
+}
+async function pinLaunch(float, attempt = { tried: false }) {
   const preview = await previewBrowserConnect({ driver: float.driver, harness: float.harness, version: float.version });
   const change = preview.pinnedEntry;
-  if (change === null || change.name !== float.entry || change.from !== float.from) {
+  if (attempt.tried && change === null && preview.action === "already_connected" && preview.connectedAs.includes(float.entry) && !preview.floatingEntries.includes(float.entry)) return;
+  if (change === null || change.name !== float.entry || change.from !== float.from || change.entrySha256 !== float.entrySha256) {
     throw new BrowserConnectError(
       "settings_changed",
       409,
       `The ${float.entry} entry changed, so Guard did not pin it or allow this start. Reload this page to see it again.`
     );
   }
+  attempt.tried = true;
   await confirmBrowserConnect(preview, float.version);
 }
-function launchPinCopy(float) {
-  return {
-    title: "Pin and allow",
-    body: `This entry runs whatever version is newest. Guard changes ${float.from} to version ${float.version} in your ${float.entry} entry, then allows this start once.`
-  };
+function launchPinCopy(float, pinned = false) {
+  const body = pinned ? `Your ${float.entry} entry is already pinned to version ${float.version}. This start still needs your answer. Choose Pin and allow again to let it run once.` : `This entry runs whatever version is newest. Guard changes ${float.from} to version ${float.version} in your ${float.entry} entry for later starts. This start still runs the newest version once.`;
+  return { title: "Pin and allow", body };
 }
 function useLaunchPin(item, selection) {
   const { allowScope, rememberExactAction, onResolve } = selection;
   const [found, setFound] = reactExports.useState(null);
   const [chosenFor, setChosenFor] = reactExports.useState(null);
-  const pinnedFor = reactExports.useRef(null);
+  const [pinnedFor, setPinnedFor] = reactExports.useState(null);
+  const attempt = reactExports.useRef({ requestId: null, tried: false, pinned: false });
   const requestId = item?.request_id ?? null;
   const eligible = item !== null && launchCanBePinned(item);
   reactExports.useEffect(() => {
     if (!eligible || item === null) return;
     let live = true;
-    fetchBrowserDriverFloats().then((floats) => {
-      const float2 = launchFloat(item, floats);
+    fetchBrowserDriverFloats().then((floats) => launchFloat(item, floats)).then((float2) => {
       if (live) setFound(float2 === null ? null : { requestId: item.request_id, float: float2 });
     }).catch(() => void 0);
     return () => {
@@ -39298,9 +39320,14 @@ function useLaunchPin(item, selection) {
   const onChange = reactExports.useCallback((checked) => setChosenFor(checked ? requestId : null), [requestId]);
   const resolve = reactExports.useCallback(
     async (decision) => {
-      if (pinning && decision.action === "allow" && pinnedFor.current !== requestId) {
-        await pinLaunch(float);
-        pinnedFor.current = requestId;
+      if (pinning && decision.action === "allow") {
+        if (attempt.current.requestId !== requestId) attempt.current = { requestId, tried: false, pinned: false };
+        const current = attempt.current;
+        if (!current.pinned) {
+          await pinLaunch(float, current);
+          current.pinned = true;
+          setPinnedFor(requestId);
+        }
       }
       await onResolve(decision);
     },
@@ -39310,7 +39337,7 @@ function useLaunchPin(item, selection) {
   let allowLabel = null;
   if (pinning) allowLabel = "Pin and allow";
   else if (allowScope === "artifact") allowLabel = rememberExactAction ? LAUNCH_ALWAYS_LABEL : "Allow once";
-  return { choice: { ...launchPinCopy(float), checked: pinning, onChange }, allowLabel, onResolve: resolve };
+  return { choice: { ...launchPinCopy(float, pinnedFor === requestId), checked: pinning, onChange }, allowLabel, onResolve: resolve };
 }
 function ReviewScopeControls(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: props.bare === true ? "space-y-2" : "mt-6 space-y-2", children: [
@@ -49916,7 +49943,7 @@ const ReleasesWorkspace = lazyWorkspace(
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-C6QmR896.js"), true ? __vite__mapDeps([29,22]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-CmgpN0j1.js"), true ? __vite__mapDeps([29,22]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",

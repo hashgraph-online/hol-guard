@@ -282,6 +282,8 @@ export type GuardApprovalRequest = {
   created_at: string;
   resolved_at: string | null;
   action_envelope_json?: GuardActionEnvelope | null;
+  /** The start a held package launch would run, with credentials already masked by Core. */
+  package_start?: { targets: string[]; command: string } | null;
   decision_v2_json?: GuardDecisionV2 | null;
   decision_contract_error?: string;
   action_explanation?: GuardActionExplanationV1 | null;

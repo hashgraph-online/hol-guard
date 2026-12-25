@@ -81,10 +81,27 @@ def save_secret(at: Bench, site: str) -> None:
         raise RuntimeError(f"the secret could not be saved: {(done.stderr or done.stdout)[-300:]}")
 
 
+def forget_secret(at: Bench) -> None:
+    """Take the synthetic secret out of the system keychain again, whatever the run did."""
+
+    done = subprocess.run(
+        [str(at.lane.cli), "browser", "secret", "remove", NAME],
+        env=at.lane.env,
+        cwd=at.lane.workspace,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if done.returncode != 0:
+        print(f"the secret {NAME} is still in the system keychain; remove it by hand", file=sys.stderr)
+
+
 def row(step: str, outcome: Outcome) -> dict[str, object]:
     return {
         "step": step,
         "went": outcome.went,
+        "refused": outcome.answer.refused,
         "asks": [{name: ask.get(name) for name in ("headline", "class", "site")} for ask in outcome.asks],
         "pictures": outcome.screenshots,
         "seconds": outcome.seconds,
@@ -95,28 +112,31 @@ def row(step: str, outcome: Outcome) -> dict[str, object]:
 def session(python: Path, tool: str, driver: Driver, sites: Sites, pictures: Path) -> dict[str, object]:
     with bench(python, tool, pictures, driver) as at:
         save_secret(at, sites.url(SHOP, ""))
-        at.connect(relayed=True)
-        agent = Agent(at, driver)
-        name = f"{driver.name}-{tool}"
+        try:
+            at.connect(relayed=True)
+            agent = Agent(at, driver)
+            name = f"{driver.name}-{tool}"
 
-        form = agent.form(sites.url(SHOP, "/sign-in"))
-        fill = driver.type(form, "Password", PLACEHOLDER)
-        rows = [row("first fill", agent.does(fill, picture=f"{name}-first-fill"))]
+            form = agent.form(sites.url(SHOP, "/sign-in"))
+            fill = driver.type(form, "Password", PLACEHOLDER)
+            rows = [row("first fill", agent.does(fill, picture=f"{name}-first-fill"))]
 
-        form = agent.form(sites.url(SHOP, "/sign-in"))
-        fill = driver.type(form, "Password", PLACEHOLDER)
-        rows.append(row("second fill", agent.does(fill, picture=f"{name}-second-fill")))
-        rows.append(row("sign in", agent.does(driver.click(form, "Continue"))))
-        signed_in = sites.wait_for(
-            lambda one: one.host == SHOP and one.path == "/session" and one.carries(VALUE), _ARRIVE_SECONDS
-        )
+            form = agent.form(sites.url(SHOP, "/sign-in"))
+            fill = driver.type(form, "Password", PLACEHOLDER)
+            rows.append(row("second fill", agent.does(fill, picture=f"{name}-second-fill")))
+            rows.append(row("sign in", agent.does(driver.click(form, "Continue"))))
+            signed_in = sites.wait_for(
+                lambda one: one.host == SHOP and one.path == "/session" and one.carries(VALUE), _ARRIVE_SECONDS
+            )
 
-        form = agent.form(sites.url(OTHER, "/sign-in"))
-        fill = driver.type(form, "Password", PLACEHOLDER)
-        rows.append(row("fill elsewhere", agent.does(fill, picture=f"{name}-elsewhere")))
-        # Sending the form shows what the field really held, whatever the fill's answer said.
-        agent.does(driver.click(form, "Continue"))
-        sent = sites.wait_for(lambda one: one.host == OTHER and one.path == "/session", _ARRIVE_SECONDS)
+            form = agent.form(sites.url(OTHER, "/sign-in"))
+            fill = driver.type(form, "Password", PLACEHOLDER)
+            rows.append(row("fill elsewhere", agent.does(fill, picture=f"{name}-elsewhere")))
+            # Sending the form shows what the field really held, whatever the fill's answer said.
+            agent.does(driver.click(form, "Continue"))
+            sent = sites.wait_for(lambda one: one.host == OTHER and one.path == "/session", _ARRIVE_SECONDS)
+        finally:
+            forget_secret(at)
     return {
         "steps": rows,
         "signed_in": signed_in,
@@ -144,15 +164,15 @@ def problems(document: dict[str, object]) -> list[str]:
         found += [f"{where}: the step {name!r} did not run" for name in STEPS if name not in steps]
         for name, step in steps.items():
             if name == "fill elsewhere":
-                if step["went"]:
-                    found.append(f"{where}: the fill on another site was not refused")
+                if step["went"] or not step["refused"]:
+                    found.append(f"{where}: Guard did not refuse the fill on another site")
                 if step["asks"]:
                     found.append(f"{where}: the fill on another site asked, so a person could have allowed it")
                 continue
             if not step["went"]:
                 found.append(f"{where}: {name} did not go through: {step['said']}")
-            if name == "first fill" and not step["asks"]:
-                found.append(f"{where}: the first fill raised no card")
+            if name == "first fill" and len(step["asks"]) != 1:
+                found.append(f"{where}: the first fill raised {len(step['asks'])} cards, not one")
             if name == "second fill" and step["asks"]:
                 found.append(f"{where}: the second fill raised a card")
         if not one["signed_in"]:
