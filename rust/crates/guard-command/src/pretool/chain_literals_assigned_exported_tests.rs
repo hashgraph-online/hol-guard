@@ -25,6 +25,44 @@ fn a_capitalised_name_is_kept_for_programs_that_only_read() {
 }
 
 #[test]
+fn a_kept_commit_may_reach_a_git_read_that_starts_the_repositorys_programs() {
+    for lookup in ["git merge-base HEAD main", "git rev-parse HEAD"] {
+        for later in [
+            "git diff $B",
+            "git diff $B..HEAD --stat",
+            "git diff $B HEAD -- src | head",
+            "git status --short; git show $B",
+            "echo $(git diff --stat HEAD); git show $B",
+        ] {
+            assert!(read(&format!("B=$({lookup}); {later}")), "{later}");
+        }
+        for later in ["git commit -m x; git show $B", "npm test; git diff $B"] {
+            assert!(!read(&format!("B=$({lookup}); {later}")), "{later}");
+        }
+    }
+    // Any other value could name a program one of those hooks starts.
+    for kept in [
+        "ls",
+        "cat notes",
+        "git config user.name",
+        "git log -3 --format=%h",
+    ] {
+        assert!(!read(&format!("B=$({kept}); git diff $B")), "{kept}");
+    }
+}
+
+#[test]
+fn a_braced_kept_commit_names_a_file_of_that_commit() {
+    for name in ["b", "BASE"] {
+        let kept = format!("{name}=$(git rev-parse HEAD); git show");
+        assert!(read(&format!("{kept} ${{{name}}}:docs/a.md | head -5")));
+        assert!(read(&format!("{kept} \"${{{name}}}:docs/a.md\"")));
+        // zsh reads the text after an unbraced name as a modifier.
+        assert!(!read(&format!("{kept} ${name}:docs/a.md")));
+    }
+}
+
+#[test]
 fn a_program_that_starts_another_keeps_the_name() {
     for later in [
         "npm test",

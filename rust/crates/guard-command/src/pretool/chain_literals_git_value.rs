@@ -28,6 +28,9 @@
 //! same kind of read or write, so the stand-in is used only inside a command
 //! that runs `git`, and only where the lookup is a word of its own or one end
 //! of a range: text glued to it could turn into an option or a file name.
+//! `git show $(...):src/app.ts` is the one glued form read: a literal path
+//! after a colon names a file of that commit, or of the index when the lookup
+//! prints nothing (see [`names_a_file`]).
 //! A bare `rev-parse` that cannot resolve its operand prints the operand
 //! instead, so the command is also judged with that word in the lookup's
 //! place, as well as with nothing there.
@@ -244,6 +247,60 @@ pub(super) fn standalone(chars: &[char], substitution: &ShellCommandSubstitution
     let after_range = word_start >= 2 && range(word_start - 2);
     (boundary(before, &[';', '|', '&', '(']) || after_range)
         && (boundary(chars.get(word_end), &[';', '|', '&', ')']) || range(word_end))
+}
+
+/// Whether the substitution is the commit of a `COMMIT:PATH` word whose path
+/// is literal, as an argument of a Git command that prints that file. The
+/// word starts at the lookup, so nothing the lookup prints can make it an
+/// option, and every reading of it keeps the path as written.
+///
+/// A kept value is judged here as its lookup. Only `${NAME}:PATH` arrives that
+/// way: zsh reads the text after `$NAME:` as a modifier, so the reader of kept
+/// values never follows that spelling. Neither shell reads one after `}` or `)`.
+pub(super) fn names_a_file(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    substitution: &ShellCommandSubstitution,
+) -> bool {
+    let (start, end) = (substitution.start, substitution.end);
+    let quoted = inside_double_quotes(&chars[..start]);
+    let word_start = if quoted {
+        start.checked_sub(1).filter(|&quote| chars[quote] == '"')
+    } else {
+        Some(start)
+    };
+    let opens = word_start.is_some_and(|at| at > 0 && matches!(chars[at - 1], ' ' | '\t'));
+    if !opens || chars.get(end) != Some(&':') {
+        return false;
+    }
+    let path = chars[end + 1..]
+        .iter()
+        .take_while(|character| {
+            character.is_ascii_alphanumeric()
+                || matches!(character, '.' | '_' | '-' | '/' | '@' | '+')
+        })
+        .count();
+    let mut after = end + 1 + path;
+    if quoted {
+        if chars.get(after) != Some(&'"') {
+            return false;
+        }
+        after += 1;
+    }
+    path > 0
+        && chars.get(after).is_none_or(|&next| {
+            next.is_ascii_whitespace() || matches!(next, ';' | '|' | '&' | ')' | '>')
+        })
+        && command_before(chars, spans, start).is_some_and(|segment| {
+            let words: Vec<String> = segment
+                .split_ascii_whitespace()
+                .map(str::to_owned)
+                .collect();
+            words.split_first().is_some_and(|(program, arguments)| {
+                program == "git"
+                    && crate::command_compatibility::git_prints_a_named_object(arguments)
+            })
+        })
 }
 
 fn body_character(character: char) -> bool {
