@@ -16,9 +16,7 @@ const TYPE_NAMES: [&str; 14] = [
 
 /// Marks that only a pattern holds. A password with one of these in it is
 /// still caught by the shape of its words.
-const PATTERNS: [&str; 10] = [
-    "[A-Z", "[a-z", "[0-9", "[^", "[\\w", "\\w", "\\S", "\\d", "(.+", "(.*",
-];
+const PATTERNS: [&str; 8] = ["[A-Z", "[a-z", "[0-9", "[^", "[\\w", "\\w", "\\S", "\\d"];
 
 /// Whether a credential assignment match is a type, a comparison or a pattern.
 pub(crate) fn is_type_or_pattern(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
@@ -236,8 +234,11 @@ fn is_pattern(assigned: &str, spaced: bool) -> bool {
         .or_else(|| raw.strip_prefix('r'))
         .map(|raw| raw.trim_start_matches('#'));
     let pattern = match raw.filter(|raw| spaced && raw.starts_with(['"', '\''])) {
-        Some(pattern) => whole_literal(pattern)
-            .filter(|pattern| PATTERNS.iter().any(|mark| pattern.contains(mark))),
+        Some(pattern) => whole_literal(pattern).filter(|pattern| {
+            // A capture alone may end a password; blanks before it do not.
+            PATTERNS.iter().any(|mark| pattern.contains(mark))
+                || pattern.contains("\\s") && pattern.contains("(.")
+        }),
         None => ["(?P<", "(?<", "[A-Za-z", "[a-z", "[^"]
             .iter()
             .any(|open| assigned.starts_with(open) && few_letters_outside_sets(assigned))

@@ -15,7 +15,7 @@ const JOINED_STARTS: [&str; 10] = ["+", "~", "%", "||", "&&", "?", ":", ".", "or
 const MARGIN_STARTS: [&str; 6] = ["+ ", "~ ", "% ", "|| ", "&& ", "?? "];
 
 /// Words that open a block whose last line is the value.
-const BLOCK_WORDS: [&str; 5] = ["if", "match", "unsafe", "loop", "{"];
+const BLOCK_WORDS: [&str; 7] = ["if", "match", "unsafe", "loop", "async", "const", "{"];
 
 /// Calls that are handed an error message, which is not part of the value.
 const MESSAGE_CALLS: [&str; 2] = [".expect(\"", ".context(\""];
@@ -28,11 +28,14 @@ pub(crate) fn holds_literal_below(value: &str, below: &str) -> bool {
     let first = value
         .find(['=', ':'])
         .map_or(value, |sign| &value[sign..])
-        .trim_start_matches(['=', ':', '>', ' ']);
-    let word = first.split([' ', '(']).next().unwrap_or_default();
+        .trim_start_matches(|c: char| "=:>".contains(c) || c.is_whitespace());
+    let word = first
+        .split(|c: char| c == '(' || c.is_whitespace())
+        .next()
+        .unwrap_or_default();
     let blocks = BLOCK_WORDS.contains(&word);
     let mut above = value.trim_end();
-    let mut depth = depth_of(value, blocks);
+    let mut depth = depth_of(&bare(value), blocks);
     let mut read = 0;
     for line in below.split('\n') {
         let code = line.trim();
@@ -41,10 +44,10 @@ pub(crate) fn holds_literal_below(value: &str, below: &str) -> bool {
             if depth <= 0 && !joined && !OPEN_ENDS.iter().any(|end| above.ends_with(end)) {
                 return false;
             }
-            if without_message(code).contains(QUOTES) {
+            if without_lifetimes(without_message(code)).contains(QUOTES) {
                 return true;
             }
-            depth += depth_of(code, blocks);
+            depth += depth_of(&bare(code), blocks);
             above = code;
         }
         read += line.len() + 1;
@@ -76,6 +79,62 @@ fn without_message(code: &str) -> &str {
         .and_then(|rest| rest.split_once('"'))
         .filter(|(message, after)| !message.contains('\\') && after.starts_with(')'))
         .map_or(code, |(_, after)| after)
+}
+
+/// `code` without Rust lifetimes, `<'a` and `&'a `. A quoted text keeps the
+/// mark that closes it, so it is still seen as one.
+fn without_lifetimes(code: &str) -> String {
+    let mut kept = String::with_capacity(code.len());
+    let mut rest = code;
+    while let Some(at) = rest.find('\'') {
+        let (before, name) = (&rest[..at], &rest[at + 1..]);
+        let end = name
+            .find(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .unwrap_or(name.len());
+        let lifetime =
+            end > 0 && before.ends_with(['<', '&']) && name[end..].starts_with(['>', ',', ' ']);
+        kept.push_str(before);
+        if !lifetime {
+            kept.push('\'');
+        }
+        rest = if lifetime { &name[end..] } else { name };
+    }
+    kept + rest
+}
+
+/// `code` without its comments and quoted text, whose brackets open nothing.
+fn bare(code: &str) -> String {
+    let code = without_lifetimes(code);
+    let mut kept = String::with_capacity(code.len());
+    let mut rest = code.as_str();
+    while let Some(next) = rest.chars().next() {
+        let after = &rest[next.len_utf8()..];
+        if rest.starts_with("//") || rest.starts_with("# ") && kept.ends_with([' ', '\t']) {
+            break;
+        }
+        if let Some(comment) = rest.strip_prefix("/*") {
+            rest = comment.split_once("*/").map_or("", |(_, code)| code);
+        } else if QUOTES.contains(&next) {
+            // Text that is never closed is no text: what follows is code.
+            rest = end_of_text(after, next).map_or(after, |end| &after[end..]);
+        } else {
+            kept.push(next);
+            rest = after;
+        }
+    }
+    kept
+}
+
+/// Where the text in `quote` marks ends, past the mark that closes it.
+fn end_of_text(text: &str, quote: char) -> Option<usize> {
+    let mut escaped = false;
+    for (at, character) in text.char_indices() {
+        if character == quote && !escaped {
+            return Some(at + 1);
+        }
+        escaped = character == '\\' && !escaped;
+    }
+    None
 }
 
 /// How many brackets `code` leaves open, braces only where they hold a value.
@@ -123,6 +182,33 @@ mod tests {
                 "\n    \"winterharbour29\"\n} else {\n    other\n};",
             ),
             (
+                "token = async {",
+                "\n    let ready = wait();\n    \"winterharbour29\"\n};",
+            ),
+            (
+                "token =\tif ready {",
+                "\n    \"winterharbour29\"\n} else {\n    other\n};",
+            ),
+            (
+                "token = if ready { // }",
+                "\n    \"winterharbour29\"\n} else {\n    other\n};",
+            ),
+            (
+                "token = if ready { /* } */",
+                "\n    \"winterharbour29\"\n} else {\n    other\n};",
+            ),
+            (
+                "token = if ready {",
+                "\n    reader\n    .expect(\"}\")\n    .or(\n    \"winterharbour29\")\n};",
+            ),
+            ("token = pick(value, # )", "\n    \"winterharbour29\")"),
+            (
+                "token = reader",
+                "\n    .read::<&'a str>(\"winterharbour29\");",
+            ),
+            ("token = reader", "\n    .pick::<'a>('winterharbour29');"),
+            ("token = value", "\n    + pick(one<'winter, harbour');"),
+            (
                 "token = match kind {",
                 "\n    Kind::One => other,\n    _ => \"winterharbour29\",\n};",
             ),
@@ -136,6 +222,14 @@ mod tests {
                 "\n    .read()\n    .expect(\"a reader\");\nlet name = \"x\";",
             ),
             ("token = value", "\nlet name = \"winterharbour29\";"),
+            (
+                "token = reader",
+                "\n    .read::<&'a str>();\nlet name = \"x\";",
+            ),
+            (
+                "token = reader",
+                "\n    .read() // (\n    .last();\nlet name = \"x\";",
+            ),
             ("+token = value", "\n+name = \"winterharbour29\""),
             ("+    token = value", "\n+    name = \"winterharbour29\""),
             (

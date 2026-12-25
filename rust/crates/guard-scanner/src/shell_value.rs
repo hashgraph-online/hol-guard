@@ -207,6 +207,30 @@ fn prints_no_text(word: &str) -> bool {
     text_letters(word) <= MAX_TEXT_LETTERS
 }
 
+/// Steps over what follows the `%` of a format: `-10s`, `.8s`, `02x`, `lu`.
+/// Anything longer is text of the word's own.
+fn skip_conversion(characters: &mut std::iter::Peekable<std::str::Chars<'_>>) {
+    let mut format = characters.clone();
+    while format.next_if(|c| "-+ #0".contains(*c)).is_some() {}
+    for part in 0..2 {
+        if part == 1 && format.next_if_eq(&'.').is_none() {
+            break;
+        }
+        for _ in 0..3 {
+            format.next_if(|c| c.is_ascii_digit() || *c == '*');
+        }
+    }
+    for _ in 0..2 {
+        format.next_if(|c| "hlLqjzt".contains(*c));
+    }
+    if format
+        .next()
+        .is_some_and(|c| "diouxXeEfFgGaAcsqb%".contains(c))
+    {
+        *characters = format;
+    }
+}
+
 /// How many letters and digits of its own a printed word holds. A pass phrase
 /// stays one with a `%` or a `*` beside it.
 fn text_letters(word: &str) -> usize {
@@ -214,7 +238,8 @@ fn text_letters(word: &str) -> usize {
     let mut characters = word.chars().peekable();
     while let Some(character) = characters.next() {
         match character {
-            '%' | '\\' => {
+            '%' => skip_conversion(&mut characters),
+            '\\' => {
                 characters.next();
             }
             '$' => {

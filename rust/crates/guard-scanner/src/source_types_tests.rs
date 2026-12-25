@@ -76,6 +76,8 @@ fn values_beside_types_and_patterns_are_still_credentials() {
         "token == \"--\" ? name : 'winterharbour'".to_owned(),
         "TOKEN = re.compile(r\"(?i)winterharbour\")".to_owned(),
         "TOKEN = re.compile(r\"winterharbour\\s\")".to_owned(),
+        "PASSWORD = r\"winterharbour(.*)\"".to_owned(),
+        "PASSWORD = r\"winterharbour(.+)\"".to_owned(),
         "TOKEN = re.compile(r\"winterharbour\\s*\")".to_owned(),
         "TOKEN = re.compile(r\"\\bwinterharbour\\b\")".to_owned(),
         "PASSWORD = r\"winterharbour\"".to_owned(),
