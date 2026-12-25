@@ -149,7 +149,7 @@ fn a_part_adds_its_own_risks_and_removes_none() {
 fn a_batch_that_opens_guards_own_page_is_refused_like_the_step_alone() {
     let own = step(
         "navigate",
-        json!({"url": "http://127.0.0.1:5474/approvals"}),
+        json!({"url": "http://127.0.0.1:4781/approvals"}),
     );
     let alone = json!({
         "hook_event_name": "PreToolUse",

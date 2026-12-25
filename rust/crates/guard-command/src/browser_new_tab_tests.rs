@@ -96,7 +96,7 @@ fn a_new_tab_that_runs_a_script_is_not_a_plain_page_open() {
 
 #[test]
 fn a_new_tab_at_guards_own_page_is_still_found() {
-    let own = json!({"action": "new", "url": "http://127.0.0.1:5474/requests/1"});
+    let own = json!({"action": "new", "url": "http://127.0.0.1:4781/requests/1"});
     let navigate = BrowserMcpArtifactV1 {
         command: Some("browser_navigate".to_owned()),
         ..artifact()
