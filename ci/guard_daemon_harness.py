@@ -279,7 +279,8 @@ class GuardDaemonServer:
         ) is not None:
             extra_hosts.append(request_host)
         self._pending_host_retirement = _retire_resident_hosts(self.store.guard_home, extra_hosts, deadline)
-        self._hosts_retired = not self._pending_host_retirement
+        packs_released = _retire_extension_control_hosts(self.store.guard_home)
+        self._hosts_retired = packs_released and not self._pending_host_retirement
 
     def hook_capacity(self) -> dict[str, Any]:
         """The daemon's hook scheduler counters, as its health details report them."""
@@ -349,27 +350,32 @@ def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any], deadline: f
             retired = False
         if not retired:
             pending.append(server)
-    _retire_extension_control_hosts(wanted)
     return pending
 
 
-def _retire_extension_control_hosts(guard_home: str) -> None:
+def _retire_extension_control_hosts(guard_home: Path) -> bool:
     """Drop the extension-control service this process kept for ``guard_home``.
 
     A preview pins the pack cache with an open lease file until its service
     goes away. In production that is when the library process ends with the
-    daemon; Windows cannot delete a Guard home while the lease is open.
+    daemon; Windows cannot delete a Guard home while the lease is open. A
+    service still busy with a request keeps its leases and its place here, so
+    the next ``stop`` tries again. Returns whether every service let go.
     """
 
     from codex_plugin_scanner.guard import extension_control_host
 
+    wanted = os.path.realpath(guard_home)
     with extension_control_host._HOSTS_LOCK:
-        keys = [key for key in extension_control_host._HOSTS if os.path.realpath(key) == guard_home]
-        hosts = [extension_control_host._HOSTS.pop(key) for key in keys]
-    for host in hosts:
-        release = getattr(getattr(host, "api", None), "release_prepared_cache_leases", None)
-        if callable(release):
-            release()
+        hosts = {key: host for key, host in extension_control_host._HOSTS.items() if os.path.realpath(key) == wanted}
+    released = True
+    for key, host in hosts.items():
+        if host.api.release_prepared_cache_leases() is False:
+            released = False
+            continue
+        with extension_control_host._HOSTS_LOCK:
+            extension_control_host._HOSTS.pop(key, None)
+    return released
 
 
 __all__ = ["GuardDaemonServer"]
