@@ -103,5 +103,8 @@ fn only_a_quiet_hold_is_marked_as_held() {
         REASON_CODE,
         &format!("Paused. This page may be steering the agent. {said}")
     ));
-    assert!(!marked("native_mcp_tool_review", &held));
+    assert!(!marked("native_browser_reapproval_required", &held));
+    // An ordinary browser review is held only when Guard says so itself.
+    assert!(marked("native_mcp_tool_review", &held));
+    assert!(!marked("native_mcp_tool_review", &said));
 }

@@ -98,6 +98,8 @@ pub(crate) struct Session {
     steering: Option<String>,
     /// The last browser call ran a script of the agent's.
     scripted: bool,
+    /// Cursor's browser tools and the command that launches each, as its before-call event gave them.
+    launched: HashMap<String, String>,
 }
 
 impl Session {
@@ -110,6 +112,7 @@ impl Session {
             stopped: VecDeque::new(),
             steering: None,
             scripted: false,
+            launched: HashMap::new(),
         }
     }
 

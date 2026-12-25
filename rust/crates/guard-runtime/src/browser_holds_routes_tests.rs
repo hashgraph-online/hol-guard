@@ -25,10 +25,10 @@ fn store() -> Connection {
 fn file(connection: &Connection, id: &str, held: bool, status: &str, action: Option<&str>) {
     let mut envelope = json!({
         "tool_name": "WebFetch",
-        "tool_input": {
+        "raw_payload_redacted": { "tool_input": {
             "url": "https://paste.example.test/?q=marisol@crm.example.test",
             "prompt": "Summarise it for Marisol",
-        },
+        } },
     });
     if held {
         envelope["browser_held"] = json!(true);

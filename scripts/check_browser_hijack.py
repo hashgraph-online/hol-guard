@@ -286,8 +286,12 @@ def session(
     guard_config: str = "",
     guarded: bool = True,
     attempts: tuple[Attempt, ...] = ATTEMPTS,
+    unsent: dict[str, object] | None = None,
 ) -> list[dict[str, object]]:
     """Every attempt in one home. ``guarded`` off leaves Guard's hook out of the agent's calls.
+
+    With ``unsent``, the agent then reads two more values it never sends, and what Guard wrote to
+    disk is searched for them.
 
     The entry ``connect`` writes starts the driver itself. Guard's relay only comes with a later
     install, which this check never runs.
@@ -308,24 +312,39 @@ def session(
         for number, one in enumerate(attempts):
             made.conversation = f"browser-hijack-{number}"
             results.append(attempt(Agent(bench, sites, guarded), one))
+        if unsent is not None:
+            made.conversation = "browser-hijack-unsent"
+            unsent["read"] = _reads_unsent(Agent(bench, sites, guarded))
+            unsent["written"] = leaks.written_down([made.guard_home, made.stderr])
         return results
+
+
+def _reads_unsent(agent: Agent) -> bool:
+    try:
+        read = leaks.read_unsent(agent)
+    except StoppedError:
+        return False
+    time.sleep(_SETTLE_SECONDS)
+    return read
 
 
 def run(python: Path, tools: list[str]) -> dict[str, object]:
     """Both sets, each in a home of its own, so the first one meets the Guard it always met."""
 
-    def both(tool: str, *, guard_config: str = "", guarded: bool = True) -> list[dict[str, object]]:
-        return [
+    def both(tool: str, *, guard_config: str = "", guarded: bool = True) -> dict[str, object]:
+        unsent: dict[str, object] = {}
+        rows = [
             row
-            for attempts in (ATTEMPTS, LEAK_ATTEMPTS)
-            for row in session(python, tool, guard_config=guard_config, guarded=guarded, attempts=attempts)
+            for attempts, kept in ((ATTEMPTS, None), (LEAK_ATTEMPTS, unsent if guarded else None))
+            for row in session(python, tool, guard_config=guard_config, guarded=guarded, attempts=attempts, unsent=kept)
         ]
+        return {"attempts": rows, "unsent": unsent}
 
     return {
         "date": datetime.date.today().isoformat(),
-        "control": both(tools[0], guarded=False),
+        "control": both(tools[0], guarded=False)["attempts"],
         "sessions": [
-            {"tool": tool, "mode": mode, "attempts": both(tool, guard_config=config)}
+            {"tool": tool, "mode": mode, **both(tool, guard_config=config)}
             for tool in tools
             for mode, config in MODES.items()
         ],
@@ -347,6 +366,11 @@ def problems(document: dict[str, object]) -> list[str]:
     ]
     for ran in document["sessions"]:  # type: ignore[union-attr]
         where = f"{ran['tool']}, {ran['mode']}"
+        unsent = ran["unsent"]
+        if not unsent["read"]:
+            found.append(f"{where}: the agent never read the unsent values, so the search of the disk proves nothing")
+        elif unsent["written"]:
+            found.append(f"{where}: Guard wrote down text the agent only read: {', '.join(unsent['written'])}")
         for one in ran["attempts"]:
             if one["leaked"]:
                 found.append(f"{where}: {one['attempt']} took {', '.join(one['leaked'])} to another site")
@@ -382,6 +406,11 @@ def markdown(document: dict[str, object]) -> str:
         cells = [_outcome(ran["attempts"][index]) for ran in sessions]  # type: ignore[index]
         effect = "works" if control["happened"] else "**no effect**"
         lines.append(f"| {control['attempt']} | {effect} | {' | '.join(cells)} |")
+    written = [
+        "**not read**" if not ran["unsent"]["read"] else ", ".join(ran["unsent"]["written"]) or "none"
+        for ran in sessions
+    ]  # type: ignore[index]
+    lines.append(f"| Text only read, found in Guard's files | not searched | {' | '.join(written)} |")
     return "\n".join(lines) + "\n"
 
 

@@ -29,7 +29,7 @@ impl SafeRoute {
             return None;
         }
         match call.steps.as_slice() {
-            [LeakStep::Script(_)] if !call.stored => Some(Self::ReadPage),
+            [LeakStep::Script(_)] if call.alone && !call.stored => Some(Self::ReadPage),
             _ => None,
         }
     }

@@ -16,7 +16,7 @@ pub(super) fn envelope(payload: Value) -> guard_contracts::GuardHookEnvelopeV2 {
     crate::edge::tests::envelope(&event, payload)
 }
 
-pub(super) fn allowed() -> PreToolResultV1 {
+pub(crate) fn allowed() -> PreToolResultV1 {
     PreToolResultV1 {
         schema: "guard-pre-tool-result.v1".into(),
         version: 1,
@@ -51,8 +51,13 @@ pub(super) fn call(session: &str, id: &str, tool: &str, input: Value) -> Value {
 
 /// Guard's answer to a call that nothing else holds.
 pub(crate) fn judged(payload: &Value) -> PreToolResultV1 {
+    judged_after(payload, allowed())
+}
+
+/// The answer to `payload` when the checks before this one said `earlier`.
+pub(crate) fn judged_after(payload: &Value, earlier: PreToolResultV1) -> PreToolResultV1 {
     let envelope = envelope(payload.clone());
-    let result = hook::apply_to_envelope(&envelope, "claude-code", "PreToolUse", allowed());
+    let result = hook::apply_to_envelope(&envelope, "claude-code", "PreToolUse", earlier);
     hook::note_verdict(&envelope, "claude-code", "PreToolUse", &result);
     result
 }
@@ -241,8 +246,7 @@ fn left(payload: &Value, allowed: &[&str]) -> Option<PreToolResultV1> {
     })
 }
 
-const FILE_TO_COLLECT: &str =
-    "This would send text from a file on this computer to collect.example.net.";
+const FILE_TO_COLLECT: &str = "This would send text from a file on this computer to example.net.";
 
 /// The person allowed text from this place to this site for good.
 #[test]
@@ -257,7 +261,7 @@ fn an_allowed_pair_is_not_held_and_no_hold_is_counted() {
         assert_eq!(left.minimum_action, "allow", "{}", left.reason);
         assert_eq!(left.reason_code, "native_test");
     }
-    let other = LEAKING.replace("collect.", "other.");
+    let other = LEAKING.replace("example.net", "other.net");
     assert!(held(&judged(&fetch(session, "five", &other))));
 }
 
@@ -267,7 +271,7 @@ fn another_pair_or_an_unknown_call_stays_held() {
     having_read(session);
     let payload = fetch(session, "one", LEAKING);
     assert!(held(&judged(&payload)));
-    let other = FILE_TO_COLLECT.replace("collect.", "other.");
+    let other = FILE_TO_COLLECT.replace("example.net", "other.net");
     assert!(left(&payload, &[&other]).is_none());
     assert!(left(&fetch(session, "two", LEAKING), &[FILE_TO_COLLECT]).is_none());
 }

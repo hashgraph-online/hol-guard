@@ -44,8 +44,9 @@ _HOOKS = {
     "codex": (".codex/config.toml", "PreToolUse"),
     "cursor": (".cursor/hooks.json", "beforeMCPExecution"),
 }
-# Claude Code also tells its hook what a call answered.
-_AFTER = {"claude-code": "PostToolUse"}
+# The event that tells the hook what a call answered. Cursor has another one for a command.
+_AFTER = {"claude-code": "PostToolUse", "codex": "PostToolUse", "cursor": "afterMCPExecution"}
+_AFTER_COMMAND = {**_AFTER, "cursor": "afterShellExecution"}
 # A cold runtime can miss its decision deadline; Guard then stops the call and files nothing.
 _UNDECIDED = (
     "could not obtain a native decision",
@@ -239,7 +240,7 @@ class Lane:
         self._next += 1
         request = {"jsonrpc": "2.0", "id": self._next, "method": "tools/call"}
         _, answer = session.request({**request, "params": {"name": tool, "arguments": arguments}})
-        if self.hooked and self.tool in _AFTER:
+        if self.hooked:
             self._after(tool, arguments, answer)
         return read_answer(answer)
 
@@ -249,20 +250,31 @@ class Lane:
         event = _AFTER[self.tool]
         result = answer.get("result")
         content = result.get("content") if isinstance(result, dict) else None
-        payload = {**self._payload(event, tool, arguments), "tool_response": content or []}
+        payload = self._payload(event, tool, arguments)
+        if self.tool == "cursor":
+            payload["result_json"] = json.dumps(result or {})
+        elif self.tool == "codex":
+            payload["tool_response"] = result or {}
+        else:
+            payload["tool_response"] = content or []
         for _ in self._run_hooks(event, tool, payload):
             pass
 
-    def tell(self, tool: str, arguments: dict[str, object], output: str) -> None:
-        """Tell the tool's hook what one of its own tools, such as its shell, gave the agent."""
+    def tell(self, command: str, output: str) -> None:
+        """Tell the tool's hook what a command of its own shell gave the agent."""
 
-        event = _AFTER.get(self.tool)
-        if event is None or not self.hooked:
+        if not self.hooked:
             return
+        event = _AFTER_COMMAND[self.tool]
         self._call += 1
-        payload = {**self._payload(event, tool, arguments), "tool_name": tool, "tool_response": {"stdout": output}}
-        payload.pop("command", None)
-        for _ in self._run_hooks(event, tool, payload, name=tool):
+        payload = {**self._payload(event, "Bash", {"command": command}), "tool_name": "Bash"}
+        if self.tool == "cursor":
+            payload |= {"tool_name": "Shell", "command": command, "output": output}
+        elif self.tool == "codex":
+            payload["tool_response"] = output
+        else:
+            payload["tool_response"] = {"stdout": output}
+        for _ in self._run_hooks(event, "Bash", payload, name="Bash"):
             pass
 
     def _hook(self, tool: str, arguments: dict[str, object]) -> Answer | None:

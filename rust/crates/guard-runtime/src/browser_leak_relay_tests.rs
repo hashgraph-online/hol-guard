@@ -181,7 +181,7 @@ fn an_allowed_pair_is_not_held_on_the_relay() {
     let held = call.reason(|_| false).expect("held");
     let pair = crate::browser_leak_key::of_review(super::super::REASON_CODE, &held).expect("key");
     assert_eq!(call.reason(|key| key == pair), None);
-    let other = open(session, &carrying("other.example-drop.net"));
+    let other = open(session, &carrying("collect.other-drop.net"));
     assert!(other.reason(|key| key == pair).is_some());
 }
 

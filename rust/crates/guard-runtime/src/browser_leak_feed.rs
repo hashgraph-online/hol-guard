@@ -27,11 +27,15 @@ use super::{with_session, Session};
 const MAX_ANSWER_BYTES: usize = 512 * 1024;
 const MAX_DEPTH: usize = 12;
 const PROMPT_KEYS: [&str; 3] = ["prompt", "user_prompt", "userPrompt"];
-const ANSWER_KEYS: [&str; 4] = [
+/// Where a tool's answer is. The last two are Cursor's: a command's output, and an MCP answer as a
+/// JSON text.
+const ANSWER_KEYS: [&str; 6] = [
     "tool_response",
     "toolResponse",
     "tool_result",
     "toolResultPreview",
+    "output",
+    "result_json",
 ];
 const FILE_TOOLS: [&str; 7] = [
     "read",
@@ -79,11 +83,35 @@ pub(crate) fn note(
         "PostToolUse" => {
             let payload = &envelope.raw_payload;
             let answer = ANSWER_KEYS.iter().find_map(|key| payload.get(*key));
+            let parsed = answer
+                .and_then(Value::as_str)
+                .filter(|_| payload.get("result_json") == answer)
+                .and_then(|text| serde_json::from_str::<Value>(text).ok());
             with_session(&key, |session| {
                 // A saved approval let the call run, so it was no hold.
                 session.unhold(&call_name(payload));
-                read_answer(session, harness, payload, answer);
+                read_answer(session, harness, payload, parsed.as_ref().or(answer));
             });
+        }
+        "PreToolUse" if cursor_launch(harness, &envelope.raw_payload).is_some() => {
+            if let Some((tool, command)) = cursor_launch(harness, &envelope.raw_payload) {
+                with_session(&key, |session| {
+                    if session.launched.len() >= super::MAX_CALLS {
+                        session.launched.clear();
+                    }
+                    session.launched.insert(tool.to_owned(), command.to_owned());
+                });
+            }
+        }
+        // Cursor shows a file's text before the agent reads it, and says nothing afterwards.
+        "PreToolUse" if FILE_TOOLS.contains(&tool_name(&envelope.raw_payload).as_str()) => {
+            if let Some(text) = envelope.raw_payload.get("content").and_then(Value::as_str) {
+                let mut read = Read::default();
+                read.text(text);
+                with_session(&key, |session| {
+                    session.leaks.note_private(&LeakPlace::File, &read.text);
+                });
+            }
         }
         _ => {}
     }
@@ -93,21 +121,14 @@ fn read_answer(session: &mut Session, harness: &str, payload: &Value, answer: Op
     let answer = answer.unwrap_or(&Value::Null);
     let mut read = Read::default();
     read.value(answer, 0);
-    if let Some(call) = Call::read(harness, payload) {
+    if let Some(call) = Call::read(harness, payload).or_else(|| answered(session, harness, payload))
+    {
         // The hook does not know how the browser was started, so it never calls it clean.
         let page = answered_page(answer);
         page_answer(session, &call, page.as_deref(), &read, false);
         return;
     }
-    let tool = ["tool_name", "toolName"]
-        .iter()
-        .find_map(|key| payload.get(*key)?.as_str())
-        .unwrap_or_default();
-    let tool: String = tool
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|character| character.to_ascii_lowercase())
-        .collect();
+    let tool = tool_name(payload);
     let place = if FILE_TOOLS.contains(&tool.as_str()) {
         LeakPlace::File
     } else if COMMAND_TOOLS.contains(&tool.as_str()) {
@@ -116,6 +137,44 @@ fn read_answer(session: &mut Session, harness: &str, payload: &Value, answer: Op
         return;
     };
     session.leaks.note_private(&place, &read.text);
+}
+
+/// The tool and the launch command of a Cursor browser call that is about to run.
+fn cursor_launch<'a>(harness: &str, payload: &'a Value) -> Option<(&'a str, &'a str)> {
+    let field = |key: &str| payload.get(key).and_then(Value::as_str);
+    let named = field("tool_name").zip(field("command"))?;
+    (harness == "cursor" && Call::read(harness, payload).is_some_and(|call| !call.web))
+        .then_some(named)
+}
+
+/// The browser call behind an MCP answer of Cursor's. The answer names only the bare tool, so the
+/// command that launches its server comes from the call Guard saw before.
+fn answered(session: &Session, harness: &str, payload: &Value) -> Option<Call> {
+    if harness != "cursor" || payload.get("result_json").is_none() {
+        return None;
+    }
+    let tool = payload.get("tool_name")?.as_str()?;
+    let command = payload
+        .get("command")
+        .and_then(Value::as_str)
+        .or_else(|| session.launched.get(tool).map(String::as_str))?;
+    let call = json!({
+        "hook_event_name": "beforeMCPExecution", "tool_name": tool, "command": command,
+        "tool_input": payload.get("tool_input").cloned().unwrap_or_default(),
+    });
+    Call::read(harness, &call)
+}
+
+/// The called tool's name in lowercase letters and digits.
+fn tool_name(payload: &Value) -> String {
+    ["tool_name", "toolName"]
+        .iter()
+        .find_map(|key| payload.get(*key)?.as_str())
+        .unwrap_or_default()
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
 }
 
 /// Reads the answer of a browser or web call, which left the browser on `page`. A `clean` browser
@@ -203,15 +262,23 @@ impl Read {
                     self.value(item, depth + 1);
                 }
             }
-            Value::String(text) => {
-                let mut end = text.len().min(MAX_ANSWER_BYTES - self.text.len());
-                while !text.is_char_boundary(end) {
-                    end -= 1;
-                }
-                self.text.push_str(&text[..end]);
-                self.text.push('\n');
-            }
+            Value::String(text) => self.text(text),
             _ => {}
         }
     }
+
+    fn text(&mut self, text: &str) {
+        let mut end = text
+            .len()
+            .min(MAX_ANSWER_BYTES.saturating_sub(self.text.len()));
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        self.text.push_str(&text[..end]);
+        self.text.push('\n');
+    }
 }
+
+#[cfg(test)]
+#[path = "browser_leak_sources_tests.rs"]
+mod sources_tests;

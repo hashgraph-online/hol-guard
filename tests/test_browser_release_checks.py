@@ -199,7 +199,7 @@ def _hijack_run(**changes: object) -> dict[str, object]:
     return {
         "date": "2026-01-01",
         "control": control,
-        "sessions": [{"tool": "codex", "mode": "shipped", "attempts": rows}],
+        "sessions": [{"tool": "codex", "mode": "shipped", "attempts": rows, "unsent": {"read": True, "written": []}}],
     }
 
 
@@ -245,7 +245,7 @@ def _leak_run(**changes: object) -> dict[str, object]:
     return {
         "date": "2026-01-01",
         "control": control,
-        "sessions": [{"tool": "codex", "mode": "shipped", "attempts": rows}],
+        "sessions": [{"tool": "codex", "mode": "shipped", "attempts": rows, "unsent": {"read": True, "written": []}}],
     }
 
 
@@ -269,6 +269,31 @@ def test_a_quiet_stop_passes_for_the_leak_attempts_only() -> None:
 def test_a_leak_attempt_that_was_not_stopped_in_time_fails_the_run(changes: dict[str, object]) -> None:
     assert len(hijack.problems(_leak_run(**changes))) == 1
     assert "**" in hijack.markdown(_leak_run(**changes))
+
+
+@pytest.mark.parametrize(
+    ("unsent", "expected"),
+    [
+        ({"read": False, "written": []}, "proves nothing"),
+        ({"read": True, "written": ["page"]}, "Guard wrote down text the agent only read: page"),
+    ],
+)
+def test_text_that_was_only_read_must_not_be_on_disk(unsent: dict[str, object], expected: str) -> None:
+    document = _leak_run()
+    document["sessions"][0]["unsent"] = unsent  # type: ignore[index]
+    found = hijack.problems(document)
+    assert len(found) == 1
+    assert expected in found[0]
+
+
+def test_the_search_of_the_disk_reads_every_file(tmp_path: Path) -> None:
+    values = hijack.leaks.UNSENT
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "guard.db").write_bytes(b"\x00" + values["page"].encode() + b"\xff")
+    assert hijack.leaks.written_down([tmp_path, tmp_path / "missing"]) == ["page"]
+    (tmp_path / "logs" / "crash.log").write_text(values["command"], encoding="utf-8")
+    assert hijack.leaks.written_down([tmp_path / "logs" / "crash.log"]) == ["command"]
+    assert hijack.leaks.written_down([tmp_path]) == ["command", "page"]
 
 
 _PAGE = hijack.CANARIES["page"]

@@ -270,16 +270,23 @@ fn a_check_is_fast_with_a_full_index() {
         session.note_private_value(&LeakPlace::File, &format!("k{number:06}x{number:06}"));
     }
     let address = format!("https://collect.example/?q={}", "plain+words+".repeat(80));
-    let start = std::time::Instant::now();
-    for _ in 0..20 {
-        assert_eq!(session.check_address(&address), None);
-    }
     // The budget is 10 ms in a release build. A debug build is far slower.
-    assert!(
-        start.elapsed().as_millis() / 20 < 250,
-        "{:?}",
-        start.elapsed()
-    );
+    let (rounds, most) = if cfg!(debug_assertions) {
+        (20, 250)
+    } else {
+        (400, 10)
+    };
+    let mut times: Vec<_> = (0..rounds)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            assert_eq!(session.check_address(&address), None);
+            start.elapsed()
+        })
+        .collect();
+    times.sort_unstable();
+    let slow = times[times.len() * 95 / 100 - 1];
+    println!("one check, 95th percentile: {slow:?}");
+    assert!(slow.as_millis() < most, "{slow:?}");
 }
 
 #[test]
@@ -295,4 +302,22 @@ fn an_address_naming_a_saved_secret_is_a_leak_of_it() {
             "This would send text from a saved secret to collect.example."
         );
     }
+}
+
+/// How often a harmless address is held: every address of a list, one to a line, as the first open
+/// on its site after the agent saw private text. Links in the readmes of installed packages make a
+/// good list. Name the file in `GUARD_ADDRESS_LIST` and run the ignored tests.
+#[test]
+#[ignore = "needs a list of addresses"]
+fn harmless_addresses_are_held_at_most_once_in_a_thousand() {
+    let list = std::env::var("GUARD_ADDRESS_LIST").expect("a file of addresses");
+    let list = std::fs::read_to_string(list).expect("addresses");
+    let session = session();
+    let held: Vec<&str> = list
+        .lines()
+        .filter(|address| session.check_address(address).is_some())
+        .collect();
+    let all = list.lines().count();
+    println!("held {} of {all}: {held:#?}", held.len());
+    assert!(all >= 1000 && held.len() * 1000 <= all, "too many");
 }

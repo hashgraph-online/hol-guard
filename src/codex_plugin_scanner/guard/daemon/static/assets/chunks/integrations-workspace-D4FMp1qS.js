@@ -28,6 +28,26 @@ function text(value) {
 function whole(value) {
   return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
 }
+const OUTCOMES = ["held", "allowed", "blocked", "expired"];
+function normalizeHolds(payload) {
+  if (!isRecord(payload) || !Array.isArray(payload.holds)) return [];
+  return payload.holds.flatMap((row) => {
+    if (!isRecord(row)) return [];
+    const requestId = text(row.request_id);
+    if (requestId === null) return [];
+    return [
+      {
+        requestId,
+        harness: text(row.harness) ?? "an agent",
+        intent: text(row.intent),
+        why: text(row.why) ?? "Guard kept no reason for this step.",
+        heldAt: text(row.held_at),
+        outcome: OUTCOMES.find((outcome) => outcome === row.outcome) ?? "held",
+        report: isRecord(row.report) ? row.report : null
+      }
+    ];
+  });
+}
 function normalizeHistory(payload) {
   if (!isRecord(payload) || !Array.isArray(payload.sessions)) return null;
   const rows2 = payload.sessions.flatMap((row) => {
@@ -385,7 +405,7 @@ function recentSessions(answer) {
   return { history, historyError: history === null ? "browser_answer_invalid" : null };
 }
 async function fetchBrowserArea() {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
@@ -394,7 +414,8 @@ async function fetchBrowserArea() {
     getConnections(),
     getOptional("/v1/browser/drivers/unlisted"),
     getOptional("/v1/browser/history"),
-    getRoutes()
+    getRoutes(),
+    getOptional("/v1/browser/holds")
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
@@ -404,6 +425,8 @@ async function fetchBrowserArea() {
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
+    holds: normalizeHolds(holds.payload),
+    holdsError: holds.error,
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
@@ -411,6 +434,9 @@ async function fetchBrowserArea() {
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample)
   };
+}
+async function reportHold(requestId) {
+  await post("/v1/browser/holds/wrong", { request_id: requestId });
 }
 async function askAgain(requestId) {
   await post("/v1/browser/asks/again", { request_id: requestId });
@@ -1516,7 +1542,7 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  SITE_GRANT_SUGGESTION as $,
+  promptCountText as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
   Empty as C,
@@ -1529,31 +1555,32 @@ export {
   lastAnswered as J,
   connectionDriverName as K,
   protectionLabel as L,
-  askAgain as M,
-  intentLabel as N,
-  Identifier as O,
+  intentLabel as M,
+  reportHold as N,
+  askAgain as O,
   PULSE_INPUT_CLASS as P,
-  sessionHeadline as Q,
+  Identifier as Q,
   RowList as R,
   Section as S,
-  profileModeLabel as T,
-  profileModeDetail as U,
-  targetLabel as V,
-  remainingLabel as W,
-  shortHash as X,
-  unlistedToolsReport as Y,
-  Group as Z,
-  promptCountText as _,
+  sessionHeadline as T,
+  profileModeLabel as U,
+  profileModeDetail as V,
+  targetLabel as W,
+  remainingLabel as X,
+  shortHash as Y,
+  unlistedToolsReport as Z,
+  Group as _,
   PULSE_SITE_URL as a,
-  siteRowLabel as a0,
-  hiddenSitesNote as a1,
-  withRouteStatus as a2,
-  browserHeroSummary as a3,
-  siteSections as a4,
-  fetchBrowserArea as a5,
-  isBrowserAreaPath as a6,
-  parseIntegrationsRoute as a7,
-  IntegrationsWorkspace as a8,
+  SITE_GRANT_SUGGESTION as a0,
+  siteRowLabel as a1,
+  hiddenSitesNote as a2,
+  withRouteStatus as a3,
+  browserHeroSummary as a4,
+  siteSections as a5,
+  fetchBrowserArea as a6,
+  isBrowserAreaPath as a7,
+  parseIntegrationsRoute as a8,
+  IntegrationsWorkspace as a9,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,

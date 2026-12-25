@@ -28,6 +28,8 @@ pub(crate) fn session_key(harness: &str, payload: &Value) -> Option<String> {
 
 /// What one browser or web call sends.
 pub(crate) struct Call {
+    /// The call is no batch. The other parts of one may leak nothing and still matter.
+    pub(super) alone: bool,
     pub(crate) steps: Vec<LeakStep>,
     /// The tab the call names. Empty when it names none.
     pub(crate) tab: String,
@@ -40,12 +42,10 @@ pub(crate) struct Call {
 impl Call {
     pub(crate) fn read(harness: &str, payload: &Value) -> Option<Self> {
         if let Some(call) = hook_browser_mcp_call(harness, payload) {
+            let parts = call.batch_parts();
             return Some(Self {
-                steps: steps_of(
-                    call.batch_parts(),
-                    call.artifact.command.as_deref()?,
-                    &call.arguments,
-                ),
+                alone: parts.is_empty(),
+                steps: steps_of(parts, call.artifact.command.as_deref()?, &call.arguments),
                 tab: tab_of(&call.arguments),
                 web: false,
                 stored: reads_storage(call.artifact.command.as_deref()?, &call.arguments),
@@ -55,6 +55,7 @@ impl Call {
         let tool = field(["tool_name", "toolName"])?.as_str()?;
         let arguments = field(["tool_input", "toolInput"])?;
         Some(Self {
+            alone: true,
             steps: web_steps(tool, arguments)?,
             tab: String::new(),
             web: true,
@@ -66,6 +67,7 @@ impl Call {
     pub(super) fn relayed(server: &str, tool: &str, arguments: &Value) -> Option<Self> {
         if classify_operation(tool, server).is_none() {
             return Some(Self {
+                alone: true,
                 steps: web_steps(tool, arguments)?,
                 tab: String::new(),
                 web: true,
@@ -74,6 +76,7 @@ impl Call {
         }
         let parts = browser_batch_parts(server, tool, arguments).unwrap_or_default();
         Some(Self {
+            alone: parts.is_empty(),
             steps: steps_of(parts, tool, arguments),
             tab: tab_of(arguments),
             web: false,

@@ -61,6 +61,15 @@ const connections = {
   ],
 };
 
+const holds = {
+  holds: [
+    {
+      request_id: "hold-1", harness: "codex", intent: "browser.navigation", held_at: "2026-12-14T08:00:00Z", outcome: "held", report: null,
+      why: "This would send text from a page on https://crm.example.test to https://paste.example.test.",
+    },
+  ],
+};
+
 const routes = {
   state: "on",
   headline: "Browser protection is on.",
@@ -112,6 +121,7 @@ async function mount(page: Page, posted: Posted[]): Promise<void> {
     else if (path === "/v1/browser/sites") body = sites;
     else if (path === "/v1/browser/drivers") body = drivers;
     else if (path === "/v1/browser/routes") body = routes;
+    else if (path === "/v1/browser/holds") body = holds;
     else if (path === "/v1/browser/drivers/connections") body = connections;
     else if (path === "/v1/integrations/providers") body = providers;
     else if (path.endsWith("/initialize")) body = { auth_token: "e2e-token" };
@@ -141,6 +151,10 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
     const routesRegion = page.getByRole("region", { name: "Browsers your AI tools use" });
     await expect(routesRegion.getByText("Browser protection is on.", { exact: true })).toBeVisible();
     await expect(routesRegion.getByText("You turned Guard off in Codex.", { exact: true })).toBeVisible();
+
+    const holdsRegion = page.getByRole("region", { name: "Held by Guard" });
+    await expect(holdsRegion.getByText("https://paste.example.test", { exact: false })).toBeVisible();
+    await expect(holdsRegion.getByRole("button", { name: "This was wrong" })).toBeVisible();
 
     // The strip names each agent's browser, sites and steps, and keeps Stop in reach.
     const strip = page.getByRole("region", { name: "Live activity" });
