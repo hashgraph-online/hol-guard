@@ -135,6 +135,8 @@ pub(super) struct Bounds<'a> {
     pub(super) unit_limit: usize,
     pub(super) required: &'a [PathBuf],
     pub(super) records: &'a Mutex<Shared>,
+    /// Whether this walk runs beside others, in no certain order.
+    pub(super) beside: bool,
     pub(super) trust: &'a Trust,
     pub(super) secrets: &'a SecretPathWalk<'a>,
 }
@@ -274,6 +276,7 @@ pub(super) fn walk(
         unit_limit,
         required,
         records,
+        beside: false,
         trust: &trust,
         secrets: &SecretPathWalk::new(root),
     };
@@ -293,9 +296,9 @@ pub(super) fn run(first: Frame, bounds: &Bounds) -> Result<Found> {
         lenient_depth,
         unit_limit,
         required,
-        records,
         trust,
         secrets,
+        ..
     } = *bounds;
     // Names read into a frame but not yet visited, across the whole stack.
     let mut buffered = first.names.len();
@@ -376,11 +379,11 @@ pub(super) fn run(first: Frame, bounds: &Bounds) -> Result<Found> {
         #[allow(clippy::unnecessary_cast)]
         let readable = plain
             || kind == libc::S_IFREG
-                && records.lock().is_ok_and(|mut records| {
-                    records
-                        .packages
-                        .verifies(&path, metadata.st_dev as u64, metadata.st_ino as u64)
-                });
+                && super::walk_units::package_file(
+                    &path,
+                    (metadata.st_dev as u64, metadata.st_ino as u64),
+                    bounds,
+                )?;
         if plain {
             #[allow(clippy::unnecessary_cast)]
             frame

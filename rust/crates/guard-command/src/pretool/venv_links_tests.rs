@@ -174,7 +174,17 @@ fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
         assert!(!home.asks(&format!("{steps} && ./quiet.sh")), "{start}");
     }
     // A later folder that is not written out may be any folder there.
-    for step in ["cd $PART", "cd w*", "cd \"we\"b", "cd \"a b\"", "cd w\\eb"] {
+    for step in [
+        "cd $PART",
+        "cd w*",
+        "cd \"we\"b",
+        "cd \"a b\"",
+        "cd w\\eb",
+        "cd ~+",
+        "cd ~someone",
+        "cd '$HOME'",
+        "cd '${HOME}/work'",
+    ] {
         let command = format!("cd {other} && {step} && ./run.sh");
         let folders = entered_folders(&command, &home.0, Path::new(&other), &home.0);
         assert_eq!(folders, None, "{step}");
@@ -193,6 +203,46 @@ fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
     assert_eq!(folders(MAX_FOLDERS - 1).unwrap().len(), MAX_FOLDERS);
     assert_eq!(folders(MAX_FOLDERS), None);
     assert!(!home.asks("python3 tool.py"), "the session's own project");
+}
+
+/// Parentheses, a pipe and a second `-C` decide which folder a relative name
+/// starts from, so it is looked up from each folder before it.
+#[test]
+fn a_relative_folder_is_looked_up_from_every_folder_before_it() {
+    let home = Beside::new("nested");
+    home.environment("work/other", true);
+    let other = home.other();
+    std::fs::create_dir_all(format!("{other}/web/one/two")).unwrap();
+    std::fs::create_dir(format!("{other}/tasks")).unwrap();
+    std::fs::write(format!("{other}/tasks/run.sh"), "python3 -m tool\n").unwrap();
+    let make = "check:\n\tpytest -q\n";
+    std::fs::write(format!("{other}/web/one/two/Makefile"), make).unwrap();
+    for then in [
+        "(cd web && true); cd tasks && ./run.sh",
+        "cd web | cat; cd tasks && ./run.sh",
+        "make -C web -C one -C two check",
+        "cd web && make -C one/two check",
+    ] {
+        assert!(home.asks(&format!("cd {other} && {then}")), "{then}");
+    }
+    let quiet = "make -C web -C one check";
+    assert!(!home.asks(&format!("cd {other} && {quiet}")));
+}
+
+/// The session's own project follows its folders too. One that is not written
+/// out adds nothing there.
+#[test]
+fn a_folder_entered_in_the_session_s_project_is_read_too() {
+    let home = Beside::new("own");
+    home.environment("work/app", true);
+    let web = home.0.join("work/app/web");
+    std::fs::create_dir(&web).unwrap();
+    assert!(!home.asks("cd web && make check"));
+    std::fs::write(web.join("Makefile"), "check:\n\tpytest -q\n").unwrap();
+    assert!(home.asks("cd web && make check"));
+    assert!(home.asks("make -C web check"));
+    assert!(!home.asks("make check"));
+    assert!(!home.asks("cd $PART && make check"));
 }
 
 /// Below the root of the other repository a relative `cd` names no certain

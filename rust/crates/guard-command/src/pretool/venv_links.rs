@@ -25,7 +25,7 @@ const MAX_SCRIPTS: usize = 32;
 const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
 /// The most folders one command is followed into. One that names more may use
 /// the environment.
-const MAX_FOLDERS: usize = 8;
+const MAX_FOLDERS: usize = 16;
 
 /// Turns a sandbox requirement into the ordinary review.
 pub(super) fn review_result(
@@ -69,54 +69,67 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
     else {
         return false;
     };
-    // A folder that cannot be told, or may not hold a box, is judged as the
-    // session's own.
-    let entered = context.home_dir.map(Path::new).and_then(|home| {
+    // A box that starts in another repository. A folder that cannot be told, or
+    // may not hold a box, is judged as the session's own.
+    let home = context.home_dir.map(Path::new);
+    let other = home.and_then(|home| {
         let root = crate::contained_box_fit::launch_root(command, &workspace, home)?;
         let root = crate::workspace_roots::workspace_admissible(&root, Some(home))?;
-        (root != workspace).then(|| (entered_folders(command, cwd, &root, home), root))
+        (root != workspace).then_some(root)
     });
-    let (folders, root) = entered.unwrap_or_else(|| (Some(vec![cwd.to_path_buf()]), workspace));
+    let (folders, root) = match (other, home) {
+        (Some(root), Some(home)) => (entered_folders(command, cwd, &root, home), root),
+        // A folder of the session's own project that is not written out adds
+        // nothing: the box hides what it cannot read.
+        (_, Some(home)) => {
+            let folders = entered_folders(command, cwd, cwd, home);
+            (folders.or(Some(vec![cwd.to_path_buf()])), workspace)
+        }
+        _ => (Some(vec![cwd.to_path_buf()]), workspace),
+    };
     let environments = environments(&root);
     !environments.is_empty()
         && folders.is_none_or(|folders| uses_environment(command, &folders, &environments))
         && !venv_links_admissible(&root)
 }
 
-/// The folders a command that runs in the box of `root` starts its programs
-/// from: `root` and every folder named after a `cd`, a `pushd` or a `-C`.
-/// `None` when they are too many to follow or one is not written out in full.
+/// The folders a command may start its programs from: `root` and every folder
+/// named after a `cd`, a `pushd` or a `-C`. A relative name counts from each
+/// folder before it that holds it, because parentheses, a pipe or a second
+/// `-C` decide which one the shell is in. `None` when they are too many to
+/// follow or one is not written out in full.
 fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Option<Vec<PathBuf>> {
     let command = &at_home(command, home)?;
     let mut folders = vec![root.to_path_buf()];
-    let mut place = cwd.to_path_buf();
-    let mut change = None;
+    let mut change = false;
     let mut end = 0;
     for word in words(command) {
         let start = word.as_ptr() as usize - command.as_ptr() as usize;
         let before = &command[end..start];
         end = start + word.len();
         if matches!(word, "cd" | "pushd" | "-C") {
-            change = Some(word);
+            change = true;
             continue;
         }
-        if word.starts_with('-') {
+        if word.starts_with('-') || !std::mem::take(&mut change) {
             continue;
         }
-        let Some(change) = change.take() else {
-            continue;
-        };
         if !written_out(before, word, &command[end..]) {
             return None;
         }
-        let folder = match word.strip_prefix('~') {
-            Some(below) => home.join(below.trim_start_matches('/')),
-            None => place.join(word),
+        let named: Vec<PathBuf> = match word.strip_prefix('~') {
+            Some(below) => vec![home.join(below.trim_start_matches('/'))],
+            None if word.starts_with('/') => vec![PathBuf::from(word)],
+            None => std::iter::once(cwd)
+                .chain(folders.iter().map(PathBuf::as_path))
+                .map(|place| place.join(word))
+                .filter(|folder| folder.is_dir())
+                .collect(),
         };
-        if change != "-C" {
-            place.clone_from(&folder);
-        }
-        if !folders.contains(&folder) {
+        for folder in named {
+            if folders.contains(&folder) {
+                continue;
+            }
             if folders.len() == MAX_FOLDERS {
                 return None;
             }
@@ -127,8 +140,12 @@ fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Optio
 }
 
 /// `command` with the two spellings of the home folder's variable filled in,
-/// as the shell does. `None` when the home folder has no plain text.
+/// as the shell does. `None` when the home folder has no plain text, or when
+/// single quotes open right before the variable and keep it as it is.
 fn at_home(command: &str, home: &Path) -> Option<String> {
+    if command.contains("'$HOME") || command.contains("'${HOME}") {
+        return None;
+    }
     let home = home.to_str()?;
     let mut text = command.replace("${HOME}", home);
     let mut from = 0;
@@ -157,7 +174,12 @@ fn written_out(before: &str, word: &str, after: &str) -> bool {
         },
         _ => return false,
     };
-    !word.contains(['\\', '*', '?'])
+    // `~+`, `~-` and `~name` are other folders than the home folder.
+    let tilde = word
+        .strip_prefix('~')
+        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'));
+    !tilde
+        && !word.contains(['\\', '*', '?'])
         && closed
             .chars()
             .next()

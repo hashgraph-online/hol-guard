@@ -31,6 +31,10 @@ fn units(root: &Path, unit_limit: usize, deadline: Instant) -> HashMap<CString, 
 }
 
 fn walked(root: &Path, unit_limit: usize, deadline: Instant) -> Ahead {
+    walked_within(root, 1_000, unit_limit, deadline)
+}
+
+fn walked_within(root: &Path, limit: usize, unit_limit: usize, deadline: Instant) -> Ahead {
     let (records, trust) = (Mutex::new(Shared::default()), Trust::default());
     let tally = |path: &Path, metadata: &fs::Metadata, names| {
         Tally::new(&trust, path, metadata, None, names, (0, 0))
@@ -38,12 +42,13 @@ fn walked(root: &Path, unit_limit: usize, deadline: Instant) -> Ahead {
     let folder = File::open(root).unwrap();
     let folder = Frame::new(root.to_path_buf(), folder, 1_000, soon(), tally).unwrap();
     let bounds = Bounds {
-        limit: 1_000,
+        limit,
         deadline,
         lenient_depth: 1,
         unit_limit,
         required: &[],
         records: &records,
+        beside: false,
         trust: &trust,
         secrets: &SecretPathWalk::new(root),
     };
@@ -107,6 +112,31 @@ fn a_walk_that_is_out_of_time_leaves_the_other_entries_alone() {
     let (_directory, root) = tree();
     assert!(walked(&root, 100, soon()).asked > WALKERS * 3);
     assert!(walked(&root, 100, Instant::now()).asked <= WALKERS);
+}
+
+/// The threads do not collect every subtree of a folder that is far past its own limit.
+#[test]
+fn the_threads_stop_once_they_hold_more_than_the_folder_may() {
+    let (_directory, root) = tree();
+    // Every subtree has six entries. Each thread may finish the one it is walking.
+    let held = walked_within(&root, 6, 100, soon()).units.len();
+    assert!((2..=1 + WALKERS).contains(&held), "{held}");
+    assert_eq!(walked(&root, 100, soon()).units.len(), WALKERS * 3);
+}
+
+/// The bound on checked package files is spent in the order of the folder, never by the threads.
+#[test]
+fn package_files_are_left_to_the_walk_of_the_folder() {
+    let (_directory, root) = tree();
+    let site = root.join("unit-02/lib/python3.12/site-packages/sample");
+    fs::create_dir_all(&site).unwrap();
+    fs::write(site.join("core.py"), "VALUE = 1\n").unwrap();
+    fs::hard_link(site.join("core.py"), root.join("store.py")).unwrap();
+    assert!(units(&root, 100, soon()).contains_key(c"unit-02"));
+    fs::write(root.join("unit-02/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+    let found = units(&root, 100, soon());
+    assert!(!found.contains_key(c"unit-02"));
+    assert_eq!(found.len(), WALKERS * 3 - 1);
 }
 
 /// A subtree that is too large is counted once. It is dropped as before, and one that the run

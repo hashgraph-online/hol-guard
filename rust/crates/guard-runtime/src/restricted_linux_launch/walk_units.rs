@@ -12,6 +12,7 @@ use nix::sys::stat::fstatat;
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
@@ -44,18 +45,51 @@ impl Ahead {
     }
 }
 
+/// Whether the file with several names at `path` is one of an environment's packages.
+///
+/// Checking those spends a bound that all walks of a launch share. A walk beside others would spend
+/// it in the order the threads get there, so its subtree is left to the walk of the folder.
+pub(super) fn package_file(
+    path: &Path,
+    (device, inode): (u64, u64),
+    bounds: &Bounds,
+) -> Result<bool, &'static str> {
+    if !bounds.beside {
+        return Ok(bounds
+            .records
+            .lock()
+            .is_ok_and(|mut records| records.packages.verifies(path, device, inode)));
+    }
+    // Only a file in a real environment is ever checked.
+    let environment = path
+        .ancestors()
+        .skip(1)
+        .any(|folder| folder.join("pyvenv.cfg").is_file());
+    if environment {
+        return Err("package files are checked in order");
+    }
+    Ok(false)
+}
+
 /// Every subtree of `folder` that could be walked or counted.
+///
+/// The threads stop once the subtrees they hold have more entries than the walk of the folder may
+/// visit. It takes no more than that over, so further ones would only cost memory.
 pub(super) fn ahead(folder: &Frame, bounds: &Bounds) -> Ahead {
     let names = folder.names.as_slice();
     let next = AtomicUsize::new(0);
+    let entries = AtomicUsize::new(0);
     let work = || {
         let mut found = Vec::new();
         while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
             // Out of time: the walk of the folder says so at its next entry.
-            if Instant::now() >= bounds.deadline {
+            if Instant::now() >= bounds.deadline || entries.load(Ordering::Relaxed) > bounds.limit {
                 break;
             }
             if let Some(unit) = one(folder, name, bounds) {
+                if let Seen::Walked((_, walked)) = &unit {
+                    entries.fetch_add(walked.visited, Ordering::Relaxed);
+                }
                 found.push((name.clone(), unit));
             }
         }
@@ -102,17 +136,17 @@ fn one(folder: &Frame, name: &CStr, bounds: &Bounds) -> Option<Seen> {
     let identity = (metadata.st_dev as u64, metadata.st_ino as u64);
     let file = child(&folder.file, name, identity.0, identity.1).ok()?;
     let limit = bounds.unit_limit;
-    let skipped =
-        |path: &std::path::Path, name: &str| protected(path, name, bounds.secrets).unwrap_or(true);
+    let skipped = |path: &Path, name: &str| protected(path, name, bounds.secrets).unwrap_or(true);
     if super::subtree_size::exceeds_shared(&file, &path, limit, bounds.deadline, skipped).ok()? {
         return Some(Seen::Oversize(identity));
     }
     let bounds = Bounds {
         limit,
         lenient_depth: 0,
+        beside: true,
         ..*bounds
     };
-    let tally = |path: &std::path::Path, metadata: &std::fs::Metadata, names| {
+    let tally = |path: &Path, metadata: &std::fs::Metadata, names| {
         Tally::new(
             bounds.trust,
             path,
