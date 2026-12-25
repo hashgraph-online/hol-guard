@@ -7446,6 +7446,10 @@
     "expectation": "allow",
     "sha256": "060158187cf93516a2d2c64957b87f74e0e39a88cd409f547fc55b262a713c1c"
    },
+   "omp-native-watch-prints-a-value-when-it-changes": {
+    "expectation": "allow",
+    "sha256": "c61b22246cb70743d515d264b57a26e235abf44ef00619f1e0a6b4aa27d4959e"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
