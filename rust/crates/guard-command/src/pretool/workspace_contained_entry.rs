@@ -89,7 +89,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     // The first hook in a folder starts early the search its launch will run.
     #[cfg(unix)]
     launch_folder::prime_session(call);
-    if !mutation::generic_review(result, call.before_git_floor)
+    if !mutation::generic_review(result, call.model, call.before_git_floor)
         || result.action.action_type != PreToolActionTypeV1::Command
         || result.action.sensitive_target
         || !serves(

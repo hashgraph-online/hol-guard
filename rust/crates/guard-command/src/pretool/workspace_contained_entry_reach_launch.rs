@@ -207,7 +207,11 @@ impl Walk<'_> {
             return Some(());
         }
         let follows = rest.iter().any(|word| FIND_FOLLOWS.contains(word));
-        for start in folders::find_starts(rest)? {
+        let mut starts = folders::find_starts(rest)?;
+        if starts.is_empty() {
+            starts.push(".");
+        }
+        for start in starts {
             let start = self.resolve(folder, start)?;
             if follows && folders::may_hold_a_link(&start) {
                 return None;

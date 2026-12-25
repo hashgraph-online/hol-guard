@@ -615,6 +615,12 @@ fn judged_in_directory(
         super::venv_links::review_result(&mut result, command.as_deref(), context);
         super::git_data_folder::review_result(&mut result, command.as_deref(), context);
     }
+    // The review of the text as written can stand because a later reading of
+    // it ran out of time, which that review's own check could not know.
+    crate::native_command_controls::explain_expired_proof(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+    );
     result
 }
 

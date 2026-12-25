@@ -159,7 +159,8 @@ fn sed_runs_programs(args: &[&str]) -> bool {
 /// pattern that holds one is left to the caller.
 fn only_writes_a_file(body: &str) -> bool {
     let mut characters = body.chars();
-    let Some(delimiter) = characters.next().filter(|c| !c.is_alphanumeric()) else {
+    // The delimiters the harm screen reads a written file's name after.
+    let Some(delimiter) = characters.next().filter(|c| "/|#,@:".contains(*c)) else {
         return false;
     };
     for _ in 0..2 {

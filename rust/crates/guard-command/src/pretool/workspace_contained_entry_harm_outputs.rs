@@ -82,6 +82,16 @@ pub(super) fn lost(name: &str, arguments: &[&str], folders: &[PathBuf]) -> Optio
                 "archive" | "diff" | "diff-files" | "diff-index" | "diff-tree" | "log"
                 | "range-diff" | "reflog" | "show" | "stash" | "whatchanged" => {
                     lost = values(rest, "-o", "--output");
+                    // A history read prints only into a file that is not there
+                    // yet. An ignored one may hold the only copy of its text.
+                    let there = |file: &&str| {
+                        folders
+                            .iter()
+                            .any(|folder| folder.join(unquoted(file)).symlink_metadata().is_ok())
+                    };
+                    if matches!(verb, "diff" | "log" | "show") && lost.iter().any(there) {
+                        return None;
+                    }
                 }
                 "bundle" if rest.first() == Some(&"create") => {
                     lost.extend(rest.iter().skip(1).find(|word| !word.starts_with('-')));

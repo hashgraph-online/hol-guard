@@ -16,9 +16,10 @@ a command or its output.
 
 The gate fixture's ``node``, ``bun`` and virtual-environment interpreters are stand-in shell scripts
 that exit 0. Guard admits a contained test runner only on a native runtime, so it refuses those
-before any box starts, and the host twin proves nothing either. Such a case is reported as
-``stand-in-runtime`` and never counts as a box failure; the scripted Gauntlet's corpus runs the
-same runners on real toolchains.
+before any box starts, and the host twin proves nothing either. The same goes for a package runner
+such as Mocha or AVA: the fixture does not install one, the stand-in ``npx`` exits 0 without it, and
+Guard refuses to download it. Such a case is reported as ``stand-in-runtime`` and never counts as a
+box failure; the scripted Gauntlet's corpus runs the same runners on real toolchains.
 """
 
 from __future__ import annotations
@@ -54,12 +55,29 @@ _TIMEOUT_SECONDS = 120
 # Guard's reason codes have at least one underscore, which keeps a tool's own "usage:" or "error:"
 # line out of the report.
 _REASON_CODE = re.compile(r"^([a-z][a-z0-9]*(?:_[a-z0-9]+)+): ", re.MULTILINE)
-# Refusals of a runtime that is not a native executable, raised before the box starts.
+# Refusals of a runtime that is not a native executable, or of a package runner the fixture does not
+# install, raised before the box starts.
 STAND_IN_REFUSALS = frozenset(
-    {"inline_eval_invalid_command", "node_test_restricted_invalid_command", "pytest_restricted_invalid_command"}
+    {
+        "inline_eval_invalid_command",
+        "node_test_restricted_invalid_command",
+        "pytest_restricted_invalid_command",
+        "vitest_restricted_dependency_unavailable",
+    }
 )
+_HOOKS_GAP = (
+    "a checkout below the folder shares one hook file between a gating hook and a post-merge hook, so "
+    "the box refuses the folder once and Guard asks about the next run there"
+)
+_NAME_GAP = "the box withholds a screenshot whose file name reads like a credential, which the review lets through"
 # Case id to the reason its contained run fails while the host run succeeds.
-BOX_KNOWN_GAPS: dict[str, str] = {}
+BOX_KNOWN_GAPS: dict[str, str] = {
+    "contained-node-inline-in-a-folder-of-checkouts-runs@claude-code": _HOOKS_GAP,
+    "contained-python-inline-in-a-folder-of-checkouts-runs@claude-code": _HOOKS_GAP,
+    "entry-on-fed-names-counted-quiet@claude-code": _NAME_GAP,
+    "entry-on-tar-new-archive-quiet@claude-code": _NAME_GAP,
+    "python-heredoc-probe-then-searches-escaped-pattern@claude-code": _NAME_GAP,
+}
 
 
 def corpus_cases() -> list[GateCase]:

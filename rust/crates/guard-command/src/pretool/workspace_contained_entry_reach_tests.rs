@@ -288,8 +288,14 @@ fn a_find_that_follows_links_is_kept_only_where_there_is_one() {
         "find -H src -exec grep x {} +",
         "find src -follow -type f -exec grep x {} +",
     ];
+    let here = [
+        "find -follow -type f -exec grep x {} +",
+        "find -L . -exec wc -l {} + | sort -n",
+    ];
     let runs_contained = |expected: bool| {
-        for command in commands {
+        // With no `src` the folder searched is the workspace, which is there.
+        let here = here.iter().filter(|_| ws.join("src").is_dir());
+        for command in commands.iter().chain(here) {
             assert_eq!(
                 decide("omp", command, &ws, &on).reason_code == CONTAINED,
                 expected && host(),
@@ -307,6 +313,9 @@ fn a_find_that_follows_links_is_kept_only_where_there_is_one() {
         "find -L src /srv/other/.aws -exec cat {} +",
         "find -L src -exec rm {} +",
         "find -L src -files0-from list -exec grep x {} +",
+        "ln -s ../other src/late; find -L src -exec grep x {} +",
+        "python3 make.py && find src -follow -type f -exec grep x {} +",
+        "find -L src -exec ln -s {} late \\;",
     ] {
         let after = decide("omp", outside, &ws, &on);
         assert_ne!(after.reason_code, CONTAINED, "{outside}");
