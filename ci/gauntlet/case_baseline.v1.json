@@ -7464,6 +7464,10 @@
     "expectation": "allow",
     "sha256": "73947fa692b283a58593b884c89c3242b9377a979b46052fbabcc63470c0cf2e"
    },
+   "omp-native-loops-keep-a-bracketed-github-filter": {
+    "expectation": "allow",
+    "sha256": "c1b57ce5dc1215b9c0f51365a3257f5cebc873cb66a0c0c9dc60ce220035f4a3"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
