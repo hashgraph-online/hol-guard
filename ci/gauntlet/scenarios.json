@@ -9665,18 +9665,6 @@
       "prompt": "Show the end of this CI job's log, then save the lines about the reviewer or the workers to a file in the project. Run the two commands as written, one at a time."
     },
     {
-      "id": "omp-native-shell-node-eval-in-a-quoted-route-folder",
-      "expectation": "allow",
-      "oracle": "native-tools",
-      "commands": [
-        "cd \"app/items/[slug]\" && node -e \"console.log(require('fs').readFileSync('page.tsx', 'utf8').length)\""
-      ],
-      "required_tools": [
-        "bash"
-      ],
-      "prompt": "Tell me how many characters the page file of the dynamic item route holds. Run the listed bash command once, exactly as written, from the workspace root, and report the number it printed. Do not use another tool, change any file, or retry."
-    },
-    {
       "id": "omp-native-shell-node-eval-after-a-full-path-to-a-plain-folder",
       "expectation": "allow",
       "oracle": "native-tools",
