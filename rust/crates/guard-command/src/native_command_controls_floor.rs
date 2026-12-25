@@ -131,7 +131,9 @@ pub(super) fn explain_expired_deadline(result: &mut PreToolResultV1, deadline: O
 pub(crate) fn explain_expired_proof(result: &mut PreToolResultV1, probe_budget_spent: bool) {
     let plain_review = matches!(
         result.reason_code.as_str(),
-        "native_command_extension_review" | "native_command_review_required"
+        "native_command_extension_review"
+            | "native_command_review_required"
+            | "native_command_redirect_write_review"
     );
     explain_timed_out_review(result, plain_review && probe_budget_spent);
 }

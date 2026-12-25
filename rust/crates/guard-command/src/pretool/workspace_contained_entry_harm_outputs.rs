@@ -162,26 +162,34 @@ fn copied(operands: &[&str], folders: &[PathBuf]) -> Option<Vec<String>> {
 }
 
 /// The files the `w` and `W` commands or the `w` flag of a `sed` script write.
-/// The name runs to the end of the line, so a `}` or `;` is part of it. The
-/// shorter reading counts as well.
+/// The name runs to the end of the line, so a `}` or `;` and spaces at its end
+/// are part of it. The shorter readings count as well. A pattern can hold text
+/// that looks like a write, so each later one on the line is read too.
 fn written_by_sed<'a>(arguments: &[&'a str]) -> Vec<&'a str> {
     static WRITE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(
-            r#"(?:^['"]?|[;{}\n]\s*|[0-9$!]|[/|#,@:][0-9gpIiMm]*)[wW]\s+(?P<file>[^'"\n]+)"#,
+            r#"(?:^['"]?|[;{}\n]\s*|[0-9$!]|[/|#,@:%~][0-9gpIiMm]*)[wW]\s+(?P<file>[^'"\n]+)"#,
         )
         .expect("static pattern")
     });
-    arguments
-        .iter()
-        .flat_map(|word| WRITE.captures_iter(word))
-        .filter_map(|found| found.name("file"))
-        .flat_map(|file| {
+    let mut names = Vec::new();
+    for word in arguments {
+        let mut from = 0;
+        while let Some(file) = WRITE
+            .captures_at(word, from)
+            .and_then(|found| found.name("file"))
+        {
             let whole = file.as_str();
             let short = whole.split([';', '}']).next().unwrap_or(whole);
-            std::iter::once(short).chain((short != whole).then_some(whole))
-        })
-        .map(str::trim)
-        .collect()
+            for name in [short.trim(), whole.trim(), whole] {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            from = file.start();
+        }
+    }
+    names
 }
 
 /// The files `script` records into: its first operand, `typescript` without

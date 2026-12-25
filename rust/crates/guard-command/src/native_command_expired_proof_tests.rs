@@ -22,6 +22,7 @@ fn a_plain_review_left_by_a_spent_probe_budget_is_reported_as_a_timeout() {
     for reason in [
         "native_command_extension_review",
         "native_command_review_required",
+        "native_command_redirect_write_review",
     ] {
         let mut result = review(reason, "review");
         explain_expired_proof(&mut result, true);
@@ -36,10 +37,15 @@ fn a_plain_review_left_by_a_spent_probe_budget_is_reported_as_a_timeout() {
 
 #[test]
 fn a_review_with_time_left_keeps_its_reason() {
-    let mut result = review("native_command_extension_review", "review");
-    explain_expired_proof(&mut result, false);
-    assert_eq!(result.reason_code, "native_command_extension_review");
-    assert_eq!(result.reason, "matched rule");
+    for reason in [
+        "native_command_extension_review",
+        "native_command_redirect_write_review",
+    ] {
+        let mut result = review(reason, "review");
+        explain_expired_proof(&mut result, false);
+        assert_eq!(result.reason_code, reason);
+        assert_eq!(result.reason, "matched rule");
+    }
 }
 
 #[test]
