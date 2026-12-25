@@ -146,8 +146,8 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         &workspace,
         call.context.home_dir.map(Path::new),
     );
-    // Another agent session's scratch folder is never this session's box.
-    if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
+    // Some of what may run in the session's own project may not run elsewhere.
+    if launch_folder::keeps_review(issued, call, model, &workspace) {
         return;
     }
     // A check that finished must find only risks the sandbox bounds. One that

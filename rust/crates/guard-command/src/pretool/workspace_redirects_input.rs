@@ -23,6 +23,17 @@ use std::time::Instant;
 
 use crate::native_command_controls::CompiledNativeCommandControls;
 
+/// A path the shell opens exactly as written: no expansion, glob, quote or
+/// home prefix. The sandbox decides whether it may be written.
+pub(super) fn literal_target(target: &str) -> bool {
+    !target.is_empty()
+        && target.len() <= 4096
+        && !target.starts_with(['-', '~'])
+        && target
+            .chars()
+            .all(|value| value.is_ascii_alphanumeric() || "._-/+@%,=:".contains(value))
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spelled_read_allowed(
     harness: &str,

@@ -6,7 +6,7 @@
 
 #[cfg(unix)]
 use super::workspace_admissible;
-use super::{parse, Call};
+use super::{parse, Call, PathContext};
 use crate::CanonicalCommandV1;
 use serde_json::Value;
 use std::borrow::Cow;
@@ -204,6 +204,48 @@ pub(in crate::pretool) fn without_entering<'a>(
             .windows(2)
             .any(|pair| pair[0].ends_with("cd") && pair[1].starts_with('-'));
     (!rest.is_empty() && !looks_back).then_some(rest)
+}
+
+/// Whether a command that starts in another folder than the session's keeps
+/// its review there: the folder is another agent session's scratch folder,
+/// which is never this session's box, or [`changes_another_project`].
+pub(super) fn keeps_review(
+    issued: &Call<'_>,
+    call: &Call<'_>,
+    model: &CanonicalCommandV1,
+    folder: &Path,
+) -> bool {
+    let session = issued.context.cwd;
+    session != call.context.cwd
+        && (crate::contained_box_view::another_sessions(folder)
+            || changes_another_project(session, folder, model, call.command_text, call.context))
+}
+
+/// Whether `folder` is another project than the session's, and the command's
+/// Python code may change files there under a name the harm screen does not
+/// read. Every way into a box rooted in another project asks this.
+pub(in crate::pretool) fn changes_another_project(
+    session: Option<&str>,
+    folder: &Path,
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    context: PathContext<'_>,
+) -> bool {
+    !own_project(session, folder)
+        && crate::pretool::script_content::changes_by_another_name(model, command_text, context)
+}
+
+/// Whether `folder` is the project the session already sits in, at or above
+/// its directory, with no other repository between the two.
+fn own_project(session: Option<&str>, folder: &Path) -> bool {
+    let Some(session) = session.and_then(|cwd| std::fs::canonicalize(cwd).ok()) else {
+        return false;
+    };
+    session.starts_with(folder)
+        && session
+            .ancestors()
+            .take_while(|directory| *directory != folder)
+            .all(|directory| std::fs::symlink_metadata(directory.join(".git")).is_err())
 }
 
 /// The call without a first `cd` into the folder its box starts in.
