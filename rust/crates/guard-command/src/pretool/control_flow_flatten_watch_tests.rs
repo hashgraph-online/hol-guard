@@ -86,6 +86,52 @@ fn a_watch_behind_its_setup_is_written_out_after_it() {
     }
 }
 
+/// A watch may leave through a `case` on the value it read.
+#[test]
+fn a_watch_may_leave_through_a_case() {
+    for (command, flat) in [
+        (
+            r#"while true; do s=$(git rev-parse HEAD); if [ "$s" != "$p" ]; then echo "$s"; p="$s"; fi; case "$s" in a1*) break;; esac; sleep 30; done"#,
+            r#"s=$(git rev-parse HEAD); [ "$s" != "$p" ]; echo "$s"; break; sleep 30"#,
+        ),
+        (
+            r#"while true; do s=$(git rev-parse HEAD); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a1*|b2*) echo over; break;; *) sleep 30;; esac; done; echo end"#,
+            r#"s=$(git rev-parse HEAD); [ "$s" != "$p" ]; echo "$s"; echo over; sleep 30; echo end"#,
+        ),
+    ] {
+        let flat = flat.replace("break; ", "");
+        assert_eq!(
+            flatten(command).as_deref(),
+            Some(flat.as_str()),
+            "{command}"
+        );
+        let behind = format!("p=\"\"; {command}");
+        let wanted = format!("p=\"\"; {flat}");
+        assert_eq!(spliced_watch(&behind).as_deref(), Some(wanted.as_str()));
+    }
+    for body in [
+        // The word, an arm or a copy is more than one pass stands for.
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$p" in a*) break;; esac; sleep 5"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$(id)" in a*) break;; esac; sleep 5"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) sh run.sh;; b*) break;; esac; sleep 5"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) cat "$p"; break;; esac; sleep 5"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) cd docs; break;; esac; sleep 5"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) break;; esac; t=$(date); sleep 5"#,
+        // One arm does not pause, or no arm takes the other words.
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) echo a;; *) sleep 5;; esac"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) break;; b*) sleep 5;; esac"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) break;; *) sleep 0;; esac"#,
+        // A `case` inside another construct, and a second one.
+        r#"s=$(date); [ "$s" != "$p" ] && { echo "$s"; case "$s" in a*) sh run.sh;; esac; break; }; p=$s; sleep 5"#,
+        r#"s=$(date); [ "$s" != "$p" ] && echo "$s"; p=$s; case "$s" in a*) break;; esac; case "$s" in b*) break;; esac; sleep 5"#,
+        // A copy inside an arm would show the value of another pass.
+        r#"s=$(date); echo "$q"; case "$s" in a*) q=$s;; b*) break;; esac; sleep 5"#,
+    ] {
+        let command = format!("while true; do {body}; done");
+        assert_eq!(flatten(&command), None, "{command}");
+    }
+}
+
 /// Anything one pass would not stand for keeps the loop's review.
 #[test]
 fn other_watches_keep_their_review() {
@@ -125,6 +171,8 @@ fn other_watches_keep_their_review() {
         r#"s=$(date); printf '%d' "$s"; sleep 1"#,
         r#"s=$(date); printf '%*s' "$s" a; sleep 1"#,
         r#"s=$(date); [ "$s" = x ] && { printf '%d' "$s"; break; }; sleep 1"#,
+        r#"s=$(date); [ "$s" = x ] && { ! printf '%d' "$s"; break; }; sleep 1"#,
+        r#"s=$(date); [ "$s" = x ] && { command printf '%d' "$s"; break; }; sleep 1"#,
         r#"s=$(date); [ "$s" = x ] && { d=docs; echo "$s"; }; sleep 1"#,
         r#"s=$(date); [ "$s" = x ] && { p=$s | sh; echo "$s"; }; sleep 1"#,
         // A lookup after a way out, and a step that changes the shell.

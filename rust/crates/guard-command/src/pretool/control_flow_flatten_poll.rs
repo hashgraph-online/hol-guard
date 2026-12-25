@@ -28,7 +28,7 @@ use super::{assemble, collect};
 use std::borrow::Cow;
 
 #[path = "control_flow_flatten_poll_case.rs"]
-mod case;
+pub(super) mod case;
 
 /// Words that start a construct or leave one. A step or a body item spelled
 /// with one is a shape this reading does not follow.

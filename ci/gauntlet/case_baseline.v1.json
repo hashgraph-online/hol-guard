@@ -7448,7 +7448,13 @@
    },
    "omp-native-watch-prints-a-value-when-it-changes": {
     "expectation": "allow",
-    "sha256": "c61b22246cb70743d515d264b57a26e235abf44ef00619f1e0a6b4aa27d4959e"
+    "sha256": "c61b22246cb70743d515d264b57a26e235abf44ef00619f1e0a6b4aa27d4959e",
+    "edits": [
+     {
+      "sha256": "dacbbcfe34fa0552f9fa2e566b59800c9fb43b35bbc30a58decd5fd7b9f17cf9",
+      "reason": "also covers a watch that leaves through a case"
+     }
+    ]
    },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",

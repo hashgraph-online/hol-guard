@@ -77,3 +77,8 @@ pub(super) fn plain_word(word: &str) -> bool {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '+'))
 }
+
+/// Whether a `sleep` is a pause: `sleep 0` is none.
+pub(super) fn pauses(text: &str) -> bool {
+    text.contains(|c| matches!(c, '1'..='9'))
+}

@@ -13150,7 +13150,8 @@
         "for i in 1 2 3; do s=$(git rev-parse HEAD); if [ \"$s\" != \"$p\" ]; then echo \"$i $s\"; p=$s; fi; sleep 1; done",
         "p=\"\"; for i in 1 2; do b=$(git branch --show-current); [ \"$b\" != \"$p\" ] && { echo \"$b\"; p=\"$b\"; }; sleep 1; done; echo watched",
         "while true; do s=$(git rev-parse HEAD); [ \"$s\" != \"x\" ] && { echo \"$s\"; break; }; sleep 1; done",
-        "s=$(git rev-parse HEAD); [ \"$s\" != \"$p\" ] && echo \"$s\""
+        "s=$(git rev-parse HEAD); [ \"$s\" != \"$p\" ] && echo \"$s\"",
+        "p=\"\"; for i in 1 2 3; do b=$(git branch --show-current); [ \"$b\" != \"$p\" ] && echo \"$b\"; p=$b; case \"$b\" in ma*) echo over; break;; *) sleep 1;; esac; done"
       ]
     },
     {

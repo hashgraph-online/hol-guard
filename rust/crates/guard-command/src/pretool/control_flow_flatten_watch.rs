@@ -18,11 +18,13 @@
 //! already holds is held twice. Every other step of every arm stands in it,
 //! and each command in it still faces the ordinary proofs.
 
+use std::borrow::Cow;
+
 use super::super::for_loop_unroll::body::{body_items_keeping_assignments, pipeline_stages};
 use super::super::for_loop_unroll::counted;
 use super::loops::{only_waits, opens_no_file, trailing_list};
 use super::poll::{
-    asks, bound_value, changes_state, leaves_poll, plain_step, reads_name, reads_only,
+    asks, bound_value, case, changes_state, leaves_poll, plain_step, reads_name, reads_only,
     starts_with_control,
 };
 use super::{assemble, collect, MAX_FLATTENED_BYTES};
@@ -31,7 +33,7 @@ use crate::pretool::printf_words::each_printf_only_prints;
 
 #[path = "control_flow_flatten_watch_words.rs"]
 mod words;
-use words::{after_word, copied_names, copy, is_name, may_read, plain_word, quoted_name};
+use words::{after_word, copied_names, copy, is_name, may_read, pauses, plain_word, quoted_name};
 
 type Steps = Vec<(String, &'static str)>;
 
@@ -264,7 +266,7 @@ impl Pass<'_> {
                 && (self.prints(step, all)
                     || (leaving
                         && plain_step(step, &self.bound)
-                        && step.split_whitespace().next() != Some("printf")
+                        && !step.contains("printf")
                         && !changes_state(step)));
             if !held {
                 return false;
@@ -273,11 +275,50 @@ impl Pass<'_> {
         }
         true
     }
+
+    /// The arms of `case "$s" in done*) echo "$s"; break;; *) sleep 5;; esac`,
+    /// read as the arms of a condition are. An arm that stays may also sleep.
+    /// Returns whether every pass that stays does. One arm has to leave, and
+    /// the pass has to keep a value: any other `case` is the poll's to read.
+    fn case(&mut self, exit: &case::CaseExit, all: &[String], out: &mut Steps) -> Option<bool> {
+        if self.copied.is_empty() || !reads_only(&exit.word, &self.bound, false) {
+            return None;
+        }
+        let mut leaves = false;
+        let mut waits = exit.arms.iter().any(|arm| arm.catch_all);
+        for arm in &exit.arms {
+            if arm.items.last().is_some_and(|(last, _)| leaves_poll(last)) {
+                if !self.arm(&arm.items, all, out) {
+                    return None;
+                }
+                leaves = true;
+                continue;
+            }
+            let mut waited = false;
+            for step in &arm.items {
+                if step.1 == "; " && only_waits(&step.0) {
+                    waited |= pauses(&step.0);
+                    out.push(step.clone());
+                } else if !self.arm(std::slice::from_ref(step), all, out) {
+                    return None;
+                }
+            }
+            waits &= waited;
+        }
+        leaves.then_some(waits)
+    }
 }
 
 fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> {
-    let (body, _, tail) = body_items_keeping_assignments(after_do, &["done"])?;
-    let copies: Vec<String> = copied_names(&body);
+    let (lifted, mut exit) = match case::lift(after_do) {
+        Some((text, exit)) => (Cow::Owned(text), Some(exit)),
+        None => (Cow::Borrowed(after_do), None),
+    };
+    let (body, _, tail) = body_items_keeping_assignments(&lifted, &["done"])?;
+    let mut copies: Vec<String> = copied_names(&body);
+    for arm in exit.iter().flat_map(|exit| &exit.arms) {
+        copies.extend(copied_names(&arm.items));
+    }
     let loop_name = header.counter.as_ref().map(|(name, _)| *name);
     let number = header.counter.as_ref().and_then(|(_, first)| first.clone());
     let mut pass = Pass {
@@ -324,6 +365,8 @@ fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> 
                 }
                 break;
             }
+        } else if text == case::MARKER && separator == "; " {
+            waits += usize::from(pass.case(&exit.take()?, &copies, &mut parts)?);
         } else if separator != "; " {
             // `TEST && STEP` or `TEST && { STEP; ...; }`
             let mut held = (text, separator);
@@ -366,8 +409,7 @@ fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> 
             pass.bound.push(name.to_owned());
             parts.push((text, "; "));
         } else if only_waits(&text) {
-            // `sleep 0` is no pause.
-            waits += usize::from(text.contains(|c| matches!(c, '1'..='9')));
+            waits += usize::from(pauses(&text));
             parts.push((text, "; "));
         } else if pass.compares(&text) || pass.prints(&text, &copies) {
             parts.push((text, "; "));
@@ -375,7 +417,8 @@ fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> 
             return None;
         }
     }
-    if lookups == 0 || waits == 0 {
+    // A `case` left over stands inside another construct.
+    if exit.is_some() || lookups == 0 || waits == 0 {
         return None;
     }
     let after = trailing_list(tail)?;
