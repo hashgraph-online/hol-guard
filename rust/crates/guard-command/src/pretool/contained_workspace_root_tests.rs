@@ -311,6 +311,40 @@ fn an_absolute_cd_into_another_projects_plain_folder_leaves_the_read_only_profil
     }
 }
 
+/// Folder names only quotes can spell (route folders of a web app) are entered
+/// like any other, from the project, beside it and above it.
+#[test]
+fn a_plain_folder_with_brackets_in_its_name_leaves_the_read_only_profile() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let above = home.join("projects");
+    let (ws, other) = (above.join("site"), above.join("other"));
+    for folder in ["site/.git", "other/.git"] {
+        std::fs::create_dir_all(above.join(folder)).unwrap();
+    }
+    for name in ["[slug]", "(group)", "it's", "caf\u{e9}"] {
+        for project in [&ws, &other] {
+            let folder = project.join("app").join(name);
+            std::fs::create_dir_all(&folder).unwrap();
+            for session in [&ws, &above] {
+                for reason in SESSION_ROOTED {
+                    let command = format!("cd \"{}\" && python3 -m pytest", folder.display());
+                    assert!(
+                        !plans(reason, &command, session, home, "/usr/bin:/bin"),
+                        "{reason}: {command}, from {}",
+                        session.display()
+                    );
+                }
+            }
+            // One with a project file of its own keeps the read-only profile.
+            std::fs::write(folder.join("package.json"), "{}\n").unwrap();
+            let node = "native_node_eval_readonly_containment_required";
+            let command = format!("cd \"{}\" && node -e 1", folder.display());
+            assert!(plans(node, &command, &ws, home, "/usr/bin:/bin"));
+        }
+    }
+}
+
 /// A session open in a folder that only holds projects: that folder stays the
 /// workspace of a read-only run, and the planner refuses it, unless the `cd`
 /// enters the root of a repository.
