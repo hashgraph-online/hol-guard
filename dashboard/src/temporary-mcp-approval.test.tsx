@@ -329,6 +329,27 @@ assert(siteGrant.allowLabel === null, "an untouched card keeps the scope's own a
   assert(steps[2]?.duration === "session", "a duration picked after the refresh is kept");
   assert(steps[2]?.fields.mcp_grant_target === steps[1]?.target, "it is filed for the target on screen");
 }
+{
+  // Work handed to the browser tool's own agent: this site, this session, and nothing wider.
+  const handed = { ...sharedOptions, category: "browser_privileged" };
+  assert(!temporaryMcpTargetLabel("session-site", handed).includes("Routine"), "handed work is not called routine");
+  assert(
+    temporaryMcpSummary(handed, "session-site", "session").includes("Hand over work"),
+    "the summary says work is handed over",
+  );
+  const handedHtml = renderToStaticMarkup(
+    <TemporaryMcpApprovalControls
+      options={handed}
+      target="session-site"
+      duration="session"
+      onTargetChange={() => undefined}
+      onDurationChange={() => undefined}
+    />,
+  );
+  assert(handedHtml.includes("own agent, in this browser session only"), "the choice says who does the work");
+  assert(!handedHtml.includes("Privileged browser access"), "the card does not rule out what it offers");
+  assert(handedHtml.includes("Scripts in the page"), "scripts still ask");
+}
 const suppressedGrant = probeGrant(siteRequest, true);
 assert(Object.keys(suppressedGrant.fields).length === 0, "a remembered or broader allow carries no grant");
 assert(suppressedGrant.allowLabel === null, "a suppressed grant keeps the scope's own allow label");

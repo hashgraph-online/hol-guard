@@ -6,10 +6,12 @@ from __future__ import annotations
 import contextlib
 import http.server
 import socket
+import ssl
 import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -53,9 +55,15 @@ class Sites:
     """Every site of a check on one local port. ``answer`` picks the page for a request.
 
     ``ports`` are the ports to try in order, for a check that needs a usual one. 0 is any free port.
+    ``certificate`` is a file with a key and a certificate; the sites are then served over HTTPS.
     """
 
-    def __init__(self, answer: Callable[[Seen, int], Page], ports: tuple[int, ...] = (0,)) -> None:
+    def __init__(
+        self,
+        answer: Callable[[Seen, int], Page],
+        ports: tuple[int, ...] = (0,),
+        certificate: Path | None = None,
+    ) -> None:
         self.seen: list[Seen] = []
         self._lock = threading.Lock()
         sites = self
@@ -85,11 +93,19 @@ class Sites:
                 """Keep request lines out of the job log."""
 
         self._server = _listen(ports, Handler)
+        self._scheme = "https" if certificate else "http"
+        if certificate:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            context.load_cert_chain(certificate)
+            # The handshake runs in the request's own thread, so a client that says nothing holds up no other.
+            self._server.socket = context.wrap_socket(
+                self._server.socket, server_side=True, do_handshake_on_connect=False
+            )
         self.port = self._server.server_port
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
 
     def url(self, host: str, path: str = "/") -> str:
-        return f"http://{host}:{self.port}{path}"
+        return f"{self._scheme}://{host}:{self.port}{path}"
 
     def requests(self) -> list[Seen]:
         with self._lock:
@@ -112,8 +128,12 @@ class Sites:
 
 
 @contextlib.contextmanager
-def serving(answer: Callable[[Seen, int], Page], ports: tuple[int, ...] = (0,)) -> Iterator[Sites]:
-    sites = Sites(answer, ports)
+def serving(
+    answer: Callable[[Seen, int], Page],
+    ports: tuple[int, ...] = (0,),
+    certificate: Path | None = None,
+) -> Iterator[Sites]:
+    sites = Sites(answer, ports, certificate)
     try:
         yield sites
     finally:

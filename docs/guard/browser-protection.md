@@ -68,7 +68,7 @@ The choices are:
   | This kind of action on this site | One routine action type (for example typing) by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site | Every routine action by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site group | Every routine action on the registrable domain, for example every `*.example.test` origin | 15 minutes, 1 hour, 5 hours |
-  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. From a card about opening or reading a page, it covers opening and reading only. | Session (at most 5 hours) |
+  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. From a card about opening or reading a page, it covers opening and reading only. From a card about handing a task to the tool's own agent, it covers further tasks on that site, but not a task that names another site or a high-stakes step such as placing an order. | Session (at most 5 hours) |
   | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles, and in your own browser once you let the agent use it. | Until you remove it |
   | Your own browser, this session | Lets the agent work in your own browser. It names no site, so each site still asks once. | Until the agent session ends (at most 8 hours) |
   | Your own browser, always | The same, for this agent and this browser setup. | Until you remove it |
@@ -237,7 +237,7 @@ When the AI tool closes a browser driver that runs through Guard:
 - the grants you gave for that session only are removed. If Guard is killed first, they stay listed
   until they expire, but no later session can use them;
 - the connection between the driver and the browser is closed, and nothing listens on its port;
-- a browser Guard started is closed with its debugging port, and Guard removes its temporary profile;
+- a browser Guard started is closed, and Guard removes its temporary profile;
 - Guard writes the folder that holds the session's downloads to the driver's log. The files stay.
 
 A browser you started yourself stays open.
@@ -332,8 +332,18 @@ launch still asks.
 A floating tag such as `@latest`, a bare package name, a range, or any other version starts whatever
 the registry hands out that day, so Guard keeps asking about it, and the card says first: "This is not
 the driver version you connected." When the driver is already connected through an entry like that,
-`hol-guard browser connect` and the connect page say so and show the exact version to put in the
-entry. After you change the entry, connect again so Guard records that version. Guard moves the
+`hol-guard browser connect`, `hol-guard browser doctor` and the connect page say so. Where Guard can
+change that entry for you, the Browser area shows "Pin this driver": one confirmation replaces the
+package word with the exact version, leaves the rest of the entry alone and records the version. Each
+confirmation changes one entry. An entry that already runs through Guard's relay, or that another
+entry's pinned version stands in the way of, is changed by hand: put in the exact version Guard shows,
+then connect again so Guard records it.
+
+The card that holds such a start offers three answers. "Pin and allow" makes that same change and then
+allows this start once. Restart the AI tool afterwards so it reads the new version. If the entry
+changed since the card was shown, Guard pins nothing and allows nothing. "Allow once" leaves the entry
+as it is, and "Always allow this entry as it is" remembers the start command, which can then run a
+newer version than the one you checked. Blocking and wider choices stay under "More choices". Guard moves the
 pinned version forward in its own releases, after the newer driver has been out for at least a week.
 An entry you connected earlier keeps the version it names and the version Guard recorded for it, so
 it goes on starting without a prompt; the connect page reports it as not on the current version.

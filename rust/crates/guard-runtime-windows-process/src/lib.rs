@@ -51,7 +51,7 @@ pub use windows::{
     InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
 };
 #[cfg(windows)]
-pub use windows::{spawn_owned_browser_child, ManagedChild};
+pub use windows::{spawn_owned_browser_child, ManagedChild, OwnedBrowserChild};
 
 #[cfg(windows)]
 pub use windows::{

@@ -3067,14 +3067,6 @@
    "body": "fe315411eb3b"
   },
   {
-   "verdict": "windows-equivalent",
-   "note": "Unix ties Chrome to Guard with a debugging pipe, which closes when Guard ends. Windows starts Chrome in a kill-on-close job instead, so it needs no pipe argument and Chrome still ends with Guard.",
-   "file": "rust/crates/guard-runtime/src/mcp_relay_started_browser.rs",
-   "item": "fn chrome_arguments -- cfg! expression",
-   "cfg": "unix",
-   "body": "4de954a2a634"
-  },
-  {
    "verdict": "posix-primitive",
    "note": "A Unix `pid_t` is signed, so a pid above `i32::MAX` cannot be real there; Windows process ids use the whole `u32` range and the bound would reject valid ones.",
    "file": "rust/crates/guard-runtime/src/mcp_stdio_session_op.rs",

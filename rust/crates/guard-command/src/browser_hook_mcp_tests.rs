@@ -226,3 +226,30 @@ fn guard_approval_center_is_blocked_in_every_harness() {
         );
     }
 }
+
+#[test]
+fn only_an_acting_task_on_this_machine_counts_as_delegated() {
+    for harness in HARNESSES {
+        let delegates = |server: &str, tool: &str| {
+            hook_browser_mcp_call(
+                harness,
+                &payload(harness, server, tool, json!({"task": "Sort"})),
+            )
+            .is_some_and(|call| call.delegates_task())
+        };
+        // Cursor names no server and Oh My Pi joins it to the tool, so both keep asking.
+        if !["cursor", "omp"].contains(&harness) {
+            assert!(
+                delegates("browser-use", "retry_with_browser_use_agent"),
+                "{harness}"
+            );
+        }
+        for (server, tool) in [
+            ("browser-use", "browser_click"),
+            ("browserbase", "browserbase_stagehand_agent"),
+            ("playwright", "browser_evaluate"),
+        ] {
+            assert!(!delegates(server, tool), "{harness} {tool}");
+        }
+    }
+}

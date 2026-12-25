@@ -37,6 +37,8 @@ use super::policy_enforcement_helpers::{policy_floor_with_cause_and_delivery, Fl
 use super::policy_enforcement_mcp_provider::mcp_tool_name;
 use super::policy_enforcement_policy::policy_map_action;
 use super::AdmittedPolicySnapshot;
+use crate::browser_delegated_task::DELEGATION_CATEGORY;
+use crate::browser_fill::hook_types_saved_secret;
 use crate::browser_grant_eligibility::grant_tier;
 use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
 use guard_contracts::{NativeHookRequestV1, PreToolResultV1};
@@ -345,19 +347,27 @@ pub(super) fn liftable(result: &PreToolResultV1) -> bool {
 }
 
 /// Whether `payload` is a browser step whose own risks let a site grant cover it. A script, an
-/// upload, a read of sign-in data and a takeover of a running browser never are.
+/// upload, a read of sign-in data and a takeover of a running browser never are. Handing a task to
+/// the tool's own agent is (BPN-T041a). So is typing a saved secret: no grant covers it at the hook,
+/// but Guard's relay swaps the value in and decides the call by the secret's own site (BPN-T077).
 fn site_grantable(harness: &str, payload: &Value) -> bool {
-    let decision =
-        hook_browser_mcp_call(harness, payload).and_then(|call| hook_browser_decision(&call));
-    match decision {
+    let Some(call) = hook_browser_mcp_call(harness, payload) else {
+        return false;
+    };
+    match hook_browser_decision(&call) {
         Some(HookBrowserDecision::Routine) => true,
-        Some(HookBrowserDecision::Review(risks)) => [
-            "browser_navigation",
-            "browser_inspection",
-            "browser_interaction",
-        ]
-        .iter()
-        .any(|category| grant_tier(category, &risks).is_some()),
+        Some(HookBrowserDecision::Review(_)) if hook_types_saved_secret(&call) => true,
+        Some(HookBrowserDecision::Review(risks)) => {
+            let delegated = call.delegates_task();
+            [
+                "browser_navigation",
+                "browser_inspection",
+                "browser_interaction",
+            ]
+            .into_iter()
+            .chain(delegated.then_some(DELEGATION_CATEGORY))
+            .any(|category| grant_tier(category, &risks).is_some())
+        }
         Some(HookBrowserDecision::GuardOrigin) | None => false,
     }
 }

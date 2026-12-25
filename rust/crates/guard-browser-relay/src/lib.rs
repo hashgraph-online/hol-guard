@@ -23,6 +23,9 @@ mod http;
 pub mod message;
 pub mod page_gate;
 pub mod peer;
+pub mod pipe;
+mod pipe_message;
+mod pipe_socket;
 mod pump;
 mod scrub;
 mod scrub_escape;
@@ -84,6 +87,8 @@ mod message_tests;
 mod page_gate_tests;
 #[cfg(test)]
 mod peer_tests;
+#[cfg(test)]
+mod pipe_tests;
 #[cfg(test)]
 mod scripts_tests;
 #[cfg(test)]

@@ -49,6 +49,7 @@ from tests.benign_fp_gate_browser import (
     validate_browser_fields,
 )
 from tests.benign_fp_gate_browser_team import team_key_set
+from tests.benign_fp_gate_delegate import FirstTaskAnswer, first_task
 from tests.benign_fp_gate_mcp_servers import TOOLS, server_command
 from tests.benign_fp_gate_provider import lead_failures, provider_leads, provider_seeded, without_lead_rows
 
@@ -226,7 +227,8 @@ def assert_ready_connection_grant(
 
 def _messages(case: McpCase) -> list[dict[str, Any]]:
     """The session's messages; the case's call is the last, after the call a row leads with."""
-    calls = [*provider_leads(case), *(lead for lead in (lead_case(case),) if lead is not None), case]
+    leads = (lead_case(case), first_task(case))
+    calls = [*provider_leads(case), *(lead for lead in leads if lead is not None), case]
     return [
         {
             "jsonrpc": "2.0",
@@ -253,17 +255,24 @@ def _messages(case: McpCase) -> list[dict[str, Any]]:
 
 
 def _session(
-    command: list[str], fixture: McpFixture, messages: list[dict[str, Any]]
+    command: list[str],
+    fixture: McpFixture,
+    messages: list[dict[str, Any]],
+    answer_first: FirstTaskAnswer | None = None,
 ) -> tuple[dict[int, Any], list[str]]:
     """Run one relay session: its responses by id and the defer codes it named on stderr.
 
-    Stdin closes after the last answer.
+    Stdin closes after the last answer. ``answer_first`` settles the review of the call before the
+    last one while the session stays open.
 
     A watchdog kills the relay once the session outlives ``_SESSION_SECONDS``,
     so a relay that holds stdout open without answering fails the case instead
     of hanging the gate.
     """
     wanted = {int(message["id"]) for message in messages if "id" in message}
+    answered_id = messages[-2]["id"] if answer_first is not None else None
+    # Answering a review inside the session waits for its row and for a new policy generation.
+    seconds = _SESSION_SECONDS if answer_first is None else 3 * _SESSION_SECONDS
     responses: dict[int, Any] = {}
     expired = threading.Event()
     # The installed Windows command spawns a Python child relay, unlike
@@ -309,7 +318,7 @@ def _session(
             expired.set()
             stop()
 
-        watchdog = threading.Timer(_SESSION_SECONDS, expire)
+        watchdog = threading.Timer(seconds, expire)
         watchdog.start()
         try:
             for message in messages:
@@ -327,12 +336,14 @@ def _session(
                     # A call the warming resident refused ends the session: a row's call sent after
                     # its refused lead would be decided, and could file a review, on no page.
                     break
+                if answer_first is not None and message["id"] == answered_id:
+                    answer_first(responses[answered_id])
             session.stdin.close()
             exit_status = session.wait(timeout=_SESSION_SECONDS)
         except BaseException:
             stop()
             if expired.is_set():
-                raise TimeoutError(f"the MCP relay session did not finish within {_SESSION_SECONDS:.0f}s") from None
+                raise TimeoutError(f"the MCP relay session did not finish within {seconds:.0f}s") from None
             raise
         finally:
             watchdog.cancel()
@@ -340,7 +351,7 @@ def _session(
         stderr.seek(0)
         defers = [line.removeprefix(_DEFER_PREFIX).strip() for line in stderr if line.startswith(_DEFER_PREFIX)]
     if expired.is_set():
-        raise TimeoutError(f"the MCP relay session did not finish within {_SESSION_SECONDS:.0f}s")
+        raise TimeoutError(f"the MCP relay session did not finish within {seconds:.0f}s")
     if exit_status != 0:
         raise RuntimeError(f"the MCP relay exited with status {exit_status}")
     return {key: value for key, value in responses.items() if key in wanted}, defers
@@ -426,7 +437,9 @@ def replay(
         )
         if seed is not None:
             return seed, [], identity.identity_hash
-        response = _decide(command, fixture, case)
+        answer_first = FirstTaskAnswer(store, before, regenerate) if first_task(case) is not None else None
+        response = _decide(command, fixture, case, answer_first)
+        before = before if answer_first is None else answer_first.before
     rows = await_rows(
         store,
         set(before),
@@ -437,7 +450,9 @@ def replay(
     return response, without_lead_rows(case, store, before, rows), identity.identity_hash
 
 
-def _decide(command: list[str], fixture: McpFixture, case: McpCase) -> dict[str, Any]:
+def _decide(
+    command: list[str], fixture: McpFixture, case: McpCase, answer_first: FirstTaskAnswer | None = None
+) -> dict[str, Any]:
     """One decided answer to the case's call.
 
     The first session reports the server's catalog; a call refused while the resident still records
@@ -448,7 +463,7 @@ def _decide(command: list[str], fixture: McpFixture, case: McpCase) -> dict[str,
     deadline = time.monotonic() + _WARM_SECONDS
     while True:
         messages = _messages(case)
-        responses, defers = _session(command, fixture, messages)
+        responses, defers = _session(command, fixture, messages, answer_first)
         calls = [int(message["id"]) for message in messages if message.get("method") == "tools/call"]
         answered = [responses[call] for call in calls if call in responses]
         warming = any(_warming(answer) for answer in answered)
@@ -461,7 +476,9 @@ def _decide(command: list[str], fixture: McpFixture, case: McpCase) -> dict[str,
     if warming:
         # Name why the relay never decided, so a failing case says more than the refusal.
         return {**response, "relay_defer": defers}
-    lead_errors = lead_failures(case, [responses.get(call, {}) for call in calls[:-1]])
+    # A first task is meant to be reviewed; `answer_first` has already checked that it was.
+    leads = calls[: -1 if answer_first is None else -2]
+    lead_errors = lead_failures(case, [responses.get(call, {}) for call in leads])
     if lead_errors:
         # A refused lead call leaves the row's call on a page it never opened; name it.
         return {**response, "lead_error": lead_errors}

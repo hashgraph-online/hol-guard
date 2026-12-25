@@ -109,15 +109,6 @@ def pages(seen: Seen, _: int) -> Page:
 class SiteBench(Bench):
     """A person who allows the site's routine calls for an hour where the card lets them."""
 
-    def connect(self) -> None:
-        """Connect the driver, then run the install again as the guide says, so Guard's relay starts it."""
-
-        self.person.open(self.lane.connect_link())
-        self.person.press("Connect.*")
-        self.person.wait_for("What Guard changed|Connected")
-        self.lane.guard("install", self.lane.tool, "--workspace", str(self.lane.workspace), "--json")
-        self.lane.start_agent()
-
     def answer(self, ask: dict[str, object], allow: bool, picture: str | None) -> list[str]:
         address, _, sign_in = self.lane.dashboard_url().partition("#")
         root = "/".join(address.split("/")[:3])
@@ -144,7 +135,7 @@ def routine(
         Person(made.env, made.root / "person") as person,
     ):
         at = SiteBench(made, person, pictures)
-        at.connect()
+        at.connect(relayed=True)
         return [
             {
                 "visit": visit,

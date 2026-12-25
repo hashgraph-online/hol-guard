@@ -190,9 +190,11 @@ class Lane:
         self.server, entry = server_entry(self.tool, self.driver, self.home / _SETTINGS[self.tool])
         argv = [str(entry["command"]), *map(str, entry.get("args", []))]  # type: ignore[union-attr]
         self.launch = " ".join(argv)
-        # An entry Guard's relay starts takes the driver's own arguments as `--arg=...`.
+        # Behind Guard's relay the driver uses the browser Guard starts, and only when its
+        # arguments are exactly the ones Guard connected. So nothing is added there.
         self.relayed = any(word.endswith("-mcp-proxy") for word in argv)
-        argv += [f"--arg={word}" if self.relayed else word for word in DRIVERS[self.driver].unseen]
+        if not self.relayed:
+            argv += DRIVERS[self.driver].unseen
         extra = entry.get("env")
         env = {**self.env, **{str(k): str(v) for k, v in (extra if isinstance(extra, dict) else {}).items()}}
         self.session = _ProxySession(argv, env, self.workspace, self.stderr)
