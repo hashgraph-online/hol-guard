@@ -163,8 +163,8 @@ fn inert_command(command: &str) -> bool {
             return false;
         }
         if word.is_empty() && !quoted {
+            // Text printed by one command joins what the next one prints.
             prints = false;
-            printed_letters = 0;
             return true;
         }
         // A printer inside a quoted word is not followed any further.
