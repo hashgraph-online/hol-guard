@@ -8,7 +8,7 @@
 //! credential-named file that vanishes, and a tree that keeps changing,
 //! refuse the box.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,7 @@ type Hook = Box<dyn FnMut(&Path, &str)>;
 
 thread_local! {
     static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    static EACH_READ: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Called by the walk once an entry is listed and typed, before it is read.
@@ -30,20 +31,20 @@ pub(super) fn seen(root: &Path, relative: &str) {
     });
 }
 
-/// Whether a test changes the tree while the walk runs.
-pub(super) fn active() -> bool {
-    HOOK.with(|hook| hook.borrow().is_some())
+/// Whether a test has the walk read each file, whatever its folder says.
+pub(super) fn each_read() -> bool {
+    EACH_READ.with(Cell::get)
 }
 
-fn on_entry(hook: impl FnMut(&Path, &str) + 'static) {
+pub(super) fn on_entry(hook: impl FnMut(&Path, &str) + 'static) {
     HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
-fn done() {
+pub(super) fn done() {
     HOOK.with(|slot| *slot.borrow_mut() = None);
 }
 
-fn workspace(name: &str) -> PathBuf {
+pub(super) fn workspace(name: &str) -> PathBuf {
     let root = credential_workspace(name);
     for directory in ["aliases", "notes", "a"] {
         fs::create_dir_all(root.join(directory)).unwrap();
@@ -457,9 +458,8 @@ fn a_package_credential_replaced_before_it_is_read_refuses_the_box() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// A listing that says a file has one name spares reading it. With a race
-/// under test that is never taken on trust, so the same tree searched both
-/// ways has to give the same names.
+/// A listing that says a file has one name spares reading it. The same tree
+/// searched with every file read has to give the same names.
 #[test]
 fn what_a_listing_says_changes_no_name_that_is_withheld() {
     let root = workspace("race-listing");
@@ -481,9 +481,9 @@ fn what_a_listing_says_changes_no_name_that_is_withheld() {
         fs::hard_link(root.join(name), root.join(other)).unwrap();
     }
     let listed = found(&root);
-    on_entry(|_, _| {});
+    EACH_READ.with(|each| each.set(true));
     let read = found(&root);
-    done();
+    EACH_READ.with(|each| each.set(false));
     assert_eq!(listed, read);
     let names = listed.unwrap();
     for other in [

@@ -111,8 +111,23 @@ impl Lister {
         if self.batches.open(directory) {
             return Ok(());
         }
+        self.reopen(directory)
+    }
+
+    /// Begins to list `directory` the ordinary way, each entry read on its own.
+    pub(super) fn reopen(&mut self, directory: &Path) -> io::Result<()> {
         self.ordinary = Some(std::fs::read_dir(directory)?);
         Ok(())
+    }
+
+    /// Whether names of the folder listed last changed while it was listed, so
+    /// that what `Listed::single` said of them may be out of date.
+    pub(super) fn outdated(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.ordinary.is_none() {
+            return self.batches.outdated;
+        }
+        false
     }
 
     /// The next entry of the open folder. An error ends the listing.
@@ -144,12 +159,14 @@ mod batches {
         folder: Option<guard_folder_read::Folder>,
         directory: PathBuf,
         batch: std::vec::IntoIter<guard_folder_read::Entry>,
+        pub(super) outdated: bool,
     }
 
     impl Batches {
         /// Whether `directory` can be read this way: its first batch was.
         pub(super) fn open(&mut self, directory: &Path) -> bool {
             self.folder = None;
+            self.outdated = false;
             self.batch = Vec::new().into_iter();
             let Ok(folder) = guard_folder_read::Folder::open(directory) else {
                 return false;
@@ -174,7 +191,8 @@ mod batches {
                 }
             }
             let Some(entry) = self.batch.next() else {
-                self.folder = None;
+                let folder = self.folder.take()?;
+                self.outdated = folder.changed();
                 return None;
             };
             Some(Ok(Listed::Batched {

@@ -5,7 +5,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::Path;
 
 /// One batch. A name is at most 1 KiB, so many entries fit.
@@ -45,8 +45,19 @@ pub struct Entry {
     pub identity: Option<Identity>,
 }
 
-/// An open folder.
-pub struct Folder(File);
+/// When a name in the open folder last changed.
+fn names_changed(folder: &File) -> Option<(i64, i64)> {
+    folder
+        .metadata()
+        .ok()
+        .map(|found| (found.ctime(), found.ctime_nsec()))
+}
+
+/// An open folder, and when a name in it last changed before it was opened.
+pub struct Folder {
+    file: File,
+    opened: Option<(i64, i64)>,
+}
 
 impl Folder {
     /// Opens `path`, which must be a folder and not a link to one.
@@ -55,7 +66,17 @@ impl Folder {
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
             .open(path)
-            .map(Self)
+            .map(|file| Self {
+                opened: names_changed(&file),
+                file,
+            })
+    }
+
+    /// Whether a name was added, removed or replaced since the folder was
+    /// opened. A batch read before then may describe a file that is gone.
+    #[must_use]
+    pub fn changed(&self) -> bool {
+        self.opened.is_none() || names_changed(&self.file) != self.opened
     }
 }
 
@@ -99,7 +120,7 @@ impl Reader {
             // and the buffer is writable for exactly `size` bytes.
             let count = unsafe {
                 libc::getattrlistbulk(
-                    folder.0.as_raw_fd(),
+                    folder.file.as_raw_fd(),
                     std::ptr::from_mut(&mut wanted).cast(),
                     self.buffer.as_mut_ptr().cast(),
                     size,

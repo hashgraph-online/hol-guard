@@ -81,7 +81,27 @@ pub(super) fn walk(
             }
             Err(_) => return Err(unfound()),
         }
-        while let Some(entry) = lister.next_entry() {
+        let queued = pending.len();
+        let mut known = BTreeSet::new();
+        let mut again = false;
+        loop {
+            let Some(entry) = lister.next_entry() else {
+                // Names came or went while the folder was read, so a file it
+                // spoke for may be another one now. Each is read once more.
+                if again || !lister.outdated() {
+                    break;
+                }
+                again = true;
+                known.extend(pending[queued..].iter().map(|(_, path, _)| path.clone()));
+                match lister.reopen(&directory) {
+                    Ok(()) => continue,
+                    Err(error) if gone(&error) => {
+                        stable = false;
+                        break;
+                    }
+                    Err(_) => return Err(unfound()),
+                }
+            };
             seen += 1;
             if seen > bounds.entries || started.elapsed() > bounds.time {
                 return Err(budget());
@@ -117,19 +137,23 @@ pub(super) fn walk(
                 Err(_) => return Err(unfound()),
             };
             #[cfg(test)]
-            super::race::seen(root, &path);
+            if !again {
+                super::race::seen(root, &path);
+            }
             if kind == Kind::Folder {
                 let store = name == "node_modules"
                     || (name == "objects" && (relative == ".git" || relative.ends_with("/.git")));
-                pending.push((entry.path(), path, package || store));
+                // The first reading already queued the folders it saw.
+                if !known.contains(&path) {
+                    pending.push((entry.path(), path, package || store));
+                }
                 continue;
             }
             if kind == Kind::File || kind == Kind::Link {
                 let full = entry.path();
                 let single = entry.single();
-                // A race under test happens after the folder was read.
                 #[cfg(test)]
-                let single = single.filter(|_| !super::race::active());
+                let single = single.filter(|_| !super::race::each_read());
                 let metadata = || match entry.metadata() {
                     Ok(metadata) if metadata.is_file() => Stat::File(metadata),
                     Err(error) if gone(&error) => Stat::Gone,

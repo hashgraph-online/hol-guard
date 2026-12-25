@@ -3,6 +3,8 @@ use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::{Path, PathBuf};
 
+use super::super::super::race::{done, on_entry, workspace};
+use super::super::super::tests::found;
 use super::{FileId, Kind, Lister};
 
 struct Scratch(PathBuf);
@@ -123,4 +125,85 @@ fn a_missing_folder_is_reported_as_missing() {
     let scratch = Scratch::new("missing");
     let error = Lister::default().open(&scratch.0.join("gone")).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+}
+
+#[test]
+fn a_folder_that_changed_while_it_was_listed_is_called_outdated() {
+    let scratch = Scratch::new("outdated");
+    let root = &scratch.0;
+    fs::write(root.join("one"), "x\n").unwrap();
+    let mut lister = Lister::default();
+    listed(&mut lister, root);
+    assert!(!lister.outdated());
+    lister.open(root).unwrap();
+    assert!(lister.next_entry().is_some());
+    fs::write(root.join("two"), "x\n").unwrap();
+    while lister.next_entry().is_some() {}
+    assert_eq!(lister.outdated(), cfg!(target_os = "macos"));
+    // Read once more, each entry speaks for itself.
+    lister.reopen(root).unwrap();
+    while lister.next_entry().is_some() {}
+    assert!(!lister.outdated());
+}
+
+/// Files that had one name when their folder was read, and by the time the
+/// search came to them were second names of a protected file.
+#[test]
+fn an_ordinary_file_replaced_by_a_protected_one_is_withheld() {
+    let root = workspace("listing-replaced");
+    fs::write(root.join(".env"), "SYNTHETIC=placeholder\n").unwrap();
+    let names = ["notes/a.txt", "notes/b.txt", "notes/c.txt"];
+    for name in names {
+        fs::write(root.join(name), "x\n").unwrap();
+    }
+    let mut replaced = Vec::new();
+    let aliases = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let kept = aliases.clone();
+    on_entry(move |root, relative| {
+        if !replaced.is_empty() || !names.contains(&relative) {
+            return;
+        }
+        for name in names.into_iter().filter(|name| *name != relative) {
+            fs::remove_file(root.join(name)).unwrap();
+            fs::hard_link(root.join(".env"), root.join(name)).unwrap();
+            replaced.push(name);
+            kept.borrow_mut().push(root.join(name));
+        }
+    });
+    let result = found(&root);
+    done();
+    let aliases = aliases.borrow();
+    assert_eq!(aliases.len(), 2);
+    let names = result.unwrap();
+    for alias in aliases.iter() {
+        assert!(names.contains(alias), "{alias:?}: {names:?}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A folder that appeared while its parent was read is searched as well.
+#[test]
+fn a_folder_made_while_its_parent_is_listed_is_searched() {
+    let root = workspace("listing-new-folder");
+    fs::write(root.join(".env"), "SYNTHETIC=placeholder\n").unwrap();
+    fs::write(root.join("notes/a.txt"), "x\n").unwrap();
+    let mut made = false;
+    on_entry(move |root, relative| {
+        if relative == "notes/a.txt" && !made {
+            made = true;
+            fs::create_dir(root.join("notes/new")).unwrap();
+            fs::hard_link(root.join(".env"), root.join("notes/new/copy.txt")).unwrap();
+        }
+    });
+    let result = found(&root);
+    done();
+    // An ordinary listing may miss the folder. The link count then refuses.
+    match result {
+        Ok(names) => assert!(
+            names.contains(&root.join("notes/new/copy.txt")),
+            "{names:?}"
+        ),
+        Err(_) => assert!(!cfg!(target_os = "macos")),
+    }
+    let _ = fs::remove_dir_all(&root);
 }
