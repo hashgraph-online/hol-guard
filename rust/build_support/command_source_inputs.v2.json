@@ -28,6 +28,7 @@
       "src/browser_action_project.rs",
       "src/browser_action_target.rs",
       "src/browser_address.rs",
+      "src/browser_batch.rs",
       "src/browser_card.rs",
       "src/browser_card_site.rs",
       "src/browser_card_text.rs",
