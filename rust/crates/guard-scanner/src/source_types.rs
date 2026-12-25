@@ -16,9 +16,7 @@ const TYPE_NAMES: [&str; 14] = [
 
 /// Marks that only a pattern holds. A password with one of these in it is
 /// still caught by the shape of its words.
-const PATTERNS: [&str; 9] = [
-    "[A-Z", "[a-z", "[0-9", "[^", "[\\w", "(?", "\\s", "\\w", "\\b",
-];
+const PATTERNS: [&str; 8] = ["[A-Z", "[a-z", "[0-9", "[^", "[\\w", "\\w", "\\S", "\\d"];
 
 /// Whether a credential assignment match is a type, a comparison or a pattern.
 pub(crate) fn is_type_or_pattern(matched: &str, preceding: &str, rest_of_line: &str) -> bool {
@@ -55,11 +53,7 @@ fn is_mark_or_kind(compared: &str, preceding: &str) -> bool {
         return false;
     };
     // Another piece of text may be joined to this one, or stand in for it.
-    let joined = after.trim_start_matches([' ', ')', '|', '?', '+', '&', '%', '.', '\\']);
-    if after.trim_start().starts_with(['+', '.', '%', '\\'])
-        || joined.starts_with(['"', '\'', '`'])
-        || joined.starts_with("or \"")
-    {
+    if after.trim_start().starts_with(['+', '.', '%', '\\']) || stands_in(after) {
         return false;
     }
     let words =
@@ -71,6 +65,32 @@ fn is_mark_or_kind(compared: &str, preceding: &str) -> bool {
         .bytes()
         .all(|byte| byte.is_ascii_lowercase() || b"-=.,?*>&/|()[]{}:;".contains(&byte));
     plain && literal.len() <= 16 && literal.starts_with(|c: char| c.is_ascii_punctuation())
+}
+
+/// Whether quoted text after a comparison is a value of its own, as in
+/// `or 'text'` and `? name : "text"`, and not the other side of a comparison.
+fn stands_in(after: &str) -> bool {
+    let quotes = ['"', '\'', '`'];
+    let mut rest = after;
+    while let Some(open) = rest.find(quotes) {
+        let before = rest[..open].trim_end_matches([' ', '(', ')', '\\']);
+        let word = before
+            .rsplit(|c: char| !c.is_ascii_alphanumeric())
+            .next()
+            .unwrap_or_default();
+        if before.is_empty()
+            || before.ends_with(['|', '?', '+', '&', '%', '.', ':'])
+            || ["or", "and", "else"].contains(&word)
+        {
+            return true;
+        }
+        let quoted = &rest[open + 1..];
+        let Some(close) = quoted.find(&rest[open..=open]) else {
+            return true;
+        };
+        rest = &quoted[close + 1..];
+    }
+    false
 }
 
 /// A type and what may follow one: the end of the parameters, the next

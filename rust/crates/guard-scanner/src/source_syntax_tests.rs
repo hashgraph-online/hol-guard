@@ -99,6 +99,8 @@ fn literal_values_beside_source_syntax_are_still_credentials() {
         "{ password: correct.horse }".to_owned(),
         format!("{{ api_token: row.token + \"{live}\" }}"),
         "password: value".to_owned(),
+        "let token = value\n    + \"winterharbour29\";".to_owned(),
+        "const token = value\n    ?? 'winterharbour29';".to_owned(),
         format!("secret::{live}"),
         format!("Kind::Secret => \"{live}\","),
         "'password' => 'winterharbour'".to_owned(),

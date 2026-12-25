@@ -70,6 +70,11 @@ fn values_beside_types_and_patterns_are_still_credentials() {
         "PASSWORD = r\"winterharbour\"; note(r\"[a-z]+\")".to_owned(),
         format!("if token == \"--\" + \"{live}\" {{"),
         format!("if token == \"--\" || \"{live}\" {{"),
+        "if token == \"--\" or 'winterharbour':".to_owned(),
+        "if token == \"--\" or name or 'winterharbour':".to_owned(),
+        "token == \"--\" ? name : 'winterharbour'".to_owned(),
+        "TOKEN = re.compile(r\"(?i)winterharbour\")".to_owned(),
+        "TOKEN = re.compile(r\"\\bwinterharbour\\b\")".to_owned(),
         "PASSWORD = r\"winterharbour\"".to_owned(),
     ] {
         assert!(flagged(&line), "{line}");

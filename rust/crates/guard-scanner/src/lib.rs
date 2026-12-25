@@ -23,6 +23,7 @@ mod format_placeholder;
 mod guard_link;
 mod label_sentence;
 mod line_view;
+mod literal_below;
 mod masked_value;
 mod match_spans;
 mod number_token;
@@ -447,10 +448,14 @@ fn is_sample(
             || type_alias::is_type_alias(matched, line.feed_line_before(), rest_of_line)
             || source_annotation::is_annotation(matched, line)
             || shell_value::is_lookup(matched, rest_of_line)
-            || source_types::is_type_or_pattern(matched, preceding, rest_of_line)
-            || source_syntax::is_source_name(matched, preceding, rest_of_line, |text| {
-                assignment_flagged(text, suppress_samples, documentation_sample_context)
-            })
+            || ((source_types::is_type_or_pattern(matched, preceding, rest_of_line)
+                || source_syntax::is_source_name(matched, preceding, rest_of_line, |text| {
+                    assignment_flagged(text, suppress_samples, documentation_sample_context)
+                }))
+                && !literal_below::holds_literal_below(
+                    &format!("{matched}{rest_of_line}"),
+                    line.below(),
+                ))
             || typed_parameter::is_typed_parameter(matched, rest_of_line)
             || self_named_value::is_self_named(matched, rest_of_line)
             || (!continued && status_value::is_status_value(matched))

@@ -156,6 +156,7 @@ fn inert_command(command: &str) -> bool {
     };
     let is_printer = |word: &str| PRINTERS.contains(&word.rsplit('/').next().unwrap_or(word));
     let mut prints = false;
+    let mut printed_letters = 0;
     words.iter().all(|(word, quoted)| {
         let filter = word.contains(PATTERN_MARKS);
         if *quoted && word.contains(' ') && !filter && !word.contains('$') {
@@ -163,14 +164,19 @@ fn inert_command(command: &str) -> bool {
         }
         if word.is_empty() && !quoted {
             prints = false;
+            printed_letters = 0;
             return true;
         }
         // A printer inside a quoted word is not followed any further.
         if word.contains("$(") && word.split([' ', '(']).any(is_printer) {
             return false;
         }
-        if prints && !prints_no_text(word) {
-            return false;
+        if prints {
+            // One phrase may be spread over several arguments.
+            printed_letters += text_letters(word);
+            if printed_letters > MAX_TEXT_LETTERS {
+                return false;
+            }
         }
         // `'{.data.key}'` and `'/^token/ {print $2}'` look something up; a
         // program that prints a text of its own, or spells a phrase, does not.
@@ -192,9 +198,17 @@ fn inert_command(command: &str) -> bool {
     })
 }
 
-/// Whether what a printer is handed is a variable, a format or a short mark. A
-/// pass phrase stays one with a `%` or a `*` beside it.
+/// The letters a printed format or mark may hold.
+const MAX_TEXT_LETTERS: usize = 6;
+
+/// Whether what a printer is handed is a variable, a format or a short mark.
 fn prints_no_text(word: &str) -> bool {
+    text_letters(word) <= MAX_TEXT_LETTERS
+}
+
+/// How many letters and digits of its own a printed word holds. A pass phrase
+/// stays one with a `%` or a `*` beside it.
+fn text_letters(word: &str) -> usize {
     let mut letters = 0;
     let mut characters = word.chars().peekable();
     while let Some(character) = characters.next() {
@@ -210,11 +224,11 @@ fn prints_no_text(word: &str) -> bool {
                 {}
             }
             _ if character.is_ascii_alphanumeric() => letters += 1,
-            _ if !character.is_ascii() => return false,
+            _ if !character.is_ascii() => return MAX_TEXT_LETTERS + 1,
             _ => {}
         }
     }
-    letters <= 6
+    letters
 }
 
 /// The words of a command, each with whether any of it was quoted, and an empty
