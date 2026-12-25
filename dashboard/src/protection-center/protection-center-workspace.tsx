@@ -223,6 +223,10 @@ export function ProtectionCenterWorkspace(props: {
     // One outage fails both reads, so one card brings both back.
     return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
   }, [forgetHungReads, load, localClisMissing, retryLocalClis]);
+  const refreshReducedList = useCallback(() => {
+    forgetHungReads();
+    return load();
+  }, [forgetHungReads, load]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     refreshStartedAtRef.current = Date.now();
@@ -441,6 +445,9 @@ export function ProtectionCenterWorkspace(props: {
           onOpenApprovalSettings={handleOpenApprovalSettings}
         />
       ) : null}
+      {/* Both notices below end when Guard has caught up, so the page looks again by itself.
+          A change under review keeps the list it was reviewed against. */}
+      {(catalogDegraded || dataUnsettled) && !pending && !busy && !recoveryBusy ? <RefreshWhileShown run={refreshReducedList} /> : null}
       {catalogDegraded ? (
         <p
           role="status"

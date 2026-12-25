@@ -397,9 +397,12 @@ test("a catalog the daemon has not finished binding still lists every extension"
 // already holds in memory, so the page falls back to it, says what is reduced
 // and still edits policy.
 test("a daemon that cannot prepare its catalog still lists extensions and edits policy", async ({ page }) => {
+  test.setTimeout(60_000);
+  let rebuilding = true;
   await mount(page);
   // Registered after mount so it wins: Playwright matches the newest route first.
   await page.route("**/v2/extension-controls/catalog/index**", async (route) => {
+    if (!rebuilding) return route.fallback();
     await route.fulfill({
       status: 503,
       contentType: "application/json",
@@ -420,4 +423,31 @@ test("a daemon that cannot prepare its catalog still lists extensions and edits 
   await quickApply.getByRole("button", { name: "Deny all" }).click();
   await expect(page.getByText("1 unsaved setting change.")).toBeVisible();
   await expect(page.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
+
+  // Once Guard has rebuilt the list the notice goes without a reload, and the
+  // change that is not saved yet stays.
+  rebuilding = false;
+  await expect(page.getByTestId("catalog-preparation-degraded")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByText("1 unsaved setting change.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
+});
+
+test("the settling notice goes by itself once Guard has caught up", async ({ page }) => {
+  test.setTimeout(90_000);
+  let settling = true;
+  await mount(page);
+  await page.route("**/v1/extension-controls/effective**", async (route) => {
+    if (!settling) return route.fallback();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(effective({ catalog_digest: `${"c".repeat(63)}1` })),
+    });
+  });
+  await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
+  await expect(page.getByTestId("protection-data-unsettled")).toBeVisible({ timeout: 20_000 });
+
+  settling = false;
+  await expect(page.getByTestId("protection-data-unsettled")).toHaveCount(0, { timeout: 25_000 });
+  await expect(page.getByRole("button", { name: /^Git/ })).toBeVisible();
 });
