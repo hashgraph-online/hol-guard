@@ -47,15 +47,27 @@ pub(super) fn masked(text: &str) -> (String, Vec<(usize, String)>) {
     (out, names)
 }
 
+/// Whether `value` is what [`masked`] writes over a command's output.
+pub(super) fn is_masked(value: &str) -> bool {
+    value
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .is_some_and(|inner| !inner.is_empty() && inner.bytes().all(|byte| byte == b'x'))
+}
+
 /// The name in `NAME=` when it opens a step and the value ends that step.
 fn whole_step<'a>(before: &'a str, after: &str) -> Option<&'a str> {
     let step = before.strip_suffix('=')?;
-    let from = step.rfind([';', '\n', '&']).map_or(0, |at| at + 1);
+    let from = step.rfind([';', '\n', '&', '|']).map_or(0, |at| at + 1);
     let name = step[from..].trim_start_matches([' ', '\t']);
     let after = after.trim_start_matches([' ', '\t']);
-    let ends = after.is_empty() || after.starts_with([';', '\n']) || after.starts_with("&&");
-    // A lone `&` puts the step before it in the background.
-    let opens = !before[..from].ends_with('&') || before[..from].ends_with("&&");
+    let ends = after.is_empty()
+        || after.starts_with([';', '\n'])
+        || ["&&", "||"].iter().any(|join| after.starts_with(join));
+    // A lone `&` puts the step before it in the background, and a pipe runs
+    // the assignment in a shell of its own.
+    let joined = &before[..from];
+    let opens = !joined.ends_with(['&', '|']) || joined.ends_with("&&") || joined.ends_with("||");
     (ends && opens && kept_name(name)).then_some(name)
 }
 

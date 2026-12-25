@@ -29,14 +29,18 @@ const MAX_SPLICED_BYTES: usize = crate::MAX_COMMAND_BYTES;
 /// older literal and judge a different path from the one the shell opens.
 /// The loop's own name is not written in: `for M in ...` rebinds `M`.
 fn plain_assignments(before: &str, construct: &str) -> String {
-    // A comment, another line, or a quote can hide a separator or a value.
-    if before.contains(['#', '\n', '\'', '"', '`', '\\']) {
+    // A comment, or a quote around a separator, can hide a value.
+    if before.contains(['#', '\'', '`', '\\']) {
         return construct.to_owned();
     }
     let iterator = loop_name(construct);
     let mut bound = Vec::<(String, String)>::new();
-    for piece in before.split(';') {
-        let piece = piece.trim().trim_end_matches('&').trim();
+    // Past an `&&` inside the list a lookup that failed leaves the next name
+    // unset, so only the one that joins the loop itself is taken off.
+    let before = before.trim_end();
+    let before = before.strip_suffix("&&").unwrap_or(before);
+    for piece in before.split([';', '\n']) {
+        let piece = piece.trim();
         if piece.is_empty() {
             continue;
         }
@@ -44,6 +48,11 @@ fn plain_assignments(before: &str, construct: &str) -> String {
             return construct.to_owned();
         };
         let name = name.trim();
+        // The shell holds a command's output here, not an earlier literal.
+        if plain_name(name) && kept::is_masked(value) {
+            bound.retain(|(existing, _)| existing != name);
+            continue;
+        }
         if !plain_name(name) || value != value.trim() || !literal_value(value) {
             return construct.to_owned();
         }
