@@ -279,7 +279,7 @@ class GuardDaemonServer:
         ) is not None:
             extra_hosts.append(request_host)
         self._pending_host_retirement = _retire_resident_hosts(self.store.guard_home, extra_hosts, deadline)
-        packs_released = _retire_extension_control_hosts(self.store.guard_home)
+        packs_released = _retire_extension_control_hosts(self.store.guard_home, deadline)
         self._hosts_retired = packs_released and not self._pending_host_retirement
 
     def hook_capacity(self) -> dict[str, Any]:
@@ -353,7 +353,7 @@ def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any], deadline: f
     return pending
 
 
-def _retire_extension_control_hosts(guard_home: Path) -> bool:
+def _retire_extension_control_hosts(guard_home: Path, deadline: float) -> bool:
     """Drop the extension-control service this process kept for ``guard_home``.
 
     A preview pins the pack cache with an open lease file until its service
@@ -364,13 +364,14 @@ def _retire_extension_control_hosts(guard_home: Path) -> bool:
     """
 
     from codex_plugin_scanner.guard import extension_control_host
+    from codex_plugin_scanner.guard.extension_controls.extension_control_prepared import release_all_leases
 
     wanted = os.path.realpath(guard_home)
     with extension_control_host._HOSTS_LOCK:
         hosts = {key: host for key, host in extension_control_host._HOSTS.items() if os.path.realpath(key) == wanted}
     released = True
     for key, host in hosts.items():
-        if host.api.release_prepared_cache_leases() is False:
+        if release_all_leases(host.api, timeout=max(0.0, deadline - time.monotonic())) is False:
             released = False
             continue
         with extension_control_host._HOSTS_LOCK:
