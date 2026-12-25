@@ -187,18 +187,23 @@ fn copy_root(
                 tree.directory(child.clone())?;
                 pending.push(child);
             } else if metadata.is_file() {
-                meter.fits(metadata.len())?;
+                // A name that is left out costs no bytes, whatever its size.
                 let mut single = true;
+                let mut fits = Ok(());
                 let read = source
                     .read_held(&child, meter.bytes_left(), |handle| {
                         single = is_single_link_handle(handle)?;
-                        Ok(single)
+                        if single {
+                            fits = meter.fits(metadata.len());
+                        }
+                        Ok(single && fits.is_ok())
                     })
                     .map_err(|error| meter.weigh(error))?;
                 if !single {
                     left_out.insert(folded(&child));
                     continue;
                 }
+                fits?;
                 let file = read.ok_or(Hold::NotLayerable)?;
                 meter.bytes(file.bytes.len())?;
                 OpenOptions::new()

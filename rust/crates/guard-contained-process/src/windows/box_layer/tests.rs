@@ -122,6 +122,23 @@ fn a_link_or_a_second_name_is_left_out_of_the_copy() {
 }
 
 #[test]
+fn a_second_name_that_is_left_out_costs_no_bytes() {
+    let (bench, outside) = linked_bench("/H");
+    // Written in place, so both names still hold one file.
+    write(outside.path(), "secret.txt", &"x".repeat(4096));
+    let small = || Budget {
+        bytes: 1024,
+        ..Budget::default()
+    };
+    assert_eq!(bench.try_stage(small()).unwrap().left_out(), 1);
+
+    // The same bytes under one name still count.
+    write(bench.live.path(), "large.txt", &"x".repeat(4096));
+    let held = bench.try_stage(small());
+    assert!(matches!(held, Err(Hold::OverBudget(_))));
+}
+
+#[test]
 fn a_name_that_was_left_out_is_never_written() {
     for verb in ["/J", "/H"] {
         for name in ["dir/Link", "dir/LINK", "dir/link/secret.txt"] {
