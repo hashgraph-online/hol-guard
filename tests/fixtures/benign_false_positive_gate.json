@@ -26783,7 +26783,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "cp README.md notes-copy.md; gh pr view 7"
+        "command": "cp README.md notes-second.md; gh pr view 7"
       },
       "cwd": "worktree",
       "expect": "allow"
@@ -26819,7 +26819,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "touch notes-copy.md; ls -la notes-copy.md"
+        "command": "touch notes-touched.md; ls -la notes-touched.md"
       },
       "cwd": "worktree",
       "expect": "allow"

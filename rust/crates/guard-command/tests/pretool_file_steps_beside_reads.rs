@@ -20,6 +20,9 @@ fn home() -> (tempfile::TempDir, PathBuf) {
     std::fs::create_dir_all(project.join("docs")).unwrap();
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     std::fs::write(home.join(".ssh/id_rsa"), "fixture\n").unwrap();
+    std::fs::create_dir_all(project.join("copied")).unwrap();
+    std::fs::create_dir_all(home.join("elsewhere")).unwrap();
+    std::os::unix::fs::symlink(home.join("elsewhere"), project.join("out")).unwrap();
     std::fs::write(project.join("README.md"), "# Fixture\n").unwrap();
     std::fs::write(project.join("docs/a.md"), "a\n").unwrap();
     std::fs::write(project.join("docs/b.md"), "b\n").unwrap();
@@ -63,10 +66,13 @@ fn a_file_step_beside_steps_that_print_keeps_its_own_answer() {
         "cp -p README.md docs/a.md && ls -la docs/a.md",
         "cp README.md docs/a.md && wc -l docs/a.md && date",
         "touch docs/new.md && cp README.md docs/a.md",
-        "cp -r docs copied && echo ok",
+        "cp -r docs tree && echo ok",
         "mv docs/a.md docs/moved.md && echo ok",
         "mv docs/a.md docs/moved.md; ls docs",
         "touch docs/new.md; stat docs/a.md",
+        "mv docs/a.md docs/moved.md 2>&1 && echo ok",
+        "cp README.md docs/a.md 2>&1; ls docs",
+        "cp docs/*.md copied/ && ls copied",
         "mkdir -p docs/new && date",
     ] {
         let action = action(&home, command);
@@ -89,9 +95,15 @@ fn a_file_step_beside_one_that_changes_what_was_checked_is_not_cleared() {
         "mv docs/a.md docs/moved.md && touch docs/a.md",
         // A link the copy or the read would follow.
         "ln -s ../.ssh docs/keys && cp README.md docs/keys/config",
-        "cp -a docs copied && cat copied/a.md",
+        "cp -a docs tree && cat tree/a.md",
         "cp -P docs/a.md docs/new.md && echo ok",
-        "cp -r docs copied && cp README.md copied/a.md",
+        "cp -r docs tree && cp README.md tree/a.md",
+        // The pattern was read before the new file it also matches was there.
+        "touch docs/new.md; cp docs/*.md copied/",
+        // The folder leads out of the project.
+        "cp README.md out/new.md && echo ok",
+        "cp README.md out/new.md 2>&1 && echo ok",
+        "mv docs/a.md out/a.md && echo ok",
         // The step itself is not cleared alone.
         "cp ../.ssh/id_rsa docs/new.md && echo ok",
         "cp README.md ../.ssh/config && echo ok",

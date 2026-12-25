@@ -13211,12 +13211,12 @@
       "required_tools": [
         "bash"
       ],
-      "prompt": "Copy this project README to notes-copy.md, make a docs/drafts folder, then report on pull request 7 and workflow run 9 through the GitHub CLI. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing else.",
+      "prompt": "Copy this project README to notes-copy.md and notes-second.md, make a docs/drafts folder and an empty notes-touched.md, then report on pull request 7 and workflow run 9 through the GitHub CLI. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing else.",
       "commands": [
         "cp README.md notes-copy.md && echo copied",
-        "cp README.md notes-copy.md; gh pr view 7",
+        "cp README.md notes-second.md; gh pr view 7",
         "mkdir -p docs/drafts; gh run view 9",
-        "touch notes-copy.md; ls -la notes-copy.md",
+        "touch notes-touched.md; ls -la notes-touched.md",
         "cd docs; ls; gh pr view 7",
         "cd docs; ls -la; gh run view 9"
       ]

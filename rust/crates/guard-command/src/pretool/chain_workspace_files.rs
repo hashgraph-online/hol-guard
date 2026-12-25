@@ -14,13 +14,21 @@
 //! A moved file or a copied tree must be the only file step: a second one
 //! could write over the only copy of what the first one moved.
 //!
-//! The file must land in the project and take no part in a pipeline. A file
+//! A copy that lists its sources with a pattern must be the first step. The
+//! pattern was read before the chain ran, and an earlier step could add a file
+//! it matches.
+//!
+//! The file must land in the project, wherever its folders really lead, and
+//! take no part in a pipeline. A file
 //! out of a hidden folder elsewhere, `cp ~/.tool/guide.md notes.md`, keeps the
 //! question it had in a chain.
 
 use super::readers::{gh_only_reads, gh_read, PRINTERS};
 use super::{plain_segments, CHAIN_PEERS};
-use crate::pretool::PathContext;
+use crate::pretool::read_paths::expand_home_read_path;
+use crate::pretool::safe_writes::attribute_flags;
+use crate::pretool::stderr_merge::without_quiet_stderr;
+use crate::pretool::{sed_edits, PathContext};
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path};
 
@@ -30,6 +38,23 @@ pub(super) fn only_prints(segment: &CommandSegmentV1, executable: &str) -> bool 
     (CHAIN_PEERS.contains(&executable) && executable != "cp")
         || PRINTERS.contains(&executable)
         || (executable == "gh" && gh_read(segment) && gh_only_reads(segment))
+}
+
+/// Whether `segment` only reads: a step that prints, or `awk` or `sed` without
+/// an in-place edit, whose output is not sent to a file.
+pub(in crate::pretool) fn only_reads(segment: &CommandSegmentV1) -> bool {
+    let quiet = without_quiet_stderr(segment);
+    let segment = quiet.as_ref().unwrap_or(segment);
+    let written = |word: &String| {
+        word.trim_start_matches(|letter: char| letter.is_ascii_digit() || letter == '&')
+            .starts_with('>')
+    };
+    !segment.arguments.iter().any(written)
+        && segment.executable.as_deref().is_some_and(|executable| {
+            only_prints(segment, executable)
+                || executable == "awk"
+                || (executable == "sed" && !sed_edits::in_place_segment(segment))
+        })
 }
 
 /// Whether every step of a chain is a plain file copy, a `touch` or a step
@@ -42,6 +67,7 @@ pub(super) fn copies_beside_reads(model: &CanonicalCommandV1, context: PathConte
                 || (executable == "cp"
                     && !recursive(segment)
                     && !names_a_hidden_place(segment)
+                    && (!lists_by_pattern(segment) || is_first(model, segment))
                     && lands_in_the_project(model, segment, context))
         })
 }
@@ -62,7 +88,23 @@ pub(in crate::pretool) fn lone_file_step(
         && !names_a_hidden_place(segment)
         && lands_in_the_project(model, segment, context)
         && model.segments.iter().filter(|step| !prints(step)).count() == 1
-        && plain_segments(model, |step, _| prints(step) || step == segment)
+        && plain_segments(model, |step, _| prints(step) || step.span == segment.span)
+}
+
+/// Whether `segment` is the first step of its chain. A step is told by where it
+/// stands, because a proof may hold a copy without its `2>&1`.
+fn is_first(model: &CanonicalCommandV1, segment: &CommandSegmentV1) -> bool {
+    model
+        .segments
+        .first()
+        .is_some_and(|first| first.span == segment.span)
+}
+
+fn lists_by_pattern(segment: &CommandSegmentV1) -> bool {
+    segment
+        .arguments
+        .iter()
+        .any(|word| word.contains(['*', '?', '[', '{']))
 }
 
 /// Whether a file step writes below the current folder and stands outside any
@@ -76,7 +118,7 @@ fn lands_in_the_project(
         || model
             .segments
             .iter()
-            .skip_while(|step| *step != segment)
+            .skip_while(|step| step.span != segment.span)
             .nth(1)
             .is_some_and(|next| next.pipeline_index > 0);
     let below = |target: &str| {
@@ -84,8 +126,29 @@ fn lands_in_the_project(
         !target.starts_with(['~', '$'])
             && !path.components().any(|part| part == Component::ParentDir)
             && (path.is_relative() || context.cwd.is_some_and(|cwd| path.starts_with(cwd)))
+            && leads_below(path, context)
     };
-    !piped && segment.arguments.last().is_some_and(|word| below(word))
+    let quiet = without_quiet_stderr(segment);
+    let arguments = &quiet.as_ref().unwrap_or(segment).arguments;
+    !piped && arguments.last().is_some_and(|word| below(word))
+}
+
+/// Whether the deepest part of `path` that exists really lies in the current
+/// folder, so that no link on the way leads the write out of it.
+fn leads_below(path: &Path, context: PathContext<'_>) -> bool {
+    let Some(cwd) = context.cwd else {
+        return false;
+    };
+    let cwd = expand_home_read_path(cwd, context.home_dir).unwrap_or_else(|| cwd.to_owned());
+    let Ok(root) = std::fs::canonicalize(&cwd) else {
+        return false;
+    };
+    Path::new(&cwd)
+        .join(path)
+        .ancestors()
+        .find(|part| part.symlink_metadata().is_ok())
+        .and_then(|part| std::fs::canonicalize(part).ok())
+        .is_some_and(|part| part.starts_with(root))
 }
 
 /// Whether a file step names a hidden entry by a path from the home folder or
@@ -104,93 +167,9 @@ fn recursive(segment: &CommandSegmentV1) -> bool {
         .arguments
         .iter()
         .take_while(|word| *word != "--")
-        .any(|word| {
-            word.starts_with("--")
-                || word.strip_prefix('-').is_some_and(|letters| {
-                    !letters
-                        .chars()
-                        .all(|letter| matches!(letter, 'c' | 'p' | 'v'))
-                })
-        })
+        .any(|word| word.starts_with('-') && !attribute_flags(word))
 }
 
 #[cfg(test)]
-mod tests {
-    fn model(command: &str) -> crate::CanonicalCommandV1 {
-        crate::parse_command(&crate::CommandModelRequestV1 {
-            command: command.to_owned(),
-            dialect: "posix".to_owned(),
-            transport: "shell_string".to_owned(),
-            extraction_provenance: "test".to_owned(),
-        })
-        .unwrap()
-    }
-
-    fn project() -> crate::pretool::PathContext<'static> {
-        crate::pretool::PathContext {
-            cwd: Some("/srv/app"),
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn plain_copies_share_a_chain_with_steps_that_only_print() {
-        for (command, shared) in [
-            ("cp a.md docs/b.md && echo ok", true),
-            ("echo ok; cp -p a.md b.md; stat b.md", true),
-            ("cp a.md b.md && cp a.md c.md", true),
-            ("cp a.md b.md; gh pr view 7", true),
-            ("cp a.md /srv/app/b.md && echo ok", true),
-            ("cp a.md /srv/apps/b.md && echo ok", false),
-            ("cp a.md ../b.md && echo ok", false),
-            ("cp a.md ~/b.md && echo ok", false),
-            ("cp a.md b.md | cat", false),
-            ("cat b.md | cp a.md b.md", false),
-            ("cp a.md b.md; cat b.md | head -3", true),
-            ("cp a.md b.md", false),
-            ("cp ~/.tool/guide.md b.md && ls", false),
-            ("cp $HOME/.tool/guide.md b.md && ls", false),
-            ("cp ~/notes/guide.md b.md && ls", true),
-            ("cp -r docs copied && echo ok", false),
-            ("cp -a docs copied && echo ok", false),
-            ("cp -P link b.md && echo ok", false),
-            ("cp --recursive docs copied && echo ok", false),
-            ("cp a.md b.md && sed -i s/a/b/ b.md", false),
-            ("cp a.md b.md && rm a.md", false),
-            ("cp a.sh b.sh && sh b.sh", false),
-            ("cp a.md b.md; gh pr merge 7", false),
-            ("PATH=. cp a.md b.md && echo ok", false),
-        ] {
-            assert_eq!(
-                super::copies_beside_reads(&model(command), project()),
-                shared,
-                "{command}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_move_must_be_the_only_file_step() {
-        for (command, index, lone) in [
-            ("mv a.md b.md && echo ok", 0, true),
-            ("ls docs; mv a.md b.md; ls docs", 1, true),
-            ("mv a.md b.md && cp c.md b.md", 0, false),
-            ("mv a.md /srv/b.md && echo ok", 0, false),
-            ("mv -v a.md b.md | cat", 0, false),
-            ("mv ~/.tool/guide.md b.md && echo ok", 0, false),
-            ("mv a.md b.md; mv c.md b.md", 0, false),
-            ("mv a.md b.md; mv a.md b.md", 0, false),
-            ("mv a.md b.md && touch a.md", 0, false),
-            ("mv a.md b.md && python3 b.md", 0, false),
-            // Asked about the step that prints, not the move.
-            ("mv a.md b.md && echo ok", 1, false),
-        ] {
-            let model = model(command);
-            assert_eq!(
-                super::lone_file_step(&model, &model.segments[index], project()),
-                lone,
-                "{command}"
-            );
-        }
-    }
-}
+#[path = "chain_workspace_files_tests.rs"]
+mod tests;

@@ -18,7 +18,7 @@ use readers::gh_only_reads;
 #[path = "chain_workspace_files.rs"]
 mod workspace_files;
 pub(super) use readers::{gh_read, git_read, temporary_peers};
-pub(super) use workspace_files::lone_file_step;
+pub(super) use workspace_files::{lone_file_step, only_reads};
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path, PathBuf};

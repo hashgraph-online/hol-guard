@@ -11,7 +11,8 @@
 //! workspace, so a write after a `cd` stays with the narrower rules that bound
 //! it to the session's own workspace.
 
-use super::{cwd, segments_safe_alone};
+use super::segments_safe_alone;
+use crate::pretool::chain_temporary::only_reads;
 use crate::pretool::safe_reads::leading_semicolon_cd;
 use crate::pretool::PathContext;
 use crate::CanonicalCommandV1;
@@ -33,7 +34,7 @@ pub(crate) fn reads_safe_after_leading_cd(
         let offset = model.segments.len() - part.segments.len();
         segments_safe_alone(part, context, environment)
             .into_iter()
-            .filter(|index| !cwd::cwd_effectful_segment(&part.segments[*index]))
+            .filter(|index| only_reads(&part.segments[*index]))
             .map(|index| index + offset)
             .collect()
     };

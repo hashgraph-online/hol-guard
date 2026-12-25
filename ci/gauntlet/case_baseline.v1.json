@@ -7470,7 +7470,13 @@
    },
    "omp-native-file-steps-beside-github-reads": {
     "expectation": "allow",
-    "sha256": "658595d69d824e12769a4acb2268ce53e781d93b6a2d0cf274e0425bf5360240"
+    "sha256": "658595d69d824e12769a4acb2268ce53e781d93b6a2d0cf274e0425bf5360240",
+    "edits": [
+     {
+      "sha256": "ba3ff078ce4d9eaccf8255a72581cb2d505ce49ae2c9f6024a26c9b7a07f5dd9",
+      "reason": "Give each file step its own new file, so the steps can run in any order"
+     }
+    ]
    },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",

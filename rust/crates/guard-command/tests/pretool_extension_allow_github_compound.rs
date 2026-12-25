@@ -65,11 +65,19 @@ fn checkouts(label: &str) -> (PathBuf, FixtureCleanup) {
 fn every_permission(
     state: &str,
 ) -> guard_command::native_command_controls::CompiledNativeCommandControls {
+    permissions(state, |_| true)
+}
+
+fn permissions(
+    state: &str,
+    chosen: impl Fn(&str) -> bool,
+) -> guard_command::native_command_controls::CompiledNativeCommandControls {
     let program = guard_command::native_command_program::packaged_command_program().unwrap();
     let controls: Vec<_> = program
         .extensions
         .iter()
         .flat_map(|extension| extension.permissions.iter())
+        .filter(|permission| chosen(&permission.permission_id))
         .map(|permission| {
             json!({"target_kind":"permission", "target_id":permission.permission_id, "state":state})
         })
@@ -197,5 +205,28 @@ fn a_read_after_a_cd_that_passes_in_one_directory_only_keeps_the_review() {
     ] {
         let result = decide(&root, &project, "omp", &command, &controls);
         assert_ne!(result.decision, "allow", "{command}");
+    }
+}
+
+/// An edit is not a read, even where both directories hold the file.
+#[test]
+fn an_edit_after_a_cd_is_not_counted_as_a_read() {
+    let (root, _cleanup) = checkouts("cd-edit");
+    let controls = permissions("enabled", |id| id.contains("github"));
+    let project = root.join("project");
+    let other = root.join("other");
+    std::fs::write(project.join("tracked.txt"), "fixture\n").unwrap();
+    let action = |step: &str| {
+        let command = format!("cd {}; {step}; {OWN_VIEW}", other.display());
+        decide(&root, &project, "omp", &command, &controls)
+    };
+    let read = action("sed -n 1,2p tracked.txt");
+    assert_eq!(read.decision, "allow", "{}", read.reason_code);
+    for step in [
+        "sed -i.bak s/a/b/ tracked.txt",
+        "sed -n 1,2p tracked.txt > copy.txt",
+        "touch new.txt",
+    ] {
+        assert_ne!(action(step).decision, "allow", "{step}");
     }
 }
