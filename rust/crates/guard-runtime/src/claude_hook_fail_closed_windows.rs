@@ -148,7 +148,9 @@ fn quoted_length(part: &str) -> usize {
 
 /// Ends with 0 when the harness that runs the hook is in Watch: the PowerShell
 /// spelling of `define_watch_check`, `drain_the_input` and `pass_under_watch`.
-/// It holds no double quote or percent sign, which `cmd.exe` would act on.
+/// It holds no double quote or percent sign, which `cmd.exe` would act on. A
+/// machine that keeps PowerShell to its own commands refuses the .NET calls,
+/// so there it reads the files with those commands.
 fn watched_script(folder: &str) -> String {
     let folder = crate::harness_adapter::hook_render::powershell_literal(folder);
     let mut script = format!("$d={folder}; ");
@@ -157,18 +159,24 @@ fn watched_script(folder: &str) -> String {
         r"if ($env:CLAUDECODE -cne '1' -and ($env:CURSOR_VERSION+$env:CURSOR_PROJECT_DIR+",
         r"$env:CURSOR_TRACE_ID+$env:CURSOR_SESSION_ID+$env:CURSOR_TRANSCRIPT_PATH) ",
         r"-match '\S') { $f=$d+'\cursor-watch-v1' }; ",
+        r"$n=$ExecutionContext.SessionState.LanguageMode -ceq 'FullLanguage'; ",
         r"function w { try { $p=$d+'\policy-snapshot-v3.json'; ",
-        r"if (-not [IO.File]::Exists($p)) { return $false }; ",
-        r"$a=@([IO.File]::ReadAllLines($f)[0].Split(' ')); ",
+        r"if ($n) { if (-not [IO.File]::Exists($p)) { return $false }; ",
+        r"$l=[IO.File]::ReadAllLines($f)[0]; ",
+        r"$q=[IO.File]::GetLastWriteTimeUtc($p); $m=[IO.File]::GetLastWriteTimeUtc($f) } ",
+        r"else { if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return $false }; ",
+        r"$l=[string](Get-Content -LiteralPath $f -TotalCount 1 -ErrorAction Stop); ",
+        r"$q=(Get-Item -LiteralPath $p -Force -ErrorAction Stop).LastWriteTimeUtc; ",
+        r"$m=(Get-Item -LiteralPath $f -Force -ErrorAction Stop).LastWriteTimeUtc }; ",
+        r"$a=@($l.Split(' ')); ",
         r"if ($a.Count -ne 2 -or $a[0] -cne 'watch' -or $a[1] -cnotmatch '^[0-9]+$') ",
-        r"{ return $false }; ",
-        r"if ([IO.File]::GetLastWriteTimeUtc($p) -gt [IO.File]::GetLastWriteTimeUtc($f)) ",
-        r"{ return $false }; ",
+        r"{ return $false }; if ($q -gt $m) { return $false }; ",
         r"return ($a[1] -ceq '0' -or ",
-        r"[DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -lt [long]$a[1]) ",
+        r"([datetime]::UtcNow-[datetime]'1970-01-01').TotalSeconds -lt [long]$a[1]) ",
         r"} catch { return $false } }; ",
-        r"$null=[Console]::In.ReadToEnd(); if (w) { exit 0 }; ",
-        r"[Threading.Thread]::Sleep(1000); if (w) { exit 0 }; exit 1",
+        r"if ($n) { $null=[Console]::In.ReadToEnd() } else { $null=@($input) }; ",
+        r"if (w) { exit 0 }; if ($n) { [Threading.Thread]::Sleep(1000) } ",
+        r"else { Start-Sleep 1 }; if (w) { exit 0 }; exit 1",
     ));
     script
 }

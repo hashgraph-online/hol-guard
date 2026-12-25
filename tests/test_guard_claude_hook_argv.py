@@ -20,7 +20,7 @@ from codex_plugin_scanner.guard.claude_hook_entry import (
 from codex_plugin_scanner.guard.diagnostics_bridge import shell_command as _shell_command
 from codex_plugin_scanner.guard.harness_context import HarnessContext
 from tests import harness_ops_support as harness_support
-from tests.claude_guarded_hook import installed_argv
+from tests.claude_guarded_hook import assert_installed
 from tests.native_runtime_stamp import stamp_native_runtime
 
 
@@ -256,7 +256,7 @@ def test_install_uses_exec_argv_for_every_managed_hook_with_hostile_paths(tmp_pa
     assert tool_handlers
     for handler in runtime_handlers:
         event = "PreToolUse" if handler in tool_handlers else "other"
-        assert _handler_argv(handler) == installed_argv(event, expected_runtime_argv, context.guard_home)
+        assert_installed(event, _handler_argv(handler), expected_runtime_argv, context.guard_home)
     assert all("shell" not in handler for handler in [*session_handlers, *runtime_handlers])
     assert tuple(bridge_config["fallback_command"]) == harness_support.claude_argv("hook", context)
     assert f"--workspace={context.workspace_dir}" in bridge_config["fallback_command"]

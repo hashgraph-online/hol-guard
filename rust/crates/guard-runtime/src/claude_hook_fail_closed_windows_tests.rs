@@ -206,6 +206,30 @@ mod live {
     }
 
     #[test]
+    fn a_powershell_kept_to_its_own_commands_reads_the_same_watch_files() {
+        let setup = Setup::new();
+        let folder = setup.home.join("native-runtime");
+        let script = format!(
+            "$ExecutionContext.SessionState.LanguageMode='ConstrainedLanguage'; {}",
+            watched_script(folder.to_str().unwrap())
+        );
+        let ending = |line: &str| {
+            setup.watch("claude-code-watch-v1", line);
+            Command::new(&Programs::find().unwrap().powershell)
+                .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+                .env(CLAUDE.0, CLAUDE.1)
+                .stdin(Stdio::null())
+                .status()
+                .unwrap()
+                .code()
+        };
+        assert_eq!(ending("watch 0\n"), Some(0));
+        for line in ["watch 1\n", "watch\n", "protect 0\n", ""] {
+            assert_eq!(ending(line), Some(1), "{line}");
+        }
+    }
+
+    #[test]
     fn a_program_that_is_being_replaced_is_waited_for() {
         let setup = Setup::new();
         let aside = setup.program.with_extension("next");
