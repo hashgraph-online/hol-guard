@@ -183,7 +183,7 @@ fn inert_command(command: &str) -> bool {
         if *quoted && !word.contains('/') && !is_field_path(word) && spells_a_phrase(word) {
             return false;
         }
-        if *quoted && is_slashed_phrase(word) {
+        if *quoted && (is_slashed_phrase(word) || is_bare_text(word)) {
             return false;
         }
         if word
@@ -199,6 +199,12 @@ fn inert_command(command: &str) -> bool {
         })
         .all(inert_word)
     })
+}
+
+/// Whether a quoted word is letters and digits alone, `'hunter2'`. Nothing in
+/// it says path, format or filter, and `basename 'hunter2'` prints it.
+fn is_bare_text(word: &str) -> bool {
+    word.len() > 1 && word.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 /// Whether a quoted word is a phrase with slashes for blanks,

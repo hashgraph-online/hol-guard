@@ -44,6 +44,7 @@ fn a_value_spelled_inside_a_lookup_is_still_a_credential() {
         format!("TOKEN=$(tool -f '{{{SAMPLE}}}')"),
         "PASSWORD=$(tool --phrase 'correct horse battery staple')".to_owned(),
         "PASSWORD=$(tool 'correct/horse/battery/staple')".to_owned(),
+        "PASSWORD=\"$(basename 'hunter2')\"".to_owned(),
         "PASSWORD=$(echo \"winterharbour\")".to_owned(),
         "PASSWORD=$(printf 'winter-harbour*lantern')".to_owned(),
         "PASSWORD=$(echo \"winter harbour. lantern*\")".to_owned(),
