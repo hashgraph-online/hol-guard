@@ -46,6 +46,8 @@ enum Mode {
     Rewrite,
     /// A list that binds no name keeps each plain `$( … )` as written.
     KeepSubstitutions,
+    /// [`Mode::KeepSubstitutions`], and a `{ list; }` group may assign a name.
+    KeepAssignments,
 }
 
 /// [`body_items`] for a list that binds no name and keeps a plain `$( … )`
@@ -57,6 +59,16 @@ pub(crate) fn body_items_keeping_substitutions<'a>(
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
     body_items_at(text, "", terminators, 0, Mode::KeepSubstitutions)
+}
+
+/// [`body_items_keeping_substitutions`] for a caller that reads every step of
+/// a `{ list; }` group itself, the names it assigns included, as a watch does
+/// in `[ "$s" != "$p" ] && { echo "$s"; p=$s; }`.
+pub(crate) fn body_items_keeping_assignments<'a>(
+    text: &'a str,
+    terminators: &[&'static str],
+) -> Option<CommandList<'a>> {
+    body_items_at(text, "", terminators, 0, Mode::KeepAssignments)
 }
 
 /// [`body_items`] for a caller that writes the marker back as a `$NAME`
@@ -223,9 +235,10 @@ fn body_items_at<'a>(
                 let (inner, _, after) =
                     body_items_at(&text[byte + 1..], name, &["}"], depth + 1, mode)?;
                 if inner.is_empty()
-                    || !inner
-                        .iter()
-                        .all(|(list_item, _)| stages_are_plain(list_item))
+                    || !inner.iter().all(|(list_item, _)| {
+                        stages_are_plain(list_item)
+                            || (mode == Mode::KeepAssignments && !list_item.contains('|'))
+                    })
                 {
                     return None;
                 }
@@ -644,7 +657,9 @@ fn plain_substitution(
     name: &str,
     mode: Mode,
 ) -> Option<String> {
-    if mode == Mode::Rewrite || (name.is_empty() && mode != Mode::KeepSubstitutions) {
+    if mode == Mode::Rewrite
+        || (name.is_empty() && !matches!(mode, Mode::KeepSubstitutions | Mode::KeepAssignments))
+    {
         return None;
     }
     substitution::plain_substitution(chars, i, name)
