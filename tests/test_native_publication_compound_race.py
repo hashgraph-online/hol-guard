@@ -21,13 +21,13 @@ from codex_plugin_scanner.guard.catalog_delivery import (
     lifecycle_store,
 )
 from codex_plugin_scanner.guard.native_policy_snapshot_publisher import NativePolicySnapshotPublisher
-from tests.test_current_publication_refresh import (
+from tests.current_publication_support import (
     commit_initial,
     periodic,
     read,
     workers,
 )
-from tests.test_current_publication_refresh import (
+from tests.current_publication_support import (
     publication as publication,
 )
 

@@ -32,7 +32,8 @@ runs:
           'scripts/ci/zig-requirements.txt' \
           'scripts/ci/native_cache_environment.py' \
           'scripts/refresh_extension_artifacts.py' \
-          'scripts/ci/source_ids.py' >> "$GITHUB_OUTPUT"
+          'scripts/ci/source_ids.py' \
+          'scripts/ci/source_workers.py' >> "$GITHUB_OUTPUT"
     - name: Verify native source identity before cache restore
       shell: bash
       env:

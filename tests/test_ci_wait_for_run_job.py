@@ -24,7 +24,9 @@ def _listing(*jobs: dict[str, object]) -> dict[str, object]:
     return {"jobs": list(jobs)}
 
 
-def _wait(replies: list[object], *, timeout_seconds: float = 2700.0) -> tuple[list[str], float]:
+def _wait(
+    replies: list[object], *, timeout_seconds: float = 2700.0, step: str | None = None
+) -> tuple[list[str], float]:
     """Play the replies in order, repeating the last one, on a fake clock."""
     now = [0.0]
     calls: list[str] = []
@@ -44,6 +46,7 @@ def _wait(replies: list[object], *, timeout_seconds: float = 2700.0) -> tuple[li
         7,
         2,
         _NAME,
+        step=step,
         fetch_json=fetch,
         timeout_seconds=timeout_seconds,
         clock=lambda: now[0],
@@ -97,6 +100,34 @@ def test_any_other_ending_fails_at_once() -> None:
     for conclusion in ("failure", "cancelled", "skipped", "timed_out", None):
         with pytest.raises(waiter.JobWaitError, match=_NAME):
             _wait([_listing(_job("in_progress")), _job("completed", conclusion), AssertionError("polled again")])
+
+
+def _running(step: str, conclusion: str | None, *, job: str = "in_progress") -> dict[str, object]:
+    status = "in_progress" if conclusion is None else "completed"
+    steps = [{"name": "Checkout", "status": "completed", "conclusion": "success"}]
+    steps.append({"name": step, "status": status, "conclusion": conclusion})
+    return dict(_job(job, None if job != "completed" else "failure"), steps=steps)
+
+
+def test_returns_after_one_step_while_the_job_still_runs() -> None:
+    calls, waited = _wait(
+        [_listing(_job("queued")), _running("Upload", None), _running("Upload", "success")], step="Upload"
+    )
+    assert calls == [_LIST + "1", _JOB, _JOB]
+    assert waited == 20
+    # A later failure of the job does not take back what the step uploaded.
+    _wait([_listing(_running("Upload", "success", job="completed"))], step="Upload")
+
+
+def test_a_step_that_cannot_succeed_ends_the_wait_at_once() -> None:
+    for reply in (
+        _running("Upload", "failure"),
+        _running("Upload", "skipped"),
+        _running("Another", "success", job="completed"),
+        _job("completed", "cancelled"),
+    ):
+        with pytest.raises(waiter.JobWaitError, match="Upload"):
+            _wait([_listing(_job("queued")), reply, AssertionError("polled again")], step="Upload")
 
 
 def test_survives_short_api_outages_but_not_a_lasting_one() -> None:

@@ -17,12 +17,14 @@ import tempfile
 import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
+from functools import partial
 from pathlib import Path
 from typing import TypedDict
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.source_dates import dating_supported, descriptor_walk_supported, open_for_date, set_date
+from scripts.ci.source_workers import call_each
 
 RECORD = "source-ids.json"
 RECORD_VERSION = 2
@@ -119,10 +121,6 @@ def _observe_path(root: Path, name: str) -> Observation:
     return info, tuple(ancestors)
 
 
-def _physical_stat(root: Path, name: str) -> os.stat_result:
-    return _observe_path(root, name)[0]
-
-
 def _identity(info: os.stat_result, *, across_open: bool = False) -> tuple[int, ...]:
     # CPython 3.12 Windows lstat aliases creation time to ctime; fstat uses actual change time.
     stamp = getattr(info, "st_birthtime_ns", None) if across_open and os.name == "nt" else info.st_ctime_ns
@@ -203,14 +201,17 @@ def file_ids(root: Path, paths: Sequence[str] = ()) -> dict[str, str]:
             raise SourceIdentityError("unmerged or nonregular indexed source")
         names.add(name)
     names.update(_listed(_git(root, "ls-files", "-z", "--others", *scope)))
-    ids: dict[str, str] = {}
-    for name in sorted(names):
-        try:
-            observed = _observe_path(root, name)
-        except FileNotFoundError:
-            continue
-        ids[name] = _regular_id(root, name, observed)
-    return ids
+    listed = sorted(names)
+    ids = call_each(partial(_present_id, root), [(name,) for name in listed])
+    return {name: content for name, content in zip(listed, ids, strict=True) if content is not None}
+
+
+def _present_id(root: Path, name: str) -> str | None:
+    try:
+        observed = _observe_path(root, name)
+    except FileNotFoundError:
+        return None
+    return _regular_id(root, name, observed)
 
 
 def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
@@ -227,7 +228,7 @@ def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
             base = Path(directory)
             relative = base.relative_to(root).as_posix()
             if relative != ".":
-                if not stat.S_ISDIR(_physical_stat(root, relative).st_mode):
+                if not stat.S_ISDIR(_observe_path(root, relative)[0].st_mode):
                     raise SourceIdentityError("invalid source directory")
                 names.add(relative)
             children[:] = [
@@ -238,7 +239,7 @@ def _directory_names(root: Path, starts: Iterable[Path]) -> set[str]:
             ]
             for child in children:
                 name = (base / child).relative_to(root).as_posix()
-                if not stat.S_ISDIR(_physical_stat(root, name).st_mode):
+                if not stat.S_ISDIR(_observe_path(root, name)[0].st_mode):
                     raise SourceIdentityError("invalid source directory")
     return names
 
@@ -418,15 +419,14 @@ def date_sources(root: Path, profiles: Iterable[Path], *, expected: Mapping[str,
     if any(_attributes(entry["ids"]) != _attributes(ids) for entry in records):
         unchanged.clear()
     # Reject unsafe ancestry and changed types first; on any failure the caller discards all state.
-    observed: dict[str, Observation] = {}
+    dated: list[tuple[str, Observation, float]] = []
     for name in ids:
         observation = _observe_path(root, name)
         info = observation[0]
         if not (stat.S_ISDIR(info.st_mode) or (stat.S_ISREG(info.st_mode) and info.st_nlink == 1)):
             raise SourceIdentityError("source identity changed")
-        observed[name] = observation
-    for name, observation in observed.items():
-        _touch_source(root, name, observation, UNCHANGED if name in unchanged else changed)
+        dated.append((name, observation, UNCHANGED if name in unchanged else changed))
+    call_each(partial(_touch_source, root), dated)
     return len(unchanged)
 
 

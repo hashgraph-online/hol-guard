@@ -103,7 +103,7 @@ def collect_test_items(
 ) -> list[pytest.Item]:
     collector = _NodeCollector(frozenset(root / path for path in ignored))
     # Collection needs assertions, not execution's assertion-message rewriting.
-    arguments = [str(root / "tests"), "--collect-only", "--assert=plain", "-p", "no:terminal"]
+    arguments = [str(root / "tests"), "--collect-only", "--assert=plain", "--capture=no", "-p", "no:terminal"]
     if validate_invariants:
         arguments.append("--validate-test-invariants")
     result = pytest.main(arguments, plugins=[collector])

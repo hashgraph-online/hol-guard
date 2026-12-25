@@ -165,6 +165,10 @@ def _bound_expressions(path: Path) -> list[tuple[int, ast.expr]]:
     """Every expression this module offers the transport as a request bound."""
 
     found: list[tuple[int, ast.expr]] = []
+    # Parsing every module takes seconds, and each run that collects this file
+    # pays for it. A module that never spells the keyword offers no bound.
+    if _BOUND_KEYWORD not in path.read_text(encoding="utf-8"):
+        return found
     for node in ast.walk(_parse(path)):
         if isinstance(node, ast.Call):
             found.extend(

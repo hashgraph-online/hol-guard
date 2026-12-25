@@ -83,9 +83,20 @@ def test_only_ordinary_pull_requests_use_the_linux_wheel() -> None:
     built = [step for step in linux if "portable" in step.get("name", "")]
     downloaded = [step for step in windows if "portable" in step.get("name", "")]
     assert len(built) == 2
-    assert len(downloaded) == 1
-    assert [step["if"] for step in [*built, *downloaded]] == [FAST, "steps.portable-wheel.outcome == 'success'", FAST]
-    assert "dashboard-integration-wheel" in jobs["windows-installed-wheel"]["needs"]
+    assert len(downloaded) == 2
+    uploaded = "steps.portable-wheel.outcome == 'success'"
+    received = f"{FAST} && steps.portable-wait.outcome == 'success'"
+    assert [step["if"] for step in [*built, *downloaded]] == [FAST, uploaded, FAST, received]
+    # Windows waits for the upload itself, so nothing slower may come before it.
+    assert "dashboard-integration-wheel" not in jobs["windows-installed-wheel"]["needs"]
+    names = [step.get("name") for step in linux]
+    pure = names.index("Build the universal wheel")
+    assert [linux.index(step) for step in built] == [pure + 1, pure + 2]
+    assert names.index("Seal the native wheel") == pure + 3
+    wait, download = downloaded
+    assert "python -m scripts.ci.wait_for_run_job dashboard-integration-wheel " in " ".join(wait["run"].split())
+    assert f'--step "{built[1]["name"]}"' in wait["run"]
+    assert built[1]["with"]["name"] == download["with"]["name"]
     # Cached evaluators name another commit, and Windows accepts only its own.
     assert 'if [[ "$SOURCE_SHA" == "$GITHUB_SHA" ]]; then' in built[0]["run"]
     assert 'HOL_GUARD_BUNDLE_SOURCE_SHA="$GITHUB_SHA" uv build --wheel' in built[0]["run"]
@@ -107,7 +118,7 @@ def test_a_lost_linux_wheel_never_blocks_a_job() -> None:
     assert "dashboard-integration-wheel" not in jobs["windows-installed-wheel"]["if"]
     assert "!cancelled()" in jobs["windows-installed-wheel"]["if"]
     shared = [step for step in [*linux, *windows] if "portable" in step.get("name", "")]
-    assert len(shared) == 3
+    assert len(shared) == 4
     assert all(step["continue-on-error"] is True for step in shared)
     # A rerun of the job uploads the wheel again under the same name.
     upload = next(step for step in shared if step.get("with", {}).get("path", "").endswith("none-any.whl"))

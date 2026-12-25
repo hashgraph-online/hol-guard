@@ -47,7 +47,8 @@ runs:
           '.github/actions/ci-job-windows-native-runtime/action.yml' `
           'scripts/ci/native_cache_environment.py' `
           'scripts/refresh_extension_artifacts.py' `
-          'scripts/ci/source_ids.py' >> $env:GITHUB_OUTPUT
+          'scripts/ci/source_ids.py' `
+          'scripts/ci/source_workers.py' >> $env:GITHUB_OUTPUT
         if ($LASTEXITCODE -ne 0) {
           throw "Windows source fingerprint failed"
         }
