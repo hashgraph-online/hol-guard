@@ -85,8 +85,12 @@ class ServiceHunt(SteadyHookHunt):
     def finish(self) -> dict[str, Any]:
         """Also say whether the second hook ran while no service was left that could answer it."""
         # First, while a service that was held still is not yet let go.
-        seen = self._absence.finish()
-        return {**super().finish(), **seen}
+        try:
+            seen = self._absence.finish()
+        finally:
+            # A look that fails must not leave a frozen service held.
+            broken = super().finish()
+        return {**broken, **seen}
 
     def _hold(self) -> None:
         # Guard pauses new starts when replacements freeze as well, and then it stops the next call at
