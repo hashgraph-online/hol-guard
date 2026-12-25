@@ -91,6 +91,11 @@ assert(RECOVERY_HANDOFF_PATH === "/__hol_guard_recovery__", "T06: native handoff
 assert(resolveRecoveryInstructions("desktop-bundled").command === null, "T06/R13: bundled Desktop fallback never invents a global CLI command");
 assert(resolveRecoveryInstructions("cli").command === "hol-guard daemon recovery restart", "T06/R13: CLI fallback uses the supported recovery command");
 
+for (const mode of ["browser-only", "unknown"] as const) {
+  const steps = resolveRecoveryInstructions(mode).steps.join(" ");
+  assert(steps.includes("Restart Guard") && steps.includes("hol-guard daemon recovery restart"), `T06/R13: ${mode} steps name both ways to restart Guard`);
+}
+
 let opened = false;
 const handoff = await openRecoveryView({
   bridge: { ...nativeBridge, openRecovery: () => { opened = true; } },

@@ -86,7 +86,8 @@ for (const width of [1280, 390]) {
       }
       if (path.endsWith("/refresh-job")) {
         const body = route.request().postDataJSON();
-        if (body.operation === "configured-connections") {
+        // The page looks for connections by itself on opening. That never starts this connector.
+        if (body.operation) {
           await route.fulfill({ json: { job_id: "e".repeat(32), cli_id: "inventory:configured", state: "complete", error: null } });
           return;
         }
@@ -186,7 +187,7 @@ for (const width of [1280, 390]) {
     await detail.getByRole("button", { name: "Refresh inventory", exact: true }).click();
     await expect(detail.getByRole("alert")).toContainText(width === 390
       ? "The MCP server did not complete initialization."
-      : "Discovery did not finish. Known tools and choices were kept.");
+      : "The connector scan stopped on an unexpected error. Known tools and choices were kept. Choose Refresh inventory again");
     await expect(read.getByRole("radio", { name: "Allow", exact: true })).toHaveAttribute("aria-checked", "true");
     await detail.getByRole("button", { name: "Refresh inventory", exact: true }).click();
     await detail.getByRole("button", { name: "Cancel refresh", exact: true }).click();
