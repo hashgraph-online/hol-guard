@@ -491,6 +491,10 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane_hook_state.py",
+        "reason": "Count the full versioned direct-hook fact transport and its retained previous-runtime projection. The current Rust publisher normalizes optional observations; Python bounds framing and preserves old wire compatibility before dispatch. No policy or receipt authority is excluded."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py",
         "reason": "Count the bounded native policy trust-bundle page transport in full. It reassembles byte pages against a native snapshot correlation digest and returns decoded JSON only after binding; signature, trust and policy decisions remain with the existing authority. No runtime behavior is excluded."
       },
