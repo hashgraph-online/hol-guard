@@ -21,6 +21,7 @@ fn all_facts() -> BTreeMap<Fact, Value> {
         (Fact::PageScriptHashes, json!([digest(3), digest(4)])),
         (Fact::DownloadSha256, json!(digest(5))),
         (Fact::GuardVersion, json!("3.61.0")),
+        (Fact::AskedLine, json!("Buy the blue shoes")),
     ])
 }
 
@@ -31,7 +32,7 @@ fn declaring(capability: Cap, body: Vec<(&str, Fact)>) -> CompiledProviderIntegr
 }
 
 fn opted_in_rig() -> Rig {
-    rig_with(vec![Fact::TargetPathPrefix], true)
+    rig_with(vec![Fact::TargetPathPrefix, Fact::AskedLine], true)
 }
 
 fn run(
@@ -118,6 +119,13 @@ fn every_capability_sends_each_declared_fact_and_no_other() {
             let transport = fake();
             transport.script_json(PATH, 200, r#"{"verdict":"clean"}"#);
             let report = run(&mut rig, &transport, &manifest, capability, &facts);
+            if !capability.may_receive(fact) {
+                assert!(
+                    matches!(&report, LookupReport::NotSent(NotSent::FactRefused(refused)) if *refused == fact),
+                    "{label}: {report:?}"
+                );
+                continue;
+            }
             assert!(
                 matches!(report, LookupReport::Answered { .. }),
                 "{label}: {report:?}"
@@ -133,10 +141,15 @@ fn every_capability_sends_each_declared_fact_and_no_other() {
 fn every_capability_sends_a_full_declared_set_under_its_own_field_names() {
     let facts = all_facts();
     let fields = [
-        "origin", "group", "prefix", "verb", "intent", "scripts", "download", "client",
+        "origin", "group", "prefix", "verb", "intent", "scripts", "download", "client", "asked",
     ];
     for capability in Cap::ALL {
-        let body = fields.iter().copied().zip(Fact::ALL).collect();
+        let body = fields
+            .iter()
+            .copied()
+            .zip(Fact::ALL)
+            .filter(|(_, fact)| capability.may_receive(*fact))
+            .collect();
         let manifest = declaring(capability, body);
         let mut rig = opted_in_rig();
         let transport = fake();

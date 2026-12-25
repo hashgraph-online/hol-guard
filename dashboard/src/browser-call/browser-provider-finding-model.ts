@@ -36,6 +36,7 @@ const CAPABILITY_TEXT: Record<string, string> = {
   "browser.page-data-risk": "Page data risk",
   "browser.download-reputation": "Download reputation",
   "browser.site-policy": "Site policy",
+  "browser.action-check": "Action check",
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -8,11 +8,22 @@ use super::*;
 fn a_braced_assignment_beside_a_null_redirect_is_never_an_evaluation_failure() {
     let (home, project) = verified_context();
     let binding = binding_with_layers(serde_json::json!([]));
-    for command in [
-        r#"for t in A; do id=${t%%:*}; echo "$id" >/dev/null; done"#,
-        r#"t=v1:x; id=${t}; git log "$id" >/dev/null"#,
-        r#"for t in av1; do id=${t#a}; git log "$id" 2>/dev/null; done"#,
-        r#"for t in A; do id=${t%%:*}; gh pr view "$id" >/dev/null; done"#,
+    // A loop that spells its words is judged as the passes it runs: both the
+    // print and the read run on their own. The others need the repository.
+    for (command, expected) in [
+        (
+            r#"for t in A; do id=${t%%:*}; echo "$id" >/dev/null; done"#,
+            "allow",
+        ),
+        (r#"t=v1:x; id=${t}; git log "$id" >/dev/null"#, "review"),
+        (
+            r#"for t in av1; do id=${t#a}; git log "$id" 2>/dev/null; done"#,
+            "review",
+        ),
+        (
+            r#"for t in A; do id=${t%%:*}; gh pr view "$id" >/dev/null; done"#,
+            "allow",
+        ),
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
         let detail = result
@@ -23,10 +34,10 @@ fn a_braced_assignment_beside_a_null_redirect_is_never_an_evaluation_failure() {
             result.reason_code, "native_command_extension_evaluation_failed",
             "{command}: {detail:?}"
         );
-        // The fix restores the review the same loop gets without the
-        // redirect. It never turns that review into an allow.
+        // The redirect never changes the answer the same command gets
+        // without it.
         assert_eq!(
-            result.minimum_action, "review",
+            result.minimum_action, expected,
             "{command}: {}",
             result.reason_code
         );

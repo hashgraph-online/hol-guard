@@ -125,6 +125,10 @@ impl BrowserPage {
         self.covering = coverage;
     }
 
+    pub(crate) fn relayed(&self) -> bool {
+        self.covering != Coverage::None
+    }
+
     /// The driver package this server runs when Guard started its browser.
     pub(crate) fn started_package(&self) -> Option<&'static str> {
         match self.covering {

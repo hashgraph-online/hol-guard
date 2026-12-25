@@ -3,7 +3,10 @@
 use guard_command::local_supply_chain::VALID_RISK_ACTION_KEYS;
 
 use crate::guard_config_harness::canonical_harness_id;
-use crate::guard_config_load::BROWSER_ASK_CAP_MAX;
+use crate::guard_config_load::{
+    listed_site, BLOCKED_SITES, BROWSER_ASK_CAP_MAX, BROWSER_TEAM_FLAGS, BROWSER_TEAM_LISTS,
+    BROWSER_TEAM_SITES_MAX,
+};
 use crate::guard_config_update_value::{
     from_toml_table, py_json_eq_int, py_json_repr, py_strip, set, Table, Tv,
 };
@@ -98,6 +101,34 @@ fn int(value: &PyVal, maximum: i64, message: &str) -> Result<Tv, String> {
         .ok_or_else(|| invalid(message))
 }
 
+/// A list of sites for one of the browser team keys, each reduced to its host.
+fn browser_sites(key: &str, value: &PyVal) -> Result<Tv, String> {
+    let PyVal::List(entries) = value else {
+        return Err(invalid(&format!("{key} must be a list of sites.")));
+    };
+    let mut sites: Vec<Tv> = Vec::new();
+    for entry in entries {
+        let PyVal::Str(entry) = entry else {
+            return Err(invalid(&format!("{key} must be a list of sites.")));
+        };
+        let site = listed_site(key, entry).map(Tv::Str).ok_or_else(|| {
+            invalid(&format!(
+                "{key} takes one site per entry, such as docs.example.com."
+            ))
+        })?;
+        if !sites.contains(&site) {
+            sites.push(site);
+        }
+    }
+    // The loader never cuts a block list short, so the settings page can send back a longer one.
+    if key != BLOCKED_SITES && sites.len() > BROWSER_TEAM_SITES_MAX {
+        return Err(invalid(&format!(
+            "{key} can hold at most {BROWSER_TEAM_SITES_MAX} sites."
+        )));
+    }
+    Ok(Tv::List(sites))
+}
+
 /// `_coerce_editable_setting`.
 pub(crate) fn coerce_editable(key: &str, value: &PyVal) -> Result<Tv, String> {
     match key {
@@ -184,6 +215,10 @@ pub(crate) fn coerce_editable(key: &str, value: &PyVal) -> Result<Tv, String> {
             Tv::Int(0) => Err(invalid("The browser ask limit must be between 1 and 100.")),
             cap => Ok(cap),
         }),
+        key if BROWSER_TEAM_FLAGS.iter().any(|(flag, _)| *flag == key) => {
+            flag(value, &format!("{key} must be true or false."))
+        }
+        key if BROWSER_TEAM_LISTS.contains(&key) => browser_sites(key, value),
         "approval_browser_immediate_severity" => one_of(
             value,
             &["info", "low", "medium", "high", "critical"],

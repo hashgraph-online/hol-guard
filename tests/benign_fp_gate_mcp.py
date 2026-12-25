@@ -48,6 +48,7 @@ from tests.benign_fp_gate_browser import (
     unwired_state,
     validate_browser_fields,
 )
+from tests.benign_fp_gate_browser_team import team_key_set
 from tests.benign_fp_gate_mcp_servers import TOOLS, server_command
 from tests.benign_fp_gate_provider import lead_failures, provider_leads, provider_seeded, without_lead_rows
 
@@ -410,7 +411,12 @@ def replay(
     command = _relay_command(case, fixture)
     before = row_counts(store)
     regenerate = partial(_republish, worker)
-    with start_page(fixture.home, case.page), site_grant_cleared(case, store, regenerate), provider_seeded(case, store):
+    with (
+        team_key_set(case.state, store.guard_home),
+        start_page(fixture.home, case.page),
+        site_grant_cleared(case, store, regenerate),
+        provider_seeded(case, store),
+    ):
         seed, before = seed_call(
             case,
             store,

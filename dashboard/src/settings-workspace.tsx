@@ -94,7 +94,7 @@ import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./set
 import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/settings-ia";
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
-import { BrowserSettings } from "./settings/browser-settings";
+import { BrowserSettings, type BrowserRuleKey } from "./settings/browser-settings";
 import { wholeNumber } from "./settings/whole-number";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
@@ -730,6 +730,11 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     },
     [],
   );
+
+  const handleBrowserRuleChange = useCallback((key: BrowserRuleKey, value: boolean) => {
+    setDraft((settings) => settings === null ? settings : { ...settings, [key]: value });
+    setSaveError(null);
+  }, []);
 
   const handleModeChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const nextMode = event.target.value as GuardSettings["mode"];
@@ -2001,6 +2006,11 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
               value: draft.browser_ask_cap,
               locked: lockedSetting(draft, "browser_ask_cap"),
               onChange: handleNumberChange("browser_ask_cap"),
+            }}
+            rules={{
+              values: draft,
+              locked: (key) => lockedSetting(draft, key),
+              onChange: handleBrowserRuleChange,
             }}
           />
         )}

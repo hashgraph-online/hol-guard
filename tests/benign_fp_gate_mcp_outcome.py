@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 from ci.gauntlet.approval_rows import CONNECTOR_GROUP_ID
 from codex_plugin_scanner.guard.blocked_request_mode import SAFE_ALTERNATIVE_GUIDANCE
 from tests.benign_fp_gate_browser import PENDING_SAME_CALL
+from tests.benign_fp_gate_browser_team import TEAM_SITE_BLOCKED
 
 if TYPE_CHECKING:
     from tests.benign_fp_gate_mcp import McpCase
@@ -39,11 +40,11 @@ def mcp_failure(case: McpCase, response: dict[str, Any], rows: list[dict[str, An
     is_setup = data.get("guardReasonCode") == RUNTIME_TOOL_CALL_CONNECTOR_SETUP_REQUIRED
     groups = [CONNECTOR_GROUP_ID.fullmatch(str(row["queue_group_id"])) for row in rows]
     if case.expect == "block":
-        if case.state == "site-blocked":  # a saved site block forwards nothing, offers no approval
+        if case.state in {"site-blocked", TEAM_SITE_BLOCKED}:  # a site block forwards nothing, offers no approval
             held = data.get("approvalRequests") or any(row.get("allow_scopes") for row in rows)
             forwarded = data.get("transportOutcome") not in (None, "not-forwarded")
             if held or forwarded or data.get("guardPolicyAction") != "block":
-                return f"expected the saved site block to stop the call, got {error} {rows}"
+                return f"expected the site block to stop the call, got {error} {rows}"
             return None
         # A baseline row for a call main answers with a policy block: never forwarded, not held as
         # setup, and the agent is told not to retry while one per-call review row is still queued.

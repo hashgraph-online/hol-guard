@@ -7,7 +7,7 @@
 //! HOME is the declared home. A conditional or polling loop opens as the
 //! steps written inside it.
 
-use super::inert;
+use super::{inert, lex};
 use crate::pretool::PathContext;
 
 /// `command` unrolled, with its value producers projected; `None` when no loop
@@ -23,5 +23,11 @@ pub(super) fn project(
         .or_else(|| crate::pretool::for_loop_unroll::unroll_at(command, home))
         .or_else(|| crate::pretool::control_flow_chain::flattened_poll(&masked))
         .or_else(|| crate::pretool::for_loop_glob_words::unrolled(command, context, home))?;
-    inert::project(&unrolled, allowed)
+    // A name the body sets to a plain word is dropped later, once every read
+    // of it is written out. A list that still holds a substitution is one
+    // whose producer was refused, so it stays closed.
+    inert::project(&unrolled, allowed).or_else(|| {
+        (lex::sets_a_name(&unrolled) && !unrolled.contains("$(") && !unrolled.contains('`'))
+            .then_some(unrolled)
+    })
 }

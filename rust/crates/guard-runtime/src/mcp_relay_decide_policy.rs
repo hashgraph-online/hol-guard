@@ -21,6 +21,15 @@ use serde_json::{json, Value};
 const MAX_POLICY_ROUNDS: usize = 32;
 const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 
+/// What the relay knows of the browser one call drives.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Browser<'a> {
+    /// How the call stands when it types saved secrets.
+    pub(super) fill: Option<&'a crate::browser_fill::Fill>,
+    /// Guard's protocol relay covers the browser.
+    pub(super) relayed: bool,
+}
+
 /// Run the tool policy, answering each saved lookup it names from the store:
 /// the saved rows when there are any, the empty store's answer otherwise.
 /// Each round replays the pass over the same subject, so the parts no
@@ -45,10 +54,12 @@ pub(super) fn run_policy(
     catalog: &crate::contributed_mcp_decision_op::Catalog<'_>,
     page_url: Option<&str>,
     page_script_hashes: &[String],
-    fill: Option<&crate::browser_fill::Fill>,
+    browser: Browser<'_>,
 ) -> Result<(Decision, Option<NoiseCall>, Option<Use>), &'static str> {
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
-    let memo = PassMemo::with_catalog(subject, catalog).with_fill(fill);
+    let memo = PassMemo::with_catalog(subject, catalog)
+        .with_fill(browser.fill)
+        .with_relayed(browser.relayed);
     for _ in 0..MAX_POLICY_ROUNDS {
         memo.reset_noise();
         let ctx = Ctx {
@@ -185,17 +196,33 @@ mod tests {
             controls: None,
         };
         assert_eq!(
-            super::run_policy(&subject, None, None, &active, None, &[], None)
-                .unwrap()
-                .0
-                .to_value()["action"],
+            super::run_policy(
+                &subject,
+                None,
+                None,
+                &active,
+                None,
+                &[],
+                super::Browser::default()
+            )
+            .unwrap()
+            .0
+            .to_value()["action"],
             "block"
         );
         assert_ne!(
-            super::run_policy(&subject, None, None, &inactive, None, &[], None)
-                .unwrap()
-                .0
-                .to_value()["action"],
+            super::run_policy(
+                &subject,
+                None,
+                None,
+                &inactive,
+                None,
+                &[],
+                super::Browser::default()
+            )
+            .unwrap()
+            .0
+            .to_value()["action"],
             "block"
         );
     }

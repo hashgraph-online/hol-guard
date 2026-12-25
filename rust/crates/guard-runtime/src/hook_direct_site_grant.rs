@@ -51,6 +51,8 @@ pub(crate) struct SiteSelectors {
     /// The call names no page, and Guard's own relay decides it with the page it confirms
     /// ([`relay::relay_decides`]).
     pub(crate) relay: bool,
+    /// A settings list names the call's site, so it needs no grant (`browser_team_policy.rs`).
+    pub(crate) listed: bool,
     /// The page a navigation opens, remembered once a site grant allows it ([`page`]).
     pub(crate) page: Option<page::Page>,
     /// The harness session handed to Guard's relay once a site grant allows the call
@@ -176,6 +178,14 @@ pub(crate) fn site_selectors(
         grant = site_grant_selectors(scoped, &risks);
     }
     let target = scoped.as_ref().unwrap_or(&intent);
+    // The page the session opened may be on a site the settings block since then. No grant answers
+    // that call: it keeps its review, or the relay refuses it.
+    if target
+        .as_object()
+        .is_some_and(|target| crate::browser_team_hook::site_blocked(guard_home, target))
+    {
+        grant.clear();
+    }
     let text = |key| target.get(key).and_then(Value::as_str);
     let deny = if grant.is_empty() {
         Vec::new()
@@ -199,10 +209,15 @@ pub(crate) fn site_selectors(
     } else {
         (None, None)
     };
+    let listed = !grant.is_empty()
+        && target
+            .as_object()
+            .is_some_and(|target| crate::browser_team_hook::listed(guard_home, target, &risks));
     SiteSelectors {
         deny,
         grant,
         relay,
+        listed,
         page,
         handoff,
     }
@@ -227,6 +242,14 @@ pub(crate) fn granted(result: &Object) -> Object {
     allowed
 }
 
+/// `result` allowed by a list in the settings.
+pub(crate) fn granted_by_list(result: &Object) -> Object {
+    let mut allowed = granted(result);
+    let reason = crate::browser_team_policy::LISTED;
+    allowed.insert("reason".to_owned(), json!(reason));
+    allowed
+}
+
 /// The accepted response when a site grant covers the call, or `None`.
 pub(super) fn answer(
     context: &Context<'_>,
@@ -242,6 +265,12 @@ pub(super) fn answer(
     }
     if denied(context, connection, &selectors.deny)? {
         return Ok(None);
+    }
+    if selectors.listed {
+        selectors.remember_grant();
+        return render(context.harness, &granted_by_list(result), "accepted")
+            .map(Some)
+            .ok_or(HookDirectDefer::SavedDecision);
     }
     // A grant the same agent was given for this site on another route counts too (BPN-T059).
     let elsewhere =
