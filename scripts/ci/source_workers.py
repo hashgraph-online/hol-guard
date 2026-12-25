@@ -34,13 +34,19 @@ def _call_each(work: Callable[..., Result], calls: Sequence[tuple[Any, ...]]) ->
     return list(starmap(work, calls))
 
 
-def call_each(work: Callable[..., Result], calls: Sequence[tuple[Any, ...]]) -> list[Result]:
+def call_each(
+    work: Callable[..., Result],
+    calls: Sequence[tuple[Any, ...]],
+    *,
+    renew: Callable[[], Sequence[tuple[Any, ...]]] | None = None,
+) -> list[Result]:
     """Return ``work(*call)`` for every call, in order.
 
     Large batches run in other processes, so ``work`` has to be picklable. The
     first error it raises is raised here. A worker that dies says nothing about
-    the files, so this process then makes every call again. ``work`` must accept
-    that or raise an error.
+    the files, so this process then makes every call again. Work that changes
+    what its calls describe needs ``renew``, which returns the calls to make
+    after such a loss. No worker is left running by then.
     """
     workers = worker_count(len(calls))
     if workers == 1:
@@ -51,4 +57,4 @@ def call_each(work: Callable[..., Result], calls: Sequence[tuple[Any, ...]]) -> 
         with ProcessPoolExecutor(max_workers=workers) as pool:
             return list(chain.from_iterable(pool.map(partial(_call_each, work), parts)))
     except BrokenProcessPool:
-        return _call_each(work, calls)
+        return _call_each(work, calls if renew is None else renew())

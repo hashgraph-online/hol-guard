@@ -39,6 +39,19 @@ def _die_in_a_worker(parent: int, number: int) -> int:
     return number
 
 
+def _date_then_die(
+    parent: int, change: str, root: Path, name: str, observed: source_ids.Observation, date: float
+) -> None:
+    _DATE(root, name, observed, date)
+    if os.getpid() != parent and name == "d/f7":
+        if change:
+            (root / change).write_text("changed", encoding="utf-8")
+        os.kill(os.getpid(), signal.SIGTERM)
+
+
+_DATE = source_ids._touch_source
+
+
 def _share_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(source_workers, "SMALLEST_SHARED", 1)
     monkeypatch.setattr(source_workers.os, "cpu_count", lambda: 3)
@@ -73,6 +86,30 @@ def test_a_dead_worker_leaves_the_work_to_this_process(monkeypatch: pytest.Monke
     _share_everything(monkeypatch)
     calls = [(number,) for number in range(20)]
     assert source_workers.call_each(partial(_die_in_a_worker, os.getpid()), calls) == list(range(20))
+
+
+def test_a_worker_lost_while_dating_keeps_the_saved_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if os.name == "nt":
+        pytest.skip("ends the worker with a POSIX signal")
+    for change in ("", "d/f3"):
+        root = (tmp_path / f"checkout{change[2:]}").resolve()
+        (root / "d").mkdir(parents=True)
+        for number in range(40):
+            (root / f"d/f{number}").write_text(str(number), encoding="utf-8")
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        profile = root / "rust/target/debug"
+        (profile / ".fingerprint").mkdir(parents=True)
+        source_ids.record(root, profile)
+        with monkeypatch.context() as patch:
+            _share_everything(patch)
+            patch.setattr(source_ids, "_touch_source", partial(_date_then_die, os.getpid(), change))
+            if change:
+                with pytest.raises(source_ids.SourceIdentityError, match="source changed before dating"):
+                    source_ids.date_sources(root, [profile])
+                continue
+            assert source_ids.date_sources(root, [profile]) >= 41
+        assert {path.stat().st_mtime for path in (root / "d").iterdir()} == {source_ids.UNCHANGED}
 
 
 def test_small_batches_start_no_process(monkeypatch: pytest.MonkeyPatch) -> None:
