@@ -186,17 +186,17 @@ def evaluate_command(
         raise NativeCommandExtensionEvidenceError(error.code) from error
     if payload is None:
         raise NativeCommandExtensionEvidenceError(_UNAVAILABLE)
-    return _project_payload(payload, canonical_command, snapshot, registry or BUILT_IN_COMMAND_EXTENSION_REGISTRY)
+    return _project_payload(payload, canonical_command, snapshot, registry)
 
 
 def _project_payload(
     payload: _Obj,
     command: CanonicalCommand,
     snapshot: ExtensionControlRuntimeSnapshot,
-    registry: CommandSafetyExtensionRegistry,
+    registry: CommandSafetyExtensionRegistry | None = None,
 ) -> CompositeCommandEvaluation:
     try:
-        return _project(payload, command, snapshot, registry)
+        return _project(payload, command, snapshot, registry or BUILT_IN_COMMAND_EXTENSION_REGISTRY)
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise NativeCommandEffectMalformedError("command_effect payload failed projection") from error
 

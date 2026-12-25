@@ -163,3 +163,18 @@ def test_inspection_names_extensions_from_the_catalog_it_was_given(
             _COMMAND, cwd=tmp_path, home_dir=tmp_path, guard_home=tmp_path, registry=delivered
         )
     assert seen == [delivered, delivered]
+
+
+def test_a_settings_change_in_progress_is_not_read_as_a_mixed_state() -> None:
+    """The catalog and its snapshot are swapped one after the other."""
+
+    before = SimpleNamespace(catalog_digest="before")
+    after = SimpleNamespace(catalog_digest="after")
+    reads = iter([(before, after), (before, after), (after, after)])
+    assert test_api.matching_controls(lambda: next(reads)) == (after, after)
+
+
+def test_a_mixed_state_that_never_settles_still_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(test_api, "_MATCH_WAIT_SECONDS", 0.02)
+    mixed = (SimpleNamespace(catalog_digest="before"), SimpleNamespace(catalog_digest="after"))
+    assert test_api.matching_controls(lambda: mixed) == mixed
