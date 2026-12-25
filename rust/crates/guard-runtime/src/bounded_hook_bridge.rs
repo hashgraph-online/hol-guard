@@ -47,6 +47,8 @@ pub(crate) use input::read_hook_input as read_hook_input_bounded;
 mod daemon;
 #[path = "bounded_hook_bridge_devin.rs"]
 mod devin;
+#[path = "bounded_hook_bridge_edits.rs"]
+mod edits;
 #[path = "bounded_hook_bridge_hint.rs"]
 mod hint;
 #[path = "bounded_hook_bridge_pause.rs"]
@@ -457,7 +459,7 @@ fn dispatch(python_argv: &[String], started: Instant) -> i32 {
     let Some(deadline) = started.checked_add(config.timeout) else {
         return fail(&config.harness, DEFAULT_EVENT, false);
     };
-    let Input::Read(raw) = read_hook_input(deadline) else {
+    let Input::Read(raw) = edits::read(&config.harness, deadline) else {
         return fail(&config.harness, DEFAULT_EVENT, false);
     };
     emit(
