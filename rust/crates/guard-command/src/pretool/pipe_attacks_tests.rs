@@ -12,9 +12,10 @@ fn request(command: &str) -> CommandModelRequestV1 {
 }
 
 fn decision(command: &str) -> (String, String, String) {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .canonicalize()
-        .unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(std::path::Path::new(env!(
+        "CARGO_MANIFEST_DIR"
+    )))
+    .unwrap();
     let root = root.to_str().unwrap();
     let decision =
         super::super::evaluate_pre_tool_with_context(&request(command), Some(root), Some(root))

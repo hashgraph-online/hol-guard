@@ -480,7 +480,11 @@ fn a_stream_duplication_is_not_an_operand() {
         ("2>&1 deploy --list '2>&1'", vec![]),
         ("2>&1 deploy --list 2>&1", vec![0]),
         ("deploy --list '\n'", vec![]),
-        ("deploy --li\\\nst", vec![0]),
+        // Windows keeps the backslash as text, so this is no flag there.
+        (
+            "deploy --li\\\nst",
+            if cfg!(windows) { vec![] } else { vec![0] },
+        ),
         ("deploy --list app 2>&1", vec![]),
         ("deploy --list 1", vec![]),
         ("deploy 2>&1", vec![]),

@@ -121,9 +121,10 @@ fn a_recovery_command_keeps_its_answer() {
                 let refused = (NOT_READY, answer.clone());
                 unless_watched(&home.path, harness, &call, refused)
             };
+            let elsewhere = crate::test_paths::absolute("/somewhere/else/bin/hol-guard");
             for command in [
                 "hol-guard daemon repair",
-                "/somewhere/else/bin/hol-guard daemon repair",
+                &format!("{elsewhere} daemon repair"),
             ] {
                 assert_eq!(reply(command), answer, "{harness} {command}");
             }
