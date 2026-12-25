@@ -394,6 +394,7 @@ fn a_wrapper_and_an_alias_get_the_same_class() {
         .arg(&script)
         .args(&args)
         .env_clear()
+        .envs(std::env::var_os("SystemRoot").map(|folder| ("SystemRoot", folder)))
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &fixture.home)
         .env("GIT_CONFIG_NOSYSTEM", "1")
