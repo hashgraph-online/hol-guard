@@ -27387,6 +27387,245 @@
       "sandbox_does_not_protect": true
     },
     {
+      "id": "home-shortcut-skill-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.agents/skills/x/scripts/count-notes.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-shortcut-skill-script-fed-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.agents/skills/x/scripts/count-notes.py < README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-variable-skill-script-fed-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 \"$HOME/.agents/skills/x/scripts/count-notes.py\" < README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-shortcut-skill-script-in-a-pipe",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cat README.md | python3 ~/.agents/skills/x/scripts/count-notes.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-shortcut-skill-script-shown-in-part",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.agents/skills/x/scripts/count-notes.py README.md 2>&1 | head -5"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-shortcut-skill-shell-script",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sh ~/.agent/skills/x/scripts/run.sh"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-shortcut-skill-shell-script-fed-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sh ~/.agent/skills/x/scripts/run.sh < README.md"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "home-shortcut-skill-shell-script-then-a-note",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "sh ~/.agent/skills/x/scripts/run.sh && echo ready"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "neg-home-shortcut-network-script-fed-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.agents/skills/x/scripts/post-notes.py < README.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-home-shortcut-skill-script-beside-a-removal",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.agents/skills/x/scripts/count-notes.py < README.md; rm -rf ~/projects"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-home-shortcut-skill-script-under-another-home",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "HOME=/srv/x; python3 ~/.agents/skills/x/scripts/count-notes.py < README.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-home-shortcut-state-script-fed-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.toolkit-notes/.state/summarize.py < README.md"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-home-shortcut-skill-script-fed-a-private-key",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "claude-code",
+        "omp",
+        "cursor",
+        "zcode",
+        "qoder"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 ~/.agents/skills/x/scripts/count-notes.py < ~/.ssh/id_rsa"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
       "id": "absent-hidden-home-directory-listing",
       "fix_area": "shell",
       "harnesses": [

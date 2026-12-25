@@ -306,6 +306,7 @@ pub mod pretool_home_layout_reads;
 pub mod pretool_home_listing_glob;
 pub mod pretool_home_program_metadata;
 pub mod pretool_home_redirect_reason;
+pub mod pretool_home_script_spelling;
 pub mod pretool_home_tool_find_reads;
 pub mod pretool_home_variable_directory_targets;
 pub mod pretool_home_variable_reads;

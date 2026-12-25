@@ -879,6 +879,7 @@
       "src/pretool/home_checkout_file.rs",
       "src/pretool/home_hidden_listing.rs",
       "src/pretool/home_program_metadata.rs",
+      "src/pretool/home_script_spelling.rs",
       "src/pretool/hooks_path_writes.rs",
       "src/pretool/http_reads.rs",
       "src/pretool/in_process_scope.rs",

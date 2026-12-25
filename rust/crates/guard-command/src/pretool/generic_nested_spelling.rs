@@ -7,21 +7,26 @@
 //! never when a rule that matched the issued text did not match the full one.
 
 use crate::native_command_controls::CompiledNativeCommandControls;
-use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
+use crate::pretool::workspace_contained::{entry, mark_contained, OUTSIDE_ROOTS_REASON, REASON};
 use crate::pretool::{PathContext, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
 use guard_contracts::{NativeCommandObservationsV1, PreToolResultV1};
 use serde_json::Value;
 
 /// The review a command receives when its check ran out of time.
 const TIMED_OUT: &str = "native_command_extension_evaluation_timed_out";
+/// The review of a command no rule says more about.
+const PLAIN_REVIEW: &str = "native_command_review_required";
 /// The floor under a Git command whose helpers are not proven off. The sandbox
 /// contains them, whatever the floor's strength.
 const GIT_FLOOR: &str = "native_git_execution_context_review";
 
-/// The last step of the launch's projection: `text` with its project spelled
-/// in full.
+/// The last step of the launch's projection: `text` with the script it runs
+/// from the home folder, and then its project, spelled in full.
 pub(super) fn in_full(text: &str, context: PathContext<'_>) -> Option<String> {
-    crate::pretool::nested_spelling::in_full(text, context.cwd?, context.home_dir?)
+    let home = context.home_dir?;
+    let script = crate::pretool::home_script_spelling::in_full(text, home);
+    let text = script.as_deref().unwrap_or(text);
+    crate::pretool::nested_spelling::in_full(text, context.cwd?, home).or(script)
 }
 
 /// What the launch runs for `command`, when that spells a project in full,
@@ -35,10 +40,10 @@ fn projected(command: &str, context: PathContext<'_>) -> Option<(String, String)
 
 /// Whether the shell reads the folders in `command`, and in `before`, where
 /// the full spelling puts them. A bare `cd app` follows `CDPATH` first, and
-/// `~` is the shell's own home folder, which may not be the one Guard knows.
+/// `~` and `$HOME` are the shell's own home folder, which may not be the one Guard knows.
 fn read_where_spelled(command: &str, before: &str, context: PathContext<'_>) -> bool {
-    let tilde = command.contains('~') || before.contains('~');
-    (context.shell_home_matches || !tilde)
+    let home = |text: &str| text.contains('~') || text.contains("HOME");
+    (context.shell_home_matches || !(home(command) || home(before)))
         && (context.cdpath_unset || !crate::pretool::nested_spelling::searched(before))
 }
 
@@ -92,6 +97,14 @@ pub(super) fn settle(
         } else {
             judged.reason
         };
+    } else if judged.minimum_action == "review"
+        && judged.reason_code == OUTSIDE_ROOTS_REASON
+        && result.reason_code == PLAIN_REVIEW
+    {
+        // The program stands where the box cannot reach, however it is named:
+        // the review says so, and can offer to connect it.
+        result.reason_code = judged.reason_code;
+        result.reason = judged.reason;
     }
     true
 }

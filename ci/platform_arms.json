@@ -555,6 +555,14 @@
    "body": "a02f921d6ad9"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix the command keeps the spelling it was typed with, so a script named by the home shortcut is reviewed as before. Only the sandbox launch reads the full spelling. The arm can only leave a review in place.",
+   "file": "rust/crates/guard-command/src/pretool/home_script_spelling.rs",
+   "item": "fn in_full -- cfg! expression",
+   "cfg": "unix",
+   "body": "42eaa67395a4"
+  },
+  {
    "verdict": "windows-permissive",
    "note": "Windows carries no executable mode bit, so the arm asks only whether the resolved path is a regular file; a data file an installer left in `bin` therefore still reads as the program. The surrounding proof is what bounds it: `trusted_program_directory` rests on `home_loader_directory`, which is Unix-only and false here, so off Unix the directory must be a trusted install root, and the basename still decides what the command may do. Closing it needs an ACL read, not a mode mask.",
    "file": "rust/crates/guard-command/src/pretool/installed_program_path.rs",
