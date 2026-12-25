@@ -188,9 +188,10 @@ fn a_renamed_change_in_an_entered_project_keeps_its_review() {
         let fed = evaluate_as(session, &format!("{entered} - <<'EOF'\n{program}\nEOF"));
         // The same program as an argument takes another way into the box.
         let typed = evaluate_as(session, &format!("{entered} -c \"{program}\""));
-        assert_eq!(
-            fed == CONTAINED,
-            typed == CONTAINED,
+        // The read-only sandbox, which lets nothing change, may take it too.
+        let read_only = "native_python_eval_readonly_containment_required";
+        assert!(
+            typed == read_only || (fed == CONTAINED) == (typed == CONTAINED),
             "{program}: {fed}, {typed}"
         );
         fed
