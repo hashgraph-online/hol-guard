@@ -145,14 +145,15 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     quiet = contextlib.redirect_stderr(io.StringIO()) if stderr == "discard" else contextlib.nullcontext()
     # `> file`: the shell opens the file before the program starts and the
     # program's output lands in it. The copy never holds the file, so the
-    # sink opens it here, keeps the output (after a `2>&1`, both streams)
-    # and writes it once the run has ended and its changes are copied back.
+    # sink opens it here, keeps the output's own bytes (after a `2>&1`, both
+    # streams) and writes them once the run's changes are copied back.
     redirect = step.get("redirect")
     scratch = step.get("scratch_log", False)
     if not isinstance(scratch, bool) or (scratch and redirect is None):
         raise _reject("Invalid workspace sandbox plan.")
     entry: Path | None = None
-    taken: io.StringIO | None = None
+    taken: bytearray | None = None
+    cut: list[bool] = []
     if redirect is not None:
         # The one output handling a redirect carries is a trailing report,
         # which the sink prints after the file is written.
@@ -166,20 +167,27 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
             sys.stderr.flush()
             # The shell runs no program, and a report still prints its arm.
             return 1 if filtered is None else report_status(filtered, 1)
-        taken = io.StringIO()
-    capture = contextlib.redirect_stdout(taken) if taken is not None else contextlib.nullcontext()
+        taken = bytearray()
     try:
-        with bounded_output(filtered), quiet, capture:
+        with bounded_output(filtered), quiet:
             exit_code = _run_backend_process(
                 argv,
                 env={**os.environ, **settings},
                 timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
                 cwd=Path(str(plan["cwd"])),
                 merge_stderr=merge,
+                stdout_capture=taken,
+                stdout_cut=lambda: cut.append(True),
             )
     finally:
-        if taken is not None:
-            _write_redirect(redirect, taken.getvalue(), root=root, scratch=scratch)
+        saved = taken is None or _write_redirect(redirect, bytes(taken), root=root, scratch=scratch)
+    if cut and entry is not None:
+        saved = False
+        sys.stderr.write(f"[HOL Guard] {entry.name} holds only the start of this output, which was too long to keep.\n")
+        sys.stderr.flush()
+    if not saved and exit_code == 0:
+        # The program would have met the failed write itself.
+        exit_code = 1
     if filtered is None:
         return exit_code
     if redirect is not None:
@@ -187,15 +195,18 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     return filtered.ended(exit_code)
 
 
-def _write_redirect(redirect: object, text: str, *, root: Path, scratch: bool = False) -> None:
+def _write_redirect(redirect: object, output: bytes, *, root: Path, scratch: bool = False) -> bool:
     """Put a run's captured output in the file its `> file` named, which is
-    judged again because the run's changes were copied back since."""
+    judged again because the run's changes were copied back since. Whether all
+    of it landed there."""
     entry = _redirect_entry(redirect, root=root, scratch=scratch)
     try:
-        entry.write_bytes(text.encode("utf-8"))
+        entry.write_bytes(output)
     except OSError as error:
         sys.stderr.write(f"bash: {entry.name}: {error.strerror or 'cannot write'}\n")
         sys.stderr.flush()
+        return False
+    return True
 
 
 def _host_step(
@@ -521,6 +532,12 @@ def run_windows_chain(
         kind = step.get("kind")
         if kind == "enter":
             current = Path(str(step["directory"]))
+            if _is_link(current) is not False or not current.is_dir():
+                # An earlier run took the folder away. Every later step was
+                # planned for a shell standing in it, so the list ends here.
+                sys.stderr.write(f"bash: cd: {current.name}: No such file or directory\n")
+                sys.stderr.flush()
+                return 1
             if step.get("announce"):
                 sys.stdout.write(f"{current.as_posix()}\n")
                 sys.stdout.flush()

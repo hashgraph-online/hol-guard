@@ -148,6 +148,15 @@ impl Bench {
         crate::windows_workspace::prepare(&self.input(text))
     }
 
+    /// The answer for a project that holds Guard's own folder.
+    fn planned_around_guard(&self, text: &str) -> Value {
+        let mut input = self.input(text);
+        self.put("state/keep", "");
+        let inside = self.workspace.path().join("state");
+        input["guard_home"] = json!(canonical(&inside).unwrap());
+        crate::windows_workspace::prepare(&input)
+    }
+
     fn boxed(&self, text: &str) -> bool {
         let planned = self.planned(text);
         assert!(planned["value"].is_object(), "{text}: {planned}");
@@ -244,6 +253,18 @@ fn a_list_the_box_cannot_run_keeps_its_route() {
     ] {
         let planned = bench.planned(text);
         assert_eq!(planned["value"]["box"], Value::Null, "{text:.60}");
+    }
+}
+
+#[test]
+fn a_project_that_holds_guards_own_folder_runs_nothing() {
+    for on in [false, true] {
+        let bench = Bench::new(on);
+        assert!(bench.planned("ls && rm notes.txt")["value"].is_object());
+        for text in ["ls", "ls && rm notes.txt"] {
+            let answer = bench.planned_around_guard(text);
+            assert_eq!(answer["reason_code"], UNAVAILABLE, "{text}: {answer}");
+        }
     }
 }
 

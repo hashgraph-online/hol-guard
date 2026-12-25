@@ -111,6 +111,30 @@ fn entry(input: &Value, plan: &Value) -> Option<Value> {
     }))
 }
 
+/// Every copy of a project, for one step or for the whole list, would hold
+/// Guard's own files when they sit inside it, and its changes are copied back
+/// over them. Such a project has no sandbox here.
+pub(crate) fn without_guard_files(
+    input: &Value,
+    plan: Value,
+) -> Result<Value, RestrictedPytestError> {
+    let inside = match (plan["root"].as_str(), input["guard_home"].as_str()) {
+        (Some(root), Some(guard_home)) => {
+            contained_entry::guard_home_within(Path::new(root), Path::new(guard_home)).is_some()
+        }
+        _ => false,
+    };
+    if !inside {
+        return Ok(plan);
+    }
+    let refusal =
+        unavailable("Guard's own files are inside this project, so it cannot be sandboxed.");
+    Err(RestrictedPytestError {
+        reason_code: refusal.reason,
+        message: refusal.message,
+    })
+}
+
 /// A list the hook let in unproven (`boxed`) runs in the box or not at all.
 /// One the box cannot take leaves a note, so the next hook reviews it.
 pub(crate) fn required(

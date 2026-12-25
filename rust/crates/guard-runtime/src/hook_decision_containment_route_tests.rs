@@ -263,10 +263,6 @@ fn linux_runs_the_workspace_sandbox_and_every_read_only_profile() {
 fn windows_names_the_profiles_its_sink_runs() {
     for (reason, profile) in [
         (
-            "native_workspace_containment_required",
-            "workspace-contained-v1",
-        ),
-        (
             "native_python_eval_readonly_containment_required",
             "python-eval-readonly-v1",
         ),
@@ -307,14 +303,6 @@ fn windows_names_the_profiles_its_sink_runs() {
         let inputs = sink_inputs("windows", "claude-code", reason, profile);
         assert_eq!(sink(&inputs).0.as_deref(), Some(profile), "{inputs}");
     }
-    // A profile with no Windows sink is kept, and says why: never allowed.
-    let git = sink_inputs(
-        "windows",
-        "claude-code",
-        "native_git_readonly_containment_required",
-        "git-readonly-v1",
-    );
-    assert_eq!(kept(&git), "platform_has_no_sink");
 }
 
 #[test]
@@ -325,33 +313,6 @@ fn windows_routes_only_claude_code_and_the_codex_bridge() {
     );
     let bridged = with(pytest_inputs("windows", "codex"), "bridge", json!(true));
     assert_eq!(sink(&bridged).0.as_deref(), Some("pytest-readonly-v2"));
-}
-
-/// The workspace sandbox shipped for Windows while this table still left it
-/// out, so a project command was refused where macOS and Linux ran it.
-#[test]
-fn windows_routes_a_project_command_into_its_workspace_sandbox() {
-    let bridged = with(workspace_inputs("windows", "codex"), "bridge", json!(true));
-    for inputs in [workspace_inputs("windows", "claude-code"), bridged] {
-        assert_eq!(
-            sink(&inputs).0.as_deref(),
-            Some("workspace-contained-v1"),
-            "{inputs}"
-        );
-    }
-    for harness in ["zcode", "grok", "qoder", "devin"] {
-        assert_eq!(
-            kept(&workspace_inputs("windows", harness)),
-            "platform_has_no_sink",
-            "{harness}"
-        );
-    }
-    let recheck = with(
-        workspace_inputs("windows", "claude-code"),
-        "receipt_only",
-        json!(true),
-    );
-    assert_eq!(kept(&recheck), "receipt_only");
 }
 
 #[test]
