@@ -2,6 +2,7 @@
 
 use super::package_route::ToolLeg;
 use super::*;
+use crate::browser_team_policy;
 use serde_json::json;
 use std::path::Path;
 use std::time::Instant;
@@ -65,22 +66,31 @@ pub(super) fn settle(
             }
             // A step Watch mode only observed was never allowed, so it lists nothing.
             let allowed = source != package_observe::OBSERVE_SOURCE;
-            opened = resolved.opened.as_ref().filter(|_| allowed);
+            // A site a settings list allows is asked about again once it leaves the list.
+            let listed = decision.summary == browser_team_policy::LISTED;
+            opened = resolved.opened.as_ref().filter(|_| allowed && !listed);
             acted = resolved.live.as_ref();
             filled = resolved.fill.as_ref().filter(|_| allowed);
             used = resolved.used.as_ref().filter(|_| allowed);
             (None, "forward", source, policy_action)
         }
         Routed::Terminal { policy_action } => {
-            let message = crate::mcp_proxy_package_answer::terminal_tool_message(
-                tool,
-                server,
-                &policy_action,
-                &decision.signals,
+            // A refusal the settings gave names its setting, so the user knows what to change.
+            let refused = browser_team_policy::refusal_of(&decision.summary);
+            let answer = refused.map_or_else(
+                || Answer::Block {
+                    message: crate::mcp_proxy_package_answer::terminal_tool_message(
+                        tool,
+                        server,
+                        &policy_action,
+                        &decision.signals,
+                    ),
+                    data: json!({"approvalRequests": [], "guardPolicyAction": policy_action}),
+                },
+                |refusal| live::answer(request, refusal),
             );
-            let data = json!({"approvalRequests": [], "guardPolicyAction": policy_action});
             (
-                Some(Answer::Block { message, data }),
+                Some(answer),
                 "block",
                 "policy-block".to_owned(),
                 policy_action,

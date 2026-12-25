@@ -199,3 +199,19 @@ fn a_managed_floor_holds_for_a_quieted_reason() {
         assert_eq!(decided.decision, Block, "locked: {locked}");
     }
 }
+
+#[test]
+fn a_quieted_reason_does_not_make_its_capability_a_trial() {
+    let connection = store(&[SHIELD]);
+    cache(&connection, SHIELD, 1, Verdict::Danger, &["phishing"]);
+    enforce(&connection, SHIELD);
+    quiet(&connection, SHIELD, "phishing");
+    assert!(!run(&connection, Allow, 1).answers[0].observed_only);
+
+    let observe = CapabilitySetting {
+        effect_level: Level::Observe,
+        require_fresh: false,
+    };
+    put_capability_setting(&connection, SHIELD, Cap::OriginReputation, observe).unwrap();
+    assert!(run(&connection, Allow, 1).answers[0].observed_only);
+}

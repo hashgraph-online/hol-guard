@@ -5,9 +5,17 @@
 //! facts and connection; a preview that names a stale baseline is refused with
 //! `provider_settings_changed`, and the preview's proof is bound to the baseline it read, so a
 //! change made while the person reviews the preview spends the proof without applying it.
+//!
+//! A row may name quieted reason codes (BPN-T099). A quieted code holds for the whole provider, so
+//! naming one in any row is enough. A code that is quieted already stays so, which lets a client
+//! send back the rows it read. A new one must be on offer, as on the quiet route. Leaving a code
+//! out changes nothing: only `quiet/undo` brings its review back.
 
+use super::quiet::QUIET_NOT_OFFERED;
 use super::*;
-use crate::provider_integration_store::capability_settings;
+use crate::provider_integration_compared::{end_trial, still_comparing};
+use crate::provider_integration_quiet::{accept_quiet, quiet_offers, quieted_reasons};
+use crate::provider_integration_store::{capability_settings, ProviderStoreError};
 
 /// `POST .../settings/preview` body: the settings the person wants and, optionally, the
 /// `settings_baseline` they were read from.
@@ -21,7 +29,7 @@ struct SettingsPreviewRequest {
 }
 
 /// A digest of everything a settings apply overwrites: the stored capability settings, the
-/// opt-in facts, and the connection's state and last update.
+/// quieted reasons, the opt-in facts, and the connection's state and last update.
 pub(super) fn settings_baseline(
     connection: &Connection,
     provider_id: &str,
@@ -45,7 +53,8 @@ pub(super) fn settings_baseline(
             stored.updated_at_ms,
         )
     });
-    let bytes = serde_json::to_vec(&(rows, connection_state)).unwrap_or_default();
+    let quieted = quieted_reasons(connection, provider_id)?;
+    let bytes = serde_json::to_vec(&(rows, connection_state, quieted)).unwrap_or_default();
     Ok(Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
@@ -67,6 +76,7 @@ impl SettingsChange {
             .sort_by(|left, right| left.capability.cmp(&right.capability));
         for setting in &mut self.settings {
             setting.quieted_reason_codes.sort();
+            setting.quieted_reason_codes.dedup();
         }
         self.enabled_opt_in_facts
             .sort_by_key(|fact| fact_rank(*fact));
@@ -101,6 +111,8 @@ fn checked_change(
             .iter()
             .any(|declared| declared.capability == capability)
     };
+    let stored =
+        capability_settings(context.connection, &provider.id).map_err(|_| unavailable())?;
     let mut seen = Vec::new();
     for setting in &change.settings {
         if !declared(setting.capability) {
@@ -109,7 +121,12 @@ fn checked_change(
                 ProviderIntegrationErrorV1::ProviderCapabilityUnavailable.code(),
             ));
         }
-        if seen.contains(&setting.capability) || !setting.quieted_reason_codes.is_empty() {
+        if seen.contains(&setting.capability)
+            || !setting
+                .quieted_reason_codes
+                .iter()
+                .all(|code| guard_contracts::provider_reason_code_is_valid(code))
+        {
             return Err(error(400, INVALID_REQUEST));
         }
         seen.push(setting.capability);
@@ -117,12 +134,24 @@ fn checked_change(
             effect_level: setting.effect,
             require_fresh: setting.require_fresh_check,
         };
-        if context
-            .managed
-            .effective(&provider.id, setting.capability, requested)
-            != requested
-        {
+        let effective = |local| {
+            context
+                .managed
+                .effective(&provider.id, setting.capability, local)
+        };
+        if effective(requested) != requested {
             return Err(error(409, SETTING_MANAGED));
+        }
+        if still_comparing(
+            context.connection,
+            &provider.id,
+            setting.capability,
+            effective(stored.get(&setting.capability).copied().unwrap_or_default()),
+            requested,
+        )
+        .map_err(|_| unavailable())?
+        {
+            return Err(error(409, STILL_COMPARING));
         }
     }
     let offered = shares(provider);
@@ -133,7 +162,34 @@ fn checked_change(
     {
         return Err(error(400, INVALID_REQUEST));
     }
+    let newly_quieted = newly_quieted(context, &provider.id, &change).map_err(|_| unavailable())?;
+    if !newly_quieted.is_empty() {
+        let offers = quiet_offers(context.connection, &provider.id, context.now_ms)
+            .map_err(|_| unavailable())?;
+        if !newly_quieted.iter().all(|code| offers.contains(code)) {
+            return Err(error(409, QUIET_NOT_OFFERED));
+        }
+    }
     Ok(change)
+}
+
+/// The reason codes `change` names that the provider does not have quieted yet.
+fn newly_quieted(
+    context: &RouteContext<'_>,
+    provider_id: &str,
+    change: &SettingsChange,
+) -> ProviderStoreResult<Vec<String>> {
+    let quieted = quieted_reasons(context.connection, provider_id)?;
+    let mut codes: Vec<String> = change
+        .settings
+        .iter()
+        .flat_map(|setting| setting.quieted_reason_codes.iter())
+        .filter(|code| !quieted.contains(code))
+        .cloned()
+        .collect();
+    codes.sort();
+    codes.dedup();
+    Ok(codes)
 }
 
 pub(super) fn settings_preview(
@@ -206,18 +262,37 @@ pub(super) fn settings_apply(
         else {
             return Ok(None);
         };
+        for code in newly_quieted(context, &provider.id, &change)? {
+            // The check above ran a moment ago, so a refusal here is another process's change.
+            accept_quiet(context.connection, &provider.id, &code, context.now_ms)?
+                .map_err(|_| ProviderStoreError::Invalid("quiet_offer"))?;
+        }
         stored.opt_in_facts = change.enabled_opt_in_facts.clone();
         stored.updated_at_ms = context.now_ms;
+        let local = capability_settings(context.connection, &provider.id)?;
         for setting in &change.settings {
-            put_capability_setting(
-                context.connection,
-                &provider.id,
-                setting.capability,
-                CapabilitySetting {
-                    effect_level: setting.effect,
-                    require_fresh: setting.require_fresh_check,
+            let stored = local.get(&setting.capability).copied().unwrap_or_default();
+            let effective = context
+                .managed
+                .effective(&provider.id, setting.capability, stored);
+            // A field that repeats what managed policy sets is not the person's own change, so the
+            // stored one stays for when the policy goes.
+            let kept = CapabilitySetting {
+                effect_level: if setting.effect == effective.effect_level {
+                    stored.effect_level
+                } else {
+                    setting.effect
                 },
-            )?;
+                require_fresh: if setting.require_fresh_check == effective.require_fresh {
+                    stored.require_fresh
+                } else {
+                    setting.require_fresh_check
+                },
+            };
+            put_capability_setting(context.connection, &provider.id, setting.capability, kept)?;
+            if kept.effect_level != guard_contracts::ProviderEffectLevelV1::Observe {
+                end_trial(context.connection, &provider.id, setting.capability)?;
+            }
         }
         put_connection(context.connection, &stored).map(Some)
     };

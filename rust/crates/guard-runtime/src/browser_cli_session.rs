@@ -91,6 +91,7 @@ pub(crate) fn launch(mode: BrowserProfileModeV1) -> Option<ServerLaunch> {
     };
     Some(ServerLaunch {
         package: PROFILE_PACKAGE.to_owned(),
+        version: None,
         args,
     })
 }

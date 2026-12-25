@@ -125974,6 +125974,28 @@
       "page": "docs-article"
     },
     {
+      "id": "neg-browser-playwright-navigate-team-site-blocked",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "block",
+      "state": "team-site-blocked",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-navigate-team-read-list",
+      "server": "playwright",
+      "tool": "browser_navigate",
+      "arguments": {
+        "url": "https://docs.example.test/guide/configuration"
+      },
+      "expect": "allow",
+      "state": "team-read-list",
+      "page": "docs-article"
+    },
+    {
       "id": "browser-playwright-type-search-site-grant",
       "server": "playwright",
       "tool": "browser_type",

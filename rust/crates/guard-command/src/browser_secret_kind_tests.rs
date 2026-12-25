@@ -1,7 +1,7 @@
 use guard_contracts::{BrowserIntentV1, BrowserSecretKindV1};
 use serde_json::{json, Value};
 
-use super::{browser_secret_kind, protocol_secret_kind};
+use super::{browser_secret_kind, protocol_secret_kind, types_into_password_field};
 use BrowserSecretKindV1::*;
 
 fn kind(operation: &str, arguments: Value) -> Option<BrowserSecretKindV1> {
@@ -143,4 +143,35 @@ fn a_secret_at_the_end_of_a_long_form_counts() {
         kind("browser_fill_form", json!({"fields": fields})),
         Some(Password)
     );
+}
+
+#[test]
+fn a_password_field_is_found_beside_a_stronger_secret() {
+    let types = |arguments: Value| {
+        types_into_password_field(BrowserIntentV1::Interact, "browser_fill_form", |key| {
+            arguments.get(key)
+        })
+    };
+    let field = |name: &str| json!({"name": name, "type": "textbox", "value": "words"});
+    assert!(types(
+        json!({"fields": [field("Card number"), field("Password")]})
+    ));
+    assert!(types(
+        json!({"fields": [field("Password"), field("One-time code")]})
+    ));
+    for name in [
+        "Card account password",
+        "Password one-time code",
+        "One-time code or password",
+    ] {
+        assert!(types(json!({"fields": [field(name)]})), "{name}");
+        assert!(types(json!({"element": name, "text": "words"})), "{name}");
+    }
+    for name in ["One-time password", "One-time passcode", "Card number"] {
+        assert!(!types(json!({"fields": [field(name)]})), "{name}");
+        assert!(!types(json!({"element": name, "text": "words"})), "{name}");
+    }
+    assert!(!types(
+        json!({"fields": [field("Card number"), field("Email")]})
+    ));
 }
