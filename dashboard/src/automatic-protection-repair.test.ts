@@ -158,6 +158,6 @@ assert.equal(fast(), true);
 assert.equal(slow(), false, "a slow request never replaces a newer answer");
 assert.equal(order.begin()(), true);
 
-assert.deepEqual([0, 1, 2, 3, 4, 5, 99].map(retryDelaySeconds), [2, 4, 8, 15, 30, 30, 30]);
+assert.deepEqual([0, 1, 2, 3, 4, 5, 99].map(retryDelaySeconds), [2, 4, 8, 10, 10, 10, 10]);
 
 console.log("automatic-protection-repair.test.ts: all assertions passed");

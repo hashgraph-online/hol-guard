@@ -67,9 +67,18 @@ const repairMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotic
 }));
 assert.match(repairMarkup, /Protection needs repair/);
 assert.match(repairMarkup, /Repair protection/);
-assert.match(repairMarkup, /Check again/);
-assert.match(repairMarkup, /hol-guard command controls recover-authority/);
-assert.match(repairMarkup, /Copy command/);
+assert.equal((repairMarkup.match(/<button/g) ?? []).length, 1, "a repair offers one button and nothing else to weigh up");
+assert.doesNotMatch(repairMarkup, /recover-authority/, "the command stays away until the button was not enough");
+const failedRepairMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
+  effective: baseEffective,
+  error: "Guard could not complete this action.",
+  approvalGate: { enabled: true, configured: true, cooldown_seconds: 0, cooldown_active: false, cooldown_expires_at: null, locked_until: null, fail_closed: true, strict_all_decisions: false, totp_enabled: false },
+  onAction: () => undefined,
+  onCheckAgain: () => undefined,
+  onOpenApprovalSettings: () => undefined,
+}));
+assert.match(failedRepairMarkup, /hol-guard command controls recover-authority/, "a failed repair adds the terminal way");
+assert.match(failedRepairMarkup, /<details/, "the terminal way stays folded behind the button");
 assert.match(repairMarkup, /bg-amber-50/, "repair states use the warning treatment");
 assert.match(repairMarkup, /bg-brand-blue/, "the primary action uses the brand primary button");
 
@@ -81,7 +90,8 @@ const degradedAckMarkup = renderToStaticMarkup(createElement(ProtectionAuthority
   onOpenApprovalSettings: () => undefined,
 }));
 assert.match(degradedAckMarkup, /Protection is limited/);
-assert.match(degradedAckMarkup, /Copy repair command/);
+assert.match(degradedAckMarkup, /command controls recover-authority/);
+assert.equal((degradedAckMarkup.match(/<button/g) ?? []).length, 1, "the command has one copy button");
 assert.doesNotMatch(degradedAckMarkup, /Repair protection/, "dashboard repair is not offered in a state the daemon refuses");
 
 const unenrolledMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
@@ -93,7 +103,8 @@ const unenrolledMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityN
 }));
 assert.match(unenrolledMarkup, /Finish extension setup/);
 assert.match(unenrolledMarkup, /command controls enroll/);
-assert.match(unenrolledMarkup, /Copy setup command/);
+assert.equal((unenrolledMarkup.match(/<button/g) ?? []).length, 1, "the command has one copy button");
+assert.match(unenrolledMarkup, /This page updates when it is done/);
 assert.doesNotMatch(unenrolledMarkup, /bg-amber-50/, "setup guidance is informational, not a failure");
 const windowsUnenrolledMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
   effective: {
@@ -127,7 +138,7 @@ assert.match(approvalSetupMarkup, /Guard Cloud is not required/);
 assert.doesNotMatch(approvalSetupMarkup, /enrollment|account MFA|Authenticator app|Check again/);
 assert.doesNotMatch(approvalSetupMarkup, /Authy/);
 assert.doesNotMatch(approvalSetupMarkup, /command controls enroll/);
-assert.doesNotMatch(approvalSetupMarkup, /Copy setup command/);
+assert.doesNotMatch(approvalSetupMarkup, /Copy command/);
 
 const disabledApprovalMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
   effective: { ...baseEffective, health: "unenrolled" },
@@ -147,9 +158,9 @@ const pendingApprovalMarkup = renderToStaticMarkup(createElement(ProtectionAutho
   onOpenApprovalSettings: () => undefined,
 }));
 assert.match(pendingApprovalMarkup, /Checking approval setup/);
-assert.match(pendingApprovalMarkup, /check again/i);
+assert.doesNotMatch(pendingApprovalMarkup, /<button/, "a check that runs by itself offers nothing to press");
 assert.doesNotMatch(pendingApprovalMarkup, /command controls enroll/);
-assert.doesNotMatch(pendingApprovalMarkup, /Copy setup command/);
+assert.doesNotMatch(pendingApprovalMarkup, /Copy command/);
 
 const unconfiguredRepairMarkup = renderToStaticMarkup(createElement(ProtectionAuthorityNotice, {
   effective: baseEffective,

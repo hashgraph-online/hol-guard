@@ -1,5 +1,5 @@
-import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aK as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aR as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, b$ as isApprovalProofSubmitDisabled, aL as HiMiniXMark, b_ as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aE as HiMiniShieldCheck, dD as HiMiniInformationCircle, c0 as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, a5 as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a9 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cH as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, aa as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, c3 as HiMiniArrowTopRightOnSquare, aO as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard, bg as ApprovalProofModal, em as discoveryFamily, en as fetchExtensionDiscoveryApi, eo as discoveryMeasurementPath, ai as HiMiniArrowRight, ep as featuredWindowLabel, eq as sponsoredCardLabel, c9 as HiMiniClock, er as useProviderPlacements, es as shelfCells, et as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, eu as startCancelableDiscoveryJob, ev as waitForMcpDiscoveryJob, ew as isLocalCliId, cB as guardAwareHref, ex as localCliHref, cl as isGuardDemoMode, ey as fetchPluginUpdatesApi, ez as filterCodexHostApps, eA as connectorWorkspaceItems, eB as customExtensionNeedsReview, eC as profileSetupCommand, eD as customExtensionBadge, bW as HiMiniAdjustmentsHorizontal, eE as extensionDisplayName, eF as catalogRowSecondLine, eG as extensionStateLabel, bX as HiMiniGlobeAlt, eH as HiMiniFunnel, eI as discoveryFailureMessage, eJ as orderCatalogRows, eK as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eL as inFeedSlotIndexes, Y as WorkspacePageHeader, eM as fetchDiscoveryPlacements, eN as refreshCodexHostInventory, eO as CODEX_HOST_FALLBACK, eP as CONFIGURED_CONNECTIONS_FALLBACK, eQ as readExtensionDetailUrlState, eR as parseProtectionRoute, eS as createAnswerOrder, eT as canonicalExtensionId, eU as extensionDetailHref, eV as DEFAULT_EXTENSION_DETAIL_URL_STATE, eW as addCustomExtensionPrefillHref, eX as guardIsUnreachable, eY as acknowledgeDegradedExtensionControlAuthority, eZ as recoverExtensionControlAuthority, e_ as connectorSetupLinkFromSearch, e$ as addCustomExtensionHref, f0 as HiMiniCog6Tooth, f1 as fetchBrowserProtectionApi, f2 as HiMiniLink, f3 as HiMiniShieldExclamation, f4 as HiMiniSignal, f5 as HiMiniStop, f6 as runsAtText, f7 as HiMiniPause, f8 as HiMiniPlay, ag as HiMiniDocumentText, f9 as LoggedActionPanel, e as HiMiniComputerDesktop, fa as fetchBrowserDriverRestarts, fb as fetchBrowserDriverUpdates, fc as HiMiniArrowUpCircle, fd as browserConnectPath, c6 as commitDashboardLocation, fe as CONNECT_HARNESSES, ff as HiMiniWindow, aP as HiMiniQuestionMarkCircle, fg as HiMiniUserCircle, dc as HiMiniKey } from "../guard-dashboard.js";
-import { h as PAGE_READ_LIMIT_MS, i as EXTENSION_ROW_CLASS, j as EXTENSION_PANEL_CLASS, k as EXTENSION_CHIP_CLASS, u as usePageRead, l as ExtensionsLoadingState, m as ExtensionsLoadError, n as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, o as useDiscoveryFeed, q as useJoinedDiscovery, r as replaceExtensionHistory, s as pushExtensionHistory, R as RefreshWhileShown, t as ExtensionsNotFound, v as BROWSER_SETTINGS_HREF, w as BROWSER_AREA_DENSITIES, x as densityLabel, y as isRecord$2, e as BrowserProtectionApiError, z as text$1, g as browserErrorMessage, C as applyBrowserChange, D as previewQuestion, G as previewBlock, H as previewForget, J as previewRevoke, K as previewDevice, L as previewHistory, M as settledMessage, S as Section, N as RowList, O as Empty, Q as Row, T as connectionDriverName, U as protectionLabel, V as Details, W as askAgain, A as ACTION, X as intentLabel, Y as Identifier, Z as sessionHeadline, _ as profileModeLabel, $ as profileModeDetail, a0 as targetLabel, a1 as remainingLabel, a2 as shortHash, a3 as unlistedToolsReport, a4 as Group, a5 as promptCountText, a6 as SITE_GRANT_SUGGESTION, a7 as siteRowLabel, a8 as hiddenSitesNote, a9 as browserHeroSummary, aa as siteSections, ab as fetchBrowserArea, ac as isBrowserAreaPath, ad as parseIntegrationsRoute, ae as IntegrationsWorkspace } from "./integrations-workspace-XZaYWpO5.js";
+import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aK as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aR as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, b$ as isApprovalProofSubmitDisabled, aL as HiMiniXMark, b_ as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aE as HiMiniShieldCheck, dD as HiMiniInformationCircle, c0 as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, a5 as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a9 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cH as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, aa as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, c3 as HiMiniArrowTopRightOnSquare, aO as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, em as useAutomaticRetry, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard, bg as ApprovalProofModal, en as discoveryFamily, eo as fetchExtensionDiscoveryApi, ep as discoveryMeasurementPath, ai as HiMiniArrowRight, eq as featuredWindowLabel, er as sponsoredCardLabel, c9 as HiMiniClock, es as useProviderPlacements, et as shelfCells, eu as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, ev as startCancelableDiscoveryJob, ew as waitForMcpDiscoveryJob, ex as isLocalCliId, cB as guardAwareHref, ey as localCliHref, cl as isGuardDemoMode, ez as fetchPluginUpdatesApi, eA as filterCodexHostApps, eB as connectorWorkspaceItems, eC as customExtensionNeedsReview, eD as profileSetupCommand, eE as customExtensionBadge, bW as HiMiniAdjustmentsHorizontal, eF as extensionDisplayName, eG as catalogRowSecondLine, eH as extensionStateLabel, bX as HiMiniGlobeAlt, eI as HiMiniFunnel, eJ as discoveryFailureMessage, eK as orderCatalogRows, eL as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eM as inFeedSlotIndexes, Y as WorkspacePageHeader, eN as fetchDiscoveryPlacements, eO as refreshCodexHostInventory, eP as CODEX_HOST_FALLBACK, eQ as CONFIGURED_CONNECTIONS_FALLBACK, eR as readExtensionDetailUrlState, eS as parseProtectionRoute, eT as createAnswerOrder, eU as canonicalExtensionId, eV as extensionDetailHref, eW as DEFAULT_EXTENSION_DETAIL_URL_STATE, eX as addCustomExtensionPrefillHref, eY as guardIsUnreachable, eZ as acknowledgeDegradedExtensionControlAuthority, e_ as recoverExtensionControlAuthority, e$ as connectorSetupLinkFromSearch, f0 as addCustomExtensionHref, f1 as HiMiniCog6Tooth, f2 as fetchBrowserProtectionApi, f3 as HiMiniLink, f4 as HiMiniShieldExclamation, f5 as HiMiniSignal, f6 as HiMiniStop, f7 as runsAtText, f8 as HiMiniPause, f9 as HiMiniPlay, ag as HiMiniDocumentText, fa as LoggedActionPanel, e as HiMiniComputerDesktop, fb as fetchBrowserDriverRestarts, fc as fetchBrowserDriverUpdates, fd as HiMiniArrowUpCircle, fe as browserConnectPath, c6 as commitDashboardLocation, ff as CONNECT_HARNESSES, fg as HiMiniWindow, aP as HiMiniQuestionMarkCircle, fh as HiMiniUserCircle, dc as HiMiniKey } from "../guard-dashboard.js";
+import { h as PAGE_READ_LIMIT_MS, i as EXTENSION_ROW_CLASS, j as EXTENSION_PANEL_CLASS, k as EXTENSION_CHIP_CLASS, u as usePageRead, l as ExtensionsLoadingState, m as ExtensionsLoadError, n as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, o as useDiscoveryFeed, q as useJoinedDiscovery, r as replaceExtensionHistory, s as pushExtensionHistory, R as RefreshWhileShown, t as ExtensionsNotFound, v as BROWSER_SETTINGS_HREF, w as BROWSER_AREA_DENSITIES, x as densityLabel, y as isRecord$2, e as BrowserProtectionApiError, z as text$1, g as browserErrorMessage, C as applyBrowserChange, D as previewQuestion, G as previewBlock, H as previewForget, J as previewRevoke, K as previewDevice, L as previewHistory, M as settledMessage, S as Section, N as RowList, O as Empty, Q as Row, T as connectionDriverName, U as protectionLabel, V as Details, W as askAgain, A as ACTION, X as intentLabel, Y as Identifier, Z as sessionHeadline, _ as profileModeLabel, $ as profileModeDetail, a0 as targetLabel, a1 as remainingLabel, a2 as shortHash, a3 as unlistedToolsReport, a4 as Group, a5 as promptCountText, a6 as SITE_GRANT_SUGGESTION, a7 as siteRowLabel, a8 as hiddenSitesNote, a9 as browserHeroSummary, aa as siteSections, ab as fetchBrowserArea, ac as isBrowserAreaPath, ad as parseIntegrationsRoute, ae as IntegrationsWorkspace } from "./integrations-workspace-DPPNF5QG.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -6607,8 +6607,7 @@ function authorityNoticeView(health, approvalGateReady, terminalCommands, approv
         actionDetail: "Rebuilding the trusted settings needs your approval password. Guard verifies the repair before protection changes unlock again.",
         command: commands.recover_authority,
         commandLabel: "Repair from the terminal",
-        copyButtonLabel: "Copy repair command",
-        terminalSummary: `Run this in ${terminalName} if the button above cannot reach the approval gate.`
+        terminalSummary: gateBlocked ? `Run this in ${terminalName} to rebuild the trusted settings.` : `Run this in ${terminalName}. It does the same repair as the button above.`
       };
     }
     case "degraded-unacknowledged": {
@@ -6622,7 +6621,6 @@ function authorityNoticeView(health, approvalGateReady, terminalCommands, approv
         actionDetail: "Acknowledging the limited state needs your approval password. Guard keeps protecting fail-safe afterwards.",
         command: commands.recover_authority,
         commandLabel: "Repair from the terminal",
-        copyButtonLabel: "Copy repair command",
         terminalSummary: `A full repair runs from ${terminalName}.`
       };
     }
@@ -6637,7 +6635,6 @@ function authorityNoticeView(health, approvalGateReady, terminalCommands, approv
         actionDetail: null,
         command: commands.recover_authority,
         commandLabel: "Repair from the terminal",
-        copyButtonLabel: "Copy repair command",
         terminalSummary: `Run this in ${terminalName} to rebuild the trusted settings.`
       };
     }
@@ -6646,13 +6643,12 @@ function authorityNoticeView(health, approvalGateReady, terminalCommands, approv
         return {
           tone: "info",
           title: "Checking approval setup",
-          body: "Guard is checking whether this device is ready to enroll trusted protection settings. Enrollment steps will appear when the check finishes. If this takes too long, check again.",
+          body: "Guard is checking whether this device is ready to enroll trusted protection settings. The next step appears here when the check finishes.",
           action: { kind: "none" },
           actionLabel: null,
           actionDetail: null,
           command: "",
           commandLabel: "",
-          copyButtonLabel: "",
           terminalSummary: ""
         };
       }
@@ -6666,20 +6662,18 @@ function authorityNoticeView(health, approvalGateReady, terminalCommands, approv
           actionDetail: null,
           command: "",
           commandLabel: "",
-          copyButtonLabel: "",
           terminalSummary: ""
         };
       }
       return {
         tone: "info",
         title: "Finish extension setup",
-        body: "Run this command to save this device's trusted extension settings. Guard is already checking commands locally.",
+        body: "Guard is already checking commands locally. One command saves this device's trusted extension settings.",
         action: { kind: "none" },
         actionLabel: null,
         actionDetail: null,
         command: commands.enroll,
         commandLabel: "Enroll from the terminal",
-        copyButtonLabel: "Copy setup command",
         terminalSummary: `Run this in ${terminalName} to create the trusted settings.`
       };
   }
@@ -6691,13 +6685,10 @@ function ProtectionAuthorityNotice(props) {
   const [proofOpen, setProofOpen] = reactExports.useState(false);
   const [pendingAction, setPendingAction] = reactExports.useState(null);
   const [copyState, setCopyState] = reactExports.useState("idle");
-  const [checkPending, setCheckPending] = reactExports.useState(false);
-  const [checkComplete, setCheckComplete] = reactExports.useState(false);
-  const [checkError, setCheckError] = reactExports.useState(null);
-  const checkBaselineRef = reactExports.useRef(null);
   reactExports.useEffect(() => {
     if (props.status) setProofOpen(false);
   }, [props.status]);
+  useAutomaticRetry(health === "protected" || props.busy || proofOpen ? void 0 : props.onCheckAgain);
   if (health === "protected") return null;
   const gatePending = props.approvalGate === null;
   const copyCommand = async () => {
@@ -6708,102 +6699,64 @@ function ProtectionAuthorityNotice(props) {
       setCopyState("failed");
     }
   };
-  const checkAgain = async () => {
-    if (checkPending || props.busy) return;
-    checkBaselineRef.current = effectiveStatusKey(props.effective, { approvalGate: props.approvalGate });
-    setCheckPending(true);
-    setCheckComplete(false);
-    setCheckError(null);
-    try {
-      await props.onCheckAgain();
-      setCheckComplete(true);
-    } catch {
-      setCheckError("Guard could not refresh the current protection status. The displayed state remains in force; try again.");
-    } finally {
-      setCheckPending(false);
-    }
-  };
+  const showCommand = view.command !== "" && (view.action.kind !== "repair" || Boolean(props.error));
+  const commandRow = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "min-w-0 flex-1 overflow-x-auto rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-brand-dark", children: view.command }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs(
+      "button",
+      {
+        type: "button",
+        onClick: () => {
+          void copyCommand();
+        },
+        className: "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-brand-blue hover:border-brand-blue/40",
+        children: [
+          copyState === "copied" ? /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocumentCheck, { className: "size-4", "aria-hidden": "true" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboard, { className: "size-4", "aria-hidden": "true" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { "aria-live": "polite", children: copyState === "copied" ? "Command copied" : copyState === "failed" ? "Copy failed" : "Copy command" })
+        ]
+      }
+    )
+  ] });
   const warning = view.tone === "warning";
   const panelClass = warning ? "border border-amber-200 bg-amber-50" : "border border-brand-blue/25 bg-[rgba(85,153,254,0.06)]";
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "protection-authority-notice-heading", className: `mt-4 rounded-2xl p-5 sm:p-6 ${panelClass}`, children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-labelledby": "protection-authority-notice-heading", className: `mb-6 mt-4 rounded-2xl p-5 sm:p-6 ${panelClass}`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
       warning ? /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniExclamationTriangle, { className: "mt-0.5 size-5 shrink-0 text-amber-600", "aria-hidden": "true" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniInformationCircle, { className: "mt-0.5 size-5 shrink-0 text-brand-blue", "aria-hidden": "true" }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0 flex-1", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { id: "protection-authority-notice-heading", className: `text-base font-semibold ${warning ? "text-amber-950" : "text-brand-dark"}`, children: view.title }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: `mt-1 max-w-3xl text-sm leading-6 ${warning ? "text-amber-950/90" : "text-brand-dark/80"}`, children: view.body }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex flex-wrap items-center gap-2", children: [
-          view.actionLabel && view.action.kind !== "none" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              "aria-busy": props.busy || checkPending,
-              disabled: props.busy || checkPending || gatePending,
-              onClick: () => {
-                if (view.action.kind === "configure-approval") {
-                  props.onOpenApprovalSettings();
-                  return;
-                }
-                setPendingAction(view.action.kind === "repair" ? "repair" : "acknowledge");
-                setProofOpen(true);
-              },
-              className: "inline-flex min-h-11 items-center rounded-xl bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60",
-              children: gatePending && !props.error ? "Loading approval settings…" : view.actionLabel
-            }
-          ) : null,
-          view.action.kind === "none" && view.command ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              onClick: () => {
-                void copyCommand();
-              },
-              className: "inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark",
-              children: [
-                copyState === "copied" ? /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocumentCheck, { className: "size-4", "aria-hidden": "true" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboard, { className: "size-4", "aria-hidden": "true" }),
-                copyState === "copied" ? "Command copied" : view.copyButtonLabel
-              ]
-            }
-          ) : null,
-          view.action.kind !== "configure-approval" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-            "button",
-            {
-              type: "button",
-              disabled: props.busy || checkPending,
-              "aria-busy": checkPending,
-              onClick: () => {
-                void checkAgain();
-              },
-              className: "inline-flex min-h-11 items-center rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-brand-dark hover:border-brand-blue/40 disabled:opacity-60",
-              children: checkPending ? "Checking…" : "Check again"
-            }
-          ) : null
-        ] }),
+        view.actionLabel && view.action.kind !== "none" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+          "button",
+          {
+            type: "button",
+            "aria-busy": props.busy,
+            disabled: props.busy || gatePending,
+            onClick: () => {
+              if (view.action.kind === "configure-approval") {
+                props.onOpenApprovalSettings();
+                return;
+              }
+              setPendingAction(view.action.kind === "repair" ? "repair" : "acknowledge");
+              setProofOpen(true);
+            },
+            className: "mt-4 inline-flex min-h-11 items-center rounded-xl bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark disabled:opacity-60",
+            children: gatePending && !props.error ? "Loading approval settings…" : view.actionLabel
+          }
+        ) : null,
         props.busy ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: `mt-3 text-sm font-medium ${warning ? "text-amber-950" : "text-brand-dark"}`, children: pendingAction === "acknowledge" ? "Confirming the limited state…" : "Repairing local protection…" }) : null,
-        checkPending ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: `mt-3 text-sm font-medium ${warning ? "text-amber-950" : "text-brand-dark"}`, children: "Checking current protection status…" }) : null,
-        checkComplete ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", "aria-live": "polite", className: `mt-3 text-sm font-medium ${warning ? "text-amber-950" : "text-brand-dark"}`, children: effectiveStatusKey(props.effective, { approvalGate: props.approvalGate }) === checkBaselineRef.current ? "Check complete. No change detected; local protection remains in its current fail-safe state." : "Check complete. Protection status updated." }) : null,
-        checkError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800", children: checkError }) : null,
         props.error ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800", children: props.error }) : null,
         props.status ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mt-3 text-sm font-medium text-brand-dark", children: props.status }) : null,
-        view.command ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4", children: [
+        showCommand && view.action.kind === "none" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: `text-sm leading-6 ${warning ? "text-amber-950/80" : "text-brand-dark/70"}`, children: [
+            view.terminalSummary,
+            " This page updates when it is done."
+          ] }),
+          commandRow
+        ] }) : null,
+        showCommand && view.action.kind !== "none" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { className: "mt-4", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { className: `cursor-pointer text-sm font-semibold ${warning ? "text-amber-950" : "text-brand-dark"}`, children: view.commandLabel }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: `mt-2 text-sm leading-6 ${warning ? "text-amber-950/80" : "text-brand-dark/70"}`, children: view.terminalSummary }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-2 flex flex-col gap-2 sm:flex-row sm:items-center", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "min-w-0 flex-1 overflow-x-auto rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-brand-dark", children: view.command }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              "button",
-              {
-                type: "button",
-                onClick: () => {
-                  void copyCommand();
-                },
-                className: "inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-brand-blue hover:border-brand-blue/40",
-                children: [
-                  copyState === "copied" ? /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocumentCheck, { className: "size-4", "aria-hidden": "true" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboard, { className: "size-4", "aria-hidden": "true" }),
-                  copyState === "copied" ? "Copied" : "Copy command"
-                ]
-              }
-            )
-          ] })
+          commandRow
         ] }) : null
       ] })
     ] }),
@@ -10224,27 +10177,25 @@ function ProtectionCenterWorkspace(props) {
   const handleAuthorityAction = reactExports.useCallback((kind, credentials) => {
     void runAuthorityAction(kind, credentials);
   }, [runAuthorityAction]);
+  const approvalSettingsError = `Guard could not load the local approval settings yet and keeps trying. You can also run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`;
   const handleCheckAgain = reactExports.useCallback(async () => {
-    setRecoveryError(null);
-    const [protectionResult, approvalResult] = await Promise.allSettled([
-      refreshProtection(),
-      refreshApprovalGate({ failClosed: true })
-    ]);
-    if (approvalResult.status === "rejected") {
-      setRecoveryError(`Guard could not load the local approval settings yet. Check the connection and try again, or run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`);
-    }
-    if (protectionResult.status === "rejected") throw protectionResult.reason;
-  }, [refreshApprovalGate, refreshProtection, recoveryCommand, recoveryTerminal]);
+    if (state.kind !== "ready") return;
+    const shown = effectiveStatusKey(state.effective);
+    void refreshApprovalGate({ failClosed: true }).then(
+      () => setRecoveryError((current) => current === approvalSettingsError ? null : current),
+      () => void 0
+    );
+    const effective = await fetchEffectiveExtensionControls();
+    if (effectiveStatusKey(effective) !== shown) await refreshProtection();
+  }, [approvalSettingsError, refreshApprovalGate, refreshProtection, state]);
   const handleOpenApprovalSettings = reactExports.useCallback(() => {
     props.onNavigate("/settings?section=approval&returnTo=extensions");
   }, [props.onNavigate]);
   const authorityNeedsAttention = state.kind === "ready" && state.effective.health !== "protected";
   reactExports.useEffect(() => {
     if (!authorityNeedsAttention) return;
-    void resolveApprovalGate({ failClosed: true }).catch(() => {
-      setRecoveryError(`Guard could not load the local approval settings yet. Check the connection and try again, or run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`);
-    });
-  }, [authorityNeedsAttention, recoveryCommand, recoveryTerminal, resolveApprovalGate]);
+    void resolveApprovalGate({ failClosed: true }).catch(() => setRecoveryError(approvalSettingsError));
+  }, [approvalSettingsError, authorityNeedsAttention, resolveApprovalGate]);
   const showOverview = state.kind === "ready" && routeState.route.kind === "overview";
   if (showOverview) overviewKeepAlive.current = true;
   const keepOverviewMounted = state.kind === "ready" && (showOverview || overviewKeepAlive.current);

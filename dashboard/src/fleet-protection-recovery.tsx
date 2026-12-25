@@ -353,7 +353,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
           repairHarness={props.repairHarness}
         />
       ) : null}
-      <button
+      {working && !detailsOpen ? null : <button
         type="button"
         onClick={handleDetailsToggle}
         aria-expanded={detailsOpen}
@@ -364,7 +364,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
           className={`h-4 w-4 transition-transform ${detailsOpen ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
-      </button>
+      </button>}
       {detailsUsed ? (
         <div className="mt-2" hidden={!detailsOpen}>
           <ul className="border-t border-brand-attention/10">

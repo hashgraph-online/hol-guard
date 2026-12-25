@@ -32,6 +32,7 @@ import { createAnswerOrder } from "../use-automatic-retry";
 import { useResolvedApprovalGate } from "../use-resolved-approval-gate";
 import { protectionCenterLoadError } from "./copy/protection-copy";
 import { ProtectionAuthorityNotice } from "./components/protection-authority-notice";
+import { effectiveStatusKey } from "./effective-status-key";
 import { ExtensionsOverview } from "./extensions-overview";
 import { pushExtensionHistory, replaceExtensionHistory } from "./extension-navigation";
 import {
@@ -381,17 +382,19 @@ export function ProtectionCenterWorkspace(props: {
     void runAuthorityAction(kind, credentials);
   }, [runAuthorityAction]);
 
+  const approvalSettingsError = `Guard could not load the local approval settings yet and keeps trying. You can also run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`;
+  // Runs by itself while the notice is shown, so it stays silent: it reloads the page's
+  // data only when something changed, and leaves the result of a repair on screen.
   const handleCheckAgain = useCallback(async (): Promise<void> => {
-    setRecoveryError(null);
-    const [protectionResult, approvalResult] = await Promise.allSettled([
-      refreshProtection(),
-      refreshApprovalGate({ failClosed: true }),
-    ]);
-    if (approvalResult.status === "rejected") {
-      setRecoveryError(`Guard could not load the local approval settings yet. Check the connection and try again, or run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`);
-    }
-    if (protectionResult.status === "rejected") throw protectionResult.reason;
-  }, [refreshApprovalGate, refreshProtection, recoveryCommand, recoveryTerminal]);
+    if (state.kind !== "ready") return;
+    const shown = effectiveStatusKey(state.effective);
+    void refreshApprovalGate({ failClosed: true }).then(
+      () => setRecoveryError((current) => (current === approvalSettingsError ? null : current)),
+      () => undefined,
+    );
+    const effective = await fetchEffectiveExtensionControls();
+    if (effectiveStatusKey(effective) !== shown) await refreshProtection();
+  }, [approvalSettingsError, refreshApprovalGate, refreshProtection, state]);
 
   const handleOpenApprovalSettings = useCallback(() => {
     props.onNavigate("/settings?section=approval&returnTo=extensions");
@@ -400,10 +403,8 @@ export function ProtectionCenterWorkspace(props: {
   const authorityNeedsAttention = state.kind === "ready" && state.effective.health !== "protected";
   useEffect(() => {
     if (!authorityNeedsAttention) return;
-    void resolveApprovalGate({ failClosed: true }).catch(() => {
-      setRecoveryError(`Guard could not load the local approval settings yet. Check the connection and try again, or run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`);
-    });
-  }, [authorityNeedsAttention, recoveryCommand, recoveryTerminal, resolveApprovalGate]);
+    void resolveApprovalGate({ failClosed: true }).catch(() => setRecoveryError(approvalSettingsError));
+  }, [approvalSettingsError, authorityNeedsAttention, resolveApprovalGate]);
 
   const showOverview = state.kind === "ready" && routeState.route.kind === "overview";
   if (showOverview) overviewKeepAlive.current = true;

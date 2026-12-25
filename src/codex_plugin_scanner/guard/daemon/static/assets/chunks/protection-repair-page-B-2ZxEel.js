@@ -1,4 +1,4 @@
-import { r as reactExports, dt as fetchEffectiveExtensionControls, bb as fetchResolvedApprovalGate, eZ as recoverExtensionControlAuthority, j as jsxRuntimeExports, bg as ApprovalProofModal, de as ExtensionControlApiError } from "../guard-dashboard.js";
+import { r as reactExports, eT as createAnswerOrder, dt as fetchEffectiveExtensionControls, bb as fetchResolvedApprovalGate, e_ as recoverExtensionControlAuthority, j as jsxRuntimeExports, ay as ServiceRecoveryPanel, bg as ApprovalProofModal, de as ExtensionControlApiError } from "../guard-dashboard.js";
 const PROTECTION_REPAIR_ROUTE = "/protection/repair";
 const REPAIRABLE_HEALTH = /* @__PURE__ */ new Set(["tampered", "recovery-required"]);
 function protectionRepairView(health, gateReady) {
@@ -49,14 +49,15 @@ function ProtectionRepairPage(props) {
   const [proofOpen, setProofOpen] = reactExports.useState(false);
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
+  const answerOrderRef = reactExports.useRef(createAnswerOrder());
   const load = reactExports.useCallback(async () => {
-    setPage({ kind: "loading" });
-    setError(null);
+    const mayShow = answerOrderRef.current.begin();
     try {
       const [effective, gate] = await Promise.all([
         fetchEffectiveExtensionControls(),
         fetchResolvedApprovalGate()
       ]);
+      if (!mayShow()) return;
       setPage({
         kind: "ready",
         health: effective.health,
@@ -64,7 +65,7 @@ function ProtectionRepairPage(props) {
         approvalGate: gate
       });
     } catch {
-      setPage({ kind: "error" });
+      setPage((current) => current.kind === "ready" ? current : { kind: "error" });
     }
   }, []);
   reactExports.useEffect(() => {
@@ -101,18 +102,7 @@ function ProtectionRepairPage(props) {
   if (page.kind === "error") {
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "mx-auto w-full max-w-prose pt-6", "aria-labelledby": "protection-repair-heading", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { id: "protection-repair-heading", className: "text-2xl font-semibold text-brand-dark", children: "Repair protection" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 max-w-prose text-base leading-7 text-brand-dark/80", children: "HOL Guard could not load protection status." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        "button",
-        {
-          type: "button",
-          className: "mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:w-auto",
-          onClick: () => {
-            void load();
-          },
-          children: "Try again"
-        }
-      )
+      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-6", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceRecoveryPanel, { onRetryConnection: load }) })
     ] });
   }
   const view = protectionRepairView(page.health, page.gateReady);

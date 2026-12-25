@@ -602,7 +602,7 @@ function FleetProtectionRecovery(props) {
             repairHarness: props.repairHarness
           }
         ) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(
+        working && !detailsOpen ? null : /* @__PURE__ */ jsxRuntimeExports.jsxs(
           "button",
           {
             type: "button",

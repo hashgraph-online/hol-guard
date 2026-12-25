@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApprovalProofModal } from "./approval-proof-modal";
 import {
@@ -6,6 +6,8 @@ import {
   fetchEffectiveExtensionControls,
   recoverExtensionControlAuthority,
 } from "./extension-controls-api";
+import { ServiceRecoveryPanel } from "./service-recovery-panel";
+import { createAnswerOrder } from "./use-automatic-retry";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 
@@ -87,14 +89,17 @@ export function ProtectionRepairPage(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const answerOrderRef = useRef(createAnswerOrder());
+
+  // What is on screen stays there during a retry, so the page never flashes back to loading.
   const load = useCallback(async () => {
-    setPage({ kind: "loading" });
-    setError(null);
+    const mayShow = answerOrderRef.current.begin();
     try {
       const [effective, gate] = await Promise.all([
         fetchEffectiveExtensionControls(),
         fetchResolvedApprovalGate(),
       ]);
+      if (!mayShow()) return;
       setPage({
         kind: "ready",
         health: effective.health,
@@ -102,7 +107,7 @@ export function ProtectionRepairPage(props: {
         approvalGate: gate,
       });
     } catch {
-      setPage({ kind: "error" });
+      setPage((current) => (current.kind === "ready" ? current : { kind: "error" }));
     }
   }, []);
 
@@ -149,12 +154,7 @@ export function ProtectionRepairPage(props: {
     return (
       <section className="mx-auto w-full max-w-prose pt-6" aria-labelledby="protection-repair-heading">
         <h1 id="protection-repair-heading" className="text-2xl font-semibold text-brand-dark">Repair protection</h1>
-        <p className="mt-3 max-w-prose text-base leading-7 text-brand-dark/80">HOL Guard could not load protection status.</p>
-        <button
-          type="button"
-          className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:w-auto"
-          onClick={() => { void load(); }}
-        >Try again</button>
+        <div className="mt-6"><ServiceRecoveryPanel onRetryConnection={load} /></div>
       </section>
     );
   }

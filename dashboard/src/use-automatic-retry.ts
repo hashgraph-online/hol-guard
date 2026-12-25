@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const RETRY_DELAYS_SECONDS = [2, 4, 8, 15, 30];
+const RETRY_DELAYS_SECONDS = [2, 4, 8, 10];
 
 /** Failed tries after which a page stops only waiting and offers a next step. */
 export const RETRIES_BEFORE_HELP = 3;

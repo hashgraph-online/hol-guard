@@ -146,15 +146,15 @@ test("Extensions opens by itself soon after Guard starts, with nothing to press"
       : route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_model_unavailable" }) })
   ));
   await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
-  // Long enough away that the next try waits 15 seconds or more.
-  await expect(page.getByTestId("service-recovery-countdown")).toHaveText(/in 1[0-5] seconds/, { timeout: 40_000 });
+  // Long enough away that the page is on its longest wait.
+  await expect(page.getByTestId("service-recovery-countdown")).toHaveText(/in 10 seconds/, { timeout: 40_000 });
   phase = "starting";
   await expect(page.getByRole("heading", { name: "Guard is starting" })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("extensions-starting").getByRole("button")).toHaveCount(0);
   await expect(page.getByText(/Quit HOL Guard/)).toHaveCount(0);
   await page.waitForTimeout(4_000);
   phase = "ready";
-  // The long wait from the outage would take 30 seconds.
+  // The short wait after a start, not the long one from the outage.
   await expect(page.getByRole("button", { name: /^Git/ })).toBeVisible({ timeout: 8_000 });
 });
 
@@ -179,8 +179,8 @@ test("Extensions stops calling it a start when only the list stays closed", asyn
   await page.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 15_000 });
   away = false;
-  await page.getByRole("button", { name: "Try now" }).click();
-  await expect(page.getByRole("heading", { name: "Guard is starting" })).toBeVisible({ timeout: 20_000 });
+  // The page tries again within 10 seconds, and the list then runs its own quiet retries first.
+  await expect(page.getByRole("heading", { name: "Guard is starting" })).toBeVisible({ timeout: 40_000 });
 });
 
 test("Extensions keeps one retry schedule while Guard switches between no answer and an error", async ({ page }) => {
