@@ -29,6 +29,7 @@ from codex_plugin_scanner.guard.native_resident_client import (
 )
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
+    NativeRuntimeHealthSnapshot,
     NativeRuntimeIdentity,
     NativeRuntimeStatus,
     native_mode,
@@ -471,7 +472,7 @@ def _assert_binary_override_ignored(identity: NativeRuntimeIdentity) -> None:
         os.environ.pop("HOL_GUARD_NATIVE_BINARY", None)
 
 
-def _run_native_smoke(root: Path) -> None:
+def _run_native_smoke(root: Path) -> NativeRuntimeHealthSnapshot:
     with native_policy_snapshot(root / "guard-home") as snapshot:
         clean = review_post_tool_native(
             _request(root, "const value = 1;\n", "default-auto-clean"),
@@ -492,6 +493,9 @@ def _run_native_smoke(root: Path) -> None:
             raise RuntimeError("native_default_auto_probe_failed: secret response missing")
         _require(secret.decision == "deny", secret)
         _require(secret.reason_code == "output_secret_match", secret)
+        # Read health while the publisher still serves. Closing it cuts off a
+        # policy check it may be making, which counts as a transport failure.
+        return native_runtime_health(root / "guard-home")
 
 
 def _run_temporary_probe(identity: NativeRuntimeIdentity) -> dict[str, object]:
@@ -499,8 +503,7 @@ def _run_temporary_probe(identity: NativeRuntimeIdentity) -> dict[str, object]:
         root = Path(temporary)
         completed = False
         try:
-            _run_native_smoke(root)
-            health = native_runtime_health(root / "guard-home")
+            health = _run_native_smoke(root)
             _require(health.state == "healthy", health)
             _require(health.reason == "native_ready", health)
             _require(health.resident_failures == 0, health)
