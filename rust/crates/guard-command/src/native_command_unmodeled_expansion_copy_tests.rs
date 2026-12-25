@@ -1,4 +1,4 @@
-//! An assignment that copies one inert expansion reaches review.
+//! An assignment that copies one inert expansion is read or reviewed.
 use super::tests::{controls, decision, github};
 
 const FAILED: &str = "native_command_extension_evaluation_failed";
@@ -8,20 +8,26 @@ const FAILED: &str = "native_command_extension_evaluation_failed";
 /// braced spelling, the default and trimming forms, and a pattern holding a
 /// space each blocked with no approval to give.
 #[test]
-fn copying_one_inert_expansion_reaches_review() {
+fn copying_one_inert_expansion_is_read_or_reviewed() {
     let controls = controls(github("enabled", None), false);
+    // The loop spells every word, so the copy is a value the text holds.
     for command in [
-        // The benign gate's rows, verbatim.
         "for f in src/app.py docs/README.md; do name=${f##*/}; echo \"$name\"; done",
         "for f in src/app.py docs/README.md; do dir=\"${f%/*}\"; echo \"$dir\"; done",
-        "for f in src/app.py docs/README.md; do n=${#f}; echo \"$n\"; done",
         "for b in main release; do ref=${b:-main}; echo \"$ref\"; done",
         "for l in src/a.rs src/b.rs; do j=${l}; echo \"$j\"; done",
         "for l in src/a.rs src/b.rs; do j=${l##*/}; echo \"$j\"; done",
         "for l in src/a.rs src/b.rs; do j=\"${l##*/}\"; wc -l \"$l\"; echo \"$j\"; done",
         "for l in src/a.rs src/b.rs; do d=${l%/*}; ls \"$d\"; done",
-        "for l in src/a.rs src/b.rs; do n=${#l}; echo \"$n\"; done",
         "for l in a b; do v=${l:-none}; echo \"$v\"; done",
+    ] {
+        let (action, code) = decision(&controls, command);
+        assert_eq!(action, "allow", "{command}: {code}");
+    }
+    // A length, or a pattern holding a space, is not worked out.
+    for command in [
+        "for f in src/app.py docs/README.md; do n=${#f}; echo \"$n\"; done",
+        "for l in src/a.rs src/b.rs; do n=${#l}; echo \"$n\"; done",
         "for l in src/a.rs src/b.rs; do j=${l%% *}; echo \"$j\"; done",
     ] {
         let (action, code) = decision(&controls, command);

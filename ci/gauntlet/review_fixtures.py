@@ -57,6 +57,8 @@ GITHUB_CD_THEN_READS_CASE = "omp-native-cd-then-github-read-then-reads"
 GITHUB_LOOKED_UP_ID_CASE = "omp-native-github-reads-by-looked-up-id"
 # Narrows a run list by the branch or commit another command prints.
 GITHUB_NARROWED_READ_CASE = "omp-native-reads-narrowed-by-a-looked-up-value"
+# Loops over pull requests, among loops that name a part of each word.
+GITHUB_LOOP_NAMES_CASE = "omp-native-loops-name-parts-of-each-word"
 # Reads the runs of each pull request head a loop looks up.
 GITHUB_KEPT_HEADS_CASE = "omp-native-short-commit-ids-and-kept-heads"
 # Reads a pull request and runs behind settings the GitHub CLI never looks at.
@@ -89,6 +91,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_CD_THEN_READS_CASE,
         GITHUB_LOOKED_UP_ID_CASE,
         GITHUB_NARROWED_READ_CASE,
+        GITHUB_LOOP_NAMES_CASE,
         GITHUB_KEPT_HEADS_CASE,
         GITHUB_BEHIND_A_SETTING_CASE,
         GITHUB_FILTERED_SAVE_CASE,
@@ -244,6 +247,9 @@ RUN_LOG_CALLS = (
     ("run", "list", "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId"),
     ("run", "view", LISTED_RUN_ID, "--log-failed"),
 )
+LOOP_NAMES_CALLS = tuple(
+    ("pr", "view", number, "--repo", "example-org/app", "--json", "title", "--jq", ".title") for number in ("11", "12")
+)
 KEPT_HEADS_RUNS_CALLS = tuple(
     ("run", "list", "-R", "example-org/app", "--commit", head) for head in (LISTED_HEAD_SHA, SECOND_HEAD_SHA)
 )
@@ -266,6 +272,7 @@ def gh_stub_script(log: Path) -> str:
         '*/replies*) printf \'%s\\n\' \'{"id":456,"body":"reply recorded"}\' ;;\n'
         f"'pr view 12 '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {SECOND_HEAD_SHA} ;;\n"
         f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
+        "'pr view '*'--json title --jq .title') printf '%s\\n' 'Add metrics' ;;\n"
         f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
         "'run view '*'--json conclusion --jq .conclusion') printf '%s\\n' success ;;\n"
         # A run status read, already narrowed by its `--jq`: the polls stop on it.
@@ -307,6 +314,8 @@ def gh_stub_python(log: Path) -> str:
         f"    out = {SECOND_HEAD_SHA!r}\n"
         "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
         f"    out = {LISTED_HEAD_SHA!r}\n"
+        "elif joined.startswith('pr view ') and joined.endswith(' --json title --jq .title'):\n"
+        "    out = 'Add metrics'\n"
         "elif joined.startswith('run view --job ') and joined.endswith(' --log'):\n"
         f"    out = {JOB_LOG_LINE!r}\n"
         "elif joined.startswith('run view ') and joined.endswith(' --json conclusion --jq .conclusion'):\n"
@@ -380,6 +389,9 @@ def github_checks(workspace: Path, scenario_id: str) -> dict[str, bool]:
         return {"github-account-switch-create-calls-exact": calls == list(ACCOUNT_SWITCH_CREATE_CALLS)}
     if scenario_id == GITHUB_RUN_LOG_CASE:
         return {"github-run-log-calls-exact": recorded_gh_calls(workspace) == list(RUN_LOG_CALLS)}
+    if scenario_id == GITHUB_LOOP_NAMES_CASE:
+        calls = recorded_gh_calls(workspace) or []
+        return {"github-loop-names-each-number-queried": all(call in calls for call in LOOP_NAMES_CALLS)}
     if scenario_id == GITHUB_KEPT_HEADS_CASE:
         calls = recorded_gh_calls(workspace) or []
         return {"github-kept-head-runs-queried": set(KEPT_HEADS_RUNS_CALLS) <= set(calls)}
