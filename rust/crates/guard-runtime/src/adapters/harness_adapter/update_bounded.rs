@@ -11,8 +11,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use super::managed_update::active_install;
+use super::opencode_update::rebind;
 use super::update_support::os_failure;
-use super::{Ctx, Failure, Step};
+use super::{settings_hooks, Ctx, Failure, Step};
 
 /// Harnesses older releases installed with a stable client script, with the
 /// name an update warning uses for each.
@@ -49,28 +51,44 @@ fn crosses_symlink(guard_home: &Path, harness: &str) -> bool {
 }
 
 /// `bounded_hook_scripts`: the harnesses whose old client is still a regular
-/// file the update may replace and remove, in the order it moves them.
+/// file the update may replace and remove, in the order it moves them. Devin
+/// and Muse are also listed when a hook limit is too short, since only an
+/// install rewrites it; removing a client that is gone is no failure.
 pub(super) fn scripts(ctx: &Ctx) -> Step<Value> {
     let guard_home = ctx.absolute(&ctx.guard_home);
     let stale: Vec<Value> = HARNESSES
         .iter()
         .filter(|(harness, _)| {
-            !crosses_symlink(&guard_home, harness) && script_path(&guard_home, harness).is_file()
+            (!crosses_symlink(&guard_home, harness) && script_path(&guard_home, harness).is_file())
+                || limit_is_stale(ctx, harness)
         })
         .map(|(harness, display_name)| json!({"harness": harness, "display_name": display_name}))
         .collect();
     Ok(json!({ "scripts": stale }))
 }
 
+/// Whether the hooks an install wrote end too early under the settings of the
+/// workspace that install recorded, which is where the update writes them.
+fn limit_is_stale(ctx: &Ctx, harness: &str) -> bool {
+    let recorded =
+        active_install(ctx, harness).and_then(|row| rebind(ctx, row.get("workspace")).ok());
+    settings_hooks::limit_is_stale(recorded.as_ref().unwrap_or(ctx), harness)
+}
+
 /// `remove_bounded_hook_script`: delete a moved harness's old client, with no
-/// complaint when it is already gone.
+/// complaint when it is already gone. A path below a symlink is not Guard's
+/// to delete, so it stays.
 pub(super) fn remove(ctx: &Ctx, fields: &Map<String, Value>) -> Step<Value> {
     let harness = fields
         .get("harness")
         .and_then(Value::as_str)
         .filter(|harness| HARNESSES.iter().any(|(known, _)| known == harness))
         .ok_or(Failure::Invalid)?;
-    let path = script_path(&ctx.absolute(&ctx.guard_home), harness);
+    let guard_home = ctx.absolute(&ctx.guard_home);
+    if crosses_symlink(&guard_home, harness) {
+        return Ok(json!({ "removed": false }));
+    }
+    let path = script_path(&guard_home, harness);
     match fs::remove_file(&path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

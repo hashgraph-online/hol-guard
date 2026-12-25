@@ -120,6 +120,46 @@ fn hook_timeout(spec: &Spec, ctx: &Ctx) -> Step<i64> {
     }
 }
 
+/// Devin's limit is this wait plus a grace. A shorter approval wait would end the hook before
+/// Guard's own bridge answers.
+fn devin_wait(ctx: &Ctx) -> Step<i64> {
+    Ok(approval_wait(ctx)?.max(HOOK_TIMEOUT_SECONDS))
+}
+
+/// Whether a hook of Guard's in the settings of `harness` still ends before Guard's bridge
+/// answers, as older releases installed it. Settings that cannot be read are left to the next
+/// install.
+pub(super) fn limit_is_stale(ctx: &Ctx, harness: &str) -> bool {
+    use crate::harness_hook_settings::Harness;
+    let (kind, wait) = match harness {
+        "devin" => (Harness::Devin, devin_wait(ctx)),
+        "muse" => (Harness::Muse, muse_bridge_seconds(ctx)),
+        _ => return false,
+    };
+    let groups = wait.ok().and_then(|wait| kind.groups(wait).ok());
+    let settings = super::describe::spec(harness)
+        .and_then(|spec| std::fs::read(ctx.absolute(&user_config(spec, ctx))).ok())
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let (Some(groups), Some(settings)) = (groups, settings) else {
+        return false;
+    };
+    let limit = |event: &str| {
+        let same = groups.iter().filter(|group| group.event == event);
+        same.map(|group| group.timeout).max()
+    };
+    groups.iter().any(|group| {
+        settings["hooks"][group.event]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|written| written["hooks"].as_array())
+            .flatten()
+            .filter(|handler| kind.owns(handler.get("command")))
+            .filter_map(|handler| handler["timeout"].as_i64())
+            .any(|seconds| Some(seconds) < limit(group.event))
+    })
+}
+
 fn settings_file(request: Value) -> Step<Map<String, Value>> {
     match crate::harness_settings_file::dispatch(&request).map_err(|_| Failure::Invalid)? {
         Value::Object(answer) => Ok(answer),
@@ -156,7 +196,7 @@ fn prepare_install(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Step<
     let (timing_key, timing) = if spec.harness == "muse" {
         ("bridge_seconds", muse_bridge_seconds(ctx)?)
     } else {
-        ("wait_seconds", approval_wait(ctx)?)
+        ("wait_seconds", devin_wait(ctx)?)
     };
     let command = hook_command(ctx, fields)?;
     let (backup, state) = state_paths(spec, ctx)?;

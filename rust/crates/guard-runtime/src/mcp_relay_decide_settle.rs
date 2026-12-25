@@ -53,6 +53,12 @@ pub(super) fn settle(
     let mut acted = None;
     let mut filled = None;
     let mut used = None;
+    // Whether a blocked call was held without asking anyone. `Terminal` counts where it is decided.
+    let held = match &routed {
+        Routed::SafeAlternative { .. } | Routed::StoredBlock { .. } => Some(true),
+        Routed::Asked { .. } | Routed::InlineDenied { .. } => Some(false),
+        _ => None,
+    };
     let (blocked, outcome, source, policy_action) = match routed {
         Routed::Forward {
             source,
@@ -69,7 +75,7 @@ pub(super) fn settle(
             // A site a settings list allows is asked about again once it leaves the list.
             let listed = decision.summary == browser_team_policy::LISTED;
             opened = resolved.opened.as_ref().filter(|_| allowed && !listed);
-            acted = resolved.live.as_ref();
+            acted = resolved.live.as_ref().map(|call| (call, allowed));
             filled = resolved.fill.as_ref().filter(|_| allowed);
             used = resolved.used.as_ref().filter(|_| allowed);
             (None, "forward", source, policy_action)
@@ -241,8 +247,10 @@ pub(super) fn settle(
                 if let Some(opened) = opened {
                     opened.remember();
                 }
-                if let Some(acted) = acted {
-                    acted.acted_soon();
+                match acted {
+                    Some((call, true)) => call.acted_soon(),
+                    Some((call, false)) => call.watched_soon(),
+                    None => {}
                 }
                 if let Some(used) = used {
                     policy_store
@@ -258,7 +266,12 @@ pub(super) fn settle(
                 }
             })
             .ok_or(EVIDENCE_FULL),
-        Some(block) if policy_store.direct_evidence().offer(evidence) => Ok(block),
+        Some(block) if policy_store.direct_evidence().offer(evidence) => {
+            if let (Some(held), Some(call)) = (held, resolved.live.as_ref()) {
+                call.answered_soon(held);
+            }
+            Ok(block)
+        }
         Some(_) => Err(EVIDENCE_FULL),
     }
 }

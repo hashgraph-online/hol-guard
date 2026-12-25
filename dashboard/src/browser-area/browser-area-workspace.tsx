@@ -13,6 +13,8 @@ import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } fro
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { withRouteStatus } from "./browser-area-routes";
+import { RoutesSection } from "./browser-area-routes-section";
 import { ConnectionsSection } from "./browser-area-connections-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { ForgetDeviceSection, HistorySection } from "./browser-area-history-section";
@@ -77,11 +79,12 @@ export function BrowserAreaWorkspace() {
         <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} unreachable={load.unreachable} onRetry={again} />
       ) : (
         <>
-          <BrowserHero summary={browserHeroSummary(load.data)} />
+          <BrowserHero summary={withRouteStatus(browserHeroSummary(load.data), load.data.routes)} />
           <div className="flex justify-end">
             <DensityControl density={density} onSelect={setDensity} />
           </div>
           <div className="space-y-10">
+            <RoutesSection read={load.data.routes} density={density} />
             <SessionsSection sessions={load.data.sessions} density={density} />
             <ConnectionsSection
               connections={load.data.connections}
