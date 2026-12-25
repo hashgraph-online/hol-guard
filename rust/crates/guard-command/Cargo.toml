@@ -61,6 +61,7 @@ nix = { workspace = true, features = ["user"] }
 rustix = { workspace = true, features = ["process"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+guard-folder-read = { path = "../guard-folder-read" }
 security-framework = "3.7.0"
 
 [build-dependencies]

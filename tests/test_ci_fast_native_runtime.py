@@ -85,6 +85,13 @@ def _darwin_checkout(root: Path) -> tuple[Path, Path]:
     return built, tests
 
 
+def _test_programs(program: Path) -> str:
+    """What Cargo reports for the tests of every crate that needs a Mac."""
+    names = [crate.replace("-", "_") for crate in fast.MAC_TEST_BUNDLES]
+    built = [{"reason": "compiler-artifact", "target": {"name": name}, "executable": str(program)} for name in names]
+    return "".join(json.dumps(message) + "\n" for message in built)
+
+
 @pytest.mark.parametrize("fast_build_fails", [False, True])
 def test_the_mac_runtime_and_its_mark_tests_are_left_for_a_mac_to_link(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fast_build_fails: bool
@@ -98,14 +105,15 @@ def test_the_mac_runtime_and_its_mark_tests_are_left_for_a_mac_to_link(
         calls.append((command, dict(environment)))
         if stdout is not None:
             stdout.write('note\n{"reason": "compiler-artifact", "executable": null}\n')
-            stdout.write(json.dumps({"reason": "compiler-artifact", "executable": str(tests)}) + "\n")
+            stdout.write(_test_programs(tests))
         return fast.Outcome(101 if fast_build_fails and len(calls) == 1 else 0)
 
     monkeypatch.setattr(fast, "run", run)
     assert fast.build(tmp_path, {}, darwin=True) == 0
     release = tmp_path / fast.RELEASE
     assert (release / fast.RUNTIME_BUNDLE).read_bytes() == b"runtime parts"
-    assert (release / fast.MARK_TESTS_BUNDLE).read_bytes() == b"test parts"
+    for bundle in fast.MAC_TEST_BUNDLES.values():
+        assert (release / bundle).read_bytes() == b"test parts"
     # A file of this name would pass for a finished program.
     assert not (release / "hol-guard-runtime").exists()
     assert [command[1] for command, _ in calls] == ["build"] * (1 + fast_build_fails) + ["test"]
@@ -142,13 +150,13 @@ def test_source_change_during_mark_compile_rejects_both_darwin_bundles(
     def run(_command, _root, _environment, stdout=None):
         if stdout is not None:
             (tmp_path / "source.rs").write_text("fn main() { panic!() }", encoding="utf-8")
-            stdout.write(json.dumps({"reason": "compiler-artifact", "executable": str(tests)}) + "\n")
+            stdout.write(_test_programs(tests))
         return fast.Outcome(0)
 
     monkeypatch.setattr(fast, "run", run)
     assert fast.build(tmp_path, {}, darwin=True) == 1
     assert not (release / fast.RUNTIME_BUNDLE).exists()
-    assert not (release / fast.MARK_TESTS_BUNDLE).exists()
+    assert not any((release / bundle).exists() for bundle in fast.MAC_TEST_BUNDLES.values())
     for profile in (built, release):
         assert not (profile / fast.RUNTIME).exists()
         assert not any((profile / name).exists() for name in STATE_DIRECTORIES)
@@ -228,7 +236,7 @@ def test_unproven_darwin_outputs_are_removed_before_state_cleanup(
     outputs = []
     for profile in profiles:
         profile.mkdir(parents=True)
-        for name in (fast.RUNTIME, fast.RUNTIME_BUNDLE, fast.MARK_TESTS_BUNDLE):
+        for name in (fast.RUNTIME, fast.RUNTIME_BUNDLE, *fast.MAC_TEST_BUNDLES.values()):
             for suffix in ("", ".exe" if name == fast.RUNTIME else ".zst"):
                 output = profile / (name + suffix)
                 output.write_bytes(b"unproven")

@@ -61,10 +61,10 @@ runs:
       shell: bash
       run: |
         test ! -e rust/target/release/hol-guard-runtime
-        for program in hol-guard-runtime download-mark-tests; do
+        for program in hol-guard-runtime download-mark-tests folder-read-tests; do
           zstd -q -T0 -3 --rm "rust/target/release/$program.bundle"
         done
-        ls -l rust/target/release/hol-guard-runtime.bundle.zst rust/target/release/download-mark-tests.bundle.zst
+        ls -l rust/target/release/*.bundle.zst
     - uses: ./.github/actions/setup-rust
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
     - name: Install content-addressed compiler cache
@@ -112,6 +112,11 @@ runs:
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       shell: bash
       run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-browser-relay --lib download_mark
+    - name: Test the folder reader on macOS
+      # Before the cache is saved, like the step above.
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      shell: bash
+      run: cargo test --manifest-path rust/Cargo.toml --locked --release -p guard-folder-read --lib
     - name: Verify native source identity before cache save and artifact upload
       shell: bash
       env:
@@ -132,6 +137,7 @@ runs:
           rust/target/release/hol-guard-runtime
           rust/target/release/hol-guard-runtime.bundle.zst
           rust/target/release/download-mark-tests.bundle.zst
+          rust/target/release/folder-read-tests.bundle.zst
         compression-level: 1
         if-no-files-found: error
         retention-days: 1
