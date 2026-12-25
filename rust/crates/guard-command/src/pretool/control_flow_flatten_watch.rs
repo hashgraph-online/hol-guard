@@ -27,6 +27,11 @@ use super::poll::{
 };
 use super::{assemble, collect, MAX_FLATTENED_BYTES};
 use crate::pretool::generic::chain_literals::shell_variable::ordinary_shell_variable;
+use crate::pretool::printf_words::each_printf_only_prints;
+
+#[path = "control_flow_flatten_watch_words.rs"]
+mod words;
+use words::{after_word, copied_names, copy, is_name, may_read, plain_word, quoted_name};
 
 type Steps = Vec<(String, &'static str)>;
 
@@ -64,6 +69,9 @@ pub(super) fn flatten_counted_watch(command: &str) -> Option<String> {
 /// commands expand and assign nothing.
 pub(in crate::pretool) fn spliced_watch(command: &str) -> Option<String> {
     let text = command.trim();
+    if hides_whitespace(text) {
+        return None;
+    }
     let (items, opener, rest) = body_items_keeping_assignments(text, &["while", "until", "for"])?;
     let mut front = Front::new();
     for (item, _) in &items {
@@ -88,6 +96,9 @@ pub(in crate::pretool) fn spliced_watch(command: &str) -> Option<String> {
 }
 
 fn watch(rest: &str, until: bool, front: &Front) -> Option<String> {
+    if hides_whitespace(rest) {
+        return None;
+    }
     let (test, _, body) = body_items_keeping_assignments(rest, &["do"])?;
     let [(condition, "; ")] = test.as_slice() else {
         return None;
@@ -110,6 +121,9 @@ fn watch(rest: &str, until: bool, front: &Front) -> Option<String> {
 }
 
 fn counted_watch(command: &str, front: &Front) -> Option<String> {
+    if hides_whitespace(command) {
+        return None;
+    }
     let (name, body, enters) = counted::counted_body(command)?;
     if front.iter().any(|(bound, _)| bound == name) {
         return None;
@@ -121,6 +135,12 @@ fn counted_watch(command: &str, front: &Front) -> Option<String> {
         forever: false,
     };
     watch_body(body, &header, front)
+}
+
+/// Whether `text` holds whitespace a shell keeps in a word. The item reader
+/// trims it, which would turn `true` followed by a no-break space into `true`.
+fn hides_whitespace(text: &str) -> bool {
+    text.chars().any(|c| c.is_whitespace() && !c.is_ascii())
 }
 
 /// Whether `item` is `NAME=...` for a name that steers nothing.
@@ -187,11 +207,10 @@ impl Pass<'_> {
     /// `echo` or `printf` of values this pass read, the counter, or a value
     /// the list in front bound that no pass changes.
     fn prints(&mut self, text: &str, copies: &[String]) -> bool {
-        let mut words = text.split_whitespace();
-        let program = words.next();
-        // `printf -v NAME` and a `%n` directive bind a name.
-        let binds = program == Some("printf")
-            && (words.next().is_none_or(|word| word.starts_with('-')) || text.contains("%n"));
+        let program = text.split_whitespace().next();
+        // `printf -v NAME` and `%n` bind a name, and zsh works the argument
+        // of `%d` out as arithmetic, which can bind one too.
+        let binds = program == Some("printf") && !each_printf_only_prints(text, 1);
         let readable: Vec<String> = self
             .bound
             .iter()
@@ -245,7 +264,7 @@ impl Pass<'_> {
                 && (self.prints(step, all)
                     || (leaving
                         && plain_step(step, &self.bound)
-                        && !step.starts_with("printf ")
+                        && step.split_whitespace().next() != Some("printf")
                         && !changes_state(step)));
             if !held {
                 return false;
@@ -257,10 +276,6 @@ impl Pass<'_> {
 }
 
 fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> {
-    // The item reader trims Unicode whitespace the shell keeps in a word.
-    if after_do.chars().any(|c| c.is_whitespace() && !c.is_ascii()) {
-        return None;
-    }
     let (body, _, tail) = body_items_keeping_assignments(after_do, &["done"])?;
     let copies: Vec<String> = copied_names(&body);
     let loop_name = header.counter.as_ref().map(|(name, _)| *name);
@@ -280,22 +295,22 @@ fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> 
     let (mut lookups, mut waits) = (0usize, 0usize);
     let mut items = body.into_iter().peekable();
     while let Some((text, separator)) = items.next() {
-        if let Some(test) = text.strip_prefix("if ") {
+        if let Some(test) = after_word(&text, "if") {
             let mut test = (test.to_owned(), separator);
             loop {
                 let first = questions(test, &mut items, &mut pass, &mut parts)?;
-                let mut steps = vec![(first.0.strip_prefix("then ")?.trim().to_owned(), first.1)];
+                let mut steps = arm_start(after_word(&first.0, "then")?, first.1)?;
                 let closing = arm_steps(&mut items, &mut steps)?;
                 if !pass.arm(&steps, &copies, &mut parts) {
                     return None;
                 }
-                if let Some(next) = closing.0.strip_prefix("elif ") {
+                if let Some(next) = after_word(&closing.0, "elif") {
                     test = (next.to_owned(), closing.1);
                     continue;
                 }
-                let closing = match closing.0.strip_prefix("else ") {
+                let closing = match after_word(&closing.0, "else") {
                     Some(step) => {
-                        let mut steps = vec![(step.trim().to_owned(), closing.1)];
+                        let mut steps = arm_start(step, closing.1)?;
                         let closing = arm_steps(&mut items, &mut steps)?;
                         if !pass.arm(&steps, &copies, &mut parts) {
                             return None;
@@ -351,9 +366,10 @@ fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> 
             pass.bound.push(name.to_owned());
             parts.push((text, "; "));
         } else if only_waits(&text) {
-            waits += 1;
+            // `sleep 0` is no pause.
+            waits += usize::from(text.contains(|c| matches!(c, '1'..='9')));
             parts.push((text, "; "));
-        } else if pass.prints(&text, &copies) {
+        } else if pass.compares(&text) || pass.prints(&text, &copies) {
             parts.push((text, "; "));
         } else {
             return None;
@@ -368,7 +384,7 @@ fn watch_body(after_do: &str, header: &Header, front: &Front) -> Option<String> 
         .chain(&pass.copied)
         .map(String::as_str)
         .chain(loop_name);
-    if hidden.any(|name| after.iter().any(|(item, _)| reads_name(item, name))) {
+    if hidden.any(|name| may_read(&after, name)) {
         return None;
     }
     // Nothing after a loop that never leaves can run, so a list there says
@@ -407,6 +423,16 @@ fn questions(
     }
 }
 
+/// The first step of an arm: what stands behind `then` or `else`, or nothing
+/// yet when the keyword has a line of its own.
+fn arm_start(step: &str, separator: &'static str) -> Option<Steps> {
+    match (step, separator) {
+        ("", "; ") => Some(Steps::new()),
+        ("", _) => None,
+        _ => Some(vec![(step.to_owned(), separator)]),
+    }
+}
+
 /// Read an arm's steps up to the word that closes it, which is returned.
 fn arm_steps(
     items: &mut impl Iterator<Item = (String, &'static str)>,
@@ -422,58 +448,6 @@ fn arm_steps(
         }
         steps.push(item);
     }
-}
-
-/// Every name the body copies a value into, wherever the copy stands.
-fn copied_names(body: &[(String, &'static str)]) -> Vec<String> {
-    let mut names = Vec::new();
-    for (item, _) in body {
-        for piece in item.split([';', '{', '}']) {
-            let piece = piece.trim();
-            let piece = piece
-                .strip_prefix("then ")
-                .or_else(|| piece.strip_prefix("else "))
-                .unwrap_or(piece);
-            if let Some((name, _)) = copy(piece.trim()) {
-                names.push(name.to_owned());
-            }
-        }
-    }
-    names
-}
-
-/// The two names of `p=$s` or `p="$s"`.
-fn copy(text: &str) -> Option<(&str, &str)> {
-    let (name, value) = text.split_once('=')?;
-    let source = quoted_name(value).or_else(|| value.strip_prefix('$').filter(|n| is_name(n)))?;
-    (is_name(name) && ordinary_shell_variable(name)).then_some((name, source))
-}
-
-/// The name in a word that is exactly `"$name"` or `"${name}"`.
-fn quoted_name(word: &str) -> Option<&str> {
-    let inner = word.strip_prefix("\"$")?.strip_suffix('"')?;
-    let name = inner
-        .strip_prefix('{')
-        .map_or(Some(inner), |rest| rest.strip_suffix('}'))?;
-    is_name(name).then_some(name)
-}
-
-fn is_name(text: &str) -> bool {
-    text.starts_with(|c: char| c.is_ascii_alphabetic())
-        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// A literal operand: a bare or quoted word no shell reads as anything else.
-fn plain_word(word: &str) -> bool {
-    let inner = ['"', '\'']
-        .into_iter()
-        .find_map(|quote| word.strip_prefix(quote)?.strip_suffix(quote));
-    let text = inner.unwrap_or(word);
-    (inner.is_some() || !text.is_empty())
-        && !text.starts_with('-')
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/' | '+'))
 }
 
 #[cfg(test)]

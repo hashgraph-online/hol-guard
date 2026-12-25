@@ -29,6 +29,15 @@ fn a_watch_flattens_to_one_pass() {
             r#"while true; do s=$(git rev-parse HEAD); if [ "$s" = a1 ]; then echo first; break; elif [ "$s" = b2 ]; then echo second; else echo waiting; fi; sleep 5; done"#,
             r#"s=$(git rev-parse HEAD); [ "$s" = a1 ]; echo first; [ "$s" = b2 ]; echo second; echo waiting; sleep 5"#,
         ),
+        // Each keyword may have a line of its own, as a formatter writes it.
+        (
+            "while true\ndo\n  s=$(git rev-parse HEAD)\n  if\t[ \"$s\" != \"$p\" ]\n  then\n    echo \"$s\"\n    p=\"${s}\"\n  else\n    printf '%-5s\\n' \"$s\"\n  fi\n  sleep 30\ndone",
+            r#"s=$(git rev-parse HEAD); [ "$s" != "$p" ]; echo "$s"; printf '%-5s\n' "$s"; sleep 30"#,
+        ),
+        (
+            r#"while true; do s=$(git rev-parse HEAD); [ "$s" = x ]; echo "$s"; sleep 0.5; done"#,
+            r#"s=$(git rev-parse HEAD); [ "$s" = x ]; echo "$s"; sleep 0.5"#,
+        ),
         // The counter is written out only when a pass reads it.
         (
             r#"for i in $(seq 1 60); do s=$(gh pr view 9 --json state --jq .state); echo "$i $s"; [ "$s" = MERGED ] && break; sleep 30; done"#,
@@ -66,6 +75,8 @@ fn a_watch_behind_its_setup_is_written_out_after_it() {
         "s=main; for i in *.md; do s=$(date); echo \"$s\"; sleep 5; done; cat \"$s\"",
         // The first pass would print the value the list set, later ones not.
         "p=x; while true; do s=$(date); echo \"$p\"; p=$s; sleep 5; done",
+        "p=x; while true; do s=$(date); echo \"$p\"; p=\"${s}\"; sleep 5; done",
+        "p=x; while true; do s=$(date); [ -n \"$s\" ] && { echo \"$p\"; p=\"${s}\"; }; sleep 5; done",
         "s=''; while true; do echo \"$s\"; s=$(date); sleep 5; done",
         "ls | while true; do s=$(date); echo \"$s\"; sleep 5; done",
         "test -f a && while true; do s=$(date); echo \"$s\"; sleep 5; done",
@@ -83,6 +94,8 @@ fn other_watches_keep_their_review() {
         r#"echo tick; sleep 1"#,
         r#"s=ready; echo "$s"; sleep 1"#,
         r#"s=$(date); echo "$s""#,
+        r#"s=$(date); echo "$s"; sleep 0"#,
+        r#"s=$(date); echo "$s"; sleep 0.0"#,
         // The value of the pass before it reaches more than a comparison.
         r#"s=$(date); echo "$p"; p=$s; sleep 1"#,
         r#"s=$(date); cat "$p" && break; p=$s; sleep 1"#,
@@ -105,6 +118,13 @@ fn other_watches_keep_their_review() {
         r#"s=$(date); echo "$HOME $s"; sleep 1"#,
         r#"s=$(date); printf -v s x; sleep 1"#,
         r#"s=$(date); printf 'a%n' s; sleep 1"#,
+        r#"s=$(date); printf "-v" s x; sleep 1"#,
+        r#"s=$(date); printf '%5n' s; sleep 1"#,
+        r#"s=$(date); printf '%''n' s; sleep 1"#,
+        r#"s=$(date); printf "$s" s; sleep 1"#,
+        r#"s=$(date); printf '%d' "$s"; sleep 1"#,
+        r#"s=$(date); printf '%*s' "$s" a; sleep 1"#,
+        r#"s=$(date); [ "$s" = x ] && { printf '%d' "$s"; break; }; sleep 1"#,
         r#"s=$(date); [ "$s" = x ] && { d=docs; echo "$s"; }; sleep 1"#,
         r#"s=$(date); [ "$s" = x ] && { p=$s | sh; echo "$s"; }; sleep 1"#,
         // A lookup after a way out, and a step that changes the shell.
@@ -118,6 +138,12 @@ fn other_watches_keep_their_review() {
     for command in [
         // The list after the loop reads a name a pass may not have set.
         r#"for i in 1 2; do s=$(date); [ "$s" = x ] && p=$s; sleep 1; done; cat "$p""#,
+        r#"for i in 1 2; do s=$(date); [ "$s" = x ] && p=$s; sleep 1; done; echo "${#p}""#,
+        r#"for i in 1 2; do s=$(date); [ "$s" = x ] && p=$s; sleep 1; done; echo "${!p}""#,
+        r#"for i in 1 2; do s=$(date); [ "$s" = x ] && p=$s; sleep 1; done; echo $((p + 1))"#,
+        // A no-break space is part of the word in front of it.
+        "while true\u{a0}; do s=$(date); echo \"$s\"; sleep 1; done",
+        "until false\u{a0}; do s=$(date); echo \"$s\"; sleep 1; done",
         r#"for i in 1 2; do s=$(date); echo "$i $s"; sleep 1; done; cat "$i""#,
         r#"for f in *.md; do s=$(date); echo "$s"; echo x && break; sleep 1; done; cat "$s""#,
         // The loop's words are not numbers, so its name is not a count.

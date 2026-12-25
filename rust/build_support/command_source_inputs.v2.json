@@ -580,6 +580,7 @@
       "src/pretool/control_flow_flatten_poll.rs",
       "src/pretool/control_flow_flatten_poll_case.rs",
       "src/pretool/control_flow_flatten_watch.rs",
+      "src/pretool/control_flow_flatten_watch_words.rs",
       "src/pretool/curl_output_targets.rs",
       "src/pretool/curl_reads.rs",
       "src/pretool/curl_reads_bound.rs",
