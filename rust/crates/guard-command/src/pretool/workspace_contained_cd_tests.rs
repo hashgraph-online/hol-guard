@@ -250,7 +250,8 @@ fn a_move_the_walk_cannot_read_as_the_shell_does_is_refused() {
 /// Frameworks name route folders with brackets (`app/[slug]`). Inside quotes
 /// the shell enters the folder as it is named, so the run is bounded like one
 /// in any other folder. Outside quotes the word is a pattern, a quoted star or
-/// brace keeps its review, and so does a name that links out of the workspace.
+/// brace keeps its review, and so does a name that links out of the workspace
+/// or that is not there to be looked at.
 #[test]
 fn a_quoted_route_folder_is_bounded_and_a_pattern_is_not() {
     let ws = workspace("cd-route-folder", true);
@@ -275,6 +276,8 @@ fn a_quoted_route_folder_is_bounded_and_a_pattern_is_not() {
         "cd \"app/[slug]\" && ls && cd ../../..",
         "cd \"app/[slug]\" && cat ../../../secret",
         "cd app && ls && cd \"../[out]\"",
+        "cd \"[out]\" && ls",
+        "cd \"app/[new]\" && ls",
     ];
     for command in stopped {
         assert!(!shaped(command, &ws), "{command}");

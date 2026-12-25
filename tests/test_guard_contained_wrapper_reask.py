@@ -8,6 +8,7 @@ the native sink does after planning; that answer must still name the route.
 
 from __future__ import annotations
 
+import os
 import shlex
 from pathlib import Path
 from types import SimpleNamespace
@@ -274,6 +275,7 @@ def test_only_words_naming_a_path_in_the_run_folder_are_anchored(tmp_path: Path)
     ]
 
 
+@pytest.mark.skipif(os.name != "posix", reason="only POSIX hosts root a run at the project it enters")
 @pytest.mark.parametrize("entered", ["", "packages/app"])
 def test_a_read_only_run_entered_from_above_is_planned_in_the_project_it_enters(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entered: str

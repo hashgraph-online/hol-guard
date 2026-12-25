@@ -408,7 +408,7 @@ pub(crate) fn command_shape(
             )
             || (moves
                 && !matches!(segment.arguments.as_slice(),
-                    [target] if cd::bounded(target, segment, workspace, fixed.temp)
+                    [target] if cd::bounded(target, workspace, fixed.temp)
                         || (walked_inside && cd::walked(target, segment))))
         {
             return None;
