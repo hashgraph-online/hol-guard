@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import json
 import sys
@@ -103,10 +104,13 @@ def collect_test_items(
 ) -> list[pytest.Item]:
     collector = _NodeCollector(frozenset(root / path for path in ignored))
     # Collection needs assertions, not execution's assertion-message rewriting.
-    arguments = [str(root / "tests"), "--collect-only", "--assert=plain", "-p", "no:terminal"]
+    arguments = [str(root / "tests"), "--collect-only", "--assert=plain", "--capture=no", "-p", "no:terminal"]
     if validate_invariants:
         arguments.append("--validate-test-invariants")
-    result = pytest.main(arguments, plugins=[collector])
+    # Nothing captures what a module prints while it is imported, and callers
+    # print the collected tests, so keep the two apart.
+    with contextlib.redirect_stdout(sys.stderr):
+        result = pytest.main(arguments, plugins=[collector])
     empty = allow_empty and result == pytest.ExitCode.NO_TESTS_COLLECTED
     if result != pytest.ExitCode.OK and not empty:
         details = "\n".join(collector.failures)
