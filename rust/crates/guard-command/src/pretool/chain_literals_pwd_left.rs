@@ -28,9 +28,12 @@ pub(super) fn after_a_failure(rest: &str) -> Left<'_> {
     let bytes = rest.as_bytes();
     let mut at = 0;
     let mut word_starts = true;
+    // Behind `&&` or `|`, a line break goes on with the same list.
+    let mut joined = true;
     while at < bytes.len() {
         let tail = &rest.as_bytes()[at..];
         let begins = std::mem::replace(&mut word_starts, false);
+        let continues = std::mem::replace(&mut joined, false);
         if begins && (tail[0] == b'#' || opens_a_compound(tail)) {
             return Left::Unclear;
         }
@@ -43,13 +46,20 @@ pub(super) fn after_a_failure(rest: &str) -> Left<'_> {
             [b'|', b'|', ..] => return Left::Steps(&rest[at + 2..]),
             [b'&', b'&', ..] | [b'|', b'&', ..] => {
                 word_starts = true;
+                joined = true;
                 Some(2)
+            }
+            [b'\n', ..] if continues => {
+                word_starts = true;
+                joined = true;
+                Some(1)
             }
             // `2>&1`, `<&3` and `&>file` are redirects.
             [b'>' | b'<', b'&', ..] | [b'&', b'>', ..] => Some(2),
             [b';' | b'\n' | b'&', ..] => return Left::Steps(&rest[at + 1..]),
             [first, ..] => {
                 word_starts = matches!(first, b' ' | b'\t' | b'|');
+                joined = *first == b'|' || (continues && word_starts);
                 Some(1)
             }
             [] => None,
@@ -65,7 +75,9 @@ pub(super) fn after_a_failure(rest: &str) -> Left<'_> {
 fn opens_a_compound(tail: &[u8]) -> bool {
     let end = tail
         .iter()
-        .position(|byte| byte.is_ascii_whitespace() || matches!(byte, b';' | b'&' | b'|'))
+        .position(|byte| {
+            byte.is_ascii_whitespace() || matches!(byte, b';' | b'&' | b'|' | b'<' | b'>')
+        })
         .unwrap_or(tail.len());
     COMPOUND.iter().any(|word| word.as_bytes() == &tail[..end])
 }
@@ -122,6 +134,9 @@ mod tests {
             ("ls &>out |& head", Left::Nothing),
             ("R=$(pwd); ls $R", Left::Steps(" ls $R")),
             ("ls\ncat a", Left::Steps("cat a")),
+            ("\nR=$(pwd); cat a", Left::Steps(" cat a")),
+            (" \n\n ls &&\ncat b |\n head\ncat a", Left::Steps("cat a")),
+            ("ls \ncat a", Left::Steps("cat a")),
             ("ls || cat a; ls", Left::Steps(" cat a; ls")),
             ("printf 'ok || #' || cat a", Left::Steps(" cat a")),
             ("printf \"ok; #\" ; cat a", Left::Steps(" cat a")),
@@ -146,6 +161,8 @@ mod tests {
             "{ ls; cat b; } || cat a",
             "[[ -d a || -d b ]]; cat a",
             "if ls; then cat b; fi; cat a",
+            "if</dev/null ls; then cat b; fi; cat a",
+            "\n{ ls; cat b; }; cat a",
             "for f in a b; do ls; done; cat a",
             "A=$(echo ';'); cat a",
             "echo \"$(echo \"a; b\")\"; cat a",
