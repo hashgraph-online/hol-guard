@@ -29,17 +29,22 @@ class _Lane:
         self.now = 0.0
         self.answers = list(answers)
         self.uncertain = uncertain
-        self.took = 0.05
+        self.took: float | list[float] = 0.05
+        self.checked = 0.0
+        self.sent = True
         self.shares: list[float] = []
         self.budgets: list[float] = []
         self.worker_budgets: list[float] = []
 
         def direct(
-            *, deadline: float, on_uncertain: Any, answer_seconds: float, **_kwargs: object
+            *, deadline: float, on_uncertain: Any, answer_seconds: float, on_ask: Any, **_kwargs: object
         ) -> dict[str, object] | None:
             self.budgets.append(deadline - self.now)
             self.shares.append(answer_seconds)
-            self.now += self.took
+            self.now += self.checked
+            if self.sent:
+                on_ask()
+                self.now += self.took.pop(0) if isinstance(self.took, list) else self.took
             if self.uncertain:
                 on_uncertain()
             return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
@@ -136,6 +141,25 @@ def test_a_longer_lane_answer_is_not_taken_from_the_worker(
     lane.took = took
     assert lane.ask(tmp_path, 6.0, share=2.5) == WORKER
     assert lane.shares == [2.5]
+    assert lane.worker_budgets == [pytest.approx(worker)]
+
+
+def test_only_the_last_answer_moves_the_workers_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    reopening = _defer("direct_lane_ack_missing")
+    lane = _Lane(monkeypatch, reopening, reopening, _defer("direct_approval_required"))
+    lane.took = [2.5, 2.5, 0.4]
+    assert lane.ask(tmp_path, 6.0, share=2.5) == WORKER
+    assert lane.shares == [2.5, 2.5, 2.5]
+    assert lane.worker_budgets == [pytest.approx(7.6)]
+
+
+@pytest.mark.parametrize(("sent", "worker"), [(False, 5.5), (True, 5.1)])
+def test_a_slow_runtime_check_does_not_move_the_workers_deadline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sent: bool, worker: float
+) -> None:
+    lane = _Lane(monkeypatch, _defer("direct_approval_required"))
+    lane.checked, lane.took, lane.sent = 2.5, 0.4, sent
+    assert lane.ask(tmp_path, 6.0, share=2.5) == WORKER
     assert lane.worker_budgets == [pytest.approx(worker)]
 
 

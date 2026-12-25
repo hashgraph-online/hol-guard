@@ -53,13 +53,6 @@ def _run_guard_pytest_contained_command(
 # admitted. The bound stays under the native runtime's nine-second ceiling.
 CONTAINED_SINK_AUTHORITY_SECONDS = 8.0
 
-# How long the direct lane gets for one of those answers: what the resident
-# gives a hook that names no budget. The lane's usual 0.75 s left the Git
-# proofs under 0.4 s, too short on Windows, where each question to Git starts
-# two processes. `git status` and `git diff` then went to a worker that often
-# outlasted the whole ask, and a command the hook had allowed did not run.
-_DIRECT_ANSWER_SECONDS = 2.5
-
 # On Windows only one process at a time holds the acknowledgement the resident
 # answers under. A sink that found it missing used to publish one of its own at
 # once, which withdrew the daemon's and sent every other sandboxed command and
@@ -87,6 +80,7 @@ def _run_guard_execute_contained_test_command(
     from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
     from ..native_payload_facts import current_hook_execution_environment
     from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
+    from ..runtime.contained_authority import CONTAINED_DIRECT_ANSWER_SECONDS
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
@@ -133,7 +127,7 @@ def _run_guard_execute_contained_test_command(
                 deadline=deadline,
                 trace=diagnosis,
                 lane_wait_seconds=_lane_wait_seconds(guard_home),
-                direct_answer_seconds=_DIRECT_ANSWER_SECONDS,
+                direct_answer_seconds=CONTAINED_DIRECT_ANSWER_SECONDS,
             )
         # Codes and a time only: what a failure record carries to say why the
         # resident did not answer.

@@ -47,10 +47,12 @@ def native_hook_direct(
     post_tool_evidence: PostToolEvidenceAttempt | None = None,
     on_uncertain: Callable[[], None] | None = None,
     answer_seconds: float = DIRECT_ANSWER_SECONDS,
+    on_ask: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
     """Ask Rust to answer or defer one direct hook request.
 
     ``answer_seconds`` is the longest the resident gets, within ``deadline``.
+    ``on_ask`` runs as that time starts, after the runtime was checked.
     """
 
     status = native_runtime_status(deadline_monotonic=deadline)
@@ -98,6 +100,8 @@ def native_hook_direct(
         post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features
     )
     send_options: _ResidentSendOptions = {"on_send": mark_sent} if record_attempt else {}
+    if on_ask is not None:
+        on_ask()
     try:
         response = _resident_request(
             operation="hook_direct",

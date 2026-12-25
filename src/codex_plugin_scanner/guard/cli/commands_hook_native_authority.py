@@ -236,16 +236,21 @@ def try_native_hook_authority(
     """
     worker: HookWorker | None = None
     direct_uncertain = False
+    asked: float | None = None
 
     def lost_reply() -> None:
         nonlocal direct_uncertain
         direct_uncertain = True
 
+    def asking() -> None:
+        nonlocal asked
+        asked = time.monotonic()
+
     try:
         started = time.monotonic()
         budget = None if deadline is None else deadline - started
         while True:
-            asked = time.monotonic()
+            asked = None
             direct = native_hook_direct(
                 on_uncertain=lost_reply,
                 harness=harness,
@@ -255,6 +260,7 @@ def try_native_hook_authority(
                 home_dir=home_dir,
                 deadline=deadline,
                 answer_seconds=direct_answer_seconds,
+                on_ask=asking,
             )
             waited = time.monotonic() - started
             # A request that may have reached the store is never sent again here.
@@ -267,7 +273,7 @@ def try_native_hook_authority(
             rendered = direct.get("harness_response")
             if isinstance(rendered, dict):
                 return completed_harness_response(rendered, direct, deadline)
-        if deadline is not None:
+        if deadline is not None and asked is not None:
             # Nothing for a hook, whose deadline is the harness's own.
             extra = direct_answer_seconds - DIRECT_ANSWER_SECONDS
             deadline += max(0.0, min(extra, time.monotonic() - asked - DIRECT_ANSWER_SECONDS))
