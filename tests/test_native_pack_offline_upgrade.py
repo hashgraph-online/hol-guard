@@ -324,7 +324,10 @@ def test_real_packaged_cross_engine_and_changed_source_offline_api_upgrade(tmp_p
         # The upgrade keeps every pack the user had and adds only the packs the
         # signed release turns on by default that the old install never knew.
         assert old.selected <= recovered.selected
-        assert recovered.selected - old.selected <= {"command.browser-automation"}
+        assert recovered.selected - old.selected <= {
+            "command.browser-automation",
+            "command.browser-drivers",
+        }
         recovered_registry = candidates.GeneratedCommandCatalog.from_prepared_packs(recovered)
         controls_after = store.read_extension_control_authority_for_registry(
             recovered_registry, include_managed_controls=False, read_only=True

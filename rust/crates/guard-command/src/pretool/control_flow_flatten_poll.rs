@@ -11,7 +11,8 @@
 //! and each command in it still faces the ordinary proofs.
 //!
 //! The reading is narrow on purpose. The loop's own test is a constant
-//! (`true` or `:` for `while`, `false` for `until`), the body holds plain
+//! (`true` or `:` for `while`, `false` for `until`) or one question that
+//! reads no name, which the flat list then holds first, the body holds plain
 //! bindings, at most one exit and nothing but `sleep`, `echo` and `printf`
 //! besides, and no item opens a file. The exit is an `if`, a `TEST && break`,
 //! or a `case` on a bound name whose leaving arm ends in `break`. `exit` or
@@ -27,7 +28,7 @@ use super::{assemble, collect};
 use std::borrow::Cow;
 
 #[path = "control_flow_flatten_poll_case.rs"]
-mod case;
+pub(super) mod case;
 
 /// Words that start a construct or leave one. A step or a body item spelled
 /// with one is a shape this reading does not follow.
@@ -48,10 +49,22 @@ pub(super) fn flatten_poll(rest: &str, until: bool) -> Option<String> {
     } else {
         matches!(condition.as_str(), "true" | ":")
     };
-    if !forever || *separator != "; " {
+    if *separator != "; " {
         return None;
     }
-    poll_body(after_test, true, None, true)
+    if forever {
+        return poll_body(after_test, true, None, true);
+    }
+    // `while [ $(date +%s) -lt 1900000000 ]; do ...`: the loop asks a question
+    // of its own before each pass, and stops when the answer changes. The
+    // question reads no name, so no pass changes what it asks. It may be
+    // answered before the first pass, so the commands after the loop may not
+    // read a name the body binds. A pass pauses, as an endless poll's does.
+    if !asks(condition, &[]) {
+        return None;
+    }
+    let body = poll_body(after_test, false, None, false)?;
+    Some(format!("{}; {body}", condition.trim()))
 }
 
 /// `for NAME in WORD...; do BODY; done`, a poll that gives up after a
@@ -67,8 +80,9 @@ pub(super) fn flatten_counted_poll(command: &str) -> Option<String> {
 }
 
 /// The flat list of a poll body, the text after `do`. `forever` says the
-/// loop never ends on its own, so it needs exactly one exit and a pause.
-/// `loop_name` is a counted loop's variable, which the body may not bind.
+/// loop never ends on its own, so it needs exactly one exit.
+/// `loop_name` is a counted loop's variable, which the body may not bind;
+/// every other loop needs a pause.
 /// `enters` says the loop takes at least one pass.
 fn poll_body(
     after_test: &str,
@@ -162,8 +176,10 @@ fn poll_body(
         }
     }
     // A poll with no way out, or with no pause between asks, is some other
-    // loop: one spins, the other never stops on its own terms.
-    if exits > 1 || (forever && (exits != 1 || waits == 0)) {
+    // loop: one spins, the other never stops on its own terms. A pause on the
+    // way out of the loop is not one between asks, so `waits` leaves it out.
+    // Only a counted loop, which stops by itself, may go without.
+    if exits > 1 || (forever && exits != 1) || (loop_name.is_none() && waits == 0) {
         return None;
     }
     let after = trailing_list(tail)?;
@@ -186,7 +202,7 @@ fn poll_body(
 /// Whether `word` leaves the poll: `break`, or `exit` with no status or a
 /// plain decimal one after spaces or tabs. Any other status is an expansion
 /// or text the shell would read for itself.
-fn leaves_poll(word: &str) -> bool {
+pub(super) fn leaves_poll(word: &str) -> bool {
     match word.strip_prefix("exit") {
         Some("") => true,
         Some(status) => {
@@ -245,7 +261,7 @@ fn case_exit_parts(
 
 /// The question a pass asks: one command that opens no file, changes no shell
 /// state and reads only names this pass bound.
-fn asks(test: &str, bound: &[String]) -> bool {
+pub(super) fn asks(test: &str, bound: &[String]) -> bool {
     let test = test.trim();
     !test.is_empty()
         && !starts_with_control(test)
@@ -259,12 +275,12 @@ fn asks(test: &str, bound: &[String]) -> bool {
 
 /// The step the exiting pass takes. It runs once, so it is any plain command
 /// the ordinary proofs read, as long as it reads only names this pass bound.
-fn plain_step(step: &str, bound: &[String]) -> bool {
+pub(super) fn plain_step(step: &str, bound: &[String]) -> bool {
     !step.is_empty() && !starts_with_control(step) && reads_only(step, bound, true)
 }
 
 /// Whether `text` expands `name`, as `$name` or `${name...}`.
-fn reads_name(text: &str, name: &str) -> bool {
+pub(super) fn reads_name(text: &str, name: &str) -> bool {
     text.match_indices('$').any(|(at, _)| {
         let rest = &text[at + 1..];
         let rest = rest.strip_prefix('{').unwrap_or(rest);
@@ -275,7 +291,7 @@ fn reads_name(text: &str, name: &str) -> bool {
 }
 
 /// Whether any stage of `step` binds a name or changes the shell's state.
-fn changes_state(step: &str) -> bool {
+pub(super) fn changes_state(step: &str) -> bool {
     step.split('|')
         .any(|stage| super::command_word_changes_shell_state(stage.trim()))
 }
@@ -296,6 +312,11 @@ fn binding(text: &str) -> Option<String> {
     if !valid_identifier(name) || !ordinary_loop_name(name) {
         return None;
     }
+    bound_value(value).then(|| name.to_owned())
+}
+
+/// Whether `value` is a literal word or one whole command substitution.
+pub(super) fn bound_value(value: &str) -> bool {
     let quoted = value
         .strip_prefix("\"$(")
         .and_then(|rest| rest.strip_suffix(")\""))
@@ -304,7 +325,7 @@ fn binding(text: &str) -> Option<String> {
                 .strip_prefix("$(")
                 .and_then(|rest| rest.strip_suffix(')'))
         });
-    let plain = match quoted {
+    match quoted {
         Some(inner) => expands_nothing(&without_error_handling(inner)),
         None => {
             !value.is_empty()
@@ -312,8 +333,7 @@ fn binding(text: &str) -> Option<String> {
                     c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '+' | '/')
                 })
         }
-    };
-    plain.then(|| name.to_owned())
+    }
 }
 
 /// A capture's command without the `2>/dev/null` or `2>&1` a poll writes
@@ -378,7 +398,7 @@ fn lone_pipe(chars: &[char], index: usize) -> bool {
     index > 0 && chars[index - 1] != '|' && !matches!(chars.get(index + 1), Some('|' | '&'))
 }
 
-fn starts_with_control(text: &str) -> bool {
+pub(super) fn starts_with_control(text: &str) -> bool {
     text.split_whitespace()
         .next()
         .is_some_and(|word| CONTROL.contains(&word) || word.starts_with(['(', '{']))
@@ -387,7 +407,7 @@ fn starts_with_control(text: &str) -> bool {
 /// Whether every `$` in `text` reads a name in `bound`, spelled `$name` or
 /// `${name}`, and no backtick appears. `substitutions` also lets a whole
 /// `$(...)` through, which the ordinary proofs read in the flat list.
-fn reads_only(text: &str, bound: &[String], substitutions: bool) -> bool {
+pub(super) fn reads_only(text: &str, bound: &[String], substitutions: bool) -> bool {
     if text.contains('`') {
         return false;
     }

@@ -46,7 +46,7 @@ def _prefetch(authority, directory: Path, *, fetch=None):
     lease = Lease(directory)
     try:
         if type(authority) is preparation_authority.installed_bundle_type():
-            transfer = authority.fetch
+            transfer = None
         elif type(authority) is VerifiedDistribution:
             transfer = cached_fetcher(directory / "transfers") if fetch is None else fetch
         else:
@@ -59,24 +59,26 @@ def _prefetch(authority, directory: Path, *, fetch=None):
             plan = _request(authority, directory, "plan")
             if plan.get("complete"):
                 return plan
-            installed = type(authority) is preparation_authority.installed_bundle_type()
-            if installed:
+            archives = directory / "archives"
+            if transfer is None:
+                bundle = cast("VerifiedInstalledBundle", authority)
                 needs = [need for need in plan["needs"] if need["kind"] != "archive"]
                 references = [(need["reference"]["location"], need["reference"]["length"]) for need in needs]
-                for need, data in zip(
-                    needs, cast("VerifiedInstalledBundle", authority).fetch_objects(references), strict=True
-                ):
+                for need, data in zip(needs, bundle.fetch_objects(references), strict=True):
                     publish_object(objects, need["reference"]["sha256"], data)
-            for need in plan["needs"]:
-                ref = need["reference"]
-                if need["kind"] == "archive":
-                    write_once(
-                        directory / "archives" / (ref["sha256"] + ".zip"), transfer(ref["location"], ref["length"])
-                    )
-                elif not installed:
-                    publish_object(objects, ref["sha256"], transfer(ref["location"], ref["length"]))
+                packs = [need for need in plan["needs"] if need["kind"] == "archive"]
+                for need, data in bundle.fetch_archives(packs):
+                    write_once(archives / (need["reference"]["sha256"] + ".zip"), data)
+            else:
+                for need in plan["needs"]:
+                    ref = need["reference"]
+                    data = transfer(ref["location"], ref["length"])
+                    if need["kind"] == "archive":
+                        write_once(archives / (ref["sha256"] + ".zip"), data)
+                    else:
+                        publish_object(objects, ref["sha256"], data)
             for archive in plan.get("ingests", ()):
-                data = read_bytes(directory / "archives" / (archive["sha256"] + ".zip"), limit=32 * 1024 * 1024)
+                data = read_bytes(archives / (archive["sha256"] + ".zip"), limit=32 * 1024 * 1024)
                 for identity, offset, size in archive["members"]:
                     publish_object(objects, identity, data[offset : offset + size])
         raise ValueError("offline prefetch traversal did not complete")

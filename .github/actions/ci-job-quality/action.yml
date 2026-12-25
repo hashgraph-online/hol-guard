@@ -18,6 +18,10 @@ runs:
       enable-cache: true
       cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
       save-cache: false
+  - name: Wait out a failed uv download
+    if: steps.setup-uv-primary.outcome == 'failure'
+    shell: bash
+    run: sleep $((20 + RANDOM % 20))
   - name: Retry uv setup after transient download failure
     if: steps.setup-uv-primary.outcome == 'failure'
     uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
@@ -97,6 +101,7 @@ runs:
         tests/test_unpublished_alpha_reservation.py \
         src/ \
         scripts/build_native_command_program.py \
+        scripts/ci/projection_receipt.py \
         scripts/ci/run_projection_shard.py \
         scripts/ci/build_pytest_shard_plan.py \
         scripts/ci/pytest_shard_resources.py \
@@ -106,6 +111,7 @@ runs:
         scripts/native_directory_inventory.py \
         scripts/native_projection_inventory.py \
         scripts/prepare_extension_directory.py \
+        tests/test_ci_projection_receipt.py \
         tests/test_ci_projection_shard.py \
         tests/test_native_projection_inventory.py \
         tests/test_native_projection_descriptor_destinations.py \
@@ -182,6 +188,7 @@ runs:
         tests/test_unpublished_alpha_reservation.py \
         src/ \
         scripts/build_native_command_program.py \
+        scripts/ci/projection_receipt.py \
         scripts/ci/run_projection_shard.py \
         scripts/ci/build_pytest_shard_plan.py \
         scripts/ci/pytest_shard_resources.py \
@@ -191,6 +198,7 @@ runs:
         scripts/native_directory_inventory.py \
         scripts/native_projection_inventory.py \
         scripts/prepare_extension_directory.py \
+        tests/test_ci_projection_receipt.py \
         tests/test_ci_projection_shard.py \
         tests/test_native_projection_inventory.py \
         tests/test_native_projection_descriptor_destinations.py \

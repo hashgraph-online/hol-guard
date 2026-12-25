@@ -109,6 +109,36 @@ fn a_stop_mid_task_leaves_no_browser_call_of_that_session_allowed() {
 }
 
 #[test]
+fn a_deferred_strip_observation_keeps_the_same_outcome() {
+    let home = home("observation-order");
+    let decide = |action: &str, watch: bool| {
+        evaluate_for_envelope(
+            &envelope(&home, navigation("task"), watch),
+            HARNESS,
+            result(action),
+        )
+    };
+    assert!(matches!(
+        decide("allow", false).1,
+        Some(Observation::Acted(_))
+    ));
+    assert!(matches!(
+        decide("block", false).1,
+        Some(Observation::Blocked(_))
+    ));
+    assert!(decide("review", false).1.is_none());
+    assert!(matches!(
+        decide("review", true).1,
+        Some(Observation::Acted(_))
+    ));
+    change(&home, "task", Change::Stop);
+    let (verdict, observation) = decide("allow", true);
+    assert_eq!(verdict.reason_code, control::STOPPED_REASON);
+    assert!(matches!(observation, Some(Observation::Refused(_))));
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
 fn watch_records_a_running_session_and_enforces_a_held_one() {
     let home = home("watch");
     let recorded = |payload: Value, watch: bool| {
@@ -189,4 +219,39 @@ fn a_store_that_cannot_be_read_refuses_the_call() {
         refused,
         Some((control::UNREADABLE_REASON, control::UNREADABLE_LINE))
     );
+}
+
+#[test]
+fn recorder_barrier_finishes_real_fixture_writes_before_cleanup() {
+    let home = home("recorder-barrier");
+    let observed = Call::of(
+        &home,
+        "fixture-session".to_owned(),
+        HARNESS,
+        HOOK_ROUTE,
+        &json!({
+            "intent": "browser.navigation",
+            "target_origin": "https://docs.example",
+            "profile_mode": "shared",
+            "mcp_tool_name": "browser_navigate",
+        }),
+        &Map::new(),
+        None,
+    )
+    .unwrap();
+    observed.acted_soon();
+    super::super::call::flush_records_for_test();
+    {
+        let store = open(&home).unwrap();
+        let count: i64 = store
+            .connection
+            .query_row(
+                "select count(*) from browser_live_actions where session_key = ?",
+                ["fixture-session"],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+    std::fs::remove_dir_all(home).expect("remove drained browser recorder fixture");
 }

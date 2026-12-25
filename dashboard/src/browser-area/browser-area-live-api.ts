@@ -1,5 +1,6 @@
 import { fetchBrowserProtectionApi } from "../guard-api";
 import { BrowserProtectionApiError } from "./browser-area-api";
+import { isRecord, text, type Json } from "./browser-area-fields";
 
 export type BrowserLiveState = "running" | "paused" | "stopped";
 
@@ -11,6 +12,8 @@ export type BrowserLiveSession = {
   session: string;
   harness: string;
   browser: string;
+  /** Who runs the browser, when it does not run on this computer. */
+  provider?: string | null;
   state: BrowserLiveState;
   /** Why a paused session is paused: the person paused it, or it asked too often. */
   cause: "user" | "ask-cap" | null;
@@ -22,18 +25,8 @@ export type BrowserLiveSession = {
   asks: BrowserLiveStep[];
 };
 
-type Json = Record<string, unknown>;
-
 /** The most steps the strip shows, the same number Guard keeps. */
 export const MAX_LIVE_ACTIONS = 20;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
 
 function texts(value: unknown): string[] {
   return Array.isArray(value) ? value.flatMap((entry) => text(entry) ?? []) : [];
@@ -70,6 +63,7 @@ export function normalizeLiveSessions(payload: unknown): BrowserLiveSession[] {
         session,
         harness,
         browser: text(row.browser) ?? "unknown",
+        provider: text(row.provider),
         state,
         cause: row.cause === "user" || row.cause === "ask-cap" ? row.cause : null,
         site: text(row.site),

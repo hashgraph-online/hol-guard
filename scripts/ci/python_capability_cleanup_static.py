@@ -7,7 +7,9 @@ import re
 from collections.abc import Mapping
 from itertools import product
 from pathlib import Path
+from typing import TypeVar
 
+_T = TypeVar("_T")
 _MAX_DYNAMIC_IMPORT_DESTINATION = 256
 _IMPORT_DESTINATION_RE = re.compile(r"^(?:\.+(?:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)?|[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)$")
 
@@ -196,10 +198,10 @@ _FunctionIdentity = tuple[str, int]
 _SequenceValue = tuple[object, ...] | None
 
 
-def _merge_sequence_values(left: _SequenceValue, right: _SequenceValue) -> _SequenceValue:
-    """Retain a sequence only when both control-flow paths agree exactly."""
+def _merge_equal(left: Mapping[str, _T | None], right: Mapping[str, _T | None]) -> dict[str, _T | None]:
+    """Retain a value only when both control-flow paths agree exactly."""
 
-    return left if left == right else None
+    return {name: value for name, value in left.items() if value is not None and right.get(name) == value}
 
 
 def _merge_static_values(left: _StaticValue, right: _StaticValue) -> _StaticValue:
@@ -213,7 +215,8 @@ def _merge_static_bindings(
     left: Mapping[str, _StaticValue],
     right: Mapping[str, _StaticValue],
 ) -> dict[str, _StaticValue]:
-    return {name: _merge_static_values(left.get(name), right.get(name)) for name in left.keys() | right.keys()}
+    merged = ((name, _merge_static_values(value, right.get(name))) for name, value in left.items())
+    return {name: value for name, value in merged if value is not None}
 
 
 def _resolve_static_strings(

@@ -30,14 +30,21 @@ SSH_SESSION_LOGIN_CASES: tuple[tuple[str, str, str], ...] = (
     ("ssh -o ControlPersist=no host.example", *LOGIN),
 )
 
+SSH_SESSION_STATUS_CASES: tuple[tuple[str, str, str], ...] = (
+    (
+        "ssh -O exit -S /tmp/example-ctl host.example",
+        "SSH client status command",
+        "command.remote.ssh.client-status",
+    ),
+)
+
 SSH_SESSION_SAFE_COMMANDS: tuple[str, ...] = (
-    "ssh -O exit -S /tmp/example-ctl host.example",
     "ssh -O exit -o SendEnv=EXAMPLE_TOKEN -S /tmp/example-ctl host.example",
 )
 
 
 def test_ssh_session_rules_feed_runtime_hooks(tmp_path: Path) -> None:
-    assert_reviewed_command_cases(SSH_SESSION_REVIEW_CASES + SSH_SESSION_LOGIN_CASES, tmp_path)
+    assert_reviewed_command_cases(SSH_SESSION_REVIEW_CASES + SSH_SESSION_LOGIN_CASES + SSH_SESSION_STATUS_CASES, tmp_path)
 
 
 def test_ssh_session_control_requests_remain_safe(tmp_path: Path) -> None:

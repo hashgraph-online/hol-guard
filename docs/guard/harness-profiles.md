@@ -58,6 +58,26 @@ call runs. Codex's timeout was measured against a live session. The rest are
 marked `unknown` until someone measures them; a measured value replaces it in
 the profile and can only tighten what Guard claims.
 
+The table records what the harness does, not what Guard adds. On macOS and
+Linux the installed Codex hooks and Claude Code's `PreToolUse` hook run under a
+small shell guard, and Guard's own process supervises the check. Any ending
+other than a whole answer stops the call, except under Watch. A missing
+program is waited for first, because an update replaces it. The harness still
+decides when its own timeout ends first or when the shell guard itself cannot
+run, so the values above stay as they are.
+
+On Windows, Claude Code's `PreToolUse` hook runs under `cmd.exe` instead, with
+the same waiting, the same stop and the same Watch check. Three things differ:
+
+- A program that ends with 0 passes even when it printed nothing. Guard's
+  program always prints an answer there.
+- A runtime or Guard path that `cmd.exe` would change, such as one with a
+  percent sign, and a command too long for it leave the hook unguarded.
+- A computer that does not allow `cmd.exe` commands gets no guard either.
+
+An existing install gets the guarded hook when Guard next writes Claude Code's
+settings. The Codex hooks on Windows have no such guard yet.
+
 A pair whose harness fails open in any mode, with neither the shell shim
 (`SHIM_CHECKS_PASSED`) nor the session envelope in force, cannot pass the
 Offered rung of the rollout ladder, and never reads enforced. Its mode row
@@ -203,7 +223,8 @@ describes capability, not what runs there today: the harness has a direct delive
 route, and the platform has a workspace box (macOS and Linux; Windows has none yet).
 A shell call is routed into the box only when the box is turned on for the harness
 and Guard's verdict for that call is sandbox-required. A call Guard allows runs as
-the agent issued it. The box is off by default, and every harness and platform pair
+the agent issued it. The box is on by default only for the pairs in
+[contained entry](contained-entry.md#which-harnesses-have-it-on), and every harness and platform pair
 is advisory today (see the mode label above). Every other declared tool is decided by
 Guard from its typed arguments. A host UI tool is admitted by name from the profile's
 list and is otherwise held as an unreviewed MCP tool. A tool is outside Guard's reach

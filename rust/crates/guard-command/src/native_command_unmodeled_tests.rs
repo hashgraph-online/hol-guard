@@ -584,10 +584,16 @@ fn program_lookups_do_not_make_a_command_unmatchable() {
     // keeps the failure or reaches its owner's review.
     for command in [
         "ls -l \"$(command -v doctl; gh pr list)\"",
-        "echo $(gh pr list)",
+        "echo $(gh pr merge 1)",
+        "echo $(gh pr list | sh)",
     ] {
         assert_ne!(decision(&controls, command).0, "allow", "{command}");
     }
+    // Printing what a listing reads gets one answer with and without quotes.
+    assert_eq!(
+        decision(&controls, "echo $(gh pr list)"),
+        decision(&controls, "echo \"$(gh pr list)\""),
+    );
 }
 
 /// The shell glues a quoted part onto the word before it, so a lookup name
@@ -713,9 +719,10 @@ fn a_looked_up_program_in_command_position_keeps_its_owner() {
         decision(&controls, "\"$(command -v gh)\" pr merge 12; echo done").0,
         "block"
     );
+    // The name typed out is allowed; the lookup still asks.
     assert_eq!(
-        decision(&controls, "$(which python3) -c 'print(1)'; echo done").1,
-        FAILED
+        decision(&controls, "$(which python3) -c 'print(1)'; echo done").0,
+        "review"
     );
 }
 

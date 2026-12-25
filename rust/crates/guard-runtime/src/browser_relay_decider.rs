@@ -387,6 +387,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
     }
 
     fn downloaded(&mut self, download: &Download, path: &Path) {
+        crate::browser_relay_download::saved(path);
         let Some(guard_home) = self.download_ledger.as_deref() else {
             return;
         };

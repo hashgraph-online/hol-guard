@@ -30,6 +30,7 @@
 
 use serde_json::{json, Map, Value};
 
+use crate::browser_delegated_task::{intent_category, DELEGATION_CATEGORY};
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier, SHARED_PROFILE_RISK};
 use crate::browser_own_gate::{
     gate_open, gate_selector, gate_targets, in_own_browser, GATE_ALWAYS_TARGET,
@@ -41,7 +42,7 @@ use crate::browser_site_grant::{
     DURABLE_TARGET, SESSION_BOUND_SECONDS, SESSION_DURATION,
 };
 use crate::context_digest::python_strip;
-use crate::mcp_tool_policy_grants::{category_for, exact_grant_selector, scope_grant_selector};
+use crate::mcp_tool_policy_grants::{exact_grant_selector, scope_grant_selector};
 use crate::runner_authority_op::KindResult;
 
 const ERR_INVALID: &str = "native_temporary_mcp_grant_invalid";
@@ -54,9 +55,11 @@ const DURATIONS: [(&str, i64); 3] = [("15m", 900), ("1h", 3600), ("5h", 18000)];
 /// `_HARD_RISK_EXCLUSIONS` — the shapes no grant covers, carried on the card so
 /// the surface can say so. A card that offers `session-site` leaves out
 /// `browser_shared_profile`, which that grant covers (`Eligibility::exclusions`).
-const HARD_RISK_EXCLUSIONS: [&str; 18] = [
+const HARD_RISK_EXCLUSIONS: [&str; 20] = [
     "browser_guard_origin",
     "browser_change",
+    "browser_sign_in_state",
+    "browser_device_permission",
     "browser_cloud_metadata",
     "browser_local_after_public",
     "browser_high_stakes_step",
@@ -92,13 +95,16 @@ struct Eligibility {
 
 impl Eligibility {
     /// The exclusions this card names. The grants a shared-profile call is
-    /// offered cover that profile, so its card does not list that risk.
+    /// offered cover that profile, so its card does not list that risk, and
+    /// the grant a delegated task is offered covers that task.
     fn exclusions(&self) -> Vec<&'static str> {
-        let shared_covered =
-            self.tier == GrantTier::SharedSession || self.targets().contains(&"session-site");
+        let delegated = self.tier == GrantTier::Delegated;
+        let shared_covered = !delegated
+            && (self.tier == GrantTier::SharedSession || self.targets().contains(&"session-site"));
         HARD_RISK_EXCLUSIONS
             .into_iter()
             .filter(|risk| !shared_covered || *risk != SHARED_PROFILE_RISK)
+            .filter(|risk| !delegated || *risk != DELEGATION_CATEGORY)
             .collect()
     }
 
@@ -204,7 +210,7 @@ fn eligibility(intent: Option<&Value>) -> Option<Eligibility> {
     let intent = filed.as_object()?;
     let server_identity_hash = nonempty(intent, "mcp_server_identity_hash");
     let server_name = nonempty(intent, "mcp_server_name");
-    let category = nonempty(intent, "intent").and_then(|named| category_for(&named));
+    let category = intent_category(intent);
     let (Some(server_identity_hash), Some(server_name), Some(category)) =
         (server_identity_hash, server_name, category)
     else {

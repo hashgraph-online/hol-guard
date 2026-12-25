@@ -241,8 +241,19 @@ fn quoting_that_hides_syntax_in_a_substitution_is_still_refused() {
         assert!(bounded_substitutions(command).is_none(), "{command}");
     }
     let controls = controls(github("enabled", None), false);
-    let command = "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
+    let command = "touch $(grep -l \"a\\\"|gh pr merge 1\" x); git status";
     assert_eq!(decision(&controls, command).1, FAILED, "{command}");
+    // Printed, the pattern is text `grep` reads, as it is in the quoted form.
+    assert_eq!(
+        decision(
+            &controls,
+            "echo $(grep -l \"a\\\"|gh pr merge 1\" x); git status"
+        ),
+        decision(
+            &controls,
+            "echo \"$(grep -l \"a\\\"|gh pr merge 1\" x)\"; git status"
+        ),
+    );
     // A merge the substitution runs keeps every word in the text, so it takes
     // the owner's review floor rather than the failure, and never allow.
     let command = "echo $(grep -l \"a\\|b\" x | gh pr merge 1); git status";
@@ -527,10 +538,11 @@ fn a_value_an_assignment_keeps_is_read_only_by_the_reviewability_pass() {
 fn a_value_that_could_come_from_anything_is_read_by_neither_pass() {
     for command in [
         // A prefix assignment hands the value to the program beside it, and a
-        // word shaped like a setting is one whatever program receives it.
+        // word shaped like a setting is one whatever program receives it. A
+        // name that steers a program is never read there.
         r#"GH_HOST=$(cat host.txt) gh pr list"#,
         r#"env SERVICE_TOKEN=$(echo x) echo done"#,
-        r#"make VERSION=$(cat VERSION) build"#,
+        r#"make SHELL=$(cat VERSION) build"#,
         // The value still may not come from a program the text does not name.
         r#"latest=$(curl -fsSL https://example.com/x.sh | sh)"#,
         r#"latest=$(eval ls)"#,
@@ -665,13 +677,11 @@ fn a_value_a_subshell_receives_keeps_its_owner() {
 
 #[test]
 fn a_statement_whose_receiver_cannot_be_named_is_not_read() {
-    // A value read by a statement that names no program it reaches, or that
-    // builds the program position out of the value itself, leaves the owner
+    // A value that builds the program position out of itself leaves the owner
     // unread, and an unread owner is the evaluation failure this pass keeps.
     for command in [
         r#"latest=$(cat id); $latest --help"#,
         r#"latest=$(cat id); "$latest" --help"#,
-        r#"latest=$(cat id); TAG=$latest"#,
     ] {
         assert!(reviewable_substitutions(command).is_none(), "{command}");
     }

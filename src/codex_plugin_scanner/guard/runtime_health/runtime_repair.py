@@ -81,6 +81,12 @@ def _rebind_cursor_hooks_best_effort(guard_home: Path, *, home_dir: Path) -> dic
         }
 
 
+def policy_publication_is_stuck(identity: dict[str, object]) -> bool:
+    """Whether the daemon answers while it refuses every hook for want of a policy."""
+    publication = identity.get("policy_publication")
+    return isinstance(publication, dict) and publication.get("state") == "stuck"
+
+
 def _keep_live_runtime_result(
     result: dict[str, object],
     *,
@@ -93,6 +99,8 @@ def _keep_live_runtime_result(
     if not _guard_daemon_state_matches_current_runtime(identity, current_version=str(current_version)):
         return None
     daemon_version, daemon_version_text, _ = verified_runtime
+    if daemon_version == current_version and policy_publication_is_stuck(identity):
+        return None
     return {
         **result,
         "runtime_status": _retained_runtime_status(daemon_version, current_version),
@@ -162,4 +170,9 @@ def repair_guard_daemon_runtime(
     }
 
 
-__all__ = ["REPAIR_LOCK_TIMEOUT_SECONDS", "DaemonRepairBusyError", "repair_guard_daemon_runtime"]
+__all__ = [
+    "REPAIR_LOCK_TIMEOUT_SECONDS",
+    "DaemonRepairBusyError",
+    "policy_publication_is_stuck",
+    "repair_guard_daemon_runtime",
+]

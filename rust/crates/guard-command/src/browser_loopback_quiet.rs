@@ -20,10 +20,13 @@
 //! The function decides from facts alone. It never grants, saves or answers anything, and it
 //! never lowers a stricter action the user configured.
 
-use guard_contracts::BrowserProfileModeV1;
+use guard_contracts::{BrowserMcpArtifactV1, BrowserProfileModeV1};
+use serde_json::Value;
 use url::Url;
 
 use crate::browser_guard_origin::{daemon_port_possible, loopback_port};
+use crate::browser_mcp_intent::{browser_risk_facts, BrowserRiskFacts};
+use crate::mcp_tool_risk::evaluate_tool_risk;
 use crate::pretool::conventional_dev_port;
 use crate::pretool::curl_reads::url_secrets::carries_secret;
 use crate::pretool::curl_reads::LOCAL_ADMIN_PORTS;
@@ -39,6 +42,9 @@ const ROUTINE: [&str; 5] = [
     "browser_high_stakes_step",
     "browser_typed_secret",
 ];
+
+/// Where an artifact carries the page its driver reported.
+const CURRENT_PAGE: &str = "browser_current_page_url";
 
 /// The facts the quiet set decides from.
 pub(crate) struct LoopbackQuietFacts<'a> {
@@ -67,9 +73,45 @@ pub(crate) fn loopback_dev_quiet(facts: &LoopbackQuietFacts<'_>) -> bool {
     {
         return false;
     }
-    let Some(target) = facts.target else {
+    facts.target.is_some_and(loopback_dev_url)
+}
+
+/// Whether a call is in the quiet set. One that names no address, such as a click, is judged as if
+/// the driver had reported `page`, so what that page adds to its risk counts too.
+pub(crate) fn quiet_call(
+    facts: &BrowserRiskFacts,
+    artifact: &BrowserMcpArtifactV1,
+    arguments: &Value,
+    categories: &[String],
+    page: Option<&str>,
+) -> bool {
+    let quiet = |facts: &BrowserRiskFacts, categories: &[String]| {
+        loopback_dev_quiet(&LoopbackQuietFacts {
+            categories,
+            target: facts.destination.as_deref(),
+            profile: facts.profile,
+            debugging_or_shared_launch: facts.debugging_or_shared_launch,
+        })
+    };
+    if facts.destination.is_some() || artifact.metadata.contains_key(CURRENT_PAGE) {
+        return quiet(facts, categories);
+    }
+    let Some(page) = page.filter(|page| loopback_dev_url(page)) else {
         return false;
     };
+    let mut placed = artifact.clone();
+    placed.metadata.insert(CURRENT_PAGE.to_owned(), page.into());
+    let (Some(facts), Ok(on_page)) = (
+        browser_risk_facts(&placed, arguments),
+        evaluate_tool_risk(&placed, arguments),
+    ) else {
+        return false;
+    };
+    quiet(&facts, categories) && quiet(&facts, &on_page)
+}
+
+/// Whether `target` is a plain page address on a loopback development server.
+pub(crate) fn loopback_dev_url(target: &str) -> bool {
     let Ok(url) = Url::parse(target.trim()) else {
         return false;
     };

@@ -8,7 +8,7 @@
 //! credential-named file that vanishes, and a tree that keeps changing,
 //! refuse the box.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -19,6 +19,7 @@ type Hook = Box<dyn FnMut(&Path, &str)>;
 
 thread_local! {
     static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    static EACH_READ: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Called by the walk once an entry is listed and typed, before it is read.
@@ -30,15 +31,20 @@ pub(super) fn seen(root: &Path, relative: &str) {
     });
 }
 
-fn on_entry(hook: impl FnMut(&Path, &str) + 'static) {
+/// Whether a test has the walk read each file, whatever its folder says.
+pub(super) fn each_read() -> bool {
+    EACH_READ.with(Cell::get)
+}
+
+pub(super) fn on_entry(hook: impl FnMut(&Path, &str) + 'static) {
     HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
 }
 
-fn done() {
+pub(super) fn done() {
     HOOK.with(|slot| *slot.borrow_mut() = None);
 }
 
-fn workspace(name: &str) -> PathBuf {
+pub(super) fn workspace(name: &str) -> PathBuf {
     let root = credential_workspace(name);
     for directory in ["aliases", "notes", "a"] {
         fs::create_dir_all(root.join(directory)).unwrap();
@@ -449,5 +455,44 @@ fn a_package_credential_replaced_before_it_is_read_refuses_the_box() {
     let result = found(&root);
     done();
     assert_eq!(result, Err(LINKED_PROTECTED_REASON_CODE.to_owned()));
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A listing that says a file has one name spares reading it. The same tree
+/// searched with every file read has to give the same names.
+#[test]
+fn what_a_listing_says_changes_no_name_that_is_withheld() {
+    let root = workspace("race-listing");
+    fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    for name in [
+        ".env",
+        "notes/single.txt",
+        "node_modules/pkg/server.key",
+        "node_modules/pkg/index.js",
+    ] {
+        fs::write(root.join(name), "synthetic\n").unwrap();
+    }
+    for (name, other) in [
+        (".env", "aliases/env.txt"),
+        ("config/secrets/app.json", "a/plain.txt"),
+        ("node_modules/pkg/server.key", "node_modules/pkg/plain.js"),
+        ("notes/single.txt", "a/ordinary.txt"),
+    ] {
+        fs::hard_link(root.join(name), root.join(other)).unwrap();
+    }
+    let listed = found(&root);
+    EACH_READ.with(|each| each.set(true));
+    let read = found(&root);
+    EACH_READ.with(|each| each.set(false));
+    assert_eq!(listed, read);
+    let names = listed.unwrap();
+    for other in [
+        "aliases/env.txt",
+        "a/plain.txt",
+        "node_modules/pkg/plain.js",
+    ] {
+        assert!(names.contains(&root.join(other)), "{other}: {names:?}");
+    }
+    assert!(!names.contains(&root.join("a/ordinary.txt")), "{names:?}");
     let _ = fs::remove_dir_all(&root);
 }

@@ -417,6 +417,7 @@ fn every_refusal_has_a_distinct_stable_code() {
         E::RequestPathInvalid,
         E::RequestBodyInvalid,
         E::FactUnknown,
+        E::FactNotForCapability,
         E::SharesMismatch,
         E::ResponsePointerInvalid,
         E::VerdictMapInvalid,

@@ -254,7 +254,10 @@ impl Syntax {
     /// Split one hook command, reading legacy POSIX-quoted Windows entries with shell quoting.
     pub(crate) fn split_hook(&mut self, command: &str) -> Option<Vec<String>> {
         let leading = command.trim_start_matches(py_space);
-        if !self.windows || leading.starts_with('\'') {
+        if !self.windows {
+            return shlex_split(command).map(crate::codex_hook_fail_closed::unwrap);
+        }
+        if leading.starts_with('\'') {
             return shlex_split(command);
         }
         if leading.starts_with('&') {

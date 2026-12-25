@@ -14,6 +14,7 @@
 //! - a page that is not an `http` or `https` page (`file://`, an extension
 //!   page, a browser settings page), which no site grant names.
 
+use guard_command::browser_frame_scope::frame_scoped;
 use guard_command::browser_page_origin::browser_url_origin;
 use guard_command::browser_step_kind::STEP_PAGE_KEY;
 use serde_json::{Map, Value};
@@ -21,23 +22,8 @@ use serde_json::{Map, Value};
 /// `origin_source` on a filed intent whose `target_origin` is the page's.
 pub(crate) const PAGE_ORIGIN_SOURCE: &str = "page";
 const NAVIGATION_INTENT: &str = "browser.navigation";
-/// Argument names that aim a call at a frame rather than the top page.
-const FRAME_KEYS: [&str; 7] = [
-    "frame",
-    "frameid",
-    "frame_id",
-    "framename",
-    "frameselector",
-    "frame_selector",
-    "iframe",
-];
-/// Argument names that hold an element reference from a page snapshot,
-/// including both ends of a drag.
-const REF_KEYS: [&str; 5] = ["ref", "element", "uid", "startref", "endref"];
 /// The page schemes a site grant can name.
 const WEB_SCHEMES: [&str; 2] = ["http", "https"];
-/// How deep the frame screen looks into nested arguments (form field lists).
-const MAX_DEPTH: usize = 4;
 
 fn present(intent: &Map<String, Value>, key: &str) -> bool {
     intent
@@ -59,7 +45,7 @@ pub(crate) fn page_origin(
     if intent.get("intent").and_then(Value::as_str) == Some(NAVIGATION_INTENT) {
         return None;
     }
-    if frame_scoped(arguments, 0) {
+    if frame_scoped(arguments) {
         return None;
     }
     web_page_origin(page_url?)
@@ -77,7 +63,7 @@ pub(crate) fn with_step_page(
 ) -> Map<String, Value> {
     let mut metadata = metadata.clone();
     if let Some(page) = page_url.filter(|page| !page.is_empty()) {
-        if !frame_scoped(arguments, 0) {
+        if !frame_scoped(arguments) {
             metadata.insert(STEP_PAGE_KEY.to_owned(), Value::String(page.to_owned()));
         }
     }
@@ -92,41 +78,6 @@ pub(crate) fn web_page_origin(url: &str) -> Option<String> {
         .iter()
         .any(|web| scheme.eq_ignore_ascii_case(web))
         .then_some(origin)
-}
-
-/// A snapshot reference to an element inside a frame: `f<frame>e<element>`.
-fn frame_ref(value: &str) -> bool {
-    let Some(rest) = value.strip_prefix('f') else {
-        return false;
-    };
-    let Some((frame, element)) = rest.split_once('e') else {
-        return false;
-    };
-    !frame.is_empty()
-        && !element.is_empty()
-        && frame.bytes().all(|byte| byte.is_ascii_digit())
-        && element.bytes().all(|byte| byte.is_ascii_digit())
-}
-
-fn frame_scoped(arguments: &Map<String, Value>, depth: usize) -> bool {
-    if depth > MAX_DEPTH {
-        return true;
-    }
-    arguments.iter().any(|(key, value)| {
-        let key = key.to_ascii_lowercase();
-        if FRAME_KEYS.contains(&key.as_str()) && !value.is_null() {
-            return true;
-        }
-        match value {
-            Value::String(text) => REF_KEYS.contains(&key.as_str()) && frame_ref(text.trim()),
-            Value::Object(nested) => frame_scoped(nested, depth + 1),
-            Value::Array(items) => items.iter().any(|item| {
-                item.as_object()
-                    .is_some_and(|nested| frame_scoped(nested, depth + 1))
-            }),
-            _ => false,
-        }
-    })
 }
 
 #[cfg(test)]

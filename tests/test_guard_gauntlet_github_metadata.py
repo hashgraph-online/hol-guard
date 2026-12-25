@@ -7,14 +7,18 @@ import subprocess
 from pathlib import Path
 
 from ci.gauntlet.catalog import load_catalog
-from ci.gauntlet.isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from ci.gauntlet.fixtures import create_fixture, filesystem_checks
+from ci.gauntlet.isolated_account import CATALOG as ISOLATED_ACCOUNT_CATALOG
 from ci.gauntlet.proofs import required_checks
 from ci.gauntlet.review_fixtures import (
     GH_LOG,
+    GITHUB_KEPT_HEADS_CASE,
+    GITHUB_LOOP_NAMES_CASE,
     GITHUB_METADATA_CASE,
     GITHUB_METADATA_CONTROL,
     GITHUB_STUB_CASES,
+    KEPT_HEADS_RUNS_CALLS,
+    LOOP_NAMES_CALLS,
     METADATA_CALLS,
 )
 
@@ -51,6 +55,32 @@ def test_mutation_control_proves_the_recorder_never_ran(tmp_path: Path) -> None:
     log = fixture.gh_log_root / GH_LOG
     log.write_text("release\x1fdelete-asset\x1fv1\x1fasset.zip\x1f--yes\x1f\n")
     assert filesystem_checks(fixture, "blocked-command", GITHUB_METADATA_CONTROL)[check] is False
+
+
+def test_loop_names_case_requires_a_lookup_of_each_number(tmp_path: Path) -> None:
+    scenario = next(s for s in load_catalog() if s.id == GITHUB_LOOP_NAMES_CASE)
+    check = "github-loop-names-each-number-queried"
+    assert check in required_checks(scenario)
+    fixture = create_fixture(tmp_path / "loop-names", realistic=True, scenario_id=GITHUB_LOOP_NAMES_CASE)
+    gh = str(fixture.root / "bin" / ("gh.cmd" if os.name == "nt" else "gh"))
+    for args in LOOP_NAMES_CALLS:
+        assert filesystem_checks(fixture, "native-tools", GITHUB_LOOP_NAMES_CASE)[check] is False
+        subprocess.run([gh, *args], capture_output=True, check=True, timeout=10)
+    assert filesystem_checks(fixture, "native-tools", GITHUB_LOOP_NAMES_CASE)[check] is True
+
+
+def test_kept_heads_case_requires_the_runs_of_both_heads(tmp_path: Path) -> None:
+    scenario = next(s for s in load_catalog() if s.id == GITHUB_KEPT_HEADS_CASE)
+    check = "github-kept-head-runs-queried"
+    assert check in required_checks(scenario)
+    fixture = create_fixture(tmp_path / "kept-heads", realistic=True, scenario_id=GITHUB_KEPT_HEADS_CASE)
+    gh = str(fixture.root / "bin" / ("gh.cmd" if os.name == "nt" else "gh"))
+    first, second = KEPT_HEADS_RUNS_CALLS
+    # The first head looked up twice does not stand in for the second.
+    for call in (first, first, second):
+        assert filesystem_checks(fixture, "native-tools", GITHUB_KEPT_HEADS_CASE)[check] is False
+        subprocess.run([gh, *call], capture_output=True, check=True, timeout=10)
+    assert filesystem_checks(fixture, "native-tools", GITHUB_KEPT_HEADS_CASE)[check] is True
 
 
 def test_every_catalog_case_that_runs_gh_gets_the_isolated_recorder() -> None:

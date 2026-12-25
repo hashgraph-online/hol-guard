@@ -52,6 +52,10 @@ pub(crate) struct Day {
     pub(crate) day: u64,
     pub(crate) prompts: u64,
     pub(crate) chars: u64,
+    /// How many of those prompts got project code, not only a hint. Missing
+    /// for a day an older Guard wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) coded: Option<u64>,
     /// When CIGAR first helped that day, so tokens count from there.
     #[serde(default)]
     pub(crate) first: u64,
@@ -176,11 +180,13 @@ pub(crate) fn record_at(guard_home: &Path, added: Added<'_>, at: u64) {
     }
     session.last = at;
     let today = at / DAY_SECS;
+    let coded = u64::from(added.files.iter().any(|file| !file.is_empty()));
     session.days.retain(|day| day.day * DAY_SECS >= start);
     match session.days.iter_mut().find(|day| day.day == today) {
         Some(day) => {
             day.prompts += 1;
             day.chars += added.chars as u64;
+            day.coded = day.coded.map(|before| before + coded);
             if day.first == 0 {
                 day.first = at;
             }
@@ -189,6 +195,7 @@ pub(crate) fn record_at(guard_home: &Path, added: Added<'_>, at: u64) {
             day: today,
             prompts: 1,
             chars: added.chars as u64,
+            coded: Some(coded),
             first: at,
         }),
     }

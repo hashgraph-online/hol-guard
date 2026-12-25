@@ -2,10 +2,9 @@
 //!
 //! An agent names a value once and reuses it, exactly as it names a literal
 //! (see the module above). The projection read a substitution only where its
-//! value lands: an argument of a Git command, a printed label, a temporary
-//! directory. As the value of an assignment it landed nowhere it knew, so the
-//! whole chain could not be evaluated and blocked with no approval left to
-//! give, even when every program it runs is allowed on its own.
+//! value lands. As the value of an assignment it landed nowhere it knew, so
+//! the whole chain blocked with no approval left to give, even when every
+//! program it runs is allowed on its own.
 //!
 //! One standalone assignment is read at a time. Its substitution is judged as
 //! a command of its own, and written in place of the assignment, where it
@@ -38,8 +37,10 @@
 //!   heredoc, spans lines or holds an unquoted pattern with no `/` before it;
 //! - the name appears anywhere except as `$NAME` or `${NAME}` after the
 //!   assignment and while it holds: assigned again (other than by a later
-//!   standalone assignment of a substitution, which ends it), modified,
-//!   sliced, escaped, inside another substitution or a heredoc body;
+//!   standalone assignment of a substitution, which ends it), modified or
+//!   sliced other than as printed text (see the `printed` module), escaped,
+//!   inside a heredoc body, or inside another substitution other than as
+//!   output handed to a filter (see the `filtered` module);
 //! - after `&&` ran it, the name is read past the end of that list by
 //!   anything but `echo`, as `cd src && P=$(ls); cat $P`;
 //! - the text has a comment or `$'...'` quoting, whose quotes this scan does
@@ -47,10 +48,21 @@
 
 use super::{display, ShellCommandSubstitution};
 
+#[path = "chain_literals_assigned_exported.rs"]
+mod exported;
+#[path = "chain_literals_assigned_filtered.rs"]
+mod filtered;
+#[path = "chain_literals_assigned_number.rs"]
+pub(super) mod number;
+#[path = "chain_literals_assigned_printed.rs"]
+mod printed;
+pub(in crate::pretool) use printed::names_a_part;
 #[path = "chain_literals_assigned_scan.rs"]
 mod scan;
 #[path = "chain_literals_assigned_word.rs"]
 mod word;
+use exported::exported_name_unread;
+pub(super) use scan::globs::only_files;
 use scan::{
     assignment_name, command_begins, commented_or_dollar_quoted, echoed, expands, expansion,
     list_end, listed, occurrences, one_pipeline, operator_after, operator_before, plain_ahead,
@@ -61,10 +73,26 @@ use word::own_word;
 /// Parts of a name a program reads from its environment to choose another
 /// program, a file, a directory, a library or the options it runs with:
 /// `LESS`, `MANPAGER`, `PERL5OPT`, `FZF_DEFAULT_COMMAND`, `SSL_CERT_FILE`,
-/// `MALLOC_CONF`, Windows' `USERPROFILE` and `COMSPEC`.
+/// `MALLOC_CONF`, Windows' `USERPROFILE` and `COMSPEC`. Also the names the C
+/// library, Kerberos and `curl` read to choose which host answers or whose
+/// login is sent: `HOSTALIASES`, `LOCALDOMAIN`, `KRB5CCNAME`, `NETRC`,
+/// `IPFS_GATEWAY`.
 const STEERING_MARKERS: &str =
-    "APPDATA ASKPASS COMMAND COMSPEC CONFIG CURL DIR EDITOR EXEC FILE GCM GPG HOME HOOK INIT LESS \
-    LIB LV MALLOC MORE OPT PAGER PATH PRELOAD PROFILE PROG SHELL SOCK SSL STARTUP SYSTEMROOT";
+    "APPDATA ASKPASS COMMAND COMSPEC CONFIG CURL DIR EDITOR EXEC FILE GCM GLIBC GPG HOME HOOK \
+    HOSTALIASES INIT IPFS KRB5 LESS LIB LOCALDOMAIN LV MALLOC MORE NETRC OPT PAGER PATH PRELOAD \
+    PROFILE PROG RESOLV_ SHELL SOCK SSL STARTUP SYSTEMROOT";
+
+/// Whole names that steer a program the same way and are too short, or too
+/// close to ordinary words, to match as a part: the time zone file, the
+/// message catalog, the login `curl` sends, the editor of `fc`, the settings
+/// zsh hands to `stty`, and where `gh` believes it runs and what it logs.
+const STEERING_NAMES: &str = "CODESPACES DEBUG DISPLAY FCEDIT LANGUAGE NTLMUSER STTY TEXTDOMAIN \
+    TZ WAYLAND_DISPLAY ZONEINFO";
+
+/// Families of names that steer a system library: the login store and its
+/// message bus, directory lookups, frameworks, tracing output and styles.
+const STEERING_PREFIXES: &str = "APPLE_ CFNETWORK_ DBUS_ FAKECHROOT_ GLAMOUR_ GMON_ ICU_ LDAP \
+    LSOF MEMUSAGE NIS_ NSS_ P11_";
 
 /// A name a chain may set for its own later words. A lowercase name is one
 /// no program reads from its environment, so [`super::super::ordinary_name`]
@@ -75,9 +103,13 @@ pub(crate) fn plain_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     super::super::shell_variable::ordinary_shell_variable(name)
         && (!name.bytes().any(|byte| byte.is_ascii_uppercase())
-            || !STEERING_MARKERS
-                .split_ascii_whitespace()
-                .any(|marker| upper.contains(marker)))
+            || !(listed(STEERING_NAMES, &upper)
+                || STEERING_PREFIXES
+                    .split_ascii_whitespace()
+                    .any(|prefix| upper.starts_with(prefix))
+                || STEERING_MARKERS
+                    .split_ascii_whitespace()
+                    .any(|marker| upper.contains(marker))))
 }
 
 /// The longest substitution read as an assigned value. The body is still
@@ -106,9 +138,11 @@ pub(super) fn inline_one(command: &str) -> Option<Inlined> {
     if chars.len() != masked.len() || commented_or_dollar_quoted(&masked, &spans) {
         return None;
     }
-    spans
-        .iter()
-        .find_map(|span| inline_span(&chars, &masked, &spans, span))
+    number::inline_one(&chars, &masked, &spans).or_else(|| {
+        spans
+            .iter()
+            .find_map(|span| inline_span(&chars, &masked, &spans, span))
+    })
 }
 
 struct Assignment {
@@ -151,6 +185,9 @@ fn inline_span(
     let substitution = format!("$({})", assignment.body);
     let begins = command_begins(masked, spans);
     let literal = single_quoted(masked, spans);
+    if word::stored_by_joined_option(chars, &assignment.name) {
+        return None;
+    }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut last_inlined = assignment.value_end;
     for at in occurrences(chars, &assignment.name) {
@@ -170,18 +207,36 @@ fn inline_span(
         if at == assignment.name_start
             || own_word
             || quoted_escape(masked, spans, at)
+            // `echo "n=$n"` prints the name beside the value.
+            || word::printed_text(chars, spans, begins[at], at)
             || (at > assignment.value_end && word::plain(chars, spans, begins[at], at))
             || rebound.is_some_and(|start| at >= start)
         {
             continue;
         }
-        if at <= assignment.value_end
-            || spans.iter().any(|span| span.start <= at && at < span.end)
-            || literal[at]
+        // `n=$(echo "$o" | grep -c ok)` filters the kept output, so there the
+        // command it came from is written ahead of the filter.
+        if let Some(source) = spans
+            .iter()
+            .find(|span| span.start <= at && at < span.end && span.start > assignment.value_end)
         {
+            let (start, end) = filtered::printed_source(chars, source, &assignment.name)?;
+            if source.end > scope_end {
+                return None;
+            }
+            // The printer's own text can spell the name again, as the `s` of
+            // `printf '%s' "$s"`; the printer is still replaced once.
+            if (start..end).contains(&at) && edits.last().is_none_or(|edit| edit.0 != start) {
+                edits.push((start, end, format!("{} ", assignment.body)));
+                last_inlined = last_inlined.max(source.end);
+            }
+            continue;
+        }
+        if at <= assignment.value_end || literal[at] {
             return None;
         }
-        let (start, end) = expansion(chars, at, assignment.name.len())?;
+        let whole = expansion(chars, at, assignment.name.len());
+        let (start, end) = whole.or_else(|| printed::part(chars, at, assignment.name.len()))?;
         // Past the `&&` list the assignment may not have run, so the name
         // may still hold the value it came in with. Printed by `echo`, that
         // value is shown and never read as a program, an operand or a
@@ -191,7 +246,7 @@ fn inline_span(
         if echoed(masked, spans, begins[start], start) {
             edits.push((start, end, display::DISPLAY_VALUE.to_owned()));
             last_inlined = last_inlined.max(end);
-        } else if at >= scope_end {
+        } else if whole.is_none() || at >= scope_end {
             return None;
         } else {
             edits.push((start, end, substitution.clone()));
@@ -207,27 +262,22 @@ fn inline_span(
     }
     // A capitalised name may already be exported, and then the assignment
     // reaches every program the rest of the chain starts. The rewrite drops
-    // it, so it holds only when none of them could read it.
+    // it, so it holds only when none of them could read it. A commit hash
+    // steers nothing, so the hooks and filters a Git read may start can have it.
     if assignment
         .name
         .bytes()
         .any(|byte| byte.is_ascii_uppercase())
-        && !exported_name_unread(masked, spans, assignment.value_end)
+        && !exported_name_unread(
+            masked,
+            spans,
+            assignment.value_end,
+            super::git_value::only_a_commit(&assignment.body),
+        )
     {
         return None;
     }
-    let judged = if steers(masked, spans, 0, assignment.name_start) {
-        if spans
-            .iter()
-            .any(|other| other.start < assignment.name_start)
-        {
-            return None;
-        }
-        let prefix: String = chars[..assignment.name_start].iter().collect();
-        format!("{prefix}{}", assignment.body)
-    } else {
-        assignment.body.clone()
-    };
+    let judged = number::judged_where_it_runs(chars, masked, spans, &assignment)?;
     // The assigned command stays where it ran, so every rule that reads the
     // chain in order, Git's read floor among them, still sees it there. It is
     // written as typed: the literal projection then fills in the literals it
@@ -252,8 +302,24 @@ fn inline_span(
     })
 }
 
-/// The standalone assignment `span` is the whole value of.
+/// The standalone assignment `span` is the whole value of, when the chain has
+/// no stand-in of its own for that value: a temporary path or a date does.
 fn assignment(
+    chars: &[char],
+    masked: &[char],
+    spans: &[ShellCommandSubstitution],
+    span: &ShellCommandSubstitution,
+) -> Option<Assignment> {
+    standalone(chars, masked, spans, span).filter(|assignment| {
+        !matches!(
+            super::stand_in(&assignment.body),
+            Some(super::TEMPORARY_VALUE | super::DATE_VALUE)
+        )
+    })
+}
+
+/// The standalone assignment `span` is the whole value of.
+fn standalone(
     chars: &[char],
     masked: &[char],
     spans: &[ShellCommandSubstitution],
@@ -283,13 +349,6 @@ fn assignment(
     };
     let body = body.as_str();
     if body.len() > MAX_BODY_CHARS || !one_pipeline(body) || changes_shell(body) {
-        return None;
-    }
-    // A temporary path or a date already has a stand-in the chain reads.
-    if matches!(
-        super::stand_in(body),
-        Some(super::TEMPORARY_VALUE | super::DATE_VALUE)
-    ) {
         return None;
     }
     let quoted = span.start > 0 && masked[span.start - 1] == '"';
@@ -395,103 +454,6 @@ fn changes_shell(body: &str) -> bool {
             })
         })
     })
-}
-
-/// Programs that start no other program, so a name an earlier step of the
-/// chain exported cannot reach code they run.
-const ENVIRONMENT_BLIND: &str = "[ cat echo head ls printf tail test true wc";
-
-/// Whether every command from `start` to the end of the text ignores an
-/// exported capitalised name: one of [`ENVIRONMENT_BLIND`], or a Git read
-/// that starts no hook or helper. Removing such an assignment from the chain
-/// then changes nothing a later program reads.
-fn exported_name_unread(masked: &[char], spans: &[ShellCommandSubstitution], start: usize) -> bool {
-    body_unread(masked, spans, start, 0)
-}
-
-/// The most substitutions inside substitutions [`body_unread`] follows.
-const MAX_NESTING: usize = 4;
-
-fn body_unread(
-    masked: &[char],
-    spans: &[ShellCommandSubstitution],
-    start: usize,
-    depth: usize,
-) -> bool {
-    if start >= masked.len() {
-        return true;
-    }
-    // A later substitution runs its program in a subshell that inherits the
-    // exported name, wherever it sits: a word, an argument or a redirect, so
-    // its own commands answer to the same test.
-    let later_bodies_unread = spans.iter().filter(|span| span.start >= start).all(|span| {
-        let Some(body) = masked.get(span.body_start..span.body_end) else {
-            return false;
-        };
-        let text: String = body.iter().collect();
-        let inner = crate::shell_structure::extract_command_substitution_spans(&text);
-        depth < MAX_NESTING && body_unread(body, &inner, 0, depth + 1)
-    });
-    if !later_bodies_unread {
-        return false;
-    }
-    // `${NAME}` is no group, so braces do not end a command here; a group
-    // opened with `{` is its own first word and refused below.
-    let begins = list_begins(masked, spans);
-    let mut starts: Vec<usize> = begins[start..].to_vec();
-    starts.dedup();
-    starts.iter().all(|&begin| {
-        let end = begins
-            .iter()
-            .rposition(|&other| other == begin)
-            .map_or(begin, |at| at + 1);
-        let Some(words) = words(masked, spans, begin.max(start), end) else {
-            return false;
-        };
-        let words: Vec<String> = words
-            .iter()
-            .map(|word| word.replace(['"', '\'', '\\'], ""))
-            .skip_while(|word| {
-                word.split_once('=')
-                    .is_some_and(|(name, _)| assignment_name(name))
-            })
-            .collect();
-        match words.split_first() {
-            None => true,
-            Some((program, arguments)) if program == "git" => {
-                crate::command_compatibility::git_read_starts_no_user_program(arguments)
-            }
-            Some((program, _)) => listed(ENVIRONMENT_BLIND, program),
-        }
-    })
-}
-
-/// [`command_begins`] without braces: where each command starts, split only
-/// at list, pipeline and subshell operators.
-fn list_begins(masked: &[char], spans: &[ShellCommandSubstitution]) -> Vec<usize> {
-    let (mut single, mut double, mut escaped) = (false, false, false);
-    let mut begin = 0;
-    let mut begins = Vec::with_capacity(masked.len());
-    for (at, &character) in masked.iter().enumerate() {
-        begins.push(begin);
-        if spans.iter().any(|span| span.start <= at && at < span.end) {
-            continue;
-        }
-        if escaped {
-            escaped = false;
-        } else if single {
-            single = character != '\'';
-        } else {
-            match character {
-                '\\' => escaped = true,
-                '\'' if !double => single = true,
-                '"' => double = !double,
-                ';' | '&' | '|' | '\n' | '(' | ')' if !double => begin = at + 1,
-                _ => {}
-            }
-        }
-    }
-    begins
 }
 
 #[cfg(test)]

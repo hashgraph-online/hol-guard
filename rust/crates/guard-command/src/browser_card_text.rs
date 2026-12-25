@@ -119,6 +119,18 @@ fn reads_headers(verb: BrowserVerbV1, chips: &[BrowserSensitiveSurfaceV1]) -> bo
     verb == BrowserVerbV1::CookieRead && chips.contains(&BrowserSensitiveSurfaceV1::AuthHeaders)
 }
 
+/// What Guard cannot see when a step that changes a page comes with no page (PRD D3). A driver
+/// that works from screenshots sends a point on the screen, never the site under it.
+pub(crate) fn site_unseen(verb: BrowserVerbV1) -> Option<&'static str> {
+    match verb {
+        BrowserVerbV1::Click => Some("Guard cannot see which site this click lands on"),
+        BrowserVerbV1::Type | BrowserVerbV1::Key => {
+            Some("Guard cannot see which site this typing goes to")
+        }
+        _ => None,
+    }
+}
+
 /// The Always allow button. It names what the saved answer covers: this kind of step, with this
 /// tool, on this site. A card with no site saves the exact step only.
 pub fn always_allow_label(
@@ -210,3 +222,7 @@ pub fn card_text_problems(headline: &str, if_you_allow: &str, always_label: &str
 #[cfg(test)]
 #[path = "browser_card_text_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "browser_card_index_tests.rs"]
+mod index_tests;

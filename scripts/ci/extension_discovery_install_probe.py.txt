@@ -1,3 +1,4 @@
+import faulthandler
 import hashlib
 import io
 import json
@@ -9,12 +10,13 @@ from importlib import import_module
 from pathlib import Path
 from unittest.mock import patch
 
-# Keep milestones outside run()'s captured CLI diagnostics and output.
-progress = sys.stderr
+_PROBE_PROGRESS = sys.stderr
 
 
 def milestone(phase, state):
-    print(f"discovery probe: {phase} {state}", file=progress, flush=True)
+    # run() captures sys.stderr around the CLI for parity; diagnostics must
+    # reach the parent even when the CLI never returns its captured streams.
+    print(f"discovery probe: {phase} {state}", file=_PROBE_PROGRESS, flush=True)
 
 
 milestone("imports", "start")
@@ -297,6 +299,19 @@ if not universal and included("cli-reviewed"):
         close_native_residents, native_resident_client_failure_code,
     )
 
+    reviewed_bridge = import_module("codex_plugin_scanner.guard.native_reviewed_invocation_bindings")
+    source_module = import_module("codex_plugin_scanner.guard.extension_builder.native_source_compiler")
+
+    run_bounded = source_module._run_bounded
+
+    def track_compiler(arguments, *args, **kwargs):
+        phase = {
+            "authoring-kit-projection": "reviewed-compiler-project",
+            "compile": "reviewed-compiler-compile",
+            "test": "reviewed-compiler-test",
+        }.get(arguments[1] if len(arguments) > 1 else None, "reviewed-compiler-other")
+        return tracked_call(phase, run_bounded)(arguments, *args, **kwargs)
+
     expected_revision = "9a9c41fc624b175316c99b8e7b461e6e63e44730e423e50897a9fc249aa0bf8c"
     expected_source = "4f166da72447ae9153b21896c9d45f7318aae6bbb8d9cd17184b8d2bf5b1cdc0"
     expected_cases = "cb83a1692beec80b26cfda78c1e3db4593b80c2e6ceeedd88c720abd22a13543"
@@ -340,8 +355,8 @@ if not universal and included("cli-reviewed"):
     source_compiler = kit_module.run_source_compiler
     projections = []
 
-    def track_projection(operation, request):
-        answer = source_compiler(operation, request)
+    def track_projection(operation, request, **options):
+        answer = source_compiler(operation, request, **options)
         if operation == "authoring-kit-projection":
             if (
                 answer["schemaVersion"] != "guard.extension-command-kit-answer.v1"
@@ -401,17 +416,27 @@ if not universal and included("cli-reviewed"):
         }
         cli_reason = cli_code if isinstance(cli_code, str) and cli_code in cli_codes else "other_or_missing"
         resident_reason = resident_code if resident_code in resident_codes else "other_or_missing"
-        return (
+        reason = (
             f"exit={code} projections={projection_count} cli_code={cli_reason} "
             f"resident_code={resident_reason} stderr_present={bool(stderr)}"
         )
+        # The parent keeps only allowlisted fields, so the reason reaches it even
+        # when no watchdog dump was written before the failure.
+        print(f"discovery probe: reviewed-failure {reason}", file=_PROBE_PROGRESS, flush=True)
+        return reason
     original = (snapshot.read_bytes(), review.read_bytes())
     target, replay_target = root / "reviewed-cli-kit", root / "reviewed-cli-replay"
     milestone("cli-reviewed", "start")
+    # A watchdog stack carries filenames/functions, not local variables or
+    # request bytes. The parent filters it to known modules and bounded lines.
+    faulthandler.dump_traceback_later(45, repeat=True, file=_PROBE_PROGRESS)
     try:
         with (
             bound_context_digest_home(guard_home),
             patch.object(kit_module, "run_source_compiler", side_effect=track_projection),
+            patch.object(reviewed_bridge, "ensure_resident_prerequisite", tracked_call("reviewed-prerequisite", reviewed_bridge.ensure_resident_prerequisite)),
+            patch.object(reviewed_bridge, "_resident_request", tracked_call("reviewed-resident-request", reviewed_bridge._resident_request)),
+            patch.object(source_module, "_run_bounded", track_compiler),
         ):
             before_count = len(projections)
             milestone("reviewed-generate", "start")
@@ -453,10 +478,13 @@ if not universal and included("cli-reviewed"):
             if files(replay_target) != contents:
                 raise AssertionError("Installed reviewed replay changed kit bytes")
     finally:
-        milestone("reviewed-retire", "start")
-        if not close_native_residents(guard_home):
-            raise AssertionError("Installed reviewed CLI fixture could not retire its native resident")
-        milestone("reviewed-retire", "done")
+        try:
+            milestone("reviewed-cleanup", "start")
+            if not close_native_residents(guard_home):
+                raise AssertionError("Installed reviewed CLI fixture could not retire its native resident")
+            milestone("reviewed-cleanup", "done")
+        finally:
+            faulthandler.cancel_dump_traceback_later()
     if (snapshot.read_bytes(), review.read_bytes()) != original:
         raise AssertionError("Reviewed authoring changed its input")
     milestone("cli-reviewed", "done")

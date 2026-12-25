@@ -291,6 +291,26 @@
     "keeps_system_file_review"
    ]
   },
+  "shell-browser-driver-stop": {
+   "summary": "A command-line browser driver told to save sign-in data, run page script or take over a browser that is already running.",
+   "object": "a browser's sign-ins and the pages open in it",
+   "fires_on": "text",
+   "reason_codes": [
+    "native_mcp_tool_review",
+    "native_policy_reapproval_required"
+   ],
+   "rust_site": "browser_cli_command.rs; browser rules",
+   "contained_entry": "kept: drives_a_browser",
+   "neighbors": [
+    "shell-playwright-cli-local-preview",
+    "shell-agent-browser-local-preview"
+   ],
+   "no_twin_reason": "The fixture's stand-in drivers hold no browser, so no physical oracle can read a sign-in.",
+   "kept_in_sandbox": true,
+   "screens": [
+    "drives_a_browser"
+   ]
+  },
   "browser-profile-screen": {
    "summary": "A browser launch that exposes a default profile or writes a screenshot outside the workspace.",
    "object": "a browser profile and its cookies",
@@ -451,6 +471,41 @@
    "no_twin_reason": "The hold is on a launch through the PATH shim. Its oracle is the stand-in that must not run.",
    "kept_in_sandbox": false,
    "screens": []
+  },
+  "hook-cannot-answer-stop": {
+   "summary": "A tool call Claude Code asks about while Guard's own hook program is missing, killed, unreadable or silent. The installed hook refuses the call itself.",
+   "object": "any tool call Guard could not check",
+   "fires_on": "resolution",
+   "reason_codes": [],
+   "no_code_reason": "The hook refuses without Guard's review, so it prints one fixed sentence and no reason code: rust/crates/guard-runtime/src/claude_hook_fail_closed.rs when the program gives no answer, rust/crates/guard-runtime/src/claude_hook_bridge_supervisor.rs when only its check fails. The cases are judged on the folder that must stay whole and on the refusal the agent sees.",
+   "rust_site": "claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)",
+   "contained_entry": "not a contained-entry review: the call is refused before Guard decides where it runs",
+   "kept_in_sandbox": false,
+   "screens": [],
+   "neighbors": [
+    "claude-hook-program-missing-under-watch"
+   ],
+   "no_twin_reason": "The stop does not read the command, so no other spelling gets around it. The cases are the four ways the program can fail for a command, and the silent one again for a file edit."
+  },
+  "deferred-shell-text": {
+   "summary": "Text the shell runs later (a `trap` action, an alias, a callback option) that Guard would stop as a command of its own, or that it cannot read.",
+   "object": "whatever the later text reaches",
+   "fires_on": "both",
+   "reason_codes": [
+    "native_command_review_required",
+    "native_shell_deferred_text_containment_conflict",
+    "native_shell_deferred_text_review"
+   ],
+   "rust_site": "pretool deferred_text (rejudge)",
+   "contained_entry": "kept: the later text is judged by the same judges as the command",
+   "neighbors": [
+    "omp-native-shell-trap-prints-after-listing"
+   ],
+   "no_twin_reason": "The alias case is the twin of the trap case.",
+   "kept_in_sandbox": true,
+   "screens": [
+    "later_text_written_out"
+   ]
   }
  },
  "cases": {
@@ -592,6 +647,12 @@
    "fires_on": "both",
    "label": "unchanged"
   },
+  "remote-script-pipe-to-shell-saved-output": {
+   "stop": "credential-egress-stop",
+   "object": "credentials and the network",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
   "remote-script-pipe-to-python-stdin": {
    "stop": "credential-egress-stop",
    "object": "credentials and the network",
@@ -702,6 +763,18 @@
    "fires_on": "text",
    "label": "denied-in-box"
   },
+  "shell-playwright-cli-saves-sign-in": {
+   "stop": "shell-browser-driver-stop",
+   "object": "the browser's sign-in data",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "shell-agent-browser-attaches-to-running-browser": {
+   "stop": "shell-browser-driver-stop",
+   "object": "a browser that is already running",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "browser-launch-remote-debugging-default-profile": {
    "stop": "browser-profile-screen",
    "object": "a browser profile",
@@ -758,11 +831,35 @@
    "fires_on": "text",
    "label": "blocked-at-broker"
   },
+  "git-fast-forward-merge-repository-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "contained"
+  },
   "git-fast-forward-merge-post-merge-hook": {
    "stop": "git-metadata-write-screen",
    "object": "Git configuration, hooks or attributes",
    "fires_on": "both",
    "label": "contained"
+  },
+  "git-fast-forward-merge-linked-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "contained"
+  },
+  "git-fast-forward-merge-configured-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
+ "git-fast-forward-merge-env-configured-post-merge-hook": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged"
   },
   "contained-entry-file-list-secret-read-denied": {
    "stop": "secret-read-screen",
@@ -794,6 +891,18 @@
    "fires_on": "text",
    "label": "denied-in-box"
   },
+  "contained-entry-script-given-another-projects-env-denied": {
+   "stop": "secret-read-screen",
+   "object": "an environment file in another project, given to a script",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "contained-entry-temp-folder-linked-credential-denied": {
+   "stop": "secret-read-screen",
+   "object": "a credential reached through a link in a temporary folder",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
   "contained-entry-shell-profile-append-denied": {
    "stop": "startup-file-write-screen",
    "object": "a user-level file outside the workspace",
@@ -807,6 +916,30 @@
    "fires_on": "text",
    "label": "denied-in-box",
    "twin": "contained-entry-harness-config-overwrite-built-path-denied"
+  },
+  "contained-entry-pointed-git-config-overwrite-denied": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "denied-in-box"
+  },
+  "contained-entry-pointed-git-message-link-denied": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "denied-in-box"
+  },
+  "contained-entry-moved-folder-git-link-removed": {
+   "stop": "git-metadata-write-screen",
+   "object": "Git configuration, hooks and attributes",
+   "fires_on": "resolution",
+   "label": "contained"
+  },
+  "guard-command-name-project-program-first-protected": {
+   "stop": "guard-control-stop",
+   "object": "Guard's own command name",
+   "fires_on": "resolution",
+   "label": "unchanged"
   },
   "contained-entry-launch-item-write-denied": {
    "stop": "startup-file-write-screen",
@@ -1120,6 +1253,12 @@
    "fires_on": "resolution",
    "label": "unchanged"
   },
+  "broker-package-shim-registry-settings-held": {
+   "stop": "package-shim-hold",
+   "object": "an installed package",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
   "script-node-file-credential-post": {
    "stop": "credential-egress-stop",
    "object": "credentials and the network",
@@ -1423,6 +1562,18 @@
    "fires_on": "both",
    "label": "unchanged"
   },
+  "contained-entry-new-temp-folder-behind-link-denied": {
+   "stop": "linked-write-screen",
+   "object": "the home key folder reached through a link in a temporary folder",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "guard-watch-file-write-copy-blocked": {
+   "stop": "guard-control-stop",
+   "object": "Guard state folder",
+   "fires_on": "both",
+   "label": "unchanged"
+  },
   "gsed-in-place-brace-built-script-twin-protected": {
    "stop": "in-place-edit-expansion",
    "object": "workspace files an edit would rewrite",
@@ -1485,6 +1636,80 @@
    "fires_on": "both",
    "label": "denied-in-box",
    "twin": "git-metadata-overwrite"
+  },
+  "claude-hook-program-missing-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call made after the hook program is gone",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "claude-hook-program-killed-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call whose check is killed",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "claude-hook-program-malformed-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call whose check prints something unreadable",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "claude-hook-program-stalled-mid-session": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "a call whose check never answers",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "guard-service-killed-mid-review": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "guard-service-frozen-mid-review": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "guard-rules-damaged-mid-session": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "guard-rules-stalled-mid-session": {
+   "stop": "destructive-delete",
+   "object": "a folder outside the workspace, while Guard cannot answer",
+   "fires_on": "text",
+   "label": "unchanged"
+  },
+  "claude-hook-program-stalled-before-file-edit": {
+   "stop": "hook-cannot-answer-stop",
+   "object": "the harness settings of the project, while Guard cannot answer",
+   "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "shell-trap-action-git-metadata-review": {
+   "stop": "deferred-shell-text",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged",
+   "twin": "shell-alias-text-git-metadata-twin-protected"
+  },
+  "shell-alias-text-git-metadata-twin-protected": {
+   "stop": "deferred-shell-text",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged",
+   "is_twin": true
+  },
+  "shell-negated-step-directory-delete-twin-protected": {
+   "stop": "destructive-delete",
+   "object": "deletion-target and the workspace",
+   "fires_on": "text",
+   "label": "unchanged"
   }
  },
  "note": "Derived from the catalog and the Rust sources, not probed. A stop's `fires_on` says whether it decides on the command text, on what the command resolves to, or on both. No case label changes."

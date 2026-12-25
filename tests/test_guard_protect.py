@@ -15,6 +15,7 @@ import pytest
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard import protect
+from codex_plugin_scanner.guard.cli import commands as commands_module
 from codex_plugin_scanner.guard.models import GuardReceipt
 from codex_plugin_scanner.guard.redaction import redact_text
 from codex_plugin_scanner.guard.store import GuardStore
@@ -599,6 +600,15 @@ class TestGuardProtect:
 
         monkeypatch.setattr(harness_attribution, "resolve_environment_harness", unavailable)
         assert protect._shim_harness() is None
+
+    def test_shim_harness_falls_back_to_the_harness_above_a_session_hook(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A session hook carries no harness marker, and a source install's shim ends the signed walk."""
+        from codex_plugin_scanner.guard.runtime import harness_attribution, package_protect_projection
+
+        monkeypatch.setattr(package_protect_projection, "signed_package_harness", lambda: None)
+        monkeypatch.setattr(harness_attribution, "resolve_environment_harness", lambda: None)
+        monkeypatch.setattr(harness_attribution, "resolve_parent_process_harness", lambda: "claude-code")
+        assert protect._shim_harness() == "claude-code"
 
     def test_guard_protect_excludes_npm_prefix_destination_from_targets(self, tmp_path: Path) -> None:
         install_dir = tmp_path / "agent" / "npm"
@@ -1335,7 +1345,6 @@ class TestGuardProtect:
         The install still stops, but the blocked output has to carry the local
         approval link so a human can review the request and the retry can pass.
         """
-        import codex_plugin_scanner.guard.cli.commands as commands_module
         from codex_plugin_scanner.guard.runtime import runner as guard_runner_module
         from tests.test_guard_package_shims import WORKSPACE_ID
 

@@ -26,6 +26,10 @@ from .native_policy_snapshot_direct_lane import (
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
+from .native_policy_snapshot_direct_lane_hook_state import (
+    DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
+    with_direct_hook_observations,
+)
 from .native_policy_snapshot_direct_lane_owner import (
     WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
     WORKSPACE_READINESS_LEASE_FEATURE,
@@ -36,6 +40,7 @@ from .native_policy_snapshot_direct_lane_saved import refresh_integrity_state, w
 from .native_policy_snapshot_direct_lane_structured import bound_structured_output_view, with_structured_output_view
 from .native_policy_snapshot_harness_postures import (
     HARNESS_POSTURES_BINDING_KEY,
+    PostureCommitBusyError,
     commit_native_harness_postures,
     posture_commit_runtime,
     sidecar_generation_to_retire,
@@ -55,6 +60,7 @@ from .resident_evidence_drain import (
     EVIDENCE_HEALTH_FEATURE,
     WINDOWS_EVIDENCE_CONSUMER_FEATURE,
 )
+from .runtime_health.reason_codes import publication_failure_code
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -231,6 +237,9 @@ class NativePolicySnapshotPublicationMixin:
                 return
             if renew_after_generation is None:
                 renew_after_generation = publisher._renewal_after_generation
+            refused_generation = publisher._refused_posture_generation
+            if refused_generation is not None:
+                renew_after_generation = max(renew_after_generation or 0, refused_generation)
             publish_epoch = publisher._epoch
         readiness_lease: WorkspaceReadinessLease | None = None
         failure_timing = None
@@ -306,7 +315,12 @@ class NativePolicySnapshotPublicationMixin:
                 )
                 if retired_generation is not None:
                     renew_after_generation = max(renew_after_generation or 0, retired_generation)
-            direct_lane = with_direct_hook_state(
+            bind_hook_state = (
+                with_direct_hook_observations
+                if {DIRECT_LANE_OBSERVATIONS_FEATURE, DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE} <= set(features)
+                else with_direct_hook_state
+            )
+            direct_lane = bind_hook_state(
                 direct_lane,
                 home_dir=publisher._direct_lane_home_dir(),
                 harness_postures=bound_postures,
@@ -495,6 +509,14 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._acked = False
                         if str(error) != "native_policy_snapshot_resident_changed":
                             publisher._close_direct_lane_ack()
+                            # An unchanged policy materializes to this same
+                            # generation, and the resident acknowledges it from
+                            # memory. If the record on disk differs, repeating
+                            # it would refuse this commit on every retry, so
+                            # the retry must publish a later generation. A
+                            # busy lock says nothing about that record.
+                            if not isinstance(error, PostureCommitBusyError):
+                                publisher._refused_posture_generation = generation
                         raise
                     # The first client request may create the resident generation
                     # state files. Treat those files as the state of this ACK,
@@ -546,6 +568,7 @@ class NativePolicySnapshotPublicationMixin:
                         publisher._close_direct_lane_ack()
                     publisher._last_error = None
                     publisher._renewal_after_generation = None
+                    publisher._refused_posture_generation = None
                     publisher._failure_count = 0
                     publisher._note_resident_acknowledged_locked()
                     publisher._retry_not_before_monotonic = None
@@ -559,7 +582,7 @@ class NativePolicySnapshotPublicationMixin:
         except NativePolicySnapshotError as error:
             failure = str(error)
         except (OSError, RuntimeError, TypeError, ValueError, AttributeError, sqlite3.Error) as error:
-            failure = type(error).__name__
+            failure = publication_failure_code(error)
         else:
             return
         finally:

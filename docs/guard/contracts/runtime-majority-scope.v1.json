@@ -491,6 +491,14 @@
     ],
     "reviewed_runtime": [
       {
+        "path": "src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane_hook_state.py",
+        "reason": "Count the full versioned direct-hook fact transport and its retained previous-runtime projection. The current Rust publisher normalizes optional observations; Python bounds framing and preserves old wire compatibility before dispatch. No policy or receipt authority is excluded."
+      },
+      {
+        "path": "src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py",
+        "reason": "Count the bounded native policy trust-bundle page transport in full. It reassembles byte pages against a native snapshot correlation digest and returns decoded JSON only after binding; signature, trust and policy decisions remain with the existing authority. No runtime behavior is excluded."
+      },
+      {
         "path": "src/codex_plugin_scanner/guard/launcher_input_pipe.py",
         "reason": "Count bounded request delivery and cancellation polling for the existing contained runtime launch. The bridge does not select native commands or change containment rules."
       },
@@ -623,6 +631,13 @@
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_decision.py",
         "reason": "Reviewed: reads a saved policy record by id and adds its integrity and source metadata for Guard's policy presentation."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/store_policy_projection.py",
+          "src/codex_plugin_scanner/guard/store_policy_projection_budget.py"
+        ],
+        "reason": "Reviewed: GuardStore's policy list and get calls use the negotiated native policy projection and its synchronous admission probe; both Python modules stay in runtime scope with the existing store policy readers."
       },
       {
         "path": "src/codex_plugin_scanner/guard/store_policy_integrity_handoff.py",
@@ -812,6 +827,12 @@
           "src/codex_plugin_scanner/guard/schemas/consumer_mode.py"
         ],
         "reason": "Reviewed and retained in runtime scope: the schemas package loads it on first use of build_consumer_mode_contract, so the import graph counts it as lazy. Before, every Guard store import pulled it in eagerly through the package, and the daemon's worker host paid for the plugin scanner on each cold start. It runs the install-time scan and hands the result to the native runtime, which owns the guard-consumer.v2 contract; nothing here derives a verdict."
+      },
+      {
+        "path": [
+          "src/codex_plugin_scanner/guard/schemas/surface_server.py"
+        ],
+        "reason": "Reviewed and retained in runtime scope: the schemas package still lazily exposes build_surface_server_contract after the native daemon takes over initialize/session resume. The adapter invokes native surface_server_handshake and validates its reply; it derives no negotiation result itself. Count the complete module rather than dropping its 40 lines when the eager import disappears."
       }
     ],
     "tests": {

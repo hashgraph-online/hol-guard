@@ -102,10 +102,20 @@ def test_a_worktree_beside_the_session_folder_becomes_the_run_root(monkeypatch, 
 
 def test_a_folder_inside_the_session_runs_there(monkeypatch, tmp_path) -> None:
     home, workspace, _worktree = session(tmp_path)
+    (workspace / ".git").mkdir()
     exit_code, authorized, prepared = run(monkeypatch, call("app"), workspace, home)
     assert exit_code == 0
     assert authorized[1] == f"cd {shlex.quote(str(workspace / 'app'))} && {COMMAND}"
     assert prepared == [(workspace, workspace / "app")]
+
+
+def test_a_project_in_a_session_folder_of_projects_is_the_run_root(monkeypatch, tmp_path) -> None:
+    """The session folder holds no project of its own, so no sandbox starts there."""
+    home, workspace, _worktree = session(tmp_path)
+    exit_code, authorized, prepared = run(monkeypatch, call("app"), workspace, home)
+    assert exit_code == 0
+    assert authorized[1] == f"cd {shlex.quote(str(workspace / 'app'))} && {COMMAND}"
+    assert prepared == [(workspace / "app", workspace / "app")]
 
 
 @pytest.mark.parametrize("spelled", ["", ".", "/", "//", "./"])
@@ -250,8 +260,11 @@ def test_a_cwd_outside_any_project_never_roots_the_sandbox(monkeypatch, tmp_path
 HOME_LAUNCHER = "cd app && ~/.bun/bin/bun build.js 2>&1 | tail -15"
 
 
-def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatch, tmp_path) -> None:
+@pytest.mark.parametrize("own_project", [True, False], ids=["a-project", "a-folder-of-projects"])
+def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatch, tmp_path, own_project: bool) -> None:
     home, workspace, _worktree = session(tmp_path)
+    if own_project:
+        (workspace / "package.json").write_text("{}\n")
     launcher = home / ".bun/bin/bun"
     launcher.parent.mkdir(parents=True)
     launcher.write_text("#!/bin/sh\n")
@@ -270,10 +283,15 @@ def test_a_home_spelled_launcher_rooted_at_cwd_runs_as_its_projection(monkeypatc
     projected = f"cd app && {launcher} build.js 2>&1 | tail -15"
     # The workspace planner refuses the home-spelled text, so the sandbox must
     # be asked about, and run, the projection the pre-tool pass answered for.
-    assert authorized[-1] == (projected, str(workspace), False)
-    [(payload, root, cwd)] = launched
+    root = workspace
+    if not own_project:
+        # A session folder that only holds projects gives way to the one
+        # project the command enters, so the sandbox covers that one alone.
+        projected, root = f"{launcher} build.js", workspace / "app"
+    assert authorized[-1] == (projected, str(root), False)
+    [(payload, launched_root, cwd)] = launched
     assert isinstance(payload["tool_input"], dict)
-    assert (root, cwd) == (workspace, workspace)
+    assert (launched_root, cwd) == (root, root)
     assert payload["tool_input"]["command"] == projected
 
 

@@ -35,6 +35,8 @@ pub(super) use super::quotes::with_default_substitutions_plain;
 
 #[path = "native_command_unmodeled_clock.rs"]
 mod clock;
+#[path = "native_command_unmodeled_substitution_copies.rs"]
+mod copies;
 #[path = "native_command_unmodeled_substitution_login.rs"]
 mod login;
 pub(super) use login::holds_a_stored_login;
@@ -42,11 +44,21 @@ pub(super) use login::holds_a_stored_login;
 mod export;
 pub(super) use arithmetic_value::arithmetic_reads_unbounded_text;
 pub(super) use clock::{without_arithmetic_brackets, without_clock_arithmetic};
+pub(super) use export::names_an_ordinary_setting;
 
 #[path = "native_command_unmodeled_arithmetic_value.rs"]
 mod arithmetic_value;
 #[path = "native_command_unmodeled_substitution_mask.rs"]
 mod mask;
+#[path = "native_command_unmodeled_substitution_script.rs"]
+mod script;
+#[path = "native_command_unmodeled_substitution_statements.rs"]
+mod statements;
+use script::runs_a_named_script;
+pub(super) use script::{
+    copied_files, expansions_are_arguments, hands_to_a_named_program,
+    only_other_programs_take_words, substitution_bodies,
+};
 
 use super::{find_exec_programs, is_assignment, named_words, INTERPRETERS, SHELL_PREFIXES};
 
@@ -359,8 +371,11 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 index = close + 1;
                 continue;
             }
-            let argument =
-                arithmetic.is_some() && is_assignment(&word) && follows_a_program(&words, &quoted);
+            let argument = is_assignment(&word)
+                && follows_a_program(&words, &quoted)
+                && (arithmetic.is_some()
+                    || (flow == ValueFlow::Assignments
+                        && export::hands_a_setting(&words, &quoted, &word)));
             let receiver = receiving_program(
                 &words,
                 &quoted,
@@ -380,6 +395,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                         ))
             });
             exports.record(&words, &word, receiver.is_some(), number);
+            if receiver.is_none() && command_continues(&chars, close + 1, double) {
+                programs.insert(exports.prefixed(&chars, close + 1, double)?);
+            }
             // Arithmetic prints a number and reaches no program of its own,
             // so it leaves the owner set the rest of the text names.
             //
@@ -423,6 +441,9 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
                 command_continues(&chars, close + 1, double),
             )?;
             exports.record(&words, &word, receiver.is_some(), false);
+            if receiver.is_none() && command_continues(&chars, close + 1, double) {
+                programs.insert(exports.prefixed(&chars, close + 1, double)?);
+            }
             let inner: String = chars[index + 2..close].iter().collect();
             programs.extend(inner_programs(&inner, flow)?);
             programs.extend(receiver.clone());
@@ -534,7 +555,16 @@ fn scan(text: &str, flow: ValueFlow) -> Option<BoundedSubstitutions> {
     if !exports.assigned.is_empty() {
         // A name in an arithmetic expansion reaches the program around it as
         // a number, and the expansion's brackets end no statement.
-        let consumers = value_consumers(&without_arithmetic_brackets(text), &exports.assigned)?;
+        let pieces = statements::statements(&without_arithmetic_brackets(text))?;
+        let names = copies::with_copies(&pieces, &exports.assigned)?;
+        // An arithmetic expansion runs code its text holds, and a copy holds
+        // the text its source was looked up with.
+        if !arithmetic_value::arithmetic_names(text)
+            .is_disjoint(&names.difference(&exports.assigned).cloned().collect())
+        {
+            return None;
+        }
+        let consumers = value_consumers(pieces, &names)?;
         programs.extend(consumers.iter().cloned());
         receivers.extend(consumers);
     }
@@ -662,19 +692,14 @@ fn expands_a_name(piece: &str, names: &BTreeSet<String>) -> bool {
 /// read through, because `(gh pr view $TARGET)` runs `gh` and taking the
 /// bracket as the receiver would hand the owner check a name no extension can
 /// own.
-fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<String>> {
+fn value_consumers(pieces: Vec<String>, names: &BTreeSet<String>) -> Option<BTreeSet<String>> {
     let mut consumers = BTreeSet::new();
-    let mut names = names.clone();
-    for piece in statements(text)? {
-        if !expands_a_name(&piece, &names) {
-            continue;
-        }
-        // `for p in "$x"; do echo "$p"; done` hands the value to the loop's
-        // own name, and the body is where a program receives it. The loop
-        // name is followed from here on like the name the assignment kept,
-        // so the body's programs join the receivers.
-        if let Some(name) = loop_name(&piece) {
-            names.insert(name);
+    // `for p in "$x"; do echo "$p"; done` hands the value to the loop's own
+    // name, and the body is where a program receives it. `B=out/$x` puts it
+    // in a second name. `names` holds both, so the programs that expand them
+    // join the receivers.
+    for piece in pieces {
+        if !expands_a_name(&piece, names) || loop_name(&piece).is_some() {
             continue;
         }
         let mut receiver = None;
@@ -729,29 +754,11 @@ fn value_consumers(text: &str, names: &BTreeSet<String>) -> Option<BTreeSet<Stri
             Some(receiver) => {
                 consumers.insert(receiver);
             }
-            None if assigns_followed_names(&piece, &names) => {}
+            None if copies::assigns_followed_names(&piece, names) => {}
             None => return None,
         }
     }
     Some(consumers)
-}
-
-/// Whether a statement only puts values in names `names` already follows, as
-/// `n=$((n+1))` does: no program receives the value there and it gains no
-/// second name. `U=$T` copies it to one this reader does not follow, and
-/// after `command`, `builtin` or `nohup` the word names a program.
-fn assigns_followed_names(piece: &str, names: &BTreeSet<String>) -> bool {
-    let mut words = piece
-        .split_whitespace()
-        .skip_while(|word| {
-            SHELL_PREFIXES.contains(word) && !matches!(*word, "command" | "builtin" | "nohup")
-        })
-        .peekable();
-    words.peek().is_some()
-        && words.all(|word| {
-            word.split_once('=')
-                .is_some_and(|(name, _)| names.contains(name))
-        })
 }
 
 /// The name a `for NAME in WORDS` header binds, when the statement is exactly
@@ -779,63 +786,6 @@ fn loop_name(piece: &str) -> Option<String> {
             .chars()
             .all(|character| character.is_ascii_alphanumeric() || character == '_');
     (plain && words.next() == Some("in")).then(|| name.to_owned())
-}
-
-/// The text's statements, split where the shell reads a separator.
-///
-/// A `(`, a `)` or a `|` inside a quoted word is ordinary text:
-/// `printf "(%s)" "$version"` is one statement whose program is `printf`.
-/// Splitting on the parenthesis cut it in half and left a piece whose first
-/// word was quoting, so the receiver that owns the value was lost.
-///
-/// A `#` that opens a word starts a comment the shell runs nothing from, so
-/// the rest of the line is dropped rather than read as a statement whose
-/// program is `#`. Text whose quoting never closes is `None`: an open quote
-/// swallows every separator after it, and the piece holding the value would
-/// carry words belonging to statements that are not its own.
-fn statements(text: &str) -> Option<Vec<String>> {
-    let mut pieces = vec![String::new()];
-    let (mut single, mut double, mut escaped, mut comment) = (false, false, false, false);
-    let mut word_start = true;
-    for character in text.chars() {
-        if comment {
-            if character == '\n' {
-                comment = false;
-                pieces.push(String::new());
-                word_start = true;
-            }
-            continue;
-        }
-        // A backslash puts the character after it inside the word, a space
-        // included, so `echo a\ #` is one word and the `#` is ordinary text.
-        let escaped_here = escaped && !single;
-        if single {
-            single = character != '\'';
-        } else if escaped {
-            escaped = false;
-        } else {
-            match character {
-                '\\' => escaped = true,
-                '\'' if !double => single = true,
-                '"' => double = !double,
-                '#' if !double && word_start => {
-                    comment = true;
-                    continue;
-                }
-                '\n' | ';' | '&' | '|' | '(' | ')' if !double => {
-                    pieces.push(String::new());
-                    word_start = true;
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        word_start = !escaped_here && !single && !double && character.is_whitespace();
-        if let Some(piece) = pieces.last_mut() {
-            piece.push(character);
-        }
-    }
-    (!single && !double).then_some(pieces)
 }
 
 /// The program a substitution's result reaches, or `None` when this text does
@@ -875,7 +825,15 @@ fn receiving_program(
         let standalone = words.iter().zip(quoted).all(|(word, quoted)| {
             !quoted && matches!(word.as_str(), "do" | "then" | "else" | "elif")
         }) || declares(words, quoted);
-        return (flow == ValueFlow::Assignments && standalone && !followed).then_some(None);
+        // `SHA=$(git rev-parse HEAD) make check` puts the output in the
+        // environment of the program behind it, as `export SHA=$(...)` in
+        // front of the same command does.
+        let kept = if followed {
+            export::leads_a_program(words, quoted) && export::names_an_ordinary_setting(word)
+        } else {
+            standalone
+        };
+        return (flow == ValueFlow::Assignments && kept).then_some(None);
     }
     let start = words
         .iter()
@@ -889,7 +847,8 @@ fn receiving_program(
     let name = program_name(receiver);
     if receiver.starts_with('-')
         || name == "."
-        || (INTERPRETERS.contains(&name.as_str()) && !runs_a_named_script(&name, &words[at + 1..]))
+        || (INTERPRETERS.contains(&name.as_str())
+            && !hands_to_a_named_program(&name, &words[at + 1..]))
         || LAUNCHERS.contains(&name.as_str())
         || words
             .iter()
@@ -898,35 +857,6 @@ fn receiving_program(
         return None;
     }
     Some(Some(name))
-}
-
-/// Interpreters whose first word, when it is not an option, is the file they
-/// run. Every word after that file is an argument the script receives.
-/// `node` is left out because `node inspect` names a subcommand there.
-const SCRIPT_RUNNERS: &[&str] = &[
-    "sh", "bash", "zsh", "dash", "ksh", "ash", "python", "python2", "python3", "perl", "ruby",
-    "php", "lua",
-];
-
-/// Whether an interpreter receives the output as an argument of a script the
-/// text names, rather than as code, a script path or an option value.
-///
-/// `bash scripts/run.sh $(git rev-parse HEAD)` hands the printed SHA to
-/// `run.sh` as `$1`, exactly as the same command with the SHA typed out does,
-/// and that command reaches review. Refusing every interpreter blocked it with
-/// no approval left to give. The script must already stand before the output
-/// as a plain word with no option ahead of it: `bash -c`, `python3 -m`,
-/// `bash +O name` and `bash $(...)` leave the output where it can be code or
-/// the file that runs, so they keep the evaluation failure.
-fn runs_a_named_script(name: &str, operands: &[String]) -> bool {
-    SCRIPT_RUNNERS.contains(&name)
-        && operands.first().is_some_and(|script| {
-            // A quote or an escape can hide an option: the shell reads
-            // `''-c`, `"-c"` and `\-c` as `-c`, which runs the output as code.
-            !script.starts_with(['-', '+'])
-                && !script.contains(['$', '`', '(', ')', '<', '>', '=', '{', '\'', '"', '\\'])
-                && !script.contains(OUTPUT)
-        })
 }
 
 /// Builtins that keep `NAME=VALUE` in this shell the way a bare assignment

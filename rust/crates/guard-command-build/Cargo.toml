@@ -63,7 +63,10 @@ flate2 = { version = "1.1.9", default-features = false, features = ["rust_backen
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31.3", features = ["process", "signal", "user"] }
-rustix = { version = "1.1.5", features = ["fs"] }
+rustix = { version = "1.1.5", features = ["fs", "process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+guard-folder-read = { path = "../guard-folder-read" }
 
 [build-dependencies]
 serde_json = "1.0.143"

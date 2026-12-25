@@ -67,7 +67,8 @@ pub(super) fn holds_a_binding_word(text: &str) -> bool {
     hidden
         || words
             .iter()
-            .any(|word| BINDING_WORDS.contains(&word.as_str()))
+            .any(|word| word != "printf" && BINDING_WORDS.contains(&word.as_str()))
+        || crate::pretool::printf_words::one_may_bind(&words, text, super::MARKER)
 }
 
 /// The item's words with their quoting removed, split at whitespace and the

@@ -16,7 +16,7 @@ const ROUTINE_QUIETER: &str = "Nothing to change for this part: under the defaul
      not ask on its own. When the call asked, another reason listed here caused it, or a browser \
      tool policy you set to review did.";
 
-const TEXTS: [(&str, WhyText); 16] = [
+const TEXTS: [(&str, WhyText); 18] = [
     (
         "browser_navigation",
         WhyText {
@@ -101,6 +101,25 @@ const TEXTS: [(&str, WhyText); 16] = [
         },
     ),
     (
+        "browser_sign_in_state",
+        WhyText {
+            why: "The step saves the browser's sign-ins to a file, or loads them from one. A \
+                 saved file signs in whoever holds it. A loaded file signs the browser in as \
+                 whoever saved it.",
+            quieter: "None. No grant covers a sign-in file. Choose Always allow on the card to \
+                 keep this exact step.",
+        },
+    ),
+    (
+        "browser_device_permission",
+        WhyText {
+            why: "The step gives pages the camera, the microphone, screen capture, a USB, serial, \
+                 input or Bluetooth device, or a permission Guard cannot name.",
+            quieter: "None. No grant covers these permissions. Choose Always allow on the card to \
+                 keep this exact step.",
+        },
+    ),
+    (
         "browser_change",
         WhyText {
             why: "The step changes the browser itself, not one page: an extension, the profile, \
@@ -176,6 +195,8 @@ mod tests {
             guard_command::browser_lookalike::LOOKALIKE_CATEGORY,
             guard_command::browser_address::SPECIAL_ADDRESS_CATEGORY,
             guard_command::browser_change::BROWSER_CHANGE_CATEGORY,
+            guard_command::browser_sign_in_state::SIGN_IN_STATE_CATEGORY,
+            guard_command::browser_permission::DEVICE_PERMISSION_CATEGORY,
             guard_command::browser_local_reach::LOCAL_AFTER_PUBLIC_CATEGORY,
             guard_command::browser_local_reach::CLOUD_METADATA_CATEGORY,
         ];

@@ -585,6 +585,9 @@ fn a_shell_local_variable_before_a_git_read_keeps_its_proof() {
         "out_dir=/tmp/report; echo done; git status --short",
         "H=/tmp/fixture-home; git status --short",
         "REF=HEAD; git log --oneline -1",
+        "last=\"\"; git log --oneline -1",
+        "last=''; git diff --stat; git log --oneline -1",
+        "LAST=; git log --oneline -1",
     ] {
         assert_ne!(
             reason(&home, &repository, command),
@@ -596,6 +599,11 @@ fn a_shell_local_variable_before_a_git_read_keeps_its_proof() {
     for command in [
         "GIT_DIR=/tmp/elsewhere; git status --short",
         "LESS=/tmp/x; git log --oneline -1",
+        "GIT_DIR=\"\"; git log --oneline -1",
+        "PATH=; git log --oneline -1",
+        "HOME=''; git log --oneline -1",
+        "path=\"\"; git log --oneline -1",
+        "last=\"\" git -c core.pager=/tmp/x -p log -1; git log --oneline -1",
         "MANPAGER=/tmp/x; git status --short",
         "GNUPGHOME=/tmp/x; git log --oneline -1",
         "FZF_DEFAULT_COMMAND=/tmp/x; git status --short",

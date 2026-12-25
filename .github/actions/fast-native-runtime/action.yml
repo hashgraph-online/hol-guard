@@ -1,0 +1,119 @@
+name: Fast native runtime
+description: Build native programs for ordinary pull requests from compiler state main saved.
+# Callers check out the repository and set up Python first. Never use this for a
+# file that ships: releases, main's tests and the release pull request build the
+# ordinary release profile.
+inputs:
+  evaluators:
+    description: Set to true for both optimized Linux evaluators instead of the unoptimized runtime.
+    default: "false"
+  darwin:
+    description: Set to true on Linux to compile the macOS runtime for a Mac to link.
+    default: "false"
+  save-state:
+    description: Set to true only in main's warm workflow, which builds the state and saves it.
+    default: "false"
+  from-nothing:
+    description: Set to true to build without the state that main saved before.
+    default: "false"
+  package-version:
+    description: Version the runtime reports; empty keeps the crate version.
+    default: ""
+  build-sha:
+    description: Commit the runtime reports; empty leaves it unset.
+    default: ""
+  source-snapshot:
+    description: Exact source scope identity retained by the platform caller.
+    default: ""
+  source-digest:
+    description: Original exact cache source digest.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Stage trust bindings and choose the compiler state
+      id: tools
+      shell: bash
+      env:
+        EVALUATORS: ${{ inputs.evaluators }}
+        DARWIN: ${{ inputs.darwin }}
+      run: |
+        python=$(command -v python || command -v python3)
+        family=runtime
+        directory=rust/target/release
+        if [ "$EVALUATORS" = true ]; then family=evaluators; fi
+        if [ "$DARWIN" = true ]; then
+          family=macos-runtime
+          directory=rust/target/aarch64-apple-darwin/release
+        fi
+        {
+          echo "python=$python"
+          echo "family=$family"
+          echo "directory=$directory"
+        } >> "$GITHUB_OUTPUT"
+        "$python" scripts/refresh_extension_artifacts.py --trust-only
+    # The compiler checks what it reuses, so older state is safe. Main starts from
+    # its last state too, and now and then from nothing, so files for removed
+    # dependencies do not pile up.
+    # The macOS runtime is not for the machine that compiles it, so Cargo keeps the
+    # build tools in a second directory with a state of its own.
+    - name: Restore main's compiler state
+      if: inputs.from-nothing != 'true'
+      uses: ./.github/actions/restore-compiler-state
+      with:
+        family: ${{ steps.tools.outputs.family }}
+        directory: ${{ steps.tools.outputs.directory }}
+        second-family: ${{ inputs.darwin == 'true' && 'macos-runtime-build-tools' || '' }}
+        second-directory: ${{ inputs.darwin == 'true' && 'rust/target/release' || '' }}
+    - name: Install pinned Rust toolchain
+      shell: bash
+      run: |
+        rustup toolchain install 1.89.0 --profile minimal
+        rustup default 1.89.0
+    - name: Install what compiles for macOS
+      if: inputs.darwin == 'true'
+      shell: bash
+      env:
+        PYTHON: ${{ steps.tools.outputs.python }}
+      run: |
+        rustup target add aarch64-apple-darwin
+        "$PYTHON" -m pip install --quiet --disable-pip-version-check --no-deps --only-binary :all: \
+          --require-hashes -r scripts/ci/zig-requirements.txt --target "$RUNNER_TEMP/zig"
+        echo "HOL_GUARD_CI_ZIG=$RUNNER_TEMP/zig/ziglang/zig" >> "$GITHUB_ENV"
+    - name: Verify native source identity after final trust and toolchain staging
+      if: inputs.source-snapshot != ''
+      shell: bash
+      env:
+        SOURCE_SNAPSHOT: ${{ inputs.source-snapshot }}
+        SOURCE_DIGEST: ${{ inputs.source-digest }}
+        PYTHON: ${{ steps.tools.outputs.python }}
+      run: '"$PYTHON" -m scripts.ci.source_ids --verify-snapshot "$SOURCE_SNAPSHOT" --expected-digest "$SOURCE_DIGEST"'
+    - name: Build from the saved compiler state
+      shell: bash
+      env:
+        PACKAGE_VERSION: ${{ inputs.package-version }}
+        BUILD_SHA: ${{ inputs.build-sha }}
+        PYTHON: ${{ steps.tools.outputs.python }}
+        EVALUATORS: ${{ inputs.evaluators }}
+        DARWIN: ${{ inputs.darwin }}
+      run: |
+        if [ -n "$PACKAGE_VERSION" ]; then export HOL_GUARD_PACKAGE_VERSION="$PACKAGE_VERSION"; fi
+        if [ -n "$BUILD_SHA" ]; then export HOL_GUARD_BUILD_SHA="$BUILD_SHA"; fi
+        options=()
+        if [ "$EVALUATORS" = true ]; then options+=(--evaluators); fi
+        if [ "$DARWIN" = true ]; then options+=(--darwin); fi
+        "$PYTHON" scripts/ci/fast_native_runtime.py build ${options[@]+"${options[@]}"}
+    # The ordinary build that follows a failed fast one leaves no state, which
+    # fails this step so that main notices.
+    - name: Save the compiler state for pull requests
+      if: inputs.save-state == 'true'
+      uses: ./.github/actions/save-compiler-state
+      with:
+        family: ${{ steps.tools.outputs.family }}
+        directory: ${{ steps.tools.outputs.directory }}
+    - name: Save the compiler state of the macOS build tools
+      if: inputs.save-state == 'true' && inputs.darwin == 'true'
+      uses: ./.github/actions/save-compiler-state
+      with:
+        family: macos-runtime-build-tools
+        directory: rust/target/release

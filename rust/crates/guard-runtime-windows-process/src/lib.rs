@@ -28,6 +28,8 @@ mod owner;
 #[cfg(windows)]
 mod path_forms;
 #[cfg(windows)]
+mod private_desktop;
+#[cfg(windows)]
 mod registry;
 #[cfg(windows)]
 mod secure_storage;
@@ -49,7 +51,7 @@ pub use windows::{
     InheritWindow, ResourceLimits, CHILD_TREE_CREATION_FLAGS,
 };
 #[cfg(windows)]
-pub use windows::{spawn_owned_browser_child, ManagedChild};
+pub use windows::{spawn_owned_browser_child, ManagedChild, OwnedBrowserChild};
 
 #[cfg(windows)]
 pub use windows::{
@@ -103,6 +105,15 @@ pub use windows::{
 
 #[cfg(windows)]
 pub use path_forms::{long_path_name, short_path_name};
+
+#[cfg(windows)]
+pub use private_desktop::{private_desktop_available, PrivateDesktop};
+
+/// Only Windows starts contained commands on a private desktop.
+#[cfg(not(windows))]
+pub fn private_desktop_available() -> bool {
+    false
+}
 
 #[cfg(windows)]
 pub use registry::{read_machine_registry_string, MachineRegistryString};

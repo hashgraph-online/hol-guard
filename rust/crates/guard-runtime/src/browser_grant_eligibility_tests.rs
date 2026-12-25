@@ -107,3 +107,23 @@ fn each_tier_allows_its_targets_by_surface() {
         assert!(!GrantTier::SharedSession.allows(target, false), "{target}");
     }
 }
+
+#[test]
+fn a_delegated_task_is_covered_for_one_site_in_one_session_only() {
+    let delegated = grant_tier("browser_privileged", &["browser_privileged"]);
+    assert_eq!(delegated, Some(GrantTier::Delegated));
+    for target in TARGETS {
+        assert_eq!(
+            GrantTier::Delegated.allows(target, true),
+            target == "session-site",
+            "{target}"
+        );
+        assert!(!GrantTier::Delegated.allows(target, false), "{target}");
+    }
+    for hard in HARD.into_iter().chain([SHARED_PROFILE_RISK]) {
+        if hard != "browser_privileged" {
+            let risks = ["browser_privileged", hard];
+            assert_eq!(grant_tier("browser_privileged", &risks), None, "{hard}");
+        }
+    }
+}

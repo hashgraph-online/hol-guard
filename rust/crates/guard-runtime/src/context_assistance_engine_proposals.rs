@@ -36,6 +36,16 @@ impl Engine {
                     return Err(RuntimeError::ContextStale);
                 }
                 let available = !states.iter().any(|state| state["state"] == "unavailable");
+                #[cfg(feature = "agent_network_mls")]
+                if detail.get("approved_addition_id").is_some()
+                    && (states.iter().any(|state| state["state"] != "unchanged")
+                        || !crate::guard_config_load::network_alpha_eligible()
+                        || !crate::guard_config_load::agent_networks_enabled(&self.home))
+                {
+                    if let Some(fields) = detail.as_object_mut() {
+                        fields.remove("approved_addition_id");
+                    }
+                }
                 if !available {
                     detail["documents"] = Value::Null;
                     detail["current_documents"] = Value::Null;
@@ -59,12 +69,6 @@ impl Engine {
             }
             Request::RejectProposal { proposal_id, .. } => {
                 scope.graph.decide_proposal(runtime, &proposal_id, false)?
-            }
-            Request::ClearNotes { .. } => {
-                scope.graph.clear_notes(runtime)?;
-                scope.clear_contexts();
-                scope.history.clear();
-                json!({"scope":metadata(&id,scope),"cleared_notes":true,"data_role":true})
             }
             _ => return Err(RuntimeError::RequestInvalid),
         };

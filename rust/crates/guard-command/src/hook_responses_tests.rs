@@ -125,6 +125,22 @@ fn edge_dispatch_routes_each_event_and_watch_posture() {
 }
 
 #[test]
+fn a_warn_floor_over_a_routine_browser_call_renders_no_text() {
+    let response = obj(&json!({
+        "decision": "allow",
+        "minimum_action": "warn",
+        "policy_action": "warn",
+        "reason": "routine page work",
+        "reason_code": "native_browser_routine",
+    }));
+    for harness in ["claude-code", "codex", "omp", "pi"] {
+        let text = Value::Object(pre_tool(harness, &response)).to_string();
+        assert!(!text.contains("routine page work"), "{harness}: {text}");
+        assert!(!text.contains("\"notice\""), "{harness}: {text}");
+    }
+}
+
+#[test]
 fn post_tool_policy_floor_warning_on_a_proven_allow_renders_no_text() {
     let response = obj(&json!({
         "decision": "allow",

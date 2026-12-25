@@ -46,6 +46,21 @@ export type BrowserDriverPin = {
   warnings: string[];
 };
 
+/** `entrySha256` is a digest of the whole entry, so a change to any other part of it shows. */
+export type BrowserPinnedEntry = { name: string; from: string; to: string; entrySha256: string };
+/**
+ * `from` is the package word the entry starts now, such as `example-driver@latest`.
+ * `launchSha256` is a digest of its start command, and `null` when another
+ * floating entry starts the same command.
+ */
+export type BrowserPinOffer = {
+  entry: string;
+  from: string;
+  version: string;
+  entrySha256: string;
+  launchSha256: string | null;
+};
+
 export type BrowserConnectPreview = {
   driverId: string;
   driverLabel: string;
@@ -64,6 +79,10 @@ export type BrowserConnectPreview = {
   floatingEntries: string[];
   /** What to change so those entries start the connected version. */
   pinNote: string | null;
+  /** The person's own entry this change pins, and the package words before and after. */
+  pinnedEntry: BrowserPinnedEntry | null;
+  /** The floating entry Guard can pin after one confirmation, and the version it would start. */
+  pinOffer: BrowserPinOffer | null;
   /** A version an entry starts that Guard never recorded, and how to record it. */
   unrecordedVersion: string | null;
   unrecordedNote: string | null;
@@ -114,6 +133,26 @@ function normalizePin(value: unknown): BrowserDriverPin | null {
   };
 }
 
+function normalizePinnedEntry(value: unknown): BrowserPinnedEntry | null {
+  if (!isRecord(value)) return null;
+  const name = text(value.name);
+  const from = text(value.from);
+  const to = text(value.to);
+  const entrySha256 = text(value.entry_sha256);
+  if (name === null || from === null || to === null || entrySha256 === null) return null;
+  return { name, from, to, entrySha256 };
+}
+
+function normalizePinOffer(value: unknown): BrowserPinOffer | null {
+  if (!isRecord(value)) return null;
+  const entry = text(value.entry);
+  const from = text(value.from);
+  const version = text(value.version);
+  const entrySha256 = text(value.entry_sha256);
+  if (entry === null || from === null || version === null || entrySha256 === null) return null;
+  return { entry, from, version, entrySha256, launchSha256: text(value.launch_sha256) };
+}
+
 export function normalizePreview(payload: unknown): BrowserConnectPreview {
   if (!isRecord(payload)) throw new BrowserConnectError("browser_answer_invalid", 200);
   const driver = isRecord(payload.driver) ? payload.driver : {};
@@ -141,6 +180,8 @@ export function normalizePreview(payload: unknown): BrowserConnectPreview {
     restartNote: text(payload.restart_note) ?? "Restart the AI tool to load the browser tools.",
     floatingEntries: texts(payload.floating_entries),
     pinNote: text(payload.pin_note),
+    pinnedEntry: normalizePinnedEntry(payload.pinned_entry),
+    pinOffer: normalizePinOffer(payload.pin_offer),
     unrecordedVersion: text(payload.unrecorded_version),
     unrecordedNote: text(payload.unrecorded_note),
     recordsOnly: payload.records_only === true,
@@ -276,4 +317,36 @@ export async function fetchBrowserDriverRestarts(): Promise<BrowserDriverRestart
     throw new Error("Guard returned an unexpected list of browser connections");
   }
   return normalizeRestarts(payload);
+}
+
+/** An entry that starts whatever driver version is newest, which Guard can pin. */
+export type BrowserDriverFloat = {
+  driver: string;
+  driverLabel: string;
+  harness: string;
+  harnessLabel: string;
+} & BrowserPinOffer;
+
+export function normalizeFloats(payload: unknown): BrowserDriverFloat[] {
+  if (!isRecord(payload) || !Array.isArray(payload.connections)) return [];
+  return payload.connections.flatMap((row) => {
+    if (!isRecord(row)) return [];
+    const driver = text(row.driver);
+    const harness = text(row.harness);
+    const offer = normalizePinOffer(row.pin_offer);
+    if (driver === null || harness === null || offer === null) return [];
+    return [{
+      driver,
+      driverLabel: text(row.driver_label) ?? driver,
+      harness,
+      harnessLabel: text(row.harness_label) ?? harness,
+      ...offer,
+    }];
+  });
+}
+
+export async function fetchBrowserDriverFloats(): Promise<BrowserDriverFloat[]> {
+  const response = await fetchBrowserProtectionApi("/v1/browser/drivers/connections");
+  if (!response.ok) return [];
+  return normalizeFloats(await response.json().catch(() => null));
 }

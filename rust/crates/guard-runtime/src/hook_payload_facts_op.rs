@@ -267,6 +267,19 @@ pub(crate) fn runtime_event(payload: &Map<String, Value>) -> String {
     event_from_fields(|key| payload.get(key).and_then(Value::as_str))
 }
 
+/// Whether `payload` names its event and every name it carries asks about a
+/// tool call before the call runs.
+pub(crate) fn names_only_tool_calls(payload: &Map<String, Value>) -> bool {
+    let names = || CLI_EVENT_KEYS.iter().filter_map(|key| payload.get(*key));
+    names().next().is_some()
+        && names().all(|name| {
+            let compact = name.as_str().map(|name| compact_event(py_strip(name)));
+            compact.is_some_and(|name| {
+                PRE_EVENTS.contains(&name.as_str()) || PERMISSION_EVENTS.contains(&name.as_str())
+            })
+        })
+}
+
 pub(crate) fn event_from_fields<'a>(get: impl Fn(&str) -> Option<&'a str>) -> String {
     for key in CLI_EVENT_KEYS {
         let Some(raw) = get(key).map(py_strip) else {
@@ -326,11 +339,15 @@ pub(crate) fn command(
     None
 }
 
-fn tool_name(payload: &Map<String, Value>) -> String {
+/// The name [`tool_name`] gives a call that names no tool.
+pub(crate) const UNNAMED_TOOL: &str = "tool";
+
+/// The tool a hook payload names.
+pub(crate) fn tool_name(payload: &Map<String, Value>) -> String {
     ["tool_name", "toolName", "tool"]
         .iter()
         .find_map(|key| text(payload.get(*key)))
-        .unwrap_or_else(|| "tool".to_owned())
+        .unwrap_or_else(|| UNNAMED_TOOL.to_owned())
 }
 
 fn launch_target(

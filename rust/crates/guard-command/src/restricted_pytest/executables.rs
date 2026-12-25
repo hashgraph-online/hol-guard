@@ -59,6 +59,16 @@ pub(super) fn allowed_executables(
             "Contained executable has an unapproved path in its interpreter symlink chain.",
         ));
     }
+    #[cfg(target_os = "linux")]
+    if allowed
+        .iter()
+        .any(|path| super::image_owner::others_can_write(path, workspace))
+    {
+        return Err(RestrictedPytestError::new(
+            PYTEST_INVALID_COMMAND_REASON_CODE,
+            "Contained executable can be changed by another user.",
+        ));
+    }
     let mut seen = HashSet::new();
     let mut deduped = Vec::new();
     for path in allowed {
@@ -193,13 +203,37 @@ pub(super) fn approved_user_python_runtime(path: &Path) -> bool {
         && relative_parts.len() > 2
 }
 
+/// Whether `launch` is a Python launcher of an environment `workspace` holds
+/// that was made from the selected developer directory's Python. The image it
+/// ends in has to be a Python of that directory as well: any other tool there
+/// would run under a name that says Python.
+fn is_project_developer_launcher(launch: &Path, workspace: &Path) -> bool {
+    if !venv::python_named(launch) || !launch.is_symlink() {
+        return false;
+    }
+    let Some(bin) = launch.parent().and_then(|bin| bin.canonicalize().ok()) else {
+        return false;
+    };
+    let Some(root) = bin.parent().filter(|_| bin.ends_with("bin")) else {
+        return false;
+    };
+    let developer = super::developer_shim::is_developer_tool;
+    path_is_within(root, workspace)
+        && venv::configured_home(root).is_some_and(|home| developer(&home))
+        && launch
+            .canonicalize()
+            .is_ok_and(|image| venv::python_named(&image) && developer(&image))
+}
+
 /// `_executable_symlink_chain_is_approved` (:370-385).
 /// Links inside an approved external venv's `bin` are part of its launcher.
 /// A venv made from a `/usr/bin` shim links to the tool the shim forwards to,
 /// so a hop spelled inside the sealed developer directory is accepted only once
-/// `venv::external_root` has approved that venv and its image. Without that
-/// approval the link is refused here: the path check alone would accept it,
-/// because the launcher canonicalizes into the developer directory.
+/// `venv::external_root` has approved that venv and its image, or for a Python
+/// launcher of the project's own venv, which reaches the same sealed tool
+/// `/usr/bin/python3` does. Any other link, a project's own `git` included, is
+/// refused here: the path check alone would accept it, because the launcher
+/// canonicalizes into the developer directory.
 pub(super) fn executable_symlink_chain_is_approved(
     path: &Path,
     workspace: &Path,
@@ -207,20 +241,25 @@ pub(super) fn executable_symlink_chain_is_approved(
     executable: &Path,
 ) -> bool {
     let mut current = path_absolute(path);
+    let developer_link = venv_root.is_some() || is_project_developer_launcher(&current, workspace);
     for _depth in 0..16 {
         let expansion = match first_symlink_expansion(&current) {
             Some(expansion) => expansion,
             None => return true,
         };
         current = expansion;
-        if !path_is_within_lexically(&current, workspace)
-            && !path_is_within_any_lexically(&current, &TRUSTED_EXECUTABLE_ROOTS)
-            && !approved_user_python_runtime(&current)
-            && !venv_root.is_some_and(|root| {
-                venv::in_launcher(&current, root, executable)
-                    || super::developer_shim::is_in_developer_dir_lexically(&current)
-            })
-        {
+        let approved = path_is_within_lexically(&current, workspace)
+            || path_is_within_any_lexically(&current, &TRUSTED_EXECUTABLE_ROOTS)
+            // Where `/bin` links to `usr/bin`, the check above compares a link
+            // spelled `/bin/python3` with the resolved `/usr/bin` and misses
+            // it. The root's own spelling is trusted too.
+            || TRUSTED_EXECUTABLE_ROOTS
+                .iter()
+                .any(|root| path_absolute(&current).starts_with(root))
+            || approved_user_python_runtime(&current)
+            || venv_root.is_some_and(|root| venv::in_launcher(&current, root, executable))
+            || developer_link && super::developer_shim::is_in_developer_dir_lexically(&current);
+        if !approved {
             return false;
         }
     }

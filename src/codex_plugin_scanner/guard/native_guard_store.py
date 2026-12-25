@@ -19,7 +19,7 @@ import sqlite3
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 from uuid import uuid4
 
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
@@ -29,6 +29,11 @@ from .native_runtime import native_runtime_status
 from .native_runtime_resilience import native_record_resident_failure, native_record_resident_success
 
 GUARD_STORE_FEATURE = "guard-store-v1"
+CONSUMER_HISTORY_FEATURE = "guard-store-consumer-history-v1"
+POLICY_CLAIM_BINDING_FEATURE = "guard-store-policy-claim-binding-v1"
+POLICY_PROJECTION_FEATURE = "guard-store-policy-decision-projection-v1"
+CLOUD_CLI_STATUS_FEATURE = "guard-store-cloud-cli-status-v1"
+_POLICY_PROJECTION_METHODS = frozenset({"policy_decision_projection_plan", "policy_decision_projection"})
 GUARD_STORE_MAX_REQUEST_BYTES = 4 * 1024 * 1024
 _REQUEST_SCHEMA = "guard-store-request.v1"
 _RESULT_SCHEMA = "guard-store-result.v1"
@@ -57,6 +62,79 @@ def _unavailable(reason: str) -> NativeGuardStoreUnavailable:
     error = NativeGuardStoreUnavailable(f"Guard store native runtime unavailable ({reason}).")
     error.reason = reason
     return _failure(error, _SQLITE_ERROR)
+
+
+def _validate_cloud_cli_status_envelope(response: Mapping[str, object]) -> None:
+    required = {"schema", "request_id", "request_sha256", "status", "code", "payload"}
+    # GuardStoreResultV1 serializes a generation only after a mutation.
+    if response.get("schema") != _RESULT_SCHEMA or set(response) not in (required, required | {"outbox_generation"}):
+        raise _unavailable("native_guard_store_response_invalid")
+
+
+def _valid_cloud_cli_status_error(code: object, payload: object, generation: object) -> bool:
+    # The current and isolated mixed-resident paths both encode StoreError
+    # as a fixed code, a message object and no outbox generation.
+    return (
+        isinstance(code, str)
+        and code
+        in {
+            "native_guard_store_value_error",
+            "native_guard_store_integrity_error",
+            "native_guard_store_runtime_error",
+            "native_guard_store_invalid",
+            "native_guard_store_busy",
+            "native_guard_store_sqlite_corrupt",
+            "native_guard_store_sqlite_io",
+            "native_guard_store_sqlite_error",
+        }
+        and isinstance(payload, dict)
+        and set(payload) == {"message"}
+        and isinstance(payload["message"], str)
+        and generation is None
+    )
+
+
+def _validated_cloud_cli_status(result: object, *, managed: object, now: object) -> dict[str, object]:
+    if (
+        type(managed) is not bool
+        or not isinstance(now, str)
+        or not isinstance(result, dict)
+        or set(result) != {"generated_at", "last_sync_at", "fleet_posture"}
+        or result["generated_at"] != now
+        or (result["last_sync_at"] is not None and not isinstance(result["last_sync_at"], str))
+    ):
+        raise _unavailable("native_guard_store_cloud_cli_status_invalid")
+    posture = result["fleet_posture"]
+    if (
+        not isinstance(posture, dict)
+        or set(posture) != {"reporting", "managed", "opt_out_ignored", "full_inventory_requested", "last_sent"}
+        or posture["reporting"] not in ("full", "minimal")
+        or posture["managed"] is not managed
+        or type(posture["opt_out_ignored"]) is not bool
+        or type(posture["full_inventory_requested"]) is not bool
+        or (managed and posture["reporting"] != "full")
+        or (not managed and posture["opt_out_ignored"])
+    ):
+        raise _unavailable("native_guard_store_cloud_cli_status_invalid")
+    last = posture["last_sent"]
+    if last is not None and (
+        not isinstance(last, dict)
+        or set(last)
+        != {
+            "sent_at",
+            "inventory_mode",
+            "inventory_digest",
+            "inventory_items_tracked",
+            "payload_bytes",
+            "client_version",
+            "tools",
+            "policy_status",
+            "policy_bundle_version",
+        }
+        or not isinstance(last["tools"], dict)
+    ):
+        raise _unavailable("native_guard_store_cloud_cli_status_invalid")
+    return result
 
 
 def unavailable_outbox_status(error: NativeGuardStoreUnavailable) -> dict[str, object]:
@@ -154,7 +232,16 @@ def native_guard_store_call(
     against; callers that have a store pass it rather than let one be opened.
     """
 
-    if not ensure_resident_prerequisite(guard_home, store=prerequisite_store):
+    projection = method in _POLICY_PROJECTION_METHODS
+    claim_binding = method == "policy_claim_bundle_binding"
+    cloud_cli_status = method == "cloud_cli_status"
+    # These read-only methods must not mint the master signing key as a
+    # side effect of transport preparation. A lost verifier fails the call.
+    if projection or claim_binding:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store, provision=False)
+    else:
+        prerequisite_ready = ensure_resident_prerequisite(guard_home, store=prerequisite_store)
+    if not prerequisite_ready:
         raise _unavailable(prerequisite_unavailable_code("native_guard_store_prerequisite_unavailable", guard_home))
     remaining_seconds = deadline_monotonic - time.monotonic()
     if remaining_seconds <= 0:
@@ -185,12 +272,29 @@ def native_guard_store_call(
     # One status serves the request and the health record: resolving it walks
     # and stats the runtime path, and every store call pays for it.
     runtime_status = native_runtime_status()
+    if projection and (
+        runtime_status.capabilities is None or GUARD_STORE_FEATURE not in runtime_status.capabilities.features
+    ):
+        raise _unavailable("native_guard_store_policy_projection_unavailable")
+    required_feature = POLICY_PROJECTION_FEATURE if projection else GUARD_STORE_FEATURE
+    if claim_binding:
+        required_feature = POLICY_CLAIM_BINDING_FEATURE
+    elif cloud_cli_status:
+        required_feature = CLOUD_CLI_STATUS_FEATURE
+        capabilities = runtime_status.capabilities
+        if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
+            raise _unavailable("native_guard_store_unavailable")
+    elif method == "consumer_artifact_history":
+        required_feature = CONSUMER_HISTORY_FEATURE
+        capabilities = runtime_status.capabilities
+        if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
+            raise _unavailable("native_guard_store_unavailable")
     response = _resident_request(
         operation="guard_store",
         request=request,
         guard_home=guard_home,
         timeout_seconds=remaining_seconds,
-        required_feature=GUARD_STORE_FEATURE,
+        required_feature=required_feature,
         response_schema=_RESULT_SCHEMA,
         max_request_bytes=GUARD_STORE_MAX_REQUEST_BYTES + _ENVELOPE_SLACK_BYTES,
         record_success=False,
@@ -206,14 +310,35 @@ def native_guard_store_call(
             native_record_resident_failure(identity.sha256, guard_home, reason="native_guard_store_binding")
         raise _unavailable("native_guard_store_unavailable")
     status, code, payload = response.get("status"), response.get("code"), response.get("payload")
+    generation = response.get("outbox_generation")
+    valid_success = (
+        status == "ok" and code == "ok" and (generation is None or (type(generation) is int and generation >= 0))
+    )
+    if cloud_cli_status:
+        # A bound envelope alone does not establish a usable cloud-status
+        # response. Do not clear resident failures until its DTO is valid.
+        try:
+            _validate_cloud_cli_status_envelope(response)
+            if status == "error":
+                if not _valid_cloud_cli_status_error(code, payload, generation):
+                    raise _unavailable("native_guard_store_response_invalid")
+            elif not valid_success or generation is not None:
+                raise _unavailable("native_guard_store_response_invalid")
+            else:
+                payload = _validated_cloud_cli_status(
+                    payload, managed=args.get("managed"), now=args.get("generated_at")
+                )
+        except NativeGuardStoreUnavailable as error:
+            if identity is not None:
+                native_record_resident_failure(identity.sha256, guard_home, reason=error.reason)
+            raise
     if identity is not None:
         native_record_resident_success(identity.sha256, guard_home)
     if status == "error":
         _raise_for_code(code, payload)
-    generation = response.get("outbox_generation")
-    if status != "ok" or code != "ok" or (generation is not None and (type(generation) is not int or generation < 0)):
+    if not valid_success:
         raise _unavailable("native_guard_store_response_invalid")
-    return payload, generation
+    return payload, cast(int | None, generation)
 
 
 __all__ = [

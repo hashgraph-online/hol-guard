@@ -87,6 +87,7 @@ from tests.live_hook_review_support import (
     post_tool_output_flagged,
     quietly_allowed,
 )
+from tests.native_receipt_support import drain_hook_evidence, native_receipts
 from tests.policy_bundle_parser_support import (
     computed_policy_bundle_hash,
     payload_hash_for_policy_bundle,
@@ -490,20 +491,6 @@ def _approve_native_request(monkeypatch, capsys, home_dir: Path, output: dict[st
         )
     captured = capsys.readouterr()
     assert rc == 0, captured.err
-
-
-def _drain_hook_evidence(home_dir: Path) -> None:
-    """Wait for the resident writer to persist what a one-shot hook handed it."""
-
-    from codex_plugin_scanner.guard.resident_evidence_client import ResidentEvidenceClient
-
-    assert ResidentEvidenceClient(store=GuardStore(home_dir)).stop(timeout_seconds=5.0)
-
-
-def _native_receipts(guard_home: Path) -> list[tuple[str, str]]:
-    _drain_hook_evidence(guard_home)
-    with sqlite3.connect(guard_home / "guard.db") as connection:
-        return list(connection.execute("select harness, decision from native_hook_decision_receipts"))
 
 
 class _RemoteProxyHandler(BaseHTTPRequestHandler):
@@ -7102,9 +7089,9 @@ def test_guard_hook_emits_copilot_native_allow_response_for_quoted_dev_null_redi
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # A target wholly inside one pair of quotes is read as the path it names,
-    # so the write reaches an approvable review instead of a refusal.
-    assert output["policy_action"] == "review"
+    # Quotes around `/dev/null` do not change what the shell opens, so the
+    # listing gets the answer it has without them.
+    assert output["policy_action"] == "warn"
     assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
@@ -7295,9 +7282,9 @@ def test_guard_hook_emits_copilot_native_allow_response_for_benign_python_heredo
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # The command extension cannot evaluate this shape, so the daemon fails closed.
-    assert output["policy_action"] == "block"
-    assert output["reason_code"] == "native_command_extension_evaluation_failed"
+    # Guard reads this shape as a script it cannot prove, so it asks first.
+    assert output["policy_action"] == "review"
+    assert output["reason_code"] == "native_command_review_required"
 
 
 def test_guard_hook_preserves_copilot_block_for_unmodeled_pretooluse_request(
@@ -9697,7 +9684,7 @@ def test_guard_hook_claude_alias_saved_allow_does_not_lower_canonical_reapproval
     assert post_payload["continue"] is True
     assert second_rc == 0
     assert second_payload["hookSpecificOutput"]["permissionDecision"] == "ask"
-    assert any(harness == "claude-code" for harness, _decision in _native_receipts(home_dir))
+    assert any(harness == "claude-code" for harness, _decision in native_receipts(home_dir))
 
 
 def test_hook_runtime_artifact_prefers_raw_file_read_path_over_redacted_action_path(live_hook_root):
@@ -10339,8 +10326,8 @@ def test_guard_hook_emits_json_for_claude_user_prompt_submit_overridable_prompts
     assert event["prompt"] not in json.dumps(output)
     assert "approval_requests" not in output
 
-    _drain_hook_evidence(home_dir)
-    _drain_hook_evidence(home_dir)
+    drain_hook_evidence(home_dir)
+    drain_hook_evidence(home_dir)
     store = GuardStore(home_dir)
     with store._connect() as connection:
         row = connection.execute("select decision_id from native_prompt_decision_receipts").fetchone()
@@ -10422,8 +10409,8 @@ def test_guard_hook_hard_blocks_claude_user_prompt_submit_bypass(
         ]
     )
     output = json.loads(capsys.readouterr().out)
-    _drain_hook_evidence(home_dir)
-    _drain_hook_evidence(home_dir)
+    drain_hook_evidence(home_dir)
+    drain_hook_evidence(home_dir)
     store = GuardStore(home_dir)
     with store._connect() as connection:
         row = connection.execute("select decision_id from native_prompt_decision_receipts").fetchone()
@@ -10459,7 +10446,7 @@ def test_guard_hook_native_prompt_injection_requires_review_without_echoing_text
     assert output["policy_action"] == "require-reapproval"
     assert output["reason_code"] == "native_prompt_injection_review"
     assert prompt not in json.dumps(output)
-    _drain_hook_evidence(home_dir)
+    drain_hook_evidence(home_dir)
     store = GuardStore(home_dir)
     with store._connect() as connection:
         row = connection.execute("select decision_id from native_prompt_decision_receipts").fetchone()
@@ -10491,7 +10478,7 @@ def test_guard_hook_native_prompt_risk_classes_never_become_a_silent_allow(tmp_p
     assert "continue" not in output
     assert str(output["systemMessage"]).startswith("HOL Guard flagged this prompt")
     assert prompt not in json.dumps(output)
-    _drain_hook_evidence(home_dir)
+    drain_hook_evidence(home_dir)
     store = GuardStore(home_dir)
     with store._connect() as connection:
         row = connection.execute("select decision_id from native_prompt_decision_receipts").fetchone()
@@ -13627,7 +13614,7 @@ def test_guard_hook_codex_blocks_github_token_substitution_command(
     # daemon fails closed.
     assert payload["reason_code"] == "native_command_extension_evaluation_failed"
     assert "GH_TOKEN" in payload["hookSpecificOutput"]["permissionDecisionReason"]
-    assert _native_receipts(home_dir) == [("codex", "deny")]
+    assert native_receipts(home_dir) == [("codex", "deny")]
     assert pending == []
 
 

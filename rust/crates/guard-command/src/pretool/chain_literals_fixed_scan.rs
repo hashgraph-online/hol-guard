@@ -46,6 +46,8 @@ pub(super) struct Scan {
     pub(super) nested: Vec<usize>,
     /// Where each heredoc body starts.
     pub(super) bodies: Vec<usize>,
+    /// Where each `$'…'` word starts and ends.
+    pub(super) dollar_quotes: Vec<(usize, usize)>,
 }
 
 pub(super) fn name_char(character: char) -> bool {
@@ -103,6 +105,7 @@ impl Scan {
         let mut kinds = Vec::with_capacity(chars.len());
         let mut nested = Vec::with_capacity(chars.len());
         let mut bodies = Vec::new();
+        let mut dollar_quotes = Vec::new();
         // An open double quote or parenthesis, innermost last.
         let mut open: Vec<char> = Vec::new();
         let mut at = 0;
@@ -142,7 +145,12 @@ impl Scan {
                         kind = Kind::Closed;
                         width = 2;
                     }
-                    '$' if !quoted && matches!(next, Some('\'' | '"')) => return None,
+                    '$' if !quoted && next == Some('\'') => {
+                        kind = Kind::Closed;
+                        width = dollar_quote_width(&chars[at..])?;
+                        dollar_quotes.push((at, at + width));
+                    }
+                    '$' if !quoted && next == Some('"') => return None,
                     // `$[T=3]` is arithmetic, and it assigns.
                     '$' if next == Some('[') => return None,
                     '$' if next == Some('{') => {
@@ -203,12 +211,16 @@ impl Scan {
             at = end;
             after_heredoc = body.is_some();
         }
-        open.is_empty().then_some(Self {
+        let scan = Self {
             chars,
             kinds,
             nested,
             bodies,
-        })
+            dollar_quotes,
+        };
+        // `<<$'EOF'` opens a heredoc whose end is not looked for.
+        let mut quotes = scan.dollar_quotes.iter();
+        (open.is_empty() && !quotes.any(|&(at, _)| scan.delimits_heredoc(at))).then_some(scan)
     }
 
     pub(super) fn bare(&self, at: usize) -> bool {
@@ -363,9 +375,21 @@ impl Scan {
     }
 }
 
+/// The length of the `$'…'` word `chars` starts with.
+fn dollar_quote_width(chars: &[char]) -> Option<usize> {
+    let mut at = 2;
+    loop {
+        match chars.get(at)? {
+            '\'' => return Some(at + 1),
+            '\\' => at += 2,
+            _ => at += 1,
+        }
+    }
+}
+
 /// Whether a redirect operator after `word` goes on with it: nothing, a
 /// descriptor, or the operator's own first character.
-fn leads_redirect(word: &str) -> bool {
+pub(super) fn leads_redirect(word: &str) -> bool {
     word.ends_with(['<', '>'])
         || word.bytes().all(|byte| byte.is_ascii_digit())
         || (word.starts_with('{') && word.ends_with('}'))
@@ -399,7 +423,9 @@ fn writes_table(word: &str) -> bool {
             .any(|(at, opener)| names_table(&word[at + opener.len()..]))
 }
 
-fn statement_rebinds(words: &[String]) -> bool {
+/// Whether a statement may set a name that its words do not spell, or change
+/// what a later command word runs.
+pub(super) fn statement_rebinds(words: &[String]) -> bool {
     let plain: Vec<String> = words
         .iter()
         .map(|word| word.replace(['\'', '"', '\\', '\n'], ""))
@@ -437,7 +463,9 @@ fn statement_rebinds(words: &[String]) -> bool {
             let rest = &words[index + 1..];
             if listed(BINDERS, plain) {
                 rest.iter().any(|(word, plain)| {
-                    (word.contains('$') && !assigns(word))
+                    // `read ?` sets the name a file of one letter spells.
+                    ((word.contains('$') || super::plain_checks::spells_files(word))
+                        && !assigns(word))
                         || (plain.starts_with('-') && plain.contains('n'))
                 })
             } else if listed(OPTION_BINDERS, plain) {

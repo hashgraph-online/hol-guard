@@ -308,6 +308,14 @@ fn a_review_another_layer_raised_is_never_answered_by_a_site_grant() {
     let mut reapproval = review(BROWSER_REVIEW_CODE);
     reapproval.insert("minimum_action".to_owned(), json!("require-reapproval"));
     assert!(selectors(&context(&call, &bound), &reapproval).is_empty());
+    // The shipped unreviewed-tool setting alone raised this one, so it is the browser review still.
+    reapproval.insert(
+        "reason_code".to_owned(),
+        json!("native_browser_reapproval_required"),
+    );
+    assert!(!selectors(&context(&call, &bound), &reapproval).is_empty());
+    reapproval.insert("minimum_action".to_owned(), json!("block"));
+    assert!(selectors(&context(&call, &bound), &reapproval).is_empty());
 }
 
 #[test]
@@ -352,4 +360,48 @@ fn a_review_a_provider_upheld_is_never_answered_by_a_site_grant() {
         vec!["provider-integration-review:synthetic-provider".to_owned()],
     );
     assert!(selectors(&context(&call, &bound), &result).is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_saved_site_deny_is_not_a_product_browser_approval() {
+    for (server, label) in [("Claude_Browser", "pane"), ("claude-in-chrome", "chrome")] {
+        let name = format!("product-browser-site-deny-{label}");
+        let (path, connection) = local_store(&name);
+        let home = path.parent().unwrap().to_str().unwrap().to_owned();
+        let bound = binding();
+        let url = "https://docs.example.test/reference/api";
+        let mut payload = navigation(url);
+        payload.insert("permission_mode".into(), json!("default"));
+        payload.insert(
+            "tool_name".into(),
+            json!(format!("mcp__{server}__navigate")),
+        );
+        let call = Call {
+            payload,
+            home,
+            workspace: super::super::tests::workspace(&name),
+        };
+        let context = context(&call, &bound);
+        let result = review(BROWSER_REVIEW_CODE);
+        let wanted = selectors(&context, &result);
+        // Exercise the actual signed store lookup independent of profile
+        // grant eligibility; both site and site-group selectors are derived
+        // from the same destination as the relay's denial.
+        let deny = call_deny_selectors(None, Some(url));
+        assert!(!deny.is_empty());
+        assert!(!denied(&context, &connection, &deny).unwrap());
+        save_deny(&connection, &deny[0]);
+        assert!(denied(&context, &connection, &deny).unwrap());
+        // A product without a verifiable relay must not forward merely
+        // because its own permission mode asks about the destination.
+        assert!(!wanted.relay);
+        for grant in wanted.grant.iter() {
+            save_grant(&connection, grant);
+        }
+        assert_eq!(
+            answer(&context, &connection, &result, &wanted).unwrap(),
+            None
+        );
+    }
 }

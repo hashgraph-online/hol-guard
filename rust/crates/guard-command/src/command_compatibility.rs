@@ -27,6 +27,8 @@ mod github;
 mod kubernetes_payloads;
 #[path = "command_compatibility/parameter_operator.rs"]
 mod parameter_operator;
+#[path = "command_compatibility/quiet_settings.rs"]
+mod quiet_settings;
 #[path = "command_compatibility/settles.rs"]
 mod settles;
 
@@ -238,12 +240,14 @@ pub(crate) fn basename(segment: &CommandSegmentV1) -> String {
 /// Neither is a reviewable steer of that program.
 fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
     use crate::pretool::generic::inert_tool_settings::inert_tool_setting;
+    use crate::pretool::quiet_setting;
     use data_file_setting::data_file_path_setting;
     segment.environment_names.iter().any(|name| {
         environment::credential_routing_environment_name(name)
             || (environment::code_loading_environment_name(name)
                 && !prefix_values_pass(segment, name, inert_tool_setting)
-                && !prefix_values_pass(segment, name, data_file_path_setting))
+                && !prefix_values_pass(segment, name, data_file_path_setting)
+                && !prefix_values_pass(segment, name, quiet_setting))
     })
 }
 
@@ -268,7 +272,9 @@ fn assignment_prefix_is_unsupported(segment: &CommandSegmentV1) -> bool {
 /// the run never sees.
 ///
 /// A `*_PATH` setting naming one data file passes the same way; see
-/// [`data_file_setting`].
+/// [`data_file_setting`]. So does a value that only quiets a program, such as
+/// `GIT_PAGER=cat` or `NODE_OPTIONS=--max-old-space-size=4096`; see
+/// [`crate::pretool::quiet_setting`].
 fn prefix_values_pass(
     segment: &CommandSegmentV1,
     name: &str,
@@ -515,16 +521,27 @@ pub(crate) fn compatibility_observations_in(
     // starts, which read any name they like, so it is ignored only before a
     // Git read that starts neither.
     let mut read_blind = true;
+    let mut github_blind = true;
     for (index, segment) in command.segments.iter().enumerate() {
         deadline_check(deadline)?;
+        // The GitHub CLI reads its own settings under capitalised names of
+        // their own family, so it never sees a plain name (`n=11`, `PR=11`).
+        // `PR=11 gh pr view` and `export PR=11; gh pr view` are read that way
+        // already. Without this the weaker `PR=11; gh pr view` stays uncertain,
+        // and a permission with no rule turns that into a block no approval
+        // can answer.
         if assigned
-            && !(basename(segment) == "git"
-                && (git_blind || read_blind && git::starts_no_user_program(&segment.arguments)))
+            && !match basename(segment).as_str() {
+                "git" => git_blind || read_blind && git::starts_no_user_program(&segment.arguments),
+                "gh" => github_blind,
+                _ => false,
+            }
         {
             steered.push(index);
         }
+        let quiet = quiet_settings::sets_quiet_variables(segment);
         if (segment.executable.is_none()
-            && !(sets_ordinary_variables(segment) || binds_plain_parameters(segment)))
+            && !(quiet || sets_ordinary_variables(segment) || binds_plain_parameters(segment)))
             || segment.path_overridden
             || segment
                 .wrapper_chain
@@ -553,10 +570,13 @@ pub(crate) fn compatibility_observations_in(
         // The commit identity only names who Git records; it steers no other
         // program.
         let git = basename(segment) == "git";
-        if segment.environment_names.iter().any(|name| {
-            !(environment::inert_environment_name(name)
-                || git && environment::git_identity_environment_name(name))
-        }) {
+        if !quiet
+            && segment.environment_names.iter().any(|name| {
+                !(environment::inert_environment_name(name)
+                    || git && environment::git_identity_environment_name(name)
+                    || name == "GH_REPO" && quiet_settings::names_repository_to_read(segment))
+            })
+        {
             steered.push(index);
             if segment.executable.is_none() {
                 assigned = true;
@@ -568,6 +588,10 @@ pub(crate) fn compatibility_observations_in(
                     .environment_names
                     .iter()
                     .all(|name| git_read_ignores_shell_variable(name));
+                github_blind &= segment
+                    .environment_names
+                    .iter()
+                    .all(|name| quiet_settings::github_ignores_shell_variable(name));
             }
         }
         // A trailing `2>&1` only joins stderr to the segment's own stdout. It
@@ -613,6 +637,16 @@ pub(crate) fn compatibility_observations_in(
 /// read whatever environment names they like.
 pub(crate) fn git_read_starts_no_user_program(arguments: &[String]) -> bool {
     git::starts_no_user_program(arguments)
+}
+
+/// See [`git::starts_only_repository_programs`].
+pub(crate) fn git_read_starts_only_repository_programs(arguments: &[String]) -> bool {
+    git::starts_only_repository_programs(arguments)
+}
+
+/// See [`git::prints_a_named_object`].
+pub(crate) fn git_prints_a_named_object(arguments: &[String]) -> bool {
+    git::prints_a_named_object(arguments)
 }
 
 /// A lowercase shell variable such as `dir` or `out_dir` is not one Git, or

@@ -6,6 +6,7 @@
 //! exactly as the shell runs it, and anything outside it keeps the loop
 //! reviewed.
 
+use super::super::words::parent_mark;
 use super::MARKER;
 
 /// Consume a `$( … )` command substitution (the `$` is already consumed and
@@ -79,6 +80,8 @@ pub(super) fn plain_substitution(
                 *i += target.chars().count();
             }
             c if c.is_ascii_alphanumeric() || PLAIN.contains(c) => inner.push(c),
+            // `HEAD~$n` and `HEAD^`: the mark Git reads as a parent.
+            '~' | '^' if parent_mark(word_so_far(&inner)) => inner.push(c),
             _ => return None,
         }
     }
@@ -94,6 +97,16 @@ pub(super) fn plain_substitution(
         }
     }
     Some(format!("$({inner})"))
+}
+
+/// The part of the word being read that a `~` would continue. The shell also
+/// expands a `~` after a `:` or `=`, and a mark there follows neither a letter
+/// nor a digit, so only the start of the word matters here.
+fn word_so_far(inner: &str) -> &str {
+    let start = inner
+        .rfind([' ', '|', '<', '>', '"', '\''])
+        .map_or(0, |at| at + 1);
+    &inner[start..]
 }
 
 /// The punctuation a plain word may hold.

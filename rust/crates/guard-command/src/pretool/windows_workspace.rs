@@ -31,12 +31,31 @@ mod remove;
 #[path = "windows_workspace_control.rs"]
 mod control;
 
+#[path = "windows_workspace_files.rs"]
+mod files;
 #[path = "windows_workspace_inherited_pythonpath.rs"]
 mod inherited_pythonpath;
+#[path = "windows_workspace_order.rs"]
+mod order;
+#[path = "windows_workspace_status.rs"]
+mod status;
+pub use files::FileStep;
 use inherited_pythonpath::without_inherited_pythonpath;
+pub use order::one_copy_runs;
 
 /// The most steps one chain may hold.
 const MAX_STEPS: usize = 8;
+
+/// Which steps a list may hold beside the ones every reading takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// [`split`].
+    Sandbox,
+    /// [`split_with_hosts`].
+    Hosts,
+    /// [`split_boxed`].
+    Boxed,
+}
 
 /// How a step is joined to the one before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,10 +99,10 @@ pub enum Program {
         timeout_seconds: Option<u64>,
     },
     /// `python3 [-u] [-I] [-S] <script>.py`: one Python script of the workspace,
-    /// started by the path `script` names from the run's directory, with no
-    /// arguments of its own. The interpreter is an all-users Python found on
-    /// `PATH`, started on the private copy of the root, so the script runs the
-    /// same file the hook judged.
+    /// started by the path `script` names from the run's directory. Only
+    /// [`split_boxed`] reads arguments after it. The interpreter is an
+    /// all-users Python found on `PATH`, started on the private copy of the
+    /// root, so the script runs the same file the hook judged.
     PythonScript {
         interpreter: String,
         runtime_arguments: Vec<String>,
@@ -227,6 +246,14 @@ pub enum Action {
         recursive: bool,
         force: bool,
     },
+    /// A step that changes files without starting a program. Only
+    /// [`split_boxed`] reads one.
+    Files(FileStep),
+    /// `echo` with a `$?` between each two of `parts`: the status of the step
+    /// before it. Only [`split_boxed`] reads one.
+    PrintStatus {
+        parts: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -250,7 +277,19 @@ pub struct Chain {
 /// repository instead. A chain always starts at its root, as the sink does, and
 /// every directory and entry it names must lie inside it.
 pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
-    split_in(command, workspace, home, false, true)
+    split_in(command, workspace, home, Reading::Sandbox, true)
+}
+
+/// [`split`], also reading what only the workspace sandbox runs: the steps of
+/// [`FileStep`], arguments after a script and the `$?` an `echo` prints. The
+/// harness's sandbox switch is on for every caller; without it a command keeps
+/// the reading [`split`] gives it.
+pub fn split_boxed(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
+    split(command, workspace, home).or_else(|| {
+        let marked = status::marked(command)?;
+        split_in(&marked, workspace, home, Reading::Boxed, true)
+            .filter(|chain| !status::printed(chain) && !files::starts_what_it_wrote(chain))
+    })
 }
 
 /// [`split`], also reading the Git steps that run outside the sandbox. The
@@ -262,8 +301,8 @@ pub fn split(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chai
 /// the sink judges each again right before it runs, after the steps before it
 /// have finished.
 pub fn split_with_hosts(command: &str, workspace: &Path, home: Option<&str>) -> Option<Chain> {
-    split_in(command, workspace, home, true, true).or_else(|| {
-        split_in(command, workspace, home, true, false).filter(|chain| {
+    split_in(command, workspace, home, Reading::Hosts, true).or_else(|| {
+        split_in(command, workspace, home, Reading::Hosts, false).filter(|chain| {
             chain.steps.len() > 1
                 && chain
                     .steps
@@ -453,31 +492,31 @@ fn split_in(
     command: &str,
     workspace: &Path,
     home: Option<&str>,
-    hosts: bool,
+    reading: Reading,
     need_run: bool,
 ) -> Option<Chain> {
     // A `for` over literal words is the body written out once per word. Such a
     // list may hold no tool run: the shell's loop is what the generic review
     // cannot prove, and each step it expands to is one the sink answers.
     if let Some(expanded) = control::for_loop(command) {
-        return split_in(&expanded, workspace, home, hosts, false);
+        return split_in(&expanded, workspace, home, reading, false);
     }
     // An `if` whose test names a file of the workspace is answered now, and
     // the list is the body when the test holds.
     if let Some(body) = control::branch(command, workspace) {
-        return split_in(&body, workspace, home, hosts, need_run);
+        return split_in(&body, workspace, home, reading, need_run);
     }
     // `<run> > /tmp/<log> && echo <ok> || echo <failed>`: the report is the
     // sink's own line after the run, so it hangs on the run whose scratch log
     // the sink writes. Any other report keeps the shape the list had.
-    if let Some(chain) = scratch_report_chain(command, workspace, home, hosts, need_run) {
+    if let Some(chain) = scratch_report_chain(command, workspace, home, reading, need_run) {
         return Some(chain);
     }
     if let Some(head) = saved_status(command) {
-        return saved_status_chain(&head, workspace, home, hosts, need_run);
+        return saved_status_chain(&head, workspace, home, reading, need_run);
     }
     if let Some(own) = without_inherited_pythonpath(command) {
-        return split_in(&own, workspace, home, hosts, need_run);
+        return split_in(&own, workspace, home, reading, need_run);
     }
     let command = home_bun::marked(command, home)?;
     let command = command.as_str();
@@ -485,10 +524,10 @@ fn split_in(
         return python_heredoc(argv, workspace, home);
     }
     if let Some((head, link, heredoc)) = heredoc_after_list(command) {
-        return list_then_python(head, link, heredoc, workspace, home, hosts);
+        return list_then_python(head, link, heredoc, workspace, home, reading);
     }
     if let Some((heredoc, tail)) = heredoc_before_list(command) {
-        return python_then_list(heredoc, &tail, workspace, home, hosts);
+        return python_then_list(heredoc, &tail, workspace, home, reading);
     }
     // An unquoted pattern is read as written only where [`rooted`] proves it
     // matches nothing, so the shell hands it over unchanged.
@@ -527,7 +566,7 @@ fn split_in(
     }
     roots
         .into_iter()
-        .find_map(|root| rooted(&items, &root, home, hosts, need_run, globbed))
+        .find_map(|root| rooted(&items, &root, home, reading, need_run, globbed))
 }
 
 /// The word [`saved_status`] puts in place of `NAME=$?`. A command that
@@ -541,11 +580,11 @@ fn scratch_report_chain(
     command: &str,
     workspace: &Path,
     home: Option<&str>,
-    hosts: bool,
+    reading: Reading,
     need_run: bool,
 ) -> Option<Chain> {
     let (head, report) = crate::pretool::sink_peel::report_arms(command)?;
-    let mut chain = split_in(&head, workspace, home, hosts, need_run)?;
+    let mut chain = split_in(&head, workspace, home, reading, need_run)?;
     // Only `cd` steps may come before it: the arm the shell reaches depends on
     // every step the report follows, and a `cd` the planner resolved cannot
     // fail.
@@ -617,10 +656,10 @@ fn saved_status_chain(
     head: &str,
     workspace: &Path,
     home: Option<&str>,
-    hosts: bool,
+    reading: Reading,
     need_run: bool,
 ) -> Option<Chain> {
-    let mut chain = split_in(head, workspace, home, hosts, need_run)?;
+    let mut chain = split_in(head, workspace, home, reading, need_run)?;
     let saves: Vec<&Step> = chain
         .steps
         .iter()
@@ -645,14 +684,14 @@ fn list_then_python(
     heredoc: &str,
     workspace: &Path,
     home: Option<&str>,
-    hosts: bool,
+    reading: Reading,
 ) -> Option<Chain> {
     let python = python_heredoc(
         crate::python_heredoc_eval::python_heredoc_argv(heredoc)?,
         workspace,
         home,
     )?;
-    let listed = split_in(head, workspace, home, hosts, false)?;
+    let listed = split_in(head, workspace, home, reading, false)?;
     if listed.root != python.root
         || listed
             .steps
@@ -677,7 +716,7 @@ fn python_then_list(
     tail: &str,
     workspace: &Path,
     home: Option<&str>,
-    hosts: bool,
+    reading: Reading,
 ) -> Option<Chain> {
     let python = python_heredoc(
         crate::python_heredoc_eval::python_heredoc_argv(heredoc)?,
@@ -700,7 +739,7 @@ fn python_then_list(
     }) {
         return None;
     }
-    let listed = split_in(tail, workspace, home, hosts, false)?;
+    let listed = split_in(tail, workspace, home, reading, false)?;
     if listed.root != python.root
         || listed
             .steps
@@ -1077,7 +1116,11 @@ type Directories = (PathBuf, Option<PathBuf>);
 fn leaves_root_unchanged(action: &Action) -> bool {
     matches!(
         action,
-        Action::Print { .. } | Action::List { .. } | Action::SaveStatus | Action::Enter { .. }
+        Action::Print { .. }
+            | Action::PrintStatus { .. }
+            | Action::List { .. }
+            | Action::SaveStatus
+            | Action::Enter { .. }
     )
 }
 
@@ -1085,7 +1128,7 @@ fn rooted(
     items: &[Item<'_>],
     root: &Path,
     home: Option<&str>,
-    hosts: bool,
+    reading: Reading,
     need_run: bool,
     globbed: bool,
 ) -> Option<Chain> {
@@ -1123,6 +1166,10 @@ fn rooted(
             Item::Command(link, tokens) => (link, tokens),
         };
         let first = word(tokens.first()?);
+        let wide = reading == Reading::Boxed;
+        if wide && first != "echo" && status::named(tokens) {
+            return None;
+        }
         let action = if first == SAVE_STATUS {
             // Only the pre-pass of [`saved_status`] writes this word, and only
             // as a command on its own.
@@ -1138,13 +1185,18 @@ fn rooted(
                 announce,
             }
         } else if is_git(tokens) {
-            if !hosts {
+            if reading != Reading::Hosts {
                 return None;
             }
             Action::Host(host(tokens, &current, home)?)
+        } else if let Some(step) = wide.then(|| files::step(tokens, &current, root)).flatten() {
+            runs += 1;
+            Action::Files(step)
         } else if first == "echo" {
-            Action::Print {
-                text: print(tokens)?,
+            let text = print(tokens)?;
+            match wide.then(|| status::parts(&text)).flatten() {
+                Some(parts) => Action::PrintStatus { parts },
+                None => Action::Print { text },
             }
         } else if let Some(directory) = (first == "ls")
             .then(|| list(tokens, &current, root))
@@ -1182,7 +1234,7 @@ fn rooted(
             runs += 1;
             Action::Run(run)
         } else if is_reader(tokens) {
-            if !hosts {
+            if reading != Reading::Hosts {
                 return None;
             }
             Action::Host(reader(tokens, &current)?)
@@ -1200,7 +1252,7 @@ fn rooted(
             action
         } else {
             runs += 1;
-            Action::Run(run(tokens, &current, root, home)?)
+            Action::Run(run(tokens, &current, root, home, wide)?)
         };
         if globbed && !globs::patterns_match_nothing(tokens, &action, &steps, &current) {
             return None;

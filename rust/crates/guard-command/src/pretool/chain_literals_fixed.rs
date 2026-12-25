@@ -7,10 +7,14 @@
 //! failed evaluation and was blocked with no approval left to give it, while
 //! the same loop with the path typed out was reviewed.
 //!
-//! This pass runs only for a command that failed evaluation. It writes each
-//! such value in place and judges that text with the whole evaluator, so every
-//! rule that owns the program, and every floor that blocks it, applies as if
-//! the name had been typed out. The answer is never quieter than a review.
+//! For a command that failed evaluation this pass writes each such value in
+//! place and judges that text with the whole evaluator, so every rule that
+//! owns the program, and every floor that blocks it, applies as if the name
+//! had been typed out. The answer is never quieter than a review.
+//!
+//! A command that already asks for approval is read the same way, but only a
+//! block for a danger found counts there: `D=~/Documents; rm -rf $D` stays
+//! stopped whatever else the command holds.
 //!
 //! A value counts as fixed when a single top-level assignment that always runs
 //! sets it to literal text, and nothing else in the command can change it.
@@ -24,6 +28,14 @@ use serde_json::Value;
 #[path = "chain_literals_fixed_scan.rs"]
 mod scan;
 use scan::{binds, ends_statement, name_char, Kind, Scan};
+#[path = "chain_literals_plain_checks.rs"]
+mod plain_checks;
+#[path = "chain_literals_plain_names.rs"]
+mod plain_names;
+#[path = "chain_literals_plain_steps.rs"]
+mod plain_steps;
+#[path = "chain_literals_spelled.rs"]
+mod spelled;
 
 const MAX_COMMAND_CHARS: usize = 32_768;
 /// A setting may be built from an earlier one: `D=/opt/x; T=$D/bin/rig`.
@@ -39,14 +51,18 @@ struct Setting {
     end: usize,
 }
 
-/// `raw`, or the verdict for the command with its fixed settings written out
-/// when only the settings kept it from being evaluated.
+/// `raw`, or the verdict for the command in its plain spelling (`spelled`)
+/// with its fixed settings written out, when only those kept it from being
+/// evaluated, or when that text is one Guard blocks.
 pub(in crate::pretool) fn rejudge(
     raw: PreToolResultV1,
     payload: &Value,
+    home: Option<&str>,
     judge: impl Fn(&Value) -> PreToolResultV1,
 ) -> PreToolResultV1 {
-    if raw.reason_code != EVALUATION_FAILED {
+    let failed = raw.reason_code == EVALUATION_FAILED;
+    let asks = matches!(raw.minimum_action.as_str(), "review" | "require-reapproval");
+    if !failed && !asks {
         return raw;
     }
     let Some(command) = crate::pretool::generic::extract_generic_signals(payload)
@@ -55,15 +71,32 @@ pub(in crate::pretool) fn rejudge(
     else {
         return raw;
     };
-    let Some(written) = written_out(&command) else {
+    let spelled = spelled::plainly(&command);
+    let text = spelled.as_deref().unwrap_or(&command);
+    // A command that already asks changes its answer only for a danger found.
+    let counts = |judged: &PreToolResultV1| failed || names_a_danger(judged);
+    // The second reader follows settings past constructs the first stops at.
+    let judged = written_out(text)
+        .or_else(|| spelled.clone())
+        .and_then(|written| judged_as(payload, &command, &written, &judge))
+        .filter(counts)
+        .or_else(|| {
+            let written = plain_names::written_out(text, home)?;
+            let judged = judged_as(payload, &command, &written, &judge)?;
+            // Credentials and Guard's own settings keep the stop they had.
+            (judged.minimum_action == "block"
+                || !crate::native_command_controls::writes_out_a_protected_path(text, &written))
+            .then_some(judged)
+            .filter(counts)
+        });
+    let Some(judged) = judged else {
         return raw;
     };
-    let projected = crate::pretool::generic::payload_with_command(payload, &command, &written);
-    if projected == *payload {
-        return raw;
-    }
-    let judged = judge(&projected);
-    if judged.reason_code == EVALUATION_FAILED {
+    // The launch reader declined the text for a protected path in a variable.
+    // Written out, only a block may answer for it.
+    if judged.minimum_action != "block"
+        && crate::native_command_controls::launch_text_hides_a_protected_path(&command)
+    {
         return raw;
     }
     match judged.minimum_action.as_str() {
@@ -71,6 +104,28 @@ pub(in crate::pretool) fn rejudge(
         "allow" | "warn" | "sandbox-required" => reviewed(judged),
         _ => raw,
     }
+}
+
+/// The verdict for `written` in place of `command`, or `None` when that text
+/// could not be evaluated either.
+fn judged_as(
+    payload: &Value,
+    command: &str,
+    written: &str,
+    judge: impl Fn(&Value) -> PreToolResultV1,
+) -> Option<PreToolResultV1> {
+    let projected = crate::pretool::generic::payload_with_command(payload, command, written);
+    if projected == *payload {
+        return None;
+    }
+    let judged = judge(&projected);
+    (judged.reason_code != EVALUATION_FAILED).then_some(judged)
+}
+
+/// Whether `judged` stops the command for something it found. A block that
+/// only says a rule could not be read is no reason to take an approval away.
+fn names_a_danger(judged: &PreToolResultV1) -> bool {
+    judged.minimum_action == "block" && judged.reason_code != "native_command_extension_uncertain"
 }
 
 /// The command with every fixed setting written out where it is used, or
@@ -103,7 +158,7 @@ fn one_pass(command: &str) -> Option<Option<String>> {
         return None;
     }
     let scan = Scan::read(command)?;
-    if scan.rebinds() {
+    if scan.rebinds() || !scan.dollar_quotes.is_empty() {
         return None;
     }
     // An already changed command still needs this validation when its final
@@ -155,17 +210,25 @@ impl Scan {
             let separator = self.text(end, after);
             let words = self.words(start, end);
             let opens = |&(from, to): &(usize, usize)| {
-                matches!(
-                    self.text(from, to).as_str(),
-                    "if" | "for"
-                        | "foreach"
-                        | "while"
-                        | "until"
-                        | "case"
-                        | "select"
-                        | "repeat"
-                        | "{"
-                )
+                // `f(){ :; T=rm; }` sets nothing until something calls it.
+                let header = (from..to).any(|at| {
+                    at > 0
+                        && self.bare(at)
+                        && ((self.chars[at] == '(' && name_char(self.chars[at - 1]))
+                            || (self.chars[at] == '{' && self.chars[at - 1] == ')'))
+                });
+                header
+                    || matches!(
+                        self.text(from, to).as_str(),
+                        "if" | "for"
+                            | "foreach"
+                            | "while"
+                            | "until"
+                            | "case"
+                            | "select"
+                            | "repeat"
+                            | "{"
+                    )
             };
             if words.iter().any(opens) {
                 if self.backgrounds_after(start) {

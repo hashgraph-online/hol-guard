@@ -91,6 +91,7 @@ fn decide_once(
         .map(Connection::unchecked_transaction)
         .transpose()
         .map_err(|_| store::STORE_UNREADABLE)?;
+    live::forget_lists(connection.as_deref())?;
     let mut audit = Vec::new();
     let resolved = resolve(
         request,
@@ -138,7 +139,10 @@ fn decide_once(
         }
     }
     if legged.is_none() {
-        if let Some(answer) = page::probe_unknown(request, &resolved.decision) {
+        let probe = page::probe_unknown(request, &resolved.decision)
+            .or_else(|| page::probe_mock(request, &resolved.decision))
+            .or_else(|| page::probe_stale(request, &resolved));
+        if let Some(answer) = probe {
             return Ok(answer);
         }
     }
@@ -250,7 +254,7 @@ fn decide_once(
         }
     }
     if let (Routed::Terminal { .. }, Some(call)) = (&routed, resolved.live.as_ref()) {
-        call.listed_soon();
+        call.blocked_soon();
     }
     let answer = match routed {
         Routed::Claim {

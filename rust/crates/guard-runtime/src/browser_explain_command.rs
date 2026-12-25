@@ -14,14 +14,15 @@ use guard_command::browser_action_project::{
     project_screened_browser_action, BrowserProjection, BrowserProjectionContext,
     BrowserUnclassifiedReason,
 };
+use guard_command::browser_call_facts::{call_facts, CallPlaces};
 use guard_command::browser_card::browser_card;
 use guard_command::browser_driver_compile::CompiledBrowserDriverV1;
 use guard_command::browser_driver_match::{BrowserDriverMatch, BrowserDriverMatchKind};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::mcp_tool_policy::evaluate_tool_policy;
 use guard_contracts::{
-    BrowserActionV2, BrowserCardRequestV1, BrowserMcpArtifactV1, McpToolArgumentsV1,
-    McpToolPolicyRequestV1,
+    BrowserActionV2, BrowserCallFactsV1, BrowserCardRequestV1, BrowserMcpArtifactV1,
+    McpToolArgumentsV1, McpToolPolicyRequestV1,
 };
 
 use crate::mcp_tool_policy_grants::{grant_category, normalized_browser_intent, risks_allow_grant};
@@ -100,6 +101,17 @@ fn explain(drivers: &[CompiledBrowserDriverV1], request: &Request) -> Value {
         ..BrowserProjectionContext::default()
     };
     let projection = project_screened_browser_action(&matched, &arguments, &Map::new(), &context);
+    // What the call itself names. Nothing on this device is opened for a preview.
+    let facts = call_facts(
+        &matched,
+        &arguments,
+        &CallPlaces {
+            workspace: None,
+            home: None,
+            secret: &|_| false,
+            inspect_file_metadata: false,
+        },
+    );
     let mut metadata = Map::new();
     metadata.insert("server_name".to_owned(), json!(server));
     metadata.insert("mcp_tool_identity".to_owned(), json!({"tool_name": tool}));
@@ -163,14 +175,16 @@ fn explain(drivers: &[CompiledBrowserDriverV1], request: &Request) -> Value {
         "grant": {"eligible": grant_eligible, "category": category},
     });
     if request.card {
-        answer["card"] = action.and_then(preview_card).unwrap_or(Value::Null);
+        answer["card"] = action
+            .and_then(|action| preview_card(action, facts))
+            .unwrap_or(Value::Null);
     }
     answer
 }
 
 /// The card a first call to this site would show, with no provider connected. Saved site history
 /// and provider rows are device facts, so the preview leaves them out.
-fn preview_card(action: &BrowserActionV2) -> Option<Value> {
+fn preview_card(action: &BrowserActionV2, facts: BrowserCallFactsV1) -> Option<Value> {
     let request = BrowserCardRequestV1 {
         action: action.clone(),
         agent: "The agent".to_owned(),
@@ -179,6 +193,7 @@ fn preview_card(action: &BrowserActionV2) -> Option<Value> {
         saved_secrets: Vec::new(),
         first_secret_here: false,
         lookalike_of: None,
+        facts,
         provider_findings: Vec::new(),
     };
     serde_json::to_value(browser_card(&request).ok()?).ok()

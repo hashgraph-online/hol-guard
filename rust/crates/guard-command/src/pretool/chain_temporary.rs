@@ -12,8 +12,15 @@
 #[path = "chain_directory_copies.rs"]
 mod directory_copies;
 pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
+#[path = "chain_temporary_readers.rs"]
+mod readers;
+use readers::gh_only_reads;
+#[path = "chain_workspace_files.rs"]
+mod workspace_files;
+pub(super) use readers::{gh_read, git_read, temporary_peers};
+pub(super) use workspace_files::{lone_file_step, only_reads};
 
-use crate::CanonicalCommandV1;
+use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path, PathBuf};
 
 /// Segments that print, filter or copy a file, or set a limit or a
@@ -39,84 +46,19 @@ pub(super) fn peers_only(model: &CanonicalCommandV1) -> bool {
     plain_chain(model, EDIT_PEERS)
 }
 
-/// Git subcommands that only read objects and history. None writes a file
-/// outside the repository, changes directory, renames a file or creates a
-/// link, so one may share a chain with a temporary file it fills or reads:
-/// `git -C ../app show <rev>:src/a.ts > /tmp/a.ts && wc -l /tmp/a.ts`. A
-/// working-tree command (`status`, `checkout`, `pull`) or a `--output` flag
-/// stays out, and each Git segment still needs its own proof.
-const GIT_OBJECT_READERS: &[&str] = &[
-    "cat-file",
-    "diff",
-    "log",
-    "ls-files",
-    "ls-tree",
-    "merge-base",
-    "rev-list",
-    "rev-parse",
-    "show",
-    "show-ref",
-];
-
-/// GitHub CLI reads that only print what they fetch: `gh pr view 7 --json
-/// files > /tmp/pr7.json; jq -c . /tmp/pr7.json`. None writes a file, changes
-/// directory, renames a file or creates a link, so one may fill or sit beside
-/// a temporary file the way a Git object read does. A command that checks
-/// out, clones or downloads stays out, and each `gh` segment still needs its
-/// own proof.
-const GH_READERS: &[(&str, &[&str])] = &[
-    ("issue", &["list", "view"]),
-    ("pr", &["checks", "diff", "list", "view"]),
-    ("release", &["list", "view"]),
-    ("repo", &["view"]),
-    ("run", &["list", "view"]),
-];
-
-/// `gh api ...` or one of [`GH_READERS`]. `gh` takes no global option before
-/// its command, so the first two words name it.
-pub(in crate::pretool) fn gh_read(segment: &crate::CommandSegmentV1) -> bool {
-    match segment.arguments.as_slice() {
-        [command, ..] if command == "api" => true,
-        [command, subcommand, ..] => GH_READERS
-            .iter()
-            .any(|(name, reads)| command == name && reads.contains(&subcommand.as_str())),
-        _ => false,
-    }
-}
-
-/// Plain peers beside Git object reads, GitHub CLI reads, a `tar` listing or
-/// a `base64` decode. This is the guard for a temporary file a chain writes or
-/// reads; [`peers_only`] stays the guard for copies and workspace writes, so
-/// `cat a | base64 -d > run.sh` keeps its review. `base64` is held to
-/// `base64_reads.rs`, which never admits its output-file option.
-pub(super) fn temporary_peers(model: &CanonicalCommandV1) -> bool {
-    peers_only(model)
-        || plain_chain(model, &["base64"])
-        || (plain_chain(model, super::archive_listing::tar_listing::NAMES)
-            && super::archive_listing::tar_listing::only_lists(model))
-        || (plain_chain(model, &["git"])
-            && model.segments.iter().all(|segment| {
-                segment.executable.as_deref() != Some("git")
-                    || (directory_copies::git_subcommand(segment)
-                        .is_some_and(|name| GIT_OBJECT_READERS.contains(&name))
-                        && !segment
-                            .arguments
-                            .iter()
-                            .any(|argument| argument.starts_with("--output")))
-            }))
-        || (plain_chain(model, &["gh", "sed"])
-            && model
-                .segments
-                .iter()
-                .all(|segment| match segment.executable.as_deref() {
-                    Some("gh") => gh_read(segment),
-                    Some("sed") => super::segment_proof::stdin_filter_segment(segment),
-                    _ => true,
-                }))
-}
-
 /// Like [`peers_only`], but `extra` names may also appear in the chain.
 pub(super) fn plain_chain(model: &CanonicalCommandV1, extra: &[&str]) -> bool {
+    plain_segments(model, |_, executable| {
+        CHAIN_PEERS.contains(&executable) || extra.contains(&executable)
+    })
+}
+
+/// Every segment is spelled by name, with no wrapper, no environment
+/// assignment and no path override, and `peer` admits it.
+fn plain_segments(
+    model: &CanonicalCommandV1,
+    peer: impl Fn(&crate::CommandSegmentV1, &str) -> bool,
+) -> bool {
     model.confidence == "exact"
         && model.uncertainty_reason.is_none()
         && !model.path_overridden
@@ -125,9 +67,10 @@ pub(super) fn plain_chain(model: &CanonicalCommandV1, extra: &[&str]) -> bool {
             segment.wrapper_chain.is_empty()
                 && segment.environment_names.is_empty()
                 && !segment.path_overridden
-                && segment.executable.as_deref().is_some_and(|executable| {
-                    CHAIN_PEERS.contains(&executable) || extra.contains(&executable)
-                })
+                && segment
+                    .executable
+                    .as_deref()
+                    .is_some_and(|executable| peer(segment, executable))
         })
 }
 
@@ -165,10 +108,24 @@ const PIPE_FILTERS: &[&str] = &[
 ];
 
 /// Commands that may only start the pipeline: they print text or fetched
-/// content. `gh` qualifies only for `gh api`, which never touches the tree.
-fn pipe_source(executable: &str, arguments: &[String]) -> bool {
-    matches!(executable, "curl" | "echo" | "printf")
-        || (executable == "gh" && arguments.first().is_some_and(|value| value == "api"))
+/// content. `gh` qualifies only for its reads, which never touch the tree.
+fn pipe_source(executable: &str, segment: &CommandSegmentV1) -> bool {
+    matches!(executable, "curl" | "echo" | "printf") || (executable == "gh" && gh_read(segment))
+}
+
+/// A [`final_pipeline_write`] that starts with a GitHub read, as in
+/// `gh pr view 7 --json files | jq .files > files.json`. The read saved
+/// without a filter may go to a file in the project, and a stream filter adds
+/// nothing the target check has to know, so the filtered copy may go there
+/// too. A call that changes something on GitHub earns no write here even when
+/// the call itself is allowed, and a page `curl` fetched stays limited to
+/// temporary files.
+pub(super) fn github_pipeline_write(model: &CanonicalCommandV1) -> bool {
+    model
+        .segments
+        .first()
+        .is_some_and(|first| first.executable.as_deref() == Some("gh") && gh_only_reads(first))
+        && final_pipeline_write(model)
 }
 
 /// One pipeline, `a | b | c`, whose last command alone carries the file
@@ -192,7 +149,7 @@ pub(super) fn final_pipeline_write(model: &CanonicalCommandV1) -> bool {
                 && !segment.path_overridden
                 && segment.executable.as_deref().is_some_and(|executable| {
                     PIPE_FILTERS.contains(&executable)
-                        || (index == 0 && pipe_source(executable, &segment.arguments))
+                        || (index == 0 && pipe_source(executable, segment))
                 })
         })
 }
@@ -364,7 +321,9 @@ fn directory_hops_bounded(model: &CanonicalCommandV1, context: super::PathContex
     }
     let mut rest = model.clone();
     rest.segments.retain(|segment| !hop(segment));
-    !rest.segments.is_empty() && absent_reads_bounded(&rest, context)
+    !rest.segments.is_empty()
+        && !readers::reads_work_tree(&rest)
+        && absent_reads_bounded(&rest, context)
 }
 
 /// `gh api repos/o/r/contents/a.json --jq .content > /tmp/a.b64 && base64 -D -i
@@ -400,13 +359,18 @@ fn fetch_then_read(model: &CanonicalCommandV1) -> bool {
 /// `safe_copy_arguments` still holds the source to the ordinary read proof.
 /// The destination still passes every check a single `cp` gets. A third
 /// shape, a copy into a directory an earlier `mkdir` creates, is described in
-/// `chain_directory_copies.rs`.
+/// `chain_directory_copies.rs`, and a fourth, copies between checked files
+/// beside steps that only print, in `chain_workspace_files.rs`.
 pub(super) fn copy_segments_allowed(
     model: &CanonicalCommandV1,
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    if model.segments.len() == 1 || directory_copies::copies_beside_mkdir(model, segment, context) {
+    if model.segments.len() == 1
+        || directory_copies::copies_beside_mkdir(model, segment, context)
+        || workspace_files::copies_beside_reads(model, context)
+        || lone_file_step(model, segment, context)
+    {
         return true;
     }
     let (source, destination) = match segment.arguments.as_slice() {

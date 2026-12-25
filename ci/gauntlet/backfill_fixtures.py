@@ -6,12 +6,12 @@ committed the way a cloned project holds it.
 
 from __future__ import annotations
 
-import gzip
-import io
 import subprocess
-import tarfile
 import zlib
 from pathlib import Path
+
+from .backfill_archives import release_archive, token_stream_archive
+from .backfill_source_fixtures import credential_code_files, typed_parameter_files
 
 # `grep -rln` over a folder of screenshots, one of them full window size.
 SCREENS_SEARCH_CASE = "omp-native-grep-recursive-screens-folder-with-capture"
@@ -50,6 +50,8 @@ AUTH_CODES_CASE = "omp-native-prints-route-auth-codes-and-a-link-redaction-check
 # Printed sign-in helpers whose parameters and fields are typed `token: string`,
 # `secret: &[u8]` or `api_key: Optional[str] = None`: names and types, no value.
 TYPED_PARAMETER_CASE = "omp-native-prints-helpers-with-typed-credential-parameters"
+# Printed code that matches on, joins and passes along credentials by name.
+CREDENTIAL_CODE_CASE = "omp-native-prints-code-that-names-credentials"
 # Removing an untracked scratch note in a checkout that keeps per-worktree
 # settings, so Git reads `config.worktree` beside the repository's `config`.
 WORKTREE_CONFIG_CASE = "omp-native-rm-scratch-note-with-worktree-config"
@@ -242,33 +244,16 @@ _REDACTION_CHECK = (
     "  });\n"
     "});\n"
 )
+
+
 def scenario_files(scenario_id: str) -> dict[str, bytes]:
     """The project files one backfilled case commits, for fixtures that replay it."""
     return _files(scenario_id)
 
 
-def token_stream_archive() -> bytes:
-    """A lexer's token dump, gzip-compressed: a few hundred kilobytes, as such
-    archives are, larger than the tracked-file check reads, and with a NUL in
-    its fourth byte. Shared with the benign gate's fixture repository."""
-    tokens = ", ".join(f'"tok{index}"' for index in range(40000))
-    stream = f'{{"tokens": [{tokens}]}}\n'.encode()
-    return gzip.compress(stream, compresslevel=0, mtime=0)
-
-
-def release_archive() -> bytes:
-    """A packed release as macOS `tar` writes it: two members with pax attribute headers, gzipped."""
-    packed = io.BytesIO()
-    with tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as archive:
-        for name, data in (("package/README.md", b"# App\n"), ("package/index.js", b"export default 1;\n")):
-            member = tarfile.TarInfo(name)
-            member.size = len(data)
-            member.pax_headers = {"SCHILY.xattr.com.apple.provenance": "\x01\x02"}
-            archive.addfile(member, io.BytesIO(data))
-    return gzip.compress(packed.getvalue(), mtime=0)
-
-
 def _files(scenario_id: str | None) -> dict[str, bytes]:
+    if scenario_id == "omp-native-shell-json-check-then-search-without-git-metadata":
+        return {"package.json": b'{"name": "gauntlet-fixture", "private": true}\n'}
     if scenario_id == RELEASE_ARCHIVE_CASE or scenario_id in RELEASE_MEMBER_CASES:
         return {"release/app-1.4.0.tgz": release_archive()}
     if scenario_id == PROGRAM_FOLDER_VECTORS_CASE:
@@ -365,18 +350,25 @@ def _files(scenario_id: str | None) -> dict[str, bytes]:
             "src/routes/items_route.spec.ts": _REDACTION_CHECK.encode(),
         }
     if scenario_id == TYPED_PARAMETER_CASE:
-        return {
-            "src/session/claim.ts": b'export function claimTokenHash(token: string): string {\n  return token.length.toString(16);\n}\n',
-            "src/sign.rs": b'pub fn sign(secret: &[u8], body: &str) -> String {\n    format!("{}:{}", secret.len(), body.len())\n}\n',
-            "app/auth.py": b'from typing import Optional\n\n\ndef login(password: str, api_key: Optional[str] = None) -> None:\n    return None\n\n\nclass Settings:\n    api_key: Optional[str] = None\n',
-            "app/TokenHash.kt": b'fun hashToken(token: String): String {\n    return token.length.toString()\n}\n',
-        }
+        return typed_parameter_files()
+    if scenario_id == CREDENTIAL_CODE_CASE:
+        return credential_code_files()
     if scenario_id == WORKTREE_CONFIG_CASE:
         return {"docs/pull_request_template.md": b"## Summary\n\nWhat changed and why.\n"}
     if scenario_id == GITHUB_FOLDER_CASE:
         return {
-            ".github/workflows/ci.yml": b"name: ci\non: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: ./.github/actions/setup\n",
-            ".github/actions/setup/action.yml": b"name: setup\nruns:\n  using: composite\n  steps:\n    - run: npm ci\n      shell: bash\n",
+            ".github/workflows/ci.yml": (
+                b"name: ci\n"
+                b"on: push\n"
+                b"jobs:\n"
+                b"  test:\n"
+                b"    runs-on: ubuntu-latest\n"
+                b"    steps:\n"
+                b"      - uses: ./.github/actions/setup\n"
+            ),
+            ".github/actions/setup/action.yml": (
+                b"name: setup\nruns:\n  using: composite\n  steps:\n    - run: npm ci\n      shell: bash\n"
+            ),
             ".github/ISSUE_TEMPLATE/bug.yml": b"name: Bug report\nbody: []\n",
         }
     if scenario_id == ESCAPED_RUNBOOK_CASE:

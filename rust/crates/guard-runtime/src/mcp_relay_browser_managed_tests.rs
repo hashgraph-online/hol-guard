@@ -326,3 +326,62 @@ fn off_leaves_a_connected_driver_as_it_was() {
         assert!(!turned_off(value), "{value:?}");
     }
 }
+
+/// C17, a clean end: with the session over, the browser Guard started has exited, its profile
+/// folder is gone, and nothing listens on the relay's port.
+#[cfg(unix)]
+#[test]
+fn an_ended_session_leaves_nothing_running_or_listening() {
+    use std::os::unix::fs::PermissionsExt;
+
+    const STAND_IN: &str = r#"#!/bin/sh
+echo $$ > "${0%/*}/pid"
+/bin/dd bs=4096 count=1 <&3 >/dev/null 2>&1
+printf '{"id":1,"result":{}}\000' >&4
+read -r line <&3
+"#;
+
+    struct Hold;
+    impl guard_browser_relay::command::RelayDecider for Hold {
+        fn decide(
+            &mut self,
+            _facts: &guard_browser_relay::command::CommandFacts,
+        ) -> guard_browser_relay::command::RelayDecision {
+            guard_browser_relay::command::RelayDecision::Hold {
+                reason: "held".to_owned(),
+            }
+        }
+    }
+
+    let home = tempfile::tempdir().unwrap();
+    let chrome = home.path().join("chrome");
+    std::fs::write(&chrome, STAND_IN).unwrap();
+    std::fs::set_permissions(&chrome, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let browser =
+        Arc::new(GuardBrowser::with_chrome(chrome, home.path(), &BTreeMap::new()).unwrap());
+    let relay = Relay::bind_started(browser.clone() as Arc<dyn StartedBrowser>).unwrap();
+    let port = relay.local_addr();
+    let managed = Managed {
+        coverage: Coverage::Named,
+        browser: Some(browser.clone()),
+        relay: Some(relay.closer()),
+    };
+    let factory: Arc<DeciderFactory> = Arc::new(|| Box::new(Hold));
+    let serving = std::thread::spawn(move || relay.serve(factory));
+    browser.start().unwrap();
+    let profiles = home.path().join(crate::mcp_relay_started_browser::PROFILES);
+    assert_eq!(std::fs::read_dir(&profiles).unwrap().count(), 1);
+    let pid = std::fs::read_to_string(home.path().join("pid")).unwrap();
+
+    drop(managed);
+    assert!(serving.join().unwrap().is_ok());
+    assert!(std::net::TcpStream::connect(port).is_err());
+    assert_eq!(std::fs::read_dir(&profiles).unwrap().count(), 0);
+    let alive = std::process::Command::new("/bin/kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!alive.success());
+    assert!(browser.start().is_err());
+}

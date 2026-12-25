@@ -21,10 +21,9 @@ use guard_command::browser_action_project::{
 use guard_command::browser_driver_compile::{
     CompiledBrowserDriverV1, CompiledBrowserOperationV1, CompiledBrowserToolV1,
 };
-use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 
-use crate::approval_browser_card::{envelope_text, launched_server, tool_input};
+use crate::approval_browser_card::{tool_input, StoredBrowserCall};
 use crate::local_store_read::{open_read_only, table_exists, STORE_FILE_NAME};
 
 pub(crate) const COMMAND: &str = "browser-report-prompt";
@@ -192,19 +191,28 @@ fn is_reason_code(code: &str) -> bool {
         })
 }
 
+/// The shipped driver and the tool of a stored call whose tool that driver's profile does not list.
+pub(crate) fn unlisted_tool(
+    drivers: &[CompiledBrowserDriverV1],
+    harness: &str,
+    envelope: &Value,
+    browser_intent: &Value,
+) -> Option<(String, String)> {
+    let envelope = envelope.as_object()?;
+    let call = StoredBrowserCall::read(envelope, harness, browser_intent)?;
+    let matched = call.matched(drivers)?;
+    matched
+        .tool
+        .is_none()
+        .then(|| (matched.driver.id.clone(), matched.tool_name.to_owned()))
+}
+
 fn report(drivers: &[CompiledBrowserDriverV1], stored: &StoredApproval) -> Value {
     let Some(envelope) = stored.envelope.as_object() else {
         return not_browser();
     };
-    let mcp_tool = envelope_text(envelope, "mcp_tool");
-    let Some(harness_tool_name) = envelope_text(envelope, "tool_name").or(mcp_tool) else {
-        return not_browser();
-    };
-    let launched = launched_server(envelope, &stored.harness, &stored.browser_intent);
-    let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
-    let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
-    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
-    let Some(matched) = match_browser_driver(drivers, &call) else {
+    let call = StoredBrowserCall::read(envelope, &stored.harness, &stored.browser_intent);
+    let Some(matched) = call.as_ref().and_then(|call| call.matched(drivers)) else {
         return not_browser();
     };
     let arguments = tool_input(envelope);

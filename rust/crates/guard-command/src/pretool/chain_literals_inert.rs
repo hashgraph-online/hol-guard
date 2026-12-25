@@ -32,6 +32,8 @@ use quoted::{heredoc_value, printf_value};
 
 #[path = "chain_literals_quoted.rs"]
 mod quoted;
+#[path = "chain_literals_inert_rounds.rs"]
+mod rounds;
 
 /// Absent root of the temporary-path stand-in.
 const TEMPORARY_ROOT: &str = "/hol-guard-substituted";
@@ -54,32 +56,7 @@ const DATE_CONVERSIONS: &str = "FHMSTYdjmsuwy";
 /// refuses its text as a command of its own, or a temporary path could be
 /// steered (`TMPDIR`) or climbed out of (`..`).
 pub(crate) fn project(command: &str, allowed: impl Fn(&str) -> bool) -> Option<String> {
-    project_with(command, &allowed, MAX_ASSIGNMENTS)
-}
-
-/// [`project`], reading up to `budget` standalone assignments of a
-/// substitution out of the chain when the chain does not project as written
-/// (see the `assigned` module).
-fn project_with(command: &str, allowed: &dyn Fn(&str) -> bool, budget: usize) -> Option<String> {
-    if let Some(projected) = project_direct(command, allowed) {
-        return Some(projected);
-    }
-    if budget == 0
-        || command.len() > MAX_COMMAND_CHARS
-        || command
-            .chars()
-            .any(|c| c.is_control() && !matches!(c, '\t' | '\n'))
-    {
-        return None;
-    }
-    let inlined = assigned::inline_one(command)?;
-    if !allowed(&inlined.judged) {
-        return None;
-    }
-    match substitution_spans(&inlined.text) {
-        Some((spans, _)) if spans.is_empty() => Some(inlined.text),
-        _ => project_with(&inlined.text, allowed, budget - 1),
-    }
+    rounds::project_with(command, &allowed, MAX_ASSIGNMENTS)
 }
 
 fn project_direct(command: &str, allowed: &dyn Fn(&str) -> bool) -> Option<String> {
@@ -363,7 +340,8 @@ fn slot_reads(
     match value {
         git_value::COMMIT_VALUE => {
             git_value::in_git_command(chars, spans, substitution.start)
-                && git_value::standalone(chars, substitution)
+                && (git_value::standalone(chars, substitution)
+                    || git_value::names_a_file(chars, spans, substitution))
         }
         line_number::LINE_VALUE => line_number::opens_sed_range(chars, spans, substitution),
         gh_id::ID_VALUE => gh_id::id_slot(chars, spans, substitution),

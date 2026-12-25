@@ -25,9 +25,19 @@ pub(crate) fn is_masked(value: &str) -> bool {
     longest >= 4 && visible <= 8
 }
 
+/// Whether a value is the bare `***` that build logs print in place of a
+/// secret, with nothing but closing marks after it. A comment may spell the secret.
+pub(crate) fn is_bare_mask(value: &str, rest_of_line: &str) -> bool {
+    let ending = ['"', '\'', '`', ',', ';', ')', '.'];
+    let after = rest_of_line.trim_start_matches(|c: char| {
+        ending.contains(&c) || matches!(c, '}' | ']') || c.is_ascii_whitespace()
+    });
+    value.trim_end_matches(ending) == "***" && after.is_empty()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_masked;
+    use super::{is_bare_mask, is_masked};
     use crate::scan_text;
     use guard_rules::MAX_SCAN_BYTES;
 
@@ -43,6 +53,27 @@ mod tests {
         assert!(is_masked(&format!("gho_{}", "*".repeat(36))));
         assert!(is_masked("****abcd"));
         assert!(is_masked("••••••••"));
+        for rest in ["", "\",", "\" }"] {
+            assert!(is_bare_mask("***", rest), "{rest}");
+        }
+        for rest in [
+            " hunter22",
+            "hunter2",
+            "\"hunter2\"",
+            " + \"hunter2\"",
+            " \\",
+            "\" 'hunter2'",
+            " correcthorse",
+            " | hunter22",
+            ", hunter",
+            "# hidden",
+            "  # was hunter22",
+            " # correct horse battery staple",
+            " // correcthorse",
+        ] {
+            assert!(!is_bare_mask("***", rest), "{rest}");
+        }
+        assert!(!is_bare_mask("***hunter2", ""));
         assert!(!is_masked("gho_***"));
         assert!(!is_masked("abcdefghij****"));
         assert!(!is_masked("****abcdefghijklmnopqrstuvwx"));

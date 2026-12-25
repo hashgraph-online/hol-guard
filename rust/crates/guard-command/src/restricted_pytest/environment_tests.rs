@@ -1,5 +1,6 @@
 //! The environment a workspace run is given.
 use super::*;
+use crate::pretool::workspace_contained::status::set_by_the_sandbox;
 
 /// A workspace run always gets the private `CARGO_HOME` and the offline flag,
 /// whether or not the host has fetched a crate yet, and the rustup home when
@@ -400,4 +401,61 @@ fn a_plain_cloud_region_the_run_chose_is_kept() {
         Some("us-west-2")
     );
     assert!(!environment.contains_key("AWS_DEFAULT_REGION"));
+}
+
+/// A contained `rg -g '!**/.git/**'` is read by its own options alone, which
+/// holds because the environment is an allow-list carrying no
+/// `RIPGREP_CONFIG_PATH`. Pin that, so a name added to the list later cannot
+/// give the run a config file whose options `rg` would read first.
+#[test]
+fn a_contained_run_is_never_given_a_ripgrep_config() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let (workspace, private) = (root.join("workspace"), root.join("private"));
+    for directory in [&workspace, &private] {
+        fs::create_dir(directory).unwrap();
+    }
+    let config = workspace.join("rc");
+    fs::write(&config, "--max-count=1\n").unwrap();
+    let source = BTreeMap::from([(
+        "RIPGREP_CONFIG_PATH".to_owned(),
+        config.to_string_lossy().into_owned(),
+    )]);
+    let environment = filter(
+        &source,
+        &workspace,
+        &workspace,
+        &private,
+        &private,
+        &[],
+        false,
+        None,
+    )
+    .unwrap();
+    for name in environment.keys() {
+        assert!(!name.to_ascii_uppercase().contains("RIPGREP"), "{name}");
+    }
+}
+
+/// Every name a workspace run sets is known as one, so a step inside the run
+/// that sets it again is never read as an ordinary setting.
+#[test]
+fn every_setting_a_workspace_run_makes_is_known() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let environment = filter(
+        &BTreeMap::new(),
+        &root,
+        &root,
+        &root,
+        &root,
+        &[],
+        false,
+        None,
+    )
+    .unwrap();
+    for key in environment.keys() {
+        assert!(set_by_the_sandbox(key), "{key}");
+    }
+    assert!(!set_by_the_sandbox("LABEL"));
 }

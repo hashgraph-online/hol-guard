@@ -2,7 +2,7 @@
 //! rows the store holds, and its package leg, all on one read snapshot.
 
 use super::live;
-use super::policy::run_policy;
+use super::policy::{run_policy, Browser};
 use super::{
     package_lane, package_leg, page, provider, store, subject, view, Admitted, Legged,
     McpRelayDecideRequestV1, PackageLeg, Resolved, BINDING_INCOMPLETE, IDENTITY_FAILED,
@@ -95,14 +95,17 @@ fn resolve_saved(
     };
     let (page_url, page_scripts) = page_facts(request);
     let fill = page::fill(request);
-    let (mut decision, noise) = run_policy(
+    let (mut decision, noise, used) = run_policy(
         &subject,
         saved,
         connection,
         &catalog,
         page_url,
         page_scripts,
-        fill.as_ref(),
+        Browser {
+            fill: fill.as_ref(),
+            relayed: request.browser_relayed,
+        },
     )?;
     let connector_setup = crate::mcp_tool_policy_connector::connector_setup_with_catalog(
         &subject,
@@ -185,6 +188,7 @@ fn resolve_saved(
             noise,
             live: live::call(request, &subject, page_url)?,
             fill,
+            used,
         },
         packaged,
     ))

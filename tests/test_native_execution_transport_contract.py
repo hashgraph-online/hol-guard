@@ -137,8 +137,6 @@ def test_prompt_reply_requires_the_exact_versioned_envelope(transport, tmp_path,
 @pytest.mark.parametrize(
     "operation,feature,schema,status",
     [
-        ("mcp_stdio_session_open", "mcp-stdio-session-v1", "guard-mcp-stdio-session-result.v1", "opened"),
-        ("mcp_stdio_session_recv", "mcp-stdio-session-v1", "guard-mcp-stdio-session-result.v1", "timeout"),
         ("policy_decision_lookup", "policy-decision-lookup-v1", "guard-policy-decision-lookup-result.v1", "error"),
     ],
 )

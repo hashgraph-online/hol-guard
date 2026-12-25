@@ -11,6 +11,7 @@ use serde_json::{json, Map, Value};
 
 use super::super::http::query_value;
 use super::{business, recommend, NativeReads, ReadConfig};
+use crate::daemon_edge_request_offers as request_offers;
 use crate::daemon_handler_requests::requests_list;
 use crate::runtime_upgrade_advice;
 
@@ -211,14 +212,13 @@ fn base64url_decode(text: &str) -> Option<Vec<u8>> {
 /// A local caller's stored row gets the read-time extension recommendation
 /// and coverage, or connector-setup advice when this edge is the daemon.
 /// A wait asks the daemon to hold the read, so it goes there, as
-/// does a row that may carry a temporary MCP or local tool grant offer, which
-/// only the daemon attaches.
+/// does a row that may carry a temporary MCP or local tool grant offer.
 ///
 /// When this process is the daemon there is no daemon behind it: anything
 /// left unanswered here ends on the replay `404`, and a waiting hook would
 /// never see its decision. A standalone edge therefore answers a wait at
 /// once, which the hook bridge treats as a daemon that ignores `wait_ms`,
-/// and answers a row with a grant offer even if it cannot attach the offer.
+/// and attaches a row's grant offers itself.
 pub(super) fn detail(
     request_id: &str,
     query: &str,
@@ -251,6 +251,7 @@ pub(super) fn detail(
     if may_carry_grant_offer(&approval) && !standalone {
         return None;
     }
+    request_offers::attach(&mut approval);
     if !hosted {
         let fallback = standalone.then(|| approval.clone());
         let approval = match recommend::local_detail(approval, config, reads) {
@@ -328,8 +329,8 @@ pub(super) fn runtime_upgrade(
     ))
 }
 
-/// `_with_approval_hints` asks the resident about a filed browser intent, or
-/// about scanner evidence that names the local-tool scanner.
+/// Whether [`request_offers::attach`] may add to the row: it filed a browser
+/// intent, or scanner evidence that names the local-tool scanner.
 pub(in crate::daemon_edge) fn may_carry_grant_offer(approval: &Map<String, Value>) -> bool {
     approval.get("browser_intent").is_some_and(Value::is_object)
         || approval
@@ -385,6 +386,7 @@ fn store_page(
         "search": fields.get("search")?,
         "include_totals": fields.get("include_totals")?,
         "exclude_watch_only": false,
+        "offers": true,
         "cwd": cwd,
     });
     let mut items = Vec::new();

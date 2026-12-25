@@ -10,30 +10,54 @@ on:
   workflow_run:
     workflows: ["Publish to PyPI"]
     types: [completed]
-    branches: [main]
+    # No ref filter: stable releases are dispatched on their vX.Y.Z tag, and a
+    # branch filter drops every run whose ref is a tag. The job decides below.
 
 permissions:
   contents: read
 
 concurrency:
-  group: ai-plugin-scanner-action-repo-${{ github.ref }}
+  # One group for every ref, so a run always resolves the newest release after
+  # the previous run finished and cannot overwrite its pull requests.
+  # GitHub keeps one waiting run per group, so a run the job skips gets its own
+  # group and cannot replace a waiting publication. Keep this condition the same
+  # as the job condition below.
+  group: >-
+    ${{ (github.event_name == 'workflow_dispatch' ||
+    (github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.head_repository.full_name == github.repository &&
+    ((github.event.workflow_run.event == 'push' &&
+    github.event.workflow_run.head_branch == 'main') ||
+    (github.event.workflow_run.event == 'workflow_dispatch' &&
+    startsWith(github.event.workflow_run.head_branch, 'v'))))) &&
+    'ai-plugin-scanner-action-repo' ||
+    format('ai-plugin-scanner-action-skipped-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
   publish-action-repo:
     name: Sync action repo + publish release notes
+    # Publication is upstream-only: on a fork this job skips instead of
+    # failing the publication-credentials check (the target repositories
+    # and release App identity belong to the upstream organization).
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      github.repository == 'hashgraph-online/hol-guard' &&
+      (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main')
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main') ||
+        (github.event.workflow_run.event == 'workflow_dispatch' &&
+         startsWith(github.event.workflow_run.head_branch, 'v')))))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     env:
       ACTION_REPOSITORY: hashgraph-online/ai-plugin-scanner-action
       AWESOME_CODEX_PLUGINS_REPOSITORY: hashgraph-online/awesome-codex-plugins
-      SOURCE_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      # github.sha is the default branch for a tag-dispatched release run, so the
+      # bundle and the scripts below always come from reviewed main history.
+      SOURCE_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha || github.sha }}
       SOURCE_REPOSITORY: ${{ github.repository }}
       SOURCE_SERVER_URL: ${{ github.server_url }}
     steps:
@@ -60,6 +84,7 @@ jobs:
           owner: hashgraph-online
           repositories: awesome-codex-plugins
           permission-contents: write
+          permission-pull-requests: write
 
       - name: Validate publication credentials
         env:
@@ -88,6 +113,15 @@ jobs:
         with:
           ref: ${{ env.SOURCE_REF }}
           fetch-depth: 0
+
+      # A rerun can publish an older SOURCE_REF that predates these scripts.
+      - name: Checkout workflow scripts
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: workflow-source
+          persist-credentials: false
+          sparse-checkout: scripts/ci
 
       - name: Resolve published scanner version
         id: scanner_version
@@ -340,9 +374,24 @@ jobs:
             --generate-notes \
             --notes "Published automatically from ${SOURCE_SERVER_URL}/${SOURCE_REPOSITORY}/tree/${SOURCE_REF} with plugin-scanner ${{ steps.scanner_version.outputs.version }}."
 
+      - name: Resolve newest action pin
+        id: newest_action
+        env:
+          GH_TOKEN: ${{ steps.action_app_token.outputs.token || secrets.ACTION_REPO_TOKEN }}
+        run: |
+          # Resolved from the published release, so a run that had nothing to
+          # release still repairs copied pins that fell behind.
+          TAG="$(gh release view --repo "$ACTION_REPOSITORY" --json tagName --jq .tagName)"
+          SHA="$(gh api "repos/${ACTION_REPOSITORY}/commits/${TAG}" --jq .sha)"
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || ! printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            echo "The newest action release does not resolve to a version and a commit: ${TAG} ${SHA}" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "pin=${SHA} # ${TAG}" >> "$GITHUB_OUTPUT"
+
       - name: Clone awesome-codex-plugins repository
         env:
-          AWESOME_CODEX_PLUGINS_TOKEN: ${{ steps.awesome_app_token.outputs.token || secrets.AWESOME_CODEX_PLUGINS_TOKEN }}
           GH_TOKEN: ${{ steps.awesome_app_token.outputs.token || secrets.AWESOME_CODEX_PLUGINS_TOKEN }}
         run: gh repo clone "$AWESOME_CODEX_PLUGINS_REPOSITORY" awesome-codex-plugins-repo -- --depth 1
 
@@ -353,9 +402,11 @@ jobs:
         run: |
           git remote set-url origin "https://x-access-token:${AWESOME_CODEX_PLUGINS_TOKEN}@github.com/${AWESOME_CODEX_PLUGINS_REPOSITORY}.git"
 
-      - name: Sync awesome-codex-plugins contribution guide
+      - name: Sync awesome-codex-plugins scanner guides
+        id: awesome_diff
         working-directory: awesome-codex-plugins-repo
         env:
+          ACTION_PIN: ${{ steps.newest_action.outputs.pin }}
           SCANNER_SHA256: ${{ steps.scanner_sha256.outputs.sha256 }}
           SCANNER_VERSION: ${{ steps.scanner_version.outputs.version }}
         run: |
@@ -363,39 +414,39 @@ jobs:
             --path CONTRIBUTING.md \
             --scanner-version "$SCANNER_VERSION" \
             --scanner-sha256 "$SCANNER_SHA256"
-
-      - name: Detect awesome-codex-plugins contribution guide changes
-        id: awesome_diff
-        working-directory: awesome-codex-plugins-repo
-        run: |
-          if [ -n "$(git status --short -- CONTRIBUTING.md)" ]; then
+          sed -i -E "s~(hashgraph-online/ai-plugin-scanner-action@)([0-9a-f]{40}|v[0-9]+(\.[0-9]+){0,2})( # v[0-9]+\.[0-9]+\.[0-9]+)?~\1${ACTION_PIN}~g" \
+            CONTRIBUTING.md README.md SCANNER_GUIDE.md
+          sed -i -E "s|plugin-scanner==[0-9]([0-9A-Za-z.+_-]*[0-9A-Za-z])?|plugin-scanner==${SCANNER_VERSION}|g" \
+            .agents/skills/list-my-plugin/SKILL.md
+          if [ -n "$(git status --short)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Commit awesome-codex-plugins contribution guide
+      - name: Merge awesome-codex-plugins scanner guides
         if: steps.awesome_diff.outputs.changed == 'true'
         working-directory: awesome-codex-plugins-repo
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add CONTRIBUTING.md
-          git commit -m "docs: refresh plugin scanner submission guide (${{ steps.scanner_version.outputs.version }})"
+        env:
+          GH_TOKEN: ${{ steps.awesome_app_token.outputs.token || secrets.AWESOME_CODEX_PLUGINS_TOKEN }}
+          SCANNER_VERSION: ${{ steps.scanner_version.outputs.version }}
+        run: bash "${GITHUB_WORKSPACE}/workflow-source/scripts/ci/merge_awesome_codex_guides.sh"
 
-      - name: Push awesome-codex-plugins contribution guide
-        if: steps.awesome_diff.outputs.changed == 'true'
-        working-directory: awesome-codex-plugins-repo
-        run: |
-          for attempt in 1 2 3; do
-            git fetch --depth 50 origin main
-            git rebase origin/main
-            if git push origin HEAD:main; then
-              exit 0
-            fi
-            if [ "$attempt" -eq 3 ]; then
-              echo "Could not push the awesome-codex-plugins contribution guide after ${attempt} attempts." >&2
-              exit 1
-            fi
-            sleep 5
-          done
+      - name: Select token for this repository
+        id: own_token
+        if: ${{ !cancelled() && steps.newest_action.outputs.pin != '' }}
+        uses: ./.github/actions/release-api-token
+        with:
+          client-id: ${{ vars.HOL_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.HOL_RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Propose the newest action pin for this repository
+        if: ${{ !cancelled() && steps.own_token.outputs.source != '' }}
+        env:
+          ACTION_PIN: ${{ steps.newest_action.outputs.pin }}
+          ACTION_TAG: ${{ steps.newest_action.outputs.tag }}
+          GH_TOKEN: ${{ steps.own_token.outputs.token }}
+          TOKEN_SOURCE: ${{ steps.own_token.outputs.source }}
+        run: bash workflow-source/scripts/ci/propose_scanner_action_pin.sh

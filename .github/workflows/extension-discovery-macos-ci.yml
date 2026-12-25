@@ -6,6 +6,19 @@ on:
     paths:
       - '.github/workflows/extension-discovery-macos-ci.yml'
       - '.github/actions/setup-rust/**'
+      # What compiles, saves and links the program on ordinary pull requests.
+      - '.github/actions/fast-native-runtime/**'
+      - '.github/actions/restore-compiler-state/**'
+      - '.github/actions/save-compiler-state/**'
+      - 'scripts/ci/artifact_download.py'
+      - 'scripts/ci/compiler_state*.py'
+      - 'scripts/ci/darwin_cross.py'
+      - 'scripts/ci/fast_native_runtime.py'
+      - 'scripts/ci/source_dates.py'
+      - 'scripts/ci/source_ids.py'
+      - 'scripts/ci/source_workers.py'
+      - 'scripts/ci/zig-requirements.txt'
+      - 'rust/rust-toolchain.toml'
       - 'pyproject.toml'
       - 'rust/Cargo.lock'
       - 'rust/crates/guard-command/src/extension_discovery/**'
@@ -17,7 +30,122 @@ on:
       - 'rust/crates/guard-runtime/src/mcp_relay*.rs'
       - 'src/codex_plugin_scanner/guard/cli/commands_mcp_relay_launch.py'
       - 'tests/test_installed_mcp_retirement.py'
+      - 'tests/test_installed_daemon_handler_retirement.py'
+      - 'tests/native_daemon_handler_scenarios.py'
+      - 'tests/test_native_daemon_handler.py'
+      - 'tests/test_native_daemon_headless.py'
+      - 'src/codex_plugin_scanner/guard/native_daemon_handler.py'
+      - 'rust/crates/guard-runtime/src/daemon_handler*.rs'
+      - 'rust/crates/guard-runtime/tests/fixtures/daemon_handler_vectors.json'
+      - 'rust/crates/guard-runtime/tests/fixtures/daemon_headless_vectors.json'
+      - 'tests/test_installed_local_cli_history_replay.py'
+      - 'tests/test_observed_local_cli_history_replay.py'
+      - 'tests/test_guard_local_cli_reload.py'
+      - 'src/codex_plugin_scanner/guard/local_clis/local_cli_reload.py'
+      - 'src/codex_plugin_scanner/guard/runtime/local_cli_identity.py'
+      - 'tests/local_cli_store_support.py'
+      - 'tests/guard_review_event_outbox_test_support.py'
+      - 'src/codex_plugin_scanner/guard/runtime/observed_local_clis.py'
+      - 'src/codex_plugin_scanner/guard/store_local_cli.py'
+      - 'src/codex_plugin_scanner/guard/store_local_cli_rows.py'
+      - 'rust/crates/guard-runtime/src/guard_store_local_cli_history_replay.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_local_cli_reads.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_continuity_write.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_advisory_cache.rs'
+      - 'tests/test_installed_consumer_history.py'
+      - 'tests/test_consumer_history_native.py'
+      - 'src/codex_plugin_scanner/guard/consumer/projection.py'
+      - 'rust/crates/guard-runtime/src/guard_store_consumer_history*.rs'
+      - 'src/codex_plugin_scanner/guard/store_policy.py'
+      - 'rust/crates/guard-runtime/src/claim_reuse_binding_tests.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_presence.rs'
+      - 'tests/test_guard_claim_evidence_binding.py'
+      - 'tests/test_native_policy_claim_binding.py'
+      - 'tests/test_installed_policy_claim_binding.py'
+      - 'src/codex_plugin_scanner/guard/native_store_policy.py'
+      - 'rust/crates/guard-runtime/src/claim_reuse_binding.rs'
+      - 'tests/test_store_policy_projection.py'
+      - 'tests/store_policy_projection_support.py'
+      - 'src/codex_plugin_scanner/guard/native_guard_store.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_integrity_runtime.py'
+      - 'rust/crates/guard-runtime/src/guard_store_op_dispatch.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_op_kind.rs'
+      - 'rust/crates/guard-runtime/src/resident_op_features.rs'
+      - 'tests/test_installed_policy_snapshot_hook_observations.py'
+      - 'tests/test_native_policy_snapshot_hook_observations.py'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane.py'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_publication.py'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_publisher_transport.py'
+      - 'rust/crates/guard-policy-snapshot/src/direct_lane.rs'
+      - 'rust/crates/guard-policy-snapshot/src/lib.rs'
+      - 'rust/crates/guard-runtime/src/policy_snapshot_publish*tests.rs'
+      - 'src/codex_plugin_scanner/guard/native_policy_snapshot_direct_lane_hook_state.py'
+      - 'rust/crates/guard-policy-snapshot/src/direct_lane_hook_observations.rs'
+      - 'rust/crates/guard-runtime/src/policy_snapshot_publish.rs'
+      - 'rust/crates/guard-runtime/src/resident_native_helper_features.rs'
+      - 'tests/test_installed_policy_projection.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_projection*.py'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_projection*.rs'
+      - 'tests/installed_mcp_retirement_support.py'
+      - 'tests/test_installed_daemon_recovery_retirement.py'
+      - 'src/codex_plugin_scanner/guard/mdm/file_lock.py'
+      - 'tests/daemon_recovery_lock_support.py'
+      - 'tests/test_codex_daemon_recovery_contention.py'
+      - 'tests/test_guard_daemon_recovery_resilience.py'
+      - 'tests/test_guard_daemon_review_regressions.py'
+      - 'tests/test_orphaned_daemon_workers.py'
+      - 'tests/test_installed_policy_trust_bundle_pages.py'
+      - 'tests/test_guard_store_policy_trust_rows.py'
+      - 'tests/test_store_policy_trust_bundle_pages.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_trust_bundle_pages.py'
+      - 'src/codex_plugin_scanner/guard/store_policy_trust_rows.py'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_trust_bundle_pages.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_policy_trust_rows*.rs'
+      - 'tests/test_installed_approval_context_scenario_retirement.py'
+      - 'tests/approval_context_scenarios.py'
+      - 'tests/test_approval_context_scenario_retirement.py'
+      - 'tests/fixtures/context-digest-parity/cases.v1.json'
+      - 'src/codex_plugin_scanner/guard/runtime/approval_context.py'
+      - 'src/codex_plugin_scanner/guard/native_context.py'
+      - 'rust/crates/guard-runtime/src/context_digest*.rs'
+      - 'rust/crates/guard-command/src/launch_identity*.rs'
+      - 'tests/test_installed_surface_read_retirement.py'
+      - 'src/codex_plugin_scanner/guard/runtime/surface_server.py'
+      - 'src/codex_plugin_scanner/guard/schemas/surface_server.py'
+      - 'rust/crates/guard-runtime/src/daemon_edge_initialize.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_records.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_sessions.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_clients.rs'
+      - 'tests/test_guard_release_3_0_compatibility.py'
+      - 'tests/test_surface_server_handshake.py'
+      - 'tests/test_installed_cloud_connect_retirement.py'
+      - 'tests/cloud_connect_retirement_support.py'
+      - 'src/codex_plugin_scanner/guard/cloud_control/server_control_connect_state.py'
+      - 'rust/crates/guard-runtime/src/daemon_edge_cloud_connect*.rs'
+      - 'tests/test_installed_daemon_lifecycle_scenario_retirement.py'
+      - 'tests/test_installed_command_activity_retirement.py'
+      - 'scripts/ci/command_activity*oracle.py'
+      - 'src/codex_plugin_scanner/guard/runtime/command_activity*contract.py'
+      - 'src/codex_plugin_scanner/guard/runtime/extension_evidence.py'
+      - 'tests/test_guard_command_activity_api_access.py'
+      - 'tests/test_guard_command_activity_privacy_access.py'
+      - 'tests/guard_command_activity_api_support.py'
+      - 'ci/command_activity_wire.py'
+      - 'rust/crates/guard-runtime/src/daemon_edge_dispatch.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_reads_routes.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_writes.rs'
+      - 'rust/crates/guard-runtime/src/daemon_edge_activity.rs'
+      - 'rust/crates/guard-runtime/src/guard_store_cmd_*.rs'
+      - 'tests/daemon_lifecycle_scenario_client.py'
+      - 'tests/test_native_daemon_lifecycle_transport.py'
+      - 'tests/test_guard_daemon_slow_start.py'
+      - 'src/codex_plugin_scanner/guard/native_daemon_lifecycle.py'
+      - 'src/codex_plugin_scanner/guard/native_daemon_manage.py'
+      - 'rust/crates/guard-runtime/src/daemon_lifecycle*.rs'
+      - 'rust/crates/guard-runtime/src/daemon_manage*.rs'
       - 'tests/benign_fp_gate_mcp.py'
+      - 'tests/benign_fp_gate_mcp_outcome.py'
+      - 'tests/benign_fp_gate_mcp_servers.py'
       - 'rust/crates/guard-runtime/src/hook_launch_cli.rs'
       - 'rust/crates/guard-runtime/src/hook_process_spawn.rs'
       - 'scripts/ci/verify_extension_builder_install.py'
@@ -37,6 +165,7 @@ on:
       - 'src/codex_plugin_scanner/guard/extension_builder/io.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/models.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/native_executable_root.py'
+      - 'src/codex_plugin_scanner/guard/extension_builder/native_compiler_protocol.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/native_source_compiler.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/offline_authoring_native.py'
       - 'src/codex_plugin_scanner/guard/extension_builder/schemas.py'
@@ -49,16 +178,76 @@ permissions:
 env:
   CARGO_PROFILE_RELEASE_LTO: "false"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+  HOL_GUARD_CI_FAST_NATIVE: ${{ github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--') }}
 
 concurrency:
   group: installed-macos-discovery-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
+  # Ordinary pull requests compile the program on Linux from the state main saved,
+  # as ci.yml does. A hosted Mac took from 10 to 21 minutes. The next job links it
+  # on Apple silicon, where all of its tests run. The release pull request still
+  # builds the optimized program on a Mac.
+  macos-discovery-runtime:
+    if: github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Finds the compiler state that main saved.
+      actions: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+      - name: Read the package version
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Compile the exactly stamped macOS runtime
+        uses: ./.github/actions/fast-native-runtime
+        with:
+          darwin: "true"
+          package-version: ${{ steps.package.outputs.version }}
+          build-sha: ${{ github.sha }}
+      - name: Pack what the Mac links
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e rust/target/release/hol-guard-runtime
+          zstd -q -T0 -3 --rm rust/target/release/hol-guard-runtime.bundle
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: macos-discovery-runtime
+          path: rust/target/release/hol-guard-runtime.bundle.zst
+          compression-level: 0
+          if-no-files-found: error
+          # A rerun of only the Mac job downloads this again.
+          retention-days: 7
+          overwrite: true
+
   macos-installed-discovery:
+    needs: macos-discovery-runtime
+    # A skipped job counts as passed, so this one runs after a failed compile too
+    # and reports the failure itself.
+    if: ${{ !cancelled() }}
     runs-on: macos-15
     timeout-minutes: 38
     steps:
+      # Only the release pull request and release branches skip the Linux compile.
+      - name: Stop if the program was not compiled
+        env:
+          COMPILED: ${{ needs.macos-discovery-runtime.result }}
+          EXPECTED: ${{ env.HOL_GUARD_CI_FAST_NATIVE == 'true' && 'success' || 'skipped' }}
+        shell: bash
+        run: test "$COMPILED" = "$EXPECTED"
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
@@ -69,11 +258,32 @@ jobs:
         with:
           version: "0.9.26"
           enable-cache: false
+      - name: Download the runtime that a Linux machine compiled
+        if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: macos-discovery-runtime
+          path: ${{ runner.temp }}/macos-discovery-runtime
+      - name: Link the exactly stamped macOS runtime
+        if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/macos-discovery-runtime/hol-guard-runtime.bundle"
+          zstd -d -q --rm "$bundle.zst"
+          mkdir -p rust/target/release
+          python scripts/ci/darwin_cross.py link --bundle "$bundle" --output rust/target/release/hol-guard-runtime
+          rm "$bundle"
+          # The build on a Mac stages these, and the wheel packs them.
+          python scripts/refresh_extension_artifacts.py --trust-only
       - uses: ./.github/actions/setup-rust
+        if: env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+        if: env.HOL_GUARD_CI_FAST_NATIVE != 'true'
         with:
           version: v0.18.0
       - name: Build the exactly stamped macOS runtime
+        if: env.HOL_GUARD_CI_FAST_NATIVE != 'true'
         env:
           HOL_GUARD_BUILD_SHA: ${{ github.sha }}
           RUSTC_WRAPPER: sccache
@@ -108,7 +318,11 @@ jobs:
           test "${#pure[@]}" = 1
           test -f "${pure[0]}"
           program=$(python -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json"))["program_digest"])' "${pure[0]}")
-          python scripts/build_native_hol_guard_wheel.py \
+          # An ordinary pull request packages an unoptimized runtime that is never
+          # published. Only that build may name a larger bound.
+          wheel_bound=()
+          if [ "$HOL_GUARD_CI_FAST_NATIVE" = true ]; then wheel_bound=(--max-runtime-bytes "$((512 * 1024 * 1024))"); fi
+          python scripts/build_native_hol_guard_wheel.py ${wheel_bound[@]+"${wheel_bound[@]}"} \
             --wheel "${pure[0]}" --runtime "$runtime" --output-dir "$work/dist" \
             --version "$(jq -r '.runtime_version' <<<"$caps")" --platform-tag "$platform_tag" --target "$target" \
             --source-sha "$GITHUB_SHA" --rule-digest "$(jq -r '.rule_digest' <<<"$caps")" \
@@ -143,4 +357,302 @@ jobs:
           previous_runtime=$("$prior" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest and s.manifest.source_sha == "6da3cd22aa1d7bc0b2e8f20adedcea2c3c3355ce"; print(s.identity.path)')
           export HOL_GUARD_MCP_INSTALLED_WHEEL="${wheels[0]}"
           HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
           HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_mcp_retirement.py::test_installed_mcp_relay_uses_real_native_decisions --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_projection.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_snapshot_hook_observations.py --tb=short
+          HOL_GUARD_NATIVE=force HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_trust_bundle_pages.py --tb=short
+          HOL_GUARD_MCP_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" "$installed" -m pytest -q tests/test_installed_policy_claim_binding.py --tb=short
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_NATIVE=force
+          HOL_GUARD_HISTORY_RUNTIME_KIND=current HOL_GUARD_NATIVE_BINARY="$current_runtime" \
+            "$installed" -m pytest -q tests/test_installed_consumer_history.py --tb=short
+          HOL_GUARD_HISTORY_RUNTIME_KIND=previous HOL_GUARD_NATIVE_BINARY="$previous_runtime" \
+            "$installed" -m pytest -q tests/test_installed_consumer_history.py --tb=short
+      - name: Prove installed macOS current surface read retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_SURFACE_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+      - name: Prove installed macOS prior stable surface read retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_SURFACE_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_SURFACE_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_SURFACE_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_surface_read_retirement.py --tb=short
+      - name: Prove installed macOS current local CLI history replay
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_HISTORY_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
+      - name: Prove installed macOS prior stable local CLI history replay
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HISTORY_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_HISTORY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_HISTORY_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_local_cli_history_replay.py --tb=short
+      - name: Prove installed macOS current daemon lifecycle scenario retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
+      - name: Prove installed macOS prior stable daemon lifecycle scenario retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_LIFECYCLE_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_LIFECYCLE_SCENARIO_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_LIFECYCLE_SCENARIO_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_daemon_lifecycle_scenario_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_command_activity_retirement.py --tb=short
+          "$installed" -m pytest -q tests/test_installed_local_cli_catalog_presentation.py --tb=short
+      - name: Prove installed macOS current daemon recovery retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_RECOVERY_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_RECOVERY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_RECOVERY_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+      - name: Prove installed macOS prior stable daemon recovery retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_RECOVERY_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_RECOVERY_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_RECOVERY_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_daemon_recovery_retirement.py --tb=short
+      - name: Prove installed macOS current cloud connect retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CLOUD_STATUS_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_CLOUD_STATUS_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_CLOUD_STATUS_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_cloud_connect_retirement.py --tb=short
+      - name: Prove installed macOS prior stable cloud connect retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CLOUD_STATUS_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_CLOUD_STATUS_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_CLOUD_STATUS_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_cloud_connect_retirement.py --tb=short
+      - name: Prove installed macOS current approval context scenario retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+      - name: Prove installed macOS prior stable approval context scenario retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_CONTEXT_SCENARIO_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_CONTEXT_SCENARIO_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_CONTEXT_SCENARIO_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_approval_context_scenario_retirement.py --tb=short
+      - name: Prove installed macOS current daemon handler retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HANDLER_RUNTIME_KIND: current
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/venv/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_HANDLER_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_HANDLER_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short
+      - name: Prove installed macOS prior stable daemon handler retirement
+        shell: bash
+        env:
+          HOL_GUARD_TEST_USE_INSTALLED: "1"
+          HOL_GUARD_TEST_LOOPBACK_EGRESS_ONLY: "1"
+          HOL_GUARD_HANDLER_RUNTIME_KIND: previous
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ARCH" = ARM64
+          work="$RUNNER_TEMP/hol-guard-discovery-wheel"
+          wheels=("$work"/dist/hol_guard-*.whl)
+          test "${#wheels[@]}" = 1
+          test -f "${wheels[0]}"
+          installed="$work/venv/bin/python"
+          identity_python="$work/previous/bin/python"
+          runtime=$("$identity_python" -I -c 'from codex_plugin_scanner.guard.native_runtime import native_runtime_status; s = native_runtime_status(); assert s.compatible and s.identity and s.manifest; print(s.identity.path)')
+          export HOL_GUARD_HANDLER_INSTALLED_WHEEL="${wheels[0]}"
+          export HOL_GUARD_HANDLER_EXPECTED_BINARY="$runtime"
+          export HOL_GUARD_NATIVE_BINARY="$runtime"
+          "$installed" -m pytest -q tests/test_installed_daemon_handler_retirement.py --tb=short

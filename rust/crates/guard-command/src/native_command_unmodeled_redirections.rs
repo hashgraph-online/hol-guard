@@ -3,14 +3,14 @@
 /// `shell` with every unquoted redirection and its target blanked, so a
 /// leading `</dev/null`, `2>&1`, `>&log` or `>|log` cannot hide the program
 /// it feeds once the text is split at `&` and `|`.
-pub(super) fn without_redirections(shell: &str) -> String {
+pub(crate) fn without_redirections(shell: &str) -> String {
     blank_redirections(shell, true)
 }
 
 /// `shell` with every unquoted output redirection and its target blanked, and
 /// each input redirection kept, so `ssh web-1 'bash -s' < run.sh > out.txt`
 /// still reads its script from standard input.
-pub(super) fn without_output_redirections(shell: &str) -> String {
+pub(crate) fn without_output_redirections(shell: &str) -> String {
     blank_redirections(shell, false)
 }
 

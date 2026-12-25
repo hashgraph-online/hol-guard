@@ -54,6 +54,7 @@ fn run_with(
         staged_environment: None,
         git_metadata: None,
         winsock,
+        node_preload: None,
     })
 }
 

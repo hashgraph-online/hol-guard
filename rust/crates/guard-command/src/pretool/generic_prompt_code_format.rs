@@ -40,6 +40,29 @@ pub(super) fn names_removable_storage(value: &str) -> bool {
         .is_match(value)
 }
 
+/// Whether `value` names a disk, a filesystem or removable storage anywhere.
+pub(in super::super) fn names_storage(value: &str) -> bool {
+    static STORAGE: OnceLock<Regex> = OnceLock::new();
+    static PSEUDO: OnceLock<Regex> = OnceLock::new();
+    let pseudo = PSEUDO.get_or_init(|| Regex::new(PSEUDO_DEVICE).expect("bounded pseudo device"));
+    let value = pseudo.replace_all(value, "stream");
+    STORAGE
+        .get_or_init(|| {
+            Regex::new(&format!(r"(?i)(?:{STORAGE_NOUN}|{FILESYSTEM})")).expect("bounded storage")
+        })
+        .is_match(&value)
+        || names_removable_storage(&value)
+}
+
+/// Whether `value` plugs in, attaches or ejects something, or names a drive
+/// by where it sits.
+pub(in super::super) fn names_hardware(value: &str) -> bool {
+    static HANDLED: OnceLock<Regex> = OnceLock::new();
+    HANDLED
+        .get_or_init(|| Regex::new(&format!("(?i){HARDWARE}")).expect("bounded hardware"))
+        .is_match(value)
+}
+
 /// Removable media and block device names that [`STORAGE_NOUN`] leaves out:
 /// `the memory card`, `the stick`, `sdb1`, `mmcblk0`, `PhysicalDrive0`.
 /// `sdk` is a software kit, not a disk.

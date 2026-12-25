@@ -1,6 +1,6 @@
-//! BP-T065: a browser read that names no page, on a server Guard's own relay wraps.
+//! BP-T065: a browser call that names no page, on a server Guard's own relay wraps.
 //!
-//! A snapshot, a console read or a screenshot names no URL, so the hook cannot tell which site it
+//! A snapshot, a console read, a click or typing names no URL, so the hook cannot tell which site it
 //! acts on and no site grant can cover it there (PRD 5.5). The relay can: it confirms the page the
 //! driver has open (`mcp_relay_core_probe.rs`) and decides the call against that page, the user's
 //! site grants and site blocks. When the relay sees the call, the hook leaves it to the relay
@@ -8,30 +8,37 @@
 //!
 //! The hook leaves a call to the relay only when all of these hold:
 //! - it is the plain browser review a site grant may answer ([`super::site_selectors`]);
-//! - the call is an inspection with no target and a clean surface, and is routine apart from a
-//!   shared profile;
+//! - the call is an inspection, a click or typing, with no target and a clean surface, and is
+//!   routine apart from a shared profile;
 //! - every launch the harness declares for the server is this runtime's own `mcp-relay`
 //!   (`policy_enforcement_browser_launch.rs`), so the relay is on the call's path, and each relay
 //!   decides with the Guard home whose grants the hook read;
-//! - the approval gate saved a site grant for the call's driver. Under a shared profile, such as a
-//!   remote-debugging attach, only a `session-site` grant may cover a call (PRD 5.5), so the grant
-//!   must be one bound to this harness session.
+//! - for a click or typing, a relay already decided a call of this harness session on this server
+//!   (`relay_session_handoff::paired`). The settings alone are no proof: a harness not restarted
+//!   since the install still runs the driver directly;
+//! - for a read, that same proof, or a site grant the approval gate saved for the call's driver;
+//! - under a shared profile, such as a
+//!   remote-debugging attach, only a `session-site` grant may cover a call (PRD 5.5), so there must
+//!   be one bound to this harness session.
 //!
 //! A call that types a saved browser secret (BPN-T074) is left to the relay the same way, with no
 //! grant needed: only the relay knows whether the page is on the site the secret is bound to, and
 //! it asks before the first use whatever grant covers the page.
+//!
+//! A task handed to the tool's own agent (BPN-T041a) is left to the relay on the same proof as a
+//! click. Only the relay knows the page, so only its card can offer the answer for one site.
 //!
 //! Leaving a call to the relay grants nothing: the relay applies its full policy, so a page no
 //! grant covers, or a site the user blocked, is still reviewed or blocked there.
 
 use std::path::Path;
 
-use guard_command::browser_driver_match::BrowserToolCallIdentity;
 use guard_command::hook_responses::Object;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
 use super::super::review_request::browser::HookLaunch;
+use crate::browser_delegated_task::{delegates, DELEGATION_CATEGORY};
 use crate::browser_fill;
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
@@ -39,6 +46,8 @@ use crate::mcp_tool_policy_grants::category_for;
 
 /// The intent of a call that reads the open page.
 const INSPECT_INTENT: &str = "browser.inspect";
+/// The intent of a call that clicks or types on the open page.
+const INTERACT_INTENT: &str = "browser.interact";
 /// The prefix every site grant selector of a driver starts with (`browser_site_grant.rs`).
 const SELECTOR_PREFIX: &str = "browser-grant:v2:";
 /// The hook event a payload that names none is read as.
@@ -57,36 +66,87 @@ pub(crate) fn relay_decides(
     intent: &Value,
     risks: &[String],
 ) -> bool {
-    if types_saved_secret(harness, payload, intent) {
+    if types_saved_secret(harness, payload) {
         return launch_relayed(harness, payload, guard_home, launch);
+    }
+    let home = Path::new(guard_home);
+    if pageless_task(intent, risks) {
+        return relay_seen(home, intent) && launch_relayed(harness, payload, guard_home, launch);
     }
     let Some((driver, tier)) = untargeted(intent, risks) else {
         return false;
     };
-    let session = match tier {
-        GrantTier::Routine => None,
-        GrantTier::SharedSession => match hex_text(intent, "session_ref_digest") {
-            Some(session) => Some(session),
-            None => return false,
-        },
+    let session = hex_text(intent, "session_ref_digest");
+    let granted = |session| driver_granted(home, harness, driver, session);
+    let covered = match tier {
+        GrantTier::Routine => relay_seen(home, intent) || (reads(intent) && granted(None)),
+        GrantTier::SharedSession => {
+            session.is_some_and(|session| granted(Some(session)))
+                && (reads(intent) || relay_seen(home, intent))
+        }
+        // `pageless_task` answered for these above.
+        GrantTier::Delegated => false,
     };
-    launch_relayed(harness, payload, guard_home, launch)
-        && driver_granted(Path::new(guard_home), harness, driver, session)
+    covered && launch_relayed(harness, payload, guard_home, launch)
+}
+
+/// Whether the call hands a task to the tool's own agent, names no page and carries no other risk
+/// (BPN-T041a). Its surface is not asked here: the hook reads a task on an unknown page as off site,
+/// and the relay reads it again against the open page.
+fn pageless_task(intent: &Value, risks: &[String]) -> bool {
+    let named = |key| non_blank(intent, key).is_some();
+    intent.as_object().is_some_and(delegates)
+        && !named("target_origin")
+        && !named("target_url")
+        && grant_tier(DELEGATION_CATEGORY, risks) == Some(GrantTier::Delegated)
+}
+
+fn non_blank<'a>(intent: &'a Value, key: &str) -> Option<&'a str> {
+    intent
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.trim().is_empty())
+}
+
+fn reads(intent: &Value) -> bool {
+    intent.get("intent").and_then(Value::as_str) == Some(INSPECT_INTENT)
+}
+
+/// Whether a relay already decided a call of this harness session on this call's server.
+fn relay_seen(guard_home: &Path, intent: &Value) -> bool {
+    match (
+        hex_text(intent, "session_ref_digest"),
+        hex_text(intent, "mcp_server_identity_hash"),
+    ) {
+        (Some(session), Some(server)) => {
+            crate::relay_session_handoff::paired(guard_home, session, server)
+        }
+        _ => false,
+    }
+}
+
+/// The handoff for a browser call the policy allowed with no review, so the relay that decides the
+/// same call pairs with this harness session. `None` once the session is paired.
+pub(super) fn allowed_handoff(
+    harness: &str,
+    payload: &Map<String, Value>,
+    guard_home: &str,
+    launch: HookLaunch<'_>,
+) -> Option<crate::relay_session_handoff::Handoff> {
+    let intent = super::super::review_request::browser::browser_intent(
+        harness, payload, guard_home, launch,
+    )?;
+    if relay_seen(Path::new(guard_home), &intent) {
+        return None;
+    }
+    handoff(harness, payload, guard_home, launch, &intent)
 }
 
 /// Whether the call types a saved browser secret by its placeholder.
-fn types_saved_secret(harness: &str, payload: &Map<String, Value>, intent: &Value) -> bool {
-    let text = |key| intent.get(key).and_then(Value::as_str);
-    let Some(tool) = text("mcp_tool_name") else {
-        return false;
-    };
+pub(crate) fn types_saved_secret(harness: &str, payload: &Map<String, Value>) -> bool {
     let payload = Value::Object(payload.clone());
-    let call = guard_command::browser_hook_mcp::hook_browser_mcp_call(harness, &payload);
-    let Some(arguments) = call.as_ref().and_then(|call| call.arguments.as_object()) else {
-        return false;
-    };
-    let identity = BrowserToolCallIdentity::named(tool, text("mcp_server_name"), Some(tool));
-    browser_fill::named(arguments).is_some() && browser_fill::types_text(&identity, arguments)
+    guard_command::browser_hook_mcp::hook_browser_mcp_call(harness, &payload)
+        .is_some_and(|call| browser_fill::hook_types_saved_secret(&call))
 }
 
 /// Whether every launch the harness declares for the call's server is this runtime's own relay,
@@ -142,7 +202,6 @@ pub(crate) fn handoff(
     })
 }
 
-/// The driver identity hash of a routine read that names no target, or `None` for any other call.
 /// The approved-call row for a browser MCP call the hook allowed on the user's approval
 /// (`relay_approved_call.rs`), or `None` when the call names no browser server or tool, or its
 /// launch does not run the server inside Guard's relay.
@@ -176,7 +235,8 @@ pub(crate) fn approved_call(
 
 /// [`approved_call`] for a call the resident admitted on an accepted status alone, which may be
 /// the hook leaving the call to the relay rather than the user's approval: a read that names no
-/// page and a call that types a saved secret are never handed over this way.
+/// page, any call the hook would leave to the relay now, and a call that types a saved secret are
+/// never handed over this way.
 pub(crate) fn approved_call_admitted(
     harness: &str,
     payload: &Map<String, Value>,
@@ -193,23 +253,41 @@ pub(crate) fn approved_call_admitted(
             .and_then(Value::as_str)
             .is_some_and(|text| !text.trim().is_empty())
     };
-    let inspection = fields.get("intent").and_then(Value::as_str) == Some(INSPECT_INTENT);
-    if inspection && !named("target_origin") && !named("target_url")
-        || types_saved_secret(harness, payload, &intent)
-    {
+    let pageless = !named("target_origin") && !named("target_url");
+    // The hook leaves only a call a site grant may cover to the relay, so any other pageless call
+    // was the user's to approve, even in a session the relay is proven to be in.
+    let left_to_relay = || {
+        let risks = risks(&intent);
+        (pageless_task(&intent, &risks) || untargeted(&intent, &risks).is_some())
+            && relay_seen(Path::new(guard_home), &intent)
+    };
+    if pageless && (reads(&intent) || left_to_relay()) || types_saved_secret(harness, payload) {
         return None;
     }
     approved_call(harness, payload, guard_home, launch)
 }
 
+/// The risk categories `intent` files.
+pub(super) fn risks(intent: &Value) -> Vec<String> {
+    let filed = intent.get("risk_categories").and_then(Value::as_array);
+    filed
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The driver identity hash of a routine read that names no target, or `None` for any other call.
 pub(super) fn untargeted_read<'a>(intent: &'a Value, risks: &[String]) -> Option<&'a str> {
     untargeted(intent, risks)
+        .filter(|_| reads(intent))
         .filter(|(_, tier)| *tier == GrantTier::Routine)
         .map(|(driver, _)| driver)
 }
 
-/// The driver identity hash and grant tier of an inspection that names no target and that a site
-/// grant may cover, or `None` for any other call.
+/// The driver identity hash and grant tier of a read, click or typing that names no target and that
+/// a site grant may cover, or `None` for any other call.
 fn untargeted<'a>(intent: &'a Value, risks: &[String]) -> Option<(&'a str, GrantTier)> {
     let fields = intent.as_object()?;
     let text = |key| {
@@ -221,10 +299,11 @@ fn untargeted<'a>(intent: &'a Value, risks: &[String]) -> Option<(&'a str, Grant
     if text("target_origin").is_some() || text("target_url").is_some() {
         return None;
     }
-    if text("intent") != Some(INSPECT_INTENT) || !surface_clean(fields) {
+    let kind = text("intent").filter(|kind| [INSPECT_INTENT, INTERACT_INTENT].contains(kind))?;
+    if !surface_clean(fields) {
         return None;
     }
-    let tier = grant_tier(category_for(INSPECT_INTENT)?, risks)?;
+    let tier = grant_tier(category_for(kind)?, risks)?;
     Some((hex_text(intent, "driver_identity_hash")?, tier))
 }
 

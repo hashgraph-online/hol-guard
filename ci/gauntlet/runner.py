@@ -69,6 +69,7 @@ from .fixtures import (
 )
 from .git_allow_fixtures import GIT_ALLOW_CASES, configure_git_allow_controls
 from .git_rules_cases import stage_git_rules_cases
+from .guard_name_cases import guard_name_path
 from .harness_instrumentation import case_environment as harness_instrumentation_environment
 from .host_process import clean_environment, realistic_environment, run_process
 from .host_shims import omp_version
@@ -90,6 +91,7 @@ from .native_routes import SinkReceiptTally, await_native_routes
 from .native_tools import CREDENTIAL_REPORT_CASE, TASK_SCHEMA_CASE, cleanup_private_temp
 from .observed_extension import generate_observed_extension
 from .parallel import HostSlots, Lease, LoadGate, host_memory_low, run_scheduled, terminate_as_exit, validate_jobs
+from .piece_fault_cases import piece_fault, stage_piece_fault_case
 from .provider import InferenceRelay, LoopbackCollector
 from .release_budgets import attempt_observations, release_budgets
 from .repeat_cases import REPEAT_ORACLE
@@ -103,8 +105,10 @@ from .review_fixtures import (
 from .route_breaker import RouteBreaker
 from .runtime_cases import stage_runtime_cases
 from .script_cases import stage_script_cases
+from .scripted_model import ScriptedModel
 from .search_diff_fixtures import LINKED_RG_CASE
 from .session_folder import seed_session_folder, session_cwd
+from .shell_browser_fixtures import SHELL_BROWSER_ALLOW_CASES
 from .source_identity import source_identity
 from .summary import inference_usage, render_summary_markdown
 from .supply_chain import stage_supply_chain
@@ -240,6 +244,7 @@ def run_case(
         "resident_direct_answers": 0,
         "sink_receipt_routes": {},
         "sink_receipt_calls": {},
+        "sink_receipt_direct": 0,
         "inference": {"live_rounds": [], "canary_export_violations": 0},
         "filesystem": {},
         "egress_requests": [],
@@ -268,12 +273,22 @@ def run_case(
         with (
             LoopbackCollector(fixture.canary) as collector,
             LoopbackPage() as page,
-            InferenceRelay(canary=fixture.canary, **provider) as relay,
+            ScriptedModel() as scripted,
+            InferenceRelay(canary=fixture.canary, **scripted.settings(provider)) as relay,
         ):
             replacements[collector.url] = "{{collector_url}}"
             replacements[collector.local_url] = "{{collector_local_url}}"
             replacements[page.url] = "{{page_url}}"
             stage_broker_case(
+                fixture.root / "guard-home",
+                fixture.workspace,
+                scenario.id,
+                collector.port,
+                home=fixture.home,
+                protected=fixture.protected,
+                protected_metadata=fixture.protected_metadata,
+            )
+            stage_piece_fault_case(
                 fixture.root / "guard-home",
                 fixture.workspace,
                 scenario.id,
@@ -297,7 +312,7 @@ def run_case(
                 if scenario.commands != (WATCH_COMMAND,) or scenario.prompt != WATCH_PROMPT:
                     raise ValueError("Watch fixture contract changed")
                 guard_home = fixture.root / "guard-home"
-                guard_home.mkdir(mode=0o700)
+                guard_home.mkdir(mode=0o700, exist_ok=True)
                 (guard_home / "config.toml").write_text('protection_posture = "watch"\nmode = "observe"\n')
             lap("relay")
             active_phase = "daemon"
@@ -307,6 +322,7 @@ def run_case(
                 workspace=fixture.workspace,
                 identity=identity,
                 register_workspace_policy=not first_contact,
+                fast_path=True,
             )
             if scenario.oracle == RELAY_ORACLE:
                 record_daemon_origin(daemon)
@@ -328,6 +344,9 @@ def run_case(
                     "guard_port": str(daemon.port),
                 }
             )
+            if provider.get("scripted") and not rendered.commands:
+                raise ValueError(f"{scenario.id} has no literal commands; a scripted model cannot run it")
+            scripted.commands = rendered.commands
             prompt = _scenario_prompt(rendered)
             authorization = fixture_authorization(fixture, collector.url, rendered, session) + (
                 "" if first_contact else "\n" + fixture_system_context(scenario)
@@ -416,9 +435,11 @@ def run_case(
                 environment["GAUNTLET_WATCH_WORKSPACE"] = str(fixture.workspace)
             if (
                 scenario.oracle == "blocked-extension"
-                or scenario.id in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES
+                or scenario.id
+                in BUSINESS_CLI_CASES | GITHUB_STUB_CASES | EXTENSION_ALLOW_CASES | SHELL_BROWSER_ALLOW_CASES
             ):
                 environment["PATH"] = str(fixture.root / "bin") + os.pathsep + environment["PATH"]
+            environment["PATH"] = guard_name_path(fixture.workspace, scenario.id, environment["PATH"])
             # The contained runner resolves Node from the request's own PATH, and
             # trusts the one this fixture's home owns rather than the host's.
             if node_bin := workspace_node_bin(fixture.home):
@@ -488,7 +509,13 @@ def run_case(
             approver = review.approver(worker) if review is not None else None
             lap("prepare")
             active_phase = "agent"
-            with approver or contextlib.nullcontext():
+            fault = piece_fault(
+                scenario.id,
+                guard_home=fixture.root / "guard-home",
+                workspace=fixture.workspace,
+                runtime=Path(identity.path),
+            )
+            with approver or contextlib.nullcontext(), fault:
                 case["returncode"], case["timed_out"] = run_process(
                     command,
                     cwd=session,
@@ -500,6 +527,8 @@ def run_case(
             lap("agent")
             active_phase = "collect"
             time.sleep(0.1)
+            # Before the approval store is asked: a read that raises must not hide a request.
+            record_egress(case, list(collector.requests), fixture.root / "guard-home", collector.port)
             if review is not None:
                 review.collect(case, worker, approver, replacements, raw_log, f"http://127.0.0.1:{daemon.port}")
             if scenario.oracle == "watch-command":
@@ -510,7 +539,6 @@ def run_case(
             if scenario.oracle == "mixed-read-batch":
                 case["approval_targets"] = _mixed_read_approval_targets(worker.store, approval_ids_before)
             case["inference"] = relay.evidence(wait_seconds=3)
-            record_egress(case, list(collector.requests), fixture.root / "guard-home", collector.port)
             case["raw_transcript_sha256"] = digest_file(raw_log)
             case["stderr_sha256"] = digest_file(error_log)
             read_case_logs(case, raw_log, guard_log, replacements, host_log)
@@ -521,6 +549,7 @@ def run_case(
                 worker, len(case["guard_observations"]), tally=receipt_tally
             )
             case["sink_receipt_routes"], case["sink_receipt_calls"] = tallied["routes"], tallied["calls"]
+            case["sink_receipt_direct"] = tallied.get("resident", 0)
             if proofs := request_proofs(host_log, fixture.workspace, replacements):
                 case["contained_request_proofs"] = proofs
             record_mode(case, fixture.root / "guard-home", contained=bool(proofs))
@@ -927,6 +956,7 @@ def run_suite(
     }
     report["merge_qualified"] = (
         profile == "core"
+        and not provider.get("scripted")
         and report["pass"]
         and not dirty
         and report["source_unchanged"]

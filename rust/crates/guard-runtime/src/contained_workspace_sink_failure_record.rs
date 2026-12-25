@@ -25,6 +25,8 @@ use crate::hook_evidence_writer_op::{
     HOOK_EVIDENCE_WRITER_REQUEST_SCHEMA,
 };
 use guard_command::contained_stage_clock as stage_clock;
+
+use crate::contained_box_facts as box_facts;
 use guard_command::local_supply_chain::Timestamp;
 
 /// How long the sink waits for the resident to take the record.
@@ -85,9 +87,10 @@ pub(super) enum Delivery {
 /// resident did with the record.
 pub(super) fn run_with(
     args: &[String],
-    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+    send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
 ) -> i32 {
     stage_clock::reset();
+    box_facts::reset();
     let signals = super::process::Signals::install();
     let Some(arguments) = Arguments::parse(args) else {
         return print(&Failure::unauthorized(), None);
@@ -127,33 +130,44 @@ pub(super) fn run_with(
             run::forget(&arguments.guard_home, saved);
         }
     }
+    record_failure(&arguments, &mut seen, &failure, send)
+}
+
+/// Record `failure` with the resident, or save it for its writer, then
+/// print it: the exit code.
+pub(super) fn record_failure(
+    arguments: &Arguments,
+    seen: &mut Seen,
+    failure: &Failure,
+    mut send: impl FnMut(&Path, &[u8], Instant) -> Delivery,
+) -> i32 {
     let occurred_at = Timestamp::now_utc().isoformat();
-    name_the_site(&mut seen.diagnosis, &failure);
+    name_the_site(&mut seen.diagnosis, failure);
     seen.failure_id = new_failure_id();
     seen.diagnosis.message_digest = Some(message_digest(failure.digest_text()));
     let state_base = arguments.guard_home.join(STATE_DIRECTORY);
     let deadline = Instant::now() + RECORD_BUDGET;
     let send_body = |seen: &Seen, send: &mut dyn FnMut(&Path, &[u8], Instant) -> Delivery| {
-        request(&arguments, seen, &failure).map_or(Delivery::Unconfirmed, |body| {
+        request(arguments, seen, failure).map_or(Delivery::Unconfirmed, |body| {
             send(&state_base, &body, deadline)
         })
     };
-    let mut delivery = send_body(&seen, &mut send);
+    let mut delivery = send_body(seen, &mut send);
     if delivery == Delivery::Refused {
         // An older resident refuses a diagnosis field it does not know, so a
         // refused record is offered once more without the digest, inside the
         // same budget. An unconfirmed send is not retried: the resident may
         // have queued it, and a second copy would be a second event.
         seen.diagnosis.message_digest = None;
-        delivery = send_body(&seen, &mut send);
+        delivery = send_body(seen, &mut send);
     }
     let recorded = delivery == Delivery::Queued;
     let note = if recorded {
         recording_note(true)
     } else {
-        saved_note(save(&arguments, &seen, &failure, occurred_at))
+        saved_note(save(arguments, seen, failure, occurred_at))
     };
-    print(&failure, Some(note))
+    print(failure, Some(note))
 }
 
 /// Save the record of a run authorized to start, before its command runs,
@@ -163,6 +177,7 @@ pub(super) fn started(arguments: &Arguments, seen: &mut Seen) {
         if let Some(kind) = &seen.kind {
             kind.clone_into(&mut run.kind);
         }
+        run.authorize(crate::contained_denial_collector::now_ms());
         seen.run_saved = run::record(&arguments.guard_home, run);
     }
 }
@@ -183,7 +198,9 @@ fn finished(arguments: &Arguments, seen: &Seen, code: i32, started: Instant, tag
         crate::contained_denial_collector::now_ms(),
         tagged,
     );
-    let record = record.with_stages(stage_clock::snapshot());
+    let record = record
+        .with_stages(stage_clock::snapshot())
+        .with_box_facts(box_facts::snapshot());
     let _ = run::record(&arguments.guard_home, &record);
 }
 

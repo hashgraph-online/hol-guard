@@ -54,6 +54,20 @@ pub(super) fn inert_assignment(name: &str, value: &str) -> bool {
     false
 }
 
+/// Whether `value` leaves `name`, a setting spelled like one that loads code,
+/// nothing to load: the values [`inert_assignment`] knows, any `*PAGER` that is
+/// empty or `cat`, and an editor that is `true` or `:`, which accepts the text
+/// it is handed (`GIT_EDITOR=true git rebase --continue`). It only tells a
+/// command that can be reviewed from one that cannot.
+pub(crate) fn quiet_setting(name: &str, value: &str) -> bool {
+    inert_assignment(name, value)
+        || (name.ends_with("PAGER") && matches!(value, "" | "cat"))
+        || (matches!(
+            name,
+            "EDITOR" | "VISUAL" | "GIT_EDITOR" | "GIT_SEQUENCE_EDITOR"
+        ) && matches!(value, "true" | ":"))
+}
+
 /// An ordinary project setting carries a value the command reads for itself.
 /// The shared screen keeps every family that can redirect what runs — lookup,
 /// loading, configuration, a home, a credential, the trust anchor and the
@@ -341,6 +355,19 @@ pub(crate) fn shown_prefix_setting(name: &str, value: &str, program: &str) -> bo
     shown_setting(name, value)
         || super::search_path::programs(name, value)
             .is_some_and(|programs| super::search_path::admits(&[programs], program))
+}
+
+/// [`shown_setting`] for a value an `export` puts in front of every later
+/// program. The value may also start at `$PWD`, which the shell itself sets,
+/// or be a search path of folders below it, such as `PYTHONPATH=$PWD/src`.
+pub(crate) fn shown_exported_setting(name: &str, value: &str) -> bool {
+    let below = ["$PWD", "${PWD}"]
+        .iter()
+        .find_map(|folder| value.strip_prefix(folder))
+        .filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    shown_setting(name, value)
+        || below.is_some_and(|rest| shown_setting(name, &format!("/folder{rest}")))
+        || super::search_path::below_this_folder(name, value)
 }
 
 /// Whether `unset NAME` leaves every later program, loader and configuration

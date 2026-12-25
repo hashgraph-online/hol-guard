@@ -10,6 +10,8 @@
 //! invariant). Site and session grants join the choices once their grant
 //! targets exist; a choice that cannot run is never shown.
 
+use std::borrow::Cow;
+
 use guard_contracts::{
     provider_id_is_valid, BrowserActionV2, BrowserCardChoiceV1, BrowserCardDetailV1,
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserCardSecretV1, BrowserCardSiteV1,
@@ -18,6 +20,8 @@ use guard_contracts::{
 };
 
 use crate::browser_card_site;
+use crate::browser_permission::grant_phrase;
+use crate::browser_sign_in_state::sign_in_phrase;
 
 const AGENT_MAX_CHARS: usize = 48;
 const FALLBACK_AGENT: &str = "The agent";
@@ -132,12 +136,25 @@ pub(crate) fn verb_phrase(verb: BrowserVerbV1) -> &'static str {
 /// The phrase for one action. A sign-in header tool is typed `CookieRead` and carries the
 /// auth-headers surface (PRD B1). That surface can also come from a schema property name alone,
 /// so the card names both and never drops the cookie warning.
-fn action_phrase(action: &BrowserActionV2) -> &'static str {
+fn action_phrase(request: &BrowserCardRequestV1) -> Cow<'static, str> {
+    if let Some(file) = &request.facts.sign_in_file {
+        return Cow::Borrowed(sign_in_phrase(file.direction));
+    }
+    if !request.facts.permissions.is_empty() {
+        return Cow::Owned(grant_phrase(&request.facts.permissions));
+    }
+    Cow::Borrowed(verb_or_secret_phrase(&request.action))
+}
+
+/// The headline phrase for a tool that reads cookies and sign-in headers.
+pub(crate) const COOKIES_OR_HEADERS: &str = "read cookies or sign-in headers";
+
+fn verb_or_secret_phrase(action: &BrowserActionV2) -> &'static str {
     let headers = action
         .sensitive_surface_flags
         .contains(&BrowserSensitiveSurfaceV1::AuthHeaders);
     if action.verb == BrowserVerbV1::CookieRead && headers {
-        return "read cookies or sign-in headers";
+        return COOKIES_OR_HEADERS;
     }
     if let Some(kind) = action.secret_kind {
         return crate::browser_card_text::secret_phrase(kind);
@@ -185,7 +202,8 @@ pub fn display_name(name: &str) -> Option<String> {
     (!shown.trim().is_empty()).then_some(shown)
 }
 
-fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
+fn detail(request: &BrowserCardRequestV1) -> BrowserCardDetailV1 {
+    let action = &request.action;
     let element = action.element.as_ref();
     let sensitive_element = action.secret_kind.is_some()
         || element.is_some_and(|element| element.is_password || element.is_payment);
@@ -205,6 +223,7 @@ fn detail(action: &BrowserActionV2) -> BrowserCardDetailV1 {
         files: Vec::new(),
         more_files: 0,
         more_strict_files: 0,
+        facts: request.facts.clone(),
     }
 }
 
@@ -287,13 +306,19 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         }
     }
     let (provider_findings, more_provider_findings) = ordered_findings(&request.provider_findings);
+    let phrase = action_phrase(request);
+    // A sign-in file holds more than one site's sign-ins, so the headline names none.
+    let phrase_site = match request.facts.sign_in_file {
+        Some(_) => None,
+        None => site.as_deref(),
+    };
     let if_you_allow = crate::browser_card_text::if_you_allow(
         action.verb,
         action.step_kind,
         action.secret_kind,
         &risk_chips,
         site.as_deref(),
-        action_phrase(action),
+        &phrase,
     );
     let always_allow_label = crate::browser_card_text::always_allow_label(
         action.verb,
@@ -303,7 +328,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         site.as_deref(),
     );
     let card = BrowserCardV1 {
-        headline: headline(&agent, action.verb, action_phrase(action), site.as_deref()),
+        headline: headline(&agent, action.verb, &phrase, phrase_site),
         verb: action.verb,
         site: BrowserCardSiteV1 {
             origin: origin.clone(),
@@ -324,7 +349,7 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
             }),
         },
         profile_line: action.session.profile_mode.into(),
-        detail: detail(action),
+        detail: detail(request),
         risk_chips,
         provider_findings,
         more_provider_findings,
@@ -345,6 +370,12 @@ pub fn browser_card(request: &BrowserCardRequestV1) -> Result<BrowserCardV1, &'s
         always_allow_label,
         user_request: None,
         skips_browser_prompt: false,
+        runs_at: crate::browser_first_party_drivers::first_party_cloud_provider(&action.driver.id)
+            .map(str::to_owned),
+        site_unseen: match action.target.origin {
+            Some(_) => None,
+            None => crate::browser_card_text::site_unseen(action.verb).map(str::to_owned),
+        },
     };
     debug_assert!(card.keeps_approval_invariant());
     Ok(card)

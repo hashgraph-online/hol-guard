@@ -44,6 +44,10 @@ fn credential_pattern(word: &str, cwd: &Path) -> bool {
     if brace_list(word) {
         return true;
     }
+    // Every entry of a lent folder was looked at, and none is private.
+    if crate::contained_box_view::lends(word) {
+        return false;
+    }
     // An absolute pattern under the working directory, as an agent writes
     // with the full workspace path, expands the same entries as its
     // relative spelling. Any other absolute pattern stays unknown.
@@ -304,7 +308,7 @@ fn brace_list(value: &str) -> bool {
         })
 }
 
-fn credential_operand(value: &str, cwd: &Path) -> bool {
+pub(super) fn credential_operand(value: &str, cwd: &Path) -> bool {
     if value.is_empty() || value.starts_with('-') {
         return false;
     }

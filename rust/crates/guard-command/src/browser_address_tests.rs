@@ -71,6 +71,12 @@ fn special_addresses_a_person_must_answer() {
         "about:config",
         "file:///home/user/.ssh/id_rsa",
         "file:///home/user/.aws/credentials",
+        "file:///home/user/.hol-guard/guard.db",
+        "file:///home/user/%2Ehol-guard/config.toml",
+        "file:///home/user/.hol-guard",
+        "file:///home/user/.config/.ai-plugin-scanner-guard/config.toml",
+        "file:///home/user/.ai-plugin-scanner-guard/config.toml",
+        "file:///home/user/.holguard/config.toml",
         "file:///home/user/%2Essh/id_rsa",
         "view-source:file:///home/user/.ssh/id_rsa",
         "https://user:hunter2@shop.example.test/",
@@ -88,6 +94,7 @@ fn ordinary_addresses_stay_routine() {
         "about:blank",
         "file:///home/user/project/dist/index.html",
         "file:///tmp/site/index.html",
+        "file:///home/user/hol-guard/docs/index.html",
         // A script address is a privileged step elsewhere, not this category.
         "javascript:void(0)",
     ] {

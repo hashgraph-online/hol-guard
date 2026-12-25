@@ -90,7 +90,7 @@ fn a_memo_never_answers_for_another_subject() {
     let all = doc["vectors"].as_array().expect("vectors");
     let first = subject_of(&doc, &all[0]);
     let memo = PassMemo::new(&first);
-    assert!(current(Some(&memo), &first).is_ok());
+    assert!(current(Some(&memo), &first, None).is_ok());
     // An equal copy, and one under a different config, evaluate afresh.
     let copy = first.clone();
     assert!(!memo.covers(&copy));
@@ -98,15 +98,18 @@ fn a_memo_never_answers_for_another_subject() {
         .iter()
         .map(|vector| subject_of(&doc, vector))
         .find(|other| {
-            let (Ok(mine), Ok(theirs)) = (evaluate_current(&first), evaluate_current(other)) else {
+            let (Ok(mine), Ok(theirs)) = (
+                evaluate_current(&first, None),
+                evaluate_current(other, None),
+            ) else {
                 return false;
             };
             format!("{mine:?}") != format!("{theirs:?}")
         })
         .expect("a subject with another recommendation");
     assert_eq!(
-        format!("{:?}", current(Some(&memo), &differs).map_err(|_| ())),
-        format!("{:?}", evaluate_current(&differs).map_err(|_| ())),
+        format!("{:?}", current(Some(&memo), &differs, None).map_err(|_| ())),
+        format!("{:?}", evaluate_current(&differs, None).map_err(|_| ())),
     );
 }
 

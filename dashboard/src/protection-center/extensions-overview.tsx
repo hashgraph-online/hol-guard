@@ -43,7 +43,7 @@ import {
   pruneCatalogFilters,
   type CatalogFilterState,
 } from "./model/catalog-filters";
-import type { ProtectionStatusView } from "./model/protection-presentation";
+import { repairNoticeCovers, type ProtectionStatusView } from "./model/protection-presentation";
 import {
   CatalogExtensionRow,
   CatalogFilterEmpty,
@@ -291,7 +291,8 @@ export function ExtensionsOverview(props: {
   const customEmptyOwnsAdd = listView === "custom" && allCustomItems.length === 0;
   const switchOffersAdd = !searching && !customEmptyOwnsAdd;
   const searchOffersAdd = searching && !customEmptyOwnsAdd;
-  const discoveryMessage = [discoveryError, hostDiscoveryError].filter(Boolean).join(" ") || null;
+  // One outage fails both scans with the same sentence, which is worth reading once.
+  const discoveryMessage = [...new Set([discoveryError, hostDiscoveryError])].filter(Boolean).join(" ") || null;
   const retryDiscovery = useCallback(() => setDiscoveryAttempt((attempt) => attempt + 1), []);
   return (
     <div hidden={!props.active} inert={!props.active || undefined}>
@@ -309,10 +310,10 @@ export function ExtensionsOverview(props: {
       />
       <div data-testid="extensions-surface">
       <div className="mt-6">
-        <ProtectionStatusHero
+        {repairNoticeCovers(props.status.status) ? null : <ProtectionStatusHero
           status={props.status}
           onPrimaryAction={props.status.primaryAction === "review-lockdown" ? props.onPrimaryStatusAction : undefined}
-        />
+        />}
         {props.recoveryStatus && !props.healthBroken ? (
           <p role="status" className="mt-3 text-sm font-medium text-emerald-800">{props.recoveryStatus}</p>
         ) : null}

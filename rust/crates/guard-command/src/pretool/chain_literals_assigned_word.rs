@@ -4,6 +4,42 @@
 
 use crate::shell_structure::ShellCommandSubstitution;
 
+#[path = "chain_literals_assigned_label.rs"]
+mod label;
+pub(super) use label::{printed_text, stored_by_joined_option};
+
+/// Whether `word`, spelled with its quotes, holds a parenthesis the shell
+/// reads as its own: the `()` of a function, the `(` of an array or a
+/// subshell. One inside quotes or behind a backslash is text, as in the
+/// filter of `gh api x --jq '(.a)'`. A `$'…'` word ends by rules of its own
+/// and a word whose quote never closes is not one this can read, so a
+/// parenthesis in either counts.
+pub(super) fn bare_paren(word: &str) -> bool {
+    if !word.contains(['(', ')']) {
+        return false;
+    }
+    if word.contains("$'") {
+        return true;
+    }
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for character in word.chars() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '(' | ')' if !double => return true,
+                _ => {}
+            }
+        }
+    }
+    single || double || escaped
+}
+
 /// Whether the expansion at `start` begins a word of its own after a
 /// `printf` whose earlier words are all complete literals, so the value is
 /// never part of the format. A quote still open before it
@@ -35,10 +71,7 @@ pub(super) fn own_word(masked: &[char], begin: usize, start: usize) -> bool {
         words.push(head[index..end].iter().collect::<String>());
         index = end;
     }
-    let words = words
-        .iter()
-        .skip_while(|word| matches!(word.as_str(), "do" | "then" | "else"))
-        .collect::<Vec<_>>();
+    let words = super::display::after_openers(&words);
     words.len() >= 2 && words[0] == "printf"
 }
 
@@ -204,6 +237,17 @@ const RUNS_NEXT: [&str; 17] = [
 /// `job=$(gh run view --jq '.jobs[0].id'); gh run view --job "$job"`, which
 /// cannot leave anything open after it.
 fn opens_arithmetic(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bool {
+    opens_unless(chars, spans, end, |_, _| false)
+}
+
+/// [`opens_arithmetic`], leaving out each character `literal` knows to open
+/// nothing from its place and the character ahead of it.
+fn opens_unless(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    end: usize,
+    literal: impl Fn(usize, Option<char>) -> bool,
+) -> bool {
     let earlier = &chars[..end];
     let closed = |at: usize| {
         spans
@@ -215,6 +259,9 @@ fn opens_arithmetic(chars: &[char], spans: &[ShellCommandSubstitution], end: usi
             return false;
         }
         let previous = at.checked_sub(1).map(|at| earlier[at]);
+        if literal(at, previous) {
+            return false;
+        }
         match character {
             '(' => previous == Some('('),
             '[' => {

@@ -27,6 +27,12 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
+# Run directly, only this folder (or, with -I, nothing here) is on the import path. The root goes
+# last so that the installed wheel stays the package under test.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.append(str(_REPO_ROOT))
+
 try:
     from ci.native_runtime.pi_probe_guard_evidence import (
         FETCH,
@@ -693,6 +699,7 @@ def _start_installed_daemon(
     identity: Any,
     register_workspace_policy: bool = True,
     environment: dict[str, str] | None = None,
+    fast_path: bool = False,
 ) -> Any:
     """Start the installed Guard daemon that the generated extension will use.
 
@@ -700,9 +707,14 @@ def _start_installed_daemon(
     while the daemon starts: publishing the workspace policy starts the native resident from here,
     and that resident, which later decides the agent's hook calls, keeps the environment it was
     started with.
+
+    ``fast_path`` lets the native runtime answer hooks itself, as it does under an installed
+    daemon. A lane whose judge reads the hook worker leaves it off, because such an answer never
+    passes through the worker.
     """
     from ci.guard_daemon_harness import GuardDaemonServer
     from ci.native_runtime.scoped_process_environment import apply_process_environment
+    from ci.native_runtime.served_home import serve_home
     from codex_plugin_scanner.guard.store import GuardStore
 
     store: Any | None = None
@@ -710,6 +722,8 @@ def _start_installed_daemon(
     environment = {**_profile_temporary_environment(home), **(environment or {})} or None
     restore_environment = apply_process_environment(environment)
     try:
+        if fast_path:
+            serve_home(home)
         store = GuardStore(
             guard_home,
             source="default",
@@ -739,6 +753,7 @@ def _start_installed_daemon(
         # own; an installed daemon has its hook worker built long before then.
         daemon.wait_for_hook_worker()
     except BaseException as startup_error:
+        serve_home(None)
         cleanup_failure: BaseException | None = None
         cleanup_unsafe = False
         if daemon is not None:
@@ -807,6 +822,8 @@ def _bounded_daemon_finish(daemon: Any) -> bool:
 
 
 def _cleanup_installed_daemon(daemon: Any) -> None:
+    from ci.native_runtime.served_home import serve_home
+
     stop_timeout: _DaemonCallTimeoutError | None = None
     try:
         try:
@@ -835,6 +852,8 @@ def _cleanup_installed_daemon(daemon: Any) -> None:
         if isinstance(exc, ProbeError):
             raise ProbeCleanupUnsafeError(str(exc)) from exc
         raise ProbeCleanupUnsafeError(f"authenticated Guard daemon cleanup failed: {type(exc).__name__}") from exc
+    finally:
+        serve_home(None)
 
 
 def _native_state_files(guard_home: Path) -> tuple[Path, ...]:

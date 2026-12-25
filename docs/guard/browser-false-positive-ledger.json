@@ -70,7 +70,7 @@
       "reason_code": "native_command_review_required",
       "driver": "unmatched",
       "fix_pr": 10148,
-      "gate_row": "neg-browser-test-run-unlocked-runner-fetch",
+      "gate_row": "browser-test-run-playwright",
       "live_case": "local-browser-test-run"
     },
     {

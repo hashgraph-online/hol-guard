@@ -71,7 +71,7 @@ pub(super) fn evaluation_error_reason(deadline_expired: bool) -> &'static str {
     }
 }
 
-pub(super) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
+pub(crate) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &str) {
     if rank(action) > rank(&result.minimum_action) {
         result.minimum_action = action.to_owned();
         result.policy_action = action.to_owned();
@@ -84,9 +84,7 @@ pub(super) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &st
         result.explicitly_benign = action == "allow";
         result.reason_code = reason.to_owned();
         result.reason = match reason {
-            "native_command_extension_evaluation_failed" => {
-                "HOL Guard could not match this command to the installed extension controls, so it stays blocked. A command that runs a script or another program (such as `bash script.sh`, `env`, `xargs`, `node -e` or a `$(...)` that runs one) cannot be matched. Run the program directly, or use a built-in tool. If an ordinary command keeps getting this, ask the user to run `hol-guard doctor`."
-            }
+            "native_command_extension_evaluation_failed" => UNMATCHED_REASON,
             "native_command_extension_evaluation_timed_out" => TIMED_OUT_REVIEW_REASON,
             "native_command_extension_uncertain" => {
                 "HOL Guard could not rule out a protected action in this command, such as a write to a harness, shell or credential file, or a program, loop or heredoc Guard cannot read ahead of time. Running each step directly, or using a built-in tool for an ordinary file read, usually avoids it."
@@ -103,7 +101,7 @@ pub(super) fn strengthen(result: &mut PreToolResultV1, action: &str, reason: &st
 /// wait and run the same command again rather than rewrite it. The timeout
 /// explanation therefore wins a tie at review, and a stronger floor, such as
 /// an administrator disable, is never reached here.
-pub(super) fn explain_timed_out_review(result: &mut PreToolResultV1, timed_out: bool) {
+pub(crate) fn explain_timed_out_review(result: &mut PreToolResultV1, timed_out: bool) {
     if timed_out && result.minimum_action == "review" {
         result.reason_code = "native_command_extension_evaluation_timed_out".to_owned();
         result.reason = TIMED_OUT_REVIEW_REASON.to_owned();
@@ -130,12 +128,43 @@ pub(super) fn explain_expired_deadline(result: &mut PreToolResultV1, deadline: O
 /// the hook retries it there and the agent is told to run the command again
 /// rather than wait on an approval. Only a plain review changes; a stronger
 /// floor, or a review with a reason of its own, keeps its answer.
-pub(crate) fn explain_expired_proof(result: &mut PreToolResultV1, probe_budget_spent: bool) {
-    let plain_review = matches!(
-        result.reason_code.as_str(),
-        "native_command_extension_review" | "native_command_review_required"
-    );
+///
+/// A file read is such a review only when a search tool's own walk stopped on
+/// the clock, which `search_ran_late` says. A direct read, a search refused
+/// without a walk, and one whose target is itself sensitive were decided on
+/// what was found, and keep the reason that says so.
+pub(crate) fn explain_expired_proof(
+    result: &mut PreToolResultV1,
+    probe_budget_spent: bool,
+    search_ran_late: bool,
+) {
+    let plain_review = match result.reason_code.as_str() {
+        "native_command_extension_review"
+        | "native_command_review_required"
+        | "native_command_redirect_write_review" => true,
+        "native_file_read_review" => search_ran_late && !result.action.sensitive_target,
+        _ => false,
+    };
     explain_timed_out_review(result, plain_review && probe_budget_spent);
+}
+
+/// The block on text Guard could not match stands when a later reading that
+/// would have settled it ran out of time. Such a block is reported as the
+/// timeout it is, so the hook hands it to the daemon's longer budget, where
+/// every check runs again. It stays a block, and one whose message already
+/// names its cause keeps that message.
+pub(crate) fn explain_expired_block(result: &mut PreToolResultV1, probe_budget_spent: bool) {
+    if probe_budget_spent
+        && result.minimum_action == "block"
+        && result.reason_code == "native_command_extension_evaluation_failed"
+        && matches!(
+            result.reason.as_str(),
+            UNMATCHED_REASON | EXPIRED_DEADLINE_REASON
+        )
+    {
+        result.reason_code = "native_command_extension_evaluation_timed_out".to_owned();
+        result.reason = EXPIRED_DEADLINE_REASON.to_owned();
+    }
 }
 
 /// A shell carrying its script under a login, interactive or alias-changing
@@ -359,6 +388,8 @@ pub(super) const STARTUP_SHELL_REASON: &str = "HOL Guard blocked this because th
 /// than deciding for the user. The card keeps Allow once and Always allow.
 pub(crate) const TIMED_OUT_REVIEW_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it has not inspected the command and is asking you instead of deciding for you. This is usually temporary while the machine is busy, and running the same command again in a moment normally clears it. If it keeps happening, run each chained step as its own command, or run `hol-guard doctor`.";
 
+const UNMATCHED_REASON: &str = "HOL Guard could not match this command to the installed extension controls, so it stays blocked. A command that runs a script or another program (such as `bash script.sh`, `env`, `xargs`, `node -e` or a `$(...)` that runs one) cannot be matched. Run the program directly, or use a built-in tool. If an ordinary command keeps getting this, ask the user to run `hol-guard doctor`.";
+
 pub(super) const EXPIRED_DEADLINE_REASON: &str = "HOL Guard ran out of time checking this command against the installed extension controls, so it stays blocked. This is usually temporary while the machine is busy: run the same command again in a moment. If it keeps happening, run each chained step as its own command, or ask the user to run `hol-guard doctor`.";
 
 /// Tell the user how to restore protection when an unhealthy local authority,
@@ -438,61 +469,5 @@ mod startup_shell_tests;
 mod variable_redirect_tests;
 
 #[cfg(test)]
-mod expired_proof_tests {
-    use super::{explain_expired_proof, TIMED_OUT_REVIEW_REASON};
-    use guard_contracts::PreToolResultV1;
-
-    fn review(reason_code: &str, minimum_action: &str) -> PreToolResultV1 {
-        let mut result = crate::pretool::evaluate_pre_tool_envelope(
-            "omp",
-            "PreToolUse",
-            &serde_json::json!({"tool_name":"bash","tool_input":{"command":"git push"}}),
-        );
-        result.minimum_action = minimum_action.into();
-        result.policy_action = minimum_action.into();
-        result.reason_code = reason_code.into();
-        result.reason = "matched rule".into();
-        result
-    }
-
-    #[test]
-    fn a_plain_review_left_by_a_spent_probe_budget_is_reported_as_a_timeout() {
-        for reason in [
-            "native_command_extension_review",
-            "native_command_review_required",
-        ] {
-            let mut result = review(reason, "review");
-            explain_expired_proof(&mut result, true);
-            assert_eq!(
-                result.reason_code,
-                "native_command_extension_evaluation_timed_out"
-            );
-            assert_eq!(result.reason, TIMED_OUT_REVIEW_REASON);
-            assert_eq!(result.minimum_action, "review");
-        }
-    }
-
-    #[test]
-    fn a_review_with_time_left_keeps_its_reason() {
-        let mut result = review("native_command_extension_review", "review");
-        explain_expired_proof(&mut result, false);
-        assert_eq!(result.reason_code, "native_command_extension_review");
-        assert_eq!(result.reason, "matched rule");
-    }
-
-    #[test]
-    fn a_stronger_floor_or_a_reason_of_its_own_is_never_relabelled() {
-        for (reason, action) in [
-            ("native_command_extension_review", "block"),
-            ("native_command_extension_review", "require-reapproval"),
-            ("native_command_permission_disabled", "block"),
-            ("native_git_helper_context_review", "review"),
-            ("native_command_extension_uncertain", "review"),
-        ] {
-            let mut result = review(reason, action);
-            explain_expired_proof(&mut result, true);
-            assert_eq!(result.reason_code, reason, "{reason} at {action}");
-            assert_eq!(result.minimum_action, action);
-        }
-    }
-}
+#[path = "native_command_expired_proof_tests.rs"]
+mod expired_proof_tests;

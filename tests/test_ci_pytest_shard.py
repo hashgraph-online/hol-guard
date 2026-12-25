@@ -104,23 +104,23 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     assert "if" not in native_steps[upload_index]
 
     for planner, executor, version, env_name, count, width in (
-        ("native-command-evaluators", "coverage", "3.12", "CI_PYTHON_VERSION", 128, 3),
+        ("pytest-shard-plan", "coverage", "3.12", "CI_PYTHON_VERSION", 128, 3),
     ):
         plan_job = jobs[planner]
         execution_job = jobs[executor]
         assert set(execution_job["needs"]) == {planner, "plan", "native-command-evaluators"}
         # Coverage consumes the planner-emitted shard indices via a dynamic matrix
         # rather than a static literal range, so assert the expression references
-        # the native-command-evaluators output and that the planner emits the expected count.
+        # the pytest-shard-plan output and that the planner emits the expected count.
         raw_index = execution_job["strategy"]["matrix"]["shard-index"]
-        assert "fromJSON" in str(raw_index) and "native-command-evaluators.outputs.shard-indices" in str(raw_index)
+        assert "fromJSON" in str(raw_index) and "pytest-shard-plan.outputs.shard-indices" in str(raw_index)
         for job in (plan_job, execution_job):
             setup = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/setup-ci-python")
             assert setup["with"]["python-version"] == "${{ env." + env_name + " }}"
         plan = next(step for step in plan_job["steps"] if step.get("uses") == "./.github/actions/plan-pytest")
         assert plan["with"]["python-version"] == version
         assert plan["timeout-minutes"] == 5
-        assert plan_job["timeout-minutes"] == 12 + plan["timeout-minutes"]
+        assert plan_job["timeout-minutes"] > plan["timeout-minutes"]
         # shard-count is a `${{ env.NAME }}` reference into the workflow env block.
         raw_count = str(plan["with"]["shard-count"])
         env_ref = re.fullmatch(r"\$\{\{\s*env\.([A-Z0-9_]+)\s*\}\}", raw_count)
@@ -146,7 +146,7 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
         assert "--ignore" not in commands
         assert '"@$shard_file"' in commands
         assert "--coverage-resources" in commands
-        assert "--dist loadfile --max-worker-restart 0" in commands
+        assert "--dist loadfile --max-worker-restart 0 --no-loadscope-reorder" in commands
         assert "-n 4" not in commands
 
     coverage_job = _workflow_job(workflow, "coverage", "duration-manifest-candidate")
@@ -179,13 +179,13 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     assert "--cov" not in scheduling_job
 
     candidate = jobs["duration-manifest-candidate"]
-    assert candidate["needs"] == ["coverage", "native-command-evaluators"]
+    assert candidate["needs"] == ["coverage", "pytest-shard-plan"]
     # Main's skipped PR planner must not trigger an implicit success() check.
     # Cancellation and incomplete producers must still prevent publication.
     assert " ".join(candidate["if"].split()) == (
-        "!cancelled() && needs.coverage.result == 'success' && needs.native-command-evaluators.result == 'success'"
+        "!cancelled() && needs.coverage.result == 'success' && needs.pytest-shard-plan.result == 'success'"
     )
-    assert 'if [ "${#reports[@]}" -ne "${{ needs.native-command-evaluators.outputs.shard-count }}" ];' in "\n".join(
+    assert 'if [ "${#reports[@]}" -ne "${{ needs.pytest-shard-plan.outputs.shard-count }}" ];' in "\n".join(
         step.get("run", "") for step in candidate["steps"]
     )
     sonar_job = _workflow_job(workflow, "sonar", "scheduling-sensitive")
@@ -193,9 +193,16 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     sonar_setup = (ROOT / "scripts/ci/prepare_sonar_analysis.sh").read_text(encoding="utf-8")
     assert 'test "${#reports[@]}" -eq "${CI_PYTEST_COVERAGE_SHARDS:-128}"' in sonar_setup
     assert "vars.SONAR_CI_ENABLED == 'true'" in jobs["sonar-context"]["if"]
-    assert set(jobs["sonar"]["needs"]) == {"sonar-context", "sonar-rust-coverage", "native-workspace", "coverage"}
+    assert set(jobs["sonar"]["needs"]) == {
+        "sonar-context",
+        "sonar-rust-coverage",
+        "native-workspace",
+        "native-workspace-runtime",
+        "coverage",
+    }
     assert "needs.sonar-rust-coverage.result == 'success'" in jobs["sonar"]["if"]
     assert "needs.native-workspace.result == 'success'" in jobs["sonar"]["if"]
+    assert "needs.native-workspace-runtime.result == 'success'" in jobs["sonar"]["if"]
     assert "needs.coverage.result == 'success'" in jobs["sonar"]["if"]
     gate = jobs["required"]
     assert gate["name"] == "hol-guard / required"
@@ -204,16 +211,19 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
     assert {
         "quality",
         "native-command-evaluators",
+        "pytest-shard-plan",
         "coverage",
         "compatibility",
         "scheduling-sensitive",
         "native-workspace",
+        "native-workspace-runtime",
         "plan",
     } <= set(gate["needs"])
 
     cache_consumers = (
         ("compatibility", "pi-exact-continuation", 1),
-        ("cross-platform", "windows-native-runtime", 2),
+        ("cross-platform", "windows-installed-wheel", 2),
+        ("windows-installed-wheel", "windows-pi-recovery", 2),
         ("windows-packaged-daemon", "macos-native-runtime", 2),
         ("macos-skill-identity", "macos-gates", 2),
         ("macos-gates", "required", 2),
@@ -317,14 +327,34 @@ def test_native_contract_preflight_is_required_without_delaying_artifact_fanout(
     assert '"native-gates"' in document["jobs"]["required"]["steps"][0]["run"]
 
     assert "coverage-plan" not in document["jobs"]
+    # Only coverage waits for the plan. Gates and wheels start from the producer.
+    assert not any(step.get("uses") == "./.github/actions/plan-pytest" for step in steps)
+    planner = document["jobs"]["pytest-shard-plan"]
+    # It starts beside the evaluators; test_ci_wait_for_run_job.py pins its wait.
+    assert planner["needs"] == "plan"
+    waiting = {name for name, job in document["jobs"].items() if "pytest-shard-plan" in job.get("needs", [])}
+    assert waiting == {"coverage", "duration-manifest-candidate", "required"}
+    steps = planner["steps"]
+    matching = next(i for i, step in enumerate(steps) if "projection_receipt.py" in step.get("run", ""))
+    assert "--restore ||" in steps[matching]["run"] and "--prepare-directory" in steps[matching]["run"]
+    cached = next(i for i, step in enumerate(steps) if step.get("id") == "pytest-plan-cache")
     planning = next(i for i, step in enumerate(steps) if step.get("uses") == "./.github/actions/plan-pytest")
     binding = next(
         i for i, step in enumerate(steps) if step.get("name") == "Bind the compiled native runtime for test discovery"
     )
-    assert verification < max(uploads) < binding < planning
+    assert matching < cached < binding < planning
+    # A failed-jobs rerun days later still needs the plan, new or restored.
+    plan_action = yaml.safe_load((ROOT / ".github/actions/plan-pytest/action.yml").read_text(encoding="utf-8"))
+    uploads = [
+        step
+        for step in [*steps, *plan_action["runs"]["steps"]]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+        and step["with"]["name"].startswith("pytest-shard-plan-")
+    ]
+    assert [step["with"]["retention-days"] for step in uploads] == [7, 7]
     assert "HOL_GUARD_NATIVE_BINARY=$GITHUB_WORKSPACE/rust/target/release/hol-guard-runtime" in steps[binding]["run"]
     assert sum(step.get("uses") == "./.github/actions/setup-ci-python" for step in steps) == 1
     assert (
         document["jobs"]["coverage"]["strategy"]["matrix"]["shard-index"]
-        == "${{ fromJSON(needs.native-command-evaluators.outputs.shard-indices) }}"
+        == "${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}"
     )

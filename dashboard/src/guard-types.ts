@@ -282,6 +282,8 @@ export type GuardApprovalRequest = {
   created_at: string;
   resolved_at: string | null;
   action_envelope_json?: GuardActionEnvelope | null;
+  /** The start a held package launch would run, with credentials already masked by Core. */
+  package_start?: { targets: string[]; command: string } | null;
   decision_v2_json?: GuardDecisionV2 | null;
   decision_contract_error?: string;
   action_explanation?: GuardActionExplanationV1 | null;
@@ -506,6 +508,8 @@ export type GuardCloudPairingState = {
   cloud_user_profile?: GuardCloudUserProfile | null;
   workspace_id?: string | null;
   plan_id: string | null;
+  plan_name?: string | null;
+  plan_credits?: string | null;
   dashboard_url: string;
   inbox_url: string;
   fleet_url: string;
@@ -1080,6 +1084,12 @@ export type GuardSettings = {
   approval_browser_immediate_severity: RiskSignalV2Severity;
   /** Browser approvals one session may ask for in ten minutes. Absent while the default applies. */
   browser_ask_cap?: number;
+  /** Stricter browser rules. Absent while the default applies: true for the last one, false for the others. */
+  browser_pinned_drivers_only?: boolean;
+  browser_high_stakes_always_ask?: boolean;
+  browser_relay_required?: boolean;
+  browser_site_bound_passwords?: boolean;
+  browser_own_browser_allowed?: boolean;
   telemetry: boolean;
   sync: boolean;
   receipt_redaction_level: "full" | "partial" | "none";
@@ -1444,6 +1454,34 @@ export type GuardBrowserCardFileV1 = {
   strict?: "secret_shaped" | "outside_workspace";
 };
 
+export type GuardBrowserScriptTouchV1 = "cookies" | "storage" | "request" | "form_submit" | "file_input" | "clipboard";
+
+export type GuardBrowserPermissionV1 =
+  | "camera"
+  | "microphone"
+  | "screen_capture"
+  | "usb"
+  | "serial"
+  | "hid"
+  | "bluetooth"
+  | "location"
+  | "notifications"
+  | "clipboard_read"
+  | "clipboard_write"
+  | "other";
+
+/** What a script, a permission call or a sign-in file names (BPN-T083 to BPN-T085). */
+export type GuardBrowserCallFactsV1 = {
+  /** Present for every script; empty when Core's scan found no name it knows. */
+  script_touches?: GuardBrowserScriptTouchV1[];
+  /** Core named something this dashboard has no word for. */
+  script_unlisted?: boolean;
+  /** Core stored only part of the script, so its scan did not read the rest. */
+  script_partial?: boolean;
+  permissions?: GuardBrowserPermissionV1[];
+  sign_in_file?: { use: "save" | "load"; file?: GuardBrowserCardFileV1; sites?: number };
+};
+
 export type GuardBrowserSecretKindV1 = "password" | "one_time_code" | "payment" | "sign_in_details";
 
 /** A secret the step types or sends. The card names it and never holds it (BPN-T075). */
@@ -1482,6 +1520,8 @@ export type GuardBrowserCardV1 = {
     files?: GuardBrowserCardFileV1[];
     more_files?: number;
     more_strict_files?: number;
+    /** What the call's own arguments name; absent when they name nothing. */
+    facts?: GuardBrowserCallFactsV1;
   };
   risk_chips: GuardBrowserSurfaceV1[];
   provider_findings: GuardBrowserProviderFindingV1[];
@@ -1501,4 +1541,8 @@ export type GuardBrowserCardV1 = {
   user_request?: string | null;
   /** The setup carries a value that turns off the browser's own permission prompt. */
   skips_browser_prompt?: boolean;
+  /** Who runs the browser, when it does not run on this computer. */
+  runs_at?: string | null;
+  /** What Guard cannot see about a step that names no page, in Core's words. */
+  site_unseen?: string | null;
 };

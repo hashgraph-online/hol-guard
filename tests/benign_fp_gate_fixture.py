@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, release_archive, scenario_files
+from ci.gauntlet.backfill_fixtures import CREDENTIAL_CODE_CASE, TYPED_PARAMETER_CASE, release_archive, scenario_files
 from ci.gauntlet.docstring_module_fixture import (
     CACHED_MODULE,
     CACHED_MODULE_PATH,
@@ -51,6 +51,7 @@ from tests.benign_fp_gate_layout import BenignFixture
 from tests.benign_fp_gate_linked_package_repo import write_linked_package_repos
 from tests.benign_fp_gate_linked_sources import build_linked_sources
 from tests.benign_fp_gate_long_lived_clone import write_long_lived_clones
+from tests.benign_fp_gate_named_reads import write_named_read_files
 from tests.benign_fp_gate_org_repos import write_ignore_rule_repos, write_org_repos
 from tests.benign_fp_gate_paths import materialise
 from tests.benign_fp_gate_program_vectors_repo import write_program_vectors_repo
@@ -72,6 +73,7 @@ from tests.benign_fp_gate_projects import (
 from tests.benign_fp_gate_scratch_data import write_scratch_data
 from tests.benign_fp_gate_service_names import write_service_checkouts
 from tests.benign_fp_gate_tmp_scripts import write_tmp_scripts
+from tests.gate_guard_home import gate_guard_home
 
 # Mixed case and digits, joined so the source holds no single literal.
 _LIVE_LOOKING_VALUE = "".join(("Kq7v", "R2mX", "9pL4", "wT8z", "Q1sB", "6nYd"))
@@ -106,7 +108,7 @@ def build_fixture(root: Path) -> BenignFixture:
     nested = parent / "tools" / "nested-repo"
     worktree = projects / "parent-repo-feature"
     gitlink_repo = projects / "gitlink-repo"
-    guard_home = root / "guard-home"
+    guard_home = gate_guard_home(root)
     for directory in (home, guard_home):
         directory.mkdir(parents=True)
     write_home_tree(home)
@@ -151,9 +153,8 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(parent / ".gitignore", "node_modules/\ndashboard/node_modules\n")
     _git(parent, "add", "-A", home=home)
     _git(parent, "commit", "--quiet", "-m", "fixture base", home=home)
-    # Untracked on purpose: the credential-name screen these documents
-    # exercise is only reached for a file the walk cannot prove by its
-    # checkout.
+    # Untracked on purpose: the credential-name screen these documents exercise is only
+    # reached for a file the walk cannot prove by its checkout.
     write_parent_design_tokens(parent)
     _git(parent, "worktree", "add", "--quiet", "-b", "feature", str(worktree), home=home)
     # An existing branch no worktree has checked out, for `git worktree add <path> <branch>`.
@@ -199,16 +200,16 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "tools" / "report.py", "import sys\nprint('since', sys.argv[2])\n")
     # A static page a session loads in a headless browser to check what it renders.
     _write(worktree / "site" / "index.html", "<title>Widgets</title>\n<h1>Widgets 2.0</h1>\n")
+    _write(worktree / "site" / "index-v2.html", "<title>Widgets</title>\n<h1>Widgets 2.1</h1>\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")
     # The application database a session opens with `sqlite3` to read its tables.
     _application_database(worktree / ".tmp" / "app.db")
     # Worktree package borrowing the canonical checkout's installed node_modules through a symlink.
     _node_toolchain(parent / "dashboard")
-    # A second checkout beside the session whose dependencies pnpm installed.
-    # Resolving the launcher the package manager linked is how an agent finds
-    # which binary that project runs, and the shim is a link into the hidden
-    # content store below its `node_modules`.
+    # A second checkout beside the session whose dependencies pnpm installed. An agent resolves the
+    # launcher the package manager linked to find which binary that project runs, and the shim is a
+    # link into the hidden content store below its `node_modules`.
     _pnpm_store_package(home / "codegen-app", "codegen-kit", "2.1.0")
     _write(worktree / "dashboard" / "package.json", (parent / "dashboard" / "package.json").read_text())
     # pnpm's workspace root: `pnpm -w run build` runs the root package's script
@@ -235,8 +236,9 @@ def build_fixture(root: Path) -> BenignFixture:
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
     # The typed-parameter helpers the live Gauntlet prints with `cat`.
-    for relative, data in scenario_files(TYPED_PARAMETER_CASE).items():
-        _write(worktree / relative, data.decode())
+    for case in (TYPED_PARAMETER_CASE, CREDENTIAL_CODE_CASE):
+        for relative, data in scenario_files(case).items():
+            _write(worktree / relative, data.decode())
     # A package whose tests keep an environment fixture, searched through `..`
     # from the package's source folder. It is a checkout of its own, so the
     # shared worktree's whole-tree searches never meet the fixture.
@@ -276,8 +278,9 @@ def build_fixture(root: Path) -> BenignFixture:
     # Untracked linked worktree inside the parent tree, another shape agents leave behind.
     _git(parent, "worktree", "add", "--quiet", "-b", "inner", str(parent / ".worktrees" / "inner"), home=home)
 
-    # Private user-owned temp dir (mode 0700, as mktemp -d creates) with one existing file.
-    private_tmp = Path(tempfile.mkdtemp(prefix="tmp.", dir=_system_tmp())).resolve()
+    # Private user-owned temp dir (mode 0700, as mktemp -d creates) with one existing file. Such a name starts
+    # with 0 after its dot, here and below: random letters could spell a secret file, as in "tmp.env3k9q".
+    private_tmp = Path(tempfile.mkdtemp(prefix="tmp.0", dir=_system_tmp())).resolve()
     _write(private_tmp / "notes.txt", "first draft\n")
     # A file a Git configuration could include: removing it drops a setting.
     _write(private_tmp / "pager-settings.conf", "[pager]\n\tlog = false\n")
@@ -303,6 +306,7 @@ def build_fixture(root: Path) -> BenignFixture:
         postgres_run.mkdir(mode=0o700)
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
             server.bind(str(postgres_run / ".s.PGSQL.5432"))
+    write_named_read_files(Path(f"{private_tmp}-named"))
     # Files a session preserved before resetting its checkout, copied back by glob.
     _write(private_tmp / "preserved" / "src" / "discovery" / "catalog.ts", "export const catalog = [];\n")
     _write(private_tmp / "preserved" / "src" / "discovery" / "rank.ts", "export const rank = 1;\n")
@@ -313,12 +317,11 @@ def build_fixture(root: Path) -> BenignFixture:
     write_tmp_scripts(private_tmp, worktree, home)
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
-    tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"
+    tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.0", dir=_system_tmp())).resolve() / "workspace"
     _git(parent, "worktree", "add", "--quiet", "-b", "tmp-feature", str(tmp_worktree), home=home)
-    user_tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=tempfile.gettempdir())).resolve() / "workspace"
+    user_tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.0", dir=tempfile.gettempdir())).resolve() / "workspace"
     _git(parent, "worktree", "add", "--quiet", "-b", "user-tmp-feature", str(user_tmp_worktree), home=home)
-    # A hidden tool directory inside it, which never takes a dependency link.
-    (user_tmp_worktree / ".cache").mkdir()
+    (user_tmp_worktree / ".cache").mkdir()  # A hidden tool directory, which never takes a dependency link.
     # A linked worktree of the home sibling checkout beside it, freshly added: a package in a subfolder that
     # builds with its own script and nothing installed, a crate, and a plugin manifest in a hidden folder.
     user_tmp_sibling = user_tmp_worktree.parent / "sibling"
@@ -369,7 +372,7 @@ def build_fixture(root: Path) -> BenignFixture:
     write_ignore_rule_repos(home)
     build_linked_sources(home, _git)
     # A non-repository parent under /tmp whose repository has a linked worktree beside the parent.
-    tmp_org = Path(tempfile.mkdtemp(prefix="org.", dir=_system_tmp())).resolve() / "org"
+    tmp_org = Path(tempfile.mkdtemp(prefix="org.0", dir=_system_tmp())).resolve() / "org"
     (tmp_org / "app").mkdir(parents=True)
     _git(tmp_org / "app", "init", "--quiet", "--initial-branch=main", home=home)
     _write(tmp_org / "app" / "README.md", "# app\n")

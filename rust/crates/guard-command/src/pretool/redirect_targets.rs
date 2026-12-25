@@ -59,6 +59,32 @@ pub(super) fn plan_note_beside_directory_makes(
             .all(|target| plan_note_output_target(target, context))
 }
 
+/// Whether every target is a file in a private temporary folder that is there
+/// already, or that is still missing, and the chain can put no link on the
+/// way to one: `mkdir -p /tmp/run && echo hi > /tmp/run/a.txt`.
+///
+/// `mkdir` only makes real directories. `cp` stays out, since a copied tree
+/// may hold links. Every step still needs its own proof.
+pub(super) fn files_in_made_folders(
+    model: &crate::CanonicalCommandV1,
+    targets: &[String],
+    context: PathContext<'_>,
+) -> bool {
+    use crate::pretool::chain_temporary::{plain_chain, temporary_file_target};
+    use crate::pretool::safe_writes::temporary_directories::new_temporary_file;
+    !targets.is_empty()
+        && plain_chain(model, &["mkdir"])
+        && !model
+            .segments
+            .iter()
+            .any(|segment| segment.executable.as_deref() == Some("cp"))
+        && targets.iter().all(|target| {
+            new_temporary_file(target, context)
+                || (bounded_write(target, context)
+                    && temporary_file_target(target, context.home_dir, context.cwd))
+        })
+}
+
 pub(super) fn safe_output_target(target: &str, context: PathContext<'_>) -> bool {
     // NTFS reads any later colon as a stream name, and `C:name` is relative
     // to that drive's own directory. The only colon a Windows target may
@@ -141,16 +167,10 @@ pub(super) fn safe_output_target(target: &str, context: PathContext<'_>) -> bool
                 .strip_prefix(base)
                 .is_ok_and(|rest| no_symlink_components(base, rest));
         }
-        // Git Bash's `/tmp` is the profile's `AppData\Local\Temp`, which an
-        // agent may also spell as a drive path. The temporary file proof
-        // locates that folder from the canonical home and refuses links,
-        // hidden parts and credential-shaped names.
-        #[cfg(windows)]
-        if crate::pretool::chain_temporary::temporary_file_target(
-            target,
-            context.home_dir,
-            context.cwd,
-        ) {
+        // Git Bash's `/tmp` and a Mac's `$TMPDIR` are the user's own folders
+        // elsewhere. The proofs refuse links, hidden and credential names.
+        #[cfg(any(windows, target_os = "macos"))]
+        if super::redirect_private_temporary::allowed(target, context) {
             return true;
         }
         if let Some(cwd) = cwd.filter(|cwd| path.starts_with(cwd)) {
@@ -379,7 +399,7 @@ pub(super) fn bounded_write(target: &str, context: PathContext<'_>) -> bool {
 }
 
 /// Writing through an existing symlink could reach any file the user owns.
-fn no_symlink_components(base: &std::path::Path, relative: &std::path::Path) -> bool {
+pub(super) fn no_symlink_components(base: &std::path::Path, relative: &std::path::Path) -> bool {
     let mut current = base.to_path_buf();
     for component in relative.components() {
         current.push(component);

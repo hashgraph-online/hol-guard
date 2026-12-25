@@ -1,5 +1,7 @@
 use super::*;
-use crate::container_owner::{inspect, labelled, owns_all, owns_all_as, parse_answer};
+#[cfg(unix)]
+use crate::container_owner::{inspect, owns_all_as};
+use crate::container_owner::{labelled, owns_all, parse_answer};
 use crate::container_policy::SESSION_LABEL;
 use crate::request::parse_head;
 

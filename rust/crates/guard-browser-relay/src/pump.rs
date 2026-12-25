@@ -151,7 +151,10 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
+    /// Every message leaves at once. Otherwise the system holds a small one, such as a reply sent
+    /// right after an event, until the peer acknowledges the last: about 40 ms on each command.
     pub(crate) fn new(stream: TcpStream, masked: bool) -> Self {
+        let _ = stream.set_nodelay(true);
         Self {
             stream: Arc::new(Mutex::new(stream)),
             masked,
@@ -291,7 +294,10 @@ fn client_loop(
                             // moved. A command whose site changed is held, not sent to the new page.
                             let still = {
                                 let mut tracker = lock(tracker);
-                                let same = facts(&command, &tracker).site == command_facts.site;
+                                let now = facts(&command, &tracker);
+                                let same = now.site == command_facts.site
+                                    && now.moving == command_facts.moving
+                                    && now.error_page == command_facts.error_page;
                                 if same {
                                     note_forwarded(&command, &mut tracker);
                                 }

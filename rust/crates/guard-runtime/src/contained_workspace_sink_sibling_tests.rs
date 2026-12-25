@@ -69,6 +69,34 @@ fn a_script_in_a_sibling_repository_runs_from_its_root() {
     }
 }
 
+/// The hook searches and notes `box_root`, and the launch runs in what
+/// `sibling_root` answers or in the call's folder. From a folder below the
+/// workspace's root both must name one folder.
+#[test]
+fn hook_and_launch_root_the_box_in_the_same_folder_from_a_subfolder() {
+    let (_fixture, root) = fixture();
+    let (home, projects) = (root.join("home"), root.join("home/projects"));
+    let cwd = projects.join("app/scripts");
+    fs::create_dir_all(&cwd).unwrap();
+    let at = cwd.to_str().unwrap();
+    let report = projects.join("report");
+    for command in [
+        "python3 job.py".to_owned(),
+        "cd .. && python3 scripts/job.py".to_owned(),
+        format!("python3 {}/scripts/report.py", report.display()),
+        format!("cd {}/scripts && python3 report.py", report.display()),
+        format!(
+            "cd {} && python3 - <<'EOF'\nprint(1)\nEOF",
+            report.display()
+        ),
+        format!("cd {}/scripts; ./job.sh > job.log", report.display()),
+    ] {
+        let launch = sibling_root(&command, at, &home).unwrap_or_else(|| cwd.clone());
+        let hook = guard_command::contained_box_fit::box_root(&command, &cwd, &home);
+        assert_eq!(launch, hook, "{command}");
+    }
+}
+
 #[test]
 fn a_cd_below_a_sibling_root_runs_from_that_root() {
     let (_fixture, root) = fixture();
@@ -99,5 +127,52 @@ fn a_cd_below_a_sibling_root_runs_from_that_root() {
         "cd ../plain && npm test".to_owned(),
     ] {
         assert_eq!(sibling_root(&command, workspace, &home), None, "{command}");
+    }
+}
+
+/// From a folder that only holds projects, the launch starts in the project
+/// the command enters, at its root and below it, and stays in the session's
+/// folder for a command that names a neighbor.
+#[test]
+fn a_project_in_a_folder_of_projects_roots_the_launch() {
+    let (_fixture, root) = fixture();
+    let (home, projects) = (root.join("home"), root.join("home/projects"));
+    let (report, workspace) = (projects.join("report"), projects.to_str().unwrap());
+    let web = report.join("packages/web");
+    for (command, neighbor) in [
+        (
+            format!("cd {} && ./run.sh | sort", web.display()),
+            "../../../app/package.json",
+        ),
+        (
+            format!(
+                "cd {} && python3 - <<'EOF'\nprint(1)\nEOF",
+                report.display()
+            ),
+            "../app/package.json",
+        ),
+    ] {
+        let found = sibling_root(&command, workspace, &home);
+        assert_eq!(found.as_ref(), Some(&report), "{command}");
+        let judged = guard_command::contained_box_fit::box_root(&command, &projects, &home);
+        assert_eq!(judged, report, "{command}");
+        // Spelled from the session folder, the launch runs the same text.
+        let short = command.replace(&format!("{workspace}/"), "");
+        let context = guard_command::pretool::PathContext {
+            home_dir: home.to_str(),
+            cwd: Some(workspace),
+            ..Default::default()
+        };
+        assert_eq!(
+            guard_command::pretool::generic::contained_target(&short, context).as_ref(),
+            Some(&command)
+        );
+        let full = projects.join("app/package.json");
+        for named in [neighbor, full.to_str().unwrap()] {
+            let text = format!("{command}\ncat {named}");
+            assert_eq!(sibling_root(&text, workspace, &home), None, "{text}");
+            let judged = guard_command::contained_box_fit::box_root(&text, &projects, &home);
+            assert_eq!(judged, projects, "{text}");
+        }
     }
 }

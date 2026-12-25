@@ -5,7 +5,8 @@
 //! entry (`contained-entry-v1.json`), the egress broker
 //! (`egress-broker-v1.json`) and the undo journal. `on` checks every piece
 //! first, changes the two gates, reads each back, and on any failed check
-//! leaves the harness with every piece off and names the check. `off` returns
+//! leaves the harness as if it had never been turned on and names the check:
+//! every piece off, or contained entry alone where that is the default. `off` returns
 //! the harness to Protected behavior: contained entry off (with the decline
 //! `sandbox entry off` records) and the broker off for it. The journal has no
 //! switch of its own; it applies to every contained run.
@@ -37,7 +38,7 @@ const USAGE: &str = "usage: hol-guard sandbox {on,off,status} [-h] [--guard-home
 const HELP: &str = "\n\nTurn the silent sandbox on or off for a harness, or show where it stands.\n\n\
 actions:\n\
   on       turn contained entry and the egress broker on for each --harness, after checking \
-each piece. If a check fails nothing stays on for that harness and the failed check is named\n\
+each piece. If a check fails that harness goes back to its default and the failed check is named\n\
   off      turn both off for each --harness, or for every harness when none is named\n\
   status   per harness: which pieces are on, the rung, and the next thing that stops the next rung\n\n\
 options:\n\
@@ -58,11 +59,6 @@ pub(crate) struct Options {
     pub(crate) guard_home: PathBuf,
     pub(crate) harnesses: BTreeSet<String>,
     pub(crate) json: bool,
-}
-
-/// What this host offers the sandbox.
-pub(crate) struct Host {
-    pub(crate) box_available: bool,
 }
 
 /// The piece a check belongs to, named in a refusal.
@@ -108,12 +104,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
             let _ = out.write_all(format!("{USAGE}{HELP}").as_bytes());
             0
         }
-        Ok(Some(options)) => {
-            let host = Host {
-                box_available: guard_command::pretool::workspace_sandbox_available(),
-            };
-            execute(&options, &host, &mut out, &mut err)
-        }
+        Ok(Some(options)) => execute(&options, &Host::here(), &mut out, &mut err),
         Err(message) => {
             let _ = writeln!(err, "{USAGE}");
             let _ = writeln!(err, "hol-guard sandbox: error: {message}");
@@ -242,7 +233,7 @@ pub(crate) fn execute(
                     let failures = [Failure {
                         piece,
                         harness: None,
-                        off: false,
+                        left: Left::PieceOn,
                     }];
                     report_failures(options, out, err, "error", &[], &failures);
                     1
@@ -274,15 +265,15 @@ pub(crate) fn execute(
                         }
                         // Read it back: a gate that could not be rewritten is
                         // not off, and the rung is only reset once it is.
-                        let off = broker::enabled(home, harness).is_none()
-                            && !contained_entry::enabled(Some(home), harness);
-                        if off {
-                            record_rung(home, harness, 0);
+                        let left = Left::read(home, harness);
+                        if left != Left::PieceOn {
+                            let row = status_row(home, host, harness);
+                            record_rung(home, harness, row["rung"].as_u64().unwrap_or(0));
                         }
                         failures.push(Failure {
                             piece,
                             harness: Some(harness.clone()),
-                            off,
+                            left,
                         });
                     }
                 }
@@ -315,10 +306,7 @@ fn note_rung_change(home: &Path, harness: &str, rung: u64) {
 /// the box self-check passing lifts a harness that was switched on, and a
 /// failing one drops it. Best effort, run when a metrics report is read.
 pub(crate) fn note_rungs(home: &Path) {
-    let host = Host {
-        box_available: guard_command::pretool::workspace_sandbox_available(),
-    };
-    note_rungs_for(home, &host);
+    note_rungs_for(home, &Host::here());
 }
 
 fn note_rungs_for(home: &Path, host: &Host) {
@@ -371,6 +359,7 @@ fn status_row(home: &Path, host: &Host, harness: &str) -> Value {
         "broker": broker_on,
         "journal": if journal_ready(home) { "ready" } else { "created on the first contained run" },
         "box_available": host.box_available,
+        "box_outage": host.outage.map(|outage| json!({"code": outage.code, "message": outage.sentence})),
         "self_check": self_check,
         "mode": label.as_ref().map_or("unsupported", |label| enforcement_mode::mode_text(label.mode)),
         "reasons": reasons,
@@ -415,19 +404,20 @@ fn write_text(out: &mut dyn Write, rows: &[Value]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// One refused check: the piece, the harness it was for, and whether every
-/// piece is read back as off for it.
+/// One refused check: the piece, the harness it was for, and what is read
+/// back for it afterwards.
 struct Failure {
     piece: Piece,
     harness: Option<String>,
-    off: bool,
+    left: Left,
 }
 
 fn failure_json(failure: &Failure) -> Value {
     json!({
         "failed_check": failure.piece.code(),
         "harness": failure.harness,
-        "every_piece_off": failure.off,
+        "every_piece_off": failure.left == Left::Off,
+        "back_to_default": failure.left == Left::Default,
     })
 }
 
@@ -455,9 +445,12 @@ fn report_failures(
         let _ = write_text(out, rows);
     }
     for failure in failures {
-        let left = match (status == "refused", failure.off) {
-            (true, true) => " Nothing is on for that harness.",
-            (true, false) => " A piece could not be switched off; run `hol-guard sandbox off`.",
+        let left = match (status == "refused", failure.left) {
+            (true, Left::Off) => " Nothing is on for that harness.",
+            (true, Left::Default) => " That harness keeps its default: contained entry on.",
+            (true, Left::PieceOn) => {
+                " A piece could not be switched off; run `hol-guard sandbox off`."
+            }
             _ => "",
         };
         let _ = writeln!(
@@ -469,8 +462,13 @@ fn report_failures(
     }
 }
 
+#[path = "sandbox_switch_host.rs"]
+mod host;
+pub(crate) use host::Host;
+
 #[path = "sandbox_switch_gates.rs"]
 mod gates;
+use gates::Left;
 
 #[path = "sandbox_switch_next.rs"]
 mod next;

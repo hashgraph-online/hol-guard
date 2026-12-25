@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
+from scripts.ci import source_ids
 from tests.support.ci_workflow import composite_action_steps, load_ci_workflow
 
 MISS = "steps.evaluator-cache.outputs.cache-hit != 'true'"
@@ -65,7 +67,7 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
             "Install content-addressed compiler cache",
             "Build native command evaluators once for pytest shards",
         }:
-            assert step["if"] == MISS
+            assert step["if"] == f"{MISS} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
     stage = next(step for step in steps if step.get("name") == "Stage native build trust bindings")
     binaries = next(step for step in steps if step.get("name") == "Require both executable native evaluators")
     verify = next(
@@ -82,6 +84,13 @@ def test_linux_cache_skips_only_compilation_and_always_verifies_current_sources(
     build = next(step for step in steps if step.get("name") == "Build native command evaluators once for pytest shards")
     timings = next(step for step in steps if step.get("name") == "Retain native compilation timings")
     assert build["run"].splitlines()[0].endswith(" --timings")
+    # Only an ordinary pull request, which never saves its build, may start from
+    # main's compiler state. main and the release PR keep the cached compiler.
+    assert build["env"]["RUSTC_WORKSPACE_WRAPPER"] == "sccache"
+    fast = next(step for step in steps if step.get("uses") == "./.github/actions/fast-native-runtime")
+    assert fast["if"] == f"{MISS} && env.HOL_GUARD_CI_FAST_NATIVE == 'true'"
+    assert fast["with"]["evaluators"] == "true"
+    assert "save-state" not in fast["with"]
     assert timings["if"] == f"always() && {MISS}"
     assert timings["with"] == {
         "name": "native-compilation-timings-linux",
@@ -120,12 +129,20 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
     for required in (
         "CARGO_PROFILE_RELEASE_LTO",
         "CARGO_PROFILE_RELEASE_CODEGEN_UNITS",
+        "outputs.sources",
+    ):
+        assert required in key
+    assert "scripts.ci.source_ids " in identify["run"]
+    for source in (
+        "'rust/**'",
         "'.cargo/**'",
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
+        "'scripts/ci/source_ids.py'",
+        "'scripts/ci/source_workers.py'",
     ):
-        assert required in key
-    assert ".github/workflows/ci.yml" not in key
+        assert source in identify["run"]
+    assert ".github/workflows/ci.yml" not in key + identify["run"]
     assert "restore-keys" not in restore["with"]
 
     build = next(step for step in steps if step.get("name", "").startswith("Build the "))
@@ -137,7 +154,9 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
         "-p hol-guard-runtime --bin hol-guard-runtime --timings"
     )
     assert build["run"].splitlines()[-1] == command
-    assert build["if"] == miss
+    assert build["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
+    fast = next(step for step in steps if step.get("uses") == "./.github/actions/fast-native-runtime")
+    assert fast["if"] == f"{miss} && env.HOL_GUARD_CI_FAST_NATIVE == 'true'"
     assert "if" not in upload  # Runtime delivery remains mandatory even on exact cache hits.
     assert upload["with"]["if-no-files-found"] == "error"
     assert not any(step.get("continue-on-error", False) for step in (build, upload, timings))
@@ -151,6 +170,68 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
         "overwrite": True,
     }
     assert steps.index(restore) < steps.index(build) < steps.index(upload) < steps.index(timings)
+
+    # The exact key has one retained source scope and one immutable step output.
+    assert "--snapshot" in identify["run"]
+    assert "'src/codex_plugin_scanner/guard/schemas/**'" in identify["run"]
+    pre_restore_name = "Verify native source identity before cache restore"
+    pre_restore = next(step for step in steps if step.get("name") == pre_restore_name)
+    pre_build_name = "Verify native source identity before optimized build"
+    pre_build = next(step for step in steps if step.get("name") == pre_build_name)
+    post_name = "Verify native source identity before cache save and artifact upload"
+    post = next(step for step in steps if step.get("name") == post_name)
+    save = next(step for step in steps if step.get("uses", "").startswith("actions/cache/save@"))
+    assert steps.index(identify) < steps.index(pre_restore) < steps.index(restore)
+    assert steps.index(pre_build) < steps.index(build) < steps.index(post) < steps.index(save) < steps.index(upload)
+    assert pre_build["if"] == build["if"]
+    assert "if" not in pre_restore and "if" not in post
+    for step in (pre_restore, pre_build, post):
+        assert step["env"]["SOURCE_DIGEST"] == "${{ steps.runtime-platform.outputs.sources }}"
+        assert "--verify-snapshot" in step["run"] and "--expected-digest" in step["run"]
+        assert not step.get("continue-on-error", False)
+    assert restore["if"] == "steps.runtime-platform.outputs.sources-reusable == 'true'"
+    assert save["if"].startswith("steps.runtime-platform.outputs.sources-reusable == 'true' && ")
+    assert fast["with"]["source-snapshot"] == "${{ runner.temp }}/native-runtime-source.json"
+    assert fast["with"]["source-digest"] == "${{ steps.runtime-platform.outputs.sources }}"
+
+
+def test_each_embedded_bash_schema_changes_the_macos_exact_key(tmp_path: Path) -> None:
+    steps = composite_action_steps("ci-job-macos-native-runtime")
+    identify = next(step for step in steps if step.get("id") == "runtime-platform")
+    patterns = re.findall(r"'([^']+)'", identify["run"])
+    names = ("native_bash_operations_v1.sql", "native_bash_reviews_v1.sql", "native_bash_invocations_v1.sql")
+    schemas = tmp_path / "src/codex_plugin_scanner/guard/schemas"
+    schemas.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    for name in names:
+        (schemas / name).write_bytes(b"original")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    baseline, reusable = source_ids.exact_identity(tmp_path, patterns)
+    assert reusable
+    for name in names:
+        path = schemas / name
+        path.write_bytes(b"changed")
+        digest, reusable = source_ids.exact_identity(tmp_path, patterns)
+        assert reusable and digest != baseline, name
+        path.write_bytes(b"original")
+        assert source_ids.exact_identity(tmp_path, patterns) == (baseline, True)
+
+
+def test_fast_native_rechecks_exact_scope_after_final_source_staging() -> None:
+    steps = composite_action_steps("fast-native-runtime")
+    verify_name = "Verify native source identity after final trust and toolchain staging"
+    verify = next(step for step in steps if step.get("name") == verify_name)
+    stage = next(step for step in steps if step.get("name") == "Stage trust bindings and choose the compiler state")
+    toolchain = next(step for step in steps if step.get("name") == "Install pinned Rust toolchain")
+    build = next(step for step in steps if step.get("name") == "Build from the saved compiler state")
+    darwin_tools = next(step for step in steps if step.get("name") == "Install what compiles for macOS")
+    assert steps.index(stage) < steps.index(toolchain) < steps.index(darwin_tools) < steps.index(verify)
+    assert steps.index(verify) < steps.index(build)
+    assert verify["if"] == "inputs.source-snapshot != ''"
+    assert verify["env"]["SOURCE_SNAPSHOT"] == "${{ inputs.source-snapshot }}"
+    assert verify["env"]["SOURCE_DIGEST"] == "${{ inputs.source-digest }}"
+    assert "--verify-snapshot" in verify["run"] and "--expected-digest" in verify["run"]
+    assert not verify.get("continue-on-error", False)
 
 
 def test_native_offline_previous_caches_pinned_artifacts_and_verifies_executables() -> None:

@@ -783,8 +783,15 @@ fn outside_environment_withheld(patterns: &[Regex]) -> impl Fn(&Path) -> bool + 
     }
 }
 
-fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
-    let launch = parse(arguments)?;
+/// Runs a parsed launch and returns what it printed. A workspace-contained
+/// run publishes its changes into `launch.workspace`; with `refuse_withheld`
+/// one that left a withheld name publishes nothing and is an error.
+fn capture(
+    launch: &Launch,
+    refuse_withheld: bool,
+    started: &std::cell::Cell<bool>,
+    refused: &std::cell::Cell<bool>,
+) -> Result<guard_contained_process::CapturedOutput, RestrictedPytestError> {
     let patterns: Vec<Regex> = guard_command::credential_patterns::patterns()
         .iter()
         .map(|pattern| Regex::new(pattern))
@@ -912,43 +919,51 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
                 guard_contained_process::WorkspaceWrites {
                     max_entries: MAX_ENTRIES,
                     max_bytes: MAX_BYTES,
+                    refuse_withheld,
                 },
             ),
             // A workspace Python run starts the all-users interpreter, which
             // needs the libraries installed beside it.
             executable_in_place: !launch.node,
         });
-    let output = guard_contained_process::run_readonly_snapshot(
-        guard_contained_process::ReadonlySnapshotRun {
-            workspace: &launch.workspace,
-            cwd: &launch.cwd,
-            executable: &launch.executable,
-            arguments: &launch.arguments,
-            environment: &environment,
-            withhold: &withhold,
-            max_entries,
-            max_bytes,
-            output_cap: OUTPUT_CAP,
-            deadline: Instant::now() + launch.timeout,
-            cancel: &cancel,
-            job_limits: guard_runtime_windows_process::ResourceLimits {
-                cpu_user_seconds: Some(launch.timeout.as_secs()),
-                committed_memory_bytes: Some(4 * 1024 * 1024 * 1024),
-                active_processes: Some(32),
-            },
-            build,
-            stage_executable: launch.node,
-            staged_environment: outside,
-            git_metadata,
-            winsock: winsock(&launch.executable),
+    // Only the box layer can drop a run that the preload ended.
+    let preload = refuse_withheld.then(|| box_run::preload(launch)).flatten();
+    let run = guard_contained_process::ReadonlySnapshotRun {
+        workspace: &launch.workspace,
+        cwd: &launch.cwd,
+        executable: &launch.executable,
+        arguments: &launch.arguments,
+        environment: &environment,
+        withhold: &withhold,
+        max_entries,
+        max_bytes,
+        output_cap: OUTPUT_CAP,
+        deadline: Instant::now() + launch.timeout,
+        cancel: &cancel,
+        job_limits: guard_runtime_windows_process::ResourceLimits {
+            cpu_user_seconds: Some(launch.timeout.as_secs()),
+            committed_memory_bytes: Some(4 * 1024 * 1024 * 1024),
+            active_processes: Some(32),
         },
-    )
-    .map_err(|failure| {
+        build,
+        stage_executable: launch.node,
+        staged_environment: outside,
+        git_metadata,
+        winsock: winsock(&launch.executable),
+        node_preload: preload.map(|text| guard_contained_process::NodePreload { text, refused }),
+    };
+    guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
         error(
             UNAVAILABLE,
             &format!("Protected evaluation could not run; execution was not completed: {failure}"),
         )
-    })?;
+    })
+}
+
+fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
+    let launch = parse(arguments)?;
+    let unset = || std::cell::Cell::new(false);
+    let output = capture(&launch, false, &unset(), &unset())?;
     let _ = std::io::stdout().write_all(&output.stdout);
     let _ = std::io::stderr().write_all(&output.stderr);
     if output.output_limited {
@@ -980,6 +995,8 @@ pub(crate) fn main(arguments: &[String]) -> i32 {
     }
 }
 
+#[path = "windows_readonly_box.rs"]
+pub(crate) mod box_run;
 #[path = "windows_readonly_bun.rs"]
 mod bun;
 #[path = "windows_readonly_cargo.rs"]

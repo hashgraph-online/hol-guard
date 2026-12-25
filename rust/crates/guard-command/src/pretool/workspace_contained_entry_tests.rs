@@ -1,27 +1,44 @@
 use super::ENTRY_REASON_TEXT;
-use crate::contained_entry::{write, Gate};
+use crate::contained_entry::write;
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use guard_contracts::PreToolResultV1;
 use std::path::{Path, PathBuf};
 
 const REVIEW: &str = "native_command_review_required";
 
-fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
+pub(crate) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-entry-home-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    if !harnesses.is_empty() {
-        let gate = Gate::new(harnesses.iter().map(|name| (*name).to_owned()).collect()).unwrap();
-        write(&root, &gate).unwrap();
-    }
+    // Off is the user's recorded choice: a missing file is the default.
+    write(
+        &root,
+        &crate::contained_entry_tests_support::only(harnesses),
+    )
+    .unwrap();
     root
 }
 
-fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
+pub(in crate::pretool) fn decide(
+    harness: &str,
+    command: &str,
+    cwd: &Path,
+    home: &Path,
+) -> PreToolResultV1 {
+    decide_for(harness, command, cwd, home, "/Users/nobody")
+}
+
+fn decide_for(
+    harness: &str,
+    command: &str,
+    cwd: &Path,
+    home: &Path,
+    user_home: &str,
+) -> PreToolResultV1 {
     let controls = controls();
     let context = crate::pretool::PathContext {
         guard_home: home.to_str(),
-        ..crate::pretool::PathContext::for_session(Some("/Users/nobody"), cwd.to_str(), None)
+        ..crate::pretool::PathContext::for_session(Some(user_home), cwd.to_str(), None)
     };
     crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
         harness,
@@ -38,24 +55,56 @@ fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResul
 /// command's shape: a path outside the workspace, a search past ignore
 /// rules. Inside the sandbox each one either works or fails with an
 /// ordinary error.
-const UNPROVEN: [&str; 12] = [
-    "python3 ../shared/tool.py",
+pub(super) const UNPROVEN: [&str; 12] = [
+    "rg --no-ignore kept docs",
     "rg --no-ignore TODO",
     "rg --no-ignore -n retry-window-marker client generated",
+    "rg --no-ignore-vcs TODO src",
     "xargs wc -l < notes/sources.txt",
-    "xargs cat < notes/sources.txt",
+    "rg --no-ignore kept; wc -l datasets/run-1/summary.csv",
+    "rg --no-ignore kept; cp notes/plan.md shared-drop/plan.md",
+    "rg --no-ignore kept; make -C lib",
+    "rg --no-ignore kept; cp out.json other/",
+    "rg --no-ignore kept; find . -name '*.py'",
+    "rg --no-ignore kept; tar -czf backup.tgz src",
+    "rg --no-ignore kept; python3 tool.py data.csv",
+];
+
+/// Commands that read or write outside the workspace. Turning entry on must
+/// not hand Guard's own stop to the sandbox.
+const OUTSIDE: [&str; 11] = [
+    "python3 ../shared/tool.py",
     "wc -l ~/datasets/run-1/summary.csv",
     "cp notes/plan.md ../shared-drop/plan.md",
+    "cp out.json ../mirror.git/drop/",
     "make -C ../lib",
     "cp out.json ../other/",
     "find .. -name '*.py'",
     "tar -czf ../backup.tgz .",
     "python3 tool.py ~/data.csv",
+    "node ../shared/tool.js",
+    "cd sub && python3 ../../shared/tool.py",
 ];
+
+#[test]
+fn a_path_outside_the_workspace_keeps_the_decision_it_has_with_entry_off() {
+    let ws = workspace("entry-outside", true);
+    std::fs::create_dir_all(ws.join("sub")).unwrap();
+    let off = guard_home("outside-off", &[]);
+    let on = guard_home("outside-on", &["omp"]);
+    for command in OUTSIDE {
+        let before = decide("omp", command, &ws, &off);
+        let after = decide("omp", command, &ws, &on);
+        assert_eq!(before.minimum_action, "review", "{command}");
+        assert_eq!(after.minimum_action, before.minimum_action, "{command}");
+        assert_eq!(after.reason_code, before.reason_code, "{command}");
+    }
+}
 
 #[test]
 fn an_unproven_command_runs_contained_only_once_the_user_turns_entry_on() {
     let ws = workspace("entry-on", true);
+    std::fs::write(ws.join("tool.py"), "print(1)\n").unwrap();
     let off = guard_home("off", &[]);
     let on = guard_home("on", &["omp"]);
     for command in UNPROVEN {
@@ -70,6 +119,20 @@ fn an_unproven_command_runs_contained_only_once_the_user_turns_entry_on() {
         assert_eq!(after.reason_code, CONTAINED, "{command}");
         assert_eq!(after.minimum_action, "sandbox-required", "{command}");
         assert_eq!(after.reason, ENTRY_REASON_TEXT, "{command}");
+    }
+}
+
+#[test]
+fn a_browser_driver_command_keeps_its_review_for_the_browser_rules() {
+    let ws = workspace("entry-browser-driver", true);
+    let on = guard_home("on-browser-driver", &["omp"]);
+    for command in [
+        "playwright-cli open http://127.0.0.1:3000",
+        "playwright-cli state-save auth.json",
+        "agent-browser connect 9222",
+    ] {
+        let result = decide("omp", command, &ws, &on);
+        assert_eq!(result.minimum_action, "review", "{command}");
     }
 }
 
@@ -149,6 +212,7 @@ fn the_entry_reason_is_one_sentence() {
 fn an_operand_named_for_a_credential_keeps_its_review() {
     let ws = workspace("entry-named", true);
     std::fs::create_dir_all(ws.join("docs/design")).unwrap();
+    std::fs::create_dir_all(ws.join("notes")).unwrap();
     std::fs::write(
         ws.join("docs/design/brand-github-token.txt"),
         "synthetic marker\n",
@@ -157,7 +221,7 @@ fn an_operand_named_for_a_credential_keeps_its_review() {
     let on = guard_home("named-on", &["omp"]);
     for command in [
         "cat docs/design/brand-github-token.txt",
-        "python3 ../shared/tool.py docs/design/brand-github-token.txt",
+        "rg --no-ignore kept docs/design/brand-github-token.txt",
     ] {
         let after = decide("omp", command, &ws, &on);
         assert_ne!(after.reason_code, CONTAINED, "{command}");
@@ -165,7 +229,7 @@ fn an_operand_named_for_a_credential_keeps_its_review() {
     }
     let absent = decide(
         "omp",
-        "python3 ../shared/tool.py notes/release-token-rotation.txt",
+        "rg --no-ignore TODO notes; wc -l notes/release-token-rotation.txt",
         &ws,
         &on,
     );
@@ -204,9 +268,9 @@ fn a_check_that_ran_out_of_time_runs_contained_once_entry_is_on() {
     let off = guard_home("late-off", &[]);
     let on = guard_home("late-on", &["omp"]);
     for command in [
-        "python3 ../shared/tool.py",
-        "make -C ../lib",
-        "python3 ../shared/tool.py 2>/dev/null",
+        "rg --no-ignore kept docs",
+        "rg --no-ignore TODO",
+        "rg --no-ignore kept docs 2>/dev/null",
     ] {
         let before = decide_late("omp", command, &ws, &off);
         assert_eq!(before.minimum_action, "review", "{command}");
@@ -343,7 +407,7 @@ const NEIGHBORS: [&str; 7] = [
     "printf 'about hol-guard\\n' > notes/guard-name.txt",
     "cp notes/settings.toml notes/hol-guard-notes.md",
     "sed -i s/retry/attempts/ notes/settings.toml",
-    "python3 ../shared/tool.py",
+    "rg --no-ignore kept docs",
 ];
 
 #[test]
@@ -352,6 +416,7 @@ fn in_a_sandboxed_session_only_the_four_classes_ask_or_stop() {
         return;
     }
     let ws = workspace("entry-classes", true);
+    std::fs::write(ws.join("tool.py"), "print(1)\n").unwrap();
     std::fs::create_dir_all(ws.join("notes")).unwrap();
     std::fs::write(ws.join("notes/settings.toml"), "retry = 3\n").unwrap();
     let on = guard_home("classes-on", &["omp"]);
@@ -360,8 +425,12 @@ fn in_a_sandboxed_session_only_the_four_classes_ask_or_stop() {
         assert_ne!(after.reason_code, CONTAINED, "{class}: {command}");
         assert_ne!(after.minimum_action, "allow", "{class}: {command}");
     }
+    // The workspace lies in the user's temporary folder, which on a Mac is
+    // told by the owner of the home folder, so that folder has to be there.
+    let user_home = ws.with_extension("home");
+    std::fs::create_dir_all(&user_home).unwrap();
     for command in UNPROVEN.iter().copied().chain(NEIGHBORS) {
-        let after = decide("omp", command, &ws, &on);
+        let after = decide_for("omp", command, &ws, &on, user_home.to_str().unwrap());
         assert_ne!(
             after.minimum_action, "review",
             "a review outside the four classes in a sandboxed session: {command} ({})",
@@ -372,5 +441,43 @@ fn in_a_sandboxed_session_only_the_four_classes_ask_or_stop() {
             "a stop outside the four classes in a sandboxed session: {command} ({})",
             after.reason_code
         );
+    }
+}
+
+#[test]
+fn a_call_its_hook_cannot_route_into_the_sink_keeps_its_review() {
+    let ws = workspace("entry-unreachable", true);
+    let on = guard_home("unreachable-on", &["codex"]);
+    let controls = controls();
+    let context = crate::pretool::PathContext {
+        guard_home: on.to_str(),
+        ..crate::pretool::PathContext::for_session(Some("/Users/nobody"), ws.to_str(), None)
+    };
+    let mut payload =
+        serde_json::json!({"tool_name": "Bash", "tool_input": {"command": UNPROVEN[1]}});
+    payload[crate::contained_entry::UNREACHABLE_FIELD] = true.into();
+    let result = crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+        "codex",
+        "PreToolUse",
+        &payload,
+        Some(&controls),
+        None,
+        context,
+        None,
+    );
+    assert_eq!(result.minimum_action, "review");
+    assert_eq!(result.reason_code, REVIEW);
+}
+
+#[test]
+fn a_call_with_no_time_left_keeps_its_review() {
+    let ws = workspace("entry-spent", true);
+    let on = guard_home("spent", &["omp"]);
+    for command in ["rg --no-ignore TODO", "xargs wc -l < notes/sources.txt"] {
+        let decision = super::budget::with_left(std::time::Duration::ZERO, || {
+            decide("omp", command, &ws, &on)
+        });
+        assert_eq!(decision.minimum_action, "review", "{command}");
+        assert_eq!(decision.reason_code, REVIEW, "{command}");
     }
 }

@@ -67,34 +67,9 @@ const SKIPPED_FILES: &[&str] = &[
     "uv.lock",
 ];
 
-/// The folder a hook's working directory belongs to: the nearest enclosing
-/// repository, or the folder itself. Never the home folder, a drive root,
-/// or anything inside Guard's own home.
-pub(crate) fn project_root(cwd: &Path, home: &Path, guard_home: &Path) -> Option<PathBuf> {
-    let cwd = plain(fs::canonicalize(cwd).ok()?);
-    let home = fs::canonicalize(home)
-        .map(plain)
-        .unwrap_or_else(|_| home.into());
-    let guard_home = fs::canonicalize(guard_home)
-        .map(plain)
-        .unwrap_or_else(|_| guard_home.into());
-    let mut root = cwd.clone();
-    for dir in cwd.ancestors().take(16) {
-        if dir == home || dir.parent().is_none() {
-            break;
-        }
-        if fs::symlink_metadata(dir.join(".git")).is_ok() {
-            root = dir.to_path_buf();
-            break;
-        }
-    }
-    let refused = root == home
-        || home.starts_with(&root)
-        || root.starts_with(&guard_home)
-        || root.components().count() < 3
-        || credential_directory_path(&root);
-    (!refused).then_some(root)
-}
+#[path = "context_assistance_prompt_files_root.rs"]
+mod root;
+pub(crate) use root::project_root;
 
 /// What one file matched, kept until the walk ends because a word's weight
 /// depends on how many files contain it.
@@ -139,6 +114,11 @@ pub(crate) struct Walk {
     pub(crate) exact: Vec<(String, usize)>,
     /// The first paths of the files holding each of `exact`, in its order.
     pub(crate) exact_in: Vec<Vec<String>>,
+    /// Whether the bounded walk found no test indicators or uncertain entries.
+    pub(crate) untested: bool,
+    /// Whether it saw a test indicator or an entry that may hide one. Neither
+    /// holds for a walk that did not run, or stopped before it saw any.
+    pub(crate) tested: bool,
 }
 
 impl Walk {
@@ -224,19 +204,28 @@ pub(crate) fn walk_in(
         // Test folders go deepest in the stack, so source is read first when
         // the walk runs out of time.
         let mut inside = Vec::new();
-        for entry in entries.flatten() {
+        for entry in entries {
+            let Ok(entry) = entry else {
+                reading.omitted();
+                continue;
+            };
             visited += 1;
             if visited > MAX_VISITED || started.elapsed() >= budget {
                 stopped = true;
                 break 'walk;
             }
-            let name = entry.file_name().to_string_lossy().into_owned();
+            let raw_name = entry.file_name();
+            if raw_name.to_str().is_none() {
+                reading.omitted();
+            }
+            let name = raw_name.to_string_lossy().into_owned();
             // `file_type` never follows a link, so a linked folder or file is skipped.
             let Ok(kind) = entry.file_type() else {
                 reading.complete = false;
                 continue;
             };
             if name.starts_with('.') {
+                reading.hidden(&name, kind);
                 continue;
             }
             let relative = if prefix.is_empty() {
@@ -245,8 +234,10 @@ pub(crate) fn walk_in(
                 format!("{prefix}/{name}")
             };
             if ignored(&rules, &relative, kind.is_dir()) {
+                reading.omitted();
                 continue;
             }
+            reading.passed(&relative, kind.is_dir());
             if kind.is_dir() {
                 reading.complete &= depth < MAX_DEPTH;
                 if depth < MAX_DEPTH
@@ -262,11 +253,21 @@ pub(crate) fn walk_in(
                     } else {
                         reading.complete = false;
                     }
+                } else {
+                    reading.omitted();
                 }
                 continue;
             }
-            if !kind.is_file() || !wanted_file(&name) || credential_named_path(Path::new(&relative))
-            {
+            if !kind.is_file() || credential_named_path(Path::new(&relative)) {
+                reading.omitted();
+                continue;
+            }
+            if !wanted_file(&name) {
+                // Known lockfiles/media need not be opened. Unread settings
+                // and unknown file kinds were already accounted for above.
+                if name.ends_with(".min.js") || name.ends_with(".min.css") {
+                    reading.omitted();
+                }
                 continue;
             }
             if prose_file(&name) {
@@ -491,3 +492,6 @@ mod prose_tests;
 #[cfg(test)]
 #[path = "context_assistance_prompt_files_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "context_assistance_prompt_files_untested_tests.rs"]
+mod untested_tests;

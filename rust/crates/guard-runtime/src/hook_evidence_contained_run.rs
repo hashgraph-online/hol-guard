@@ -21,8 +21,9 @@
 //! first, so the denials the box logged for the run reach the collector
 //! before the event is written. The record holds a run id, the harness, the
 //! containment kind, the exit code and its class, the duration, how long each
-//! stage around the command took (a count and microseconds per stage), and
-//! when the run started and was saved. It never holds the command, a path or
+//! stage around the command took (a count and microseconds per stage), what a
+//! Linux box was built from (counts and fixed words), and when the run started
+//! and was saved. It never holds the command, a path or
 //! any output; the event adds the run's denial counts by class.
 
 use guard_command::contained_stage_clock::StageTimes;
@@ -33,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::spool::{self, Handling, Spooled};
+use crate::contained_box_facts::BoxFacts;
 use crate::contained_denial_collector::{self as collector, Capture};
 
 pub(crate) const RUN_DIRECTORY: &str = "contained-runs.v1";
@@ -78,6 +80,9 @@ pub(crate) struct ContainedRun {
     /// microseconds per stage, nothing else. Empty until the command exits.
     #[serde(default, skip_serializing_if = "StageTimes::is_empty")]
     pub(crate) stages: StageTimes,
+    /// What the run's Linux boxes were built from. Empty on other hosts.
+    #[serde(default, skip_serializing_if = "BoxFacts::is_empty")]
+    pub(crate) box_facts: BoxFacts,
 }
 
 /// What an exit code says about how the command ended.
@@ -126,12 +131,27 @@ impl ContainedRun {
             sink_pid: Some(std::process::id()),
             denial_tagged: false,
             stages: StageTimes::default(),
+            box_facts: BoxFacts::default(),
         }
+    }
+
+    /// This run, authorized to start at `now_ms`. The sink's own start-up and
+    /// its first ask come before that, and no sandboxed command runs in them,
+    /// so the denials to capture begin here.
+    pub(crate) fn authorize(&mut self, now_ms: u64) {
+        self.started_ms = self.started_ms.max(now_ms);
+        self.saved_ms = self.saved_ms.max(self.started_ms);
     }
 
     /// This run with the stage timers its sink read when the command ended.
     pub(crate) fn with_stages(mut self, stages: StageTimes) -> Self {
         self.stages = stages;
+        self
+    }
+
+    /// This run with what its sink counted about its Linux boxes.
+    pub(crate) fn with_box_facts(mut self, facts: BoxFacts) -> Self {
+        self.box_facts = facts;
         self
     }
 
@@ -196,6 +216,9 @@ impl ContainedRun {
         event.insert("duration_ms".to_owned(), json!(self.duration_ms));
         if !self.stages.is_empty() {
             event.insert("stages".to_owned(), json!(self.stages));
+        }
+        if !self.box_facts.is_empty() {
+            event.insert("box_facts".to_owned(), json!(self.box_facts));
         }
         event.insert("denial_capture".to_owned(), json!(capture.source));
         let denials = capture.denials.as_ref();

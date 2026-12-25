@@ -109,6 +109,9 @@ fn a_commit_draft_output_is_a_command_output_under_the_stamped_environment() {
     request.home_dir = root.to_str().unwrap().into();
     request.guard_home = root.join(".hol-guard").to_str().unwrap().into();
     request.cwd = Some(project.to_str().unwrap().into());
+    // The time a real call gets. The proof starts Git several times, which the
+    // shared fixture's shorter time does not cover in an instrumented build.
+    request.deadline_budget_ms = Some(9_000);
     let stamped = environment(root.to_str().unwrap());
     let controls = packaged_controls();
     let classify = |request: &NativeHookRequestV1, environment| {

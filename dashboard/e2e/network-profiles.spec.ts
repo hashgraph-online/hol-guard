@@ -322,8 +322,9 @@ for (const outcome of ["unchanged", "changed", "created"]) test(`${retry} rechec
   await field.fill("Planning");
   await field.press("Enter");
   if (retry === "Check alpha access" || retry === "Check availability") {
+    const alphaMessage = changed ? "isn’t available for this version of Guard yet" : "couldn’t verify online Clusters access";
     await expect(panel.getByRole("alert")).toContainText(retry === "Check availability"
-      ? "Clusters service is unavailable" : "renew access for this build");
+      ? "Clusters service is unavailable" : alphaMessage);
     await page.evaluate(switchTabs);
     await expect(panel.getByRole("button", { name: "Continue with Guard Cloud" })).toHaveCount(0);
   }

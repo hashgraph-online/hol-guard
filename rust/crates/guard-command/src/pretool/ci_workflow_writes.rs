@@ -48,8 +48,17 @@ const READERS: [&str; 9] = [
     "cat", "base64", "gzip", "xxd", "head", "tail", "tar", "zip", "openssl",
 ];
 /// Prefix words that run the command after them.
-const WRAPPERS: [&str; 8] = [
-    "sudo", "env", "exec", "command", "time", "nohup", "nice", "timeout",
+const WRAPPERS: [&str; 10] = [
+    "sudo",
+    "env",
+    "exec",
+    "command",
+    "time",
+    "nohup",
+    "nice",
+    "timeout",
+    "gtimeout",
+    "caffeinate",
 ];
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "ksh"];
 /// Shell keywords that open a clause and run the command after them, as in
@@ -98,9 +107,13 @@ static YAML_PREFIX: LazyLock<Regex> = LazyLock::new(|| {
 /// True for the configuration files a hosted CI service runs on push.
 pub(super) fn ci_workflow_path(path: &str) -> bool {
     let lowered = path.replace('\\', "/").to_ascii_lowercase();
-    let name = lowered.rsplit('/').next().unwrap_or_default();
+    // `.github/./workflows` and `.github//workflows` name the same folder.
+    // `..` stays as written: a write through one asks before this is read.
+    let parts = lowered.split('/').filter(|part| !matches!(*part, "" | "."));
+    let plain = parts.fold(String::new(), |path, part| path + "/" + part);
+    let name = plain.rsplit('/').next().unwrap_or_default();
     let yaml = name.ends_with(".yml") || name.ends_with(".yaml");
-    let in_dir = |dir: &str| lowered.starts_with(dir) || lowered.contains(&format!("/{dir}"));
+    let in_dir = |dir: &str| plain.contains(&format!("/{dir}"));
     (yaml
         && (in_dir(".github/workflows/")
             || in_dir(".gitea/workflows/")
@@ -263,7 +276,8 @@ fn wrapper_option_takes_value(wrapper: &str, option: &str) -> bool {
             "--close-from",
         ],
         "env" => &["-u", "-C", "--unset", "--chdir"],
-        "timeout" => &["-s", "-k", "--signal", "--kill-after"],
+        "caffeinate" => return crate::parser_wrappers::caffeinate_value_follows(option),
+        "timeout" | "gtimeout" => &["-s", "-k", "--signal", "--kill-after"],
         "nice" => &["-n", "--adjustment"],
         "time" => &["-f", "-o", "--format", "--output"],
         _ => &[],

@@ -250,13 +250,20 @@ fn recover_stops_a_resident_whose_evaluation_worker_is_stuck() {
         assert!(Instant::now() < deadline, "the stuck resident kept running");
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert_ne!(home.recover(true)["state"], "stuck");
+    // The held client can start a replacement before it is dropped and send its
+    // request again, which the marker would hold there too. The stopped resident
+    // is already gone, so release the hold and let any replacement finish.
+    fs::remove_file(home.hold_marker()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while home.recover(true)["state"] == "stuck" {
+        assert!(Instant::now() < deadline, "a stuck resident is still there");
+        std::thread::sleep(Duration::from_millis(50));
+    }
     // The prewarm's client lease stayed held throughout, as a live session's
     // would, so the resident went because recover stopped it, not because it
     // ran out of clients.
     drop(prewarm);
 
-    fs::remove_file(home.hold_marker()).unwrap();
     let prewarm = home.start();
     let reply = home.send_evaluation().answer();
     assert_eq!(

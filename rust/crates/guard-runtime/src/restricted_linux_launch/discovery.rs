@@ -1,8 +1,10 @@
 //! Which folders a launch indexes, and which of them offer libraries to map.
-use super::paths::{collect_system_with_candidates, collect_with_candidates, Candidates, Grant};
+use super::paths::{walk as index, Candidates, Grant};
+use super::sealed_folders::Shared;
 use super::BoundaryResult as Result;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::Instant;
 
 /// Entries one discovery walk may visit.
@@ -55,10 +57,12 @@ pub(super) fn walks(
 /// Runs the walks side by side, at most `WALKERS` at a time, and returns the results in the order
 /// of `walks`. On a cold disk a walk mostly waits for reads, so one after another they could spend
 /// the whole launch deadline. Each walk keeps its own entry limit and the shared deadline; the
-/// first failure in order wins.
+/// first failure in order wins. All of them share `records`, so the bounds on verified package
+/// files hold for the launch, not for each thread.
 pub(super) fn collect(
     walks: &[Walk],
     required: &[PathBuf],
+    records: &Mutex<Shared>,
     deadline: Instant,
 ) -> Result<Vec<(Vec<Grant>, Candidates)>> {
     let next = AtomicUsize::new(0);
@@ -69,7 +73,7 @@ pub(super) fn collect(
             let Some(walk) = walks.get(at) else {
                 return found;
             };
-            found.push((at, collect_one(walk, required, deadline)));
+            found.push((at, collect_one(walk, required, records, deadline)));
         }
     };
     let mut found = std::thread::scope(|scope| {
@@ -94,18 +98,23 @@ pub(super) fn collect(
 fn collect_one(
     walk: &Walk,
     required: &[PathBuf],
+    records: &Mutex<Shared>,
     deadline: Instant,
 ) -> Result<(Vec<Grant>, Candidates)> {
-    if walk.lenient_depth == 0 {
-        return collect_with_candidates(&walk.root, ENTRY_LIMIT, deadline);
-    }
-    collect_system_with_candidates(
+    // A walk that grants everything or fails drops no subtree, so it needs no required path.
+    let (unit_limit, required) = if walk.lenient_depth == 0 {
+        (ENTRY_LIMIT, &[][..])
+    } else {
+        (SYSTEM_SUBTREE_LIMIT, required)
+    };
+    index(
         &walk.root,
         ENTRY_LIMIT,
         deadline,
         walk.lenient_depth,
-        SYSTEM_SUBTREE_LIMIT,
+        unit_limit,
         required,
+        records,
     )
 }
 
@@ -132,6 +141,18 @@ pub(super) fn module_roots(runtime_roots: &[PathBuf], system_roots: &[PathBuf]) 
     }
     found.dedup();
     found
+}
+
+/// The packages a linked worktree borrows from its main checkout, among the read-only folders of
+/// a run. Their native modules load as those of the workspace's own packages do; no other
+/// read-only folder offers one.
+#[cfg(target_os = "linux")]
+pub(super) fn borrowed_packages(read_only_roots: &[PathBuf]) -> Vec<PathBuf> {
+    read_only_roots
+        .iter()
+        .filter_map(|root| root.canonicalize().ok())
+        .filter(|root| root.ends_with("node_modules"))
+        .collect()
 }
 
 fn holds_system_folder(root: &Path, system_roots: &[PathBuf]) -> bool {

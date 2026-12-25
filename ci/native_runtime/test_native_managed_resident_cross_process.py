@@ -26,12 +26,20 @@ sys.stdout.buffer.write(result)
 """
 
 
+def _untimed(response: dict[str, object]) -> dict[str, object]:
+    """The response without how long this one evaluation took."""
+
+    untimed = json.loads(json.dumps(response))
+    assert type(untimed["result"]["command_extensions"].pop("evaluation_elapsed_ms")) is int
+    return untimed
+
+
 def test_independent_production_clients_share_one_native_generation(managed_runtime: tuple[Path, Path]) -> None:
     runtime, guard_home = managed_runtime
     state_dir = guard_home / "native-runtime"
     payload = _request(runtime, guard_home)
     _push_snapshot(runtime, state_dir, payload)
-    expected = request(runtime, guard_home, payload)
+    expected = _untimed(request(runtime, guard_home, payload))
     states = _state_files(state_dir)
     assert len(states) == 1
 
@@ -49,7 +57,7 @@ def test_independent_production_clients_share_one_native_generation(managed_runt
         results = [future.result(timeout=20) for future in [executor.submit(invoke) for _ in range(4)]]
     for result in results:
         assert result.returncode == 0, "isolated production native client failed"
-        assert json.loads(result.stdout) == expected
+        assert _untimed(json.loads(result.stdout)) == expected
     # Child interpreter exits must not stop the generation used by the parent.
     assert _state_files(state_dir) == states
-    assert request(runtime, guard_home, payload) == expected
+    assert _untimed(request(runtime, guard_home, payload)) == expected

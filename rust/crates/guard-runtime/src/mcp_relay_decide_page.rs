@@ -22,9 +22,18 @@
 //! call's receipt records that Guard confirmed the page itself rather than
 //! taking the driver's report: through its page probe on the MCP relay, or
 //! through the browser events the protocol relay tracks.
+//!
+//! A review names the page's site on its card and offers to allow or block it, so it too waits for
+//! the probe when the page is only remembered: [`probe_stale`].
+//!
+//! A step on a loopback development page is quiet with no grant (D10), and one that names no
+//! address rests on the page in the same way, so it is held to the same rule. So is a mocked
+//! development server, which is quiet only on that server's own pages (PRD C12): [`probe_mock`]
+//! asks for the page before the call goes out quietly.
 
 use super::{Answer, McpRelayDecideRequestV1, Resolved};
 use crate::browser_fill::{self, Fill};
+use crate::browser_team_policy;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::effect_decision::GuardAction;
@@ -122,7 +131,8 @@ pub(super) enum Checked {
     Unpaged(Box<Resolved>),
 }
 
-/// Whether `decision` is a grant allow on a page the relay has not confirmed.
+/// Whether `decision` is an allow that may rest on a page the relay has not confirmed: a site
+/// grant's, or a quiet step on a loopback development server.
 pub(super) fn needs_confirming(
     request: &McpRelayDecideRequestV1,
     decision: &crate::mcp_tool_policy_decision::Decision,
@@ -132,7 +142,7 @@ pub(super) fn needs_confirming(
         .as_ref()
         .is_some_and(|page| !page.confirmed)
         && decision.action == GuardAction::Allow
-        && decision.source == GRANT_SOURCE
+        && [GRANT_SOURCE, LOOPBACK_SOURCE].contains(&decision.source.as_str())
 }
 
 /// Record on `decision` that a grant allowed it on a page Guard just
@@ -157,6 +167,16 @@ pub(super) fn mark_confirmed(
     }
 }
 
+/// Whether a site grant allowed this call on a page Guard confirmed. The relay remembers that
+/// page's site as the one the user allowed; a page confirmed for a mock or a saved secret is not.
+pub(super) fn granted_on_confirmed(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
+    decision.summary != browser_fill::BOUND
+        && decision
+            .signals
+            .iter()
+            .any(|signal| signal == CONFIRMED_SIGNAL)
+}
+
 /// `request` without its page, decided again to see whether the page mattered.
 pub(super) fn unpaged(request: &McpRelayDecideRequestV1) -> McpRelayDecideRequestV1 {
     let mut unpaged = request.clone();
@@ -164,8 +184,7 @@ pub(super) fn unpaged(request: &McpRelayDecideRequestV1) -> McpRelayDecideReques
     unpaged
 }
 
-/// What to do with a grant allow on an unconfirmed page, given the same call
-/// decided without the page.
+/// What to do with an allow on an unconfirmed page, given the same call decided without the page.
 pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Checked {
     if unpaged.decision.action == GuardAction::Allow {
         return Checked::Keep;
@@ -174,6 +193,19 @@ pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Che
         Some(answer) => Checked::Probe(answer),
         None => Checked::Unpaged(Box::new(unpaged)),
     }
+}
+
+/// Whether the call goes to a card: an ordinary review, or an ask the settings raised.
+fn asks(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
+    decision.action == GuardAction::Review
+        || (decision.action == GuardAction::RequireReapproval
+            && decision.summary == browser_team_policy::ALWAYS_ASK)
+}
+
+/// Whether the settings' blocked list refused the call. On a page only the relay remembers, the
+/// browser may have left that site since.
+fn blocked_site(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
+    decision.action == GuardAction::Block && decision.summary == browser_team_policy::BLOCKED_SITE.1
 }
 
 /// BP-T057: the page probe to send for a reviewed call when the relay knows no page. A driver
@@ -185,10 +217,67 @@ pub(super) fn probe_unknown(
     request: &McpRelayDecideRequestV1,
     decision: &crate::mcp_tool_policy_decision::Decision,
 ) -> Option<Answer> {
-    if request.browser_page.is_some()
-        || !request.browser_page_probe
-        || decision.action != GuardAction::Review
+    if request.browser_page.is_some() || !request.browser_page_probe || !asks(decision) {
+        return None;
+    }
+    probe(request)
+}
+
+/// The page probe to send before a call that names no site goes to review, or is refused for a
+/// blocked site, on the page the relay remembers. The card names that page's site and offers to allow or block it, so it is read from the
+/// browser first: the page may have moved on by itself after the driver's last answer. A decide that
+/// carries the answer to its own card follows the one whose probe confirmed the page. The call is
+/// decided again at most once: a probed page arrives confirmed, and a failed probe sends none.
+pub(super) fn probe_stale(
+    request: &McpRelayDecideRequestV1,
+    resolved: &Resolved,
+) -> Option<Answer> {
+    let unconfirmed = request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| !page.confirmed);
+    if !unconfirmed
+        || request.inline.answer.is_some()
+        || !(asks(&resolved.decision) || blocked_site(&resolved.decision))
     {
+        return None;
+    }
+    let found = super::ask_row::project(request, &resolved.identity.artifact).ok()?;
+    let source = found
+        .browser_intent?
+        .get("origin_source")?
+        .as_str()?
+        .to_owned();
+    (source == crate::browser_page_scope::PAGE_ORIGIN_SOURCE)
+        .then(|| probe(request))
+        .flatten()
+}
+
+/// The decision source of a quiet action on a loopback development server.
+const LOOPBACK_SOURCE: &str = "browser-loopback-quiet";
+/// The risk only a mocked request carries among the quiet loopback actions.
+const MOCK_CATEGORY: &str = "browser_privileged";
+
+/// BP-T085: the page probe to send before a mocked development server goes out quietly. The mock
+/// names the server and not the page, and a page can move to another site after the driver's last
+/// answer, so the page the relay remembers does not show where the browser is. The call is decided
+/// again at most once: a probed page arrives confirmed. A mock on no known page is a review, which
+/// [`probe_unknown`] probes for, and it stays one when the probe names no page.
+pub(super) fn probe_mock(
+    request: &McpRelayDecideRequestV1,
+    decision: &crate::mcp_tool_policy_decision::Decision,
+) -> Option<Answer> {
+    let unconfirmed = request
+        .browser_page
+        .as_ref()
+        .is_some_and(|page| !page.confirmed);
+    let quiet_mock = decision.action == GuardAction::Allow
+        && decision.source == LOOPBACK_SOURCE
+        && decision
+            .risk_categories
+            .iter()
+            .any(|category| category == MOCK_CATEGORY);
+    if !unconfirmed || !quiet_mock {
         return None;
     }
     probe(request)

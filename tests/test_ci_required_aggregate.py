@@ -18,9 +18,10 @@ WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
 CONFIGURED_SHARDS = str(WORKFLOW["env"]["CI_PYTEST_COVERAGE_SHARDS"])
 ALWAYS_ON = {"plan", "quality"}
 DATA_ONLY_PROVIDERS = {
-    "native-runtime-test-archive",
     "native-workspace",
+    "native-workspace-runtime",
     "native-command-evaluators",
+    "pytest-shard-plan",
     "native-offline-previous",
     "native-offline-upgrade",
     "native-gates",
@@ -41,7 +42,11 @@ LANE_GATED = {
     "cisco-full",
     "pi-exact-continuation",
     "cross-platform",
+    "windows-source-dating",
     "windows-native-runtime",
+    "windows-native-tests",
+    "windows-installed-wheel",
+    "windows-pi-recovery",
     "windows-installed-discovery",
     "windows-shim-admin",
     "windows-packaged-daemon",
@@ -53,6 +58,7 @@ CONTRACT_PROVIDERS = {"ci-contract-tests"}
 PYTHON_PROVIDERS = {
     "PYTHON_FOCUSED_RESULT": "python-focused",
     "NATIVE_WORKSPACE_RESULT": "native-workspace",
+    "NATIVE_RUNTIME_WORKSPACE_RESULT": "native-workspace-runtime",
     "QUALITY_RESULT": "quality",
     "NATIVE_PRODUCER_RESULT": "native-command-evaluators",
     "COVERAGE_RESULT": "coverage",
@@ -122,7 +128,7 @@ def test_only_the_duplicate_aggregate_is_retired_and_its_step_is_literal(gate: d
     moved = gate["steps"][1]
     # Digest of the complete dependency verification step (name, env and run).
     assert hashlib.sha256(json.dumps(moved, sort_keys=True).encode()).hexdigest() == (
-        "38c8c2f0e263051afd1969d175606a399fcc7a2a66b64479d4be3ac19afa18e6"
+        "210570e314207ea4ec81851e313aa424d5db0be896b590d166a561f8f71b8027"
     )
     for name, job in PYTHON_PROVIDERS.items():
         assert moved["env"][name] == "${{ needs." + job + ".result }}"
@@ -196,9 +202,10 @@ def test_python_plan_allows_platform_and_contract_provider_skips(gate: dict) -> 
     needs = _results(False)
     needs["python-focused"]["result"] = "success"
     for provider in (
-        "native-runtime-test-archive",
         "native-workspace",
+        "native-workspace-runtime",
         "native-command-evaluators",
+        "pytest-shard-plan",
         "native-offline-previous",
         "native-offline-upgrade",
         "native-gates",
@@ -276,9 +283,10 @@ def test_data_only_plan_allows_python_focused_to_skip(gate: dict) -> None:
 def test_ci_contract_plan_allows_optional_native_and_behavioral_jobs_to_skip(gate: dict) -> None:
     needs = _results(False)
     for provider in (
-        "native-runtime-test-archive",
         "native-workspace",
+        "native-workspace-runtime",
         "native-command-evaluators",
+        "pytest-shard-plan",
         "native-offline-previous",
         "native-offline-upgrade",
         "coverage",
@@ -349,3 +357,63 @@ def test_offline_upgrade_checks_the_direct_producers_not_the_pr_only_planner(
     checked = [match.group(1) for match in matching if match is not None]
     assert len(checked) == len(producers) and set(checked) == set(producers)
     assert (not cancelled and all(results[name] == "success" for name in checked)) is expected
+
+
+GAUNTLET_JOBS = ("gauntlet-scripted", "gauntlet-box-overhead")
+REPOSITORY = "example-org/example-repo"
+RELEASE_PR = {
+    "PR_HEAD_REF": "release-please--branches--main",
+    "PR_HEAD_REPO": REPOSITORY,
+    "GITHUB_REPOSITORY": REPOSITORY,
+}
+NOT_A_RELEASE = {
+    "ordinary-pull-request": {**RELEASE_PR, "PR_HEAD_REF": "fix/example"},
+    "fork-using-the-release-name": {**RELEASE_PR, "PR_HEAD_REPO": "example-fork/example-repo"},
+    "main-push": {"EVENT_NAME": "push", "PR_HEAD_REF": "", "PR_HEAD_REPO": "", "GITHUB_REPOSITORY": REPOSITORY},
+}
+
+
+def _with_gauntlet(result: str, *jobs: str, data_only: bool = False) -> dict:
+    needs = _results(data_only)
+    for job in jobs:
+        needs[job]["result"] = result
+    return needs
+
+
+@pytest.mark.parametrize("context", NOT_A_RELEASE.values(), ids=NOT_A_RELEASE.keys())
+def test_gauntlet_may_only_be_skipped_outside_a_release(gate: dict, context: dict) -> None:
+    assert _passes(gate, _with_gauntlet("skipped", *GAUNTLET_JOBS), False, **context)
+    for job in GAUNTLET_JOBS:
+        for result in ("failure", "cancelled"):
+            assert not _passes(gate, _with_gauntlet(result, job), False, **context)
+
+
+@pytest.mark.parametrize("job", GAUNTLET_JOBS)
+@pytest.mark.parametrize("data_only", [False, True])
+def test_release_pull_request_requires_the_gauntlet_on_every_plan(gate: dict, job: str, data_only: bool) -> None:
+    needs = _with_gauntlet("success", *GAUNTLET_JOBS, data_only=data_only)
+    assert _passes(gate, needs, data_only, **RELEASE_PR)
+    for result in ("skipped", "failure", "cancelled"):
+        needs[job]["result"] = result
+        assert not _passes(gate, needs, data_only, **RELEASE_PR)
+
+
+def test_manual_dispatch_requires_the_gauntlet(gate: dict) -> None:
+    needs = _with_gauntlet("skipped", *GAUNTLET_JOBS)
+    assert not _passes(gate, needs, False, EVENT_NAME="workflow_dispatch")
+
+
+def test_gauntlet_jobs_run_only_for_a_release_or_a_manual_dispatch() -> None:
+    jobs = WORKFLOW["jobs"]
+    assert " ".join(jobs["gauntlet-scripted"]["if"].split()) == (
+        "!cancelled() && needs.dashboard-integration-wheel.result == 'success' && "
+        "(github.event_name == 'workflow_dispatch' || "
+        "(github.event_name == 'pull_request' && "
+        "startsWith(github.event.pull_request.head.ref, 'release-please--') && "
+        "github.event.pull_request.head.repo.full_name == github.repository))"
+    )
+    # The overhead job cannot start unless the scripted job ran and passed.
+    assert "needs.gauntlet-scripted.result == 'success'" in jobs["gauntlet-box-overhead"]["if"]
+    env = jobs["required"]["steps"][0]["env"]
+    assert env["PR_HEAD_REF"] == "${{ github.event.pull_request.head.ref }}"
+    assert env["PR_HEAD_REPO"] == "${{ github.event.pull_request.head.repo.full_name }}"

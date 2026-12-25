@@ -13,6 +13,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import TypedDict
 
+from .hook_launch_trace import ANNOUNCE_VARIABLE, LAUNCH_LINE_LIMIT, LaunchTrace
 from .launcher_input_pipe import open_pipe_writer, write_to_pipe
 
 LAUNCHER_ARGS = ("hook-launch", "--stdin")
@@ -77,6 +78,7 @@ def exchange_launch(
     popen_options: Callable[[], PopenOptions],
     note_unknown_survivor: Callable[[], None],
     bounded_input: bool = False,
+    trace: LaunchTrace | None = None,
 ) -> tuple[dict[str, object] | None, bool]:
     """Run one ``launch`` request: the answer (``None`` when none came) and whether the launcher started."""
     # For bounded writes, an incomplete JSON object is harmless even if
@@ -84,31 +86,43 @@ def exchange_launch(
     prefix = (json.dumps(dict(launch))[:-1]).encode("utf-8") if bounded_input else b""
     if (stop_event is not None and stop_event.is_set()) or (bounded_input and time.monotonic() >= deadline):
         return None, False
+    options = popen_options()
     try:
         process = subprocess.Popen(
             [launcher, *LAUNCHER_ARGS],
             cwd=cwd,
-            env=dict(environment),
+            env={**environment, ANNOUNCE_VARIABLE: "1"} if trace is not None else dict(environment),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            **popen_options(),
+            **options,
         )
     except OSError:
         return None, False
+    if trace is not None:
+        trace.process = process
+        trace.leads_session = os.name != "nt" and options.get("start_new_session") is True
     chunks: list[bytes] = []
+    reader_closes = bounded_input or trace is not None
     answered = threading.Event()
 
     def read_answer() -> None:
         try:
             if process.stdout is not None:
-                chunks.append(process.stdout.read())
+                line = process.stdout.readline(LAUNCH_LINE_LIMIT) if trace is not None else b""
+                while trace is not None and trace.take_line(line):
+                    line = process.stdout.readline(LAUNCH_LINE_LIMIT)
+                chunks.append(line + process.stdout.read())
+                if trace is not None:
+                    trace.output_ended = True
         except (OSError, ValueError):
-            pass
+            if trace is not None:
+                # A launch line may be lost, so its absence proves nothing now.
+                trace.starting = trace.output_ended = True
         finally:
-            if bounded_input and process.stdout is not None:
-                # The reader owns its buffered stream in bounded mode. Closing
-                # it from the supervisor could wait on an unresolved read.
+            if reader_closes and process.stdout is not None:
+                # Closing the stream from the supervisor could wait on an
+                # unresolved read, or cut off the launch lines still in it.
                 with suppress(OSError, ValueError):
                     process.stdout.close()
             answered.set()
@@ -166,17 +180,11 @@ def exchange_launch(
         _close_stdin(process)
         if bounded_input and may_have_launched and not answered.wait(ANSWER_GRACE_SECONDS):
             note_unknown_survivor()
-        if bounded_input:
-            _reap_launcher(process, graceful_seconds=2.0, close_stdout=False)
-        else:
-            _reap_launcher(process, graceful_seconds=2.0)
+        _reap_launcher(process, graceful_seconds=2.0, close_stdout=not reader_closes)
         raise
     got_answer = answered.is_set()
     graceful = 1.0 if got_answer else 0.0
-    if bounded_input:
-        _reap_launcher(process, graceful_seconds=graceful, close_stdout=False)
-    else:
-        _reap_launcher(process, graceful_seconds=graceful)
+    _reap_launcher(process, graceful_seconds=graceful, close_stdout=not reader_closes)
     reader.join(timeout=1.0)
     if not may_have_launched:
         return None, False

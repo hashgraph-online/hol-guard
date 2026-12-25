@@ -51,6 +51,46 @@
    "body": "0911781b1f15"
   },
   {
+   "verdict": "other-platform",
+   "note": "No supported host compiles this arm: Unix tells a replaced folder by its device and file numbers, and Windows by its creation time in the arm before it. Two zeroes make a note stand for whatever folder has the path, which only keeps a review longer.",
+   "file": "rust/crates/guard-command/src/contained_box_refusal.rs",
+   "item": "fn identity -- non-Unix block",
+   "cfg": "not(any(unix, windows))",
+   "body": "cd1c76aac90b"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows lends nothing, the stricter answer. The workspace sandbox a loan is handed to does not run there, so a command that reads another project keeps the review it has without the sandbox.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "fn loan( _command: &str, _guard_home: Option<&Path>, _harness: &str, _session: Option<&str>, _workspace: &Path, _home: Option<&Path>, ) -> Vec<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "afb8d38ad0c9"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows answers that no path is lent, the stricter answer: every check that asks keeps the review it gives without a loan. No workspace sandbox runs there to hold the loan.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "pub(crate) fn lends(_written: &str) -> bool",
+   "cfg": "not(unix)",
+   "body": "fc214bdf2404"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox does not run off Unix, so nothing beyond the workspace is visible to it and a cd it cannot follow keeps the command's decision. Fails closed.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "pub fn open( _guard_home: Option<&Path>, _harness: &str, session: Option<&str>, _workspace: &Path, _home: Option<&Path>, ) -> Scope",
+   "cfg": "not(unix)",
+   "body": "93399b447473"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox does not run off Unix, so nothing beyond the workspace is visible to it and a cd it cannot follow keeps the command's decision. Fails closed.",
+   "file": "rust/crates/guard-command/src/contained_box_view.rs",
+   "item": "fn declared(_workspace: &Path, _home: Option<&Path>) -> Vec<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "49f9557c0bc8"
+  },
+  {
    "verdict": "posix-primitive",
    "note": "Owner-only mode bits are a Unix permission primitive. Windows has no workspace sandbox, so contained entry never admits a review there whatever the gate says, and the arm only skips the mode check.",
    "file": "rust/crates/guard-command/src/contained_entry.rs",
@@ -196,6 +236,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Off Unix the hook does not ask whether the sandbox would start the runtime on `PATH`, because that question is answered by the planner built only on macOS and Linux. Nothing is allowed by it: the Windows launcher (`windows_readonly::trusted_executable`) checks the program itself and refuses one outside the trusted install roots before it starts. The route is what it was before this check existed, so such a run on Windows still ends in that refusal instead of a review.",
+   "file": "rust/crates/guard-command/src/pretool/contained_workspace_root.rs",
+   "item": "fn runtime_refused( _reason: Option<&str>, _command: Option<&str>, _cwd: Option<&str>, _home_dir: Option<&str>, ) -> bool",
+   "cfg": "not(unix)",
+   "body": "349ee8b5b462"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Off Unix the chain keeps the review it already had: the sink that runs the proven `git worktree add` on the host before the checks exists only on macOS and Linux, so a split here would route the command to a refusal. Fails closed, and one reason Windows still prompts for checks in a new linked worktree.",
    "file": "rust/crates/guard-command/src/pretool/contained_worktree_add.rs",
    "item": "fn rejudge -- cfg! expression",
@@ -209,6 +257,22 @@
    "item": "pub(super) fn project_root( _target: &std::path::Path, _home: &str, _roots: ProjectRoots, ) -> Option<std::path::PathBuf>",
    "cfg": "not(any(unix, windows))",
    "body": "3d7cdeb77563"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no workspace sandbox to root in a neighbouring repository, so no root is named and the plan stays as it was. The Windows compile and its wrapper plan tests cover the unchanged answer.",
+   "file": "rust/crates/guard-command/src/pretool/contained_wrapper_plan.rs",
+   "item": "fn led_root -- cfg! expression",
+   "cfg": "unix",
+   "body": "94362e039608"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix no write is taken to land in a folder only this user can change, so a script written and then run keeps the review it already had: the sink that writes the file and boxes its run exists only on macOS and Linux. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/contained_written_script.rs",
+   "item": "fn lands_in_own_folder(_script: &str) -> bool",
+   "cfg": "not(unix)",
+   "body": "28bd75819c89"
   },
   {
    "verdict": "windows-equivalent",
@@ -299,12 +363,28 @@
    "body": "2eb4ec89fe0e"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "Windows launches the box from the list its own step reader made, so a refusal is looked up for that list's folder and for the exact command, not for the folder a shell would start in. Without the harness's switch the arm answers no and nothing changes. `pretool_windows_contained_entry.rs` runs it on Windows.",
+   "file": "rust/crates/guard-command/src/pretool/generic.rs",
+   "item": "fn evaluate_envelope -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "ea9db2d00cf8"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/generic_cursor_compaction_writes.rs",
    "item": "fn plain_note(_metadata: &std::fs::Metadata) -> bool",
    "verdict": "windows-unsupported",
    "note": "Unix proves an existing compaction note has one link and no execute bit before Cursor overwrites it. The link count is unstable on Windows, so an existing note fails closed and keeps its review; a write to a new segment name still passes because nothing exists to alias.",
    "cfg": "not(unix)",
    "body": "ff97d5ea05af"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "A folder counts as Git data when it holds a `HEAD` file and an `objects` folder, instead of reading what `HEAD` says. It is wider than the Unix check for a real repository and can only keep a review. Nothing depends on it today, because no workspace sandbox runs on Windows and the check guards only sandbox routes.",
+   "file": "rust/crates/guard-command/src/pretool/git_data_moves.rs",
+   "item": "fn is_git_folder -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "7e6eacfea4ff"
   },
   {
    "verdict": "windows-unsupported",
@@ -337,6 +417,14 @@
    "item": "fn pinned_commit -- cfg! expression",
    "cfg": "unix",
    "body": "61f7b6200982"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Windows has no execute bit: Git for Windows starts the first `true.exe` or `true` it finds on the path, which is the file the trusted-location check already judged. The Unix arm adds the bit Git tests there.",
+   "file": "rust/crates/guard-command/src/pretool/git_merge_driver.rs",
+   "item": "fn executable(_program: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "e8566b8be068"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/git_probe_repository.rs",
@@ -403,6 +491,14 @@
    "body": "8e0db920e6c0"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Folder identities are read only on Unix. Elsewhere nothing is proven apart, so a home library folder keeps the answer of the judged folder and the read stays reviewed. Windows loads no library from these search paths, so no Windows read reaches this.",
+   "file": "rust/crates/guard-command/src/pretool/git_session_checkouts.rs",
+   "item": "pub(super) fn lies_apart(_library: &Path, _worktree: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "59dc2b030541"
+  },
+  {
    "verdict": "posix-primitive",
    "note": "The mode bit is the Unix-only part. A tracked `100644` hook is inert only where a mode bit decides executability; off Unix git runs it, so the arm refuses and the route stays reviewed.",
    "file": "rust/crates/guard-command/src/pretool/git_worktree_hooks.rs",
@@ -417,6 +513,14 @@
    "note": "The hard-link count is skipped, so a file with a second link into it is still read. `number_of_links` needs a by-handle query that `std::os::windows::fs::MetadataExt` does not expose on stable, so closing this needs a `GetFileInformationByHandle` call. The caller still bounds the file by size and requires it to be a regular file.",
    "cfg": "not(unix)",
    "body": "98cc7df63848"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no execute bit, so any regular file with one of Guard's program names counts as one that would start. That finds at least every file the name can start, so the check can withdraw an allow and never adds one.",
+   "file": "rust/crates/guard-command/src/pretool/guard_launcher_name.rs",
+   "item": "fn runs -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "54c65c591d93"
   },
   {
    "verdict": "windows-unsupported",
@@ -521,6 +625,22 @@
    "item": "pub(super) fn shared_temporary_root(_directory: &std::path::Path) -> bool",
    "cfg": "not(unix)",
    "body": "183f9cc2819a"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows finds no project to root a run at, because it has no workspace sandbox to root. The command keeps the session folder as its root and the decision it has without the sandbox.",
+   "file": "rust/crates/guard-command/src/pretool/nested_project.rs",
+   "item": "fn nested_project -- cfg! expression",
+   "cfg": "unix",
+   "body": "1696dd6a49fc"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows finds no project to root a run at, because it has no workspace sandbox to root, so there is nothing to spell in full. The command stays as it was written and keeps the decision it has without the sandbox.",
+   "file": "rust/crates/guard-command/src/pretool/nested_spelling.rs",
+   "item": "fn in_full -- cfg! expression",
+   "cfg": "unix",
+   "body": "c0d64d1e21eb"
   },
   {
    "verdict": "windows-unsupported",
@@ -675,6 +795,14 @@
    "body": "0d130fa9560c"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Correct difference: only the macOS box closes a hook script, and no box runs on Windows. The function returns true only on macOS; Unix unit tests cover the matching.",
+   "file": "rust/crates/guard-command/src/pretool/post_merge_hook_commit.rs",
+   "item": "fn identity(_path: &Path) -> Option<(u64, u64)>",
+   "cfg": "not(unix)",
+   "body": "437f669f4b77"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/process_probes.rs",
    "item": "fn trusted_postgres_socket -- non-Unix block",
    "verdict": "windows-permissive",
@@ -764,6 +892,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows has no workspace shell to recognise, so only the plain `/bin/sh -c` form is read. No sink runs that sandbox there, and any other form grants no loopback port, which withholds the network whole. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/script_content/loopback.rs",
+   "item": "fn launched_text(command: &[String]) -> Option<&str>",
+   "cfg": "not(unix)",
+   "body": "4484f14c3e36"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows has no owner-and-mode check for the folders between a tool's home and a linked skill folder, so a link in the search root keeps its review and only an unlinked skill folder is searched without one. Conservative: the same search reviews as it did before this rule.",
    "file": "rust/crates/guard-command/src/pretool/search/agent_root.rs",
    "item": "fn owner_only_folder(_folder: &Path, _home: &Path) -> bool",
@@ -801,6 +937,14 @@
    "verdict": "windows-equivalent",
    "note": "Case-insensitive extension lookup behind the non-Unix `executable`. Compiled into test builds everywhere, so the Unix suite proves it too.",
    "body": "262b56d8df28"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "A log in a folder below the temporary one needs Unix owner and mode facts for every folder on the way, so off Unix none is taken and a trailing write outside the workspace keeps its existing review, as with log_target beside it.",
+   "file": "rust/crates/guard-command/src/pretool/sink_peel_log.rs",
+   "item": "fn nested_target(_spelled: &str, _workspace: &Path, _home: &Path) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "e4ddcad025d9"
   },
   {
    "verdict": "windows-unsupported",
@@ -860,11 +1004,43 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Windows has no workspace sandbox, so contained entry never admits a review there and the review stays as it was. Fails closed: the arm only keeps the existing answer.",
-   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry.rs",
-   "item": "fn admit -- cfg! expression",
+   "note": "Windows has no workspace sandbox, so no outside file is ever granted: the stub grants nothing and respells nothing, and the review stays as it was. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained.rs",
+   "item": "mod named_reads",
+   "cfg": "not(unix)",
+   "body": "98cfde19fa1d"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "No sink runs a workspace shell on Windows, so a command that asks for the status of one pipeline stage is taken as unreadable there and keeps its review. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_dollar.rs",
+   "item": "fn box_shell(_text: &str) -> Option<Vec<String>>",
+   "cfg": "not(unix)",
+   "body": "ae9fd63f8ba3"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The hard-link count is not read off Unix, so every existing file a command would replace counts as having a second name and the command keeps its review. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_harm_losses.rs",
+   "item": "pub(super) fn has_another_name(_path: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "c4be5c8d14f4"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows roots the box where its step reader found the list to run, and answers nothing for a list one private copy cannot run or a launch refused, which keeps the review. The launch reads the same text the same way. `pretool_windows_contained_entry.rs` runs it on Windows.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_launch_folder.rs",
+   "item": "pub(super) fn launch_folder(call: &Call<'_>, _: Option<&str>, _: PathBuf) -> Option<PathBuf>",
+   "cfg": "not(unix)",
+   "body": "fbd38786e944"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows keeps the review a Git read asks for when a search stands beside it, as it did before this rule. Only Unix looks at the reason from before the Git check and may run the list in the sandbox, and not when a step goes back to an earlier folder. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_mutation.rs",
+   "item": "fn generic_review -- cfg! expression",
    "cfg": "unix",
-   "body": "a67a951042ad"
+   "body": "302b1b2670bb"
   },
   {
    "verdict": "windows-unsupported",
@@ -873,6 +1049,14 @@
    "item": "fn reaches_linked_secret( _root: &Path, _cwd: &Path, _home: Option<&str>, _arguments: &[String], _rg: bool, ) -> bool",
    "cfg": "not(unix)",
    "body": "2797a3bb078f"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The hard-link count is not read off Unix, so no file named in a list counts as having a single name and the command keeps its review. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_reach_listed.rs",
+   "item": "fn one_name -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "991ab435bae4"
   },
   {
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_launch.rs",
@@ -889,6 +1073,38 @@
    "note": "Workspace containment is not admitted off Unix, as the comment on the arm says.",
    "cfg": "not(unix)",
    "body": "0dfd817cfbc8"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Windows has no execute permission to read; a regular file in the modules folder counts as the installed tool, as the runner treats it there.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_runner.rs",
+   "item": "fn executable(_metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "a8762aff929f"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "The workspace sandbox does not run off Unix, so no other repository can root it and a leading cd into one keeps the command's decision. Fails closed; Windows plans its own workspace runs separately.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_scratch.rs",
+   "item": "fn rootable(_path: &Path, _home: Option<&Path>) -> bool",
+   "cfg": "not(unix)",
+   "body": "e5cdc994a7fa"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix file ownership and link counts are not read, so no temporary folder is granted and the command keeps its decision. Fails closed; the workspace sandbox does not run off Unix.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_scratch.rs",
+   "item": "fn owned(_metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "0c8543334d9c"
+  },
+  {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix file ownership and link counts are not read, so no temporary folder is granted and the command keeps its decision. Fails closed; the workspace sandbox does not run off Unix.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_scratch.rs",
+   "item": "fn single_name(_metadata: &std::fs::Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "a53c8cdd911f"
   },
   {
    "verdict": "windows-unsupported",
@@ -932,6 +1148,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows has no numeric owner to compare. The folders a manifest declares are only granted by the macOS and Linux sandbox profiles.",
+   "file": "rust/crates/guard-command/src/restricted_pytest/derived_roots.rs",
+   "item": "fn same_owner(_root: &Path, _workspace: &Path) -> bool",
+   "cfg": "not(unix)",
+   "body": "33e6ecd7ed11"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows grants no system text tools to a contained test run; with no link ownership to check, every chain reads as unsealed and the tool is left out, so the run sees the same failure it saw before.",
    "file": "rust/crates/guard-command/src/restricted_pytest/system_tools.rs",
    "item": "fn sealed_links(_spelled: &Path) -> bool",
@@ -949,10 +1173,10 @@
   {
    "verdict": "windows-equivalent",
    "note": "Reads every workspace as case-folding instead of probing the disk. NTFS folds case by default, and the folding reading is the stricter one: denied prefixes match in any case, so a per-directory case-sensitive tree only holds more paths, never fewer.",
-   "file": "rust/crates/guard-command/src/restricted_pytest/workspace_overlay.rs",
-   "item": "fn folds_case(_workspace: &Path) -> bool",
+   "file": "rust/crates/guard-command/src/restricted_pytest/workspace_overlay_paths.rs",
+   "item": "pub(super) fn folds_case(_workspace: &Path) -> bool",
    "cfg": "not(unix)",
-   "body": "944c645325f1"
+   "body": "1104e7b5d1ce"
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
@@ -964,11 +1188,11 @@
   },
   {
    "file": "rust/crates/guard-command/src/runtime_read_paths.rs",
-   "item": "fn open_runtime_file(path: &Path) -> Option<std::fs::File>",
+   "item": "pub(crate) fn open_runtime_file(path: &Path) -> Option<std::fs::File>",
    "verdict": "windows-permissive",
-   "note": "No `O_NOFOLLOW`, so a reparse point left on the runtime path is followed. The path is under the account's own installation directory.",
+   "note": "No `O_NOFOLLOW`, so a reparse point left on the runtime path is followed. The opened handle must still be a regular file. The path is under the account's own installation directory, or a script file the reviewed command names, whose text only adds stops.",
    "cfg": "not(unix)",
-   "body": "fc7808b6315c"
+   "body": "02433b7d98e7"
   },
   {
    "file": "rust/crates/guard-command/src/sfrs_gh_body_file_check.rs",
@@ -1169,6 +1393,14 @@
    "item": "fn capture -- non-Unix block",
    "cfg": "not(any(unix, windows))",
    "body": "4183089b80f8"
+  },
+  {
+   "verdict": "windows-permissive",
+   "note": "No device and inode number is compared, so the creation time stands in. Windows can hand a deleted file's creation time to a new file of the same name made within seconds, so a log swapped that fast can still read as the open one. A log that is missing, or is a link, is still noticed. Closing this needs a `GetFileInformationByHandle` call for the volume and file index.",
+   "file": "rust/crates/guard-egress-broker/src/audit_log.rs",
+   "item": "fn same_file(named: &Metadata, open: &Metadata) -> bool",
+   "cfg": "not(unix)",
+   "body": "0b51246262f2"
   },
   {
    "verdict": "windows-unsupported",
@@ -1571,6 +1803,14 @@
    "body": "3d33baed3530"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "Unix signals only. The Unix arm turns a stop signal into a cancelled probe because the probed server runs in a process group of its own. On Windows the server is held by a kill-on-close job object, so ending this process by any route, Ctrl-C included, ends the server and what it started. Nothing is allowed or denied by either arm. The Unix arm is pinned by tests/browser_driver_draft_interrupt.rs.",
+   "file": "rust/crates/guard-runtime/src/browser_driver_live_draft.rs",
+   "item": "fn stop_on_signal(_stop: &Arc<AtomicBool>, _listing: &Arc<Mutex<bool>>)",
+   "cfg": "not(unix)",
+   "body": "bd6241a5f065"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/cisco_containment.rs",
    "item": "fn mode_of(meta: &std::fs::Metadata) -> u32",
    "verdict": "posix-primitive",
@@ -1705,6 +1945,14 @@
    "item": "fn probe_environment(_command: &mut std::process::Command) -> bool",
    "cfg": "not(any(unix, windows))",
    "body": "60598db7948f"
+  },
+  {
+   "verdict": "windows-equivalent",
+   "note": "Windows has no execute bit: a file runs by its extension, and the only names looked for there are executable extensions. Compiled off Unix in CI; no Windows test runs this arm.",
+   "file": "rust/crates/guard-runtime/src/codex_hook_bridge_recovery_launcher.rs",
+   "item": "fn runs -- non-Unix block",
+   "cfg": "not(unix)",
+   "body": "54c65c591d93"
   },
   {
    "verdict": "windows-equivalent",
@@ -2563,6 +2811,22 @@
    "body": "d0cbeaf7a25f"
   },
   {
+   "verdict": "posix-primitive",
+   "note": "Signalling a process group is a Unix primitive. On Windows the launcher's Job Object ends its members when the launcher exits, so there is no group left to stop. The arm answers that nothing was stopped, so a caller holding an unknown survivor keeps refusing further launches.",
+   "file": "rust/crates/guard-runtime/src/hook_launch_groups.rs",
+   "item": "fn stop_group(_: &LostGroup) -> bool",
+   "cfg": "not(unix)",
+   "body": "37f3e711dcb0"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "A process session is a Unix primitive, and the caller sends one only off Windows. There the launcher's Job Object ends its members when the launcher exits. The arm confirms nothing, so a caller holding an unknown survivor keeps refusing further launches, and a daemon child that stays that way is replaced (tests/test_hook_launch_refusals.py).",
+   "file": "rust/crates/guard-runtime/src/hook_launch_sessions.rs",
+   "item": "pub(crate) fn stop_session(_: LostSession) -> bool",
+   "cfg": "not(unix)",
+   "body": "eac09f74c5a2"
+  },
+  {
    "file": "rust/crates/guard-runtime/src/hook_process_spawn.rs",
    "item": "type Liveness",
    "verdict": "windows-equivalent",
@@ -2809,14 +3073,6 @@
    "note": "There are no termination signals, so the exit code is the whole status.",
    "cfg": "not(unix)",
    "body": "fe315411eb3b"
-  },
-  {
-   "verdict": "windows-equivalent",
-   "note": "Unix ties Chrome to Guard with a debugging pipe, which closes when Guard ends. Windows starts Chrome in a kill-on-close job instead, so it needs no pipe argument and Chrome still ends with Guard.",
-   "file": "rust/crates/guard-runtime/src/mcp_relay_started_browser.rs",
-   "item": "fn chrome_arguments -- cfg! expression",
-   "cfg": "unix",
-   "body": "4de954a2a634"
   },
   {
    "verdict": "posix-primitive",
@@ -3352,7 +3608,7 @@
    "file": "rust/crates/guard-runtime/src/runtime_output_directory.rs",
    "item": "mod imp",
    "cfg": "not(unix)",
-   "body": "4f17010d9edc"
+   "body": "4a6202c7c67f"
   },
   {
    "verdict": "posix-primitive",
@@ -3635,11 +3891,11 @@
    "body": "b4b73a423dff"
   },
   {
-   "verdict": "windows-unsupported",
-   "note": "The undo journal is kept only by the Unix box, so Windows has nothing to list or restore. `hol-guard undo` and the `/v1/undo` routes answer `undo_unsupported_platform` with a nonzero exit and never touch the workspace.",
+   "verdict": "other-platform",
+   "note": "Windows has its own arm (`undo_journal_windows.rs`), which lists and restores the records of the workspace box. This arm is for a system that is neither, where no box keeps a journal: `hol-guard undo` and the `/v1/undo` routes answer `undo_unsupported_platform` with a nonzero exit and never touch the workspace.",
    "file": "rust/crates/guard-runtime/src/undo_journal_cli.rs",
    "item": "pub(crate) mod journal",
-   "cfg": "not(unix)",
+   "cfg": "not(any(unix, windows))",
    "body": "fb24e8b5f000"
   },
   {
@@ -3724,7 +3980,7 @@
   },
   {
    "verdict": "posix-primitive",
-   "note": "Windows has no openat/O_NOFOLLOW directory descriptors, so the snapshot walk lists directories by path: symlink_metadata classifies symlinks and junctions as symlinks, files open with FILE_FLAG_OPEN_REPARSE_POINT and must match the node seen, and a child directory is re-checked just before it is listed. That narrows but does not close a directory-to-junction swap race; the snapshot is read-only and feeds a local assessment, never an enforcement decision. Compiles for x86_64-pc-windows-gnu; the nightly native-platform job runs the platform-neutral snapshot tests against it on windows-2025.",
+   "note": "Windows has no openat/O_NOFOLLOW directory descriptors, so the snapshot walk lists directories by path: symlink_metadata classifies symlinks and junctions as symlinks, files open with FILE_FLAG_OPEN_REPARSE_POINT and must match the node seen, and a child directory is re-checked just before it is listed. That narrows but does not close a directory-to-junction swap race; the snapshot is read-only and feeds a local assessment, never an enforcement decision. Compiles for x86_64-pc-windows-gnu; the nightly native-platform-tests job runs the platform-neutral snapshot tests against it on windows-2025.",
    "file": "rust/crates/guard-runtime/src/workspace_snapshot_file.rs",
    "item": "mod platform",
    "cfg": "not(unix)",
@@ -3825,6 +4081,14 @@
    "item": "fn finished -- non-Unix block",
    "cfg": "not(any(unix, windows))",
    "body": "4d0f5762038f"
+  },
+  {
+   "verdict": "posix-primitive",
+   "note": "Fsyncing a directory to make a new name durable is a POSIX primitive with no Windows counterpart. The record, each kept content and each applied mark are flushed with sync_all on all platforms, and NTFS logs the rename that publishes the record ahead of the later changes. The tests in `write_ahead_tests.rs` run this arm on Windows.",
+   "file": "rust/crates/guard-undo-journal/src/write_ahead.rs",
+   "item": "fn sync_directory -- cfg! expression",
+   "cfg": "unix",
+   "body": "41b01505eeb5"
   }
  ]
 }

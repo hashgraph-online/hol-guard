@@ -21,6 +21,7 @@ pub(super) fn run(
     current: &Path,
     root: &Path,
     home: Option<&str>,
+    wide: bool,
 ) -> Option<Run> {
     let (command, filters) = match tokens.iter().position(|token| operator(token) == Some("|")) {
         Some(index) => (&tokens[..index], Some(&tokens[index + 1..])),
@@ -73,6 +74,12 @@ pub(super) fn run(
     {
         return None;
     }
+    if matches!(program, Program::PythonScript { .. })
+        && !rest.is_empty()
+        && (!wide || rest.iter().any(|argument| steps_up(argument)))
+    {
+        return None;
+    }
     // `> /tmp/<name>.log` is a scratch log the sink keeps in the profile's
     // temporary folder; any other `/tmp` word keeps its review.
     let (redirect_file, scratch_log) = match file {
@@ -100,12 +107,23 @@ pub(super) fn run(
     })
 }
 
+/// Whether an argument names a folder above the one the run starts in.
+fn steps_up(argument: &str) -> bool {
+    argument
+        .split(['/', '\\', '=', ':', ','])
+        .any(|part| part == "..")
+}
+
 /// The file a `> target` names, as the entry the sink writes inside `root`.
 ///
 /// The word is a plain relative name: no drive, stream or device name, no
 /// expansion, and nothing that starts like an option. Its directory resolves
 /// inside `root`, and the entry is not Git's own directory, a link or a
 /// directory, by the same reading as the operand of `rm`.
+///
+/// The sink writes the file itself, in the live folder, so no sandbox stands
+/// between the save and a file the sandbox withholds: a credential name keeps
+/// its review, whether the file exists yet or not.
 fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf> {
     let target = target.strip_prefix("./").unwrap_or(target);
     if !plain(target)
@@ -115,7 +133,30 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
     {
         return None;
     }
-    remove::removable(target, current, root, false)
+    remove::removable(target, current, root, false).filter(|entry| !withheld(entry, root))
+}
+
+/// Whether the sandbox withholds `entry` or a folder it is in, by its name as
+/// written or as stored: Windows also opens a file by its short name and with
+/// dots after it.
+fn withheld(entry: &Path, root: &Path) -> bool {
+    let named = |path: &Path| {
+        let path = path.to_string_lossy().replace('\\', "/");
+        let trimmed: Vec<&str> = path
+            .split('/')
+            .map(|part| part.trim_end_matches(['.', ' ']))
+            .collect();
+        crate::credential_patterns::withholds(&path)
+            || crate::credential_patterns::withholds(&trimmed.join("/"))
+    };
+    let below = |path: &Path, root: &Path| {
+        path.strip_prefix(root)
+            .map_or(true, |inside| inside.ancestors().any(named))
+    };
+    below(entry, root)
+        || std::fs::canonicalize(entry).is_ok_and(|stored| {
+            std::fs::canonicalize(root).map_or(true, |root| below(&stored, &root))
+        })
 }
 
 /// Whether Windows opens `segment` as a device (`NUL`, `CON.log`, `COM1`)
@@ -188,21 +229,6 @@ fn program<'a>(
                 },
                 &[],
             )),
-            // One script of the workspace and nothing after it: the file is a
-            // plain `.py` entry inside the root, not a link or Git's own
-            // directory, named by a path that stays below the directory it
-            // runs from.
-            [script] => {
-                script_entry(script, current, root)?;
-                Some((
-                    Program::PythonScript {
-                        interpreter: (*first).to_owned(),
-                        runtime_arguments,
-                        script: script.clone(),
-                    },
-                    &[],
-                ))
-            }
             // The standard library test runner and its own arguments. No
             // other module: `-m pip`, `-m http.server` and the rest keep the
             // review they have.
@@ -214,6 +240,22 @@ fn program<'a>(
                 },
                 &rest[runtime_arguments.len() + 2..],
             )),
+            // One script of the workspace: the file is a plain `.py` entry
+            // inside the root, not a link or Git's own directory, named by a
+            // path that stays below the directory it runs from. [`run`]
+            // decides whether arguments may follow it.
+            [script, ..] => {
+                script_entry(script, current, root)?;
+                let after = runtime_arguments.len() + 1;
+                Some((
+                    Program::PythonScript {
+                        interpreter: (*first).to_owned(),
+                        runtime_arguments,
+                        script: script.clone(),
+                    },
+                    &rest[after..],
+                ))
+            }
             _ => None,
         };
     }

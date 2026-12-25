@@ -27,14 +27,13 @@ use serde_json::Value;
 use crate::browser_page_scope::web_page_origin;
 use crate::browser_relay_call_cover::Coverage;
 use crate::mcp_relay_browser_probe_report::probed_page_url;
+use crate::mcp_relay_browser_tab::{named_tab, selected_entry, selected_tab};
 use crate::provider_script_set::MAX_SCRIPT_HASHES;
 
 /// The longest page URL the relay keeps. A longer one is not a page report.
 pub(crate) const MAX_PAGE_URL_CHARS: usize = 4096;
 /// The line a Playwright-style driver reports the current page on.
 const PAGE_URL_LABEL: &str = "page url:";
-/// The marker a DevTools-style driver puts after the selected page's URL.
-const SELECTED_MARKER: &str = "[selected]";
 
 /// The page one decide request carries.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,6 +57,8 @@ pub(crate) struct SentPage<'a> {
 pub(crate) struct BrowserPage {
     /// The URL the last answered call reported, when it reported exactly one.
     url: Option<String>,
+    /// The number of the tab that page is in, when the driver lists its tabs.
+    tab: Option<String>,
     /// Calls written to the child and not answered yet.
     in_flight: usize,
     /// The URL came from the page probe the relay just sent, for the decide
@@ -95,8 +96,14 @@ impl BrowserPage {
             .flatten()
     }
 
-    /// The page the next decide request carries, if it is known. Spends the
-    /// probe's confirmation, as `take_confirmed` does.
+    /// The next decide is for the call `params`: one that names another tab has no known page.
+    pub(crate) fn aim(&mut self, params: &serde_json::Map<String, Value>) {
+        if named_tab(params).is_some_and(|tab| self.tab.as_ref() != Some(&tab)) {
+            (self.url, self.confirmed) = (None, false);
+        }
+    }
+
+    /// The page the next decide carries, if known. Spends the confirmation (`take_confirmed`).
     pub(crate) fn for_decide(&mut self) -> Option<SentPage<'_>> {
         let confirmed = self.take_confirmed();
         let left_granted_site = self.left_granted_site();
@@ -123,6 +130,10 @@ impl BrowserPage {
     /// The protocol relay runs in this process, so allowed calls open covers.
     pub(crate) fn cover_protocol_commands(&mut self, coverage: Coverage) {
         self.covering = coverage;
+    }
+
+    pub(crate) fn relayed(&self) -> bool {
+        self.covering != Coverage::None
     }
 
     /// The driver package this server runs when Guard started its browser.
@@ -170,9 +181,8 @@ impl BrowserPage {
         self.in_flight += 1;
     }
 
-    /// A call decided on the confirmed page `url` is about to be written. The
-    /// page probe is only asked for when a site grant allowed the call, so
-    /// that page's site is the one the user allowed.
+    /// A call a site grant allowed on the confirmed page `url` is about to be
+    /// written, so that page's site is the one the user allowed.
     pub(crate) fn forwarding_on_confirmed(&mut self, url: &str) {
         self.granted_origin = web_page_origin(url);
         self.forwarding();
@@ -233,6 +243,10 @@ impl BrowserPage {
     pub(crate) fn answered(&mut self, response: &Value) {
         self.in_flight = self.in_flight.saturating_sub(1);
         self.url = reported_page_url(response);
+        self.tab = self
+            .url
+            .as_deref()
+            .and_then(|url| selected_tab(response, url));
         self.confirmed = false;
         self.probe_answered = false;
         self.script_hashes.clear();
@@ -245,6 +259,8 @@ impl BrowserPage {
     /// page in a shape only a probe is read in (`mcp_relay_browser_probe_report.rs`).
     pub(crate) fn probed(&mut self, response: Option<&Value>) {
         self.url = response.and_then(probed_page_url);
+        let known = response.zip(self.url.as_deref());
+        self.tab = known.and_then(|(response, url)| selected_tab(response, url));
         self.note_site();
         self.confirmed = self.url.is_some();
         self.probe_answered = true;
@@ -399,7 +415,7 @@ pub(crate) fn report_urls(text: &str) -> Option<Vec<&str>> {
                     section = Section::PageStateSeen;
                 }
             }
-            Section::Pages => urls.extend(selected_url(trimmed)),
+            Section::Pages => urls.extend(selected_entry(trimmed).map(|(_, url)| url)),
             Section::PageStateSeen | Section::Other => {}
         }
     }
@@ -441,37 +457,11 @@ pub(crate) fn labelled_url(line: &str) -> Option<&str> {
     Some(line[PAGE_URL_LABEL.len()..].trim()).filter(|url| !url.is_empty())
 }
 
-/// The URL of a DevTools page list entry: `<index>: <url> [selected]` for a
-/// page with no title, `<index>: <title> (<url>) [selected]` for one with a
-/// title. A URL holds no whitespace, so the last ` (` starts it, whatever the
-/// page put in its title.
-fn selected_url(line: &str) -> Option<&str> {
-    let line = line.trim_start_matches(['-', '*']).trim();
-    let entry = line.strip_suffix(SELECTED_MARKER)?.trim_end();
-    let (index, url) = entry.split_once(':')?;
-    if index.is_empty() || !index.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    let url = url.trim();
-    let url = match url
-        .strip_suffix(')')
-        .and_then(|titled| titled.rsplit_once(" ("))
-    {
-        // An untitled opaque URL can hold ` (...)` itself, as
-        // `data:text/html, (https://bank.example/)` does, so a "title" that
-        // opens with a URL scheme names no page.
-        Some((title, _)) if opens_with_scheme(title.trim()) => return None,
-        Some((_, url)) => url,
-        None => url,
-    };
-    Some(url).filter(|url| !url.is_empty())
-}
-
 /// Whether `text` opens with `<scheme>:` the way a URL does and a title such
 /// as `Docs: Setup` does not. A known opaque scheme counts even when a space
 /// follows its colon, since an opaque path keeps interior spaces
 /// (`data: ,x` or `javascript: void(0)`).
-fn opens_with_scheme(text: &str) -> bool {
+pub(crate) fn opens_with_scheme(text: &str) -> bool {
     let Some((scheme, rest)) = text.split_once(':') else {
         return false;
     };

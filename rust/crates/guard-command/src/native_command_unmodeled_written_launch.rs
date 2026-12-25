@@ -6,11 +6,14 @@
 //! or an `ls`. Each of those read as a script nobody had opened, so running
 //! a scratch test with a deadline, or saying `echo running` first, blocked
 //! with no approval left to give.
+use std::path::Path;
 use std::sync::OnceLock;
 
 use regex::Regex;
 
-use super::{keeps_the_script, plain_path, Step};
+use super::{heredoc_delimiter, keeps_the_script, plain_path, Step};
+pub(super) use crate::native_command_controls::unmodeled::compound::listed_script::is_a_link;
+use crate::native_command_controls::unmodeled::compound::{inert_output, split_unquoted};
 use crate::pretool::generic::chain_literals::shell_variable::{
     ordinary_shell_variable, ordinary_variable_setting,
 };
@@ -27,13 +30,14 @@ const INTERPRETERS: &[(&str, &str)] = &[
     ("perl", "w"),
     ("bash", "enuvx"),
     ("sh", "enuvx"),
+    ("zsh", "efnuvx"),
 ];
 
 /// Programs and builtins that only print, look or wait, whatever their
 /// arguments are, once [`quiet`] has ruled out redirects and substitutions.
 const REPORTS: &[&str] = &[
-    ":", "cat", "cut", "du", "echo", "grep", "head", "ls", "pwd", "sleep", "stat", "tail", "true",
-    "wc",
+    ":", "basename", "cat", "cmp", "cut", "diff", "dirname", "du", "echo", "grep", "head", "jq",
+    "ls", "nl", "pwd", "seq", "sleep", "stat", "tail", "tr", "true", "wc",
 ];
 
 /// Shell builtins that can give a later command word another meaning.
@@ -81,7 +85,7 @@ const RENAMES: &[&str] = &[
 ];
 
 /// Redirects that write no file.
-const SILENT_REDIRECTS: &[&str] = &[
+pub(super) const SILENT_REDIRECTS: &[&str] = &[
     "2>/dev/null",
     ">/dev/null",
     "1>/dev/null",
@@ -129,6 +133,61 @@ pub(super) fn launch(words: &[String]) -> Option<Launch> {
     (!path.starts_with('+')).then_some(Launch { interpreter, path })
 }
 
+/// Where a program handed over on standard input stands among the words.
+const FED: &str = "/dev/stdin";
+
+/// The words of a plain `[WRAPPER] INTERPRETER [FLAGS] [-] <<'D' ...`, with
+/// [`FED`] where the program is read, and the delimiter that ends it. A bare
+/// delimiter lets the shell build the program, so it is not one of these.
+pub(super) fn fed_program(words: &[String]) -> Option<(Vec<String>, String)> {
+    let at = words.iter().position(|word| word.starts_with("<<"))?;
+    let mut kept = words.to_vec();
+    let mut spec = kept.remove(at).split_off(2);
+    if spec.is_empty() && at < kept.len() {
+        spec = kept.remove(at);
+    }
+    let (delimiter, quoted) = heredoc_delimiter(&spec)?;
+    match kept.iter().position(|word| word == "-") {
+        Some(dash) => kept[dash] = FED.to_owned(),
+        // `python3 <<'D' tools/check.py` and `python3 <<'D' -m tool` run what
+        // follows the heredoc, not its text.
+        None if only_output_redirects(&kept[at..]) => kept.insert(at, FED.to_owned()),
+        None => return None,
+    }
+    let fed = quoted
+        && !kept.iter().any(|word| word.contains('<'))
+        && launch(&kept).is_some_and(|run| run.path == FED);
+    fed.then_some((kept, delimiter))
+}
+
+/// Whether the words are output redirects and their targets, so none of them
+/// is an operand.
+pub(in crate::native_command_controls::unmodeled) fn only_output_redirects(
+    words: &[String],
+) -> bool {
+    let mut target = false;
+    for word in words {
+        let operator = word
+            .trim_start_matches(|first: char| first.is_ascii_digit())
+            .trim_start_matches('&');
+        target = match operator.strip_prefix('>') {
+            _ if target => false,
+            Some(rest) => matches!(rest, "" | ">" | "|"),
+            None => return false,
+        };
+    }
+    !target
+}
+
+/// Whether the step runs a program this command spells on standard input and
+/// its redirects leave the script at `path` alone. The program may write that
+/// file itself, but whatever it leaves there is the doing of text the user
+/// reads in the command, which could have run the same thing on the spot. The
+/// caller never counts such a command as fully read.
+pub(super) fn runs_spelled_text(step: &Step, path: &str) -> bool {
+    step.fed && prints_to_a_log(&step.words, path)
+}
+
 /// `60`, `1.5` or `2m`.
 fn duration(word: &str) -> bool {
     let number = word.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(word);
@@ -158,12 +217,17 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
             "done" | "fi" => true,
             "for" => matches!(rest, [name, within, ..]
                 if within == "in" && ordinary_shell_variable(name)),
+            "[" | "test" => super::compares::only_compares(&step.words),
             "printf" => only_prints(&rest.join(" ")),
             // `date 01010000` sets the clock.
             "date" => rest
                 .iter()
                 .find(|word| *word != "-u")
                 .is_none_or(|first| first.trim_start_matches(['"', '\'']).starts_with('+')),
+            // A mask that lets others write would let another account change
+            // the script between its write and its launch.
+            "umask" => matches!(rest, [mask] if crate::pretool::private_mask(mask)),
+            "sed" => prints_lines(rest),
             "chmod" => rest.iter().all(|word| unquoted_path(word).is_some()),
             "set" => {
                 !rest.is_empty()
@@ -176,6 +240,32 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
             }
             program => REPORTS.contains(&program),
         }
+}
+
+/// Whether the operands of a `sed` print lines by number, as in
+/// `-n 1,80p notes.md`. Other scripts can write a file or run a program.
+fn prints_lines(operands: &[String]) -> bool {
+    let [quiet, script, files @ ..] = operands else {
+        return false;
+    };
+    // The shell reads `$p` as a name unless single quotes keep it as text.
+    let kept = script.len() > 1 && script.starts_with('\'') && script.ends_with('\'');
+    let script = script.trim_matches(['"', '\'']);
+    quiet == "-n"
+        && (kept || !script.contains('$'))
+        && !script.is_empty()
+        && script.split(';').all(|print| {
+            print.strip_suffix('p').is_some_and(|lines| {
+                lines
+                    .chars()
+                    .all(|character| character.is_ascii_digit() || matches!(character, ',' | '$'))
+            })
+        })
+        // GNU sed takes options after the files too: `-i` writes, `-f` reads
+        // another script.
+        && files.iter().all(|file| {
+            unquoted_path(file).is_some_and(|file| !file.starts_with('-'))
+        })
 }
 
 /// Whether a `printf` with these operands only prints. `printf -v PATH`, with
@@ -233,6 +323,52 @@ pub(super) fn quiet(words: &[String]) -> bool {
         .split_whitespace()
         .filter(|word| !SILENT_REDIRECTS.contains(word))
         .all(|word| !word.contains(['<', '>', '\\']))
+}
+
+/// Whether the words write no file but plain output such as `/tmp/w/run.log`,
+/// which is neither a link nor the script at `path`. A link of that name could
+/// lead back to the script, and the next launch would run what this one
+/// printed. A relative or built target cannot be looked at, so it counts as a
+/// file that could be the script.
+pub(super) fn prints_to_a_log(words: &[String], path: &str) -> bool {
+    // A step's words are cut at every space, so `"a > b"` is put together
+    // again before a `>` in it can look like a redirect.
+    let text = words.join(" ");
+    let Some(words) = split_unquoted(&text, char::is_whitespace) else {
+        return false;
+    };
+    let mut kept: Vec<String> = Vec::new();
+    let mut rest = words.into_iter().filter(|word| !word.is_empty());
+    while let Some(word) = rest.next() {
+        let target = ["&>>", "&>", "2>>", "2>", "1>>", "1>", ">>", ">"]
+            .iter()
+            .find_map(|operator| word.strip_prefix(operator));
+        let target = match target {
+            _ if SILENT_REDIRECTS.contains(&word) => None,
+            Some("") => rest.next(),
+            target => target,
+        };
+        match target {
+            Some(target) if target != "/dev/null" => {
+                if !plain_log(target, path) {
+                    return false;
+                }
+            }
+            Some(_) => {}
+            None => kept.push(word.to_owned()),
+        }
+    }
+    quiet(&kept)
+}
+
+fn plain_log(target: &str, script: &str) -> bool {
+    let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    unquoted_path(target).is_some_and(|target| {
+        target.starts_with('/')
+            && inert_output(&name(&target))
+            && name(&target) != name(script)
+            && !is_a_link(Path::new(&target))
+    })
 }
 
 /// Whether no step up to the launch gives a command word another meaning, so

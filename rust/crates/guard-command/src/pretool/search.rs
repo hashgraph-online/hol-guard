@@ -42,9 +42,10 @@ pub(super) fn agent_search_root(target: &str, home_dir: Option<&str>, cwd: Optio
         || super::claude_session_outputs::own_output_folder(target, home_dir)
 }
 pub(super) use git_metadata::safe_git_entry;
+pub(super) use grep::creates_nothing;
 use options::unsafe_search_value;
 pub(super) use rg::{rg_hidden_whitelist_reason, safe_rg_stdin_arguments};
-pub(super) use rg_exclusions::rg_sensitive_reach_reason;
+pub(super) use rg_exclusions::{rg_excluding_words, rg_sensitive_reach_reason};
 pub(super) use sibling::named_path as sibling_repository_named_file;
 pub(super) use tree::{
     glob_matches_nothing, glob_matches_option_word, key_file_name, listable_spelling,
@@ -56,7 +57,7 @@ pub(super) use tree::{
 };
 #[cfg(test)]
 pub(super) use walk_memo::{count_walk, take_walks};
-pub(super) use walk_memo::{memoized_keyed, memoized_proof, with_walk_memo};
+pub(super) use walk_memo::{memoized_cleared, memoized_keyed, memoized_proof, with_walk_memo};
 
 /// Whether no step of `model` creates a filesystem entry.
 ///

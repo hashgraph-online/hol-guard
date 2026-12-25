@@ -38,6 +38,7 @@
 use guard_command::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
 use serde_json::{Map, Value};
 
+use crate::browser_delegated_task::DELEGATION_CATEGORY;
 use crate::browser_session_schema::is_digest;
 use crate::context_digest::python_strip;
 
@@ -164,13 +165,18 @@ pub(crate) fn covering_selectors(scope: &SiteScope, target: &str, category: &str
     selectors
 }
 
-/// The selector a site grant of `target` is filed under.
+/// The selector a site grant of `target` is filed under. A delegated task has only the
+/// `session-site` one, under a word of its own, so it and a grant for the page's own steps never
+/// answer for each other (BPN-T041a).
 pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> Option<String> {
     let SiteScope {
         driver_identity_hash: driver,
         origin_digest: origin,
         ..
     } = scope;
+    if category == DELEGATION_CATEGORY && target != "session-site" {
+        return None;
+    }
     let suffix = match target {
         DURABLE_TARGET => {
             let (verb, profile) = scope.durable.as_ref()?;
@@ -180,7 +186,11 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
         "site" => format!("site:{origin}"),
         "site-group" => format!("group:{}", scope.site_group_digest.as_ref()?),
         "session-site" => {
-            let access = if reads_only(category) { "read" } else { "site" };
+            let access = match category {
+                DELEGATION_CATEGORY => "delegate",
+                _ if reads_only(category) => "read",
+                _ => "site",
+            };
             let session = scope.session_ref_digest.as_ref()?;
             format!("session:{session}:{access}:{origin}")
         }
@@ -192,7 +202,8 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
 /// Whether a site grant of `target`, filed for `grant`, covers a routine call
 /// with scope `candidate`: the same driver identity always, then the same
 /// origin, site group or session and origin, and for `site-category` the same
-/// category. A `session-site` grant given on a reading card covers reading only.
+/// category. A `session-site` grant given on a reading card covers reading only, and one given for
+/// a delegated task covers delegated tasks only.
 pub(crate) fn site_covers(
     target: &str,
     grant: (&SiteScope, &str),
@@ -200,6 +211,12 @@ pub(crate) fn site_covers(
 ) -> bool {
     let ((grant, grant_category), (candidate, candidate_category)) = (grant, candidate);
     if grant.driver_identity_hash != candidate.driver_identity_hash {
+        return false;
+    }
+    let delegated = grant_category == DELEGATION_CATEGORY;
+    if delegated != (candidate_category == DELEGATION_CATEGORY)
+        || (delegated && target != "session-site")
+    {
         return false;
     }
     let same_origin = grant.origin_digest == candidate.origin_digest;

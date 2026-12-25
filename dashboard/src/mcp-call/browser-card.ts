@@ -13,6 +13,7 @@ import { durableSiteGrantFields, parseTemporaryMcpApproval } from "../temporary-
 import type { McpConsequence, McpFact } from "./mcp-call-types";
 import type { McpEffectKind } from "./mcp-effects";
 import { codeOf, textOf } from "./mcp-input";
+import { parseCallFacts } from "../browser-call/browser-call-facts";
 import { driverArguments, parseCardFiles } from "../browser-call/browser-files";
 import { MASKED_VALUE, maskProseSecrets, maskScriptSecrets } from "./script-mask";
 import { cookieFacts } from "./browser-cookie-scope";
@@ -201,6 +202,7 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
       input_length: lengthOrNull(detail.input_length),
       input_masked: detail.input_masked === true,
       ...parseCardFiles(detail),
+      ...parseCallFacts(detail),
     },
     risk_chips: [...new Set(chips)],
     provider_findings: parseProviderFindings(value.provider_findings),
@@ -213,6 +215,8 @@ export function parseBrowserCard(value: unknown): GuardBrowserCardV1 | null {
     always_allow_label: cardLineOrNull(value.always_allow_label, "Always allow "),
     user_request: cardLineOrNull(value.user_request, "You asked: "),
     skips_browser_prompt: value.skips_browser_prompt === true,
+    runs_at: stringOrNull(value.runs_at),
+    site_unseen: cardLineOrNull(value.site_unseen, "Guard cannot see "),
   };
 }
 

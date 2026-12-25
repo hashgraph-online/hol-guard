@@ -14,6 +14,8 @@ How much of a block or a cut the model sees depends on the app. Pi, Oh My Pi and
 
 CIGAR adds to a prompt and takes nothing away: when it is on, each prompt you send gets the few parts of your project that match it, with the file and lines each part came from. CIGAR itself leaves your prompt, the chat and tool output as they are.
 
+In Codex, the first prompt after the app shortened a chat to a summary gets one more thing: the agent's own closing answers from before the summary. Codex's summary keeps your messages and drops the agent's answers, so a finding from an earlier job would be lost. Guard reads the answers from the session file Codex names in its hook, takes only those of turns that changed no file, hands back at most 4,000 characters, and keeps no copy.
+
 Never trimmed to save tokens, in any version:
 
 - command, test and build output;
@@ -39,16 +41,33 @@ The hook cut the tool output the model saw (13% on Codex, 30% on Claude Code), b
 
 ## What `hol-guard context lean` does to the bill
 
-`hol-guard context lean on` makes Codex sum up the older turns of a long chat once it passes 60,000 tokens. Guard measured it on 2026-12-22 with Codex (gpt-6-luna, medium reasoning) in nine pairs of long chats, the same tasks in the same order with and without the limit. Each chat held 36 or 39 tasks. In five pairs Guard's hooks and context assistance were on; in four pairs Guard was off.
+`hol-guard context lean on` makes Codex sum up the older turns of a long chat once it passes a size. Guard measured a size of 60,000 tokens on 2026-12-22 with Codex (gpt-6-luna, medium reasoning) in nine pairs of long chats, the same tasks in the same order with and without the limit. Each chat held 36 or 39 tasks. In five pairs Guard's hooks and context assistance were on; in four pairs Guard was off.
 
 | Chats | Paid, no limit | Paid, 60,000 limit | Change | Smallest and largest change in one chat |
 |---|---|---|---|---|
 | With Guard, 5 pairs | $1.05 | $0.59 | -44% | -19%, -54% |
 | Without Guard, 4 pairs | $1.06 | $0.55 | -48% | -33%, -62% |
 
-What it cost in quality: with the limit Codex passed 179 of 236 checked tasks, without it 192. A gap that size can come from chance, but it can also be real. Three of the chats with Guard also asked for facts stated once, early in the chat. Codex used 29 of those 30 facts with the limit and all 30 without it.
+What it cost in quality: with the limit Codex passed 179 of 236 checked tasks, without it 192. A gap that size can come from chance, but it can also be real. Three of the chats with Guard also asked for facts stated once, early in the chat. Codex used 29 of those 30 facts with the limit and all 30 without it. Those were facts the user had stated. What only the agent had found out was lost more often: a later job that needed such a finding passed 9 of 28 times after a summary. With the agent's earlier answers handed back by Guard, the same chats passed it 25 of 28 times. This is one job on one benchmark, measured on 2026-12-23.
 
-Expect less on real work. These chats were long, and many of their tasks had nothing to do with each other. A chat that never reaches 60,000 tokens does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
+Expect less on real work. The chats in the first table were long, and many of their tasks had nothing to do with each other. A chat that never reaches the size does not change at all. A smaller limit is not better: 45,000 saved 2 to 3 points more, and an earlier test at 30,000 barely changed the bill, because Codex summed up often and read files again at full price each time.
+
+Your size can be larger than the one measured here. These chats went on with about 30,000 tokens after a summary. Real chats with long instructions or many tools go on with more, and at 60,000 they would be summed up again after a few requests. So [Guard leaves room above your own chats](runtime-controls.md#codex-summary-size). For larger sizes there is less evidence: one round of long chats at 90,000 tokens cost about as little as the same round at 60,000, and sizes above that were only worked out from the token counts of one developer's chats, where 100,000 to 150,000 came out best.
+
+### A long list of jobs in one message
+
+A chat that works through a long list by itself loses more. On 2026-12-23 Codex got one message asking it to do all 75 jobs listed in a file, in four chats for each setup. The size here was 70,000. The limit halved the bill again, but fewer jobs came out right:
+
+| Setup | Paid per chat | Jobs right | Jobs right that needed an earlier rule or fact |
+|---|---|---|---|
+| With Guard, no limit | $0.63 | 234 of 300 | 36 of 40 |
+| With Guard, 70,000 limit | $0.32 | 205 of 300 | 25 of 40 |
+| Without Guard, no limit | $0.61 | 212 of 300 | 36 of 40 |
+| Without Guard, 70,000 limit | $0.30 | 203 of 300 | 30 of 40 |
+
+The jobs in the last column needed a rule or a fact the file had given earlier. They are part of the total, and they fell furthest for their number: from 90% right to 63% with Guard and to 75% without it. The other jobs fell from 76% to 69% with Guard and from 68% to 67% without it.
+
+Those rules stood in a file. Codex keeps your own messages through a summary, but not what it read. Put a rule that has to hold for the whole chat into your message or into `AGENTS.md`, and leave the limit off for a long list whose later jobs build on earlier ones.
 
 [Runtime controls](runtime-controls.md) describes the command.
 
@@ -68,6 +87,8 @@ Codex: 1 session
   Output                              16,800              16,800
   Model requests                          12                  12
   Chat summaries                           1                   1
+  After a summary, each request sent again what its chat went on with: about 32,000 tokens, at most 8% of all input.
+  That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary.
 
 Claude Code: no sessions in the last 7 days.
 
@@ -78,6 +99,8 @@ Each row comes from the app's own usage record, not from an estimate:
 
 - **Codex:** the `token_usage_record` entries in each session file under `~/.codex/sessions` (or `$CODEX_HOME/sessions`).
 - **Claude Code:** the usage on each reply in each session transcript under `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`). A reply Claude Code writes twice is counted once.
+
+The two lines under a table show up once a chat was summed up. They count, for each request after a summary, the size of the first request that followed that summary, or the whole request when it is smaller. The records do not say what a request was made of, so the share is an upper limit. The app sends that part with every request until the next summary. When it is a large share, shorter instruction files, fewer skills and tools, or a new chat for a new job bring it down. Summing up earlier does not, because the chat still goes on with that part. Helper agents that Claude Code writes into the same transcript are left out.
 
 | Row | Meaning |
 |---|---|
@@ -97,17 +120,21 @@ Guard does not read usage records from Copilot, Cursor, Gemini, OpenCode or Pi. 
 Below the usage numbers, `hol-guard context usage` and the **Usage** tab estimate how many tokens CIGAR saved over the last 7 days. The dashboard draws it as one bar: the solid part is what the helped sessions used, the striped part is the estimated saving.
 
 ```text
-CIGAR saved about 3,100,000 tokens in the last 7 days. This is an estimate.
+CIGAR saved about 1,900,000 tokens in the last 7 days. This is an estimate.
   It handed 18 prompts about 14,300 tokens of code.
-  It showed 31 files; the agent opened 6 of them anyway.
-  How: the tokens those sessions used, and the share CIGAR saved on Guard's benchmark (Claude Code 61%, Codex 52%).
+  Of 31 files it showed, the agent opened 6 again anyway.
+  How: the lowest saving Guard measured on ordinary work (Claude Code 21%, Codex 23%), counted for a few model requests per prompt at most.
 ```
 
 Guard cannot run the same work again without CIGAR, so the saving is an estimate, and every place that shows it says so. It is built from:
 
 - **Measured:** each session where CIGAR added project code to a Codex or Claude Code prompt, how many prompts it helped, how much code it added (counted as characters ÷ 4), which files that code came from, and which of those files a later tool call in the session named anyway. Tokens used come from the app's own session record, read the same way as the usage numbers above.
-- **Estimated:** saved = used × rate ÷ (1 − rate), where the rate is the share of tokens CIGAR saved on Guard's own benchmark for that app (Codex 52%, Claude Code 61%; other apps use the lower figure). Real savings vary with the task.
+- **Estimated:** for each session, the smaller of two numbers. Real savings vary with the task.
+  - **By share:** used × rate ÷ (1 − rate). The rate is the lowest share of tokens saved for that app in Guard's own tests of ordinary work: 23% for Codex, 21% for Claude Code.
+  - **By prompt:** helped prompts × 2 model requests for Codex or 4 for Claude Code, each at the session's average size. CIGAR saves the agent its first searches, so a prompt the agent works on for hours does not save more than a short one. Prompts that got a hint and no code do not count; a diff or a changed definition shown in the note is code.
 
-Only sessions where CIGAR showed at least one project file count. Pi and Oh My Pi are left out because they can drop added context before the agent reads it. When Guard cannot read a helped session's own record, the session still counts toward the measured facts but not toward the estimate, and the dashboard says how many sessions the estimate covers.
+An app Guard has not tested gets no estimate. Its sessions still count toward the measured facts.
+
+Only sessions where CIGAR showed at least one project file count. Pi and Oh My Pi are left out because they can drop added context before the agent reads it. When Guard cannot read a helped session's own record, the session still counts toward the measured facts but not toward the estimate. The dashboard and the command say how many sessions the estimate covers.
 
 Guard keeps this record as `context-savings.json` in the Guard home: for each helped session from the last 7 days (at most 256), the app, the session id, the path to the app's own session record, the time of the first and last helped prompt, the prompt count, how much code was added and up to 64 file paths relative to the project. It reads a session record only when the path is a `.jsonl` file under the app's usual session folder, after following links. Nothing in it leaves this computer.

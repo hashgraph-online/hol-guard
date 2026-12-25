@@ -29,12 +29,36 @@ pub(in crate::pretool) fn sink_target(command: &str, context: PathContext<'_>) -
         ..context
     };
     let directory = as_absolute_cd(&model, context);
-    let model = directory
+    let entered = directory
         .as_ref()
         .map_or(&model, |projected| &projected.model);
-    super::home_exec::as_absolute_program(model, context)
+    super::home_exec::as_absolute_program(entered, context)
         .or(directory)
         .map(|projected| projected.text)
+        .or_else(|| unsplit_cd(command, &model, context))
+}
+
+/// [`as_absolute_cd`] for a command the parser leaves whole, such as one with
+/// a redirect or a here-document. Only the first word after `cd` changes. The
+/// text from the operator on stays as it was written.
+fn unsplit_cd(
+    command: &str,
+    model: &CanonicalCommandV1,
+    context: PathContext<'_>,
+) -> Option<String> {
+    if cfg!(windows) || model.confidence == "exact" {
+        return None;
+    }
+    let (_, next) = super::super::contained_wrapper_plan::leading_cd(command, context.home_dir?)?;
+    let spelled = command[..command.len() - next.len()]
+        .trim()
+        .strip_prefix("cd")?
+        .trim_start();
+    if !spelled.starts_with("~/") {
+        return None;
+    }
+    let directory = directory_targets::verified_cwd_target(spelled, context)?;
+    plain(&directory).then(|| format!("cd {directory} {next}"))
 }
 
 /// A word the shell passes through unchanged, so the projected text lexes

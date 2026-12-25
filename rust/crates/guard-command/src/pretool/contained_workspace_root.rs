@@ -1,5 +1,5 @@
 //! Whether the contained sink can plan a run in the directory it was asked
-//! from.
+//! from, with the runtime the session would launch.
 //!
 //! The evaluation and pytest profiles run with the session directory as the
 //! sandbox's workspace, and their planner refuses one that is not a project
@@ -7,7 +7,8 @@
 //! root test module, such as a folder that only holds several checkouts.
 //! Handing such a call to that planner ends in a refusal the user cannot
 //! approve, so the call keeps the review it had, which the general workspace
-//! sandbox then takes where it admits the directory.
+//! sandbox then takes where it admits the directory. Package hard links are
+//! not a reason to widen a mandatory read-only profile to workspace writes.
 use std::path::Path;
 
 /// Profiles the sink plans against the session directory itself.
@@ -18,29 +19,63 @@ const SESSION_ROOTED: [&str; 4] = [
     "native_pytest_readonly_containment_required",
 ];
 
-/// `false` only when the sink would refuse the directory: an existing one
-/// its planner does not take as a project root. A leading directory change
-/// is the sink's own to re-anchor, and a directory that does not exist here
-/// is not this check's to judge.
+/// `false` when the sink would refuse the runtime the session `PATH` names,
+/// or the directory: an existing one its planner does not take as a project
+/// root, whether the session is open there or a leading `cd` enters it. Any
+/// other directory change is the sink's own to re-anchor, and a directory
+/// that does not exist here is not this check's to judge.
 pub(super) fn sink_plans_from(
     reason: Option<&str>,
     command: Option<&str>,
     cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
-    if !reason.is_some_and(|reason| SESSION_ROOTED.contains(&reason)) {
-        return true;
+    if runtime_refused(reason, command, cwd, home_dir) {
+        return false;
     }
-    if command.is_some_and(|command| {
-        let command = command.trim_start();
-        command.starts_with("cd ") || command.starts_with("cd\t") || command.starts_with("pushd ")
-    }) {
+    if !reason.is_some_and(|reason| SESSION_ROOTED.contains(&reason)) {
         return true;
     }
     let Some(cwd) = cwd.map(Path::new).filter(|cwd| cwd.is_dir()) else {
         return true;
     };
-    planner_accepts(cwd, home_dir.map(Path::new))
+    let entered = command.and_then(|command| {
+        let command = command.trim_start();
+        ["cd ", "cd\t", "pushd "]
+            .iter()
+            .any(|change| command.starts_with(change))
+            .then_some(command)
+    });
+    match entered {
+        None => planner_accepts(cwd, home_dir.map(Path::new)),
+        Some(command) => entered_plans(command, cwd, home_dir).unwrap_or(true),
+    }
+}
+
+/// Whether the sink plans a run behind a leading `cd` spelled in full, into
+/// the session's folder or another of the user's projects. `None` for any
+/// other `cd`.
+///
+/// The sink takes that `cd` off and asks again from the entered directory, so
+/// its planner has to take that one. Otherwise the second answer is the
+/// general workspace sandbox, which starts only at the root of a project and
+/// refuses the command it was just given. Within the session's folder the
+/// planner also has to take that folder, which stays the run's workspace
+/// unless the `cd` enters the root of a repository inside it.
+fn entered_plans(command: &str, cwd: &Path, home_dir: Option<&str>) -> Option<bool> {
+    let home = home_dir?;
+    let target = super::contained_wrapper_plan::leading_cd_target(command, home)?;
+    let (directory, session) = (target.canonicalize().ok()?, cwd.canonicalize().ok()?);
+    if !directory.is_dir() {
+        return None;
+    }
+    let accepted = |directory: &Path| planner_accepts(directory, Some(Path::new(home)));
+    if !directory.starts_with(&session) {
+        super::contained_wrapper::sibling_project_root(&directory, home)?;
+        return Some(accepted(&directory));
+    }
+    let rooted = || super::nested_project::nested_project(command, &session, home);
+    Some(accepted(&directory) && (accepted(&session) || rooted().as_ref() == Some(&directory)))
 }
 
 #[cfg(unix)]
@@ -54,3 +89,109 @@ fn planner_accepts(cwd: &Path, home: Option<&Path>) -> bool {
 fn planner_accepts(_cwd: &Path, _home: Option<&Path>) -> bool {
     true
 }
+
+/// Whether the profile `reason` names would refuse the runtime it launches.
+/// Without a stamped session `PATH` nothing can be compared.
+#[cfg(unix)]
+fn runtime_refused(
+    reason: Option<&str>,
+    command: Option<&str>,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    use crate::restricted_pytest::{contained_runtime_refused, ContainedRuntime};
+    let (Some(reason), Some(command), Some(cwd), Some(search_path)) =
+        (reason, command, cwd, super::which_on_path::session_path())
+    else {
+        return false;
+    };
+    let Some(words) = launched_words(command, Path::new(cwd)) else {
+        return false;
+    };
+    let Some(first) = words.first().map(String::as_str) else {
+        return false;
+    };
+    // `bun test` and `bun <file>.test.ts` start Bun. Every other Node profile
+    // starts Node, whatever manager or runner spelled the command.
+    let bun_test = crate::contained_argv::bun_test_invocation(&words)
+        || crate::contained_argv::bun_test_script_invocation(&words);
+    let name = first.rsplit('/').next().unwrap_or(first);
+    let node = if matches!(name, "node" | "nodejs") {
+        first
+    } else {
+        "node"
+    };
+    let runtime = match reason {
+        "native_python_eval_readonly_containment_required"
+        | "native_pytest_readonly_containment_required"
+            if name.starts_with("python") || matches!(name, "pytest" | "py.test") =>
+        {
+            ContainedRuntime::Python(first)
+        }
+        "native_bun_eval_readonly_containment_required" if name == "bun" => {
+            ContainedRuntime::Bun(first)
+        }
+        "native_node_test_readonly_containment_required"
+        | "native_package_test_readonly_containment_required"
+            if bun_test =>
+        {
+            ContainedRuntime::Bun(first)
+        }
+        "native_node_eval_readonly_containment_required"
+        | "native_node_test_readonly_containment_required"
+        | "native_node_tool_readonly_containment_required"
+        | "native_node_build_output_containment_required"
+        | "native_package_test_readonly_containment_required"
+        | "native_vitest_readonly_containment_required" => ContainedRuntime::Node(node),
+        _ => return false,
+    };
+    contained_runtime_refused(
+        runtime,
+        Path::new(cwd),
+        home_dir.map(Path::new),
+        &search_path,
+    )
+}
+
+/// The words the profile launches: a package test is the run its `test`
+/// script spells, read from the manifest the sink reads. `None` when a
+/// directory change moves that manifest somewhere this check does not read.
+#[cfg(unix)]
+fn launched_words(command: &str, cwd: &Path) -> Option<Vec<String>> {
+    let command = command.trim_start();
+    let (moved, run) = match command.split_once("&&") {
+        Some((change, run)) if change.starts_with("cd ") => (true, run),
+        _ => (false, command),
+    };
+    let words: Vec<String> = run.split_whitespace().map(str::to_owned).collect();
+    if !crate::contained_package_test::is_package_test(&words) {
+        return Some(words);
+    }
+    if moved {
+        return None;
+    }
+    let manifest = crate::contained_runner::pkg_json::read_json_with_integrity(
+        &cwd.join("package.json"),
+        false,
+    )
+    .0;
+    let scripts = manifest
+        .as_ref()
+        .and_then(|manifest| manifest.get("scripts"))
+        .and_then(serde_json::Value::as_object);
+    Some(crate::contained_package_test::resolve(&words, scripts).unwrap_or(words))
+}
+
+#[cfg(not(unix))]
+fn runtime_refused(
+    _reason: Option<&str>,
+    _command: Option<&str>,
+    _cwd: Option<&str>,
+    _home_dir: Option<&str>,
+) -> bool {
+    false
+}
+
+#[cfg(all(test, unix))]
+#[path = "contained_workspace_root_tests.rs"]
+mod tests;

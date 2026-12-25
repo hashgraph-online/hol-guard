@@ -190,6 +190,12 @@ def run_daemon_workers_cli(argv: Sequence[str]) -> int:
         relayed = _start_legacy_library_relay(tokens, guard_home)
         if relayed is not None:
             return relayed
+    # Both hidden commands only serve the daemon that holds their input, and it
+    # starts another one when they exit.
+    if tokens[1] != "library-call":
+        from ..hook_launch_refusals import replaced_by_daemon
+
+        replaced_by_daemon()
     _start_runtime_status()
     # The command router binds this for every subcommand; the child's digest
     # calls resolve against the same home.

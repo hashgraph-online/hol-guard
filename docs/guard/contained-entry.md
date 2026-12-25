@@ -2,9 +2,9 @@
 
 Contained entry sends a local command Guard cannot prove safe into the workspace sandbox as issued,
 instead of asking you about it. It is part of the [silent sandbox program](silent-sandbox-prd.md)
-(PR 3, GSB-T030 to GSB-T040). It is **off by default**, except for a harness whose pair with your
-platform has passed conformance (see [The plan to make it the default](#the-plan-to-make-it-the-default)).
-No pair has passed yet. You turn it on or off per harness.
+(PR 3, GSB-T030 to GSB-T040). It is **on by default on macOS** for Claude Code, Codex and Oh My Pi
+(see [Which harnesses have it on](#which-harnesses-have-it-on)) and off everywhere else until you turn
+it on. You turn it on or off per harness, and a harness you turned off stays off.
 
 ```bash
 hol-guard sandbox entry on --harness claude-code
@@ -45,11 +45,23 @@ With contained entry on for the harness, a review Guard raises only because it c
 command (`native_command_review_required`, or an extension review whose rules carry only risks the
 sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 
-- no network, except per-run loopback grants Guard issues itself;
+- no network, except per-run loopback grants Guard issues itself. On macOS a program may also
+  reserve a TCP port, because a common pytest plugin does so at startup, but it cannot listen on it
+  or connect anywhere;
 - no access to your home folder, the session's secret environment, a PTY or the Docker socket;
 - credential files denied by path class, in the workspace too;
 - writes only to the workspace, a private temporary root and a private scratch home;
 - Git's execution configuration, hooks and workflow files write-denied.
+
+A command that starts with a `cd` into another project runs in the sandbox of that project. Guard
+judges what follows the `cd` as it would from a session there, so saving a listing, a program's
+output or a note in that project needs no request. A note written that way and followed by anything
+but a program that prints keeps its review, because the next step could run it. So does a Python
+program spelled out in the command, together with the local modules it imports, unless all it does is
+compute, read files and write to that project. Writing elsewhere, to Git's hooks, to a startup file
+or to a credential file such as `.env` keeps its review there too, and so does saving a file version
+that Git prints, as in `git show HEAD:notes.md > saved.md`. Name the project by its full path or from
+`~`. After a relative `cd`, a command that saves keeps its review.
 
 Work outside the workspace fails inside the sandbox with an ordinary error, which the agent reads
 like any other failed command. When the output shows what the sandbox blocked, Guard adds one
@@ -107,6 +119,15 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   one again at launch. A path that is missing, hidden, broad, inside or above the workspace or the
   Guard home, or secret-classed is never granted, whether the prompt names it or a link leads to
   it, and credential files inside a granted directory stay withheld.
+- **Paths a command names, read-only.** With contained entry on, a full path that a command, or the
+  code it feeds to Python or Node, spells out can be read by that one run. It must lie in one of
+  your own Git repositories below the home folder, or in a temporary folder of yours. The path is
+  lent for that run only and for reading only; a command that names more than eight is lent none. A path that is
+  missing, hidden, linked, broad, credential-named, inside or above the workspace or the Guard home,
+  or in another agent session's temporary folder is never lent, and a loose file in your home folder
+  keeps its review. Credential files inside a lent folder stay withheld by their names, as with a
+  recursive `grep` of that folder; a secret kept in an ordinary-looking file there is readable, as
+  it is with a plain `cat` today.
 - **Folders you allow, read-only.** When a contained run fails and its command names a file or
   folder under your home folder but outside the workspace, Guard queues one review per folder
   (at most 8 per run): "Folder outside the workspace". Allow once lets contained runs of that
@@ -127,12 +148,26 @@ data in one table (`contained_path_classes.rs`), which each backend compiles int
   pip, uv, Go, Cargo, Maven, Gradle, Deno, Ruff, Python bytecode and the XDG cache) is selected in
   the run's private directory through the tool's own variable, so a contained run never writes a
   cache that host tools later execute from. With contained entry on, these caches move to the
-  session's temporary directory and last for the session. On macOS, the session's first run seeds
-  the npm, Yarn, pnpm, Bun, pip, uv and Deno caches with a copy-on-write clone of the host's, so a
-  package the host already fetched installs without the network, and a write in the box never
-  changes the host cache. A host cache on another volume, with more than 100,000 entries, or
-  reached through a link is not seeded. Gradle's home is never seeded because it keeps
-  credentials. On Linux the session's caches start empty.
+  session's temporary directory and last for the session. On macOS they are seeded from the
+  host's npm, Yarn, pnpm, Bun, pip, uv and Deno caches by copy-on-write, so a package the host
+  already fetched installs without the network, and a write in the box never changes the host
+  cache.
+  - A background process keeps one spare clone of each host cache in Guard's home, which no
+    contained run can read or write. A session's run that lacks a cache takes the spare by
+    renaming it, unless every program the command names is a plain tool such as `git`, `ls`,
+    `cat`, `grep`, `find` or `sed`. A spare is used once and never returned.
+  - A spare more than a day old is replaced after the next run. One more than seven days old is
+    never taken, so a taken cache can lack packages the host fetched in the last seven days.
+  - A refill runs at low priority, one at a time for each cache, stops after two minutes, and
+    makes nothing while the volume has less than 10 GiB free. After too little room or a failed
+    clone it tries again no sooner than ten minutes later. No run waits for it.
+  - With no spare, only a run that names a fetch (an install, or `npx`, `uvx` or `bunx`) clones
+    the cache as it starts, which takes seconds on a large cache. A script that installs without
+    the command saying so then starts from an empty cache.
+  - A host cache on another volume, with more than 100,000 entries, or reached through a link is
+    not seeded. Gradle's home is never seeded because it keeps credentials. On Linux the session's
+    caches start empty.
+  - Uninstalling HOL Guard removes its home and the spares with it.
 
 Contained entry does screen the names a command touches. The box withholds only a fixed class of
 credential paths (`.env`, `*.key`, `.npmrc` and the like), while Guard's read review also holds a
@@ -176,6 +211,9 @@ holds it.
 - `startup-file-write-screen`: a write to a shell startup file or an `.ssh` folder outside the
   workspace (`names_home_startup_file`).
 - `browser-profile-screen`: a browser aimed outside the workspace (`browser_writes_outside`).
+- `shell-browser-driver-stop`: one command of a command-line browser driver, such as `playwright-cli`
+  or `agent-browser` (`drives_a_browser`). The browser rules answer it, and an allowed one runs
+  outside the sandbox, where its browser is.
 - `secret-read-screen` and `native-tool-credential-search`: a recursive search whose folders hold
   a credential file its ignore rules do not hide.
 - `credential-name-screen`: the name screen described above (`names_credential_path`).
@@ -194,6 +232,10 @@ holds it.
 - `environment-and-toolchain-dump`: `go env`, which is reviewed even when contained.
 - `in-place-edit-expansion`: a brace expansion that turns into an edit
   (`expands_braces_into_an_edit`).
+- `deferred-shell-text`: text the shell runs later, such as a `trap` action, judged as the command it
+  becomes (`later_text_written_out`). An alias, a callback option and text the shell would still
+  expand cannot be written out, so they keep their review unless the raw command requires
+  containment. A review cannot replace mandatory containment; an unproven combined lane is blocked.
 - `session-definition-lookup`: a lookup of the session's shell definitions
   (`looks_up_session_definitions`).
 - `supply-chain-admission` (class 2): package installs and one-shot executions.
@@ -284,11 +326,11 @@ sandbox, not a review, is what Guard puts in front of their commands:
 
 ## Scope
 
-Contained entry is available on macOS and on Linux hosts whose bubblewrap passes Guard's overlay
-probe, for the harnesses whose hooks reach the contained sink. Turning it on does not change the
+Contained entry is available on macOS and on Linux hosts that pass Guard's overlay probe, for the
+harnesses whose hooks reach the contained sink. Turning it on does not change the
 enforcement mode Guard reports for a harness and platform pair
 ([ADR 0023](adr/0023-enforcement-modes.md)): that stays `advisory` until the pair passes the
-enforcement gate, and only then can contained entry become the default.
+enforcement gate.
 
 ### Where it takes effect
 
@@ -300,28 +342,106 @@ keep their reviews there.
 
 | Harness | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where bubblewrap passes the overlay probe | no |
-| Cursor | the `preToolUse` shell route only | the same, where bubblewrap passes the probe | no |
+| Claude Code, Codex, Grok, Qoder, Oh My Pi, Pi, ZCode | yes | where the overlay probe passes | no |
+| Cursor | the `preToolUse` shell route only | the same, where the probe passes | no |
 
 Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
-its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
-there.
+its review. Windows has a workspace-write sandbox that is off for every harness and still being
+tested ([ADR 0031](adr/0031-windows-workspace-write-box.md)).
 
-### The plan to make it the default
+### What Linux needs
 
-Contained entry stays opt-in until two gates pass, in order:
+The Linux box is built by bubblewrap and mounts the workspace as an overlay, so a run writes to a
+private layer that Guard checks before it copies anything back. The system needs four things:
 
-1. **Phase 1 gate** (PRD section 14). The asks Guard raises fall by the measured local share on the
-   box compatibility corpus in CI, box-induced failures stay under target, and both hold over at
-   least one week of real use with the setting on.
-2. **Enforcement gate, per harness and platform pair.** The escape suite and the conformance kit are
-   green, a live Gauntlet lane for that harness passes in enforced mode on that platform, and the
-   external review is clear.
+- **bubblewrap** (`bwrap`) in `/usr/bin` or `/bin`, that only root can change;
+- **user namespaces** that an ordinary user may create;
+- **an overlay** mounted without root, which the kernel allows since version 5.11;
+- **bash** in `/bin` or `/usr/bin`, that only root can change.
 
-Two lists in `guard-command` hold the result, and they are separate. A pair on `DEFAULT_ON_PAIRS`
-(`contained_entry`) has contained entry on whenever you have not chosen, read from that list by the
-hook and the sandbox (GSB-T233), and `hol-guard sandbox entry off` stays the way to turn it off for
-good: a declined pair stays off after it is listed. A pair is labeled `enforced` only when
-`ENFORCED_PAIRS` (`enforcement_mode`) lists it too, so turning contained entry on by default never
-moves the label on its own. Every other pair keeps the opt-in setting and its reviews. No pair is
-listed yet.
+The box reads a command with `bash --posix`, which is what `/bin/sh` is on macOS. Guard reads a
+command as bash does, and `/bin/sh` on Linux is often another shell that takes `[[ … ]]` or an array
+differently, so Guard never uses it for the box. In that mode bash also ignores `BASH_ENV`.
+
+Bubblewrap mounts the overlay itself since version 0.11.0 (`--overlay`), unless it is installed
+setuid. With one that cannot, Guard mounts it: a short step makes a user and a mount namespace,
+mounts the overlay there, gives up every capability, rules out gaining a new one, and then starts
+bubblewrap, which builds the same box. Both ways record the same changes, and Guard checks them the
+same way. Guard ships no bubblewrap and never needs root.
+
+A command in the box may read the system's libraries. Guard looks at every file of those folders
+before the start. Where only root can change a folder and everything in it, one rule covers the
+folder; otherwise each file gets its own. A folder's rule holds until the run ends, so if root adds
+or replaces a file there in the meantime, as a package update does, the command can read that file
+too. It never covers a folder that another account can change, or one that holds a file Guard
+withholds.
+
+Guard tries the whole mount, writes and removals included, before it sends any command to the box. If
+that fails, the box is not available on the machine: a command that would have gone to it keeps its
+normal review, even with contained entry on. `hol-guard sandbox status` names the cause (`box_outage`
+in `--json`):
+
+| Code | Meaning |
+| --- | --- |
+| `bubblewrap_missing` | no `bwrap` in `/usr/bin` or `/bin` |
+| `bubblewrap_untrusted` | the `bwrap` there is not a system program that only root can change |
+| `blocked_by_apparmor` | AppArmor takes the rights from the namespace `bwrap` makes |
+| `user_namespaces_off` | the system lets no ordinary user make a user namespace |
+| `bubblewrap_without_overlay` | `bwrap` starts a box but has no `--overlay`, and AppArmor blocks Guard from mounting one |
+| `no_overlay` | `bwrap` starts a box, but neither it nor Guard can mount a working overlay as an ordinary user |
+| `bubblewrap_failed` | `bwrap` could not start a box for another reason |
+| `bash_missing` | no `bash` in `/bin` or `/usr/bin` |
+| `bash_untrusted` | the `bash` there is not a system program that only root can change |
+
+#### Ubuntu 24.04 and later
+
+These releases let only programs with an AppArmor profile use a user namespace. Guard does not work
+around that: it runs no administrator command and installs no profile, so without the step below the
+box is unavailable and reviews stay as they are.
+
+An administrator can turn the box on with two things: the distribution's own profile for `bwrap`, and
+a root-owned bubblewrap 0.11 or later, because AppArmor also keeps Guard from mounting the overlay
+for an older one. Ubuntu 24.04 ships 0.9.0.
+
+```sh
+sudo apt-get install apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+
+Then install bubblewrap 0.11 or later at `/usr/bin/bwrap`, where the profile applies.
+`ci/containment/install-bubblewrap.sh` in Guard's repository shows a checked build; the profile it
+writes for test runners is wider than the distribution's, so leave that part out. Run
+`hol-guard sandbox status` afterwards.
+
+### Which harnesses have it on
+
+`DEFAULT_ON_PAIRS` (`contained_entry`) lists the pairs that have contained entry on when you have not
+chosen: Claude Code, Codex and Oh My Pi (both of its names) on macOS. A fresh install and an existing
+install with no saved setting are treated the same. A harness you turned off stays off, and a damaged
+setting is off for every harness. Older builds did not always record a turn-off, so a setting they
+saved turns on only the harnesses it names, and a Guard home where they removed the setting stays off
+for every harness. `entry off` records itself even before anything else created the Guard home.
+
+| Left off | Why |
+| --- | --- |
+| Pi, Grok, Qoder, ZCode | the hook route exists, but no live lane has run a contained call through it |
+| Cursor | only the `preToolUse` shell route can rewrite a call |
+| Devin, OpenCode | their hooks cannot name contained entry |
+| Every harness on Linux | the box may not start, for example where AppArmor blocks it (see [What Linux needs](#what-linux-needs)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
+| Every harness on Windows | no floor gate and no live lane has run with the Windows sandbox yet |
+
+Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
+cannot start inside it, so such a turn keeps its reviews. Contained entry takes effect for Codex only
+on turns it does not confine. A Claude Code session with Claude Code's own sandbox turned on in its
+settings keeps its reviews for the same reason; a setting passed only on its command line is not seen.
+A call also keeps its review when macOS refuses to start the box, or does not answer in 200 ms.
+In Watch, an admitted command runs as issued and is only recorded.
+
+A default-on pair is not labeled `enforced`. That label has its own list, `ENFORCED_PAIRS`
+(`enforcement_mode`), which is empty ([ADR 0023](adr/0023-enforcement-modes.md)).
+
+A few reviews remain because the command discards work. For `git reset --hard` and for removing one
+folder, the review also names a command that keeps a copy and the one that brings it back. Both run
+without a review. The decision, Allow once and Always allow do not change, and Guard runs nothing the
+agent did not issue. `git clean` and discarding one file's changes name none.

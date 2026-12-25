@@ -1314,7 +1314,13 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
 
 /** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
 export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (input === "/v1/browser/drivers/unlisted") {
+    if ((init?.method ?? "GET").toUpperCase() !== "GET" || init?.body != null) {
+      throw new Error("Invalid browser protection API path");
+    }
+    return fetchWithGuardAuth(input, init);
+  }
+  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -1682,6 +1688,8 @@ export function parseDecisionV2(raw: unknown): GuardDecisionV2 | null {
 type LegacyPackageActionMetadata = Readonly<{
   recognized: boolean;
   action: GuardAction | null;
+  /** Set for a start the package launcher held itself, which names no agent tool. */
+  start?: { targets: string[]; command: string };
 }>;
 
 /** Recognize the historical package-receipt metadata shape without treating it as a typed action envelope. */
@@ -1700,7 +1708,60 @@ function parseLegacyPackageActionMetadata(raw: unknown): LegacyPackageActionMeta
     return { recognized: false, action: null };
   }
   const action = raw["policy_action"];
-  return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
+  return {
+    recognized: true,
+    action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null,
+    ...(raw["tool_name"] == null
+      ? { start: { targets: raw["package_targets"], command: raw["redacted_command"] } }
+      : {}),
+  };
+}
+
+/**
+ * A tool call that Guard's relay judged has no hook event. Its envelope holds the exact version an
+ * Always allow binds to, and names no action, so nothing in it can contradict the row's decision.
+ */
+function isExactToolTargetEnvelope(raw: unknown): boolean {
+  return isRecord(raw)
+    && raw["exact_identity_kind"] === "tool-target"
+    && typeof raw["exact_context_token"] === "string"
+    && raw["schema_version"] === undefined
+    && raw["event_name"] === undefined
+    && !Object.keys(raw).some(isActionBearingKey);
+}
+
+/** The tool such an envelope names, in the shape the page reads for a hook's MCP call, or null when it names none. */
+function parseRelayedToolEnvelope(raw: unknown, harness: string): GuardActionEnvelope | null {
+  if (!isRecord(raw) || !isExactToolTargetEnvelope(raw)) return null;
+  const server = raw["mcp_server"];
+  const tool = raw["mcp_tool"];
+  const payload = raw["raw_payload_redacted"] ?? {};
+  if (typeof server !== "string" || typeof tool !== "string" || !isRecord(payload)) return null;
+  return {
+    schema_version: 1,
+    action_id: "",
+    harness,
+    event_name: "",
+    action_type: "mcp_tool",
+    workspace: null,
+    workspace_hash: null,
+    tool_name: tool,
+    command: null,
+    prompt_excerpt: null,
+    prompt_text: null,
+    target_paths: [],
+    network_hosts: [],
+    mcp_server: server,
+    mcp_tool: tool,
+    package_manager: null,
+    package_name: null,
+    command_category: null,
+    package_intent_kind: null,
+    package_targets: [],
+    pre_execution_result: null,
+    script_name: null,
+    raw_payload_redacted: payload,
+  };
 }
 
 const DECISION_SCOPE_VALUES: ReadonlySet<string> = new Set([
@@ -1746,13 +1807,15 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
   const extensionCoverage = normalizeApprovalExtensionCoverage(rawExtensionCoverage);
   const policyAction = normalizeGuardAction(item.policy_action);
   const decisionV2 = parseDecisionV2(item.decision_v2_json);
-  const actionEnvelope = parseActionEnvelope(item.action_envelope_json);
+  const actionEnvelope = parseActionEnvelope(item.action_envelope_json)
+    ?? parseRelayedToolEnvelope(item.action_envelope_json, item.harness);
   const legacyActionMetadata = parseLegacyPackageActionMetadata(item.action_envelope_json);
   const hasUnknownPolicyAction = !isRecognizedGuardActionInput(item.policy_action);
   const hasMalformedActionEnvelope =
     item.action_envelope_json !== undefined &&
     item.action_envelope_json !== null &&
     actionEnvelope === null &&
+    !isExactToolTargetEnvelope(item.action_envelope_json) &&
     !(legacyActionMetadata.recognized && legacyActionMetadata.action !== null);
   const hasContradictoryActionEnvelope =
     (actionEnvelope !== null &&
@@ -1840,6 +1903,7 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
     scope_restrictions: hasScopeContract ? scopeRestrictions ?? [] : undefined,
     task_capability_eligibility: hasScopeContract ? taskCapabilityEligibility : undefined,
     action_envelope_json: hasDecisionContractError ? null : actionEnvelope,
+    package_start: hasDecisionContractError ? null : legacyActionMetadata.start ?? null,
     decision_v2_json: hasDecisionContractError ? null : decisionV2,
     ...(extensionRecommendation !== null && !hasDecisionContractError
       ? { extension_recommendation: extensionRecommendation }
@@ -2465,6 +2529,8 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
       },
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
+      plan_name: "HOL Gold",
+      plan_credits: "26% of plan usage used, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,
@@ -2493,11 +2559,11 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
   };
 }
 
-export async function fetchInventory(): Promise<GuardInventoryItem[]> {
+export async function fetchInventory(signal?: AbortSignal): Promise<GuardInventoryItem[]> {
   if (isGuardDemoMode()) {
     return [];
   }
-  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory");
+  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory", { signal });
   return normalizeInventory(payload.items);
 }
 
@@ -2559,12 +2625,16 @@ export type AgentNetworkLocalStatus = {
   enabled: boolean;
   device_key_id: string | null;
   networks: number;
-  enrollment_provisioned?: boolean;
+  removed_network_ids?: string[];
+  enrollment_available?: boolean;
   local_networks?: {
     network_id: string;
     device_enrollment_ref?: string;
+    local_app_setup?: boolean;
     display_name: string;
     can_invite: boolean;
+    membership_removed?: boolean;
+    messaging_setup?: boolean;
     mls_epoch?: number | null;
     mls_epoch_update_required?: boolean;
     context_recipients?: AgentNetworkContextRecipient[];
@@ -2582,7 +2652,13 @@ export type AgentNetworkLocalStatus = {
 };
 
 export async function fetchAgentNetworkStatus(): Promise<AgentNetworkLocalStatus> {
-  return readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+  const status = await readJson<AgentNetworkLocalStatus>("/v1/agent-network/status");
+  // Keep removal notices addressable without offering these Clusters in any picker.
+  const removed = status.local_networks?.filter(n => n.membership_removed);
+  if (!removed?.length) return status;
+  const active = status.local_networks!.filter(n => !n.membership_removed);
+  return { ...status, networks: active.length, local_networks: active,
+    removed_network_ids: removed.map(n => n.network_id) };
 }
 
 export async function fetchAgentNetworkCapability(): Promise<Record<string, unknown>> {
@@ -2612,6 +2688,7 @@ export type AgentNetworkMembershipUpdate = {
 };
 
 export type AgentNetworkPreparedInvite = {
+  epoch?: number;
   inviteQueued?: boolean;
   invite: AgentNetworkJoinInvite;
   membershipUpdate: AgentNetworkMembershipUpdate;
@@ -2641,8 +2718,10 @@ export async function prepareAgentNetworkInvite(
   networkId: string,
   keyPackage: string,
   confirmedRelayUaid?: string,
-): Promise<AgentNetworkPreparedInvite | "queue_full"> {
+  mode: "approve" | "lookup" = "approve",
+): Promise<AgentNetworkPreparedInvite | "queue_full" | "invalid_request" | "already_member" | "connect_owner"> {
   type Prepared = AgentNetworkMembershipUpdate & {
+    mls_epoch?: number;
     invite: AgentNetworkInvite;
     welcome: string;
     ratchet_tree: string;
@@ -2656,21 +2735,30 @@ export async function prepareAgentNetworkInvite(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       network_id: networkId,
-      key_package: keyPackage,
+      [mode === "lookup" ? "receipt_for_package" : "key_package"]: keyPackage,
       confirmed_relay_uaid: confirmedRelayUaid,
       deliver_invite: confirmedRelayUaid ? true : undefined,
     }),
   });
+  if (mode === "lookup" && result.status !== 200) throw new Error("Invite unavailable");
   if (!result.ok) {
-    if (confirmedRelayUaid && result.status === 429) {
+    if (result.status === 400 || result.status === 409 || (confirmedRelayUaid && result.status === 429)) {
       const payload: unknown = await result.json();
-      if (payload && typeof payload === "object" && "error" in payload &&
-          payload.error === "network_membership_outbox_full") return "queue_full";
+      if (payload && typeof payload === "object" && "error" in payload) {
+        if (result.status === 400 && payload.error === "network_mls_key_package_invalid") return "invalid_request";
+        if (result.status === 409 && payload.error === "network_mls_member_exists") return "already_member";
+        if (confirmedRelayUaid && result.status === 409 && payload.error === "broker_pairing_required") return "connect_owner";
+        if (result.status === 429 && payload.error === "network_membership_outbox_full") return "queue_full";
+      }
     }
     throw new Error("Invite failed");
   }
   const response = await result.json() as Prepared;
+  if (response.network_id !== networkId || response.invite?.network_id !== networkId ||
+      !response.welcome || !response.ratchet_tree || !response.mls_material_signature ||
+      !response.commit || !response.mls_commit_signature) throw new Error("Incomplete invite");
   return {
+    epoch: response.mls_epoch,
     relayEnabled: response.relay_enabled === true,
     inviteQueued: response.invite_queued === true,
     relayQueued: response.relay_queued !== false,
@@ -2688,12 +2776,17 @@ export async function prepareAgentNetworkInvite(
   };
 }
 
-export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate): Promise<{ mls_epoch: number }> {
-  return readJson("/v1/agent-network/commits", {
+export async function applyAgentNetworkMembershipUpdate(update: AgentNetworkMembershipUpdate) {
+  const result = await readJson<{ network_id: string; state: string; mls_epoch: number; deduplicated?: boolean }>("/v1/agent-network/commits", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(update),
+    signal: AbortSignal.timeout(15000),
   });
+  if (result.network_id !== update.network_id || result.state !== "committed" || !Number.isSafeInteger(result.mls_epoch)) {
+    throw new Error("Unconfirmed membership update");
+  }
+  return result;
 }
 
 export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
@@ -2704,6 +2797,32 @@ export function refreshAgentNetworkKeys(networkId: string, epoch: number) {
       body: JSON.stringify({ network_id: networkId, mls_epoch: epoch }),
     },
   );
+}
+
+export type ClusterDevice = { member_index: number; code: string };
+
+export async function clusterDevices(networkId: string) {
+  const query = new URLSearchParams({ network_id: networkId, devices: "1" });
+  const result = await readJson<{ network_id: string; epoch: number; local: string; peers: ClusterDevice[] }>(
+    `/v1/agent-network/membership-updates?${query}`, { signal: AbortSignal.timeout(15000) });
+  const valid = (code: unknown) => typeof code === "string" && /^[a-f0-9]{24}$/.test(code);
+  if (result.network_id !== networkId || !Number.isSafeInteger(result.epoch) || !valid(result.local) ||
+      !Array.isArray(result.peers) || result.peers.some(peer => !valid(peer.code) || !Number.isSafeInteger(peer.member_index))) {
+    throw new Error("Invalid Cluster devices");
+  }
+  return result;
+}
+
+export async function removeClusterDevice(networkId: string, epoch: number, device: ClusterDevice) {
+  const result = await readJson<{ network_id: string; state: string; mls_epoch: number }>(
+    "/v1/agent-network/members/remove", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ network_id: networkId, epoch, member_index: device.member_index,
+        device_code: device.code, request_id: crypto.randomUUID() }),
+    });
+  if (result.state !== "member_removed" || result.network_id !== networkId || result.mls_epoch !== epoch + 1) {
+    throw new Error("Removal not confirmed");
+  }
 }
 
 export async function listAgentNetworkMembershipUpdates(networkId: string): Promise<{
@@ -3180,11 +3299,11 @@ function normalizeInventory(items: RawGuardInventoryItem[] | null | undefined): 
   });
 }
 
-export async function fetchReceipts(): Promise<GuardReceipt[]> {
+export async function fetchReceipts(signal?: AbortSignal): Promise<GuardReceipt[]> {
   if (isGuardDemoMode()) {
     return getDemoReceipts();
   }
-  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts");
+  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts", { signal });
   return normalizeReceipts(payload.items);
 }
 
@@ -3569,11 +3688,11 @@ export async function createCommandPolicyExceptionRequest(
   });
 }
 
-export async function fetchPolicies(): Promise<GuardPolicyDecision[]> {
+export async function fetchPolicies(signal?: AbortSignal): Promise<GuardPolicyDecision[]> {
   if (isGuardDemoMode()) {
     return getDemoPolicy("codex");
   }
-  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy");
+  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy", { signal });
   return payload.items;
 }
 
@@ -3995,7 +4114,10 @@ export async function repairApprovalCenter(): Promise<{ repaired: boolean; clear
   if (isGuardDemoMode()) {
     return { repaired: true, cleared: ["locator", "daemon_state"] };
   }
-  const response = await fetchWithGuardAuth("/v1/daemon/repair", { method: "POST" });
+  const response = await fetchWithGuardAuth("/v1/daemon/repair", {
+    method: "POST",
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!response.ok) {
     throw new Error(`Repair failed with ${response.status}`);
   }

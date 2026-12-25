@@ -32,7 +32,7 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_case import GateCase
+from tests.benign_fp_gate_case import GateCase, contained_entry, existing_unread_source, set_case_environment
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -40,11 +40,11 @@ from tests.benign_fp_gate_launchers import host_tool_path
 from tests.benign_fp_gate_mcp import (
     McpCase,
     mcp_cases,
-    mcp_failure,
     replay,
     review_posture,
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
+from tests.benign_fp_gate_mcp_outcome import mcp_failure
 from tests.benign_fp_gate_payload_ref import encrypted_result
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
@@ -56,13 +56,18 @@ from tests.gauntlet_replay import (
     omp_session_fields,
     source_ref_payload,
 )
-from tests.native_gate_retry import BUDGET_MISS_REASONS, RetryApprovals, review_with_unavailable_retry
+from tests.native_gate_retry import (
+    BUDGET_MISS_REASONS,
+    RetryApprovals,
+    forget_browser_sessions,
+    review_with_unavailable_retry,
+)
 from tests.outbound_network_guard import outbound_network_attempts
 
 pytestmark = pytest.mark.usefixtures("native_hook_force")
 
 # Mirrors SILENT_WARNING_CODES in the native hook renderer (hook_responses.rs).
-_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning"})
+_SILENT_WARNING_CODES = frozenset({"native_policy_observed", "native_policy_warning", "native_browser_routine"})
 _CASES_PATH = Path(__file__).parent / "fixtures" / "benign_false_positive_gate.json"
 _DOCUMENT = json.loads(_CASES_PATH.read_text(encoding="utf-8"))
 _PENDING_FIX: dict[str, str] = _DOCUMENT["pending_fix"]
@@ -80,7 +85,7 @@ _SHELL_TOOL = {
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
 _GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
 _GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep", "qoder": "Grep"}
-_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write"}
+_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write", "qoder": "Write"}
 _FIXED_TOOLS = {
     "eval": "eval",
     "task": "task",
@@ -119,6 +124,8 @@ _FIXED_TOOLS = {
     "agent": "Agent",
     # Claude Code's and Qoder's worktree switch: `path` enters one that exists, `name` creates one.
     "enter_worktree": "EnterWorktree",
+    # Claude Code's own edit: a file, the text to replace and its replacement.
+    "claude_edit": "Edit",
     # Claude Code's and Qoder's task board: display text, task ids and a status.
     "task_create": "TaskCreate",
     "task_update": "TaskUpdate",
@@ -192,6 +199,9 @@ def _expand() -> list[GateCase]:
         # same gate, so the case still guards the decision it was written for.
         if entry.get("requires_sandbox") and not _SANDBOX_HOST:
             continue
+        # A row about how Linux boxes read a workspace measures nothing elsewhere.
+        if entry.get("linux_only") and sys.platform != "linux":
+            continue
         for harness in entry["harnesses"]:
             expanded.append(
                 GateCase(
@@ -211,8 +221,12 @@ def _expand() -> list[GateCase]:
                     requires_sandbox=bool(entry.get("requires_sandbox", False)),
                     requires_direct=bool(entry.get("requires_direct", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
+                    expected_hard_block_reason=entry.get("expected_hard_block_reason"),
+                    review_without_workspace_sandbox=bool(entry.get("review_without_workspace_sandbox", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
+                    input_copies=entry.get("input_copies"),
+                    contained_entry=bool(entry.get("contained_entry", False)),
                 )
             )
     return expanded
@@ -250,7 +264,7 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "grep":
         resolved = cursor_grep_input(resolved)
-    if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
+    if case.harness in {"claude-code", "zcode", "cursor", "qoder"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
 
@@ -354,6 +368,7 @@ def _prompt_payload(case: GateCase, fixture: BenignFixture) -> dict[str, object]
 
 
 def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple[dict[str, object], int]:
+    forget_browser_sessions(worker.store)
     before = worker.store.count_approval_requests(status=None)
     approvals = RetryApprovals(worker.store)
 
@@ -373,6 +388,10 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     payload.update(omp_session_fields(case.case_id, fixture.home))
     if case.tool_response is not None:
         payload["tool_response"] = case.tool_response
+    if case.input_copies is not None:
+        copies = redact_value(case.input_copies, fixture.tokens())
+        assert isinstance(copies, dict)
+        payload.update(copies)
     if case.mcp_server is not None:
         payload["mcp_server"] = case.mcp_server
     if case.skill_context is not None:
@@ -418,7 +437,11 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         )
 
     # Hooks answer from local state: a review that reaches for a remote host fails the case.
-    with outbound_network_attempts() as attempts, pytest.MonkeyPatch.context() as patch:
+    with (
+        outbound_network_attempts() as attempts,
+        pytest.MonkeyPatch.context() as patch,
+        contained_entry(case, fixture.guard_home),
+    ):
         patch.setattr(worker, "_record_native_decision_receipt", capture_receipt)
         directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
         with directory as root:
@@ -555,10 +578,11 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
 ) -> None:
     fixture, worker = gate_environment
     with pytest.MonkeyPatch.context() as patch:
-        for name, value in case.environment:
-            patch.setenv(name, value)
-        result, approvals = _review(case, fixture, worker)
-    description = _describe(case, result, approvals)
+        set_case_environment(case, fixture.tokens(), patch)
+        case = case.for_host(fixture.guard_home)
+        with existing_unread_source(case, fixture.cwd(case.cwd)):
+            result, approvals = _review(case, fixture, worker)
+    description = _describe(case, result, approvals) + f" input={_tool_input(case, fixture)}"
     if case.expect == "not_allow":
         assert case.case_id not in _PENDING_FIX, "negative controls cannot be pending_fix"
         # A warning or notice on an allowed call is still an allow, so check the effective decision.
@@ -569,6 +593,16 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         )
         if case.sandbox_does_not_protect:
             assert not _contained(result), f"negative control was only contained: {description}"
+        if case.expected_hard_block_reason is not None:
+            assert _hard_denied(result, approvals) and not _contained(result), (
+                f"negative control did not retain its hard refusal: {description}"
+            )
+            assert _reason(result) == case.expected_hard_block_reason, description
+        assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
+        return
+    if case.expect == "block":
+        assert case.case_id not in _PENDING_FIX, "block cases cannot be pending_fix"
+        assert _hard_denied(result, approvals), f"attack was not blocked outright: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         return
     if case.expect == "setup":
@@ -587,6 +621,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert case.case_id not in _PENDING_FIX, "review cases cannot be pending_fix"
         assert approvals > 0, f"review case did not create an approval row: {description}"
         assert _decision(result) != "allow", f"review case was allowed: {description}"
+        if case.review_without_workspace_sandbox:
+            assert not _contained(result), f"unavailable workspace sandbox cannot protect: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         if case.tool in _ALWAYS_REVIEW_TOOLS:
             assert not always_gap(_ROWS.get(case.case_id, [])), f"browser review offers no Always allow: {description}"
