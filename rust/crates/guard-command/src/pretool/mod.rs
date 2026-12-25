@@ -517,7 +517,8 @@ pub(crate) use script_content::{
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
     benign_command_segments, git_read_cwd_compound_context, leading_cd_segment,
-    segments_safe_alone, verified_leading_cd_target, without_stderr_merge,
+    reads_safe_after_leading_cd, segments_safe_alone, verified_leading_cd_target,
+    without_stderr_merge,
 };
 pub(crate) use worktree_add::{entered_checkouts, new_checkout_route, verified_leading_cd};
 

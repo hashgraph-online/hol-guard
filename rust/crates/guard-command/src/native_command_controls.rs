@@ -634,6 +634,13 @@ impl CompiledNativeCommandControls {
         // the compound passes when every step does. The check below that a
         // Git step's output stays clear of `.git` still applies to it.
         covered.extend(alone);
+        // After `cd <dir>;` a read passes when it passes in `<dir>` and in
+        // the directory the command started in, which a failed `cd` leaves.
+        covered.extend(crate::pretool::reads_safe_after_leading_cd(
+            command,
+            context,
+            environment,
+        ));
         // A Git step that points its own output over `.git` or out of the
         // workspace writes whichever route covered it: a `git log` rule the
         // user enabled reads the verb, not the `--output=.git/config` that

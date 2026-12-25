@@ -65,6 +65,8 @@ GITHUB_KEPT_HEADS_CASE = "omp-native-short-commit-ids-and-kept-heads"
 GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
 # Reads a CI job log as plain text, then saves the lines a filter keeps into the project.
 GITHUB_FILTERED_SAVE_CASE = "omp-native-filtered-github-read-into-the-project"
+# Copies or touches a file, or steps into a folder, before a GitHub read.
+GITHUB_AFTER_A_FILE_STEP_CASE = "omp-native-file-steps-beside-github-reads"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -95,6 +97,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_KEPT_HEADS_CASE,
         GITHUB_BEHIND_A_SETTING_CASE,
         GITHUB_FILTERED_SAVE_CASE,
+        GITHUB_AFTER_A_FILE_STEP_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
