@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
 
 const WALKERS: usize = 8;
 
@@ -31,6 +32,9 @@ enum Seen {
 pub(super) struct Ahead {
     pub(super) units: HashMap<CString, Unit>,
     pub(super) oversize: HashMap<CString, (u64, u64)>,
+    /// How many names the threads asked for.
+    #[cfg(test)]
+    asked: usize,
 }
 impl Ahead {
     /// Whether the subtree `name`, still the folder `identity`, was counted as too large. The walk
@@ -47,6 +51,10 @@ pub(super) fn ahead(folder: &Frame, bounds: &Bounds) -> Ahead {
     let work = || {
         let mut found = Vec::new();
         while let Some(name) = names.get(next.fetch_add(1, Ordering::Relaxed)) {
+            // Out of time: the walk of the folder says so at its next entry.
+            if Instant::now() >= bounds.deadline {
+                break;
+            }
             if let Some(unit) = one(folder, name, bounds) {
                 found.push((name.clone(), unit));
             }
@@ -63,7 +71,11 @@ pub(super) fn ahead(folder: &Frame, bounds: &Bounds) -> Ahead {
             // The walk of the folder does what a failed helper has not done.
             found.extend(helper.join().unwrap_or_default());
         }
-        let mut ahead = Ahead::default();
+        let mut ahead = Ahead {
+            #[cfg(test)]
+            asked: next.load(Ordering::Relaxed),
+            ..Ahead::default()
+        };
         for (name, seen) in found {
             match seen {
                 Seen::Walked(unit) => drop(ahead.units.insert(name, unit)),

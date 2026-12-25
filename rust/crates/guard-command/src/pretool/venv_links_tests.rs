@@ -160,6 +160,25 @@ fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
         assert!(home.asks(&format!("cd {other} && {then}")), "{then}");
     }
     assert!(home.asks("cd ~/work/other && make check"));
+    // The home folder's variable leads to the same place, in each spelling.
+    for start in [
+        "${HOME}/work/other",
+        "$HOME/work/other",
+        "\"$HOME/work/other\"",
+    ] {
+        let steps = format!("cd {other} && cd {start}");
+        assert!(
+            home.asks(&format!("{steps} && cd web && ./run.sh")),
+            "{start}"
+        );
+        assert!(!home.asks(&format!("{steps} && ./quiet.sh")), "{start}");
+    }
+    // A later folder that is not written out may be any folder there.
+    for step in ["cd $PART", "cd w*", "cd \"we\"b", "cd \"a b\"", "cd w\\eb"] {
+        let command = format!("cd {other} && {step} && ./run.sh");
+        let folders = entered_folders(&command, &home.0, Path::new(&other), &home.0);
+        assert_eq!(folders, None, "{step}");
+    }
     // A command there with no sign of Python keeps its route, and a script of
     // the same name in the session's project says nothing about it.
     for then in ["node --test a.test.js", "./quiet.sh"] {

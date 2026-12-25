@@ -100,14 +100,23 @@ mod linux {
         change(|facts| facts.preparations = facts.preparations.saturating_add(1));
     }
 
-    /// The box's programs run from `roots`; without one they are system programs.
-    pub(crate) fn runtime_roots(roots: &[PathBuf], workspace: &Path, home: Option<&Path>) {
+    /// The box may run `programs`, and `roots` are the folders some of them need. A program of
+    /// the workspace or of the system has no such folder, so its own place is counted too.
+    pub(crate) fn runtime_roots(
+        roots: &[PathBuf],
+        programs: &[PathBuf],
+        workspace: &Path,
+        home: Option<&Path>,
+    ) {
         change(|facts| {
-            if roots.is_empty() {
-                facts.runtime_roots.insert(RootClass::System);
-            }
-            let classes = roots.iter().map(|root| class(root, workspace, home));
-            facts.runtime_roots.extend(classes);
+            let roots = roots.iter().map(|root| class(root, workspace, home));
+            facts.runtime_roots.extend(roots);
+            let programs = programs
+                .iter()
+                .map(|program| class(program, workspace, home));
+            facts.runtime_roots.extend(
+                programs.filter(|place| matches!(place, RootClass::System | RootClass::Workspace)),
+            );
         });
     }
 

@@ -4,6 +4,13 @@
 //! would be granted, and that only root can change the folder or anything in it, one rule for the
 //! folder grants exactly what one rule for each file would. Anything the walk leaves out, or that
 //! another account could change, keeps every folder above it on one rule for each file.
+//!
+//! The rule holds for the whole run, so it also covers what root adds to or replaces in such a
+//! folder while the run goes on, as a package update does. A rule for each file would not. That is
+//! accepted: only root can do it, every user of the machine may read the folder, and a program
+//! outside the box would see the same. A file there with several names is accepted for the same
+//! reason (see `system_links`): only root can have placed it, and no other account can write to it
+//! under any of its names.
 use super::paths::Grant;
 use guard_command::restricted_pytest::venv_record::VenvRecords;
 use std::collections::{BTreeMap, BTreeSet};

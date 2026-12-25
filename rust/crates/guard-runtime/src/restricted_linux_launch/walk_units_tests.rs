@@ -27,6 +27,10 @@ fn tree() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn units(root: &Path, unit_limit: usize, deadline: Instant) -> HashMap<CString, Unit> {
+    walked(root, unit_limit, deadline).units
+}
+
+fn walked(root: &Path, unit_limit: usize, deadline: Instant) -> Ahead {
     let (records, trust) = (Mutex::new(Shared::default()), Trust::default());
     let tally = |path: &Path, metadata: &fs::Metadata, names| {
         Tally::new(&trust, path, metadata, None, names, (0, 0))
@@ -43,7 +47,7 @@ fn units(root: &Path, unit_limit: usize, deadline: Instant) -> HashMap<CString, 
         trust: &trust,
         secrets: &SecretPathWalk::new(root),
     };
-    ahead(&folder, &bounds).units
+    ahead(&folder, &bounds)
 }
 
 /// The walk that takes subtrees over finds what one walk in line finds, in the same order.
@@ -95,6 +99,14 @@ fn a_subtree_that_is_not_complete_is_left_to_the_walk_of_the_folder() {
     assert!(!found.contains_key(c"unit-01"));
     assert!(!found.contains_key(c"alone.txt"));
     assert!(units(&root, 6, Instant::now()).is_empty(), "out of time");
+}
+
+/// Once the time is up no thread looks at another entry, however many are left.
+#[test]
+fn a_walk_that_is_out_of_time_leaves_the_other_entries_alone() {
+    let (_directory, root) = tree();
+    assert!(walked(&root, 100, soon()).asked > WALKERS * 3);
+    assert!(walked(&root, 100, Instant::now()).asked <= WALKERS);
 }
 
 /// A subtree that is too large is counted once. It is dropped as before, and one that the run

@@ -85,12 +85,17 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
 
 /// The folders a command that runs in the box of `root` starts its programs
 /// from: `root` and every folder named after a `cd`, a `pushd` or a `-C`.
-/// `None` when they are too many to follow.
+/// `None` when they are too many to follow or one is not written out in full.
 fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Option<Vec<PathBuf>> {
+    let command = &at_home(command, home)?;
     let mut folders = vec![root.to_path_buf()];
     let mut place = cwd.to_path_buf();
     let mut change = None;
+    let mut end = 0;
     for word in words(command) {
+        let start = word.as_ptr() as usize - command.as_ptr() as usize;
+        let before = &command[end..start];
+        end = start + word.len();
         if matches!(word, "cd" | "pushd" | "-C") {
             change = Some(word);
             continue;
@@ -101,6 +106,9 @@ fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Optio
         let Some(change) = change.take() else {
             continue;
         };
+        if !written_out(before, word, &command[end..]) {
+            return None;
+        }
         let folder = match word.strip_prefix('~') {
             Some(below) => home.join(below.trim_start_matches('/')),
             None => place.join(word),
@@ -116,6 +124,44 @@ fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Optio
         }
     }
     Some(folders)
+}
+
+/// `command` with the two spellings of the home folder's variable filled in,
+/// as the shell does. `None` when the home folder has no plain text.
+fn at_home(command: &str, home: &Path) -> Option<String> {
+    let home = home.to_str()?;
+    let mut text = command.replace("${HOME}", home);
+    let mut from = 0;
+    while let Some(at) = text[from..].find("$HOME").map(|at| from + at) {
+        let rest = &text[at + "$HOME".len()..];
+        from = at + "$HOME".len();
+        if !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            text.replace_range(at..from, home);
+            from = at + home.len();
+        }
+    }
+    Some(text)
+}
+
+/// Whether `word`, the target of a folder change, is all of what the shell
+/// reads there: plain text, alone or in one pair of quotes. A variable, a
+/// pattern, an escape or a name with a space in it leads somewhere that
+/// `word` does not say.
+fn written_out(before: &str, word: &str, after: &str) -> bool {
+    let quote = before.trim_start();
+    let closed = match quote {
+        "" => after,
+        "\"" | "'" => match after.strip_prefix(quote) {
+            Some(rest) => rest,
+            None => return false,
+        },
+        _ => return false,
+    };
+    !word.contains(['\\', '*', '?'])
+        && closed
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || ";&|<>()".contains(c))
 }
 
 /// Whether `command`, or a script or task file it names in one of `folders`,

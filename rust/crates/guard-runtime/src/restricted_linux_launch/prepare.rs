@@ -208,7 +208,12 @@ pub(super) fn argv_with_system(
         serde_json::from_value(runtime_value).map_err(|_| "Invalid Linux runtime roots.")?;
     steps.next(2, Stage::BoxWorkspaceIndex);
     let home = crate::claude_hook_bridge::home_directory();
-    facts::runtime_roots(&runtime_roots, &input.workspace, home.as_deref());
+    facts::runtime_roots(
+        &runtime_roots,
+        &input.allowed_executables,
+        &input.workspace,
+        home.as_deref(),
+    );
     let mut mounts: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
