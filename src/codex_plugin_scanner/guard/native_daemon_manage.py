@@ -9,7 +9,6 @@ Every function here builds one request and returns the runtime's answer.
 from __future__ import annotations
 
 import dataclasses
-import math
 import ntpath
 import os
 import sys
@@ -486,8 +485,8 @@ def ensure_guard_daemon(
 
     if desktop_preflight_requested():
         raise RuntimeError("Guard daemon start is disabled during Desktop preflight.")
-    if isinstance(deadline_monotonic, bool) or (
-        isinstance(deadline_monotonic, float) and math.isnan(deadline_monotonic)
+    if deadline_monotonic is not None and (
+        isinstance(deadline_monotonic, bool) or deadline_monotonic != deadline_monotonic
     ):
         raise ValueError("Guard daemon operation deadline is invalid.")
     timeout = _default_guard_daemon_start_timeout() if start_timeout is None else start_timeout
