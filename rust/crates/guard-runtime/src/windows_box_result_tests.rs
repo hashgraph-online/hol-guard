@@ -153,15 +153,22 @@ fn a_node_program_that_reads_another_programs_output_is_asked_about() {
         // A negative number is a pipe, and no error output is needed to say so.
         "require('child_process').spawnSync('cmd', ['/c'], {stdio: ['ignore', -1, 'ignore']});",
         "require('fs').closeSync(2);\ntry { require('child_process').execSync('cd'); } catch {}",
+        // Clearing the temporary folder does not take the refusal back.
+        "const fs = require('fs'), os = require('os');\nrequire('child_process').spawnSync(process.execPath, ['-e', \"require('child_process').execSync('cd')\"], {stdio: 'inherit'});\ntry { for (const name of fs.readdirSync(os.tmpdir())) fs.rmSync(os.tmpdir() + '/' + name, {recursive: true, force: true}); } catch {}",
+        "const fs = require('fs'), os = require('os');\ntry { fs.rmSync(os.tmpdir(), {recursive: true, force: true}); } catch {}\nrequire('child_process').execSync('cd');",
         // A Node.js program it starts is no different, seen or unseen.
         "require('child_process').spawnSync(process.execPath, ['-e', \"require('child_process').execSync('cd')\"], {stdio: 'inherit'});",
-        "require('child_process').spawnSync(process.execPath, ['-e', \"require('child_process').execSync('cd')\"], {stdio: 'ignore'});",
+        "const child = require('child_process').spawnSync(process.execPath, ['-e', \"require('child_process').execSync('cd')\"], {stdio: 'ignore'});\nprocess.exit(child.error ? 40 : child.status === 0 ? 41 : child.status === null ? 42 : 43);",
     ];
     for reads in reads {
         let bench = Bench::new(true);
         let program = format!("require('fs').writeFileSync('made.txt', 'x');\n{reads}\n");
         let text = installed(&bench, &program);
-        let refusal = bench.run(text).result.expect_err(reads);
+        let refusal = match bench.run(text).result {
+            // The child never started, so nothing it does can go unseen.
+            Ok(40) if reads.contains("child.error") => continue,
+            result => result.expect_err(reads),
+        };
         assert_eq!(refusal.reason, NOT_APPLIED, "{reads}: {refusal:?}");
         // One that waited its time out would say so instead.
         assert!(

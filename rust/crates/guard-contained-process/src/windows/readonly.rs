@@ -97,7 +97,7 @@ pub struct ReadonlySnapshotRun<'a> {
 
 /// A CommonJS text kept beside the executable, where the run can only read it.
 pub struct NodePreload<'a> {
-    /// [`REFUSAL_FILE`] stands for the file the text creates to refuse the
+    /// [`REFUSAL_FILE`] stands for the file the text adds to, to refuse the
     /// run, inside a double-quoted JavaScript string.
     pub text: &'a str,
     /// Set when the text refused the run. Its changes are then left behind.
@@ -267,7 +267,9 @@ pub fn run_readonly_snapshot_noted(
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
     let mut preload = None;
-    let refusal = temp.join("hol-guard-refusal");
+    // Beside the folders the run may write to, so nothing it clears away takes
+    // the refusal with it.
+    let refusal = staging.path().join("refusal");
     let mut executable = if run.executable.is_relative() {
         bound_fs::relative_components(run.executable)?;
         snapshot.join(run.executable)
@@ -323,6 +325,8 @@ pub fn run_readonly_snapshot_noted(
             let file = executable.with_file_name(NODE_PRELOAD);
             fs::write(&file, node.text.replace(REFUSAL_FILE, &quotable(&refusal)?))?;
             preload = Some(quotable(&file)?);
+            fs::write(&refusal, "")?;
+            container.grant_append(&refusal)?;
         }
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
@@ -420,7 +424,7 @@ pub fn run_readonly_snapshot_noted(
         started,
     )?;
     if let Some(node) = &run.node_preload {
-        node.refused.set(refusal.exists());
+        node.refused.set(preload.is_some() && !untouched(&refusal));
         if node.refused.get() {
             return Ok(output);
         }
@@ -624,6 +628,12 @@ fn grant_snapshot(container: &AppContainer, directory: &Path) -> io::Result<()> 
 fn quotable(path: &Path) -> io::Result<String> {
     let text = path.to_str().ok_or_else(bound_fs::changed)?;
     Ok(text.replace('\\', "\\\\"))
+}
+
+/// Whether no program of the run refused it. A file that is gone, or that a
+/// program closed to others, may have held a refusal.
+fn untouched(refusal: &Path) -> bool {
+    fs::metadata(refusal).is_ok_and(|file| file.len() == 0 && !file.permissions().readonly())
 }
 
 /// Has every Node.js the run starts load `file` before anything else. A run

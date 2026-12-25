@@ -155,6 +155,30 @@ impl AppContainer {
     /// Grants touch only newly-created private staging objects, never the live
     /// workspace, user profile, Guard state, executable installation or host ACLs.
     pub fn grant(&self, path: &Path, writable: bool, directory: bool) -> io::Result<()> {
+        let rights = if writable {
+            FILE_READ_WRITE_EXECUTE
+        } else {
+            FILE_READ_EXECUTE
+        };
+        self.grant_rights(path, rights, writable, directory)
+    }
+
+    /// Lets the run add to the file `path` and do nothing else with it: not
+    /// read it, empty it, replace it or remove it.
+    pub fn grant_append(&self, path: &Path) -> io::Result<()> {
+        // What a program asks for when it opens a file to add to it: every
+        // generic write right but the one to write over what is there, and
+        // the one to read attributes.
+        self.grant_rights(path, 0x0012_0194, true, false)
+    }
+
+    fn grant_rights(
+        &self,
+        path: &Path,
+        rights: u32,
+        writable: bool,
+        directory: bool,
+    ) -> io::Result<()> {
         use std::os::windows::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()
             .access_mode(0x0002_0000 | 0x0004_0000 | 0x0008_0000)
@@ -193,11 +217,6 @@ impl AppContainer {
             }
         }
         let _old = Local(old_descriptor);
-        let rights = if writable {
-            FILE_READ_WRITE_EXECUTE
-        } else {
-            FILE_READ_EXECUTE
-        };
         let mut entries: [EXPLICIT_ACCESS_W; 3] = unsafe { zeroed() };
         for (entry, (sid, rights)) in entries.iter_mut().zip([
             (owner, 0x001f_01ff),

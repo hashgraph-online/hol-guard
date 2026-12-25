@@ -4,9 +4,9 @@
 // Node reads what another program prints through a named pipe. The sandbox
 // lets no program make one, and Node asks for the pipe again without end, so
 // the run would wait out its deadline. This ends the program at once and
-// leaves a file that tells Guard to drop the run.
+// marks a file that tells Guard to drop the run.
 const childProcess = require('child_process');
-const { writeFileSync } = require('fs');
+const { constants, writeFileSync } = require('fs');
 const { syncBuiltinESMExports } = require('module');
 
 const PIPES = new Set(['pipe', 'overlapped', 'ipc']);
@@ -24,9 +24,10 @@ function pipes(stdio) {
 
 function refuse() {
   try {
-    writeFileSync("{hol-guard-refusal}", '');
+    // The file is there already, and may only be added to.
+    writeFileSync("{hol-guard-refusal}", 'x', { flag: constants.O_WRONLY | constants.O_APPEND });
   } catch {
-    // Without the file Guard would keep the changes, so let the time run out.
+    // Unmarked, Guard would keep the changes, so let the time run out.
     wait();
   }
   kill(pid, 'SIGKILL');
