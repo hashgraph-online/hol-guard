@@ -41,8 +41,8 @@ pub(super) struct PythonLaunch {
 }
 
 fn root_of(python: &Path, workspace: &Path) -> Option<PathBuf> {
-    let home = guard_runtime_windows_process::user_profile_directory();
-    distribution_root(python, workspace, home.as_deref())
+    let home = guard_runtime_windows_process::user_profile_directory()?;
+    distribution_root(python, workspace, Some(&home))
 }
 
 fn installed_for_all_users(executable: &Path) -> bool {
@@ -127,22 +127,32 @@ fn changed() -> RestrictedPytestError {
     )
 }
 
-/// Whether the environment also imports from its base's `site-packages`.
+/// Whether the environment also imports from its base's `site-packages`, read
+/// as Python's `site` reads it: the last value counts, and without one it does.
 fn shares_base_packages(environment: &Path) -> bool {
-    std::fs::read_to_string(environment.join("pyvenv.cfg")).is_ok_and(|text| {
-        text.lines()
-            .filter_map(|line| line.split_once('='))
-            .any(|(key, value)| {
-                key.trim()
-                    .eq_ignore_ascii_case("include-system-site-packages")
-                    && value.trim().eq_ignore_ascii_case("true")
-            })
-    })
+    let Ok(text) = std::fs::read_to_string(environment.join("pyvenv.cfg")) else {
+        return true;
+    };
+    text.lines()
+        .filter_map(|line| line.split_once('='))
+        .filter(|(key, _)| {
+            key.trim()
+                .eq_ignore_ascii_case("include-system-site-packages")
+        })
+        .next_back()
+        .is_none_or(|(_, value)| value.trim().eq_ignore_ascii_case("true"))
 }
 
 /// Whether the folder stays within the limits. Links are never followed, here
-/// or by the copy. A folder that cannot be read does not fit.
+/// or by the copy. An installation without the folder has nothing to copy; one
+/// that cannot be read does not fit.
 fn fits(packages: &Path) -> bool {
+    if packages
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return true;
+    }
     let (mut entries, mut bytes) = (0, 0);
     let mut folders = vec![packages.to_path_buf()];
     while let Some(folder) = folders.pop() {

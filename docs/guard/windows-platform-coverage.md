@@ -89,13 +89,15 @@ can read the Program Files folders. A Python installed for one user sits in the
 user profile, which the container never reads, so Guard copies it beside the
 snapshot and starts the copy. The live installation is not granted to the run.
 
-Only a complete installation is copied: `python.exe` beside its interpreter
-library and over its standard library. These keep their review:
+Only a complete installation is copied: `python.exe` beside the interpreter
+library it starts and over its standard library. These keep their review:
 
 - a store alias, a version manager's shim, a conda environment, or a program
   without its libraries;
+- an installation with a `._pth` file, which decides what it imports;
 - an installation inside the workspace, or one that holds the workspace or the
-  home folder.
+  home folder;
+- an installation in another account's profile.
 
 The copy leaves out `tkinter`, `idlelib`, `turtledemo`, `ensurepip` and the test
 folders. It also leaves out the installation's own `site-packages` when that

@@ -37,9 +37,15 @@ fn environment_over(work: &Path, base: &Path) {
 
 /// What an installation is recognized by, with nothing that could run.
 fn installation(root: PathBuf) -> PathBuf {
-    for file in ["python.exe", "python3.dll", "python312.dll", "Lib/os.py"] {
+    for file in [
+        "python3.dll",
+        "python312.dll",
+        "Lib/os.py",
+        "Lib/encodings/__init__.py",
+    ] {
         touch(&root.join(file));
     }
+    std::fs::write(root.join("python.exe"), b"MZ python312.dll").unwrap();
     root
 }
 
@@ -81,8 +87,12 @@ fn a_base_that_only_looks_like_an_installation_keeps_its_review() {
     std::fs::remove_file(no_library.join("Lib/os.py")).unwrap();
     let conda = installation(home.join("programs/conda"));
     touch(&conda.join("conda-meta/history"));
+    let import_path = installation(home.join("programs/import-path"));
+    touch(&import_path.join("python312._pth"));
     let inside = installation(work.join("tools/python"));
-    for base in [no_runtime, no_library, conda, inside] {
+    let account = home.with_file_name("other-account");
+    let foreign = installation(account.join("programs/Python312"));
+    for base in [no_runtime, no_library, conda, import_path, inside, foreign] {
         environment_over(&work, &base);
         for run in [RUN, RUN_WITH_PATH] {
             let without = weighed(&home, &work, NO_SANDBOX, run);

@@ -69,8 +69,10 @@ fn a_per_user_base_python_keeps_the_review() {
 
 /// Makes `root` the complete installation the runner copies.
 fn complete(root: &Path) {
-    std::fs::create_dir_all(root.join("Lib")).unwrap();
+    std::fs::create_dir_all(root.join("Lib/encodings")).unwrap();
     std::fs::write(root.join("Lib/os.py"), b"").unwrap();
+    std::fs::write(root.join("Lib/encodings/__init__.py"), b"").unwrap();
+    std::fs::write(root.join("python.exe"), b"MZ python312.dll").unwrap();
     std::fs::write(root.join("python312.dll"), b"MZ").unwrap();
 }
 

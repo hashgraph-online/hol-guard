@@ -17,9 +17,10 @@ fn home() -> (tempfile::TempDir, PathBuf) {
 }
 
 fn install(root: &Path) {
-    write(root.join("python.exe"));
     write(root.join("python312.dll"));
     write(root.join("Lib/os.py"));
+    write(root.join("Lib/encodings/__init__.py"));
+    std::fs::write(root.join("python.exe"), b"MZ\0Python312.DLL\0").unwrap();
 }
 
 fn found(home: &Path, python: &str) -> Option<PathBuf> {
@@ -54,7 +55,7 @@ fn only_an_interpreter_library_counts() {
 /// around it.
 #[test]
 fn a_program_without_its_installation_is_refused() {
-    for missing in ["python312.dll", "Lib/os.py"] {
+    for missing in ["python312.dll", "Lib/os.py", "Lib/encodings/__init__.py"] {
         let (_directory, home) = home();
         std::fs::remove_file(home.join("programs/Python312").join(missing)).unwrap();
         assert_eq!(
@@ -83,6 +84,52 @@ fn an_environment_or_a_conda_installation_is_refused() {
             None,
             "{marker}"
         );
+    }
+}
+
+/// A half-finished upgrade leaves a library the program does not start.
+#[test]
+fn a_program_of_another_release_than_its_library_is_refused() {
+    let (_directory, home) = home();
+    let install = home.join("programs/Python312");
+    write(install.join("python313.dll"));
+    assert!(found(&home, "programs/Python312/python.exe").is_some());
+    std::fs::remove_file(install.join("python312.dll")).unwrap();
+    assert_eq!(found(&home, "programs/Python312/python.exe"), None);
+}
+
+/// The copy leaves the file out, so the program would import from elsewhere
+/// and run the startup code the file turns off.
+#[test]
+fn an_installation_with_its_own_import_path_is_refused() {
+    for file in ["python._pth", "Python312._PTH"] {
+        let (_directory, home) = home();
+        write(home.join("programs/Python312").join(file));
+        assert_eq!(
+            found(&home, "programs/Python312/python.exe"),
+            None,
+            "{file}"
+        );
+    }
+}
+
+/// The project names its base, and its tests read what is copied.
+#[test]
+fn an_installation_in_another_account_is_refused() {
+    let directory = tempfile::tempdir().unwrap();
+    let machine = strip_verbatim_prefix(directory.path().canonicalize().unwrap());
+    let home = machine.join("users/me");
+    std::fs::create_dir_all(home.join("work")).unwrap();
+    for (folder, accepted) in [
+        ("users/me/Python312", true),
+        ("tools/Python312", true),
+        ("users/other/Python312", false),
+        ("users/Python312", false),
+    ] {
+        install(&machine.join(folder));
+        let python = machine.join(folder).join("python.exe");
+        let root = distribution_root(&python, &home.join("work"), Some(&home));
+        assert_eq!(root.is_some(), accepted, "{folder}");
     }
 }
 

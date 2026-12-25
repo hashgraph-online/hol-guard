@@ -17,9 +17,10 @@ fn folder() -> (tempfile::TempDir, PathBuf) {
 
 /// What an installation is recognized by, with nothing that could run.
 fn shaped(root: &Path) -> PathBuf {
-    write(&root.join("python.exe"), b"MZ");
+    write(&root.join("python.exe"), b"MZ python312.dll");
     write(&root.join("python312.dll"), b"MZ");
     write(&root.join(r"Lib\os.py"), b"");
+    write(&root.join(r"Lib\encodings\__init__.py"), b"");
     write(&root.join(r"Lib\site-packages\own.py"), b"x = 1\n");
     root.join("python.exe")
 }
@@ -278,13 +279,19 @@ fn base_packages_are_copied_only_when_the_run_uses_them_and_they_fit() {
     assert_eq!(of(&["a.py", "-S"], None).packages, Packages::Copied);
     assert_eq!(of(&["-c", "-S"], None).packages, Packages::Copied);
     let environment = profile.join("environment");
-    write(&environment.join("pyvenv.cfg"), b"home = x\n");
-    assert_eq!(of(&[], Some(&environment)).packages, Packages::Unused);
-    write(
-        &environment.join("pyvenv.cfg"),
-        b"include-system-site-packages = true\n",
-    );
-    assert_eq!(of(&[], Some(&environment)).packages, Packages::Copied);
+    // Python shares the base's packages unless the last value says otherwise.
+    for (recorded, packages) in [
+        ("home = x\n", Packages::Copied),
+        ("include-system-site-packages = false\n", Packages::Unused),
+        ("include-system-site-packages = true\n", Packages::Copied),
+        (
+            "include-system-site-packages = true\nInclude-System-Site-Packages = False\n",
+            Packages::Unused,
+        ),
+    ] {
+        write(&environment.join("pyvenv.cfg"), recorded.as_bytes());
+        assert_eq!(of(&[], Some(&environment)).packages, packages, "{recorded}");
+    }
 
     let large = std::fs::File::create(root.join(r"Lib\site-packages\large.bin")).unwrap();
     large.set_len(MAX_PACKAGE_BYTES + 1).unwrap();
@@ -293,6 +300,8 @@ fn base_packages_are_copied_only_when_the_run_uses_them_and_they_fit() {
     assert!(launch.failure_note(1).is_some());
     assert!(launch.failure_note(0).is_none());
     assert!(of(&["-S", "a.py"], None).failure_note(1).is_none());
+    std::fs::remove_dir_all(root.join(r"Lib\site-packages")).unwrap();
+    assert!(of(&["a.py"], None).failure_note(1).is_none());
 }
 
 /// The whole promise: a per-user Python runs, sees none of the profile, not
