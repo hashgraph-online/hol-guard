@@ -7,6 +7,7 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -223,14 +224,18 @@ def test_a_sample_taken_after_the_first_hook_ended_does_not_show_what_came_befor
 
 def test_the_watch_reads_the_hooks_again_after_the_services(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     hooks = [11]
+    sampled = threading.Event()
 
     def sample(_home: Path) -> set[int]:
         hooks.clear()
+        sampled.set()
         return set()
 
     monkeypatch.setattr("ci.gauntlet.service_absence.running_services", sample)
     watch = AbsenceWatch(tmp_path, set, lambda: list(hooks))
     watch.start(11, {5})
+    # Finishing first would stop the watch before its own look, the one that this test is about.
+    assert sampled.wait(10)
     assert watch.finish() == {"second_hook": {"no_live_service": False}}
 
 
