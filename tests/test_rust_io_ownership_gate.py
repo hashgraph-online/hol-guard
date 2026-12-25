@@ -74,6 +74,31 @@ def test_launcher_reply_classification_does_not_allow_file_io(operation: str, ca
             "line.decode('utf-8')",
             "unclassified_python_content_io",
         ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "response.decode('utf-8')",
+            "transport_reply",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "json.loads(response)",
+            "transport_reply",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "payload.decode('utf-8')",
+            "unclassified_python_content_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "base64.b64decode(response)",
+            "unclassified_python_content_io",
+        ),
+        (
+            "src/codex_plugin_scanner/guard/native_resident_uncertainty.py",
+            "Path(source).read_bytes()",
+            "unclassified_python_io",
+        ),
     ],
 )
 def test_workspace_reply_classification_is_exact(path: str, operation: str, category: str) -> None:

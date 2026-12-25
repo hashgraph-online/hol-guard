@@ -17,9 +17,9 @@ from __future__ import annotations
 import re
 import sqlite3
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypedDict, TypeVar
 from uuid import uuid4
 
 from .native_context import _canonical_request_sha256, ensure_resident_prerequisite
@@ -44,9 +44,17 @@ _SQLITE_ERROR, _SQLITE_BUSY, _SQLITE_IOERR, _SQLITE_CORRUPT = 1, 5, 10, 11
 
 
 class NativeGuardStoreUnavailable(sqlite3.OperationalError):
-    """The resident gave no authoritative answer; the store call did not run."""
+    """The resident gave no authoritative answer; delivery can be uncertain."""
 
     reason: str = "native_guard_store_unavailable"
+    missing_transport_frame: bool = False
+    uncertain_frame: bool = False
+
+
+class _TransportObservers(TypedDict, total=False):
+    on_send: Callable[[], None]
+    on_response: Callable[[], None]
+    on_uncertain_response: Callable[[], None]
 
 
 _DatabaseErrorT = TypeVar("_DatabaseErrorT", bound=sqlite3.DatabaseError)
@@ -209,6 +217,28 @@ def native_guard_store_call(
         capabilities = runtime_status.capabilities
         if capabilities is None or GUARD_STORE_FEATURE not in capabilities.features:
             raise _unavailable("native_guard_store_unavailable")
+    attempted, received, uncertain = False, False, False
+
+    def mark_attempted() -> None:
+        nonlocal attempted
+        attempted = True
+
+    def mark_received() -> None:
+        nonlocal received
+        received = True
+
+    def mark_uncertain() -> None:
+        nonlocal uncertain
+        uncertain = True
+
+    observers: _TransportObservers = {}
+    if method == "verify_workspace_fix_proposals":
+        # A complete response frame is observed before schema/status decoding.
+        observers = {
+            "on_send": mark_attempted,
+            "on_response": mark_received,
+            "on_uncertain_response": mark_uncertain,
+        }
     response = _resident_request(
         operation="guard_store",
         request=request,
@@ -219,6 +249,7 @@ def native_guard_store_call(
         max_request_bytes=GUARD_STORE_MAX_REQUEST_BYTES + _ENVELOPE_SLACK_BYTES,
         record_success=False,
         status=runtime_status,
+        **observers,
     )
     identity = runtime_status.identity
     if (
@@ -228,7 +259,10 @@ def native_guard_store_call(
     ):
         if response is not None and identity is not None:
             native_record_resident_failure(identity.sha256, guard_home, reason="native_guard_store_binding")
-        raise _unavailable("native_guard_store_unavailable")
+        error = _unavailable("native_guard_store_unavailable")
+        error.missing_transport_frame = response is None and attempted and not received
+        error.uncertain_frame = response is None and attempted and received and uncertain
+        raise error
     status, code, payload = response.get("status"), response.get("code"), response.get("payload")
     if identity is not None:
         native_record_resident_success(identity.sha256, guard_home)
@@ -236,6 +270,21 @@ def native_guard_store_call(
         _raise_for_code(code, payload)
     generation = response.get("outbox_generation")
     if status != "ok" or code != "ok" or (generation is not None and (type(generation) is not int or generation < 0)):
+        raise _unavailable("native_guard_store_response_invalid")
+    if (
+        generation is not None
+        and method in {"workspace_fix_verification_pending", "verify_workspace_fix_proposals"}
+        and payload == "workspace_fix_verification_unsupported"
+    ):
+        # Only a bound foreign unknown-method refusal with no generation
+        # permits the older verifier. Never replay a reported store mutation.
+        raise _unavailable("native_guard_store_response_invalid")
+    if payload == "workspace_fix_verification_schema_missing" and (
+        method != "workspace_fix_verification_pending" or generation is not None
+    ):
+        raise _unavailable("native_guard_store_response_invalid")
+    if generation is not None and method == "verify_workspace_fix_proposals" and payload is False:
+        # A current deferral is a non-committing result, never a reported write.
         raise _unavailable("native_guard_store_response_invalid")
     return payload, generation
 

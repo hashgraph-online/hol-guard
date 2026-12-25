@@ -25,6 +25,16 @@ const PROPOSAL_COLUMNS: &str = "proposal_id, codebase_key, worktree_key, finding
      manifest_path, base_sha256, new_sha256, edits_json, \
      case when state = 'prepared' then diff_text end as diff_text, state, created_at_ms, \
      updated_at_ms, applied_at_ms, verified_at_ms, verification_run_id";
+#[path = "guard_store_workspace_fix_verify.rs"]
+mod verify;
+pub(crate) use verify::FEATURE as VERIFY_FEATURE;
+
+// Both the prior settlement and the bounded current path use the exact same
+// ordering, including rowid as the tie breaker at one finish millisecond.
+const NEWEST_RUN_SQL: &str = "select run_id from workspace_assessment_runs \
+     where codebase_key = ? and worktree_key = ? and state in ('completed', 'partial') \
+     order by finished_at_ms desc, rowid desc limit 1";
+
 const VERDICTS: [&str; 2] = ["still_present", "verified_fixed"];
 /// The finding's identity every proposal of one prepare shares.
 const IDENTITY: [&str; 5] = [
@@ -43,6 +53,8 @@ pub(crate) fn handles(method: &str) -> bool {
             | "get_workspace_fix_proposal"
             | "list_workspace_fix_proposals_to_verify"
             | "settle_workspace_fix_proposals"
+            | "verify_workspace_fix_proposals"
+            | "workspace_fix_verification_pending"
             | "store_prepared_workspace_fix_proposals"
             | "set_workspace_fix_proposal_state"
     )
@@ -55,6 +67,8 @@ pub(crate) fn dispatch(connection: &Connection, method: &str, args: &Args) -> St
         "get_workspace_fix_proposal" => get(connection, args),
         "list_workspace_fix_proposals_to_verify" => to_verify(connection, args),
         "settle_workspace_fix_proposals" => settle(connection, args),
+        "verify_workspace_fix_proposals" => verify::verify(connection, args),
+        "workspace_fix_verification_pending" => verification_pending(connection, args),
         "store_prepared_workspace_fix_proposals" => store_prepared(connection, args),
         "set_workspace_fix_proposal_state" => set_state(connection, args),
         _ => Err(StoreError::Invalid("native_guard_store_method_unknown")),
@@ -146,11 +160,49 @@ fn to_verify(connection: &Connection, args: &Args) -> StoreResult<Value> {
     page(connection, &sql, &params, |row| row["proposal_id"].clone())
 }
 
+/// The previous listing path did not request a writer if no assessed run
+/// or no applied proposal existed. Preserve that read-only no-work signal.
+/// A positive answer carries no authority: the writer rechecks both under
+/// its own transaction before selecting or mutating anything.
+fn verification_pending(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    let keys = keys(args)?;
+    let row = query_one(
+        connection,
+        "select exists(select 1 from workspace_assessment_runs \
+         where codebase_key = ? and worktree_key = ? and state in ('completed', 'partial')) \
+         and exists(select 1 from workspace_fix_proposals \
+         where codebase_key = ? and worktree_key = ? and state in ('applied', 'still_present')) \
+         as pending",
+        &[
+            keys[0].clone(),
+            keys[1].clone(),
+            keys[0].clone(),
+            keys[1].clone(),
+        ],
+    )?;
+    match row.as_ref().and_then(|row| row["pending"].as_i64()) {
+        Some(0) => Ok(Value::Bool(false)),
+        Some(1) if verify::schema_repair_needed(connection)? => {
+            Ok(Value::from(verify::SCHEMA_MISSING))
+        }
+        Some(1) => Ok(Value::Bool(true)),
+        _ => Err(StoreError::Invalid("native_guard_store_invalid")),
+    }
+}
+
 /// Records each verdict of `run_id`, only while it is still the worktree's
 /// newest assessed run; `false` when a newer run finished meanwhile. A
 /// proposal takes its verdict only while its state and verification run are
 /// still the ones it was judged from.
 fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
+    settle_with_newest(connection, args, NEWEST_RUN_SQL)
+}
+
+fn settle_with_newest(
+    connection: &Connection,
+    args: &Args,
+    newest_sql: &str,
+) -> StoreResult<Value> {
     let run_id = args.str("run_id")?;
     let now = args.int("now_ms")?;
     let updates = objects(args, "updates")?;
@@ -173,13 +225,7 @@ fn settle(connection: &Connection, args: &Args) -> StoreResult<Value> {
             prior_run,
         ]);
     }
-    let newest = query_one(
-        connection,
-        "select run_id from workspace_assessment_runs \
-         where codebase_key = ? and worktree_key = ? and state in ('completed', 'partial') \
-         order by finished_at_ms desc, rowid desc limit 1",
-        &keys(args)?,
-    )?;
+    let newest = query_one(connection, newest_sql, &keys(args)?)?;
     if newest.as_ref().and_then(|row| row["run_id"].as_str()) != Some(run_id) {
         return Ok(Value::Bool(false));
     }

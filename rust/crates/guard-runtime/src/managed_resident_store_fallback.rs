@@ -21,7 +21,8 @@
 use std::time::Instant;
 
 use guard_contracts::{
-    GuardStoreRequestV1, RunnerAuthorityRequestV1, RUNNER_AUTHORITY_RESULT_SCHEMA,
+    GuardStoreRequestV1, GuardStoreResultV1, RunnerAuthorityRequestV1, GUARD_STORE_REQUEST_SCHEMA,
+    RUNNER_AUTHORITY_RESULT_SCHEMA,
 };
 use serde_json::Value;
 
@@ -33,7 +34,8 @@ const INVALID_CODE: &str = "native_guard_store_invalid";
 const METHOD_UNKNOWN: &str = "native_guard_store_method_unknown";
 
 /// `response` from a resident of another runtime, or this runtime's answer
-/// when that resident did not know the read it was sent.
+/// when that resident did not know a compatible read or refused the new
+/// workspace fix verification write before doing any work.
 pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec<u8> {
     let Ok(decoded) = crate::strict_json_value(&response) else {
         return response;
@@ -44,6 +46,9 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
     if let Some(answer) = answer_legacy_review_event(payload, &decoded, deadline) {
         return answer;
     }
+    if let Some(answer) = defer_unknown_fix_verification(payload, &decoded, deadline) {
+        return answer;
+    }
     match answer_unknown_read(payload, &decoded, deadline) {
         Some(answer) => {
             crate::resident_diagnostics::note("client_state_foreign_store_read_local", 1);
@@ -51,6 +56,60 @@ pub(super) fn reply(payload: &[u8], response: Vec<u8>, deadline: Instant) -> Vec
         }
         None => response,
     }
+}
+
+/// An older foreign resident cannot answer the new verification methods.
+/// Its exact bound unknown-method refusal permits a non-mutating compatibility
+/// reply, never local execution of the write or an unbound preflight.
+/// Uncertain or malformed responses remain errors.
+fn defer_unknown_fix_verification(
+    payload: &[u8],
+    response: &Value,
+    deadline: Instant,
+) -> Option<Vec<u8>> {
+    if Instant::now() >= deadline || !reports_unknown_method(response) {
+        return None;
+    }
+    let envelope = crate::strict_json_value(payload).ok()?;
+    if envelope["operation"] != STORE_OPERATION {
+        return None;
+    }
+    let request: GuardStoreRequestV1 =
+        serde_json::from_value(envelope.get("request")?.clone()).ok()?;
+    let pending = request.method == "workspace_fix_verification_pending";
+    if request.schema != GUARD_STORE_REQUEST_SCHEMA
+        || (!pending && request.method != "verify_workspace_fix_proposals")
+        || request.args.len() != (if pending { 2 } else { 3 })
+        || !request
+            .args
+            .get("codebase_key")
+            .is_some_and(Value::is_string)
+        || !request
+            .args
+            .get("worktree_key")
+            .is_some_and(Value::is_string)
+        || (!pending && !request.args.get("now_ms").is_some_and(Value::is_i64))
+    {
+        return None;
+    }
+    let mut refusal: GuardStoreResultV1 = serde_json::from_value(response.clone()).ok()?;
+    if refusal.schema != STORE_RESULT_SCHEMA
+        || refusal.request_id != request.request_id
+        || refusal.request_sha256 != crate::guard_store_op::request_digest(&request).ok()?
+        || refusal.status != "error"
+        || refusal.code != INVALID_CODE
+        || refusal.payload != Some(serde_json::json!({"message": METHOD_UNKNOWN}))
+        || refusal.outbox_generation.is_some()
+        || Instant::now() >= deadline
+    {
+        return None;
+    }
+    refusal.status = "ok".to_owned();
+    refusal.code = "ok".to_owned();
+    // The same finite compatibility marker on both methods distinguishes
+    // an authenticated foreign refusal from a real current native false.
+    refusal.payload = Some(Value::from("workspace_fix_verification_unsupported"));
+    serde_json::to_vec(&refusal).ok()
 }
 
 fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> Option<Vec<u8>> {
@@ -63,7 +122,12 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     }
     let request: GuardStoreRequestV1 =
         serde_json::from_value(envelope.get("request")?.clone()).ok()?;
-    if !answerable_in_isolation(&request.method) {
+    if request.method == "workspace_fix_verification_pending"
+        || !answerable_in_isolation(&request.method)
+    {
+        // The new preflight accepts only its exact bound compatibility
+        // refusal above; generic isolated read handling must not mask a
+        // stale, malformed or unbound response.
         return None;
     }
     // The caller's digest covers the request as sent; the local busy wait
@@ -172,3 +236,7 @@ fn answer_legacy_review_event(
 #[cfg(test)]
 #[path = "managed_resident_store_fallback_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "managed_resident_store_fallback_fix_verify_tests.rs"]
+mod fix_verify_tests;
