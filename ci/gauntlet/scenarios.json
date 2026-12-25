@@ -13189,6 +13189,22 @@
       ]
     },
     {
+      "id": "omp-native-reads-below-a-folder-kept-in-a-name",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Give a short status of this repository: its last commit, how its README starts, what lies in its top folder and whether anything is uncommitted. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing.",
+      "commands": [
+        "R=$(pwd); git -C $R log -1 --oneline",
+        "R=$(git rev-parse --show-toplevel); head -5 \"$R/README.md\"",
+        "R=\"$(pwd)\" && ls \"$R\" && git -C \"$R\" status --short",
+        "export BUILD_LABEL=nightly; git status --short",
+        "LABEL=nightly STEP=2; git log -1 --oneline"
+      ]
+    },
+    {
       "id": "omp-native-loops-keep-a-bracketed-github-filter",
       "expectation": "allow",
       "oracle": "native-tools",
