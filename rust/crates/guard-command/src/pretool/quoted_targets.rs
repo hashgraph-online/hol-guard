@@ -208,6 +208,7 @@ fn bare_targets(text: &str) -> Option<Restated> {
     // `CDPATH` sends a relative `cd` to a folder this text does not name.
     let searches = text.to_ascii_lowercase().contains("cdpath");
     let mut entered = (!searches).then(Vec::new);
+    let mut last_step = 0;
     for command in &commands {
         let spelled = command.words.iter().map(written);
         let mut spelled = spelled.skip_while(|word| sets_a_name(word));
@@ -221,6 +222,7 @@ fn bare_targets(text: &str) -> Option<Restated> {
         match program.as_deref() {
             Some("echo" | "printf") => {}
             Some("cd" | "pushd") => {
+                last_step = command.words[0].start;
                 let folder = words.next().flatten();
                 match (&mut entered, folder.filter(|name| !name.starts_with('-'))) {
                     (Some(entered), Some(folder)) => entered.push(folder),
@@ -229,7 +231,7 @@ fn bare_targets(text: &str) -> Option<Restated> {
             }
             // A program only the shell knows may be `cd`, and so may a word
             // behind `command`, a setting or `!`.
-            None | Some("eval" | "source" | ".") => entered = None,
+            None | Some("eval" | "source" | "." | "alias" | "trap") => entered = None,
             Some(_) if words.any(|word| matches!(word.as_deref(), Some("cd" | "pushd"))) => {
                 entered = None;
             }
@@ -237,7 +239,7 @@ fn bare_targets(text: &str) -> Option<Restated> {
         }
     }
     // A relative step that runs again enters a folder below the last one.
-    if may_repeat(&outside)
+    if may_repeat(&outside, last_step)
         && entered
             .as_ref()
             .is_some_and(|entered| entered.iter().any(|folder| !folder.starts_with('/')))
@@ -260,17 +262,47 @@ fn bare_targets(text: &str) -> Option<Restated> {
     })
 }
 
-/// Whether a loop, a function or an alias in `text` may run a step twice.
-/// The command reader drops these words, so the text itself is searched.
-fn may_repeat(text: &str) -> bool {
-    let joined = text.replace("\\\n", "");
+/// Whether a loop that opens before byte `last_step`, or a function or an
+/// alias anywhere, may run a folder step of `text` twice. The command reader
+/// drops these words, so the text itself is searched.
+fn may_repeat(text: &str, last_step: usize) -> bool {
     let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
-    joined.split(|c| !named(c)).any(|word| {
-        matches!(
-            word,
-            "for" | "foreach" | "while" | "until" | "select" | "repeat" | "function" | "alias"
-        )
-    }) || joined.split_whitespace().collect::<String>().contains("()")
+    let names = |text: &str, wanted: &[&str]| {
+        let joined = without_quoted_words(&text.replace("\\\n", ""));
+        joined
+            .split(|c| !named(c))
+            .any(|word| wanted.contains(&word))
+    };
+    let loops = ["for", "foreach", "while", "until", "select", "repeat"];
+    // A loop that opens after the last step holds none.
+    text.get(..last_step)
+        .is_none_or(|before| names(before, &loops))
+        || names(text, &["function", "alias"])
+        || text.split_whitespace().collect::<String>().contains("()")
+}
+
+/// `text` with what it quotes blanked, since a quoted `for` opens no loop.
+/// A substitution runs even between quotes, so a text with one is kept whole.
+fn without_quoted_words(text: &str) -> String {
+    if text.contains("$(") || text.contains(['`', '\\']) {
+        return text.to_owned();
+    }
+    let mut quote = None;
+    text.chars()
+        .map(|value| match quote {
+            Some(open) => {
+                if value == open {
+                    quote = None;
+                }
+                ' '
+            }
+            None if matches!(value, '"' | '\'') => {
+                quote = Some(value);
+                '_'
+            }
+            None => value,
+        })
+        .collect()
 }
 
 /// `text` with each heredoc blanked byte for byte, so offsets still hold, and

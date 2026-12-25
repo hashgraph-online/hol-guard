@@ -152,6 +152,9 @@ fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
         r#"for x in a b; do cd ./again; done; printf x > "deep notes.txt""#,
         r#"while make next; do cd again; done; printf x > "deep notes.txt""#,
         r#"until make next; do cd again; done; printf x > "deep notes.txt""#,
+        r#"for x in "a b" c; do cd again; done; printf x > "deep notes.txt""#,
+        r#"echo "it's"; for x in a b; do cd again; done; printf x > "deep notes.txt""#,
+        r#"cd sub; alias up='cd ..'; up; make check > "my notes.txt""#,
     ] {
         assert!(opens(text), "{text}");
     }
@@ -163,6 +166,10 @@ fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
         r#"for x in a b; do printf "$x"; done > "new notes.txt""#,
         r#"cd /srv && for x in a b; do printf "$x"; done > "new notes.txt""#,
         r#"printf cd > "new notes.txt""#,
+        // Neither runs the step before it again.
+        r#"cd sub && printf x > "a b.txt"; for i in 1 2; do echo $i; done"#,
+        r#"cd sub && printf x > "notes for review.txt""#,
+        r#"echo "wait for it"; cd sub && printf x > "new notes.txt""#,
         r#"echo cd sub; ./tools/check cd-notes > "new notes.txt""#,
         r#"make check > "notes.txt""#,
         r#"LC_ALL=C make check > "new notes.txt""#,
