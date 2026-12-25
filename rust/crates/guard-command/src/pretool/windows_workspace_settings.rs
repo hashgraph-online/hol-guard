@@ -84,7 +84,13 @@ const MAX_VALUE_CHARS: usize = 128;
 /// own setting under an ordinary name, with a value that is one plain word or
 /// a path below the run's folder. The run only ever sees the private copy, so
 /// such a path names a file of that copy.
+///
+/// No value may hold a brace: the box puts its own folders in the place of
+/// markers such as `{hol-guard-temp}`.
 pub fn carried_python_setting(name: &str, value: &str) -> bool {
+    if value.contains(['{', '}']) {
+        return false;
+    }
     PYTHON_SETTINGS.contains(&name)
         // Every contained run has this one on; Python reads an empty value
         // as off.
@@ -116,7 +122,7 @@ fn plain_value(value: &str) -> bool {
     value.len() <= MAX_VALUE_CHARS
         && !value.starts_with(['-', '/'])
         && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || b"._:+,-*?[]{}/".contains(&byte)
+            byte.is_ascii_alphanumeric() || b"._:+,-*?[]/".contains(&byte)
         })
         // `C:x` and `C:/x` name a drive, `https://x` an address, and `a:/x`
         // could be either.
@@ -126,14 +132,59 @@ fn plain_value(value: &str) -> bool {
         && value.split('/').all(|part| part != "..")
 }
 
-/// Windows reads setting names without regard to case, so a command that
-/// gives one name twice does not say which value the run gets.
-pub(super) fn named_once(settings: &[(String, String)]) -> bool {
-    settings.iter().enumerate().all(|(at, (name, _))| {
-        !settings[..at]
-            .iter()
-            .any(|(earlier, _)| earlier.eq_ignore_ascii_case(name))
-    })
+/// The settings with the last value of each name, which is the one a shell
+/// hands on. Windows reads names without regard to case, so a command that
+/// gives one name in two spellings does not say which value the run gets.
+pub(super) fn last_of_each(settings: Vec<(String, String)>) -> Option<Vec<(String, String)>> {
+    let mut kept: Vec<(String, String)> = Vec::new();
+    for (name, value) in settings {
+        match kept
+            .iter_mut()
+            .find(|(earlier, _)| earlier.eq_ignore_ascii_case(&name))
+        {
+            Some((earlier, _)) if *earlier != name => return None,
+            Some((_, last)) => *last = value,
+            None => kept.push((name, value)),
+        }
+    }
+    Some(kept)
+}
+
+/// The words of a Python heredoc, also when a setting in front of it puts
+/// quotes around a plain value (`SAMPLE_MODE="quick" python3 - <<'PY'`).
+pub(super) fn heredoc_argv(command: &str) -> Option<Vec<String>> {
+    use crate::python_heredoc_eval::python_heredoc_argv;
+    python_heredoc_argv(command).or_else(|| python_heredoc_argv(&with_bare_values(command)?))
+}
+
+/// `command` with the quotes taken off each leading setting's value. Only a
+/// value that reads the same without them is taken.
+fn with_bare_values(command: &str) -> Option<String> {
+    let mut bare = String::with_capacity(command.len());
+    let mut rest = command.trim_start();
+    while let Some((name, value)) = rest.split_once('=') {
+        if !spelled_plainly(name) {
+            break;
+        }
+        let quote = value.chars().next().filter(|first| "\"'".contains(*first));
+        let (inner, after) = match quote {
+            Some(quote) => value[1..].split_once(quote)?,
+            None => value.split_at(value.find([' ', '\t'])?),
+        };
+        let same_without_quotes = inner
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-./:".contains(&byte));
+        if quote.is_some() && !same_without_quotes {
+            return None;
+        }
+        rest = after.trim_start_matches([' ', '\t']);
+        if rest.len() == after.len() {
+            return None;
+        }
+        bare.push_str(&format!("{name}={inner} "));
+    }
+    bare.push_str(rest);
+    Some(bare)
 }
 
 #[cfg(test)]
@@ -197,6 +248,8 @@ mod tests {
             ("GIT_DIR", "x"),
             ("SAMPLE_TOKEN", "x"),
             ("PORT", "db.example.test:5432"),
+            ("LANG", "{hol-guard-temp}"),
+            ("SAMPLE_OUT", "{hol-guard-environment}"),
             ("", "x"),
             ("SAMPLE MODE", "x"),
         ] {
@@ -230,16 +283,40 @@ mod tests {
     }
 
     #[test]
-    fn a_name_given_twice_is_seen_in_any_case() {
-        let named = |names: &[&str]| {
-            let settings: Vec<_> = names
+    fn the_last_value_of_a_repeated_name_counts() {
+        let pairs = |given: &[(&str, &str)]| {
+            given
                 .iter()
-                .map(|name| ((*name).to_owned(), "1".to_owned()))
-                .collect();
-            named_once(&settings)
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect::<Vec<_>>()
         };
-        assert!(named(&[]));
-        assert!(named(&["A", "B"]));
-        assert!(!named(&["A", "B", "a"]));
+        assert_eq!(last_of_each(pairs(&[])), Some(pairs(&[])));
+        assert_eq!(
+            last_of_each(pairs(&[("A", "1"), ("B", "2"), ("A", "3")])),
+            Some(pairs(&[("A", "3"), ("B", "2")]))
+        );
+        assert_eq!(last_of_each(pairs(&[("A", "1"), ("a", "1")])), None);
+    }
+
+    #[test]
+    fn quotes_come_off_a_plain_value_only() {
+        for (given, bare) in [
+            ("A=\"x\" python3 -", "A=x python3 -"),
+            ("A='x/y' B=2 python3 -", "A=x/y B=2 python3 -"),
+            ("A=\"\" python3 -", "A= python3 -"),
+            ("python3 - x=\"1\"", "python3 - x=\"1\""),
+        ] {
+            assert_eq!(with_bare_values(given).as_deref(), Some(bare), "{given}");
+        }
+        for given in [
+            "A=\"$HOME\" python3 -",
+            "A=\"a b\" python3 -",
+            "A=\"~\" python3 -",
+            "A=\"x\"y python3 -",
+            "A=\"x python3 -",
+            "A=\"x\"; python3 -",
+        ] {
+            assert_eq!(with_bare_values(given), None, "{given}");
+        }
     }
 }

@@ -20,7 +20,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(crate) const PROFILE: &str = "python-eval-readonly-v1";
 pub(crate) const NODE_PROFILE: &str = "node-eval-readonly-v1";
@@ -970,7 +970,7 @@ fn capture(
         max_entries,
         max_bytes,
         output_cap: OUTPUT_CAP,
-        deadline: Instant::now() + launch.timeout,
+        time_limit: launch.timeout,
         cancel: &cancel,
         job_limits: guard_runtime_windows_process::ResourceLimits {
             cpu_user_seconds: Some(launch.timeout.as_secs()),

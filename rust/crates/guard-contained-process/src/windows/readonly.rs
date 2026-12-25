@@ -40,7 +40,7 @@ use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const REPARSE_POINT: u32 = 0x400;
 const MAX_ACTIVATION_ENTRIES: usize = 20_000;
@@ -72,7 +72,9 @@ pub struct ReadonlySnapshotRun<'a> {
     pub max_entries: usize,
     pub max_bytes: usize,
     pub output_cap: usize,
-    pub deadline: Instant,
+    /// How long the program may run. The clock starts with the program:
+    /// making its private copy takes longer than a short limit allows.
+    pub time_limit: Duration,
     pub cancel: &'a AtomicBool,
     pub job_limits: guard_runtime_windows_process::ResourceLimits,
     pub build: Option<BuildRun<'a>>,
@@ -429,7 +431,7 @@ pub fn run_readonly_snapshot_noted(
         command,
         &[],
         run.output_cap,
-        run.deadline,
+        Instant::now() + run.time_limit,
         run.cancel,
         Isolation {
             app_container: Some(container),
@@ -748,6 +750,9 @@ pub use python::{StagedPython, PYTHON_FOLDER};
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "readonly_time_limit_tests.rs"]
+mod time_limit_tests;
 #[cfg(test)]
 #[path = "readonly_winsock_tests.rs"]
 mod winsock_tests;

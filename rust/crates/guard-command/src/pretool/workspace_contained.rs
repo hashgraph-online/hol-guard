@@ -1170,7 +1170,13 @@ fn windows_python_steps_keep_review(
         let super::windows_workspace::Action::Run(run) = &step.action else {
             return false;
         };
-        let super::windows_workspace::Program::Python { source, .. } = &run.program else {
+        let super::windows_workspace::Program::Python {
+            source,
+            environment,
+            runtime_arguments,
+            ..
+        } = &run.program
+        else {
             return false;
         };
         // The bare heredoc is judged from the session directory, which is
@@ -1180,16 +1186,28 @@ fn windows_python_steps_keep_review(
         if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
             return true;
         }
-        let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
-        let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
-            command: bare.clone(),
-            dialect: model.dialect.clone(),
-            transport: model.transport.clone(),
-            extraction_provenance: model.extraction_provenance.clone(),
-        }) else {
-            return true;
-        };
-        windows_content_keeps_review(result, &bare_model, &bare, context)
+        // A search path decides which modules start with the program, so the
+        // program is read with it as well, wherever it stood in the command.
+        let search_path = environment
+            .iter()
+            .rfind(|(name, _)| name == "PYTHONPATH")
+            .filter(|_| !runtime_arguments.iter().any(|flag| flag.contains('I')))
+            .map(|(_, value)| format!("PYTHONPATH={value} "));
+        [Some(String::new()), search_path]
+            .into_iter()
+            .flatten()
+            .any(|setting| {
+                let bare = format!("{setting}python3 - <<'{END}'\n{source}\n{END}");
+                let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
+                    command: bare.clone(),
+                    dialect: model.dialect.clone(),
+                    transport: model.transport.clone(),
+                    extraction_provenance: model.extraction_provenance.clone(),
+                }) else {
+                    return true;
+                };
+                windows_content_keeps_review(result, &bare_model, &bare, context)
+            })
     })
 }
 

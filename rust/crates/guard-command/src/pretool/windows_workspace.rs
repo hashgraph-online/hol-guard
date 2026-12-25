@@ -372,7 +372,7 @@ fn heredoc_before_list(command: &str) -> Option<(&str, String)> {
     let end = end?;
     let heredoc = &command[..end];
     let rest = command.get(end + 1..)?;
-    crate::python_heredoc_eval::python_heredoc_argv(heredoc)?;
+    settings::heredoc_argv(heredoc)?;
     let lines: Vec<&str> = rest
         .split('\n')
         .map(str::trim)
@@ -440,8 +440,7 @@ fn heredoc_after_list(command: &str) -> Option<(&str, Link, &str)> {
     };
     let head = command[..at].trim_end();
     let heredoc = command[at + width..].trim_start();
-    (!head.is_empty() && crate::python_heredoc_eval::python_heredoc_argv(heredoc).is_some())
-        .then_some((head, link, heredoc))
+    (!head.is_empty() && settings::heredoc_argv(heredoc).is_some()).then_some((head, link, heredoc))
 }
 
 /// The tokens as shell text. A word the lexer read exactly and that holds
@@ -524,7 +523,7 @@ fn split_in(
     }
     let command = home_bun::marked(command, home)?;
     let command = command.as_str();
-    if let Some(argv) = crate::python_heredoc_eval::python_heredoc_argv(command) {
+    if let Some(argv) = settings::heredoc_argv(command) {
         return python_heredoc(argv, workspace, home);
     }
     if let Some((head, link, heredoc)) = heredoc_after_list(command) {
@@ -690,11 +689,7 @@ fn list_then_python(
     home: Option<&str>,
     reading: Reading,
 ) -> Option<Chain> {
-    let python = python_heredoc(
-        crate::python_heredoc_eval::python_heredoc_argv(heredoc)?,
-        workspace,
-        home,
-    )?;
+    let python = python_heredoc(settings::heredoc_argv(heredoc)?, workspace, home)?;
     let listed = split_in(head, workspace, home, reading, false)?;
     if listed.root != python.root
         || listed
@@ -722,11 +717,7 @@ fn python_then_list(
     home: Option<&str>,
     reading: Reading,
 ) -> Option<Chain> {
-    let python = python_heredoc(
-        crate::python_heredoc_eval::python_heredoc_argv(heredoc)?,
-        workspace,
-        home,
-    )?;
+    let python = python_heredoc(settings::heredoc_argv(heredoc)?, workspace, home)?;
     // The pattern check in [`rooted`] reads the workspace as it is before the
     // Python step runs, which may create a name a pattern in the list would
     // match, so a list after the program is read only when every word is exact.
@@ -779,7 +770,7 @@ fn python_heredoc(argv: Vec<String>, workspace: &Path, home: Option<&str>) -> Op
             .then(|| (name.to_owned(), value.to_owned()))
         })
         .collect::<Option<Vec<_>>>()
-        .filter(|settings| settings::named_once(settings))?;
+        .and_then(settings::last_of_each)?;
     let mut command = &argv[at..];
     // `timeout N` with a plain number of seconds, after the settings.
     let mut timeout_seconds = None;

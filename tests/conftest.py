@@ -47,6 +47,10 @@ if str(SUPPORT_PATH) not in sys.path:
     sys.path.insert(0, str(SUPPORT_PATH))
 
 
+# `scripts/ci` is a regular package and the root `ci` is not, so once a test puts
+# `scripts` on the path a later `import ci.gauntlet` would find the wrong one.
+import ci.native_runtime  # noqa: E402, F401
+
 # The runtime refuses to compile an uninstalled bundle unless a caller that owns
 # a checkout stages it. The suite runs against this checkout, so it registers one.
 from tests.development_authoring_staging import register_checkout_staging  # noqa: E402

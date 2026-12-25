@@ -770,6 +770,15 @@ fn a_python_heredoc_carries_the_harmless_settings_in_front_of_it() {
             vec![("PYTHONHASHSEED", "random"), ("PORT", "3000")],
         ),
         ("SAMPLE_MODE=quick", vec![("SAMPLE_MODE", "quick")]),
+        // Quotes around a plain value change nothing.
+        ("SAMPLE_MODE=\"quick\"", vec![("SAMPLE_MODE", "quick")]),
+        (
+            "PYTHONHASHSEED='0' TZ=UTC timeout 30",
+            vec![("PYTHONHASHSEED", "0"), ("TZ", "UTC")],
+        ),
+        // The last value of a repeated name is the one the shell hands on.
+        ("TZ=UTC TZ=Europe/Paris", vec![("TZ", "Europe/Paris")]),
+        ("PYTHONPATH=src PYTHONPATH=lib", vec![("PYTHONPATH", "lib")]),
     ] {
         let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
         let read = chain(&fixture, &command).unwrap_or_else(|| panic!("not read: {command}"));
@@ -787,6 +796,11 @@ fn a_python_heredoc_carries_the_harmless_settings_in_front_of_it() {
         "SAMPLE_MODE=/etc/hosts",
         "SAMPLE_MODE=../up",
         "TZ=UTC tz=UTC",
+        "SAMPLE_MODE=\"$HOME\"",
+        "SAMPLE_MODE=\"a b\"",
+        "SAMPLE_MODE=\"qu\"ick",
+        "PYTHONSTARTUP=\"a.py\"",
+        "PYTHONPATH=\"../lib\"",
     ] {
         let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
         assert_eq!(chain(&fixture, &command), None, "{command}");
