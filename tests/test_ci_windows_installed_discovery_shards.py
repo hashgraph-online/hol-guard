@@ -47,9 +47,9 @@ def test_windows_matrix_dispatches_every_installed_probe_once(jobs: dict) -> Non
     step = next(step for step in windows["steps"] if step.get("name") == "Check installed Windows discovery and replay")
     condition = step.get("if", "")
     # A lane that is not a discovery shard runs its own step instead.
+    assert condition == "${{ !contains(matrix.discovery-shard, '-retirement-') }}"
     for shard in shards:
-        if shard not in DISCOVERY_SHARDS:
-            assert f"matrix.discovery-shard != '{shard}'" in condition
+        assert ("-retirement-" in shard) == (shard not in DISCOVERY_SHARDS)
     probed = [shard for shard in shards if shard in DISCOVERY_SHARDS]
     assert Counter(probed) == Counter(DISCOVERY_SHARDS.keys())
     assert Counter(probe for shard in probed for probe in DISCOVERY_SHARDS[shard]) == Counter(_EXPECTED)

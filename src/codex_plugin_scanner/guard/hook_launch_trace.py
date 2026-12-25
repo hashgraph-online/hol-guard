@@ -37,6 +37,8 @@ class LaunchTrace:
     # An earlier runtime writes no launch lines, so its silence proves nothing.
     announces: bool = False
     process: subprocess.Popen[bytes] | None = field(default=None, repr=False)
+    # The launcher leads a session of its own, which its child joined.
+    leads_session: bool = False
     output_ended: bool = False
     starting: bool = False
     child_pid: int | None = None
@@ -77,6 +79,12 @@ class LaunchTrace:
         if self.windows_job or self.child_pid is None or self.process is None or self.process.poll() is None:
             return None
         return {"pid": self.child_pid, "marker": self.child_marker}
+
+    def lost_session(self) -> dict[str, object] | None:
+        """The session to look for the child in, once its launcher is gone and its lines are read."""
+        if not self.leads_session or not self.output_ended or self.process is None or self.process.poll() is None:
+            return None
+        return {"id": self.process.pid, "group": self.child_pid}
 
 
 __all__ = ["ANNOUNCE_VARIABLE", "LAUNCH_LINE_LIMIT", "LaunchTrace", "launcher_identity"]

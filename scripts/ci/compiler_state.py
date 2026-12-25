@@ -33,6 +33,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci import source_ids
+from scripts.ci.compiler_state_refresh import check_dependency_files, starting_run
 from scripts.ci.compiler_state_tar import STATE_DIRECTORIES, STATE_ENTRIES, extract, plain, validate_stage
 
 WARM_WORKFLOW = ".github/workflows/pull-request-compiler-state.yml"
@@ -48,6 +49,7 @@ NATIVE_RECIPE = (
     # The producer and archive contract are part of the saved generation.
     WARM_WORKFLOW,
     "scripts/ci/compiler_state.py",
+    "scripts/ci/compiler_state_refresh.py",
     "scripts/ci/compiler_state_tar.py",
     "scripts/ci/artifact_download.py",
     ".github/actions/save-compiler-state/action.yml",
@@ -430,6 +432,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             stage = arguments.unpacked.absolute().parent
             if stage.parent != parent or not stage.name.startswith("compiler-state-stage-"):
                 raise ValueError("compiler-state stage is not private to the target")
+            check_dependency_files(ROOT, arguments.unpacked / source_ids.RECORD, os.environ)
             arguments.directory.mkdir(exist_ok=True)
         except (OSError, ValueError) as error:
             print(f"::warning::Compiler-state placement refused ({type(error).__name__}).", file=sys.stderr)
@@ -482,7 +485,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if dated and not source_ids.dating_supported():
         return 0
     try:
-        found = newest_state(name, int(os.environ["GITHUB_REPOSITORY_ID"]), github_api(os.environ))
+        api = github_api(os.environ)
+        found = starting_run(newest_state(name, int(os.environ["GITHUB_REPOSITORY_ID"]), api), api, os.environ)
     except (OSError, urllib.error.URLError, KeyError, TypeError, ValueError) as error:
         print(f"::warning::Looking up compiler state failed ({type(error).__name__}).", file=sys.stderr)
         found = None

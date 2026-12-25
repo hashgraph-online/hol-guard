@@ -119,11 +119,12 @@ def test_native_replay_shards_are_complete_and_required() -> None:
 def test_dashboard_wheel_consumes_verified_linux_evaluator_artifacts() -> None:
     jobs = _jobs()
     job = jobs["dashboard-integration-wheel"]
-    assert "native-command-evaluators" in job["needs"]
-    assert "needs.native-command-evaluators.result == 'success'" in job["if"]
+    # The job starts beside the evaluators and waits for their success.
+    wait = next(i for i, step in enumerate(job["steps"]) if "wait_for_run_job" in step.get("run", ""))
+    assert "wait_for_run_job native-command-evaluators " in job["steps"][wait]["run"]
     downloads = [
         step.get("with", {}).get("name")
-        for step in job["steps"]
+        for step in job["steps"][wait:]
         if step.get("uses", "").startswith("actions/download-artifact@")
     ]
     assert "pytest-native-command-evaluators" in downloads
