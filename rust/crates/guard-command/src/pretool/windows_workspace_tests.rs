@@ -356,6 +356,14 @@ fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
         format!("{run_js} > .GIT./config"),
         format!("{run_js} > dashboard"),
         format!("{run_js} > missing/calc.log"),
+        // A name the sandbox withholds: the sink would write the live file.
+        format!("{run_js} > .env"),
+        format!("{run_js} > ./.ENV"),
+        format!("{run_js} > .env.production"),
+        format!("{run_js} > .env."),
+        format!("{run_js} > dashboard/.env"),
+        format!("{run_js} > .npmrc"),
+        format!("{run_js} > server.key"),
         // Another redirect, or one the sink does not apply.
         format!("{run_js} >> calc.log"),
         format!("{run_js} >| calc.log"),
