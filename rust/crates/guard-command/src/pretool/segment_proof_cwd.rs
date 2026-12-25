@@ -524,7 +524,7 @@ pub(in crate::pretool) fn exact_safe_cwd_compound(
 /// its executable is one of the effectful names below, or its own proof is
 /// one of the few that authorize an effect for a program whose other shapes
 /// only read.
-fn cwd_effectful_segment(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn cwd_effectful_segment(segment: &crate::CommandSegmentV1) -> bool {
     if cwd_effectful_executable(segment.executable.as_deref()) {
         return true;
     }

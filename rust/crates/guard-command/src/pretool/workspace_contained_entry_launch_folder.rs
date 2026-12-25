@@ -35,6 +35,11 @@ impl Drop for WrittenView {
     }
 }
 
+/// Whether the command being judged also writes a file its text no longer shows.
+pub(in crate::pretool) fn judged_beside_a_write() -> bool {
+    written().is_some()
+}
+
 /// Judge what follows as `text`, which also writes `targets`. A projection of
 /// a projection still writes what the first one named.
 pub(in crate::pretool) fn judge_as_written(text: &str, targets: &[String]) -> WrittenView {
