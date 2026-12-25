@@ -37,6 +37,7 @@ from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, _reject
 from .restricted_workspace import run_workspace_contained as _run_posix_workspace
 from .restricted_workspace_windows_box import box_launch, switch_fields
+from .restricted_workspace_windows_prepare import not_started, prepared_list
 from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
 # The runner stages a private copy of the root before the run's own deadline
@@ -452,38 +453,6 @@ def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
     return status
 
 
-# How `restricted_native` reports a request the runtime never answered, as
-# opposed to a refusal the runtime gave.
-_NO_ANSWER = "Native restricted execution preparation is unavailable ("
-
-
-def _prepare(
-    fields: dict[str, object], refusals: list[RestrictedPytestError] | None = None
-) -> dict[str, object] | None:
-    """The command list native authority reads, or `None` when it refuses one.
-    `refusals` receives what it said, for a caller with no other route.
-
-    A runtime that did not answer in time says nothing about the command, so
-    ask once more and then stop, rather than hand the command to routes built
-    for other receipts."""
-    for attempt in range(2):
-        try:
-            return restricted_native("prepare_workspace_contained", fields, dict)
-        except RestrictedPytestError as error:
-            if not str(error).startswith(_NO_ANSWER):
-                if fields.get("boxed"):
-                    # It entered unproven, so no other route may run it.
-                    raise
-                if refusals is not None:
-                    refusals.append(error)
-                return None
-            if attempt:
-                raise _reject(
-                    "Guard's runtime did not answer in time, so the command was not started. Try it again."
-                ) from error
-    return None
-
-
 def run_workspace_contained(
     payload: dict[str, object],
     *,
@@ -494,11 +463,13 @@ def run_workspace_contained(
     home_dir: Path | None = None,
     timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS,
     merge_stderr: bool = False,
+    refusals: list[RestrictedPytestError] | None = None,
 ) -> int:
     """Run a command that holds a workspace receipt in this platform's sandbox.
 
     Windows has one runner for it. A command that runner does not take ends
-    here: the macOS and Linux plan never describes a Windows run."""
+    here, with the reason an earlier try left in `refusals` or its own: the
+    macOS and Linux plan never describes a Windows run."""
     if sys.platform != "win32":
         return _run_posix_workspace(
             payload,
@@ -511,7 +482,7 @@ def run_workspace_contained(
             merge_stderr=merge_stderr,
         )
     status = None
-    refusals: list[RestrictedPytestError] = []
+    refusals = [] if refusals is None else refusals
     if not merge_stderr and cwd.resolve(strict=True) == workspace.resolve(strict=True):
         status = run_windows_chain(
             payload,
@@ -523,10 +494,7 @@ def run_workspace_contained(
             refusals=refusals,
         )
     if status is None:
-        message = "Guard could not prepare this command for the Windows sandbox, so it was not started."
-        if refusals:
-            raise RestrictedPytestError(refusals[-1].reason_code, f"{message} {refusals[-1]}") from refusals[-1]
-        raise _reject(message)
+        raise not_started(refusals)
     return status
 
 
@@ -557,7 +525,7 @@ def run_windows_chain(
         **switch_fields(timeout_seconds),
         **({"boxed": True} if chain == "boxed" else {}),
     }
-    planned = _prepare(fields, refusals)
+    planned = prepared_list(fields, refusals)
     if planned is None:
         return None
     steps = planned.get("steps")
