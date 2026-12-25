@@ -90,6 +90,7 @@ def test_every_original_windows_selection_still_runs() -> None:
                 ),
             ),
             (runtime, ("windows_box", "--nocapture")),
+            (runtime, ("claude_hook_fail_closed", "--nocapture")),
         ],
         "command": [
             (integration, ("pretool_windows_compound_shapes", "--nocapture")),

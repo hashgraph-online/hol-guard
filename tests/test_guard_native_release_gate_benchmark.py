@@ -95,7 +95,7 @@ def _gate_with_warm_hook_delay(
 
     def fake_run_benchmarks(
         *, runtime: Path, warm_iterations: int, cold_iterations: int
-    ) -> tuple[list[float], list[float], list[float], float, list[float], list[float]]:
+    ) -> tuple[list[float], list[float], list[float], float, list[float], list[float], list[float]]:
         del runtime
         warm = benchmark._bench_native_warm_production(
             workspace=tmp_path,
@@ -104,7 +104,7 @@ def _gate_with_warm_hook_delay(
         )
         plain = [8.0] * warm_iterations
         browser = [8.0 + browser_added_ms] * warm_iterations
-        return warm, [1.0] * warm_iterations, [10.0] * cold_iterations, 50.0, browser, plain
+        return warm, [1.0] * warm_iterations, [10.0] * cold_iterations, 50.0, browser, plain, []
 
     monkeypatch.setattr(benchmark, "review_post_tool_native", fake_review)
     monkeypatch.setattr(benchmark, "native_hook_route", lambda: "native_resident")
@@ -329,7 +329,7 @@ def test_paired_diagnostic_does_not_replace_the_independent_p95_gate(
     plain = [30.0] * 5 + [2.0] * 95
     monkeypatch.setattr(benchmark, "_validated_runtime", lambda path: path)
     monkeypatch.setattr(
-        benchmark, "_run_benchmarks", lambda **_: ([1.0] * 100, [1.0] * 100, [20.0] * 3, 50.0, browser, plain)
+        benchmark, "_run_benchmarks", lambda **_: ([1.0] * 100, [1.0] * 100, [20.0] * 3, 50.0, browser, plain, [])
     )
     monkeypatch.setattr(benchmark, "_bench_provider_decide", lambda **_: 0.5)
     monkeypatch.setattr(sys, "argv", ["bench", "--runtime", str(tmp_path / "runtime"), "--enforce"])

@@ -189,6 +189,43 @@ fn a_scratch_log_after_a_cd_into_a_sibling_root_is_refused() {
     std::fs::remove_dir_all(home).unwrap();
 }
 
+/// The sink starts from the workspace with its links resolved, so a session
+/// opened through a link gets the same answer as one opened on the folder. A
+/// command that enters a folder below the root runs whole in the sandbox,
+/// which cannot write the log.
+#[cfg(unix)]
+#[test]
+fn a_session_opened_through_a_link_saves_its_log_from_the_root_only() {
+    let home = workspace("linked-home");
+    let app = home.join("app");
+    std::fs::create_dir_all(app.join("docs")).unwrap();
+    std::fs::write(
+        app.join("package.json"),
+        r#"{"scripts":{"test":"vitest run"}}"#,
+    )
+    .unwrap();
+    let link = home.join("link");
+    std::os::unix::fs::symlink(&app, &link).unwrap();
+    let (log, _) = scratch("linked");
+    let writes = |command: &str, cwd: &Path| {
+        let context = crate::pretool::PathContext {
+            home_dir: home.to_str(),
+            cwd: cwd.to_str(),
+            ..Default::default()
+        };
+        super::sink_writes(command, context)
+    };
+    let plain = format!("npm test > {log} 2>&1");
+    for cwd in [&app, &link] {
+        for at_root in [plain.clone(), format!("cd {} && {plain}", link.display())] {
+            assert!(writes(&at_root, cwd), "{at_root} from {}", cwd.display());
+        }
+        let below = format!("cd {}/docs && {plain}", link.display());
+        assert!(!writes(&below, cwd), "{below} from {}", cwd.display());
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}
+
 /// The file `npm test > SPELLED 2>&1` saves to, for a call from `inside`.
 #[cfg(unix)]
 fn nested(spelled: &str, inside: &Path, home: Option<&Path>) -> Option<PathBuf> {
