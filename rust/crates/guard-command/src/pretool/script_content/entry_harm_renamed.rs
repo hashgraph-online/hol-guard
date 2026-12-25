@@ -3,7 +3,8 @@
 //! without calling it (`map(Path.unlink, files)`), or an attribute it looks up
 //! by text (`sys.modules['os']`).
 //!
-//! Code no check opened can do the same: a file handed to `runpy`, a pickle.
+//! Code no check opened can do the same: a file handed to `runpy`, a pickle, a
+//! module it wrote a line before.
 //!
 //! The screen reads names, not values, so it holds every use of such a module
 //! other than `os.name` and leaves telling them apart to the review.
@@ -12,6 +13,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use super::late_import::imports_after_writing;
 use super::{call_arguments, PYTHON_CHANGES};
 use crate::pretool::generic::workspace_redirects::may_run_unread_code;
 
@@ -59,6 +61,7 @@ static REPLACE: LazyLock<Regex> =
 pub(super) fn changes_by_another_name(source: &str) -> bool {
     let joined = AROUND_A_DOT.replace_all(source, ".");
     PYTHON_CHANGES.is_match(&joined)
+        || imports_after_writing(source)
         || [source, &joined].into_iter().any(|text| {
             renamed(text) || CALLS_OUT_OF_DATA.is_match(text) || may_run_unread_code(text)
         })

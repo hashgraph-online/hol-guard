@@ -48,6 +48,8 @@ const UNREAD_INTERPRETERS: [&str; 5] = ["ruby", "perl", "php", "lua", "osascript
 mod entry_node;
 #[path = "entry_stdin.rs"]
 mod entry_stdin;
+#[path = "entry_harm_late_import.rs"]
+mod late_import;
 #[path = "entry_lent_reads.rs"]
 mod lent_reads;
 #[path = "entry_harm_renamed.rs"]

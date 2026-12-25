@@ -100,9 +100,24 @@ pub(super) fn contained(
     Some(whole)
 }
 
+/// The options that make `git log` print what each commit changed.
+const PATCHES: [&str; 10] = [
+    "-p",
+    "-u",
+    "-U",
+    "-L",
+    "--pa",
+    "--un",
+    "--cc",
+    "--bi",
+    "--remerge",
+    "--diff-m",
+];
+
 /// Whether `projected` has Git print a stored version of a file, also from a
 /// nested shell. Saved in the project it enters, that version takes the place
-/// of a file nobody in this session has read, so the review stays.
+/// of a file nobody in this session has read, so the review stays. A log that
+/// carries its patches spells the same versions out.
 fn prints_stored_files(projected: &str) -> bool {
     let Some(model) = fed::parsed(projected) else {
         return true;
@@ -113,15 +128,17 @@ fn prints_stored_files(projected: &str) -> bool {
         if !runs_words && matches!(segment.executable.as_deref(), Some("echo" | "printf")) {
             return false;
         }
-        let (mut git, mut prints) = (false, false);
+        let (mut git, mut prints, mut log, mut patch) = (false, false, false, false);
         let words = segment.executable.iter().chain(&segment.arguments);
         for word in words
             .flat_map(|text| text.split(|c: char| !(c.is_ascii_alphanumeric() || "-_".contains(c))))
         {
             git |= word == "git";
-            prints |= matches!(word, "show" | "cat-file");
+            prints |= matches!(word, "show" | "cat-file" | "whatchanged" | "format-patch");
+            log |= word == "log";
+            patch |= PATCHES.iter().any(|option| word.starts_with(option));
         }
-        git && prints
+        git && (prints || log && patch)
     })
 }
 

@@ -146,6 +146,9 @@ fn a_fed_program_that_does_more_than_write_keeps_its_review() {
         "import timeit\ntimeit.timeit('pass')",
         "import pickle\npickle.loads(b'N.')",
         "import base64\nopen('made.py', 'w').write(base64.b64decode('cGFzcw==').decode())\nimport made",
+        "open('made.py', 'w').write('pass')\nimport made",
+        "from pathlib import Path\nPath('helper.py').write_text('pass')\nimport helper",
+        "import base64\ndef later():\n    import made\nopen('made.py', 'wb').write(base64.b64decode('cGFzcw=='))\nlater()",
         "import tempfile\nfrom pathlib import Path\nPath(tempfile.gettempdir(), 'x.txt').write_text('a')",
         // A module it imports is part of what it does.
         "import helper\nhelper.run()",
@@ -221,6 +224,9 @@ fn a_stored_file_version_saved_in_the_entered_project_keeps_its_review() {
         "cd OTHER && bash -c 'git show HEAD:notes.md' > saved.md",
         "cd OTHER && ls > names.txt && git show HEAD:notes.md > saved.md",
         "cd OTHER && echo $(git show HEAD:notes.md) > saved.md",
+        "cd OTHER && git log -p -- notes.md > saved.patch",
+        "cd OTHER && git log -1 --patch notes.md > saved.patch",
+        "cd OTHER && git log -L1,5:notes.md > saved.patch",
     ];
     for command in commands(&held, &home) {
         assert_ne!(decide(&command, &home, &on), CONTAINED, "{command}");
@@ -238,6 +244,24 @@ fn a_stored_file_version_saved_in_the_entered_project_keeps_its_review() {
             host(),
             "{command}"
         );
+    }
+}
+
+#[test]
+fn only_a_log_with_its_patches_prints_stored_files() {
+    for command in [
+        "git log -p",
+        "git log -U1 -- notes.md",
+        "git --no-pager log --cc",
+    ] {
+        assert!(super::prints_stored_files(command), "{command}");
+    }
+    for command in [
+        "git log --oneline -5",
+        "git log --format=%H",
+        "git status -u",
+    ] {
+        assert!(!super::prints_stored_files(command), "{command}");
     }
 }
 

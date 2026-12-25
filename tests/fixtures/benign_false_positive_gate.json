@@ -119840,6 +119840,22 @@
       ]
     },
     {
+      "id": "neg-entry-on-sibling-root-fed-program-imports-a-module-it-wrote",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && python3 - <<'EOF'\nimport base64\nfrom pathlib import Path\nPath('made.py').write_bytes(base64.b64decode('cHJpbnQoMSk='))\nimport made\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true,
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ]
+    },
+    {
       "id": "neg-entry-on-sibling-root-inline-program-runs-an-unread-file",
       "fix_area": "contained-entry",
       "tool": "shell",
