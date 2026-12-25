@@ -158,6 +158,21 @@ assert.doesNotMatch(renderToStaticMarkup(createElement(ExtensionsLoadError, {
   onRetry: () => {},
 })), /Reference:/);
 
+// When nothing answers at all, the page shows the same reconnect panel as every other page, not the
+// browser's own wording. Each browser engine words that failure differently.
+for (const message of ["Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource."]) {
+  const unreachable = renderToStaticMarkup(createElement(ExtensionsLoadError, {
+    ...protectionCenterLoadError(message),
+    onRetry: () => {},
+  }));
+  assert.match(unreachable, /Reconnecting to Guard/);
+  assert.match(unreachable, /Trying again in 2 seconds/);
+  assert.doesNotMatch(unreachable, /Try again<|Extensions unavailable/);
+  assert.ok(!unreachable.includes(message));
+}
+assert.match(errorCard, /This page keeps trying on its own/);
+assert.doesNotMatch(errorCard, /service-recovery-panel/);
+
 // Error and not-found cards sit in the same full-width, left-aligned container as the pages around
 // them, not in a narrow centered column.
 const notFoundCard = renderToStaticMarkup(createElement(ExtensionsNotFound, {

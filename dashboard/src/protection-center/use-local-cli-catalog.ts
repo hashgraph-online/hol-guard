@@ -7,6 +7,7 @@ import {
   normalizeLocalCliList,
   type LocalCliListResponse,
 } from "../local-cli-api";
+import { PAGE_READ_LIMIT_MS } from "../page-read";
 import { createListingSequence } from "./listing-sequence";
 
 export type LocalCliDiscoveryOutcome = "refreshed" | "partial" | "superseded";
@@ -104,6 +105,18 @@ export function useLocalCliCatalog() {
       }
     }
   }, []);
+  // For the error card's retries: they share one read, because starting another
+  // would throw away an answer that is only slow. A hung one is replaced.
+  const recovery = useRef<{ startedAt: number; done: Promise<unknown> } | null>(null);
+  const recover = useCallback((discoverTools: boolean): Promise<unknown> => {
+    const underWay = recovery.current;
+    if (underWay !== null && Date.now() - underWay.startedAt < PAGE_READ_LIMIT_MS) return underWay.done;
+    const entry = { startedAt: Date.now(), done: discoverTools ? discover() : load() };
+    recovery.current = entry;
+    const release = () => { if (recovery.current === entry) recovery.current = null; };
+    void entry.done.then(release, release);
+    return entry.done;
+  }, [discover, load]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -119,5 +132,5 @@ export function useLocalCliCatalog() {
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [data, discovering, load]);
-  return { data, error, discoveryNotice, load, discover, discovering, catalogReady };
+  return { data, error, discoveryNotice, load, discover, recover, discovering, catalogReady };
 }

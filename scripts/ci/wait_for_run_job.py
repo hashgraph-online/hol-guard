@@ -62,12 +62,26 @@ def _find_job(fetch: Callable[[str], object], runs_path: str, name: str) -> Mapp
     return None
 
 
+def _step_state(job: Mapping[str, object], name: str, step: str) -> str:
+    """Report one step of a job that may still be running its later steps."""
+    listed = job.get("steps")
+    for item in listed if isinstance(listed, list) else []:
+        if isinstance(item, dict) and item.get("name") == step and item.get("status") == "completed":
+            if item.get("conclusion") != "success":
+                raise ShardWaitError(f"{name} ended the step {step!r} with {item.get('conclusion')}")
+            return "success"
+    if job.get("status") == "completed":
+        raise ShardWaitError(f"{name} ended without the step {step!r}")
+    return f"waiting for the step {step!r}"
+
+
 def wait_for_job(
     repository: str,
     run_id: int,
     attempt: int,
     name: str,
     *,
+    step: str | None = None,
     fetch_json: FetchJson = github_json,
     timeout_seconds: float,
     poll_seconds: float = 10.0,
@@ -75,7 +89,7 @@ def wait_for_job(
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = lambda message: print(message, flush=True),
 ) -> None:
-    """Return once the job succeeds; raise as soon as it ends any other way.
+    """Return once the job, or one step of it, succeeds; raise if it ends any other way.
 
     A partial rerun lists the producer's earlier success again under the new
     attempt, and the run still holds its artifacts, so that success counts.
@@ -122,7 +136,7 @@ def wait_for_job(
             delay = min(poll_seconds * failures, 60.0)
         if job is not None:
             try:
-                state = _job_state(job, name)
+                state = _job_state(job, name) if step is None else _step_state(job, name, step)
             except ShardWaitError as error:
                 raise JobWaitError(str(error)) from None
             job_id = job.get("id")
@@ -142,6 +156,7 @@ def wait_for_job(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name")
+    parser.add_argument("--step", help="wait only for this step, so the job may still be running")
     parser.add_argument("--timeout-seconds", type=float, required=True)
     parser.add_argument("--poll-seconds", type=float, default=10.0)
     args = parser.parse_args(argv)
@@ -155,6 +170,7 @@ def main(argv: list[str] | None = None) -> int:
             int(run_id),
             int(attempt),
             args.name,
+            step=args.step,
             timeout_seconds=args.timeout_seconds,
             poll_seconds=args.poll_seconds,
         )

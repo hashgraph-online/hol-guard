@@ -19,6 +19,7 @@ on:
       - 'scripts/ci/artifact_download.py'
       - 'scripts/ci/compiler_state.py'
       - 'scripts/ci/source_ids.py'
+      - 'scripts/ci/source_workers.py'
       - 'scripts/ci/source_dates.py'
       - 'scripts/ci/rust_test_state.py'
       - 'scripts/ci/rust_test_selection.py'

@@ -39,9 +39,19 @@ runs:
     with:
       name: windows-native-runtime
       path: ${{ runner.temp }}/hol-guard-native-runtime
+  - name: Wait for this run's portable wheel
+    id: portable-wait
+    if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+    continue-on-error: true
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    shell: pwsh
+    run: >-
+      uv run --no-sync python -m scripts.ci.wait_for_run_job dashboard-integration-wheel
+      --step "Upload the portable wheel" --timeout-seconds 120 --poll-seconds 5
   - name: Download this run's portable wheel
     id: portable-wheel
-    if: env.HOL_GUARD_CI_FAST_NATIVE == 'true'
+    if: env.HOL_GUARD_CI_FAST_NATIVE == 'true' && steps.portable-wait.outcome == 'success'
     continue-on-error: true
     uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
     with:

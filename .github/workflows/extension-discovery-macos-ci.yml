@@ -16,6 +16,7 @@ on:
       - 'scripts/ci/fast_native_runtime.py'
       - 'scripts/ci/source_dates.py'
       - 'scripts/ci/source_ids.py'
+      - 'scripts/ci/source_workers.py'
       - 'scripts/ci/zig-requirements.txt'
       - 'rust/rust-toolchain.toml'
       - 'pyproject.toml'

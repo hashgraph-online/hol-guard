@@ -25,6 +25,7 @@ pub(in crate::pretool) mod docstrings;
 pub(in crate::pretool) mod fed;
 pub(in crate::pretool) mod host_reach;
 mod launch;
+pub(in crate::pretool) mod launched_jobs;
 pub(in crate::pretool) mod linked_modules;
 mod loopback;
 mod loopback_bases;
@@ -245,6 +246,7 @@ fn text_structure(
             parse(&sequential_jobs(text)?)
         })
         .or_else(|| parse(crate::native_command_controls::launcher_body(text)?))
+        .or_else(|| parse(&launched_jobs::without_launchers(text)?))
 }
 
 /// The text of a command whose only unreadable part is the `&` that
@@ -423,7 +425,8 @@ pub(crate) fn backgrounded_launch(model: &CanonicalCommandV1, context: PathConte
 }
 
 /// Whether the command is a scheduling or buffering prefix in front of a
-/// program this scan can read, such as `nohup node server.js`.
+/// program this scan can read, such as `nohup node server.js`, or a list with
+/// such a step, as in `sleep 1; nohup node server.js`.
 ///
 /// The parser leaves the whole text unmodelled at that prefix, so the
 /// interpreter behind it looks like one naming a file nobody read, and the
@@ -435,7 +438,8 @@ pub(crate) fn prefixed_launch(model: &CanonicalCommandV1, context: PathContext<'
     model.uncertainty_reason.as_deref() == Some("transparent_wrapper_not_yet_supported")
         && model.wrapper_chain.is_empty()
         && !model.path_overridden
-        && crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
+        && (crate::native_command_controls::launcher_body(&model.normalized_text).is_some()
+            || launched_jobs::launches_from_known_folders(&model.normalized_text, context))
         && structure(model, context).is_some()
 }
 

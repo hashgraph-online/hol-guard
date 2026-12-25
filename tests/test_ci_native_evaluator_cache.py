@@ -139,6 +139,7 @@ def test_platform_cache_tracks_compiler_inputs_not_unrelated_workflow_edits(plat
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
         "'scripts/ci/source_ids.py'",
+        "'scripts/ci/source_workers.py'",
     ):
         assert source in identify["run"]
     assert ".github/workflows/ci.yml" not in key + identify["run"]
