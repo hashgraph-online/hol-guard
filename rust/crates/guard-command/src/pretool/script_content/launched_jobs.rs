@@ -62,8 +62,9 @@ pub(in crate::pretool) fn behind_launchers(
     if let Some(change) = &read.change {
         let after = &read.text[change.ends..];
         let command = after.trim_start_matches([';', '&', '|', ' ', '\t', '\n']);
-        // Behind `&&` nothing runs when the `cd` fails.
-        if !after.trim_start().starts_with("&&") {
+        // A `cd` that fails leaves the shell where it was. Behind `&&` alone
+        // nothing runs then, but a later `;` or `||` goes on.
+        if native_command_controls::goes_on_after_a_failure(after.trim_end()) {
             add(command, None);
         }
         if let Some(folder) = change.folder(context) {
@@ -139,13 +140,18 @@ impl FolderChange {
 /// The folder a step that is only `cd FOLDER` names in plain characters.
 fn plain_target(step: &str) -> Option<String> {
     let target = step.trim().strip_prefix("cd ")?.trim();
+    // Single quotes keep `$HOME` as the name of a folder, which the check for
+    // plain characters refuses.
+    let literal = target.starts_with('\'');
     let target = ['"', '\'']
         .into_iter()
         .find_map(|quote| target.strip_prefix(quote)?.strip_suffix(quote))
         .filter(|inner| !inner.starts_with('~'))
         .unwrap_or(target);
     let target = match target.strip_prefix("$HOME") {
-        Some(below) if below.is_empty() || below.starts_with('/') => format!("~{below}"),
+        Some(below) if !literal && (below.is_empty() || below.starts_with('/')) => {
+            format!("~{below}")
+        }
         _ => target.to_owned(),
     };
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/' | '~');
@@ -153,10 +159,19 @@ fn plain_target(step: &str) -> Option<String> {
 }
 
 /// Whether a step may leave the shell in another folder than the one before
-/// it. `source` and `eval` run text that can hold a `cd`.
+/// it. `source` and `eval` run text that can hold a `cd`, and so can a group
+/// or a function, whose steps are not followed here.
 fn may_change_folder(step: &str) -> bool {
+    let mut step = step.trim_start();
+    // `LC_ALL=C cd app` is a `cd` too.
+    while let Some((word, rest)) = step.split_once([' ', '\t']) {
+        if !word.contains('=') {
+            break;
+        }
+        step = rest.trim_start();
+    }
     command_word(step).is_some_and(|word| {
-        word.contains(['\'', '"', '\\', '`', '$'])
+        word.contains(['\'', '"', '\\', '`', '$', '(', '{'])
             || matches!(
                 word,
                 "cd" | "pushd" | "popd" | "source" | "." | "eval" | "exec" | "trap" | "alias"
@@ -185,7 +200,15 @@ fn strip(text: &str, asks: bool) -> Option<Read> {
     let mut from = 0;
     let mut change: Option<FolderChange> = None;
     let mut lost = false;
+    let groups = |c: &char| matches!(c, '(' | ')' | '{' | '}');
+    let (mut ended, mut grouped) = (0, false);
     for step in &steps {
+        // The `cd` in `true || cd app` may never run, and one in a pipeline
+        // moves a shell of its own.
+        let between = chars.get(ended..step.start)?;
+        let conditional = between.contains(&'|');
+        grouped |= between.iter().any(groups);
+        ended = step.end;
         let words: String = chars.get(step.start..step.end)?.iter().collect();
         let Some(body) = crate::native_command_controls::behind_launcher_prefix(&words) else {
             if asks
@@ -195,7 +218,7 @@ fn strip(text: &str, asks: bool) -> Option<Read> {
                 return None;
             }
             if may_change_folder(&words) {
-                let target = plain_target(&words).filter(|_| change.is_none());
+                let target = plain_target(&words).filter(|_| change.is_none() && !conditional);
                 lost |= target.is_none();
                 let before: String = chars.get(from..step.end)?.iter().collect();
                 change = target.map(|target| FolderChange {
@@ -215,7 +238,9 @@ fn strip(text: &str, asks: bool) -> Option<Read> {
         read.push_str(body);
         from = step.end;
     }
-    if from == 0 {
+    grouped |= chars.get(ended..)?.iter().any(groups);
+    // What follows a `cd` inside a group is not a command of its own.
+    if from == 0 || grouped && change.is_some() {
         return None;
     }
     read.extend(&chars[from..]);

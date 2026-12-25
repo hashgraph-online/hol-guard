@@ -156,15 +156,20 @@ fn runs_after_a_failed_cd(outer: &str, listed: &[&str]) -> Option<bool> {
         .filter(|command| command.split_whitespace().next() == Some("cd"));
     let first = entries.next()?;
     let end = first.as_ptr() as usize - outer.as_ptr() as usize + first.len();
-    let rest = outer.get(end..)?.trim_start_matches([' ', '\t']);
+    let continues = goes_on_after_a_failure(outer.get(end..)?);
+    (!continues || entries.next().is_none()).then_some(continues)
+}
+
+/// Whether a step in `rest`, what follows a step that failed, can still run.
+pub(crate) fn goes_on_after_a_failure(rest: &str) -> bool {
+    let rest = rest.trim_start_matches([' ', '\t']);
     let leaves = rest
         .strip_prefix("||")
         .map(str::trim_start)
         .and_then(|rest| rest.strip_prefix("exit"))
         .map(|rest| rest.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit()))
         .is_some_and(|rest| rest.starts_with([';', '\n']) || rest.starts_with("&&"));
-    let continues = !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&']);
-    (!continues || entries.next().is_none()).then_some(continues)
+    !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&'])
 }
 
 /// The launches in `text` that name a plain shell and spell their script as

@@ -61,6 +61,8 @@ fn a_launch_behind_a_folder_change_is_read_only_where_the_folder_is_known() {
         "cd $HOME/app; nohup node a.js &",
         "cd '/srv/app'; sleep 1; nohup node a.js &",
         "export CI=1; nohup node a.js &",
+        "cd \"$HOME/app\" && nohup node a.js &",
+        "ls || true; cd app && nohup node a.js &",
     ] {
         assert!(without_launchers(text).is_some(), "{text}");
     }
@@ -76,6 +78,16 @@ fn a_launch_behind_a_folder_change_is_read_only_where_the_folder_is_known() {
         ". ./env.sh; nohup node a.js &",
         "eval \"$GO\"; nohup node a.js &",
         "export CDPATH=/srv; cd a; nohup node a.js &",
+        "true || cd a && nohup node a.js &",
+        "ls | cd a && nohup node a.js &",
+        "cd '$HOME/app' && nohup node a.js &",
+        "LC_ALL=C cd a && nohup node a.js &",
+        "! cd a && nohup node a.js &",
+        "{ cd a; ls; }; nohup node a.js &",
+        "{ ls; cd a; }; nohup node a.js &",
+        "(cd a && ls); nohup node a.js &",
+        "(cd a && nohup node a.js) &",
+        "go() { cd a; }; go; nohup node a.js &",
     ] {
         assert_eq!(without_launchers(text), None, "{text}");
     }

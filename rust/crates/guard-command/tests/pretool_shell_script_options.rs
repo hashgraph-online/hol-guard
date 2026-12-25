@@ -135,6 +135,11 @@ fn a_posting_script_behind_a_launcher_is_still_stopped() {
                 "cd scripts && nohup bash posting.sh > run.log 2>&1 &",
                 "cd scripts && nohup bash build.sh > run.log 2>&1 &",
             ),
+            // The step that fails to enter `docs` does not stop the launch.
+            (
+                "cd ./docs && ls; nohup bash scripts/posting.sh > run.log 2>&1 &",
+                "cd ./scripts && ls; nohup bash build.sh > run.log 2>&1 &",
+            ),
         ] {
             let result = evaluate("launched", harness, posting);
             assert_eq!(result.minimum_action, "block", "{harness}: {posting}");
