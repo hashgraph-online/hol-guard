@@ -447,8 +447,8 @@ fn is_sample(
             || code_value::is_block_header(matched, line.feed_line_before())
             || type_alias::is_type_alias(matched, line.feed_line_before(), rest_of_line)
             || source_annotation::is_annotation(matched, line)
-            || shell_value::is_lookup(matched, rest_of_line)
-            || ((source_types::is_type_or_pattern(matched, preceding, rest_of_line)
+            || ((shell_value::is_lookup(matched, rest_of_line)
+                || source_types::is_type_or_pattern(matched, preceding, rest_of_line)
                 || source_syntax::is_source_name(matched, preceding, rest_of_line, |text| {
                     assignment_flagged(text, suppress_samples, documentation_sample_context)
                 }))

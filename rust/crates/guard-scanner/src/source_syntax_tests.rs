@@ -51,7 +51,7 @@ fn a_path_or_a_match_arm_is_not_a_credential() {
 #[test]
 fn a_path_joined_from_a_member_is_not_a_credential() {
     assert!(!flagged(
-        "    \"api_token\": self.base / \"tools\" / \"issue-api\","
+        "    \"api_token\": self.base / \"tools\" / \"issue-key\","
     ));
     for line in [
         "This is a secret: winterharbour-lantern-meadow",
@@ -100,6 +100,11 @@ fn literal_values_beside_source_syntax_are_still_credentials() {
         format!("{{ api_token: row.token + \"{live}\" }}"),
         "password: value".to_owned(),
         "let token = value\n    + \"winterharbour29\";".to_owned(),
+        "let token = value\n+ \"winterharbour29\";".to_owned(),
+        "const token=$app_password\n    + \"winterharbour29\";".to_owned(),
+        "let token = value\n    .expect(\"message\") + \"winterharbour29\";".to_owned(),
+        "let password = if ready {\n    \"winterharbour29\"\n} else {\n    other\n};".to_owned(),
+        "token: self.base / \"correct-horse-battery-staple\"".to_owned(),
         "const token = value\n    ?? 'winterharbour29';".to_owned(),
         format!("secret::{live}"),
         format!("Kind::Secret => \"{live}\","),

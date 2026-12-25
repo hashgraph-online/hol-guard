@@ -101,6 +101,7 @@ fn is_path_join(joined: &str) -> bool {
                     index > 0
                         && text_ok(name.as_bytes())
                         && !crate::code_expression::spelled_word(name.as_bytes())
+                        && is_label(name.as_bytes())
                         && name
                             .bytes()
                             .all(|byte| byte.is_ascii_lowercase() || b"_-.".contains(&byte))

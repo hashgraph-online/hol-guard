@@ -39,6 +39,7 @@ fn a_pattern_that_finds_credentials_is_not_one() {
     for line in [
         "SERVICE_TOKEN = re.compile(r\"[A-Za-z0-9_-]{20,}\")",
         "CLIENT_SECRET = re.compile(r\"(?i)bearer\\s+\\S+\")",
+        "TOKEN = re.compile(r\"token\\s*=\\s*(.+)\")",
         "URL_PASSWORD = r\"(?i)[a-z][a-z0-9+.-]*://[^/]+\"",
         "    r\"invite-token=(?P<token>[A-Za-z0-9_-]+)\",",
         "grep -E 'access-token=[A-Za-z0-9_~%+-]+' notes.txt",
@@ -74,6 +75,8 @@ fn values_beside_types_and_patterns_are_still_credentials() {
         "if token == \"--\" or name or 'winterharbour':".to_owned(),
         "token == \"--\" ? name : 'winterharbour'".to_owned(),
         "TOKEN = re.compile(r\"(?i)winterharbour\")".to_owned(),
+        "TOKEN = re.compile(r\"winterharbour\\s\")".to_owned(),
+        "TOKEN = re.compile(r\"winterharbour\\s*\")".to_owned(),
         "TOKEN = re.compile(r\"\\bwinterharbour\\b\")".to_owned(),
         "PASSWORD = r\"winterharbour\"".to_owned(),
     ] {

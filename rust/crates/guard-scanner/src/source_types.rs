@@ -16,7 +16,9 @@ const TYPE_NAMES: [&str; 14] = [
 
 /// Marks that only a pattern holds. A password with one of these in it is
 /// still caught by the shape of its words.
-const PATTERNS: [&str; 8] = ["[A-Z", "[a-z", "[0-9", "[^", "[\\w", "\\w", "\\S", "\\d"];
+const PATTERNS: [&str; 10] = [
+    "[A-Z", "[a-z", "[0-9", "[^", "[\\w", "\\w", "\\S", "\\d", "(.+", "(.*",
+];
 
 /// Whether a credential assignment match is a type, a comparison or a pattern.
 pub(crate) fn is_type_or_pattern(matched: &str, preceding: &str, rest_of_line: &str) -> bool {

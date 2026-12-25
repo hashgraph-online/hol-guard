@@ -198,8 +198,9 @@ fn inert_command(command: &str) -> bool {
     })
 }
 
-/// The letters a printed format or mark may hold.
-const MAX_TEXT_LETTERS: usize = 6;
+/// The letters a printed mark may hold: `printf x` holds a place, and no
+/// password is this short.
+const MAX_TEXT_LETTERS: usize = 1;
 
 /// Whether what a printer is handed is a variable, a format or a short mark.
 fn prints_no_text(word: &str) -> bool {

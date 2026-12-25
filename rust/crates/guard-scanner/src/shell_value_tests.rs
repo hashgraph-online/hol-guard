@@ -45,6 +45,7 @@ fn a_value_spelled_inside_a_lookup_is_still_a_credential() {
         "PASSWORD=\"$(cat file)\"'winter-harbour-29'".to_owned(),
         "PASSWORD=$(awk 'BEGIN{print \"winterharbour\"}')".to_owned(),
         "PASSWORD=$(printf -- -winter-harbour)".to_owned(),
+        "PASSWORD=\"$(printf 'hunter')\"".to_owned(),
         "PASSWORD=$(printf '%s%s' winter harbor)".to_owned(),
         "PASSWORD=$(printf '%s %s %s' blue lamp road)".to_owned(),
         "PASSWORD=\"${NAME/x/abc}\"".to_owned(),
