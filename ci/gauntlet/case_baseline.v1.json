@@ -9225,6 +9225,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-nohup-script-with-a-log": {
+    "expectation": "allow",
+    "sha256": "d28fbb662672d5efe16064df7932c1939a9c2c21efc51c9ba626ddf8748fbcbe"
+   },
    "approved-retry-read-loop-over-named-files": {
     "expectation": "allow",
     "sha256": "a365400dfac4ea2ce7953bbbf644d5c61c429e6d2a1129859c44eb7220c5d402"

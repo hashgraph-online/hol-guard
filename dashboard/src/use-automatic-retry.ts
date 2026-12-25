@@ -46,6 +46,11 @@ export function createAnswerOrder() {
   };
 }
 
+export function retryStatus(trying: boolean, secondsLeft: number): string {
+  if (trying || secondsLeft <= 0) return "Trying now…";
+  return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
+}
+
 export type AutomaticRetry = {
   failedTries: number;
   secondsLeft: number;
