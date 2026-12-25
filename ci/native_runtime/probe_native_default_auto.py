@@ -37,6 +37,7 @@ from codex_plugin_scanner.guard.native_runtime import (
     native_runtime_status,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from scripts.native_probe_home_cleanup import clean_up_released_folder
 from scripts.native_probe_receipts import (
     installed_route_identities,
     receipt_corpus_is_complete,
@@ -499,7 +500,8 @@ def _run_native_smoke(root: Path) -> NativeRuntimeHealthSnapshot:
 
 
 def _run_temporary_probe(identity: NativeRuntimeIdentity) -> dict[str, object]:
-    with tempfile.TemporaryDirectory(prefix="hg-auto-", dir=_short_temp_parent()) as temporary:
+    folder = tempfile.TemporaryDirectory(prefix="hg-auto-", dir=_short_temp_parent())
+    with folder as temporary:
         root = Path(temporary)
         completed = False
         try:
@@ -523,6 +525,8 @@ def _run_temporary_probe(identity: NativeRuntimeIdentity) -> dict[str, object]:
                     cleanup_error = cleanup_error or exc
             if cleanup_error is not None and completed:
                 raise cleanup_error
+            if cleanup_error is None and completed:
+                clean_up_released_folder(folder)
 
 
 def _assert_legacy_native_modes_resolve_to_auto() -> None:

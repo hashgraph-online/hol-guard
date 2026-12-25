@@ -13,7 +13,6 @@ import json
 import os
 import secrets
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -52,6 +51,7 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (  # n
 )
 from codex_plugin_scanner.guard.store import GuardStore  # noqa: E402
 from codex_plugin_scanner.guard.store_base import EncryptedFileSecretStore  # noqa: E402
+from scripts.native_probe_home_cleanup import released_folder  # noqa: E402
 
 
 def require(condition: bool, code: str) -> None:
@@ -484,7 +484,7 @@ def main() -> int:
         "native_feature_missing",
     )
     authoring = prove_installed_data_only_authoring(package)
-    with tempfile.TemporaryDirectory(prefix="hge-", dir=Path.home() if os.name == "nt" else "/tmp") as temporary:
+    with released_folder(prefix="hge-", parent=Path.home() if os.name == "nt" else "/tmp") as temporary:
         report = exercise(Path(temporary).resolve())
     report["data_only_authoring"] = authoring
     report["data_only_authoring_receipts_authenticated"] = False

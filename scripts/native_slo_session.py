@@ -311,13 +311,13 @@ class AdapterSession:
         # and timing a second publication on slower runners.
         self.daemon._server.hook_worker.policy_snapshot_publisher.register_workspace(self.workspace)
         self.daemon.start()
+        started = time.perf_counter()
+        deadline = time.monotonic() + (MAX_READINESS_P95_MS / 1_000.0)
         # The running daemon reviews hooks with its own worker, not the one the
         # harness hands out before start, so the tracker must wait for it.
         self._route_tracker = RequestRouteTracker(self.daemon._server.hook_worker)
         self._connection = HTTPConnection("127.0.0.1", self.daemon.port, timeout=5)
         self._owner_thread_id = threading.get_ident()
-        started = time.perf_counter()
-        deadline = time.monotonic() + (MAX_READINESS_P95_MS / 1_000.0)
         prepared = None
         while True:
             prepared = self.daemon._server.hook_worker.prepare_workspace_policy(

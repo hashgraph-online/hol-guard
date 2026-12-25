@@ -108,6 +108,37 @@ def test_session_reads_routes_from_the_worker_the_running_daemon_uses(
     assert observation.allowed
 
 
+def test_readiness_counts_a_slow_lookup_of_the_running_worker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    clock = [100.0]
+    worker = SimpleNamespace(
+        policy_snapshot_publisher=SimpleNamespace(register_workspace=lambda _path: True),
+        prepare_workspace_policy=lambda _path, *, deadline: object(),
+        review_http_payload=lambda *, payload: payload,
+        metrics=SimpleNamespace(record_route=lambda _route: None),
+    )
+
+    class Server:
+        running = False
+
+        @property
+        def hook_worker(self) -> SimpleNamespace:
+            if self.running:
+                clock[0] += 2.0
+            return worker
+
+    server = Server()
+    daemon = SimpleNamespace(_server=server, start=lambda: setattr(server, "running", True), port=12345)
+    session = object.__new__(AdapterSession)
+    session.daemon = cast(session_module.GuardDaemonServer, daemon)
+    session.workspace = tmp_path / "workspace"
+    session._route_tracker = None
+    monkeypatch.setattr(session_module.time, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(session_module.time, "monotonic", lambda: clock[0])
+
+    with pytest.raises(RuntimeError, match="native readiness exceeded budget"):
+        session.start()
+
+
 def test_startup_failure_records_bounded_capacity_before_cleanup(monkeypatch, capsys) -> None:
     session = object.__new__(AdapterSession)
     events: list[str] = []

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -11,6 +10,7 @@ import pytest
 from codex_plugin_scanner.guard import native_harness_client as harness_client
 from codex_plugin_scanner.guard.runtime import harness_attribution
 from tests.conftest import guard_commands_module
+from tests.native_receipt_support import native_receipts
 
 
 @pytest.fixture
@@ -116,6 +116,4 @@ def test_guard_hook_records_cursor_harness_for_cursor_env(
     assert rc == 2  # canonical: detected cursor harness, _RC_BLOCK_IS_TWO
     assert isinstance(payload, dict)
     assert payload["hookSpecificOutput"]["permissionDecision"] == "deny"
-    with sqlite3.connect(home_dir / "guard.db") as connection:
-        harnesses = [row[0] for row in connection.execute("select harness from native_hook_decision_receipts")]
-    assert harnesses == ["cursor"]
+    assert [harness for harness, _decision in native_receipts(home_dir)] == ["cursor"]
