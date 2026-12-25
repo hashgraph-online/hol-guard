@@ -21,12 +21,15 @@ const LAST_SENT_KEY: &str = "fleet_posture_last";
 const SETTINGS_KEY: &str = "fleet_posture_settings";
 /// `FORCE_FULL_STATE_KEY`.
 const FORCE_FULL_KEY: &str = "fleet_posture_force_full";
+pub(crate) const CLI_STATUS_FEATURE: &str = "guard-store-cloud-cli-status-v1";
+pub(crate) const CLI_STATUS_METHOD: &str = "cloud_cli_status";
 
 /// Whether `method` is one of the fleet posture state methods.
 pub(crate) fn handles(method: &str) -> bool {
     matches!(
         method,
         "fleet_posture_state"
+            | CLI_STATUS_METHOD
             | "set_fleet_posture_reporting"
             | "request_full_fleet_inventory"
             | "commit_fleet_posture_sent"
@@ -46,6 +49,7 @@ pub(crate) fn dispatch(
 ) -> StoreResult<Value> {
     match method {
         "fleet_posture_state" => state_method(connection, args),
+        CLI_STATUS_METHOD => cli_status_method(connection, args),
         "set_fleet_posture_reporting" => set_reporting_method(connection, args),
         "request_full_fleet_inventory" => request_full_method(connection, args),
         "commit_fleet_posture_sent" => commit_sent_method(connection, args),
@@ -77,23 +81,39 @@ fn full_inventory_requested(connection: &Connection) -> StoreResult<bool> {
     Ok(object_row(connection, FORCE_FULL_KEY)?.is_some_and(|row| !row.is_empty()))
 }
 
+struct FleetState {
+    opted_out: bool,
+    last_sent: Option<Map<String, Value>>,
+    full: bool,
+}
+
+fn state_values(connection: &Connection) -> StoreResult<FleetState> {
+    let opted_out = object_row(connection, SETTINGS_KEY)?
+        .is_some_and(|row| row.get("enabled") == Some(&Value::Bool(false)));
+    let last_sent = object_row(connection, LAST_SENT_KEY)?;
+    let full = full_inventory_requested(connection)?;
+    Ok(FleetState {
+        opted_out,
+        last_sent,
+        full,
+    })
+}
+
 /// `fleet_posture_state`: whether the user opted out of detailed reports,
 /// whether a full inventory was requested, and the last accepted snapshot.
 ///
 /// The opt-out holds only for a settings object whose `enabled` is `false`.
 /// `last_sent` is the stored object, possibly empty, or `null`. The passive
-/// CLI asks for `status_projection` to avoid reading separate snapshots or
-/// returning inventory items it doesn't display.
+/// status projection omits inventory items it does not display.
 pub(crate) fn state_method(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
-    let opted_out = object_row(connection, SETTINGS_KEY)?
-        .is_some_and(|row| row.get("enabled") == Some(&Value::Bool(false)));
-    let last_sent = object_row(connection, LAST_SENT_KEY)?;
+    let FleetState {
+        opted_out,
+        last_sent,
+        full,
+    } = state_values(connection)?;
     let mut state = Map::new();
     state.insert("opted_out".into(), json!(opted_out));
-    state.insert(
-        "full_inventory_requested".into(),
-        json!(full_inventory_requested(connection)?),
-    );
+    state.insert("full_inventory_requested".into(), json!(full));
     if args.raw("status_projection") == Some(&Value::Bool(true)) {
         state.insert(
             "last_sent_status".into(),
@@ -106,6 +126,41 @@ pub(crate) fn state_method(connection: &Connection, args: &Args<'_>) -> StoreRes
         );
     }
     Ok(Value::Object(state))
+}
+
+/// A distinct method lets a foreign older resident refuse it by name.
+/// The current client's existing isolated snapshot reader can then answer
+/// locally without changing the older resident or trying a second view.
+fn cli_status_method(connection: &Connection, args: &Args<'_>) -> StoreResult<Value> {
+    if args.0.len() != 2 {
+        return value_error("invalid_cli_status");
+    }
+    let (Some(managed), Some(now)) = (
+        args.raw("managed").and_then(Value::as_bool),
+        args.raw("generated_at").and_then(Value::as_str),
+    ) else {
+        return value_error("invalid_cli_status");
+    };
+    let FleetState {
+        opted_out,
+        last_sent,
+        full,
+    } = state_values(connection)?;
+    // Reuse the existing Cloud row reader inside this same deferred
+    // transaction. Its malformed/missing-row behavior is unchanged;
+    // unrelated status rows never leave the resident in this view.
+    let cloud = super::cloud_status_rows::rows_method(connection)?;
+    Ok(json!({
+        "generated_at": now,
+        "last_sync_at": cloud["last_sync_at"],
+        "fleet_posture": {
+            "reporting": if opted_out && !managed { "minimal" } else { "full" },
+            "managed": managed,
+            "opt_out_ignored": opted_out && managed,
+            "full_inventory_requested": full,
+            "last_sent": last_sent_status(last_sent.as_ref()),
+        },
+    }))
 }
 
 fn last_sent_status(last_sent: Option<&Map<String, Value>>) -> Value {
