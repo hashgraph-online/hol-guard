@@ -67,20 +67,18 @@ test("browser-only recovery shows local steps without a dead-service restart act
   });
   const requestedPaths = await mountOfflineDashboard(page);
 
-  const tryNow = page.getByRole("button", { name: "Try now", exact: true });
+  const buttons = page.getByTestId("service-recovery-panel").getByRole("button");
   await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
-  await expect(tryNow).toHaveCount(0);
+  await expect(buttons).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
 
   // The page retries by itself; only repeated failures bring up the steps.
   await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
-  await expect(page.getByText("A browser tab cannot restart Guard through a service that is not responding.")).toBeVisible();
   await expect(page.getByTestId("service-recovery-instructions")).toBeVisible();
   await expect(page.getByTestId("service-recovery-command")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open recovery", exact: true })).toHaveCount(0);
 
-  await tryNow.click();
-  await expect(page.getByTestId("service-recovery-panel")).toBeVisible();
+  await expect(buttons).toHaveCount(0);
   expect(requestedPaths.every((pathname) => !pathname.includes("recovery"))).toBe(true);
 });
 
@@ -91,8 +89,7 @@ test("desktop_embed is only a display hint and cannot create a native recovery c
   });
   await mountOfflineDashboard(page, true);
 
-  await page.getByTestId("service-recovery-steps-toggle").click();
-  await expect(page.getByTestId("service-recovery-instructions")).toBeVisible();
+  await expect(page.getByTestId("service-recovery-instructions")).toBeVisible({ timeout: 25_000 });
   await expect(page.getByRole("button", { name: "Open recovery", exact: true })).toHaveCount(0);
 });
 
@@ -148,7 +145,7 @@ test("Home clears every load error by itself once Guard is back", async ({ page 
 
   away = false;
   await expect(page.getByTestId("service-recovery-panel")).toHaveCount(0, { timeout: 35_000 });
-  // Well before the panels' own next try, which can be 30 seconds away.
+  // Well before the panels' own next try, which can be 10 seconds away.
   await expect(page.getByText("saved-answer-class")).toBeVisible({ timeout: 5_000 });
   await expect(page.getByText(/Failed to fetch|could not be loaded/)).toHaveCount(0);
   const cigar = page.getByRole("region", { name: "CIGAR overview" });

@@ -172,9 +172,10 @@ test("managed controls reports loading and unchanged refresh results", async ({ 
   await page.getByRole("button", { name: /^Git/ }).click();
   await page.getByRole("tab", { name: "Managed controls" }).click();
   await expect(page.getByText(/Guard Cloud data is stale/)).toBeVisible();
-  await page.getByRole("button", { name: "Check again", exact: true }).first().click();
-  await expect(page.getByRole("status").filter({ hasText: "No change detected" }).first()).toBeVisible();
-  const checkAgain = page.getByRole("button", { name: "Check again", exact: true }).last();
+  const checkAgain = page.getByRole("button", { name: "Check again", exact: true });
+  // The first check clears the stale cloud state, so only the second one finds nothing new.
+  await checkAgain.click();
+  await expect(page.getByRole("status").filter({ hasText: "Protection status updated" })).toBeVisible();
   await checkAgain.click();
   await expect(page.getByRole("button", { name: "Checking…", exact: true })).toBeDisabled();
   await expect(page.getByRole("status").filter({ hasText: "No change detected" })).toBeVisible();
