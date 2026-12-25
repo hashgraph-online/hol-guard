@@ -31,6 +31,9 @@ mod loops;
 #[path = "chain_literals_pwd_bodies.rs"]
 mod bodies;
 
+#[path = "chain_literals_pwd_kept.rs"]
+pub(super) mod kept;
+
 use super::lex::{items, names_variable, tokenize_ordered};
 use super::{assignment, listed, KEYWORDS, MAX_COMMAND_CHARS, PRECOMMANDS, STATE_COMMANDS};
 

@@ -182,8 +182,43 @@ use split::split;
 /// (`PAGER`, `LESS`), and no part of a name a program reads to choose what it
 /// runs (`*_COMMAND`, `*_DIR`, `*_CONFIG`).
 pub(super) fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool {
-    let text = segment.text.trim();
-    let Some((name, value)) = text.split_once('=') else {
+    segment.executable.is_none()
+        && segment.wrapper_chain.is_empty()
+        && !segment.path_overridden
+        && segment.tokens.len() == 1
+        && plain_setting(segment.text.trim())
+}
+
+/// `A=1 B=2` or `export A=1 B=2` on its own: settings that reach the
+/// command's later steps and that Git, and anything Git starts, never reads.
+///
+/// [`shell_local_assignment`] already accepts a name with capitals because it
+/// may have been exported before, so an `export` of such a name tells Git
+/// nothing the bare assignment could not. Every word must be a setting that
+/// rule accepts: `export -f`, `export NAME`, a value that expands and a name
+/// a program reads to choose what it runs all keep the step unproven.
+fn settings_step(segment: &crate::CommandSegmentV1) -> bool {
+    let mut words = segment
+        .text
+        .split([' ', '\t'])
+        .filter(|word| !word.is_empty());
+    let exported = segment.executable.as_deref() == Some("export");
+    if exported && words.next() != Some("export") {
+        return false;
+    }
+    let settings: Vec<&str> = words.collect();
+    (exported || segment.executable.is_none())
+        && segment.wrapper_chain.is_empty()
+        && !segment.path_overridden
+        && !settings.is_empty()
+        && segment.tokens.len() == settings.len() + usize::from(exported)
+        && settings.into_iter().all(plain_setting)
+}
+
+/// Whether `word` is `NAME=value` with a name no program is steered by and a
+/// value that expands nothing but a leading, quoted `$HOME`.
+fn plain_setting(word: &str) -> bool {
+    let Some((name, value)) = word.split_once('=') else {
         return false;
     };
     let value = ["\"$HOME/", "\"${HOME}/"]
@@ -197,11 +232,7 @@ pub(super) fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool 
         })
         .or_else(|| (value == "''").then_some(""))
         .unwrap_or(value);
-    segment.executable.is_none()
-        && segment.wrapper_chain.is_empty()
-        && !segment.path_overridden
-        && segment.tokens.len() == 1
-        && !name.is_empty()
+    !name.is_empty()
         && name.len() <= 64
         && !name.starts_with(|c: char| c.is_ascii_digit())
         && name
@@ -222,3 +253,7 @@ pub(super) fn after_safe_git_read_prefix(
 ) -> Option<CanonicalCommandV1> {
     prefix::after_safe_git_read_prefix(model, allow_git_helper_context, context)
 }
+
+#[cfg(test)]
+#[path = "git_read_floor_settings_tests.rs"]
+mod settings_tests;
