@@ -25,6 +25,12 @@ fn a_script_below_home_is_written_out_wherever_it_runs() {
         "node H/tools/build.mjs".into(),
         "bash H/tools/build.sh one two".into(),
         "H/tools/build < notes.md".into(),
+        "bash -eu -o pipefail H/tools/build.sh".into(),
+        "python3 -W ignore H/tools/check.py".into(),
+        "python3 H/tools/check.py docs/HOME.md MY_HOME".into(),
+        "python3 H/tools/check.py \"about ~5 rows\"".into(),
+        "git diff HEAD~1 | python3 H/tools/check.py".into(),
+        "export MODE=\"a b\"; python3 H/tools/check.py".into(),
         format!("python3 H/{SCRIPT} H/notes.md < H/other.md"),
     ] {
         let full = spelled(&command, &format!("{HOME}/"));
@@ -37,6 +43,24 @@ fn a_script_below_home_is_written_out_wherever_it_runs() {
     assert_eq!(
         in_full(&format!("python3 \"$HOME/{SCRIPT}\""), HOME),
         Some(format!("python3 {HOME}/{SCRIPT}"))
+    );
+    assert_eq!(
+        in_full(&format!("python3 \"$HOME\"/{SCRIPT}"), HOME),
+        Some(format!("python3 {HOME}/{SCRIPT}"))
+    );
+    // A script already named in full still has its other paths written out.
+    for (written, full) in [
+        ("\"$HOME/notes.md\"", format!("{HOME}/notes.md")),
+        ("< ~/notes.md", format!("< {HOME}/notes.md")),
+    ] {
+        assert_eq!(
+            in_full(&format!("python3 {HOME}/{SCRIPT} {written}"), HOME),
+            Some(format!("python3 {HOME}/{SCRIPT} {full}"))
+        );
+    }
+    assert_eq!(
+        in_full("python3 ~/tools/check.py", "/srv/HOME/ada"),
+        Some("python3 /srv/HOME/ada/tools/check.py".into())
     );
 }
 
@@ -57,6 +81,14 @@ fn text_that_may_read_home_differently_is_left_alone() {
         "read HOME < name; python3 ~/tools/check.py",
         "export $(cat settings); python3 ~/tools/check.py",
         "read \"$name\" < value; python3 ~/tools/check.py",
+        "export HO\"ME\"=/srv/other; python3 ~/tools/check.py",
+        "export HO\\ME=/srv/other; python3 ~/tools/check.py",
+        "unset HOME; python3 ~/tools/check.py",
+        "printf -v HO\"ME\" /srv/other; python3 ~/tools/check.py",
+        "python3 ~/tools/check.py ${HOME:-/srv/other}",
+        "python3 ~/tools/check.py ~1/notes.md",
+        "python3 ~/tools/check.py \"$(cat ~1/notes.md)\"",
+        "python3 ~/tools/check.py \"~/notes.md\"",
         "source ./settings; python3 ~/tools/check.py",
         ". ./settings; python3 ~/tools/check.py",
         "eval \"$setup\"; python3 ~/tools/check.py",

@@ -42,8 +42,8 @@ fn projected(command: &str, context: PathContext<'_>) -> Option<(String, String)
 /// the full spelling puts them. A bare `cd app` follows `CDPATH` first, and
 /// `~` and `$HOME` are the shell's own home folder, which may not be the one Guard knows.
 fn read_where_spelled(command: &str, before: &str, context: PathContext<'_>) -> bool {
-    let home = |text: &str| text.contains('~') || text.contains("HOME");
-    (context.shell_home_matches || !(home(command) || home(before)))
+    use crate::pretool::home_script_spelling::reads_home;
+    (context.shell_home_matches || !(reads_home(command) || reads_home(before)))
         && (context.cdpath_unset || !crate::pretool::nested_spelling::searched(before))
 }
 

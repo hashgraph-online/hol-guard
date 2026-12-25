@@ -19,21 +19,43 @@ const UNSETTLED: &[&str] = &[".", "builtin", "command", "eval", "source", "trap"
 
 /// Commands that set the names their operands spell.
 const SETTERS: &[&str] = &[
-    "declare", "export", "local", "read", "readonly", "typeset", "unset",
+    "declare",
+    "export",
+    "getopts",
+    "local",
+    "mapfile",
+    "read",
+    "readarray",
+    "readonly",
+    "typeset",
+    "unset",
+];
+
+/// Interpreter options whose value is the next word, not the script.
+const VALUED: &[&str] = &[
+    "+O",
+    "+o",
+    "--import",
+    "--require",
+    "-O",
+    "-W",
+    "-X",
+    "-o",
+    "-r",
 ];
 
 /// `command` with every home path in it written out, when it runs a script or
 /// a program below `home`. `None` when it runs none, and when any part of the
 /// text could read HOME differently or cannot be written out as a plain word.
 pub(in crate::pretool) fn in_full(command: &str, home: &str) -> Option<String> {
-    if !cfg!(unix) || !home.starts_with('/') || !home.chars().all(plain) || !names_home(command) {
+    if !cfg!(unix) || !home.starts_with('/') || !home.chars().all(plain) || !reads_home(command) {
         return None;
     }
     let (commands, redirects) = commands_and_redirects(command)?;
     if commands.iter().any(|simple| unsettled(simple, command))
         || !commands
             .iter()
-            .any(|simple| runs_from_home(simple, command))
+            .any(|simple| runs_from_home(simple, command, home))
     {
         return None;
     }
@@ -45,6 +67,10 @@ pub(in crate::pretool) fn in_full(command: &str, home: &str) -> Option<String> {
         .collect();
     found.sort_by_key(|word| word.start);
     found.dedup_by_key(|word| word.start);
+    // A home path left over would name a folder of the sandbox's own.
+    if found.is_empty() || left_over(command, &commands, &found) {
+        return None;
+    }
     let mut full = String::with_capacity(command.len() + found.len() * home.len());
     let mut at = 0;
     for word in found {
@@ -55,13 +81,56 @@ pub(in crate::pretool) fn in_full(command: &str, home: &str) -> Option<String> {
         at = word.end;
     }
     full.push_str(&command[at..]);
-    // A home path left over would name a folder of the sandbox's own.
-    (!names_home(&full)).then_some(full)
+    Some(full)
 }
 
-/// Whether `text` mentions the home folder anywhere, in quotes or not.
-fn names_home(text: &str) -> bool {
-    text.contains('~') || text.contains("HOME")
+/// Whether `text` holds a shortcut the shell reads as the home folder.
+pub(in crate::pretool) fn reads_home(text: &str) -> bool {
+    text.contains('~') || text.contains("$HOME") || text.contains("${HOME")
+}
+
+/// Whether anything outside the words in `found` may still read or set HOME.
+/// `HEAD~1`, `HOME.md` and `"about ~5 rows"` do neither.
+fn left_over(command: &str, commands: &[Simple], found: &[&Word]) -> bool {
+    let kept = |at: &usize| !found.iter().any(|word| (word.start..word.end).contains(at));
+    let before = |at: usize| command[..at].chars().next_back();
+    let inside = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_');
+    let variable = command
+        .match_indices("HOME")
+        .map(|(at, _)| at)
+        .filter(kept)
+        .any(|at| {
+            let (first, next) = (before(at), command[at + 4..].chars().next());
+            let named = first.is_none_or(|c| c.is_whitespace() || "/\"'".contains(c))
+                && next.is_some_and(|c| "./-".contains(c));
+            !named && !inside(first) && !inside(next)
+        });
+    let shortcut = command
+        .match_indices('~')
+        .map(|(at, _)| at)
+        .filter(kept)
+        .any(|at| {
+            let next = command[at + 1..].chars().next();
+            let text = next.is_some_and(|c| c.is_ascii_digit())
+                && commands
+                    .iter()
+                    .flat_map(|simple| simple.words.iter())
+                    .any(|word| {
+                        (word.start..word.end).contains(&at)
+                            && quoted_text(&command[word.start..word.end])
+                    });
+            !before(at).is_some_and(|c| c.is_ascii_alphanumeric()) && !text
+        });
+    variable || shortcut
+}
+
+/// Whether `word` is one quoted text the shell expands nothing in.
+fn quoted_text(word: &str) -> bool {
+    ['"', '\''].into_iter().any(|quote| {
+        word.strip_prefix(quote)
+            .and_then(|rest| rest.strip_suffix(quote))
+            .is_some_and(|inner| !inner.contains([quote, '$', '`', '\\']))
+    })
 }
 
 /// A character every shell reads as itself.
@@ -78,7 +147,11 @@ fn below_home(word: &str) -> Option<&str> {
         .and_then(|rest| rest.strip_suffix('"'));
     let rest = match unquoted {
         Some(inner) => after_variable(inner)?,
-        None => word.strip_prefix("~/").or_else(|| after_variable(word))?,
+        None => word
+            .strip_prefix("~/")
+            .or_else(|| after_variable(word))
+            .or_else(|| word.strip_prefix("\"$HOME\"/"))
+            .or_else(|| word.strip_prefix("\"${HOME}\"/"))?,
     };
     let named = !rest.is_empty()
         && rest.chars().all(plain)
@@ -92,22 +165,36 @@ fn after_variable(word: &str) -> Option<&str> {
 }
 
 /// Whether this command starts a program below the home folder, or names an
-/// interpreter whose first operand is a script there. The interpreter may
-/// follow settings or a runner such as `timeout 30`.
-fn runs_from_home(simple: &Simple, text: &str) -> bool {
+/// interpreter whose first operand is a script there, by either spelling. The
+/// interpreter may follow settings or a runner such as `timeout 30`.
+fn runs_from_home(simple: &Simple, text: &str, home: &str) -> bool {
     let words: Vec<&str> = simple
         .words
         .iter()
         .map(|word| &text[word.start..word.end])
         .collect();
-    words.first().is_some_and(|word| below_home(word).is_some())
-        || (0..words.len()).any(|at| {
-            interpreter(words[at])
-                && words[at + 1..]
-                    .iter()
-                    .find(|word| !word.starts_with('-'))
-                    .is_some_and(|script| below_home(script).is_some())
-        })
+    let there = |word: &&str| {
+        below_home(word).is_some()
+            || word
+                .strip_prefix(home.trim_end_matches('/'))
+                .is_some_and(|rest| rest.starts_with('/'))
+    };
+    words.first().is_some_and(there)
+        || (0..words.len())
+            .any(|at| interpreter(words[at]) && operand(&words[at + 1..]).is_some_and(there))
+}
+
+/// The first word that is neither an option nor an option's value.
+fn operand<'a, 'b>(words: &'b [&'a str]) -> Option<&'b &'a str> {
+    let mut rest = words.iter();
+    while let Some(word) = rest.next() {
+        if VALUED.contains(word) {
+            rest.next();
+        } else if !word.starts_with(['-', '+']) {
+            return Some(word);
+        }
+    }
+    None
 }
 
 fn interpreter(word: &str) -> bool {
@@ -125,8 +212,20 @@ fn unsettled(simple: &Simple, text: &str) -> bool {
         return false;
     };
     UNSETTLED.contains(&program)
-        || (SETTERS.contains(&program)
-            && words.any(|word| word.trim_start_matches(['"', '\'']).starts_with(['$', '`'])))
+        || (program == "printf" && words.clone().any(|word| word.starts_with("-v")))
+        || (SETTERS.contains(&program) && !words.all(sets_a_plain_name))
+}
+
+/// Whether a setter's operand spells the name it sets as it stands, so that
+/// HOME would show in the text. `HO"ME"=x` and `"$name"` do not.
+fn sets_a_plain_name(word: &str) -> bool {
+    word.trim_matches(['"', '\''])
+        .split('=')
+        .next()
+        .is_some_and(|name| {
+            name.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-+".contains(c))
+        })
 }
 
 #[cfg(test)]
