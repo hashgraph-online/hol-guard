@@ -263,7 +263,7 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
         if full.is_file()
             && super::read_paths::bounded_read_target(
                 full.to_str().unwrap(),
-                Some("/home/user"),
+                checkout.to_str(),
                 checkout.to_str(),
                 true,
             )
