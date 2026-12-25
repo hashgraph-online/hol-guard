@@ -122608,6 +122608,21 @@
       },
       "cwd": "worktree",
       "expect": "allow",
+      "contained_entry": true
+    },
+    {
+      "id": "entry-on-search-then-move-aside-then-read-quiet",
+      "fix_area": "contained-entry",
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "rg --no-ignore kept docs && mv test_calc.py spare.py && cat spare.py"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
       "contained_entry": true,
       "requires_sandbox": true
     },
