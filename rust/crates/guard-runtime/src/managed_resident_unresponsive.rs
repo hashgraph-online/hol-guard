@@ -56,6 +56,11 @@ pub(crate) fn end_unresponsive(
 fn wait_until_exited(state: &ResidentState) -> Result<(), String> {
     let deadline = Instant::now() + SUPERVISOR_GRACE;
     while !super::containment::state_resident_exited(state) {
+        // A frozen supervisor never collects it, so its id stays taken.
+        #[cfg(target_os = "linux")]
+        if crate::resident_process_identity::process_awaits_collection(state.process_id) {
+            return Ok(());
+        }
         if Instant::now() >= deadline {
             return Err(IDENTITY_UNAVAILABLE.to_owned());
         }
@@ -129,4 +134,27 @@ fn end_supervisor(process_id: u32, start_marker: &str, digest: &str) -> Result<(
         std::thread::sleep(super::CLIENT_RETRY_DELAY);
     }
     super::containment::terminate_client_process(process_id, start_marker, digest, END_TIMEOUT)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::resident_process_identity::process_awaits_collection;
+
+    #[test]
+    fn an_ended_process_its_parent_has_not_collected_is_recognized() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        assert!(!process_awaits_collection(child.id()));
+        child.kill().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !process_awaits_collection(child.id()) {
+            assert!(Instant::now() < deadline, "not recognized");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        child.wait().unwrap();
+        assert!(!process_awaits_collection(child.id()));
+    }
 }
