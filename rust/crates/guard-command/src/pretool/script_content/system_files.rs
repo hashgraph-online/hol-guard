@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::destructive_git::without_comments;
-use super::{assess_programs, sent_model, PathContext};
+use super::{assess_programs, in_any_spelling, PathContext};
 use crate::CanonicalCommandV1;
 use guard_contracts::PreToolResultV1;
 
@@ -185,10 +185,7 @@ pub(in crate::pretool) fn keeps_system_file_review(
         crate::native_command_controls::behind_launcher_prefix(&model.normalized_text)
             .is_some_and(|body| text_names_system_file(body, context))
     };
-    if !named(model)
-        && !sent_model(model, command_text).is_some_and(|sent| named(&sent))
-        && !behind_launcher()
-    {
+    if !in_any_spelling(model, command_text, &named) && !behind_launcher() {
         return false;
     }
     result.reason = concat!(

@@ -25,8 +25,9 @@ use guard_command::contained_argv::{
 };
 use guard_command::restricted_command::{normalized_command, RestrictedPytestError};
 use serde_json::{json, Value};
+use std::ffi::OsString;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 pub(crate) const PROFILE: &str = "vitest-readonly-v1";
 pub(crate) const NODE_TEST_PROFILE: &str = "node-test-readonly-v1";
@@ -34,6 +35,8 @@ const INVALID: &str = "vitest_restricted_invalid_command";
 const NODE_TEST_INVALID: &str = "node_test_restricted_invalid_command";
 const MISSING: &str = "vitest_restricted_dependency_unavailable";
 const UNAVAILABLE: &str = "pytest_restricted_sandbox_unavailable";
+const NOT_IN_ONE_PROCESS: &str =
+    "This Node.js run cannot keep its test files in one process, which the Windows sandbox needs.";
 
 fn error(reason_code: &str, message: &str) -> RestrictedPytestError {
     RestrictedPytestError {
@@ -50,6 +53,74 @@ fn program(word: &str) -> String {
         .unwrap_or(word)
         .to_ascii_lowercase();
     name.strip_suffix(".exe").map(str::to_owned).unwrap_or(name)
+}
+
+/// The option that runs every test file in the one process, by the name each
+/// Node that has it answers to.
+pub(crate) const ONE_PROCESS: &str = "--experimental-test-isolation=none";
+
+/// Whether `node`, handed `words`, can run its test files in the one process:
+/// a Node older than the option refuses to start with it, and a word that
+/// asks for a process per file would win over it.
+pub(crate) fn runs_in_one_process(node: &Path, words: &[String]) -> bool {
+    let asks_otherwise = words.iter().any(|word| {
+        ["--test-isolation", "--experimental-test-isolation"]
+            .iter()
+            .filter_map(|option| word.strip_prefix(option))
+            .any(|value| value != "=none")
+    });
+    !asks_otherwise && names_option(node, b"experimental-test-isolation").unwrap_or(false)
+}
+
+/// Whether the program file at `path` holds `option`, as Node holds the name
+/// of every option it takes. Nothing is started to find out.
+fn names_option(path: &Path, option: &[u8]) -> std::io::Result<bool> {
+    const CHUNK: usize = 1 << 20;
+    let mut file = std::fs::File::open(path)?;
+    let mut held: Vec<u8> = Vec::with_capacity(CHUNK + option.len());
+    let finder = regex::bytes::Regex::new(&regex::escape(&String::from_utf8_lossy(option)))
+        .map_err(std::io::Error::other)?;
+    loop {
+        if file.by_ref().take(CHUNK as u64).read_to_end(&mut held)? == 0 {
+            return Ok(false);
+        }
+        if finder.is_match(&held) {
+            return Ok(true);
+        }
+        let kept = held.len().saturating_sub(option.len());
+        held.drain(..kept);
+    }
+}
+
+/// `word` as Node reads it from the private copy of `workspace`. A path
+/// spelled from the drive names the live file, so one inside the workspace is
+/// written from the run's folder instead and any other is refused.
+pub(crate) fn staged_test_word(
+    word: &str,
+    workspace: &Path,
+    relative_cwd: &Path,
+) -> Option<OsString> {
+    let from_drive = |text: &str| {
+        matches!(
+            Path::new(text).components().next(),
+            Some(Component::Prefix(_) | Component::RootDir)
+        )
+    };
+    if word.starts_with('-') {
+        let live = word
+            .split_once('=')
+            .is_some_and(|(_, value)| from_drive(value));
+        return (!live).then(|| word.into());
+    }
+    if !from_drive(word) {
+        return Some(word.into());
+    }
+    let file = canonical(Path::new(word)).filter(|_| Path::new(word).is_absolute())?;
+    let inside = file.strip_prefix(workspace).ok()?;
+    let mut staged = PathBuf::from(".");
+    staged.extend(relative_cwd.components().map(|_| ".."));
+    staged.push(inside);
+    Some(staged.into_os_string())
 }
 
 /// The runner's installed entry nearest `cwd`, as Node would resolve it:
@@ -147,6 +218,11 @@ fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let node = first_on_path(&["node.exe".to_owned()], search_path)
         .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;
     let node = node_executable(&node)?;
+    if let Some(call) = tsx.as_ref().filter(|call| call.test_mode) {
+        if !runs_in_one_process(&node, &call.flags) {
+            return Err(error(UNAVAILABLE, NOT_IN_ONE_PROCESS));
+        }
+    }
     let missing = || {
         error(
             MISSING,
@@ -339,7 +415,19 @@ fn plan_node_test(input: &Value) -> Result<Value, RestrictedPytestError> {
     } else {
         let found = first_on_path(&["node.exe".to_owned()], search_path)
             .ok_or_else(|| error(UNAVAILABLE, "The Node.js runtime could not be resolved."))?;
-        node_executable(&found)?
+        let node = node_executable(&found)?;
+        let words = &argv[index..];
+        let relative_cwd = cwd.strip_prefix(&workspace).map_err(|_| invalid())?;
+        if !words
+            .iter()
+            .all(|word| staged_test_word(word, &workspace, relative_cwd).is_some())
+        {
+            return Err(invalid());
+        }
+        if !runs_in_one_process(&node, words) {
+            return Err(error(UNAVAILABLE, NOT_IN_ONE_PROCESS));
+        }
+        node
     };
     // The snapshot has to hold whatever the tests import; an install it
     // cannot stage keeps the review prompt.

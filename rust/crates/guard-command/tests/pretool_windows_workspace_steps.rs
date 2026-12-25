@@ -191,10 +191,13 @@ const LOCAL_LOCK: &str =
 
 /// `cargo test` with a name filter that happens to hold a credential word is a
 /// local test of the crate, so it runs in the sandbox instead of waiting on a
-/// package review.
+/// package review. Where the sandbox cannot start a compiler, as on Windows
+/// Server 2025, the same commands keep that review.
 #[test]
 fn a_local_cargo_test_is_contained() {
-    let (_fixture, home, work, _other) = project();
+    let starts =
+        guard_command::pretool::windows_workspace::cargo_step::builds_start_in_the_sandbox();
+    let (_fixture, home, work, _other) = project_in(&std::env::temp_dir());
     cargo_crate(&work, LOCAL_LOCK);
     for harness in ["codex", "claude-code", "omp"] {
         for command in [
@@ -205,7 +208,15 @@ fn a_local_cargo_test_is_contained() {
             "cargo check --locked",
         ] {
             let verdict = weighed(&home, &work, harness, command);
-            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+            assert_eq!(
+                contained(&verdict),
+                starts,
+                "{harness}: {command}: {verdict:?}"
+            );
+            assert!(
+                starts || verdict.0 == "review",
+                "{harness}: {command}: {verdict:?}"
+            );
         }
     }
 }
@@ -215,7 +226,7 @@ fn a_local_cargo_test_is_contained() {
 /// verbs that move cargo's output, manifest or configuration.
 #[test]
 fn a_cargo_run_the_sandbox_cannot_answer_for_keeps_its_review() {
-    let (_fixture, home, work, _other) = project();
+    let (_fixture, home, work, _other) = project_in(&std::env::temp_dir());
     let registry = "version = 3\n\n[[package]]\nname = \"log_scrubber\"\nversion = \"0.1.0\"\n\
 dependencies = [\"serde\"]\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n\
 source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
@@ -240,8 +251,13 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
         assert!(!contained(&verdict), "{file}: {verdict:?}");
         std::fs::remove_file(work.join(file)).unwrap();
     }
+    // Without those files the same run is the sandbox's, on a Windows whose
+    // sandbox can start a compiler.
     let verdict = weighed(&home, &work, "omp", "cargo test secret_scan");
-    assert!(contained(&verdict), "control: {verdict:?}");
+    let starts =
+        guard_command::pretool::windows_workspace::cargo_step::builds_start_in_the_sandbox();
+    assert_eq!(contained(&verdict), starts, "control: {verdict:?}");
+    assert!(starts || verdict.0 == "review", "control: {verdict:?}");
 }
 
 /// A heredoc probe followed by the standard library test runner is two steps

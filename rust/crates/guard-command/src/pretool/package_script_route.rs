@@ -445,7 +445,7 @@ fn sink_tsx_launch(argv: &[String], session: &Path) -> Option<Vec<String>> {
     if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
         return None;
     }
-    let path = std::fs::canonicalize(url.to_file_path().ok()?).ok()?;
+    let path = std::fs::canonicalize(crate::runtime_read_paths::file_url_path(&url)?).ok()?;
     let dist = path.parent()?;
     let package = dist.parent()?;
     let modules = package.parent()?;

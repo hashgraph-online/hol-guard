@@ -6,7 +6,15 @@ use serde_json::{json, Value};
 use super::{group, Home};
 use crate::harness_adapter::Ctx;
 
-const BRIDGE: [&str; 3] = ["/g/hol-guard-runtime", "codex-hook-bridge", "{}"];
+const BRIDGE: [&str; 3] = [
+    if cfg!(windows) {
+        r"C:\g\hol-guard-runtime"
+    } else {
+        "/g/hol-guard-runtime"
+    },
+    "codex-hook-bridge",
+    "{}",
+];
 
 fn managed(home: &Home) -> String {
     let answer = home.ask(
@@ -26,12 +34,12 @@ fn fields(home: &Home, payload: &Value) -> Value {
         "config": home.home().join(".codex/config.toml"),
         "cwd": null,
         "guard_home": home.guard(),
-        "package_root": "/opt/guard/site",
+        "package_root": crate::test_paths::absolute("/opt/guard/site"),
         "expected": "[]",
         "argv": BRIDGE,
-        "legacy_argv": ["/py", "-m", "codex_plugin_scanner.cli"],
+        "legacy_argv": [crate::test_paths::absolute("/py"), "-m", "codex_plugin_scanner.cli"],
         "statuses": [],
-        "windows": false,
+        "windows": cfg!(windows),
         "long_paths": {},
     })
 }

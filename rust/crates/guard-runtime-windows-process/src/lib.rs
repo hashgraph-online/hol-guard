@@ -24,6 +24,8 @@ mod host_name;
 #[cfg(windows)]
 mod known_folders;
 #[cfg(windows)]
+mod null_device;
+#[cfg(windows)]
 mod owner;
 #[cfg(windows)]
 mod path_forms;
@@ -91,6 +93,9 @@ pub use known_folders::{
 pub use trusted_directories::{
     kernel_system_directory, kernel_windows_directory, real_directory, real_regular_file,
 };
+
+#[cfg(windows)]
+pub use null_device::low_privilege_container_opens_null_device;
 
 #[cfg(windows)]
 pub use owner::{

@@ -19,7 +19,8 @@ fn only_a_root_itself_is_mounted_unasked() {
     let resolved = root.path().canonicalize().expect("resolved");
     assert!(engine.inside(root.path().to_str().unwrap()));
     assert!(engine.inside(resolved.to_str().unwrap()));
-    assert!(engine.inside(&format!("{}/", resolved.display())));
+    let ended = format!("{}{}", resolved.display(), std::path::MAIN_SEPARATOR);
+    assert!(engine.inside(&ended));
     // Below a root, the box could swap a directory for a link to the host
     // between the broker's check and the engine's mount.
     assert!(!engine.inside(resolved.join("src").to_str().unwrap()));
