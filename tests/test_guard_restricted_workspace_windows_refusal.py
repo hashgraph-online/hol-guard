@@ -55,7 +55,9 @@ def test_a_refusal_is_not_asked_again(windows_sink):  # noqa: F811
 
 def test_a_filtered_run_with_merged_errors_keeps_the_reason(windows_sink, monkeypatch):  # noqa: F811
     state, launches, _, root = windows_sink
+    # The command as issued is asked first, then the run the filter reads.
     state["refuse"] = True
+    state["reasons"] = {1: "the filtered command", 2: "the run on its own"}
     piped = "pytest -q 2>&1 | head -5"
 
     def peel(command, **_):
@@ -79,5 +81,6 @@ def test_a_filtered_run_with_merged_errors_keeps_the_reason(windows_sink, monkey
             timeout_seconds=60,
             home_dir=root,
         )
-    assert str(refused.value).endswith("so it was not started. not a list")
+    assert str(refused.value).endswith("so it was not started. the run on its own")
+    assert state["prepares"] == 2
     assert launches == []

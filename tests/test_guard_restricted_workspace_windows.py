@@ -81,7 +81,10 @@ def windows_sink(monkeypatch, tmp_path):
                 "execution was not started.",
             )
         if state.get("refuse"):
-            raise RestrictedPytestError("pytest_restricted_invalid_command", "not a list")
+            reasons = state.get("reasons", {})
+            raise RestrictedPytestError(
+                "pytest_restricted_invalid_command", reasons.get(state["prepares"], "not a list")
+            )
         state["fields"] = dict(fields)
         box = {"box": state["box"]} if "box" in state else {}
         return {"root": str(tmp_path), "steps": state["steps"], **box}
