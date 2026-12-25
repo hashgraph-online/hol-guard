@@ -125981,6 +125981,40 @@
       "requires_sandbox": true
     },
     {
+      "id": "absolute-cd-into-a-neighbours-plain-folder-node-eval-reads-a-file",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project/src && node -e \"console.log(require('fs').readFileSync('report.ts', 'utf8').length)\""
+      },
+      "cwd": "parent",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
+      "id": "absolute-cd-from-above-the-projects-into-a-plain-folder-node-eval",
+      "fix_area": "shell",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/Code/org/app-portal/src && node -e \"console.log(require('fs').readFileSync('index.ts', 'utf8').length)\""
+      },
+      "cwd": "code_folder",
+      "expect": "allow",
+      "requires_sandbox": true
+    },
+    {
       "id": "absolute-cd-into-a-plain-folder-pytest",
       "fix_area": "shell",
       "harnesses": [

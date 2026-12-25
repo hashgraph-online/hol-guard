@@ -9,7 +9,7 @@
 //! approve, so the call keeps the review it had, which the general workspace
 //! sandbox then takes where it admits the directory. Package hard links are
 //! not a reason to widen a mandatory read-only profile to workspace writes.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Profiles the sink plans against the session directory itself.
 const SESSION_ROOTED: [&str; 4] = [
@@ -21,10 +21,9 @@ const SESSION_ROOTED: [&str; 4] = [
 
 /// `false` when the sink would refuse the runtime the session `PATH` names,
 /// or the directory: an existing one its planner does not take as a project
-/// root, whether the session is open there or a leading `cd` enters it from
-/// the project above. Any other directory change is the sink's own to
-/// re-anchor, and a directory that does not exist here is not this check's to
-/// judge.
+/// root, whether the session is open there or a leading `cd` enters it. Any
+/// other directory change is the sink's own to re-anchor, and a directory
+/// that does not exist here is not this check's to judge.
 pub(super) fn sink_plans_from(
     reason: Option<&str>,
     command: Option<&str>,
@@ -47,32 +46,36 @@ pub(super) fn sink_plans_from(
             .any(|change| command.starts_with(change))
             .then_some(command)
     });
-    let directory = match entered {
-        None => cwd.to_path_buf(),
-        Some(command) => match entered_directory(command, cwd, home_dir) {
-            Some(directory) => directory,
-            None => return true,
-        },
-    };
-    planner_accepts(&directory, home_dir.map(Path::new))
+    match entered {
+        None => planner_accepts(cwd, home_dir.map(Path::new)),
+        Some(command) => entered_plans(command, cwd, home_dir).unwrap_or(true),
+    }
 }
 
-/// The directory below the session's own, or in another of the user's
-/// projects, that a leading `cd` spelled in full enters. The sink takes that
-/// `cd` off and asks again from there, so the directory has to be one the
-/// planner takes. Otherwise the second answer is the general workspace
-/// sandbox, which starts only at the root of a project and refuses the
-/// command it was just given.
-fn entered_directory(command: &str, cwd: &Path, home_dir: Option<&str>) -> Option<PathBuf> {
+/// Whether the sink plans a run behind a leading `cd` spelled in full, into
+/// the session's folder or another of the user's projects. `None` for any
+/// other `cd`.
+///
+/// The sink takes that `cd` off and asks again from the entered directory, so
+/// its planner has to take that one. Otherwise the second answer is the
+/// general workspace sandbox, which starts only at the root of a project and
+/// refuses the command it was just given. Within the session's folder the
+/// planner also has to take that folder, which stays the run's workspace
+/// unless the `cd` enters the root of a repository inside it.
+fn entered_plans(command: &str, cwd: &Path, home_dir: Option<&str>) -> Option<bool> {
     let home = home_dir?;
     let target = super::leading_cd_target(command, home)?;
-    let (directory, root) = (target.canonicalize().ok()?, cwd.canonicalize().ok()?);
-    let judged = if directory.starts_with(&root) {
-        directory != root
-    } else {
-        super::contained_wrapper::sibling_project_root(&directory, home).is_some()
-    };
-    (judged && directory.is_dir()).then_some(directory)
+    let (directory, session) = (target.canonicalize().ok()?, cwd.canonicalize().ok()?);
+    if !directory.is_dir() {
+        return None;
+    }
+    let accepted = |directory: &Path| planner_accepts(directory, Some(Path::new(home)));
+    if !directory.starts_with(&session) {
+        super::contained_wrapper::sibling_project_root(&directory, home)?;
+        return Some(accepted(&directory));
+    }
+    let rooted = || super::nested_project::nested_project(command, &session, home);
+    Some(accepted(&directory) && (accepted(&session) || rooted().as_ref() == Some(&directory)))
 }
 
 #[cfg(unix)]

@@ -311,6 +311,44 @@ fn an_absolute_cd_into_another_projects_plain_folder_leaves_the_read_only_profil
     }
 }
 
+/// A session open in a folder that only holds projects: that folder stays the
+/// workspace of a read-only run, and the planner refuses it, unless the `cd`
+/// enters the root of a repository.
+#[test]
+fn a_session_above_its_projects_keeps_the_read_only_profile_at_their_roots() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let above = home.join("projects");
+    for folder in ["other/.git", "other/word-count", "other/library", "loose"] {
+        std::fs::create_dir_all(above.join(folder)).unwrap();
+    }
+    for project in ["other/library", "loose"] {
+        std::fs::write(above.join(project).join("pyproject.toml"), "[project]\n").unwrap();
+    }
+    let judge = |folder: &str, planned: bool| {
+        for reason in SESSION_ROOTED {
+            let command = format!("cd {}/{folder} && python3 -m pytest", home.display());
+            assert_eq!(
+                plans(reason, &command, &above, home, "/usr/bin:/bin"),
+                planned,
+                "{reason}: {command}"
+            );
+        }
+    };
+    judge("projects", false);
+    judge("projects/other", true);
+    judge("projects/other/library", false);
+    judge("projects/other/word-count", false);
+    judge("projects/loose", false);
+    // A folder with a root test module of its own is one the planner takes.
+    std::fs::write(above.join("conftest.py"), "").unwrap();
+    judge("projects", true);
+    judge("projects/other", true);
+    judge("projects/other/library", true);
+    judge("projects/other/word-count", false);
+    judge("projects/loose", true);
+}
+
 /// The general sandbox takes the whole command from the project root, as it
 /// does for the same folder named relative to it.
 #[test]
