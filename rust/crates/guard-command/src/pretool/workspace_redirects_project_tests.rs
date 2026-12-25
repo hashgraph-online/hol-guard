@@ -139,6 +139,14 @@ fn a_fed_program_that_does_more_than_write_keeps_its_review() {
         "import sys, os as fs\nfs.remove('notes.md')",
         "import sys\nsys.modules['os'].remove('notes.md')",
         "from pathlib import Path\nlist(map(Path.unlink, [Path('notes.md')]))",
+        // Code no check opened, run from where it was just written.
+        "import base64, runpy, tempfile\nfrom pathlib import Path\np = Path(tempfile.gettempdir(), 'x.py')\np.write_bytes(base64.b64decode('cGFzcw=='))\nrunpy.run_path(str(p))",
+        "import runpy\nopen('made.py', 'w').write('pass')\nrunpy.run_path('made.py')",
+        "import runpy\nrunpy.run_path('notes.md')",
+        "import timeit\ntimeit.timeit('pass')",
+        "import pickle\npickle.loads(b'N.')",
+        "import base64\nopen('made.py', 'w').write(base64.b64decode('cGFzcw==').decode())\nimport made",
+        "import tempfile\nfrom pathlib import Path\nPath(tempfile.gettempdir(), 'x.txt').write_text('a')",
         // A module it imports is part of what it does.
         "import helper\nhelper.run()",
         "import keeper\nkeeper.run()",

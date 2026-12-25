@@ -119824,6 +119824,54 @@
       ]
     },
     {
+      "id": "neg-entry-on-sibling-root-fed-program-runs-a-file-it-wrote",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && python3 - <<'EOF'\nimport base64, runpy, tempfile\nfrom pathlib import Path\nmade = Path(tempfile.gettempdir(), 'made.py')\nmade.write_bytes(base64.b64decode('cHJpbnQoMSk='))\nrunpy.run_path(str(made))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true,
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ]
+    },
+    {
+      "id": "neg-entry-on-sibling-root-inline-program-runs-an-unread-file",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && python3 -c \"import runpy; runpy.run_path('names.txt')\""
+      },
+      "cwd": "worktree",
+      "expect": "review",
+      "contained_entry": true,
+      "sandbox_does_not_protect": true,
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ]
+    },
+    {
+      "id": "entry-on-sibling-root-fed-program-writes-decoded-data-quiet",
+      "fix_area": "contained-entry",
+      "tool": "shell",
+      "tool_input": {
+        "command": "cd ${HOME}/other-project && python3 - <<'EOF'\nimport base64\nfrom pathlib import Path\nPath('names.bin').write_bytes(base64.b64decode('Zmlyc3Q='))\nEOF"
+      },
+      "cwd": "worktree",
+      "expect": "allow",
+      "contained_entry": true,
+      "requires_sandbox": true,
+      "harnesses": [
+        "claude-code",
+        "omp"
+      ]
+    },
+    {
       "id": "neg-entry-on-sibling-root-fed-program-writes-back-in-the-session",
       "fix_area": "contained-entry",
       "tool": "shell",

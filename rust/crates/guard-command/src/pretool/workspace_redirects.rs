@@ -626,6 +626,7 @@ mod readers;
 #[path = "workspace_redirects_subfolder.rs"]
 mod subfolder;
 pub(super) use subfolder::contained;
+pub(in crate::pretool) use subfolder::may_run_unread_code;
 #[cfg(test)]
 #[path = "workspace_redirects_tests.rs"]
 mod tests;

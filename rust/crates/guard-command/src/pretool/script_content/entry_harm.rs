@@ -371,9 +371,10 @@ pub(super) fn holds_beyond_writes_here(found: &Findings, context: PathContext<'_
         && (sources
             .first()
             .is_some_and(|program| host_reach::python_reaches_host(program, &graph))
-            || sources
-                .iter()
-                .any(|source| host_reach::names_shared_temporary(source)))
+            || sources.iter().any(|source| {
+                host_reach::names_shared_temporary(source)
+                    || renamed::names_temporary_folder(source)
+            }))
 }
 
 /// [`program_holds`] for a program that may also write files.
