@@ -4,7 +4,7 @@
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use std::path::{Path, PathBuf};
 
-struct Project(PathBuf);
+pub(super) struct Project(pub(super) PathBuf);
 
 impl Drop for Project {
     fn drop(&mut self) {
@@ -14,7 +14,7 @@ impl Drop for Project {
 
 /// A project with one source file, a protected `config/secret.txt`, a plain
 /// link to it and a second name for it.
-fn project(name: &str) -> Project {
+pub(super) fn project(name: &str) -> Project {
     let root = workspace(name, true);
     for folder in ["src", "config", "docs"] {
         std::fs::create_dir_all(root.join(folder)).unwrap();
@@ -42,7 +42,7 @@ fn outcome(root: &Path, command: &str) -> (String, String) {
     (result.reason_code, result.minimum_action)
 }
 
-fn fed(program: &str) -> String {
+pub(super) fn fed(program: &str) -> String {
     format!("python3 - <<'EOF'\n{program}\nEOF")
 }
 
@@ -144,11 +144,11 @@ fn a_name_handed_to_another_step_asks() {
         format!("{word} && cat config/*"),
         format!("{word} && env"),
         format!("{word} > docs/names.txt"),
-        format!("python3 src/login.py <<'EOF'\nprint('secret')\nEOF"),
-        format!("python3 -m json.tool <<'EOF'\nprint('secret')\nEOF"),
-        format!("sh <<'EOF'\ncat config/secret.txt\nEOF"),
+        "python3 src/login.py <<'EOF'\nprint('secret')\nEOF".to_owned(),
+        "python3 -m json.tool <<'EOF'\nprint('secret')\nEOF".to_owned(),
+        "sh <<'EOF'\ncat config/secret.txt\nEOF".to_owned(),
         // The shell expands what an unquoted delimiter opens.
-        format!("python3 - <<EOF\nprint('secret', open('$HOME').read())\nEOF"),
+        "python3 - <<EOF\nprint('secret', open('$HOME').read())\nEOF".to_owned(),
         // Every program must be proven, not only the one with the word.
         format!("{word} && python3 -c \"import sys; print(open(sys.argv[1]).read())\" docs/a"),
         // Moving elsewhere changes which file a path names.
@@ -157,7 +157,7 @@ fn a_name_handed_to_another_step_asks() {
         format!("cd \"$HOME\" && {word}"),
         format!("PYTHONSTARTUP=src/login.py {word}"),
         format!("PYTHONPATH=src {word}"),
-        format!("./python3 -c \"print('secret')\""),
+        "./python3 -c \"print('secret')\"".to_owned(),
         // A command that spells a marker is not one this proof reads.
         format!("{word} guard-inline-program"),
     ] {

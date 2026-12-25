@@ -24,7 +24,7 @@ const PLAIN_STEPS: &[&str] = &[
     "test", "tr", "true", "uniq", "wc",
 ];
 
-/// The most folders one command may enter, and the most programs it may hold.
+/// The most programs one command may hold.
 const MAX_STEPS: usize = 8;
 
 /// The word standing in for the `index`th program fed on standard input.
@@ -42,8 +42,10 @@ const INLINE_MARKER: &str = "guard-inline-program";
 /// `context.cwd` is where the command starts and `workspace` the folder the
 /// sandbox leaves readable.
 pub(super) fn only_mentions(command: &str, context: PathContext<'_>, workspace: &Path) -> bool {
+    // Windows has no check for a second name of a file, so its review stays.
     // A command that spells a marker itself could pass a file off as a program.
-    if !context.python_environment_inert
+    if cfg!(windows)
+        || !context.python_environment_inert
         || command.contains(FED_MARKER)
         || command.contains(INLINE_MARKER)
     {
@@ -274,8 +276,9 @@ fn reaches_more_files(segment: &CommandSegmentV1) -> bool {
 }
 
 /// The real folders the command may be in when a program starts: where it
-/// begins, and each place a leading `cd` leads to. A failed `cd` leaves the
-/// steps after a `;` in the earlier folder, so every folder counts.
+/// begins, and the place one leading `cd` leads to. A `cd` that fails or runs
+/// in a pipe leaves the program in the first folder, so both count. A second
+/// `cd` could start from either, so it keeps the review.
 fn folders(
     model: &CanonicalCommandV1,
     context: PathContext<'_>,
@@ -292,9 +295,12 @@ fn folders(
         let [target] = segment.arguments.as_slice() else {
             return None;
         };
-        // A search path could send a bare word to another folder.
-        let searched = !context.cdpath_unset && !target.starts_with(['/', '.']);
-        if folders.len() >= MAX_STEPS || searched || target.starts_with('-') || target.is_empty() {
+        // A search path could send a word to another folder, even `.github`:
+        // only `/` and a whole leading `.` component are exempt.
+        let searched =
+            !context.cdpath_unset && !target.starts_with('/') && !target.starts_with("./");
+        // `-` and `+1` name earlier folders.
+        if folders.len() > 1 || searched || target.starts_with(['-', '+']) || target.is_empty() {
             return None;
         }
         let entered = plain_file(target, folders.last()?, root)?;
@@ -403,3 +409,7 @@ fn plain_file(spelled: &str, folder: &Path, root: &Path) -> Option<PathBuf> {
 #[cfg(all(test, unix))]
 #[path = "workspace_contained_credential_words_tests.rs"]
 mod tests;
+
+#[cfg(all(test, unix))]
+#[path = "workspace_contained_credential_words_cd_tests.rs"]
+mod cd_tests;
