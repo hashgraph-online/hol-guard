@@ -118,7 +118,7 @@ function withRouteStatus(summary, read) {
     tone: "review",
     badge: "Needs a step from you",
     title: read.status.headline,
-    detail: "See which browser it is and what to do under Browsers your AI tools use."
+    detail: read.status.routes.length === 0 ? "Run hol-guard doctor to find out why." : "See which browser it is and what to do under Browsers your AI tools use."
   };
 }
 const STATES$1 = ["on", "off", "not_available"];

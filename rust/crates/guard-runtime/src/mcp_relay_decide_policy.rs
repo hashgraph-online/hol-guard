@@ -16,9 +16,11 @@ use serde_json::{json, Value};
 /// Saved lookups one decision may name before it is left to the proxy. Each round answers one
 /// lookup, and a browser call alone can name one per site-deny selector, the driver scope, one per
 /// site-grant target (the session-site target comes first, BP-T065), the three MCP grant
-/// selectors, and then the policy, provider and claim lookups. The bound leaves room for all of
-/// them, so it only stops a pass that never settles.
-const MAX_POLICY_ROUNDS: usize = 32;
+/// selectors, and then the policy, provider and claim lookups. A batch names the site-deny
+/// selectors of every site its parts open. The bound leaves room for all of them, so it only stops
+/// a pass that never settles.
+const MAX_POLICY_ROUNDS: usize =
+    32 + guard_command::browser_batch::MAX_PARTS * crate::browser_site_deny::DENY_TARGETS.len();
 const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 
 /// What the relay knows of the browser one call drives.

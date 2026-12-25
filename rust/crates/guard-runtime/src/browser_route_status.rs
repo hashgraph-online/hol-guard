@@ -40,11 +40,14 @@ const BUILT_IN: [(&str, &str); 2] = [
     ("browser.claude-in-chrome", "claude-in-chrome"),
 ];
 /// Tool names no profile lists, with nothing in common but the shape, to ask whether the hook
-/// covers every browser server and not only the ones with a familiar name.
-const ANY_BROWSER_TOOLS: [&str; 3] = [
+/// covers every browser server and not only the ones with a familiar name. The last two are names
+/// nobody writes in a matcher, so a list of familiar servers or tools does not pass.
+const ANY_BROWSER_TOOLS: [&str; 5] = [
     "mcp__browser__browser_navigate",
     "mcp__my-tabs__open",
     "mcp__x1__click",
+    "mcp__guard-probe-7f3c__guard_probe_7f3c",
+    "mcp__q9z__zq9_step",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,7 +95,7 @@ pub(crate) struct Status {
     /// Whether Guard's daemon answers. While it does not, no browser step runs.
     pub(crate) running: bool,
     /// Guard's records or settings are there and cannot be read, so the routes may not be all.
-    pub(crate) unreadable: bool,
+    pub(crate) unreadable: Option<&'static str>,
     pub(crate) routes: Vec<Route>,
 }
 
@@ -103,7 +106,7 @@ impl Status {
         let facts = Facts::read(guard_home);
         Self {
             running,
-            unreadable: facts.unreadable() || facts.settings_unreadable,
+            unreadable: facts.unread(),
             routes: routes(environment, &facts),
         }
     }
@@ -124,7 +127,7 @@ impl Status {
     /// `on` only when Guard runs, has answered a browser and no other route is open.
     pub(crate) fn word(&self) -> &'static str {
         if self.routes.is_empty() {
-            if self.unreadable {
+            if self.unreadable.is_some() {
                 "attention"
             } else {
                 "none"
@@ -285,15 +288,10 @@ fn route(facts: &Facts, harness: &str, driver: &str, gap: Option<&Gap>) -> Route
             ),
         };
         (State::NotProtected, Some(reason), fix)
-    } else if facts.unreadable() || facts.settings_unreadable {
+    } else if let Some(what) = facts.unread() {
         let fix = Fix {
             label: "Repair Guard".to_owned(),
             command: Some("hol-guard doctor --repair".to_owned()),
-        };
-        let what = if facts.unreadable() {
-            "records"
-        } else {
-            "settings"
         };
         let reason = format!("Guard cannot read its own {what}.");
         (State::NotProtected, Some(reason), Some(fix))

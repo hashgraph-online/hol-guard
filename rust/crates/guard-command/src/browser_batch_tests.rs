@@ -192,31 +192,38 @@ fn an_approval_saved_for_a_batch_keeps_its_own_material() {
         PANE,
         json!([step("file_upload", json!({"paths": ["notes.txt"]}))]),
     );
-    let alone =
-        crate::mcp_tool_risk::evaluate_call_risk(&batch.artifact, &batch.arguments).unwrap();
-    assert_eq!(approval(&batch).risk_categories, alone);
+    let unnamed =
+        crate::mcp_tool_risk::evaluate_step_risk(&batch.artifact, &batch.arguments, None).unwrap();
+    assert_eq!(approval(&batch).risk_categories, unnamed);
 }
 
 #[test]
 fn a_tool_the_profile_named_later_keeps_the_approvals_saved_before() {
-    let bound = |server: &str, tool: &str| {
+    let saved = |server: &str, tool: &str| {
         let payload = json!({
             "hook_event_name": "PreToolUse",
             "tool_name": format!("mcp__{server}__{tool}"),
             "tool_input": {"tabId": "1", "actions": []},
         });
         let call = hook_browser_mcp_call("claude-code", &payload).unwrap();
-        approval(&call).browser_intent_was_applied
+        let saved = approval(&call);
+        let named = |risk: &String| risk == "browser_privileged";
+        (
+            saved.browser_intent_was_applied,
+            saved.risk_categories.iter().any(named),
+        )
     };
     for tool in [
         "browser_batch",
+        "preview_list",
         "preview_start",
+        "preview_stop",
         "preview_logs",
         "tabs_context",
         "tabs_select",
     ] {
-        assert!(!bound("Claude_Browser", tool), "{tool}");
+        assert_eq!(saved("Claude_Browser", tool), (false, false), "{tool}");
     }
-    assert!(bound("Claude_Browser", "navigate"));
-    assert!(bound("claude-in-chrome", "browser_batch"));
+    assert!(saved("Claude_Browser", "navigate").0);
+    assert_eq!(saved("claude-in-chrome", "browser_batch"), (true, true));
 }

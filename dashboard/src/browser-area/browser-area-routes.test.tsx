@@ -18,7 +18,7 @@ const removed = { ...base, state: "not_protected", reason: "Guard is not set up 
 const all = read("attention", [
   { ...base, state: "protected", last_answered_unix: 1_750_000_000, version: "9.9.9" },
   { ...base, driver: "browser.second", state: "ready" },
-  { ...base, driver: "browser.third", ...removed },
+  { ...removed, driver: "browser.third" },
   { ...base, driver: "browser.fourth", state: "off", reason: "You turned Guard off in Claude Code." },
 ]);
 const markup = section(all);
@@ -49,7 +49,11 @@ for (const broken of [null, {}, answer("on", [{ ...base, state: "maybe" }]), ans
 assert.match(section({ error: "browser_answer_invalid" }), /could not read its browser status/);
 assert.doesNotMatch(section({ error: "browser_answer_invalid" }), /checks each step before it runs/);
 assert.equal(section(null), "");
-assert.equal(section(read("none", [])), "");
+for (const state of ["none", "on", "off", "ready"]) assert.equal(section(read(state, [])), "");
+// Trouble that names no browser still says what is wrong and what to run.
+for (const state of ["attention", "stopped"]) {
+  assert.match(section(read(state, [])), /Headline from Guard\..*hol-guard doctor/s);
+}
 
 const idle = browserHeroSummary({ sites: [], sessions: [], grants: [] });
 assert.equal(withRouteStatus(idle, null), idle);
@@ -57,6 +61,8 @@ assert.equal(withRouteStatus(idle, read("on", [])), idle);
 assert.equal(withRouteStatus(idle, all).tone, "review");
 assert.equal(withRouteStatus(idle, all).title, "Headline from Guard.");
 assert.equal(withRouteStatus(idle, read("stopped", [])).tone, "review");
+assert.match(withRouteStatus(idle, read("attention", [])).detail, /hol-guard doctor/);
+assert.match(withRouteStatus(idle, all).detail, /under Browsers your AI tools use/);
 const off = withRouteStatus(idle, read("off", [{ ...base, state: "off" }]));
 assert.equal(off.badge, "Off by your choice");
 assert.equal(off.title, "Headline from Guard.");

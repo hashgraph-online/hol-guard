@@ -61,11 +61,19 @@ pub(crate) struct Answer {
 /// A server no driver profile names, and the settings that say what it starts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Renamed {
-    server: String,
-    home: PathBuf,
+    pub(super) server: String,
+    pub(super) home: PathBuf,
 }
 
 impl Renamed {
+    /// The server behind a relayed call to a driver no profile names. The relay runs as the user
+    /// whose AI tool started it, so that user's settings say what the name starts.
+    pub(super) fn relayed(server: Option<&str>, driver: &str) -> Option<Self> {
+        let server = server.filter(|_| driver == OTHER_DRIVER)?.to_owned();
+        let home = Environment::current()?.home;
+        Some(Self { server, home })
+    }
+
     /// The first-party driver the settings of `harness` start under this name.
     fn driver(&self, harness: &str) -> Option<&'static str> {
         let environment = Environment {

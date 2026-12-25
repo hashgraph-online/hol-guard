@@ -45,17 +45,21 @@ function FixStep(props: { fix: NonNullable<BrowserRouteRow["fix"]> }) {
 export function RoutesSection(props: { read: BrowserRoutesRead; density: BrowserAreaDensity }) {
   if (props.read === null) return null;
   const status = "status" in props.read ? props.read.status : null;
-  if (status !== null && status.routes.length === 0) return null;
+  const nothingListed = status !== null && status.routes.length === 0;
+  // With no browser to list, only a status that needs a step is worth a section.
+  if (nothingListed && status.state !== "attention" && status.state !== "stopped") return null;
   return (
     <Section
       id="browser-routes"
       icon={HiMiniGlobeAlt}
       title="Browsers your AI tools use"
       summary={status === null ? "Guard could not check which browsers it protects." : status.headline}
-      count={status?.routes.length}
+      count={nothingListed ? undefined : status?.routes.length}
     >
       {status === null ? (
         <Empty icon={HiMiniExclamationTriangle}>Guard could not read its browser status. Reload to try again.</Empty>
+      ) : nothingListed ? (
+        <Empty icon={HiMiniExclamationTriangle}>Run hol-guard doctor to find out why.</Empty>
       ) : (
         <RowList>
           {status.routes.map((row) => {

@@ -56,6 +56,15 @@ impl Facts {
         self.installs.is_none() || self.answered.is_none()
     }
 
+    /// What Guard could not read, in the words the status uses.
+    pub(super) fn unread(&self) -> Option<&'static str> {
+        if self.unreadable() {
+            Some("records")
+        } else {
+            self.settings_unreadable.then_some("settings")
+        }
+    }
+
     /// Whether Guard is on in `harness`; `None` when it was never set up or removed there.
     pub(super) fn managed(&self, harness: &str) -> Option<bool> {
         let install = self.installs.as_ref()?.get(harness)?;
@@ -143,7 +152,8 @@ fn posture(guard_home: &Path, now_micros: i64) -> Option<(bool, BTreeMap<String,
 }
 
 /// Watch mode ends by itself after the time the settings give it. The settings keep the word until
-/// Guard next writes them, so the deadline decides here.
+/// Guard next writes them, so the deadline decides here. Watch mode is stored with the `observe`
+/// mode, which then ends with it; `observe` under another posture has no end.
 fn posture_of(config: &Value, now_micros: i64) -> (bool, BTreeMap<String, bool>) {
     let input = json!({
         "auto_revert_hours": config["watch_auto_revert_hours"],
@@ -165,8 +175,12 @@ fn posture_of(config: &Value, now_micros: i64) -> (bool, BTreeMap<String, bool>)
             (harness.clone(), watches)
         })
         .collect();
-    let watches = config["protection_posture"] == "watch" && !over(deadline.as_ref());
-    (watches || config["mode"] == "observe", own)
+    let records = if config["protection_posture"] == "watch" {
+        !over(deadline.as_ref())
+    } else {
+        config["mode"] == "observe"
+    };
+    (records, own)
 }
 
 #[cfg(test)]
@@ -174,7 +188,7 @@ fn posture_of(config: &Value, now_micros: i64) -> (bool, BTreeMap<String, bool>)
 fn watch_mode_that_ran_out_is_over() {
     let config = |entered: &str| {
         json!({
-            "mode": "prompt",
+            "mode": "observe",
             "watch_auto_revert_hours": 24,
             "protection_posture": "watch",
             "watch_entered_at": entered,
@@ -190,4 +204,6 @@ fn watch_mode_that_ran_out_is_over() {
     assert!(all && own["codex"]);
     let (all, own) = posture_of(&config, at + 25 * hour);
     assert!(!all && !own["codex"]);
+    let kept = json!({"mode": "observe", "protection_posture": "protected"});
+    assert!(posture_of(&kept, at).0);
 }

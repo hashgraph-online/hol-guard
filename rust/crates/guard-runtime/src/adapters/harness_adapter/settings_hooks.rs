@@ -126,35 +126,38 @@ fn devin_wait(ctx: &Ctx) -> Step<i64> {
     Ok(approval_wait(ctx)?.max(HOOK_TIMEOUT_SECONDS))
 }
 
-/// Whether Guard's own Devin tool hook still ends before Guard's bridge answers, as older
-/// releases installed it. Settings that cannot be read are left to the next install.
-pub(super) fn devin_limit_is_stale(ctx: &Ctx) -> bool {
+/// Whether a hook of Guard's in the settings of `harness` still ends before Guard's bridge
+/// answers, as older releases installed it. Settings that cannot be read are left to the next
+/// install.
+pub(super) fn limit_is_stale(ctx: &Ctx, harness: &str) -> bool {
     use crate::harness_hook_settings::Harness;
-    let Some(spec) = super::describe::spec("devin") else {
-        return false;
+    let (kind, wait) = match harness {
+        "devin" => (Harness::Devin, devin_wait(ctx)),
+        "muse" => (Harness::Muse, muse_bridge_seconds(ctx)),
+        _ => return false,
     };
-    let limit = devin_wait(ctx)
-        .ok()
-        .and_then(|wait| Harness::Devin.groups(wait).ok())
-        .and_then(|groups| groups.iter().map(|group| group.timeout).max());
-    let settings = std::fs::read(ctx.absolute(&user_config(spec, ctx)))
-        .ok()
+    let groups = wait.ok().and_then(|wait| kind.groups(wait).ok());
+    let settings = super::describe::spec(harness)
+        .and_then(|spec| std::fs::read(ctx.absolute(&user_config(spec, ctx))).ok())
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
-    let (Some(limit), Some(settings)) = (limit, settings) else {
+    let (Some(groups), Some(settings)) = (groups, settings) else {
         return false;
     };
-    settings["hooks"]["PreToolUse"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|group| group["hooks"].as_array())
-        .flatten()
-        .filter(|handler| Harness::Devin.owns(handler.get("command")))
-        .any(|handler| {
-            handler["timeout"]
-                .as_i64()
-                .is_some_and(|seconds| seconds < limit)
-        })
+    let limit = |event: &str| {
+        let same = groups.iter().filter(|group| group.event == event);
+        same.map(|group| group.timeout).max()
+    };
+    groups.iter().any(|group| {
+        settings["hooks"][group.event]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|written| written["hooks"].as_array())
+            .flatten()
+            .filter(|handler| kind.owns(handler.get("command")))
+            .filter_map(|handler| handler["timeout"].as_i64())
+            .any(|seconds| Some(seconds) < limit(group.event))
+    })
 }
 
 fn settings_file(request: Value) -> Step<Map<String, Value>> {

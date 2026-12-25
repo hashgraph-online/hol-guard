@@ -47,7 +47,7 @@ pub(crate) enum Harness {
 /// One Guard-managed hook group.
 #[derive(Clone, Copy)]
 pub(crate) struct Group {
-    event: &'static str,
+    pub(crate) event: &'static str,
     matcher: Option<&'static str>,
     pub(crate) timeout: i64,
     pub(crate) status: Option<&'static str>,

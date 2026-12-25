@@ -42,7 +42,8 @@ impl Status {
                     .collect();
                 tools.dedup();
                 if tools.is_empty() {
-                    return "Guard cannot read its own records.".to_owned();
+                    let what = self.unreadable.unwrap_or("records");
+                    return format!("Guard cannot read its own {what}.");
                 }
                 format!("Guard does not protect the browser in {}.", listed(&tools))
             }

@@ -54,7 +54,7 @@ impl Home {
     fn status(&self, facts: &Facts, running: bool) -> Status {
         Status {
             running,
-            unreadable: facts.unreadable() || facts.settings_unreadable,
+            unreadable: facts.unread(),
             routes: routes(&self.environment(), facts),
         }
     }
@@ -313,6 +313,16 @@ fn a_store_that_cannot_be_read_is_named_even_with_no_ai_tool() {
     assert!(status.routes.is_empty());
     assert_eq!(status.word(), "attention");
     assert_eq!(status.headline(), "Guard cannot read its own records.");
+}
+
+#[test]
+fn settings_that_cannot_be_read_are_named_even_with_no_ai_tool() {
+    let mut facts = installed(&[]);
+    facts.settings_unreadable = true;
+    let status = Home::new().status(&facts, true);
+    assert!(status.routes.is_empty());
+    assert_eq!(status.word(), "attention");
+    assert_eq!(status.headline(), "Guard cannot read its own settings.");
 }
 
 #[test]

@@ -55,35 +55,48 @@ fn bounded_scripts_lists_each_old_client_in_the_update_order() {
     );
 }
 
-/// A Devin install from before the longer wait is listed even with no old client file, so the
-/// update writes its hooks again.
+/// An install from before the longer wait is listed even with no old client file, so the update
+/// writes its hooks again.
 #[test]
-fn bounded_scripts_lists_a_devin_hook_that_ends_before_guard_answers() {
+fn bounded_scripts_lists_a_hook_that_ends_before_guard_answers() {
+    for (harness, name) in [("devin", "Devin"), ("muse", "Muse")] {
+        let home = Home::new();
+        let spec = home.ask(harness, "hook_spec", json!({}));
+        let request = json!({"shim": shim(), "hook_argv": spec["hook_argv"]});
+        let installed = home.ask(harness, "prepare_install", request);
+        let mut settings = None;
+        for file in installed["files"].as_array().unwrap() {
+            let path = PathBuf::from(file["path"].as_str().unwrap());
+            if !file["after"].is_null() && after(file).contains("PreToolUse") {
+                write(&path, &after(file));
+                settings = Some(path);
+            }
+        }
+        assert!(listed(&home).is_empty(), "{harness}");
+        let settings = settings.expect("the tool hook is written");
+        let mut written: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+        for group in written["hooks"]["PreToolUse"].as_array_mut().unwrap() {
+            for handler in group["hooks"].as_array_mut().unwrap() {
+                handler["timeout"] = json!(5);
+            }
+        }
+        write(&settings, &written.to_string());
+        assert_eq!(listed(&home), [(harness.to_owned(), name.to_owned())]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn remove_bounded_script_leaves_a_client_below_a_symlink() {
     let home = Home::new();
-    let spec = home.ask("devin", "hook_spec", json!({}));
-    let installed = home.ask(
-        "devin",
-        "prepare_install",
-        json!({"shim": shim(), "hook_argv": spec["hook_argv"]}),
-    );
-    let mut settings = None;
-    for file in installed["files"].as_array().unwrap() {
-        let path = PathBuf::from(file["path"].as_str().unwrap());
-        if !file["after"].is_null() && after(file).contains("PreToolUse") {
-            write(&path, &after(file));
-            settings = Some(path);
-        }
-    }
-    assert!(listed(&home).is_empty());
-    let settings = settings.expect("the tool hook is written");
-    let mut written: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
-    for group in written["hooks"]["PreToolUse"].as_array_mut().unwrap() {
-        for handler in group["hooks"].as_array_mut().unwrap() {
-            handler["timeout"] = json!(30);
-        }
-    }
-    write(&settings, &written.to_string());
-    assert_eq!(listed(&home), [("devin".to_owned(), "Devin".to_owned())]);
+    let real = home.root.join("real-hooks");
+    write(&real.join("devin.py"), "# not ours\n");
+    fs::create_dir_all(home.guard().join("managed")).unwrap();
+    std::os::unix::fs::symlink(&real, home.guard().join("managed").join("bounded-hooks")).unwrap();
+    let asked = json!({"harness": "devin"});
+    let answer = home.ask("zcode", "remove_bounded_hook_script", asked);
+    assert_eq!(answer, json!({"removed": false}));
+    assert!(real.join("devin.py").exists());
 }
 
 #[test]

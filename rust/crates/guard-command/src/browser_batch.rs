@@ -18,7 +18,7 @@ use crate::browser_first_party_drivers::{
 
 const BATCH_TOOL: &str = "browser_batch";
 /// Most parts one call may hold, counting the parts of a batch inside it.
-const MAX_PARTS: usize = 64;
+pub const MAX_PARTS: usize = 64;
 /// How deep a batch may sit inside another one.
 const MAX_DEPTH: usize = 3;
 
@@ -115,13 +115,22 @@ pub fn part_artifact(batch: &BrowserMcpArtifactV1, tool: &str) -> BrowserMcpArti
     }
 }
 
-/// The risks of a browser call and of every step it batches, in the order
-/// [`crate::mcp_tool_risk::evaluate_call_risk`] names them.
+/// The risks of one call, with a batched call read as the single step its tool is.
+fn evaluate_call_risk(
+    artifact: &BrowserMcpArtifactV1,
+    arguments: &Value,
+) -> Result<Vec<String>, &'static str> {
+    let step = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments);
+    crate::mcp_tool_risk::evaluate_step_risk(artifact, arguments, step)
+}
+
+/// The risks of a browser call and of every step it batches, in the order [`evaluate_call_risk`]
+/// names them.
 pub fn evaluate_tool_risk(
     artifact: &BrowserMcpArtifactV1,
     arguments: &Value,
 ) -> Result<Vec<String>, &'static str> {
-    use crate::mcp_tool_risk::{evaluate_call_risk, risk_category_names};
+    use crate::mcp_tool_risk::risk_category_names;
     let mut categories = evaluate_call_risk(artifact, arguments)?;
     let server = artifact.metadata.get("server_name").and_then(Value::as_str);
     let tool = artifact.command.as_deref();

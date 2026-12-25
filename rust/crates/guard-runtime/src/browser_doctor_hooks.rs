@@ -100,6 +100,73 @@ fn off_switch(harness: &str, settings: &PyVal) -> Option<&'static str> {
     }
 }
 
+/// The settings an organization puts above the person's own, with where they are.
+fn managed_settings(environment: &Environment) -> Option<(PathBuf, PyVal)> {
+    // Tests must not read the policy of the machine they run on.
+    #[cfg(test)]
+    let path = PathBuf::from(
+        environment
+            .variables
+            .get("HOL_GUARD_TEST_CLAUDE_MANAGED_SETTINGS")?,
+    );
+    #[cfg(not(test))]
+    let path = if cfg!(windows) {
+        let folder = environment.variables.get("ProgramFiles");
+        let folder = folder.filter(|value| !value.is_empty());
+        PathBuf::from(folder.map_or("C:\\Program Files", String::as_str))
+            .join("ClaudeCode")
+            .join("managed-settings.json")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from("/Library/Application Support/ClaudeCode/managed-settings.json")
+    } else {
+        PathBuf::from("/etc/claude-code/managed-settings.json")
+    };
+    let settings = read(&path)?;
+    Some((path, settings))
+}
+
+/// The hook settings the AI tool runs, and the switch that keeps the others from running.
+fn active_settings(
+    environment: &Environment,
+    harness: &str,
+) -> (Vec<(PathBuf, PyVal)>, Option<Gap>) {
+    let mut settings: Vec<(PathBuf, PyVal)> = hook_files(environment, harness)
+        .into_iter()
+        .filter_map(|path| read(&path).map(|settings| (path, settings)))
+        .collect();
+    let switched = settings.iter().find_map(|(path, settings)| {
+        off_switch(harness, settings).map(|switch| Gap::Off(path.clone(), switch))
+    });
+    let managed = (harness == "claude-code")
+        .then(|| managed_settings(environment))
+        .flatten();
+    let Some((path, managed)) = managed else {
+        if switched.is_some() {
+            settings.clear();
+        }
+        return (settings, switched);
+    };
+    let set = |name: &str| match managed.get(name) {
+        Some(PyVal::Bool(value)) => Some(*value),
+        _ => None,
+    };
+    if set("disableAllHooks") == Some(true) {
+        return (Vec::new(), Some(Gap::Off(path, "disableAllHooks")));
+    }
+    // The person's own switch stops their own hooks, never the organization's, and an
+    // organization that sets it to off decides for them.
+    let off = if set("allowManagedHooksOnly") == Some(true) {
+        Some(Gap::Off(path.clone(), "allowManagedHooksOnly"))
+    } else {
+        switched.filter(|_| set("disableAllHooks").is_none())
+    };
+    if off.is_some() {
+        settings.clear();
+    }
+    settings.push((path, managed));
+    (settings, off)
+}
+
 /// The names the AI tool gives the driver's tools, every one its profile lists. A matcher that
 /// names only some of them leaves the rest unreviewed.
 pub(crate) fn tool_names(driver: &str, server: &str) -> Vec<String> {
@@ -218,15 +285,7 @@ fn group_reach(harness: &str, group: &PyVal, off: &[&str]) -> Reach {
 /// The first thing that keeps the calls of `tools` from Guard, when there is one. `tools` are the
 /// names the AI tool gives them.
 pub(crate) fn gap(environment: &Environment, harness: &str, tools: &[String]) -> Option<Gap> {
-    let settings: Vec<(PathBuf, PyVal)> = hook_files(environment, harness)
-        .into_iter()
-        .filter_map(|path| read(&path).map(|settings| (path, settings)))
-        .collect();
-    for (path, settings) in &settings {
-        if let Some(switch) = off_switch(harness, settings) {
-            return Some(Gap::Off(path.clone(), switch));
-        }
-    }
+    let (settings, off) = active_settings(environment, harness);
     // The AI tool runs every group that matches, so groups that each take some of the tools
     // cover them together.
     let covered = |event: &str| {
@@ -258,7 +317,7 @@ pub(crate) fn gap(environment: &Environment, harness: &str, tools: &[String]) ->
     events(harness)
         .iter()
         .find(|event| !covered(event))
-        .map(|event| Gap::Event(event))
+        .map(|event| off.unwrap_or(Gap::Event(event)))
 }
 
 /// Whether Guard's hooks see the calls of `driver`, connected as `servers`.

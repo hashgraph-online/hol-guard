@@ -168,9 +168,13 @@ fn a_route_keeps_counts_and_no_page_text_address_or_server_name() {
 }
 
 fn relayed(home: &Path, session: &str) -> Call {
+    relayed_by(home, session, "playwright")
+}
+
+fn relayed_by(home: &Path, session: &str, server: &str) -> Call {
     let intent = json!({
         "intent": "browser.navigation",
-        "mcp_server_name": "playwright",
+        "mcp_server_name": server,
         "mcp_tool_name": "browser_navigate",
         "target_url": "https://docs.example/start",
     });
@@ -348,6 +352,50 @@ fn a_renamed_server_counts_for_the_driver_it_starts() {
             ),
         ]
     );
+}
+
+#[test]
+fn a_renamed_server_behind_the_relay_counts_for_the_driver_it_starts() {
+    let home = home();
+    let servers = json!({"mcpServers": {"web": {
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp@latest"],
+    }}});
+    std::fs::write(home.path().join(".claude.json"), servers.to_string()).unwrap();
+    assert!(relayed(home.path(), "task").renamed.is_none());
+    let mut call = relayed_by(home.path(), "task", "web");
+    let renamed = call.renamed.as_mut().expect("the server is kept");
+    assert_eq!(renamed.server, "web");
+    renamed.home = home.path().to_owned();
+    call.acted_soon();
+    flush_records_for_test();
+    assert_eq!(
+        seen(home.path()),
+        [("browser.playwright-mcp".to_owned(), MCP_ROUTE.to_owned(), 1)]
+    );
+}
+
+/// A route that cannot be counted takes nothing from the session's own history.
+#[test]
+fn a_route_count_that_fails_keeps_what_the_session_did() {
+    let home = home();
+    let store = open(home.path()).unwrap();
+    store
+        .connection
+        .execute_batch(
+            "create trigger refuse before insert on browser_route_answers \
+             begin select raise(abort, 'refused'); end",
+        )
+        .unwrap();
+    relayed(home.path(), "task").acted_soon();
+    flush_records_for_test();
+    let listed: i64 = store
+        .connection
+        .query_row("select count(*) from browser_live_sessions", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(listed, 1);
 }
 
 #[test]

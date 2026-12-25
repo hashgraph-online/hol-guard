@@ -15,7 +15,7 @@ use super::ended;
 use super::grant_uses::Use;
 use super::history::{self, Outcome, Session};
 use super::ledger::{self, Ask};
-use super::routes::Answer;
+use super::routes::{Answer, Renamed};
 use super::strip::{self, Action};
 pub(crate) use super::words::{site, step, verb};
 
@@ -36,6 +36,8 @@ pub(crate) struct Call {
     /// The word the session's history counts this call under.
     step: &'static str,
     digest: String,
+    /// The server the relay sent the call to, when no driver profile names it.
+    pub(super) renamed: Option<Renamed>,
     /// Whether Guard only watched the call, which proves nothing about its route.
     watched: bool,
 }
@@ -189,7 +191,8 @@ impl Record {
         };
         if let Some(answer) = relayed {
             if !since(history::device_forgotten_ms(&write), at_ms) {
-                answer.write(&write, kept, at)?;
+                // A count that fails must not undo what the call left in the session.
+                let _ = answer.write(&write, kept, at);
             }
         }
         write.commit()
@@ -234,17 +237,20 @@ impl Call {
             None => named("profile_mode").unwrap_or("unknown").to_owned(),
         };
         let verb = verb(intent);
+        let server = named("mcp_server_name");
+        let driver = super::words::driver_id(server, tool);
         Some(Self {
             guard_home: guard_home.to_owned(),
             key,
             harness: harness.to_owned(),
             route,
             browser,
-            driver: super::words::driver_id(named("mcp_server_name"), tool),
+            driver,
             site,
             verb,
-            step: step(named("mcp_server_name"), tool, arguments, verb),
+            step: step(server, tool, arguments, verb),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
+            renamed: Renamed::relayed(server, driver),
             watched: false,
         })
     }
@@ -277,7 +283,7 @@ impl Call {
             guard_home: self.guard_home.clone(),
             harness: self.harness.clone(),
             driver: self.driver,
-            renamed: None,
+            renamed: self.renamed.clone(),
             lane: self.route,
             session: Some(self.key.clone()),
             held,

@@ -252,7 +252,8 @@ fn approved_by_its_arguments(artifact: &BrowserMcpArtifactV1) -> bool {
 fn shared_material(
     request: &McpToolApprovalHashRequestV1,
 ) -> Result<(Value, String, Vec<String>, bool), &'static str> {
-    let intent = if approved_by_its_arguments(&request.artifact) {
+    let by_arguments = approved_by_its_arguments(&request.artifact);
+    let intent = if by_arguments {
         None
     } else {
         browser_mcp_intent::normalize_approval_intent(&request.artifact, &request.arguments)?
@@ -271,8 +272,13 @@ fn shared_material(
         "config_path": request.config_path,
     }))?;
     // The call's own risks only, so an approval saved for a batch before its parts were opened
-    // still answers it. The arguments, and every part with them, are in the content digest.
-    let risk_categories = mcp_tool_risk::evaluate_call_risk(&request.artifact, &request.arguments)?;
+    // still answers it, and without the browser action the profile names since then. The arguments,
+    // and every part with them, are in the content digest.
+    let step = (!by_arguments)
+        .then(|| browser_mcp_intent::browser_risk_facts(&request.artifact, &request.arguments))
+        .flatten();
+    let risk_categories =
+        mcp_tool_risk::evaluate_step_risk(&request.artifact, &request.arguments, step)?;
     Ok((
         content_arguments,
         content_digest,
