@@ -33,13 +33,19 @@ def _until(check: Callable[[], bool], seconds: float = 20) -> bool:
     return check()
 
 
+def _home(folder: Path) -> Path:
+    return folder / "home"
+
+
 @pytest.fixture
 def child(tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
     # A virtual environment's Python on Windows only starts the real one, which would leave two processes to hold.
     python = getattr(sys, "_base_executable", None) or sys.executable
-    started = subprocess.Popen([python, "-I", "-c", BEATS, "--state-dir", str(tmp_path)])
+    home = _home(tmp_path)
+    home.mkdir()
+    started = subprocess.Popen([python, "-I", "-c", BEATS, "--state-dir", str(home)])
     try:
-        assert _until((tmp_path / "beats").exists)
+        assert _until((home / "beats").exists)
         yield started
     finally:
         processes.send(started.pid, processes.END)
@@ -47,7 +53,7 @@ def child(tmp_path: Path) -> Iterator[subprocess.Popen[bytes]]:
 
 
 def _size(folder: Path) -> int:
-    return (folder / "beats").stat().st_size
+    return (_home(folder) / "beats").stat().st_size
 
 
 def test_a_held_process_stands_still_until_it_goes_on(child: subprocess.Popen[bytes], tmp_path: Path) -> None:
@@ -57,8 +63,10 @@ def test_a_held_process_stands_still_until_it_goes_on(child: subprocess.Popen[by
     time.sleep(0.5)
     assert _size(tmp_path) == stopped
     assert processes.exists(child.pid)
+    assert processes.going({child.pid}) == set()
     processes.send(child.pid, processes.GO_ON)
     assert _until(lambda: _size(tmp_path) > stopped)
+    assert processes.going({child.pid}) == {child.pid}
 
 
 def test_a_held_process_can_be_ended(child: subprocess.Popen[bytes]) -> None:
@@ -66,13 +74,14 @@ def test_a_held_process_can_be_ended(child: subprocess.Popen[bytes]) -> None:
     processes.send(child.pid, processes.END)
     child.wait(20)
     assert not processes.exists(child.pid)
+    assert processes.going({child.pid}) == set()
     # Again, on one that is gone: nothing to do and nothing to raise.
     processes.send(child.pid, processes.END)
 
 
 def test_a_process_is_found_by_the_folder_it_was_given(child: subprocess.Popen[bytes], tmp_path: Path) -> None:
     # The folder above is named too, with the rest of the path after it.
-    assert processes.naming("--state-dir ", str(tmp_path.parent), "/") == {child.pid}
+    assert processes.naming("--state-dir ", str(tmp_path), "/") == {child.pid}
     assert processes.naming("--state-dir ", str(tmp_path / "other"), "/ ") == set()
 
 

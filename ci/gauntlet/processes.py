@@ -80,3 +80,26 @@ def parents(pids: list[int]) -> dict[int, int]:
         check=False,
     )
     return dict(map(int, line.split()) for line in listed.stdout.splitlines() if len(line.split()) == 2)
+
+
+def going(pids: set[int], *, timeout: float | None = None) -> set[int] | None:
+    """Those of these processes that are still there and not held, or ``None`` when that could not be seen."""
+    if WINDOWS:
+        from . import windows_processes
+
+        return windows_processes.going(pids)
+    try:
+        listed = subprocess.run(
+            ["ps", "-o", "pid=,stat=", "-p", ",".join(map(str, sorted(pids))) or "0"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    rows = [line.split() for line in listed.stdout.splitlines()]
+    # 1 means that they have all ended since; anything higher, or a row nobody can read, is a failed look.
+    if listed.returncode not in {0, 1} or any(len(row) != 2 for row in rows):
+        return None
+    return {int(pid) for pid, state in rows if not state.startswith("T")}

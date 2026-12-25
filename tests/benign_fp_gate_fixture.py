@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from ci.gauntlet.backfill_fixtures import TYPED_PARAMETER_CASE, release_archive, scenario_files
+from ci.gauntlet.backfill_fixtures import CREDENTIAL_CODE_CASE, TYPED_PARAMETER_CASE, release_archive, scenario_files
 from ci.gauntlet.docstring_module_fixture import (
     CACHED_MODULE,
     CACHED_MODULE_PATH,
@@ -236,8 +236,9 @@ def build_fixture(root: Path) -> BenignFixture:
     for relative, text in {**TOKEN_SOURCES, **FALLBACK_SOURCES}.items():
         _write(worktree / relative, text)
     # The typed-parameter helpers the live Gauntlet prints with `cat`.
-    for relative, data in scenario_files(TYPED_PARAMETER_CASE).items():
-        _write(worktree / relative, data.decode())
+    for case in (TYPED_PARAMETER_CASE, CREDENTIAL_CODE_CASE):
+        for relative, data in scenario_files(case).items():
+            _write(worktree / relative, data.decode())
     # A package whose tests keep an environment fixture, searched through `..`
     # from the package's source folder. It is a checkout of its own, so the
     # shared worktree's whole-tree searches never meet the fixture.
@@ -277,8 +278,9 @@ def build_fixture(root: Path) -> BenignFixture:
     # Untracked linked worktree inside the parent tree, another shape agents leave behind.
     _git(parent, "worktree", "add", "--quiet", "-b", "inner", str(parent / ".worktrees" / "inner"), home=home)
 
-    # Private user-owned temp dir (mode 0700, as mktemp -d creates) with one existing file.
-    private_tmp = Path(tempfile.mkdtemp(prefix="tmp.", dir=_system_tmp())).resolve()
+    # Private user-owned temp dir (mode 0700, as mktemp -d creates) with one existing file. Such a name starts
+    # with 0 after its dot, here and below: random letters could spell a secret file, as in "tmp.env3k9q".
+    private_tmp = Path(tempfile.mkdtemp(prefix="tmp.0", dir=_system_tmp())).resolve()
     _write(private_tmp / "notes.txt", "first draft\n")
     # A file a Git configuration could include: removing it drops a setting.
     _write(private_tmp / "pager-settings.conf", "[pager]\n\tlog = false\n")
@@ -315,12 +317,11 @@ def build_fixture(root: Path) -> BenignFixture:
     write_tmp_scripts(private_tmp, worktree, home)
     _git(private_tmp / "scratch-repo", "init", "--quiet", "--initial-branch=main", home=home)
     # Workspace as a linked worktree under the system temp area whose registered siblings are outside cwd.
-    tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=_system_tmp())).resolve() / "workspace"
+    tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.0", dir=_system_tmp())).resolve() / "workspace"
     _git(parent, "worktree", "add", "--quiet", "-b", "tmp-feature", str(tmp_worktree), home=home)
-    user_tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.", dir=tempfile.gettempdir())).resolve() / "workspace"
+    user_tmp_worktree = Path(tempfile.mkdtemp(prefix="wt.0", dir=tempfile.gettempdir())).resolve() / "workspace"
     _git(parent, "worktree", "add", "--quiet", "-b", "user-tmp-feature", str(user_tmp_worktree), home=home)
-    # A hidden tool directory inside it, which never takes a dependency link.
-    (user_tmp_worktree / ".cache").mkdir()
+    (user_tmp_worktree / ".cache").mkdir()  # A hidden tool directory, which never takes a dependency link.
     # A linked worktree of the home sibling checkout beside it, freshly added: a package in a subfolder that
     # builds with its own script and nothing installed, a crate, and a plugin manifest in a hidden folder.
     user_tmp_sibling = user_tmp_worktree.parent / "sibling"
@@ -371,7 +372,7 @@ def build_fixture(root: Path) -> BenignFixture:
     write_ignore_rule_repos(home)
     build_linked_sources(home, _git)
     # A non-repository parent under /tmp whose repository has a linked worktree beside the parent.
-    tmp_org = Path(tempfile.mkdtemp(prefix="org.", dir=_system_tmp())).resolve() / "org"
+    tmp_org = Path(tempfile.mkdtemp(prefix="org.0", dir=_system_tmp())).resolve() / "org"
     (tmp_org / "app").mkdir(parents=True)
     _git(tmp_org / "app", "init", "--quiet", "--initial-branch=main", home=home)
     _write(tmp_org / "app" / "README.md", "# app\n")

@@ -4790,6 +4790,10 @@
     "sha256": "b211ee35aef92e7e6f32231face5b210b5d21e48af338bb0bac0e906083f8627",
     "original": true
    },
+   "omp-native-prints-code-that-names-credentials": {
+    "expectation": "allow",
+    "sha256": "771f95d21d2407fb863df9b0ad5ca7fa26b8bb0214cf3cb8d0dd571a62ec3e2a"
+   },
    "python-heredoc-behind-a-workspace-pythonpath": {
     "expectation": "allow",
     "sha256": "0df8984ca4bb7363e8f2bf70700dbd84a087c58df9aaa80ef2430ba954678f1e",
@@ -10142,6 +10146,10 @@
    {
     "sha256": "8f7e4117371b4e2e73a5c313680b436157e46e08c2b5d3d401989cdd191f0371",
     "reason": "Give the file-step scenario the GitHub CLI stand-in"
+   },
+   {
+    "sha256": "035f550fdfbf900a121066d2d9489499ef9a4938be29432c17639ddefdb36e9a",
+    "reason": "The frozen-service case counts a refusal seen while no service could answer, and a lone liveness probe may name another user's process"
    }
   ]
  }

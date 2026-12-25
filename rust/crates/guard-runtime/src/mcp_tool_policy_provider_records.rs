@@ -2,15 +2,22 @@
 //! the effect the noise view counts, and the comparisons of a capability that only records
 //! findings (BPN-T100).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
-use super::{questions, queue_lookups, with_store_wait, QUEUE_BUSY_WAIT};
+use super::{questions, queue_lookups, with_store_wait};
 use crate::policy_decision_lookup_op::open_lookup_connection;
 use crate::provider_integration_compared::{record_compared_answer, ComparedAnswer};
 use crate::provider_integration_noise::{record_provider_effect, EffectRecord};
 use crate::provider_script_set::ScriptSet;
+
+/// The longest the decision path waits for the store to queue a lookup request.
+#[cfg(not(test))]
+pub(super) const QUEUE_BUSY_WAIT: Duration = Duration::from_millis(25);
+/// Tests check what is written, not how fast a busy machine writes it.
+#[cfg(test)]
+pub(super) const QUEUE_BUSY_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Default)]
 pub(super) struct Records {

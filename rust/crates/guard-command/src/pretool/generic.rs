@@ -627,6 +627,7 @@ fn judged_in_directory(
     crate::native_command_controls::explain_expired_proof(
         &mut result,
         super::git_probe::probe_budget_spent(deadline),
+        super::search_scope_late::take_search_ran_late(),
     );
     result
 }
@@ -2110,6 +2111,7 @@ fn evaluate_envelope(
     crate::native_command_controls::explain_expired_proof(
         &mut result,
         super::git_probe::probe_budget_spent(deadline),
+        super::search_scope_late::search_ran_late(),
     );
     result
 }

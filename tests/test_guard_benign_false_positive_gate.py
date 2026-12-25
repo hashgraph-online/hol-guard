@@ -85,7 +85,7 @@ _SHELL_TOOL = {
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
 _GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
 _GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep", "qoder": "Grep"}
-_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write"}
+_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write", "qoder": "Write"}
 _FIXED_TOOLS = {
     "eval": "eval",
     "task": "task",
@@ -264,7 +264,7 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "grep":
         resolved = cursor_grep_input(resolved)
-    if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
+    if case.harness in {"claude-code", "zcode", "cursor", "qoder"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
 
@@ -582,7 +582,7 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         case = case.for_host(fixture.guard_home)
         with existing_unread_source(case, fixture.cwd(case.cwd)):
             result, approvals = _review(case, fixture, worker)
-    description = _describe(case, result, approvals)
+    description = _describe(case, result, approvals) + f" input={_tool_input(case, fixture)}"
     if case.expect == "not_allow":
         assert case.case_id not in _PENDING_FIX, "negative controls cannot be pending_fix"
         # A warning or notice on an allowed call is still an allow, so check the effective decision.

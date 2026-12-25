@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from scripts.ci.rust_test_selection import EVERYTHING, LIBRARY, PACKAGES, PROGRAMS
 from tests.support.ci_workflow import expand_ci_job_actions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -292,21 +293,44 @@ def test_windows_build_and_proof_failures_cannot_fall_through() -> None:
 
 
 def test_parallel_windows_workspace_checks_remain_required() -> None:
-    job = _workflow("nightly-native.yml")["jobs"]["native-platform"]
-    assert "windows-2025" in job["strategy"]["matrix"]["os"]
-    assert job["strategy"]["fail-fast"] is False
-    assert "if" not in job
-    assert "continue-on-error" not in job
-    assert "needs" not in job
-    assert all(not step.get("continue-on-error") for step in job["steps"])
-    commands = "\n".join(step.get("run", "") for step in job["steps"])
-    assert "cargo clippy --manifest-path rust/Cargo.toml --locked --workspace --all-targets -- -D warnings" in commands
-    assert "cargo test --manifest-path rust/Cargo.toml --locked --workspace --all-targets" in commands
-    assert "cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime" in commands
-    assert "test_native_hook_client.py" in commands
-    assert "test_native_hook_client_transport.py" in commands
-    assert "test_rust_daemon_edge_hardening_contracts.py" in commands
-    assert "test_native_managed_resident.py" in commands
+    jobs = _workflow("nightly-native.yml")["jobs"]
+    commands = {}
+    for name in ("native-platform-lint", "native-platform-tests", "native-platform"):
+        job = jobs[name]
+        assert set(job["strategy"]["matrix"]["os"]) == {"macos-15", "windows-2025"}
+        assert job["strategy"]["fail-fast"] is False
+        assert "exclude" not in job["strategy"]["matrix"]
+        assert "if" not in job
+        assert "continue-on-error" not in job
+        assert "needs" not in job
+        assert all(not step.get("continue-on-error") for step in job["steps"])
+        commands[name] = "\n".join(step.get("run", "") for step in job["steps"])
+    lint, tests, client = commands.values()
+    assert "cargo clippy --manifest-path rust/Cargo.toml --locked --workspace --all-targets -- -D warnings" in lint
+    assert "cargo test --manifest-path rust/Cargo.toml --locked $SELECTED_TESTS --no-fail-fast" in tests
+    assert "cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime" in client
+    assert "test_native_hook_client.py" in client
+    assert "test_native_hook_client_transport.py" in client
+    assert "test_rust_daemon_edge_hardening_contracts.py" in client
+    assert "test_native_managed_resident.py" in client
+
+
+def test_platform_test_parts_cover_the_whole_workspace_once() -> None:
+    job = _workflow("nightly-native.yml")["jobs"]["native-platform-tests"]
+    parts = {part["name"]: tuple(part["tests"].split()) for part in job["strategy"]["matrix"]["part"]}
+    # The same packages and targets as the required Linux checks, whose own test
+    # proves that they run every test once.
+    assert parts == {
+        "core": (*PACKAGES["core"], *EVERYTHING),
+        "command-library": (*PACKAGES["command"], *LIBRARY),
+        "command-programs": (*PACKAGES["command"], *PROGRAMS),
+        "runtime": (*PACKAGES["runtime"], *EVERYTHING),
+    }
+    (step,) = [step for step in job["steps"] if "cargo test" in step.get("run", "")]
+    assert step["env"]["SELECTED_TESTS"] == "${{ matrix.part.tests }}"
+    assert "if" not in step
+    # The shell must hand "*" to Cargo instead of listing files.
+    assert step["run"].index("set -f") < step["run"].index("cargo test")
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push"])

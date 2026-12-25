@@ -282,6 +282,15 @@ fn a_project_in_a_large_folder_of_projects_gets_its_own_box() {
             .reason_code
         })
     };
+    // A machine may have no `rg`, and the box runs none it cannot find.
+    let tools = home.join(".nvm/versions/node/v20.0.0/bin");
+    std::fs::create_dir_all(&tools).unwrap();
+    std::fs::write(tools.join("rg"), b"\x7fELF").unwrap();
+    std::fs::set_permissions(tools.join("rg"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let shell = |home: &Path, names: &[&str]| GuardExecutionEnvironmentV1 {
+        path: format!("{}:/usr/bin:/bin", tools.display()),
+        ..shell(home, names)
+    };
     let usual = shell(&home, &["HOME", "PATH"]);
     let evaluate = |command: String| evaluate_in(command, Some(&usual));
     for command in [
