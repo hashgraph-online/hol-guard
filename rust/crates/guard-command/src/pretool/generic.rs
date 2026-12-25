@@ -119,6 +119,8 @@ mod open_quote;
 mod process_substitution;
 #[path = "generic_pure_eval.rs"]
 mod pure_eval;
+#[path = "quoted_targets.rs"]
+mod quoted_targets;
 #[path = "generic_read_note.rs"]
 mod read_note;
 #[path = "redirect_projection.rs"]
@@ -590,6 +592,9 @@ fn judged_in_directory(
                 |payload: &Value| closed_input::rejudge(fixed(payload), payload, context, fixed);
             let restated = |payload: &Value| {
                 restated_input::rejudge(closed(payload), payload, context, closed)
+            };
+            let restated = |payload: &Value| {
+                quoted_targets::rejudge(restated(payload), payload, context, restated)
             };
             let named = |payload: &Value| {
                 looked_up_program::rejudge(restated(payload), payload, context, deadline, restated)
