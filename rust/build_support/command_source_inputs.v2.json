@@ -907,6 +907,7 @@
       "src/pretool/literal_secret_bare.rs",
       "src/pretool/literal_secret_code.rs",
       "src/pretool/literal_secret_document.rs",
+      "src/pretool/literal_secret_field_key.rs",
       "src/pretool/literal_secret_letters.rs",
       "src/pretool/literal_secret_oauth.rs",
       "src/pretool/literal_secret_pairs.rs",
