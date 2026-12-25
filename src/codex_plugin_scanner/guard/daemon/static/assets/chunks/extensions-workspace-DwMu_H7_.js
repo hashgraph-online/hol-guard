@@ -10012,7 +10012,8 @@ function ProtectionCenterWorkspace(props) {
   const localClis = useLocalCliCatalog();
   const startLoad = reactExports.useCallback(() => {
     const mayShow = answerOrderRef.current.begin();
-    loadStartedAtRef.current = Date.now();
+    const startedAt = Date.now();
+    loadStartedAtRef.current = startedAt;
     const request2 = (async () => {
       try {
         const { catalog: fresh, effective, consistent } = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
@@ -10024,6 +10025,7 @@ function ProtectionCenterWorkspace(props) {
         setState({ kind: "ready", catalog, effective, unsettled: !consistent });
         return effective;
       } catch (error) {
+        if (loadStartedAtRef.current !== startedAt) return null;
         setState((current) => current.kind === "ready" ? current : { kind: "error", message: error instanceof Error ? error.message : "Extensions are unavailable" });
         return null;
       }

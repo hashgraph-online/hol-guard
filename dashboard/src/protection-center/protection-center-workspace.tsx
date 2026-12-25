@@ -123,7 +123,8 @@ export function ProtectionCenterWorkspace(props: {
   const localClis = useLocalCliCatalog();
   const startLoad = useCallback((): Promise<EffectiveExtensionControls | null> => {
     const mayShow = answerOrderRef.current.begin();
-    loadStartedAtRef.current = Date.now();
+    const startedAt = Date.now();
+    loadStartedAtRef.current = startedAt;
     const request = (async (): Promise<EffectiveExtensionControls | null> => {
       // Whatever is on screen stays mounted while a read is in flight: loaded data,
       // so an applied change's confirmation toast survives the reload, and the
@@ -143,6 +144,8 @@ export function ProtectionCenterWorkspace(props: {
         setState({ kind: "ready", catalog, effective, unsettled: !consistent });
         return effective;
       } catch (error) {
+        // A hung read that was replaced says nothing about the newer one.
+        if (loadStartedAtRef.current !== startedAt) return null;
         // A failed refresh after an authority action must not unmount the page
         // (and with it the mapped action error); only an initial load may fall
         // back to the full-page error state.

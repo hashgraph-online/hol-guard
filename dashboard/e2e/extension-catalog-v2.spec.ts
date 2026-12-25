@@ -158,11 +158,20 @@ test("Extensions keeps one retry schedule while Guard switches between no answer
 test("a custom extension page shows one reconnecting panel while Guard is away", async ({ page }) => {
   let away = true;
   await mount(page);
+  await page.route("**/v1/local-clis", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+    schema_version: "guard.daemon.local-clis.v1",
+    revision: 1,
+    items: [{
+      cli_id: "local-cli.sample-tool", name: "Sample Tool", kind: "executable", identity_hash: "a".repeat(64),
+      example_label: "sample-tool", observed_count: 1, state: "allowed", grant_revision: 1, authority_revision: 1, commands: [],
+    }],
+  }) }));
   await failWhile(page, () => away, (route) => route.abort());
   await page.goto(`/extensions/local-cli/local-cli.sample-tool?guardDaemon=${DAEMON_ORIGIN}`);
   await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toHaveCount(1);
   await page.waitForTimeout(3_000);
   await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toHaveCount(1);
   away = false;
-  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "Sample Tool" }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("extensions-load-error")).toHaveCount(0);
 });
