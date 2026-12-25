@@ -79,6 +79,7 @@ def test_macos_runtime_cache_requires_all_inputs_and_trusted_main_can_save() -> 
         "'scripts/ci/native_cache_environment.py'",
         "'scripts/refresh_extension_artifacts.py'",
         "'scripts/ci/source_ids.py'",
+        "'scripts/ci/source_workers.py'",
     ):
         assert token in platform["run"]
     assert "ci.yml" not in platform["run"]

@@ -46,6 +46,7 @@ NATIVE_RECIPE = (
     "scripts/ci/fast_native_runtime.py",
     "scripts/ci/source_ids.py",
     "scripts/ci/source_dates.py",
+    "scripts/ci/source_workers.py",
     # The producer and archive contract are part of the saved generation.
     WARM_WORKFLOW,
     "scripts/ci/compiler_state.py",
