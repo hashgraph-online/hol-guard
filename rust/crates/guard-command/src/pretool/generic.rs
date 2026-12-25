@@ -2090,6 +2090,7 @@ fn evaluate_envelope(
                 payload,
                 command_text: signals.command.as_deref(),
                 deadline,
+                before_git_floor: (&pre_floor.0, &pre_floor.1),
             },
         );
     }

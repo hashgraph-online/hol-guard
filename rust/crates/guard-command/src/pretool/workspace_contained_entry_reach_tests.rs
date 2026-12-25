@@ -61,8 +61,6 @@ fn a_folder_outside_the_workspace_keeps_the_decision() {
             "cd -  && cat credentials",
             "CDPATH=/Users/nobody cd .aws && cat credentials",
             "env -C /Users/nobody/.aws cat credentials",
-            // `-L` follows a link to wherever it leads.
-            "find -L src -exec grep x {} +",
             "make -C /Users/nobody/.aws",
             "make -C ~/.kube show",
             "make --directory=/Users/nobody/.ssh",
@@ -275,4 +273,44 @@ fn a_shell_start_up_file_keeps_the_decision() {
             "timeout 5 bash -i --rcfile sub/init.sh -c true",
         ],
     );
+}
+
+/// `-L` follows a link to wherever it leads, so the folders are searched for
+/// one. Without a link it finds the files a plain `find` does.
+#[cfg(unix)]
+#[test]
+fn a_find_that_follows_links_is_kept_only_where_there_is_one() {
+    let ws = workspace("reach-find-links", true);
+    let on = guard_home("reach-find-links-on", &["omp"]);
+    let commands = [
+        "find -L src -exec grep x {} +",
+        "find -L src -name '*.py' -exec wc -l {} +",
+        "find -H src -exec grep x {} +",
+        "find src -follow -type f -exec grep x {} +",
+    ];
+    let runs_contained = |expected: bool| {
+        for command in commands {
+            assert_eq!(
+                decide("omp", command, &ws, &on).reason_code == CONTAINED,
+                expected && host(),
+                "{command}"
+            );
+        }
+    };
+    // A folder that is not there may be a link by the time it is.
+    runs_contained(false);
+    std::fs::create_dir_all(ws.join("src/deep")).unwrap();
+    std::fs::write(ws.join("src/deep/a.py"), "x\n").unwrap();
+    runs_contained(true);
+    for outside in [
+        "find -L .. -exec grep x {} +",
+        "find -L src /Users/nobody/.aws -exec cat {} +",
+        "find -L src -exec rm {} +",
+        "find -L src -files0-from list -exec grep x {} +",
+    ] {
+        let after = decide("omp", outside, &ws, &on);
+        assert_ne!(after.reason_code, CONTAINED, "{outside}");
+    }
+    std::os::unix::fs::symlink("/Users/nobody/.aws", ws.join("src/deep/link")).unwrap();
+    runs_contained(false);
 }

@@ -312,3 +312,61 @@ fn only_an_unknown_path_keeps_the_review() {
         assert!(left_unknown(&expanded(command, None), false), "{command}");
     }
 }
+
+/// The Git floor is there for helpers that could run on the host. A command
+/// the sandbox takes for its other step keeps nothing from it, while what Git
+/// itself would lose or be told to run is still judged.
+#[cfg(unix)]
+#[test]
+fn a_git_read_beside_an_unproven_step_runs_contained() {
+    check(
+        "git-floor",
+        &[
+            "rg --no-ignore kept; git diff --output=notes.txt",
+            "rg --no-ignore kept; git diff --output notes.txt",
+            "rg --no-ignore kept; git diff --output=../fresh.patch",
+            "rg --no-ignore kept; git diff --output=.git/fresh",
+            "rg --no-ignore kept; git diff --output=.git/refs/heads/fresh",
+            "rg --no-ignore kept; git diff --output=.envrc",
+            "rg --no-ignore kept; F=notes.txt; git diff --output=$F",
+            "rg --no-ignore kept; git diff --output=fresh.patch --ext-diff",
+            "rg --no-ignore kept; git show --textconv --output=fresh.patch",
+            "rg --no-ignore kept; git -C .. diff --output=fresh.patch",
+            "rg --no-ignore kept; git -c core.pager=./x log",
+            "rg --no-ignore kept; git -c diff.external=./x diff",
+            "rg --no-ignore kept; GIT_EXTERNAL_DIFF=./x git diff",
+            "rg --no-ignore kept; git config core.fsmonitor ./x; git status",
+            "rg --no-ignore kept; git diff; git reset --hard",
+            "rg --no-ignore kept; git -C .. log",
+        ],
+        &[
+            "rg --no-ignore kept; git status",
+            "rg --no-ignore kept; git log --oneline -n 5",
+            "rg --no-ignore kept; git -c color.ui=always diff",
+            "rg --no-ignore kept; git diff --output=out/new.txt",
+            "rg --no-ignore kept; git diff --output=fresh.patch",
+            "rg --no-ignore kept; git log --output fresh.patch",
+        ],
+    );
+}
+
+/// The name after the `w` flag is a file, whatever letters it holds.
+#[test]
+fn a_sed_script_that_writes_a_new_file_runs_contained() {
+    check(
+        "sed-writes",
+        &[
+            "rg --no-ignore kept | sed -n 's/a/b/w notes.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w ../fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/e'",
+            "rg --no-ignore kept | sed -n 's/a/b/ew fresh.txt'",
+            "rg --no-ignore kept | sed -n 's/a/b/w fresh.txt;e id'",
+            "rg --no-ignore kept | sed -n 's/[/]/w /e'",
+        ],
+        &[
+            "rg --no-ignore kept | sed -n 's/a/b/w out/fresh.txt'",
+            "rg --no-ignore kept | sed -n 's|a|b|gw fresh.txt'",
+            "rg --no-ignore kept | sed -n -e 's/a\\/b/c/w fresh.txt'",
+        ],
+    );
+}

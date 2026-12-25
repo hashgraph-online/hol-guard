@@ -203,11 +203,15 @@ impl Walk<'_> {
             .filter(|(_, word)| matches!(**word, "-exec" | "-execdir" | "-ok" | "-okdir"))
             .map(|(at, _)| at)
             .collect();
-        if actions.is_empty() {
+        if actions.is_empty() && !rest.contains(&JUDGED_APART) {
             return Some(());
         }
+        let follows = rest.iter().any(|word| FIND_FOLLOWS.contains(word));
         for start in folders::find_starts(rest)? {
-            self.resolve(folder, start)?;
+            let start = self.resolve(folder, start)?;
+            if follows && folders::may_hold_a_link(&start) {
+                return None;
+            }
         }
         for at in actions {
             self.launch(until_terminator(&rest[at + 1..]), folder, depth)?;
@@ -314,13 +318,22 @@ const FIND_CHOOSES: &[&str] = &[
     "-type",
 ];
 
+/// The options that make `find` go where a link leads.
+const FIND_FOLLOWS: &[&str] = &["-H", "-L", "-follow"];
+/// Left in a `find` that follows links when its program is written out apart,
+/// so the walk still looks for links below its folders. It chooses every file.
+const JUDGED_APART: &str = "-true";
+
 /// Write the one program that `find` runs in `text` out as a command after it,
 /// when that program only reads and nothing follows it. `None` for a `find` with
 /// any option but these, which choose files below the folders it is given: some
-/// others follow links or take the folders from a file.
+/// others take the folders from a file. One that follows links is marked, and
+/// read only where its folders hold none.
 fn exec_apart(text: &mut [char], rest: &[&str]) -> Option<()> {
     let at = rest.iter().position(|word| *word == "-exec")?;
-    let other = |word: &&str| word.starts_with('-') && !FIND_CHOOSES.contains(word);
+    let other = |word: &&str| {
+        word.starts_with('-') && !FIND_CHOOSES.contains(word) && !FIND_FOLLOWS.contains(word)
+    };
     let (end, inner) = rest[at + 1..].split_last()?;
     if !super::super::super::unread::XARGS_READERS.contains(inner.first()?)
         || !matches!(*end, "+" | ";" | "\\;")
@@ -340,7 +353,14 @@ fn exec_apart(text: &mut [char], rest: &[&str]) -> Option<()> {
     let length = spelled.trim_end().chars().count();
     let place = spelled[..once(" {} ")?].chars().count() + 1;
     text[exec..exec + "-exec".len()].fill(' ');
-    text[exec] = ';';
+    let mut ends = exec;
+    if rest[..at].iter().any(|word| FIND_FOLLOWS.contains(word)) {
+        for letter in JUDGED_APART.chars() {
+            text[ends] = letter;
+            ends += 1;
+        }
+    }
+    text[ends] = ';';
     // Any file under the folders `find` was given, which it names itself.
     text[place] = '.';
     text[place + 1] = ' ';

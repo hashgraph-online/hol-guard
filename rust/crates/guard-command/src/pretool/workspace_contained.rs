@@ -552,6 +552,16 @@ fn extensions_contain(
     model: &CanonicalCommandV1,
     package: bool,
 ) -> bool {
+    extensions_contain_when(result, controls, model, package, keeps_work::keeps_work)
+}
+
+fn extensions_contain_when(
+    result: &PreToolResultV1,
+    controls: &CompiledNativeCommandControls,
+    model: &CanonicalCommandV1,
+    package: bool,
+    keeps_work: fn(&guard_contracts::NativeCommandObservationV1, &CanonicalCommandV1) -> bool,
+) -> bool {
     // Without the loaded extension program there is no risk evidence: keep review.
     let Some(extensions) = result.command_extensions.as_ref() else {
         return false;
@@ -569,7 +579,7 @@ fn extensions_contain(
         && extensions.observations.iter().all(|observation| {
             (observation.uncertainty_reasons.is_empty() || removal::accepted(observation, model))
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
-                    || keeps_work::keeps_work(observation, model))
+                    || keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
                 // A remote listing prints `.git/config` and never dials out,
                 // so the rule's network risk does not apply to it.
