@@ -257,6 +257,7 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
     let starts =
         guard_command::pretool::windows_workspace::cargo_step::builds_start_in_the_sandbox();
     assert_eq!(contained(&verdict), starts, "control: {verdict:?}");
+    assert!(starts || verdict.0 == "review", "control: {verdict:?}");
 }
 
 /// A heredoc probe followed by the standard library test runner is two steps

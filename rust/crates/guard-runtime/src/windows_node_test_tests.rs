@@ -484,11 +484,9 @@ fn node_test_keeps_review_for_other_shapes() {
     }
     // A Node from before the one-process option keeps its review as well.
     let old = tempfile::tempdir().unwrap();
-    fs::write(
-        fake_node(old.path()),
-        vec![b'M'; MINIMUM_RUNTIME_BYTES as usize],
-    )
-    .unwrap();
+    let mut image = b"MZ fixture".to_vec();
+    image.resize(MINIMUM_RUNTIME_BYTES as usize, 0);
+    fs::write(fake_node(old.path()), image).unwrap();
     let response = node_plan_for(&workspace, &app, old.path(), &["node", "--test"]);
     assert!(response.get("value").is_none(), "{response}");
 }

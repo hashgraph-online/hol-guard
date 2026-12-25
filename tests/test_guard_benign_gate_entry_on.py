@@ -150,7 +150,12 @@ def entry_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tupl
         for harness in _CANARY_HARNESSES:
             off = _ask(_shell_case("canary-off", harness, _CANARY), fixture, worker, on=False)
             assert _stopped(*off), f"canary was not reviewed with entry off: {harness} {_answer(*off)}"
-            on = _ask(_shell_case("canary-on", harness, _CANARY), fixture, worker, on=True)
+            # Every row below needs this environment, so one slow answer must not
+            # fail them all. A runtime that does not read the gate never contains it.
+            for _ in range(3):
+                on = _ask(_shell_case("canary-on", harness, _CANARY), fixture, worker, on=True)
+                if _contained(on[0]):
+                    break
             assert _contained(on[0]), f"the runtime did not read the gate as on: {harness} {_answer(*on)}"
         yield fixture, worker
 

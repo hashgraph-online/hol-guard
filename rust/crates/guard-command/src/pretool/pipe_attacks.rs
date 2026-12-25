@@ -132,7 +132,12 @@ fn powershell_code(text: &str) -> Cow<'_, str> {
                     }
                     last = inside;
                 }
-                kept.push(' ');
+                if kept.ends_with(CALLED) {
+                    // The call operator still runs the word after a comment.
+                    while letters.next_if(|space| space.is_whitespace()).is_some() {}
+                } else {
+                    kept.push(' ');
+                }
                 continue;
             }
             (None, '&')

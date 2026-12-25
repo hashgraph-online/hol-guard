@@ -71,6 +71,10 @@ fn may_search_a_root(before: &str) -> bool {
                 rest = match *option {
                     "-h" | "-l" | "-p" => after,
                     "-d" => after.get(1..).unwrap_or_default(),
+                    "--" => {
+                        rest = after;
+                        break;
+                    }
                     other if other.starts_with("-o") && other != "-o" && other != "-ok" => after,
                     _ => break,
                 };
@@ -243,6 +247,7 @@ mod tests {
             r"find . -type d -name __pycache__ -exec rm -rf {} \;",
             r"find . -name build -execdir rm -rf {} \; 2>/dev/null",
             r"find a -exec rm -rf {} \; ; find b -exec rm -rf {} \;",
+            r"find -- build -exec rm -rf {} \;",
         ] {
             assert!(!crate::pretool::removes_a_root(command), "{command}");
         }
@@ -257,6 +262,8 @@ mod tests {
         for command in [
             r"find / -exec rm -rf --no-preserve-root {} \;",
             r"find / -name find -exec rm -rf {} \;",
+            r"find -- /usr -maxdepth 0 -exec rm -rf {} \;",
+            r"find -L -- / -exec rm -rf {} \;",
             r"sudo find -L /usr -type d -exec rm -rf {} \;",
             r#"find "$HOME" -mindepth 1 -exec rm -rf {} \;"#,
             r"find ${HOME} \( -type d -o -type f \) -exec rm -rf {} \;",

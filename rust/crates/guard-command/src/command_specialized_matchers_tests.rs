@@ -494,5 +494,9 @@ fn a_stream_duplication_is_not_an_operand() {
     }
     let escaped = shell("deploy --list 2\\>\\&1");
     let answer = evaluate("zero-operand-flags.v1", config, &escaped);
-    assert_eq!(answer.is_err(), cfg!(windows));
+    if cfg!(windows) {
+        assert!(answer.is_err(), "{answer:?}");
+    } else {
+        assert_eq!(answer, Ok(vec![]));
+    }
 }

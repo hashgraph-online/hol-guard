@@ -712,7 +712,8 @@ fn a_node_test_run_reads_its_files_from_the_private_copy() {
     let app = workspace.join("app");
     std::fs::create_dir_all(&app).unwrap();
     std::fs::write(app.join("a.test.js"), "").unwrap();
-    let outside = directory.path().join("outside.test.js");
+    let elsewhere = tempfile::tempdir().unwrap();
+    let outside = canonical(elsewhere.path()).unwrap().join("outside.test.js");
     std::fs::write(&outside, "").unwrap();
     let text = |path: &Path| path.to_string_lossy().into_owned();
     let node = text(&bin.join("node.exe"));
