@@ -12,6 +12,9 @@ from pathlib import Path
 
 import pytest
 
+# Hold on to the top-level ``ci`` folder. It has no ``__init__.py``, so once a
+# test puts ``scripts`` on the import path, a first import would find ``scripts/ci``.
+import ci  # noqa: F401
 from tests.daemon_control_patching import patch_daemon_global
 from tests.disk_sync import skip_disk_flushes
 from tests.durable_fixture_root import durable_tmp_path  # noqa: F401

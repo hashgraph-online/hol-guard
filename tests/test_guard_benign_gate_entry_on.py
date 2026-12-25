@@ -156,6 +156,7 @@ def entry_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tupl
                 on = _ask(_shell_case("canary-on", harness, _CANARY), fixture, worker, on=True)
                 if _contained(on[0]):
                     break
+                assert _stopped(*on), f"canary ran unreviewed with entry on: {harness} {_answer(*on)}"
             assert _contained(on[0]), f"the runtime did not read the gate as on: {harness} {_answer(*on)}"
         yield fixture, worker
 

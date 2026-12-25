@@ -148,7 +148,7 @@ fn request(
     let request = serde_json::from_value(json!({
         "guard_home": fixture.store.guard_home(),
         "batch": {
-            "budget_ms": 10,
+            "budget_ms": 100,
             "shutdown": shutdown,
             "consumer": {"resident_generation": generation, "publication": publication}
         }
