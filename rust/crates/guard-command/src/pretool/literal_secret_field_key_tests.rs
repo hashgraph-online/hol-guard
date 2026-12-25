@@ -60,6 +60,34 @@ fn a_generated_value_under_a_field_key_is_still_a_secret() {
     }
 }
 
+/// A word taken away leaves its separator, which must not make what stays
+/// read as a path, a member or a name.
+#[test]
+fn a_generated_value_joined_to_a_word_is_still_a_secret() {
+    let mixed = joined(&["q7Zv", "T2kM", "bR9x", "Lw4c"]);
+    for joint in [".", "/", "_", "-", ":", "@", "#", " "] {
+        for value in [
+            format!("workflow{joint}{mixed}"),
+            format!("{mixed}{joint}workflow"),
+            format!("workflow{joint}{mixed}{joint}drafts"),
+            format!("${{row.kind}}{joint}{mixed}"),
+        ] {
+            assert_eq!(
+                looks_random("key", &value),
+                value::looks_random(&value),
+                "{value}"
+            );
+        }
+    }
+    for joint in [".", "-"] {
+        let value = format!("workflow{joint}{mixed}");
+        assert!(
+            holds_literal_secret(&format!("{{ key: \"{value}\" }}\n")),
+            "{value}"
+        );
+    }
+}
+
 /// The part next to a reference is judged as it would be on its own.
 #[test]
 fn a_reference_hides_nothing_beside_it() {

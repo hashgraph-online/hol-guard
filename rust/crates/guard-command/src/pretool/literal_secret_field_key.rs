@@ -186,7 +186,16 @@ const WORDS: [&str; 135] = [
 /// Whether `value`, written next to `name`, looks like a generated secret.
 pub(super) fn looks_random(name: &str, value: &str) -> bool {
     value::looks_random(value)
-        && (!FIELD_KEY.is_match(name) || value::looks_random(&without_labels(value)))
+        && (!FIELD_KEY.is_match(name) || rest_looks_random(&without_labels(value)))
+}
+
+/// Whether what is left of a value, or any part of it, looks generated. The
+/// separators a word leaves behind would make it read as a path or a member.
+fn rest_looks_random(rest: &str) -> bool {
+    let joint = |c: char| !c.is_alphanumeric();
+    value::looks_random(rest)
+        || value::looks_random(rest.trim_matches(joint))
+        || rest.split(joint).any(value::looks_random)
 }
 
 /// `value` without its references and listed words.
