@@ -26,6 +26,8 @@ import { buildExtensionMutation, randomToken } from "./extension-mutation";
 
 export { buildExtensionMutation };
 import type { GuardRuntimeSnapshot } from "../guard-types";
+import { PAGE_READ_LIMIT_MS } from "../page-read";
+import { createAnswerOrder } from "../use-automatic-retry";
 import { useResolvedApprovalGate } from "../use-resolved-approval-gate";
 import { protectionCenterLoadError } from "./copy/protection-copy";
 import { ProtectionAuthorityNotice } from "./components/protection-authority-notice";
@@ -113,17 +115,23 @@ export function ProtectionCenterWorkspace(props: {
   const aliasRedirected = useRef<string | null>(null);
   const overviewKeepAlive = useRef(false);
   const loadInFlightRef = useRef<Promise<EffectiveExtensionControls | null> | null>(null);
+  const loadStartedAtRef = useRef(0);
+  const answerOrderRef = useRef(createAnswerOrder());
   const unsettledRef = useRef(false);
   const catalogRef = useRef<CatalogReadModel | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const localClis = useLocalCliCatalog();
   const startLoad = useCallback((): Promise<EffectiveExtensionControls | null> => {
+    const mayShow = answerOrderRef.current.begin();
+    loadStartedAtRef.current = Date.now();
     const request = (async (): Promise<EffectiveExtensionControls | null> => {
       // Whatever is on screen stays mounted while a read is in flight: loaded data,
       // so an applied change's confirmation toast survives the reload, and the
       // error card, which runs the automatic retries.
       try {
         const { catalog: fresh, effective, consistent } = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
+        // A read that hung and was replaced may still answer after the newer one.
+        if (!mayShow()) return effective;
         // An unchanged catalog keeps its model (and loaded details); effective state always refreshes.
         const previous = catalogRef.current;
         const catalog = reusableCatalogModel(previous, fresh);
@@ -224,8 +232,14 @@ export function ProtectionCenterWorkspace(props: {
     openLocalCliDetail(cliId);
   }, [localClis.load, openLocalCliDetail]);
 
-  const retryLocalClis = useCallback(() => localClis.load(), [localClis.load]);
-  const retryLoad = useCallback(() => load(), [load]);
+  const addingCustom = routeState.route.kind === "add-custom";
+  const localClisMissing = localClis.data === null && localClis.error !== null;
+  const retryLocalClis = useCallback(() => localClis.recover(addingCustom), [addingCustom, localClis.recover]);
+  const retryLoad = useCallback(() => {
+    if (Date.now() - loadStartedAtRef.current >= PAGE_READ_LIMIT_MS) loadInFlightRef.current = null;
+    // One outage fails both reads, so one card brings both back.
+    return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
+  }, [load, localClisMissing, retryLocalClis]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     const request = (async () => {
@@ -479,10 +493,10 @@ export function ProtectionCenterWorkspace(props: {
           onAddCustom={openAddCustom}
         />
       ) : null}
-      {showLocalCli && localClis.error && !localClis.data ? (
+      {(showLocalCli || addingCustom) && localClisMissing && state.kind !== "error" ? (
         <ExtensionsLoadError
           title="Custom extension unavailable"
-          detail={localClis.error}
+          detail={localClis.error ?? ""}
           onRetry={retryLocalClis}
         />
       ) : null}
@@ -494,10 +508,10 @@ export function ProtectionCenterWorkspace(props: {
           {localClis.discoveryNotice}
         </p>
       ) : null}
-      {showLocalCli && !localClis.data && !localClis.error ? (
+      {showLocalCli && !localClis.data && !localClis.error && state.kind === "ready" ? (
         <ExtensionsLoadingState label="Loading custom extension" />
       ) : null}
-      {routeState.route.kind === "add-custom" && state.kind === "ready" ? (
+      {addingCustom && state.kind === "ready" && !localClisMissing ? (
         <AddCustomExtensionWorkspace
           items={localClis.data?.items ?? []}
           revision={localClis.data?.revision ?? 0}

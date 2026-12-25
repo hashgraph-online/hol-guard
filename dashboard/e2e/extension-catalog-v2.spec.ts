@@ -135,3 +135,34 @@ test("Extensions retries by itself when Guard answers with an error", async ({ p
   failing = false;
   await expect(page.getByRole("button", { name: /^Git/ })).toBeVisible({ timeout: 20_000 });
 });
+
+test("Extensions keeps one retry schedule while Guard switches between no answer and an error", async ({ page }) => {
+  test.setTimeout(60_000);
+  let answers = false;
+  await mount(page);
+  await failWhile(page, () => true, (route) => (
+    answers
+      ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "catalog_read_model_unavailable" }) })
+      : route.abort()
+  ));
+  await page.goto(`/extensions?guardDaemon=${DAEMON_ORIGIN}`);
+  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
+  answers = true;
+  await expect(page.getByTestId("extensions-load-countdown")).toBeVisible({ timeout: 10_000 });
+  answers = false;
+  await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 10_000 });
+  // The third failed try is at most 8 seconds away. Starting over would take 14.
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 11_000 });
+});
+
+test("a custom extension page shows one reconnecting panel while Guard is away", async ({ page }) => {
+  let away = true;
+  await mount(page);
+  await failWhile(page, () => away, (route) => route.abort());
+  await page.goto(`/extensions/local-cli/local-cli.sample-tool?guardDaemon=${DAEMON_ORIGIN}`);
+  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toHaveCount(1);
+  await page.waitForTimeout(3_000);
+  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toHaveCount(1);
+  away = false;
+  await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toHaveCount(0, { timeout: 20_000 });
+});

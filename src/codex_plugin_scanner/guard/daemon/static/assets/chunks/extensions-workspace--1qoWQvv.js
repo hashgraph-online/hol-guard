@@ -1,5 +1,5 @@
-import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aK as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aR as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, b$ as isApprovalProofSubmitDisabled, aL as HiMiniXMark, b_ as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aE as HiMiniShieldCheck, dD as HiMiniInformationCircle, c0 as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, a5 as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a9 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cH as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, aa as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, c3 as HiMiniArrowTopRightOnSquare, aO as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard, bg as ApprovalProofModal, em as discoveryFamily, en as fetchExtensionDiscoveryApi, eo as discoveryMeasurementPath, ai as HiMiniArrowRight, ep as featuredWindowLabel, eq as sponsoredCardLabel, c9 as HiMiniClock, er as useProviderPlacements, es as shelfCells, et as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, eu as startCancelableDiscoveryJob, ev as waitForMcpDiscoveryJob, ew as isLocalCliId, cB as guardAwareHref, ex as localCliHref, cl as isGuardDemoMode, ey as fetchPluginUpdatesApi, ez as filterCodexHostApps, eA as connectorWorkspaceItems, eB as customExtensionNeedsReview, eC as profileSetupCommand, eD as customExtensionBadge, bW as HiMiniAdjustmentsHorizontal, eE as extensionDisplayName, eF as catalogRowSecondLine, eG as extensionStateLabel, bX as HiMiniGlobeAlt, eH as HiMiniFunnel, eI as discoveryFailureMessage, eJ as orderCatalogRows, eK as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eL as inFeedSlotIndexes, Y as WorkspacePageHeader, eM as fetchDiscoveryPlacements, eN as refreshCodexHostInventory, eO as CODEX_HOST_FALLBACK, eP as CONFIGURED_CONNECTIONS_FALLBACK, eQ as readExtensionDetailUrlState, eR as parseProtectionRoute, eS as canonicalExtensionId, eT as extensionDetailHref, eU as DEFAULT_EXTENSION_DETAIL_URL_STATE, eV as addCustomExtensionPrefillHref, eW as acknowledgeDegradedExtensionControlAuthority, eX as recoverExtensionControlAuthority, eY as connectorSetupLinkFromSearch, eZ as addCustomExtensionHref, e_ as HiMiniCog6Tooth, e$ as fetchBrowserProtectionApi, f0 as HiMiniLink, f1 as HiMiniShieldExclamation, f2 as HiMiniSignal, f3 as HiMiniStop, f4 as runsAtText, f5 as HiMiniPause, f6 as HiMiniPlay, ag as HiMiniDocumentText, f7 as LoggedActionPanel, e as HiMiniComputerDesktop, f8 as fetchBrowserDriverRestarts, f9 as fetchBrowserDriverUpdates, fa as HiMiniArrowUpCircle, fb as browserConnectPath, c6 as commitDashboardLocation, fc as CONNECT_HARNESSES, fd as HiMiniWindow, aP as HiMiniQuestionMarkCircle, fe as HiMiniUserCircle, dc as HiMiniKey } from "../guard-dashboard.js";
-import { h as EXTENSION_ROW_CLASS, i as EXTENSION_PANEL_CLASS, j as EXTENSION_CHIP_CLASS, k as ExtensionsLoadingState, l as ExtensionsLoadError, m as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, n as useJoinedDiscovery, r as replaceExtensionHistory, o as pushExtensionHistory, q as ExtensionsNotFound, s as BROWSER_SETTINGS_HREF, t as BROWSER_AREA_DENSITIES, v as densityLabel, w as isRecord$2, e as BrowserProtectionApiError, x as text$1, g as browserErrorMessage, y as applyBrowserChange, z as previewQuestion, C as previewBlock, D as previewForget, G as previewRevoke, H as previewDevice, J as previewHistory, K as settledMessage, S as Section, R as RowList, L as Empty, M as Row, N as connectionDriverName, O as protectionLabel, Q as Details, T as askAgain, A as ACTION, U as intentLabel, V as Identifier, W as sessionHeadline, X as profileModeLabel, Y as profileModeDetail, Z as targetLabel, _ as remainingLabel, $ as shortHash, a0 as unlistedToolsReport, a1 as Group, a2 as promptCountText, a3 as SITE_GRANT_SUGGESTION, a4 as siteRowLabel, a5 as hiddenSitesNote, a6 as fetchBrowserArea, a7 as browserHeroSummary, a8 as siteSections, a9 as isBrowserAreaPath, aa as parseIntegrationsRoute, ab as IntegrationsWorkspace } from "./integrations-workspace-DmkJ-DRk.js";
+import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aK as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aR as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, b$ as isApprovalProofSubmitDisabled, aL as HiMiniXMark, b_ as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aE as HiMiniShieldCheck, dD as HiMiniInformationCircle, c0 as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, a5 as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a9 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cH as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, aa as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, c3 as HiMiniArrowTopRightOnSquare, aO as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard, bg as ApprovalProofModal, em as discoveryFamily, en as fetchExtensionDiscoveryApi, eo as discoveryMeasurementPath, ai as HiMiniArrowRight, ep as featuredWindowLabel, eq as sponsoredCardLabel, c9 as HiMiniClock, er as useProviderPlacements, es as shelfCells, et as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, eu as startCancelableDiscoveryJob, ev as waitForMcpDiscoveryJob, ew as isLocalCliId, cB as guardAwareHref, ex as localCliHref, cl as isGuardDemoMode, ey as fetchPluginUpdatesApi, ez as filterCodexHostApps, eA as connectorWorkspaceItems, eB as customExtensionNeedsReview, eC as profileSetupCommand, eD as customExtensionBadge, bW as HiMiniAdjustmentsHorizontal, eE as extensionDisplayName, eF as catalogRowSecondLine, eG as extensionStateLabel, bX as HiMiniGlobeAlt, eH as HiMiniFunnel, eI as discoveryFailureMessage, eJ as orderCatalogRows, eK as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eL as inFeedSlotIndexes, Y as WorkspacePageHeader, eM as fetchDiscoveryPlacements, eN as refreshCodexHostInventory, eO as CODEX_HOST_FALLBACK, eP as CONFIGURED_CONNECTIONS_FALLBACK, eQ as readExtensionDetailUrlState, eR as parseProtectionRoute, eS as createAnswerOrder, eT as canonicalExtensionId, eU as extensionDetailHref, eV as DEFAULT_EXTENSION_DETAIL_URL_STATE, eW as addCustomExtensionPrefillHref, eX as acknowledgeDegradedExtensionControlAuthority, eY as recoverExtensionControlAuthority, eZ as connectorSetupLinkFromSearch, e_ as addCustomExtensionHref, e$ as HiMiniCog6Tooth, f0 as fetchBrowserProtectionApi, f1 as HiMiniLink, f2 as HiMiniShieldExclamation, f3 as HiMiniSignal, f4 as HiMiniStop, f5 as runsAtText, f6 as HiMiniPause, f7 as HiMiniPlay, ag as HiMiniDocumentText, f8 as LoggedActionPanel, e as HiMiniComputerDesktop, f9 as fetchBrowserDriverRestarts, fa as fetchBrowserDriverUpdates, fb as HiMiniArrowUpCircle, fc as browserConnectPath, c6 as commitDashboardLocation, fd as CONNECT_HARNESSES, fe as HiMiniWindow, aP as HiMiniQuestionMarkCircle, ff as HiMiniUserCircle, dc as HiMiniKey, fg as guardIsUnreachable } from "../guard-dashboard.js";
+import { h as PAGE_READ_LIMIT_MS, i as EXTENSION_ROW_CLASS, j as EXTENSION_PANEL_CLASS, k as EXTENSION_CHIP_CLASS, u as usePageRead, l as ExtensionsLoadingState, m as ExtensionsLoadError, n as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, o as useDiscoveryFeed, q as useJoinedDiscovery, r as replaceExtensionHistory, s as pushExtensionHistory, t as ExtensionsNotFound, v as BROWSER_SETTINGS_HREF, w as BROWSER_AREA_DENSITIES, x as densityLabel, y as isRecord$2, e as BrowserProtectionApiError, z as text$1, g as browserErrorMessage, C as applyBrowserChange, D as previewQuestion, G as previewBlock, H as previewForget, J as previewRevoke, K as previewDevice, L as previewHistory, M as settledMessage, S as Section, R as RowList, N as Empty, O as Row, Q as connectionDriverName, T as protectionLabel, U as Details, V as askAgain, A as ACTION, W as intentLabel, X as Identifier, Y as sessionHeadline, Z as profileModeLabel, _ as profileModeDetail, $ as targetLabel, a0 as remainingLabel, a1 as shortHash, a2 as unlistedToolsReport, a3 as Group, a4 as promptCountText, a5 as SITE_GRANT_SUGGESTION, a6 as siteRowLabel, a7 as hiddenSitesNote, a8 as browserHeroSummary, a9 as siteSections, aa as fetchBrowserArea, ab as isBrowserAreaPath, ac as parseIntegrationsRoute, ad as IntegrationsWorkspace } from "./integrations-workspace-tUYpEv_D.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -256,9 +256,17 @@ async function loadV2() {
       const key = `${extensionId}|${summary.content_revision ?? ""}`;
       let pending = details.get(key);
       if (!pending) {
-        pending = v2Detail(extensionId, index.snapshot_id);
-        details.set(key, pending);
-        pending.catch(() => details.delete(key));
+        const read = v2Detail(extensionId, index.snapshot_id);
+        pending = read;
+        details.set(key, read);
+        const forget = () => {
+          if (details.get(key) === read) details.delete(key);
+        };
+        const hung = setTimeout(forget, PAGE_READ_LIMIT_MS);
+        read.then(() => clearTimeout(hung), () => {
+          clearTimeout(hung);
+          forget();
+        });
       }
       return pending;
     },
@@ -5004,6 +5012,18 @@ function useLocalCliCatalog() {
       }
     }
   }, []);
+  const recovery = reactExports.useRef(null);
+  const recover = reactExports.useCallback((discoverTools) => {
+    const underWay = recovery.current;
+    if (underWay !== null && Date.now() - underWay.startedAt < PAGE_READ_LIMIT_MS) return underWay.done;
+    const entry = { startedAt: Date.now(), done: discoverTools ? discover() : load() };
+    recovery.current = entry;
+    const release = () => {
+      if (recovery.current === entry) recovery.current = null;
+    };
+    void entry.done.then(release, release);
+    return entry.done;
+  }, [discover, load]);
   reactExports.useEffect(() => {
     void load();
   }, [load]);
@@ -5019,7 +5039,7 @@ function useLocalCliCatalog() {
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [data, discovering, load]);
-  return { data, error, discoveryNotice, load, discover, discovering, catalogReady };
+  return { data, error, discoveryNotice, load, discover, recover, discovering, catalogReady };
 }
 function AddCustomExtensionButton(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("button", { type: "button", onClick: props.onClick, className: "inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 px-4 text-sm font-semibold text-brand-dark", children: [
@@ -6421,30 +6441,24 @@ function CatalogExtensionDetail(props) {
   const { readModel, summary, ...detailProps } = props;
   const key = `${readModel.catalog_digest}|${summary.extension_id}|${summary.content_revision ?? ""}`;
   const [state, setState] = reactExports.useState({ kind: "loading", key });
-  const [attempt, setAttempt] = reactExports.useState(0);
-  reactExports.useEffect(() => {
-    let cancelled = false;
-    setState((current) => current.kind === "error" && current.key === key ? current : { kind: "loading", key });
-    readModel.detail(summary.extension_id).then(
-      (extension) => {
-        if (!cancelled) setState({ kind: "ready", key, extension });
-      },
-      (error) => {
-        if (cancelled) return;
-        const stale2 = error instanceof ExtensionControlApiError && error.code === CATALOG_SNAPSHOT_EXPIRED;
-        setState({ kind: "error", key, stale: stale2, message: error instanceof Error ? error.message : "Extension details are unavailable" });
-      }
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [attempt, key, readModel, summary.extension_id]);
+  const extensionId = summary.extension_id;
+  const read = reactExports.useCallback(() => readModel.detail(extensionId), [extensionId, key, readModel]);
+  const showLoading = () => setState((current) => current.kind === "error" && current.key === key ? current : { kind: "loading", key });
+  const { again } = usePageRead(read, showLoading, (answer2) => {
+    if ("value" in answer2) {
+      setState({ kind: "ready", key, extension: answer2.value });
+      return;
+    }
+    const { error } = answer2;
+    const stale2 = error instanceof ExtensionControlApiError && error.code === CATALOG_SNAPSHOT_EXPIRED;
+    setState({ kind: "error", key, stale: stale2, message: error instanceof Error ? error.message : "Extension details are unavailable" });
+  });
   const { onRefresh } = detailProps;
   const stale = state.kind === "error" && state.stale;
   const retry = reactExports.useCallback(async () => {
     if (stale) await onRefresh();
-    setAttempt((value) => value + 1);
-  }, [onRefresh, stale]);
+    await again();
+  }, [again, onRefresh, stale]);
   if (state.key !== key || state.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading extension" });
   if (state.kind === "error") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Extension details unavailable", detail: state.message, onRetry: retry });
@@ -9990,14 +10004,19 @@ function ProtectionCenterWorkspace(props) {
   const aliasRedirected = reactExports.useRef(null);
   const overviewKeepAlive = reactExports.useRef(false);
   const loadInFlightRef = reactExports.useRef(null);
+  const loadStartedAtRef = reactExports.useRef(0);
+  const answerOrderRef = reactExports.useRef(createAnswerOrder());
   const unsettledRef = reactExports.useRef(false);
   const catalogRef = reactExports.useRef(null);
   const refreshInFlightRef = reactExports.useRef(null);
   const localClis = useLocalCliCatalog();
   const startLoad = reactExports.useCallback(() => {
+    const mayShow = answerOrderRef.current.begin();
+    loadStartedAtRef.current = Date.now();
     const request2 = (async () => {
       try {
         const { catalog: fresh, effective, consistent } = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
+        if (!mayShow()) return effective;
         const previous = catalogRef.current;
         const catalog = reusableCatalogModel(previous, fresh);
         catalogRef.current = catalog;
@@ -10086,8 +10105,13 @@ function ProtectionCenterWorkspace(props) {
     void localClis.load();
     openLocalCliDetail(cliId);
   }, [localClis.load, openLocalCliDetail]);
-  const retryLocalClis = reactExports.useCallback(() => localClis.load(), [localClis.load]);
-  const retryLoad = reactExports.useCallback(() => load(), [load]);
+  const addingCustom = routeState.route.kind === "add-custom";
+  const localClisMissing = localClis.data === null && localClis.error !== null;
+  const retryLocalClis = reactExports.useCallback(() => localClis.recover(addingCustom), [addingCustom, localClis.recover]);
+  const retryLoad = reactExports.useCallback(() => {
+    if (Date.now() - loadStartedAtRef.current >= PAGE_READ_LIMIT_MS) loadInFlightRef.current = null;
+    return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
+  }, [load, localClisMissing, retryLocalClis]);
   const refreshProtection = reactExports.useCallback(() => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     const request2 = (async () => {
@@ -10304,18 +10328,18 @@ function ProtectionCenterWorkspace(props) {
         onAddCustom: openAddCustom
       }
     ) : null,
-    showLocalCli && localClis.error && !localClis.data ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+    (showLocalCli || addingCustom) && localClisMissing && state.kind !== "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
       ExtensionsLoadError,
       {
         title: "Custom extension unavailable",
-        detail: localClis.error,
+        detail: localClis.error ?? "",
         onRetry: retryLocalClis
       }
     ) : null,
     showLocalCli && localClis.error && localClis.data ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mb-3 text-sm font-medium text-rose-800", children: localClis.error }) : null,
     (showLocalCli || routeState.route.kind === "add-custom") && localClis.discoveryNotice && localClis.data ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "mb-3 rounded-xl border border-brand-blue/20 bg-brand-blue/5 p-3 text-sm text-brand-dark", children: localClis.discoveryNotice }) : null,
-    showLocalCli && !localClis.data && !localClis.error ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading custom extension" }) : null,
-    routeState.route.kind === "add-custom" && state.kind === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+    showLocalCli && !localClis.data && !localClis.error && state.kind === "ready" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading custom extension" }) : null,
+    addingCustom && state.kind === "ready" && !localClisMissing ? /* @__PURE__ */ jsxRuntimeExports.jsx(
       AddCustomExtensionWorkspace,
       {
         items: localClis.data?.items ?? [],
@@ -11490,22 +11514,21 @@ function SitesSection(props) {
 }
 function BrowserAreaWorkspace() {
   const [load, setLoad] = reactExports.useState({ kind: "loading" });
-  const [attempt, setAttempt] = reactExports.useState(0);
   const [density, setDensity] = reactExports.useState("simple");
-  const reload = reactExports.useCallback(() => setAttempt((value) => value + 1), []);
+  const showLoading = reactExports.useCallback(() => setLoad({ kind: "loading" }), []);
+  const { fresh, again } = usePageRead(fetchBrowserArea, showLoading, (answer2) => setLoad(
+    "value" in answer2 ? { kind: "ready", data: answer2.value } : {
+      kind: "error",
+      code: answer2.error instanceof BrowserProtectionApiError ? answer2.error.code : "browser_request_failed",
+      unreachable: answer2.error instanceof Error && guardIsUnreachable(answer2.error.message)
+    }
+  ));
+  const reload = reactExports.useCallback(() => {
+    void fresh();
+  }, [fresh]);
   const change = useBrowserChange(reload);
   const asks = useAskAgain(reload);
   const strip = useLiveStrip(reload);
-  reactExports.useEffect(() => {
-    let live = true;
-    fetchBrowserArea().then(
-      (data) => live && setLoad({ kind: "ready", data }),
-      (error) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" })
-    );
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
   const { start } = change;
   const onChange = reactExports.useCallback((request2) => void start(request2), [start]);
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full space-y-6", "data-testid": "browser-area-workspace", children: [
@@ -11531,7 +11554,7 @@ function BrowserAreaWorkspace() {
     /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserChangePanel, { change }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(AskAgainStatus, { announcement: asks.announcement }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(LiveStripSection, { state: strip, busy: change.busy, onChange }),
-    load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, onRetry: reload }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    load.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading browser protection" }) : load.kind === "error" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not load browser protection", detail: browserErrorMessage(load.code), reference: load.code, unreachable: load.unreachable, onRetry: again }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserHero, { summary: browserHeroSummary(load.data) }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex justify-end", children: /* @__PURE__ */ jsxRuntimeExports.jsx(DensityControl, { density, onSelect: setDensity }) }),
       /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-10", children: [

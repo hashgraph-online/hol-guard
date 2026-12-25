@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState, type ComponentProps } from "react";
+import { useCallback, useState, type ComponentProps } from "react";
 
 import { CATALOG_SNAPSHOT_EXPIRED, type CatalogReadModel } from "../extension-catalog-v2";
 import { ExtensionControlApiError, type ExtensionCatalogItem, type ExtensionCatalogSummary } from "../extension-controls-api";
+import { usePageRead } from "../page-read";
 import { ProtectionModuleDetail } from "./protection-module-detail";
 import { ExtensionsLoadError, ExtensionsLoadingState } from "./protection-workspace-states";
 
@@ -21,29 +22,29 @@ export function CatalogExtensionDetail(props: Omit<ComponentProps<typeof Protect
   const { readModel, summary, ...detailProps } = props;
   const key = `${readModel.catalog_digest}|${summary.extension_id}|${summary.content_revision ?? ""}`;
   const [state, setState] = useState<DetailState>({ kind: "loading", key });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
-    // The error card runs the automatic retries, so it stays up while its own retry reads.
-    setState((current) => (current.kind === "error" && current.key === key ? current : { kind: "loading", key }));
-    readModel.detail(summary.extension_id).then(
-      (extension) => { if (!cancelled) setState({ kind: "ready", key, extension }); },
-      (error: unknown) => {
-        if (cancelled) return;
-        const stale = error instanceof ExtensionControlApiError && error.code === CATALOG_SNAPSHOT_EXPIRED;
-        setState({ kind: "error", key, stale, message: error instanceof Error ? error.message : "Extension details are unavailable" });
-      },
-    );
-    return () => { cancelled = true; };
-  }, [attempt, key, readModel, summary.extension_id]);
+  const extensionId = summary.extension_id;
+  // `key` names what is read, so a new content revision reads again.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const read = useCallback(() => readModel.detail(extensionId), [extensionId, key, readModel]);
+  // The error card runs the automatic retries, so it stays up while its own retry reads.
+  const showLoading = () => setState((current) => (current.kind === "error" && current.key === key ? current : { kind: "loading", key }));
+  const { again } = usePageRead(read, showLoading, (answer) => {
+    if ("value" in answer) {
+      setState({ kind: "ready", key, extension: answer.value });
+      return;
+    }
+    const { error } = answer;
+    const stale = error instanceof ExtensionControlApiError && error.code === CATALOG_SNAPSHOT_EXPIRED;
+    setState({ kind: "error", key, stale, message: error instanceof Error ? error.message : "Extension details are unavailable" });
+  });
   const { onRefresh } = detailProps;
   const stale = state.kind === "error" && state.stale;
   // A replaced catalog snapshot needs a fresh index before the detail read. An
   // unchanged digest keeps the same read model, so the read is retried as well.
   const retry = useCallback(async () => {
     if (stale) await onRefresh();
-    setAttempt((value) => value + 1);
-  }, [onRefresh, stale]);
+    await again();
+  }, [again, onRefresh, stale]);
 
   if (state.key !== key || state.kind === "loading") return <ExtensionsLoadingState label="Loading extension" />;
   if (state.kind === "error") {

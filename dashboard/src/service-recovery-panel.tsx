@@ -14,7 +14,7 @@ import {
   type RecoveryHandoffResult,
   type RecoveryInstallMode,
 } from "./service-recovery";
-import { RETRIES_BEFORE_HELP, useAutomaticRetry } from "./use-automatic-retry";
+import { RETRIES_BEFORE_HELP, retryStatus, useAutomaticRetry, type AutomaticRetry } from "./use-automatic-retry";
 
 export type ServiceRecoveryPanelProps = {
   bridge?: unknown;
@@ -28,6 +28,8 @@ export type ServiceRecoveryPanelProps = {
   onOpenRecovery?: () => RecoveryHandoffResult | void | Promise<RecoveryHandoffResult | void>;
   /** Tries to reach Guard again; receives how many tries have already failed. */
   onRetryConnection?: (failedTries: number) => void | Promise<void>;
+  /** Retries the parent already runs, for a page that also shows other errors. Replaces `onRetryConnection`. */
+  retry?: AutomaticRetry;
 };
 
 function fallbackMessage(capability: Extract<RecoveryCapabilityState, { kind: "fallback" }>): string {
@@ -44,11 +46,6 @@ function handoffFailureMessage(result: Exclude<RecoveryHandoffResult, { kind: "o
   if (result.kind === "failed") return result.message;
   if (result.capability.kind === "fallback") return fallbackMessage(result.capability);
   return "The trusted Recovery view is unavailable. Use the local recovery steps below.";
-}
-
-function retryStatus(trying: boolean, secondsLeft: number): string {
-  if (trying || secondsLeft <= 0) return "Trying now…";
-  return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
 }
 
 /**
@@ -68,14 +65,15 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
       : resolveRecoveryInstructions(capability.installMode),
     [inDesktopWindow, capability.installMode],
   );
-  const retry = useAutomaticRetry(props.onRetryConnection);
+  const ownRetry = useAutomaticRetry(props.retry === undefined ? props.onRetryConnection : undefined);
+  const retry = props.retry ?? ownRetry;
   const [stepsChoice, setStepsChoice] = useState<boolean | null>(null);
   const [opening, setOpening] = useState(false);
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
 
-  const automatic = props.onRetryConnection !== undefined;
+  const automatic = props.retry !== undefined || props.onRetryConnection !== undefined;
   const needsHelp = !automatic || retry.failedTries >= (props.triesBeforeHelp ?? RETRIES_BEFORE_HELP);
   const native = capability.kind === "native";
   const stepsOpen = stepsChoice ?? (handoffError !== null || (needsHelp && !native));
