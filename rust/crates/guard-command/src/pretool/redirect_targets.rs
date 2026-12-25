@@ -85,6 +85,12 @@ pub(super) fn files_in_made_folders(
         })
 }
 
+#[cfg(any(windows, target_os = "macos"))]
+fn private_temporary_target(target: &str, context: PathContext<'_>) -> bool {
+    crate::pretool::chain_temporary::temporary_file_target(target, context.home_dir, context.cwd)
+        || crate::pretool::safe_writes::temporary_directories::new_temporary_file(target, context)
+}
+
 pub(super) fn safe_output_target(target: &str, context: PathContext<'_>) -> bool {
     // NTFS reads any later colon as a stream name, and `C:name` is relative
     // to that drive's own directory. The only colon a Windows target may
@@ -167,16 +173,10 @@ pub(super) fn safe_output_target(target: &str, context: PathContext<'_>) -> bool
                 .strip_prefix(base)
                 .is_ok_and(|rest| no_symlink_components(base, rest));
         }
-        // Git Bash's `/tmp` is the profile's `AppData\Local\Temp`, which an
-        // agent may also spell as a drive path. The temporary file proof
-        // locates that folder from the canonical home and refuses links,
-        // hidden parts and credential-shaped names.
-        #[cfg(windows)]
-        if crate::pretool::chain_temporary::temporary_file_target(
-            target,
-            context.home_dir,
-            context.cwd,
-        ) {
+        // Git Bash's `/tmp` and a Mac's `$TMPDIR` are the user's own folders
+        // elsewhere. The proofs refuse links, hidden and credential names.
+        #[cfg(any(windows, target_os = "macos"))]
+        if private_temporary_target(target, context) {
             return true;
         }
         if let Some(cwd) = cwd.filter(|cwd| path.starts_with(cwd)) {

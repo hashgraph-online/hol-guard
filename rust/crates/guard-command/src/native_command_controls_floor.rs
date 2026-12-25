@@ -128,13 +128,18 @@ pub(super) fn explain_expired_deadline(result: &mut PreToolResultV1, deadline: O
 /// the hook retries it there and the agent is told to run the command again
 /// rather than wait on an approval. Only a plain review changes; a stronger
 /// floor, or a review with a reason of its own, keeps its answer.
+///
+/// A search tool's review is the same when the walk that would have settled it
+/// stopped on the clock. One whose target is itself sensitive needs no walk,
+/// and keeps the reason that says so.
 pub(crate) fn explain_expired_proof(result: &mut PreToolResultV1, probe_budget_spent: bool) {
-    let plain_review = matches!(
-        result.reason_code.as_str(),
+    let plain_review = match result.reason_code.as_str() {
         "native_command_extension_review"
-            | "native_command_review_required"
-            | "native_command_redirect_write_review"
-    );
+        | "native_command_review_required"
+        | "native_command_redirect_write_review" => true,
+        "native_file_read_review" => !result.action.sensitive_target,
+        _ => false,
+    };
     explain_timed_out_review(result, plain_review && probe_budget_spent);
 }
 

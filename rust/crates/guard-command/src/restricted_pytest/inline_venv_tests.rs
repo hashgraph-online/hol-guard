@@ -128,3 +128,28 @@ fn a_system_interpreter_does_not_see_the_environment() {
         "{plan} {error}"
     );
 }
+
+/// The project's own launcher may link straight to the tool behind the
+/// `/usr/bin` shim. A link of the caller's own on the way there can be
+/// repointed after the check, and a launcher outside the project needs its
+/// environment approved, so neither is taken for that tool.
+#[cfg(target_os = "macos")]
+#[test]
+fn only_the_projects_own_link_reaches_the_developer_tool() {
+    let Some(tool) = developer_shim::forwarded_tool(Path::new("/usr/bin/python3")) else {
+        eprintln!("skipping: no sealed developer directory");
+        return;
+    };
+    let project = project("guard-inline-venv-link", &tool);
+    let outside = fixture("guard-inline-venv-outside");
+    let approved = |link: &Path| {
+        executables::executable_symlink_chain_is_approved(link, &project.0, None, &tool)
+    };
+    assert!(approved(&project.0.join(".venv/bin/python3")));
+    let hop = outside.0.join("python3");
+    symlink(&tool, &hop).unwrap();
+    assert!(!approved(&hop));
+    let through = project.0.join("python3");
+    symlink(&hop, &through).unwrap();
+    assert!(!approved(&through));
+}

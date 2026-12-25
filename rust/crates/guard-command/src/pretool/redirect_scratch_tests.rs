@@ -401,3 +401,53 @@ fn a_new_temporary_folder_gets_the_answers_a_present_one_gets() {
     let _ = std::fs::remove_dir_all(&run);
     assert!(allowed.is_empty(), "{allowed:#?}");
 }
+
+/// A Mac's `$TMPDIR` is private to its user, unlike `/tmp`. A plain new file
+/// there is a bounded write. A folder others may write in, a link, a hidden
+/// file and a credential-shaped name keep their review.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_file_in_the_private_mac_temporary_folder_is_a_bounded_write() {
+    let base = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    if !base.starts_with("/private/var/folders") {
+        return;
+    }
+    let scratch = base.join(format!("guard-redirect-own-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    std::fs::create_dir_all(scratch.join("open")).unwrap();
+    let everyone = std::fs::Permissions::from_mode(0o777);
+    std::fs::set_permissions(scratch.join("open"), everyone).unwrap();
+    std::os::unix::fs::symlink("/etc", scratch.join("link")).unwrap();
+    std::os::unix::fs::symlink("/etc/hosts", scratch.join("notes.txt")).unwrap();
+    let workspace = Workspace::new("mac-own");
+    let place = scratch.display();
+    for harness in HARNESSES {
+        for quiet in [
+            format!("echo hi > {place}/out.txt"),
+            format!("mkdir -p {place}/new && echo hi > {place}/new/out.txt"),
+        ] {
+            let (action, reason) = workspace.action(harness, &quiet);
+            assert_eq!(action, "allow", "{harness}: {quiet} {reason}");
+        }
+        for asks in [
+            format!("ln -s /etc {place}/new && echo hi > {place}/new/out.txt"),
+            format!("cp -R sub {place}/new && echo hi > {place}/new/out.txt"),
+            format!("mkdir -p {place}/link/new && echo hi > {place}/link/new/out.txt"),
+        ] {
+            let (action, reason) = workspace.action(harness, &asks);
+            assert_ne!(action, "allow", "{harness}: {asks} {reason}");
+        }
+        for file in [
+            "open/out.txt",
+            "link/out.txt",
+            "notes.txt",
+            ".zshrc",
+            "id_ed25519",
+        ] {
+            let command = format!("echo hi > {place}/{file}");
+            let (action, reason) = workspace.action(harness, &command);
+            assert_ne!(action, "allow", "{harness}: {command} {reason}");
+        }
+    }
+    std::fs::remove_dir_all(&scratch).unwrap();
+}

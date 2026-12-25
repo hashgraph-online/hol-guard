@@ -207,9 +207,11 @@ pub(super) fn approved_user_python_runtime(path: &Path) -> bool {
 /// Links inside an approved external venv's `bin` are part of its launcher.
 /// A venv made from a `/usr/bin` shim links to the tool the shim forwards to,
 /// so a hop spelled inside the sealed developer directory is accepted only once
-/// `venv::external_root` has approved that venv and its image. Without that
-/// approval the link is refused here: the path check alone would accept it,
-/// because the launcher canonicalizes into the developer directory.
+/// `venv::external_root` has approved that venv and its image, or for a link
+/// spelled inside the workspace, which is the project's own venv and reaches
+/// the same sealed tool `/usr/bin/python3` does. Any other link is refused
+/// here: the path check alone would accept it, because the launcher
+/// canonicalizes into the developer directory.
 pub(super) fn executable_symlink_chain_is_approved(
     path: &Path,
     workspace: &Path,
@@ -217,6 +219,7 @@ pub(super) fn executable_symlink_chain_is_approved(
     executable: &Path,
 ) -> bool {
     let mut current = path_absolute(path);
+    let developer_link = venv_root.is_some() || path_is_within_lexically(&current, workspace);
     for _depth in 0..16 {
         let expansion = match first_symlink_expansion(&current) {
             Some(expansion) => expansion,
@@ -232,10 +235,9 @@ pub(super) fn executable_symlink_chain_is_approved(
                 .iter()
                 .any(|root| path_absolute(&current).starts_with(root))
             && !approved_user_python_runtime(&current)
-            && !venv_root.is_some_and(|root| {
-                venv::in_launcher(&current, root, executable)
-                    || super::developer_shim::is_in_developer_dir_lexically(&current)
-            })
+            && !venv_root.is_some_and(|root| venv::in_launcher(&current, root, executable))
+            && !(developer_link
+                && super::developer_shim::is_in_developer_dir_lexically(&current))
         {
             return false;
         }
