@@ -129,6 +129,17 @@ def _fresh_alpha_tag_answers() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _offline_core_build_lookup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Leave Core build availability unknown, so no test asks GitHub about it."""
+    from codex_plugin_scanner.guard.cli import update_desktop_core_published as published
+
+    published.forget_core_build_answers()
+    monkeypatch.setattr(published, "lookup_core_build", lambda _url, _policy, *, deadline: None)
+    yield
+    published.forget_core_build_answers()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_verified_runtime_copy() -> Iterator[None]:
     """Start each test without the process's reused runtime copy."""
     from codex_plugin_scanner.guard.extension_builder import native_executable_root
