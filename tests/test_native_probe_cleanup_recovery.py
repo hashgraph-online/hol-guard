@@ -68,7 +68,7 @@ def test_extension_probe_retries_transient_cleanup_errors(
 
     assert extension_probe.close_native_residents_with_retry(tmp_path)
     assert attempts == [1.0, 1.0, 1.0]
-    assert clock[0] == 2 * extension_probe._NATIVE_CLEANUP_RETRY_INTERVAL
+    assert clock[0] == 2 * extension_probe.NATIVE_RESIDENT_CLEANUP_RETRY_INTERVAL_SECONDS
 
 
 def test_extension_probe_returns_false_after_repeated_cleanup_errors(
