@@ -4,6 +4,10 @@
 
 use crate::shell_structure::ShellCommandSubstitution;
 
+#[path = "chain_literals_assigned_label.rs"]
+mod label;
+pub(super) use label::{printed_text, stored_by_joined_option};
+
 /// Whether the expansion at `start` begins a word of its own after a
 /// `printf` whose earlier words are all complete literals, so the value is
 /// never part of the format. A quote still open before it
@@ -201,6 +205,17 @@ const RUNS_NEXT: [&str; 17] = [
 /// `job=$(gh run view --jq '.jobs[0].id'); gh run view --job "$job"`, which
 /// cannot leave anything open after it.
 fn opens_arithmetic(chars: &[char], spans: &[ShellCommandSubstitution], end: usize) -> bool {
+    opens_unless(chars, spans, end, |_, _| false)
+}
+
+/// [`opens_arithmetic`], leaving out each character `literal` knows to open
+/// nothing from its place and the character ahead of it.
+fn opens_unless(
+    chars: &[char],
+    spans: &[ShellCommandSubstitution],
+    end: usize,
+    literal: impl Fn(usize, Option<char>) -> bool,
+) -> bool {
     let earlier = &chars[..end];
     let closed = |at: usize| {
         spans
@@ -212,6 +227,9 @@ fn opens_arithmetic(chars: &[char], spans: &[ShellCommandSubstitution], end: usi
             return false;
         }
         let previous = at.checked_sub(1).map(|at| earlier[at]);
+        if literal(at, previous) {
+            return false;
+        }
         match character {
             '(' => previous == Some('('),
             '[' => {

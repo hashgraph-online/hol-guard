@@ -185,6 +185,9 @@ fn inline_span(
     let substitution = format!("$({})", assignment.body);
     let begins = command_begins(masked, spans);
     let literal = single_quoted(masked, spans);
+    if word::stored_by_joined_option(chars, &assignment.name) {
+        return None;
+    }
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     let mut last_inlined = assignment.value_end;
     for at in occurrences(chars, &assignment.name) {
@@ -204,6 +207,8 @@ fn inline_span(
         if at == assignment.name_start
             || own_word
             || quoted_escape(masked, spans, at)
+            // `echo "n=$n"` prints the name beside the value.
+            || word::printed_text(chars, spans, begins[at], at)
             || (at > assignment.value_end && word::plain(chars, spans, begins[at], at))
             || rebound.is_some_and(|start| at >= start)
         {
