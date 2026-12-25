@@ -3,7 +3,8 @@
 //! (`windows_node_build`).
 //!
 //! The resident plans `python <script>` / `python -c` launches for an
-//! interpreter installed under a trusted install root, `node <script>` /
+//! interpreter installed under a trusted install root or copied from a
+//! complete install of the user's own (`windows_readonly_python`), `node <script>` /
 //! `node -e` launches for an installed Node.js runtime, and the
 //! `contained-readonly-windows` entry runs the plan inside the LPAC snapshot
 //! runner: a credential-filtered copy of the workspace, private HOME/TEMP, no
@@ -65,32 +66,16 @@ pub(crate) fn canonical(path: &Path) -> Option<PathBuf> {
     })
 }
 
-pub(crate) fn trusted_executable(path: &Path) -> Result<PathBuf, RestrictedPytestError> {
-    let executable = canonical(path)
-        .filter(|path| path.is_file())
-        .ok_or_else(|| error(UNAVAILABLE, "The Python interpreter could not be resolved."))?;
-    let trusted = guard_runtime_windows_process::trusted_install_roots()
-        .iter()
-        .filter_map(|root| canonical(root))
-        .any(|root| executable.starts_with(root));
-    if !trusted {
-        return Err(error(
-            UNAVAILABLE,
-            "Protected evaluation on Windows requires a Python installed for all users.",
-        ));
-    }
-    Ok(executable)
-}
-
 /// The first `PATH` match, as the shell would run it; a later trusted match
 /// is never substituted for an untrusted first one.
 pub(crate) fn resolve_executable(
     name: &str,
     search_path: &str,
+    workspace: &Path,
 ) -> Result<PathBuf, RestrictedPytestError> {
     let candidate = Path::new(name);
     if candidate.is_absolute() {
-        return trusted_executable(candidate);
+        return python::interpreter(candidate, workspace);
     }
     if candidate.components().count() != 1 {
         return Err(error(
@@ -99,7 +84,7 @@ pub(crate) fn resolve_executable(
         ));
     }
     match locate(name, search_path) {
-        Some(path) => trusted_executable(&path),
+        Some(path) => python::interpreter(&path, workspace),
         None => Err(error(
             UNAVAILABLE,
             "The Python interpreter could not be resolved.",
@@ -116,7 +101,7 @@ fn locate(name: &str, search_path: &str) -> Option<PathBuf> {
     // The shell skips a directory without `python3`, such as a virtualenv's
     // Scripts, so the whole PATH is searched for the exact name first.
     first_on_path(&names, search_path).or_else(|| {
-        // All-users installs ship only `python.exe`; it stands in for a
+        // Installs ship only `python.exe`; it stands in for a
         // missing `python3`, and PATH order still decides which one.
         name.eq_ignore_ascii_case("python3")
             .then(|| first_on_path(&["python.exe".to_owned()], search_path))
@@ -258,7 +243,7 @@ fn plan_inline(input: &Value) -> Result<Value, RestrictedPytestError> {
     let executable = if node {
         resolve_node(&argv[0], search_path)?
     } else {
-        resolve_executable(&argv[0], search_path)?
+        resolve_executable(&argv[0], search_path, &workspace)?
     };
     let runtime = std::env::current_exe()
         .ok()
@@ -325,6 +310,8 @@ struct Launch {
     /// A workspace-contained go launch: the Go root copied beside the
     /// snapshot, and the environment the run starts with.
     go: Option<go::GoLaunch>,
+    /// A per-user Python, copied beside the snapshot and started there.
+    python: Option<python::PythonLaunch>,
 }
 
 /// The staged dependencies and published outputs of a node build launch.
@@ -470,17 +457,20 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             python_path: None,
             cargo: None,
             go: None,
+            python: None,
         });
     }
     if !build {
         if !python_name(executable) {
             return Err(invalid());
         }
+        let executable = python::interpreter(Path::new(executable), &workspace)?;
         return Ok(Launch {
+            python: python::PythonLaunch::of(&executable, &workspace, rest, None)?,
             workspace,
             cwd,
             timeout: Duration::from_secs(timeout),
-            executable: trusted_executable(Path::new(executable))?,
+            executable,
             arguments: rest.iter().map(OsString::from).collect(),
             node: false,
             build: None,
@@ -494,14 +484,16 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
             go: None,
         });
     }
-    // A workspace-contained Python run: an all-users interpreter on the
-    // private copy, with nothing to stage, whose changes are copied back.
+    // A workspace-contained Python run: the interpreter on the private copy of
+    // the workspace, whose changes are copied back.
     if workspace_writes && python_name(executable) {
+        let executable = python::interpreter(Path::new(executable), &workspace)?;
         return Ok(Launch {
+            python: python::PythonLaunch::of(&executable, &workspace, rest, None)?,
             workspace,
             cwd,
             timeout: Duration::from_secs(timeout),
-            executable: trusted_executable(Path::new(executable))?,
+            executable,
             arguments: rest.iter().map(OsString::from).collect(),
             node: false,
             build: Some(NodeBuild {
@@ -601,12 +593,14 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
         python_path: None,
         cargo: None,
         go: None,
+        python: None,
     })
 }
 
 fn environment(
     executable: &Path,
     node: bool,
+    copied: bool,
     binaries: Option<&Path>,
 ) -> Vec<(OsString, OsString)> {
     let mut environment: Vec<(OsString, OsString)> = INHERITED_ENVIRONMENT
@@ -619,6 +613,7 @@ fn environment(
     // run's own directory instead of to the executable.
     let mut path = match binaries {
         Some(binaries) => vec![binaries.to_path_buf()],
+        None if copied => vec![PathBuf::from(guard_contained_process::PYTHON_FOLDER)],
         None => vec![executable.parent().unwrap_or(executable).to_path_buf()],
     };
     if let Some(root) = std::env::var_os("SystemRoot") {
@@ -815,6 +810,7 @@ fn capture(
         (None, None) => environment(
             &launch.executable,
             launch.node,
+            launch.python.is_some(),
             launch.environment_binaries.as_deref(),
         ),
     };
@@ -868,6 +864,25 @@ fn capture(
                 max_bytes: MAX_DEPENDENCY_BYTES,
             }
         }),
+    };
+    let withhold_python = launch.python.as_ref().map(|python| {
+        let unneeded = python::withheld(python.packages);
+        let credentials = dependency_withheld(&patterns);
+        move |relative: &Path| unneeded(relative) || credentials(relative)
+    });
+    let staged_python = match (&launch.python, &withhold_python) {
+        (Some(python), Some(withhold)) => {
+            python.still_installed()?;
+            Some(guard_contained_process::StagedPython {
+                source: &python.root,
+                program: Path::new(python::PROGRAM),
+                environment: launch.environment.as_deref(),
+                withhold,
+                max_entries: MAX_ENTRIES,
+                max_bytes: MAX_BYTES,
+            })
+        }
+        _ => None,
     };
     // Inline Python that starts Git reads the repository from a copy of its
     // state, with a configuration holding only how Git reads the working tree.
@@ -925,8 +940,8 @@ fn capture(
                     refuse_withheld,
                 },
             ),
-            // A workspace Python run starts the all-users interpreter, which
-            // needs the libraries installed beside it.
+            // A workspace Python run starts an interpreter that needs the
+            // libraries installed beside it.
             executable_in_place: !launch.node,
         });
     // Only the box layer can drop a run that the preload ended.
@@ -951,6 +966,7 @@ fn capture(
         build,
         stage_executable: launch.node,
         staged_environment: outside,
+        python: staged_python,
         git_metadata,
         winsock: winsock(&launch.executable),
         node_preload: preload.map(|text| guard_contained_process::NodePreload { text, refused }),
@@ -981,7 +997,11 @@ fn launch(arguments: &[String]) -> Result<i32, RestrictedPytestError> {
         ));
         return Ok(124);
     }
-    Ok(output.exit_code.unwrap_or(1))
+    let status = output.exit_code.unwrap_or(1);
+    if let Some(note) = launch.python.as_ref().and_then(|p| p.failure_note(status)) {
+        crate::runtime_output::stderr_line(format_args!("{note}"));
+    }
+    Ok(status)
 }
 
 /// Entry point for `hol-guard-runtime contained-readonly-windows`.
@@ -1012,6 +1032,8 @@ pub(crate) mod go;
 mod import_folder;
 #[path = "windows_readonly_pytest.rs"]
 mod pytest;
+#[path = "windows_readonly_python.rs"]
+pub(crate) mod python;
 
 #[cfg(test)]
 #[path = "windows_readonly_tests.rs"]

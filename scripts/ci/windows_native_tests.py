@@ -89,6 +89,10 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ),
                 # Workspace box: one copy for the whole list, one copy-back, undo.
                 ("windows_box", "--nocapture"),
+                # A per-user Python started from a private copy.
+                ("windows_readonly::python", "--nocapture"),
+                # A hook program that is missing, damaged or stopped still stops the call.
+                ("claude_hook_fail_closed", "--nocapture"),
             ),
         ),
     ),
@@ -105,6 +109,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ("browser_launch_gate_rows", "portable_command_source_fixtures"),
                 # Review kept where the container cannot start.
                 ("pretool_windows_container_probe", "--nocapture"),
+                # A complete per-user Python is contained; a look-alike keeps its review.
+                ("pretool_windows_user_python_base", "--nocapture"),
                 # An unproven list enters the box whole, or keeps its review.
                 ("pretool_windows_contained_entry", "--nocapture"),
                 # Absolute paths the box layer cannot move.

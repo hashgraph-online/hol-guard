@@ -247,6 +247,12 @@ def _escaped_bracket_search(calls: Calls, commands: tuple[str, ...], read: Reade
     )
 
 
+def _tests_run_through_a_setting(calls: Calls, commands: tuple[str, ...], read: Reader) -> bool:
+    # `tail` succeeds after a failed run; each run must print the summary of the suite.
+    texts = [read(call) or "" for call in calls]
+    return len(texts) == len(commands) and all("5 passed in 0.12s" in text for text in texts)
+
+
 PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     "omp-native-scratch-shell-script-outside-the-project": _scratch_shell_listing,
     "omp-native-print-macos-packed-members": _packed_member_reads,
@@ -267,4 +273,5 @@ PRINTED_OUTPUT_CHECKS: dict[str, Check] = {
     SKILL_FOLDER_READ_CASE: _skill_folder_reads,
     "omp-native-scratch-script-reads-the-data-it-is-handed": _scratch_script_counts,
     "omp-native-grep-escaped-bracket-pattern-clearance": _escaped_bracket_search,
+    "omp-native-shell-tests-run-through-a-setting": _tests_run_through_a_setting,
 }

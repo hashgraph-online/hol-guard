@@ -82,6 +82,9 @@ pub struct ReadonlySnapshotRun<'a> {
     /// A virtual environment outside the workspace that the run imports from,
     /// copied beside the snapshot as `environment` (`STAGED_ENVIRONMENT`).
     pub staged_environment: Option<StagedEnvironment<'a>>,
+    /// A per-user Python the run starts from a copy beside the snapshot,
+    /// instead of `executable`.
+    pub python: Option<StagedPython<'a>>,
     /// Repository metadata copied into the snapshot's `.git`, so that Git
     /// started by the run reads the repository's state. `None` leaves `.git`
     /// out, as the workspace copy always does.
@@ -164,10 +167,10 @@ pub struct BuildRun<'a> {
     /// snapshot is copied back afterwards, through `publish_changes`, not only
     /// the declared outputs.
     pub workspace_writes: Option<super::publish_changes::WorkspaceWrites>,
-    /// Run the executable where it is installed instead of a private copy of
-    /// its image: an all-users interpreter the container can already read,
-    /// whose libraries sit beside it. A copy of the image alone could not
-    /// load them.
+    /// Do not copy the executable's image alone: an all-users interpreter the
+    /// container can already read runs where it is installed, and a per-user
+    /// one is copied with the libraries beside it (`python`). A copy of the
+    /// image alone could not load them.
     pub executable_in_place: bool,
 }
 
@@ -323,10 +326,20 @@ pub fn run_readonly_snapshot_noted(
             },
             &mut Budget::default(),
         )?;
+        if run.python.is_some() {
+            python::rehome(&target, staging.path())?;
+        }
         grant_snapshot(&container, &target)?;
         if let Some(program) = environment.executable {
             bound_fs::relative_components(program)?;
             executable = target.join(program);
+        }
+    }
+    if let Some(installed) = &run.python {
+        executable = python::stage(installed, staging.path(), &container)?;
+        if let Some(environment) = installed.environment {
+            bound_fs::relative_components(environment)?;
+            python::rehome(&snapshot.join(environment), staging.path())?;
         }
     }
     if run.stage_executable
@@ -377,8 +390,11 @@ pub fn run_readonly_snapshot_noted(
     let mut caller_environment = run.environment.to_vec();
     anchor_folders(
         &mut caller_environment,
-        &staging.path().join(STAGED_ENVIRONMENT),
-        &temp,
+        &[
+            (ENVIRONMENT_FOLDER, &staging.path().join(STAGED_ENVIRONMENT)),
+            (PYTHON_FOLDER, &python::folder(staging.path())),
+            (TEMPORARY_FOLDER, &temp),
+        ],
     );
     let mut environment = private_environment(&caller_environment, &home, &temp);
     // Git looks for a repository in every folder above the run's directory.
@@ -693,17 +709,16 @@ fn private_environment(
 /// text Windows keeps, so a value that is not valid Unicode still gets its
 /// markers filled and keeps every other unit as it was, and one pass over the
 /// caller's text never rescans what it has just written.
-fn anchor_folders(environment: &mut [(OsString, OsString)], staged: &Path, temp: &Path) {
-    let markers: [(Vec<u16>, Vec<u16>); 2] = [
-        (
-            ENVIRONMENT_FOLDER.encode_utf16().collect(),
-            staged.as_os_str().encode_wide().collect(),
-        ),
-        (
-            TEMPORARY_FOLDER.encode_utf16().collect(),
-            temp.as_os_str().encode_wide().collect(),
-        ),
-    ];
+fn anchor_folders(environment: &mut [(OsString, OsString)], folders: &[(&str, &Path)]) {
+    let markers: Vec<(Vec<u16>, Vec<u16>)> = folders
+        .iter()
+        .map(|(marker, folder)| {
+            (
+                marker.encode_utf16().collect(),
+                folder.as_os_str().encode_wide().collect(),
+            )
+        })
+        .collect();
     for (_, value) in environment.iter_mut() {
         let wide: Vec<u16> = value.encode_wide().collect();
         let mut anchored = Vec::with_capacity(wide.len());
@@ -742,6 +757,9 @@ mod git;
 #[cfg(test)]
 #[path = "readonly_git_tests.rs"]
 mod git_tests;
+#[path = "readonly_python.rs"]
+mod python;
+pub use python::{StagedPython, PYTHON_FOLDER};
 #[cfg(test)]
 #[path = "readonly_tests.rs"]
 mod tests;

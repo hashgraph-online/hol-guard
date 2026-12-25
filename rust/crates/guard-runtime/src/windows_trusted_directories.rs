@@ -172,6 +172,19 @@ pub(crate) fn windows_powershell() -> Option<String> {
     system_executable(&SystemDirectories, &parts)
 }
 
+/// `cmd.exe` in the trusted System32, which runs the guard around Claude
+/// Code's hook.
+#[cfg(windows)]
+pub(crate) fn command_prompt() -> Option<String> {
+    system_executable(&SystemDirectories, &["cmd.exe".to_owned()])
+}
+
+/// `PING.EXE` in the trusted System32, the one way that guard has to wait.
+#[cfg(windows)]
+pub(crate) fn ping() -> Option<String> {
+    system_executable(&SystemDirectories, &["PING.EXE".to_owned()])
+}
+
 fn is_separator(character: char) -> bool {
     character == '\\' || character == '/'
 }

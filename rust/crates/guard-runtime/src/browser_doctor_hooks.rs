@@ -21,7 +21,9 @@ const MAX_HOOK_FILE_BYTES: u64 = 4 * 1024 * 1024;
 
 /// What stands between the driver's calls and Guard.
 #[derive(Debug, PartialEq)]
-enum Gap {
+pub(crate) enum Gap {
+    /// The hooks could not be checked, which proves nothing.
+    Unknown,
     /// No handler of Guard's covers the driver's tools on this event.
     Event(&'static str),
     /// The settings in this file turn the tool's hooks off.
@@ -55,6 +57,13 @@ fn hook_files(environment: &Environment, harness: &str) -> Vec<PathBuf> {
         "cursor" => vec![environment.home.join(".cursor").join("hooks.json")],
         _ => Vec::new(),
     }
+}
+
+/// Whether the AI tool has a settings folder here, so it is one the person uses.
+pub(crate) fn settings_here(environment: &Environment, harness: &str) -> bool {
+    hook_files(environment, harness)
+        .iter()
+        .any(|path| path.parent().is_some_and(Path::is_dir))
 }
 
 /// The settings in `path`; `None` when the file is missing, too large or does
@@ -91,12 +100,79 @@ fn off_switch(harness: &str, settings: &PyVal) -> Option<&'static str> {
     }
 }
 
+/// The settings an organization puts above the person's own, with where they are.
+fn managed_settings(environment: &Environment) -> Option<(PathBuf, PyVal)> {
+    // Tests must not read the policy of the machine they run on.
+    #[cfg(test)]
+    let path = PathBuf::from(
+        environment
+            .variables
+            .get("HOL_GUARD_TEST_CLAUDE_MANAGED_SETTINGS")?,
+    );
+    #[cfg(not(test))]
+    let path = if cfg!(windows) {
+        let folder = environment.variables.get("ProgramFiles");
+        let folder = folder.filter(|value| !value.is_empty());
+        PathBuf::from(folder.map_or("C:\\Program Files", String::as_str))
+            .join("ClaudeCode")
+            .join("managed-settings.json")
+    } else if cfg!(target_os = "macos") {
+        PathBuf::from("/Library/Application Support/ClaudeCode/managed-settings.json")
+    } else {
+        PathBuf::from("/etc/claude-code/managed-settings.json")
+    };
+    let settings = read(&path)?;
+    Some((path, settings))
+}
+
+/// The hook settings the AI tool runs, and the switch that keeps the others from running.
+fn active_settings(
+    environment: &Environment,
+    harness: &str,
+) -> (Vec<(PathBuf, PyVal)>, Option<Gap>) {
+    let mut settings: Vec<(PathBuf, PyVal)> = hook_files(environment, harness)
+        .into_iter()
+        .filter_map(|path| read(&path).map(|settings| (path, settings)))
+        .collect();
+    let switched = settings.iter().find_map(|(path, settings)| {
+        off_switch(harness, settings).map(|switch| Gap::Off(path.clone(), switch))
+    });
+    let managed = (harness == "claude-code")
+        .then(|| managed_settings(environment))
+        .flatten();
+    let Some((path, managed)) = managed else {
+        if switched.is_some() {
+            settings.clear();
+        }
+        return (settings, switched);
+    };
+    let set = |name: &str| match managed.get(name) {
+        Some(PyVal::Bool(value)) => Some(*value),
+        _ => None,
+    };
+    if set("disableAllHooks") == Some(true) {
+        return (Vec::new(), Some(Gap::Off(path, "disableAllHooks")));
+    }
+    // The person's own switch stops their own hooks, never the organization's, and an
+    // organization that sets it to off decides for them.
+    let off = if set("allowManagedHooksOnly") == Some(true) {
+        Some(Gap::Off(path.clone(), "allowManagedHooksOnly"))
+    } else {
+        switched.filter(|_| set("disableAllHooks").is_none())
+    };
+    if off.is_some() {
+        settings.clear();
+    }
+    settings.push((path, managed));
+    (settings, off)
+}
+
 /// The names the AI tool gives the driver's tools, every one its profile lists. A matcher that
 /// names only some of them leaves the rest unreviewed.
-fn tool_names(driver: &Driver, server: &str) -> Vec<String> {
+pub(crate) fn tool_names(driver: &str, server: &str) -> Vec<String> {
     first_party_browser_drivers()
         .iter()
-        .filter(|profile| profile.id == driver.id)
+        .filter(|profile| profile.id == driver)
         .flat_map(|profile| profile.tools.keys())
         .map(|tool| format!("mcp__{server}__{tool}"))
         .collect()
@@ -206,26 +282,10 @@ fn group_reach(harness: &str, group: &PyVal, off: &[&str]) -> Reach {
     }
 }
 
-/// The first thing that keeps the driver's calls from Guard, when there is one.
-fn gap(
-    environment: &Environment,
-    harness: &str,
-    driver: &Driver,
-    servers: &[String],
-) -> Option<Gap> {
-    let settings: Vec<(PathBuf, PyVal)> = hook_files(environment, harness)
-        .into_iter()
-        .filter_map(|path| read(&path).map(|settings| (path, settings)))
-        .collect();
-    for (path, settings) in &settings {
-        if let Some(switch) = off_switch(harness, settings) {
-            return Some(Gap::Off(path.clone(), switch));
-        }
-    }
-    let tools: Vec<String> = servers
-        .iter()
-        .flat_map(|server| tool_names(driver, server))
-        .collect();
+/// The first thing that keeps the calls of `tools` from Guard, when there is one. `tools` are the
+/// names the AI tool gives them.
+pub(crate) fn gap(environment: &Environment, harness: &str, tools: &[String]) -> Option<Gap> {
+    let (settings, off) = active_settings(environment, harness);
     // The AI tool runs every group that matches, so groups that each take some of the tools
     // cover them together.
     let covered = |event: &str| {
@@ -257,7 +317,7 @@ fn gap(
     events(harness)
         .iter()
         .find(|event| !covered(event))
-        .map(|event| Gap::Event(event))
+        .map(|event| off.unwrap_or(Gap::Event(event)))
 }
 
 /// Whether Guard's hooks see the calls of `driver`, connected as `servers`.
@@ -268,10 +328,19 @@ pub(super) fn check(
     servers: &[String],
 ) -> Check {
     let tool = label(harness);
-    match gap(environment, harness, driver, servers) {
+    let tools: Vec<String> = servers
+        .iter()
+        .flat_map(|server| tool_names(driver.id, server))
+        .collect();
+    match gap(environment, harness, &tools) {
         None => pass(
             "hooks",
             format!("Guard's hooks are installed in {tool}, so it reviews the driver's tool calls."),
+        ),
+        Some(Gap::Unknown) => fail(
+            "hooks",
+            format!("Guard could not check its hooks in {tool}."),
+            format!("Run `hol-guard install {harness}`."),
         ),
         Some(Gap::Event(event)) => fail(
             "hooks",

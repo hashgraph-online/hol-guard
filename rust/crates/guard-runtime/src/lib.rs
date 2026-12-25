@@ -165,6 +165,7 @@ mod browser_relay_cover;
 mod browser_relay_decider;
 mod browser_relay_download;
 mod browser_report_prompt_command;
+mod browser_route_status;
 mod browser_routes;
 mod browser_secrets;
 mod browser_secrets_cli;
@@ -182,6 +183,8 @@ mod browser_unlisted_tools;
 mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
+#[cfg(test)]
+mod browser_work_mix_tests;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
@@ -1630,6 +1633,8 @@ mod verified_read_execute_op;
 mod verified_read_lines;
 #[cfg(windows)]
 mod windows_box;
+#[cfg(all(test, windows))]
+mod windows_box_activation_tests;
 #[cfg(windows)]
 mod windows_node_build;
 #[cfg(windows)]

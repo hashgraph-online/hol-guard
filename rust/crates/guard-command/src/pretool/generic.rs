@@ -1769,8 +1769,9 @@ fn evaluate_envelope(
                     | "native_node_test_readonly_containment_required"
             )
         ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
-            // The AppContainer runs only a Program Files Python; a virtual
-            // environment of a per-user one keeps its review.
+            // The AppContainer runs a Program Files Python, or a copy of a
+            // complete per-user one; a virtual environment of any other base
+            // keeps its review.
             && !(contained_test_reason == Some("native_pytest_readonly_containment_required")
                 && command_model.is_some_and(|model| {
                     super::windows_pytest_base::base_outside_program_files(

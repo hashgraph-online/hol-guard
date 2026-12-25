@@ -18,7 +18,7 @@ pub(super) fn intercept(record: &Record) -> bool {
     let (call, acted) = match record {
         Record::Blocked(call) | Record::Refused(call) => (call, false),
         Record::Acted(call) => (call, true),
-        Record::Used(_) | Record::Barrier(_) => return false,
+        Record::Used(_) | Record::Answered(_) | Record::Barrier(_) => return false,
     };
     let observer = OBSERVER.with(|slot| {
         let matches = slot

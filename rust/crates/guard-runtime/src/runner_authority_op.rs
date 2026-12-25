@@ -65,8 +65,8 @@ use super::runner_authority_signature as signature;
 use super::zcode_detect;
 use super::zcode_hook_surface;
 use super::{
-    cloud_receipt_payload as receipt, cloud_request_snapshot as snapshot,
-    cloud_sync_privacy as privacy,
+    browser_route_status as route_status, cloud_receipt_payload as receipt,
+    cloud_request_snapshot as snapshot, cloud_sync_privacy as privacy,
 };
 use super::{runner_authority_detector as detector, runner_authority_evaluation as evaluation};
 use super::{
@@ -414,6 +414,7 @@ fn evaluate(request: &RunnerAuthorityRequestV1) -> KindResult {
         }
         // The usage meter keeps how far it read each record in that home.
         "context_usage" => crate::context_usage_meter::dispatch(&request.args, &request.guard_home),
+        "browser_route_status" => route_status::dispatch(&request.args, &request.guard_home),
         // The Codex config switches take the Codex install lock as that home's owner.
         "codex_config" => crate::codex_config_switch::dispatch(&request.args, &request.guard_home),
         // The detector debug trace is written under that home.

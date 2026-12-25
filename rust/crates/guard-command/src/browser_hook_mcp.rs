@@ -19,6 +19,7 @@
 //! A call this module cannot read, or whose server is not a browser server,
 //! keeps the ordinary MCP review.
 
+use crate::browser_batch::{browser_batch_parts, browser_batch_unread, BrowserBatchPart};
 use crate::browser_first_party_drivers::first_party_delegates_task;
 use crate::browser_mcp_intent::{browser_risk_facts, is_browser_server};
 use crate::mcp_tool_policy::{loopback_dev_quiet_artifact, routine_browser, GUARD_ORIGIN};
@@ -39,6 +40,26 @@ pub struct HookBrowserMcpCall {
 }
 
 impl HookBrowserMcpCall {
+    /// The steps of a batched call, each as a call of its own. Empty for any other call and for a
+    /// batch Guard cannot read in full ([`Self::batch_unread`]).
+    pub fn batch_parts(&self) -> Vec<BrowserBatchPart> {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .and_then(|(server, tool)| browser_batch_parts(server, tool, &self.arguments))
+            .unwrap_or_default()
+    }
+
+    /// Whether this call is a batch with steps Guard could not read.
+    pub fn batch_unread(&self) -> bool {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .is_some_and(|(server, tool)| browser_batch_unread(server, tool, &self.arguments))
+    }
+
     /// Whether this call hands an acting task to the tool's own agent (`Delegate`), by the driver's
     /// table. A hook names no launch, so the driver's default browser decides: one that always
     /// attaches to a shared or remote browser does not count (BPN-T041a).
@@ -255,7 +276,7 @@ pub(crate) fn relayed_launch(command: &str) -> Option<String> {
 /// (`mcp_tool_call_identity_build.rs`): `server:tool`, with the tool as its
 /// command, and its tool identity, so a server registered under a bare name
 /// such as `playwright` is read as the relay and `browser explain` read it.
-fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
+pub(crate) fn named(server: &str, tool: &str) -> BrowserMcpArtifactV1 {
     let mut metadata = Map::new();
     metadata.insert("server_name".to_owned(), Value::String(server.to_owned()));
     metadata.insert("mcp_tool_identity".to_owned(), json!({ "tool_name": tool }));

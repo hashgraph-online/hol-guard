@@ -4,14 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::OnceLock;
 
-use guard_command::browser_action_project::{
-    project_browser_action, BrowserProjection, BrowserProjectionContext,
-};
-use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::{
-    first_party_browser_drivers, first_party_cloud_provider, first_party_server_driver,
+    first_party_cloud_provider, first_party_server_driver,
 };
-use guard_contracts::BrowserVerbV1;
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
@@ -20,7 +15,9 @@ use super::ended;
 use super::grant_uses::Use;
 use super::history::{self, Outcome, Session};
 use super::ledger::{self, Ask};
+use super::routes::{Answer, Renamed};
 use super::strip::{self, Action};
+pub(crate) use super::words::{site, step, verb};
 
 pub(crate) const MCP_ROUTE: &str = "mcp";
 pub(crate) const HOOK_ROUTE: &str = "hook";
@@ -33,11 +30,16 @@ pub(crate) struct Call {
     harness: String,
     route: &'static str,
     browser: String,
+    driver: &'static str,
     pub(crate) site: Option<String>,
     verb: &'static str,
     /// The word the session's history counts this call under.
     step: &'static str,
     digest: String,
+    /// The server the relay sent the call to, when no driver profile names it.
+    pub(super) renamed: Option<Renamed>,
+    /// Whether Guard only watched the call, which proves nothing about its route.
+    watched: bool,
 }
 
 /// How many records may wait to be written. More than that are dropped, never waited for.
@@ -49,6 +51,7 @@ enum Record {
     Blocked(Call),
     Refused(Call),
     Used(Use),
+    Answered(Answer),
     #[cfg(test)]
     Barrier(SyncSender<()>),
 }
@@ -56,6 +59,11 @@ enum Record {
 /// Hands a use of saved grants to the recorder.
 pub(super) fn used_soon(used: Use) {
     record_soon(Record::Used(used));
+}
+
+/// Hands a call Guard answered to the recorder.
+pub(super) fn answered_soon(answer: Answer) {
+    record_soon(Record::Answered(answer));
 }
 
 #[cfg(test)]
@@ -134,6 +142,7 @@ impl Record {
         let guard_home = match &self {
             Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
             Self::Used(used) => &used.guard_home,
+            Self::Answered(answer) => &answer.guard_home,
             #[cfg(test)]
             Self::Barrier(done) => {
                 let _ = done.try_send(());
@@ -167,8 +176,24 @@ impl Record {
             Self::Refused(_) => {}
             Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
             Self::Used(used) => used.write(&write, at)?,
+            Self::Answered(answer) => {
+                if !since(history::device_forgotten_ms(&write), at_ms) {
+                    answer.write(&write, kept, at)?;
+                }
+            }
             #[cfg(test)]
             Self::Barrier(_) => unreachable!("barrier already handled"),
+        }
+        let relayed = match self {
+            Self::Acted(call) => call.relay_answer(false),
+            Self::Blocked(call) | Self::Refused(call) => call.relay_answer(true),
+            _ => None,
+        };
+        if let Some(answer) = relayed {
+            if !since(history::device_forgotten_ms(&write), at_ms) {
+                // A count that fails must not undo what the call left in the session.
+                let _ = answer.write(&write, kept, at);
+            }
         }
         write.commit()
     }
@@ -179,76 +204,6 @@ fn since(forgotten: rusqlite::Result<Option<i64>>, at_ms: i64) -> bool {
     forgotten.map_or(true, |forgotten| {
         forgotten.is_some_and(|reset| at_ms <= reset)
     })
-}
-
-/// The word for the step `intent` takes: the high-stakes step when it takes one, else its class.
-pub(crate) fn verb(intent: &Value) -> &'static str {
-    let named = |key: &str| intent.get(key).and_then(Value::as_str);
-    match named("step_kind") {
-        Some("pay") => return "pay",
-        Some("delete") => return "delete",
-        Some("send") => return "send",
-        Some("sign_in") => return "sign-in",
-        Some("grant_access") => return "grant-access",
-        Some("security_setting") => return "security-setting",
-        Some("install") => return "install",
-        _ => {}
-    }
-    match named("intent") {
-        Some("browser.navigation") => "open",
-        Some("browser.inspect") => "read",
-        Some("browser.interact") => "act",
-        Some("browser.transfer") => "transfer",
-        _ => "control",
-    }
-}
-
-/// The word the history counts `tool` under: what its driver's profile says the call does, or
-/// `verb` for a high-stakes step and for a tool no profile lists.
-pub(crate) fn step(
-    server: Option<&str>,
-    tool: &str,
-    arguments: &Map<String, Value>,
-    verb: &'static str,
-) -> &'static str {
-    if !matches!(verb, "open" | "read" | "act" | "transfer" | "control") {
-        return verb;
-    }
-    let named = BrowserToolCallIdentity {
-        harness_tool_name: tool,
-        mcp_server_name: server,
-        mcp_tool_name: server.is_some().then_some(tool),
-        package: None,
-    };
-    // Cursor's hook names a server by the package its launch runs.
-    let launched = BrowserToolCallIdentity {
-        package: server,
-        ..named
-    };
-    let drivers = first_party_browser_drivers();
-    let matched =
-        match_browser_driver(drivers, &named).or_else(|| match_browser_driver(drivers, &launched));
-    let projected = matched.map(|matched| {
-        project_browser_action(&matched, arguments, &BrowserProjectionContext::default())
-    });
-    let Some(BrowserProjection::Classified(action)) = projected else {
-        return verb;
-    };
-    match action.verb {
-        BrowserVerbV1::Navigate => "open",
-        BrowserVerbV1::Read | BrowserVerbV1::Screenshot | BrowserVerbV1::Scroll => "read",
-        BrowserVerbV1::Click => "click",
-        BrowserVerbV1::Type => "type",
-        BrowserVerbV1::Upload => "upload",
-        BrowserVerbV1::Download => "download",
-        _ => verb,
-    }
-}
-
-/// The site `intent` names, as an origin.
-pub(crate) fn site(intent: &Value) -> Option<String> {
-    let named = |key: &str| intent.get(key).and_then(Value::as_str);
-    guard_browser_relay::targets::origin(named("target_origin").or_else(|| named("target_url"))?)
 }
 
 impl Call {
@@ -282,16 +237,21 @@ impl Call {
             None => named("profile_mode").unwrap_or("unknown").to_owned(),
         };
         let verb = verb(intent);
+        let server = named("mcp_server_name");
+        let driver = super::words::driver_id(server, tool);
         Some(Self {
             guard_home: guard_home.to_owned(),
             key,
             harness: harness.to_owned(),
             route,
             browser,
+            driver,
             site,
             verb,
-            step: step(named("mcp_server_name"), tool, arguments, verb),
+            step: step(server, tool, arguments, verb),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
+            renamed: Renamed::relayed(server, driver),
+            watched: false,
         })
     }
 
@@ -316,6 +276,20 @@ impl Call {
         history::add(connection, self.session(), Outcome::Blocked, now_unix)
     }
 
+    /// The answer the relay gave this call. A call the agent's hook reported is counted once by the
+    /// hook lane itself (`routes::note_hook_answer`).
+    fn relay_answer(&self, held: bool) -> Option<Answer> {
+        (self.route == MCP_ROUTE && !self.watched).then(|| Answer {
+            guard_home: self.guard_home.clone(),
+            harness: self.harness.clone(),
+            driver: self.driver,
+            renamed: self.renamed.clone(),
+            lane: self.route,
+            session: Some(self.key.clone()),
+            held,
+        })
+    }
+
     fn session(&self) -> Session<'_> {
         Session {
             key: &self.key,
@@ -332,6 +306,14 @@ impl Call {
         if let Some(store) = super::open(&self.guard_home) {
             let _ = self.seen(&store.connection, now);
             let _ = self.carded_in(&store.connection, now);
+        }
+    }
+
+    /// Counts the relay's answer to a call that neither ran nor was refused outright. `held` says
+    /// that Guard stopped it and asked nobody. The other answers are counted with their step.
+    pub(crate) fn answered_soon(&self, held: bool) {
+        if let Some(answer) = self.relay_answer(held) {
+            answered_soon(answer);
         }
     }
 
@@ -379,6 +361,14 @@ impl Call {
     /// does not wait for it, and a claim still holding its transaction commits first.
     pub(crate) fn acted_soon(&self) {
         record_soon(Record::Acted(self.clone()));
+    }
+
+    /// `acted_soon` for a step Watch mode let through.
+    pub(crate) fn watched_soon(&self) {
+        record_soon(Record::Acted(Self {
+            watched: true,
+            ..self.clone()
+        }));
     }
 
     pub(crate) fn acted_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {

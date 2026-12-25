@@ -98,7 +98,8 @@ def _ack(
 class _DeterministicClock:
     def __init__(self) -> None:
         self.wall = time.time()
-        self.monotonic = time.monotonic()
+        # A whole second, so adding seconds is exact and no elapsed time comes out 1 ms short.
+        self.monotonic = float(int(time.monotonic()))
 
     def wall_time(self) -> float:
         return self.wall

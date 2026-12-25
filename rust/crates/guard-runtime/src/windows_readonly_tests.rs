@@ -1,6 +1,6 @@
 use super::*;
 
-fn installed_python() -> Option<PathBuf> {
+pub(super) fn installed_python() -> Option<PathBuf> {
     guard_runtime_windows_process::trusted_install_roots()
         .into_iter()
         .filter_map(|root| std::fs::read_dir(root).ok())
@@ -234,13 +234,13 @@ fn python3_falls_back_to_python_exe_in_the_same_directory() {
     std::fs::write(bin.path().join("python.exe"), "").unwrap();
     let search_path = bin.path().to_str().unwrap();
     // The match is found, then rejected only because the directory is untrusted.
-    let error = resolve_executable("python3", search_path).unwrap_err();
+    let error = resolve_executable("python3", search_path, bin.path()).unwrap_err();
     assert!(
         error.message.contains("installed for all users"),
         "{}",
         error.message
     );
-    let error = resolve_executable("node", search_path).unwrap_err();
+    let error = resolve_executable("node", search_path, bin.path()).unwrap_err();
     assert!(
         error.message.contains("could not be resolved"),
         "{}",
@@ -447,7 +447,10 @@ fn a_pytest_run_starts_the_base_install_its_environment_names() {
     .map(str::to_owned)
     .collect();
     let launch = parse(&arguments).unwrap();
-    assert_eq!(launch.executable, trusted_executable(&python).unwrap());
+    assert_eq!(
+        launch.executable,
+        python::interpreter(&python, &workspace).unwrap()
+    );
     assert_eq!(
         launch.environment_interpreter.as_deref(),
         Some(Path::new(r"..\.venv\Scripts\python.exe"))
@@ -792,13 +795,13 @@ fn inline_python_finds_an_installed_git_on_its_path() {
     let git = git_directory(std::env::var_os("PATH").as_deref(), &roots)
         .expect("git.exe must be on PATH under an installed-programs root");
     let python = Path::new(r"C:\Program Files\Python312\python.exe");
-    let path = environment(python, false, None)
+    let path = environment(python, false, false, None)
         .into_iter()
         .find(|(name, _)| name == "PATH")
         .map(|(_, value)| value)
         .unwrap();
     assert!(std::env::split_paths(&path).any(|entry| entry == git));
-    let node = environment(python, true, None)
+    let node = environment(python, true, false, None)
         .into_iter()
         .find(|(name, _)| name == "PATH")
         .map(|(_, value)| value)

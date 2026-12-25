@@ -114,6 +114,7 @@ fn stages_an_outside_environment_beside_the_snapshot() {
             max_entries: 100,
             max_bytes: 1024 * 1024,
         }),
+        python: None,
         git_metadata: None,
         winsock: false,
         node_preload: None,
@@ -149,7 +150,10 @@ fn environment_markers_name_the_staged_folders_once_they_exist() {
         ),
         (OsString::from("PLAIN"), OsString::from("value")),
     ];
-    anchor_folders(&mut environment, staged, temp);
+    anchor_folders(
+        &mut environment,
+        &[(ENVIRONMENT_FOLDER, staged), (TEMPORARY_FOLDER, temp)],
+    );
     let value = |name: &str| {
         environment
             .iter()
@@ -176,7 +180,10 @@ fn environment_markers_are_filled_without_decoding_the_value() {
     wide.push(0xD800);
     wide.extend(format!(";{TEMPORARY_FOLDER}").encode_utf16());
     let mut environment = vec![(OsString::from("PATH"), OsString::from_wide(&wide))];
-    anchor_folders(&mut environment, staged, temp);
+    anchor_folders(
+        &mut environment,
+        &[(ENVIRONMENT_FOLDER, staged), (TEMPORARY_FOLDER, temp)],
+    );
     let mut expected: Vec<u16> = r"C:\stage\environment\bin;".encode_utf16().collect();
     expected.push(0xD800);
     expected.extend(r";C:\{hol-guard-environment}\tmp".encode_utf16());

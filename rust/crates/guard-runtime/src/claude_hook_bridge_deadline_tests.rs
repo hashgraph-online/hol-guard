@@ -54,3 +54,30 @@ fn tool_hook_timeouts_stay_inside_claudes_tool_hook_timeout() {
     assert!(RECOVERY_TIMEOUT <= TOOL_HOOK_DEADLINE);
     assert!(TOOL_DAEMON_IO_TIMEOUT.as_secs_f64() <= 20.0);
 }
+
+/// A daemon that takes the call and never answers is a refusal, given while
+/// Claude Code is still waiting for its hook.
+#[test]
+fn a_daemon_that_never_answers_stops_the_call_before_claude_gives_up() {
+    use crate::claude_hook_bridge_fixture::{home_with_daemon, Exchange};
+
+    let hold = Exchange::Held(CLAUDE_TOOL_HOOK_TIMEOUT, 200, "{}".to_owned());
+    let (home, daemon) = home_with_daemon("claude-stalled", vec![hold]);
+    let nothing = ["/bin/sh", "-c", "cat >/dev/null; exit 1"];
+    let config = serde_json::json!({
+        "state_path": home.state_path.to_str().unwrap(),
+        "fallback_daemon_url": "http://127.0.0.1:9",
+        "query": format!("guard-home={}", home.home_text().replace('/', "%2F")),
+        "fallback_command": nothing,
+        "recovery_command": nothing,
+    })
+    .to_string();
+    let call = br#"{"hook_event_name":"PreToolUse","tool_name":"mcp__Claude_Browser__navigate","tool_input":{"url":"https://shop.example/"}}"#;
+    let started = Instant::now();
+    let answer = hook_response(&config, &mut std::io::Cursor::new(call.to_vec()));
+    let took = started.elapsed();
+    drop(daemon);
+    assert!(took < CLAUDE_TOOL_HOOK_TIMEOUT, "{took:?}");
+    let text = answer.expect("a call that Guard could not check is denied in words");
+    assert!(text.contains(r#""permissionDecision":"deny""#), "{text}");
+}

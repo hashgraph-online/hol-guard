@@ -246,6 +246,7 @@ pub(crate) fn rows(
             "act_sites": act_sites,
             "actions": actions.iter().map(Step::row).collect::<Vec<_>>(),
             "asks": asks.iter().map(Step::row).collect::<Vec<_>>(),
+            "counts": super::routes::Counts::of_session(connection, &live.names)?.row(),
         }));
         if shown.len() == MAX_SHOWN {
             break;

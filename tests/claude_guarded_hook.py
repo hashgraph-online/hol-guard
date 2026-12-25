@@ -19,8 +19,24 @@ def _script() -> str:
 
 
 def installed_argv(event: str, argv: tuple[str, ...], guard_home: Path) -> tuple[str, ...]:
-    """``argv`` as installed for ``event``: only a tool hook gets the shell guard, and none on Windows."""
+    """``argv`` as installed for ``event`` on macOS and Linux: only a tool hook gets the shell guard."""
 
-    if event != "PreToolUse" or os.name == "nt":
+    if event != "PreToolUse":
         return argv
     return ("/bin/sh", "-c", _script(), "hol-guard-hook", str(guard_home / "daemon-state.json"), *argv)
+
+
+def assert_installed(event: str, installed: tuple[str, ...], argv: tuple[str, ...], guard_home: Path) -> None:
+    """Check that ``installed`` runs ``argv`` under the guard ``event`` gets on this platform.
+
+    ``cmd.exe`` runs the guard on Windows, with the settings spelled so that it cannot act on them.
+    """
+
+    if os.name != "nt" or event != "PreToolUse":
+        assert installed == installed_argv(event, argv, guard_home)
+        return
+    assert Path(installed[0]).name.lower() == "cmd.exe"
+    at = installed.index(argv[1])
+    assert installed[at - 1 : at + 2] == argv[:3]
+    assert json.loads(installed[at + 2]) == json.loads(argv[3])
+    assert installed[-4:] == ("&", "exit", "2", ")")

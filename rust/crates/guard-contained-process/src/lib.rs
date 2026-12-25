@@ -410,8 +410,8 @@ pub use windows::publish_changes::WorkspaceWrites;
 #[cfg(windows)]
 pub use windows::readonly::{
     run_readonly_snapshot, run_readonly_snapshot_noted, BuildRun, GitMetadata, NodePreload,
-    ReadonlySnapshotRun, StagedEnvironment, ENVIRONMENT_FOLDER, REFUSAL_FILE, STAGED_ENVIRONMENT,
-    TEMPORARY_FOLDER,
+    ReadonlySnapshotRun, StagedEnvironment, StagedPython, ENVIRONMENT_FOLDER, PYTHON_FOLDER,
+    REFUSAL_FILE, STAGED_ENVIRONMENT, TEMPORARY_FOLDER,
 };
 #[cfg(windows)]
 pub use windows::withheld_left::WITHHELD_LEFT;

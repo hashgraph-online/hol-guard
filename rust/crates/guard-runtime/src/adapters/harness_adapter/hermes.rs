@@ -21,7 +21,7 @@ use crate::pyjson::PyVal;
 
 pub(super) const HARNESS: &str = "hermes";
 pub(super) const HOOK_HOST_TIMEOUT_SECONDS: i64 = 5;
-const HOOK_INTERNAL_TIMEOUT_SECONDS: u64 = 3;
+pub(super) const HOOK_INTERNAL_TIMEOUT_SECONDS: u64 = 3;
 const MANAGED_LABEL: &str = "Hermes managed";
 const LAUNCH_REVIEW_ONLY: &str = "launch-review only";
 

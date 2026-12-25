@@ -24,7 +24,7 @@
 //! The bytes that do run are the repository's own, but so is every
 //! `conftest.py` pytest imports: the container, not the provenance of the
 //! interpreter, is what bounds this profile. The environment still has to
-//! record an all-users Python install as its base, which keeps a run that
+//! record a complete Python installation as its base, which keeps a run that
 //! cannot name a real interpreter out of the profile altogether.
 use guard_command::restricted_command::{normalized_command, RestrictedPytestError};
 use serde_json::{json, Value};
@@ -119,13 +119,16 @@ fn environment_root(launcher: &Path) -> Option<PathBuf> {
     binaries.parent().map(Path::to_path_buf)
 }
 
-/// The all-users install a `pyvenv.cfg` records as the environment's base.
+/// The installation a `pyvenv.cfg` records as the environment's base.
 ///
 /// The container runs this install, not the environment's own `python.exe`,
 /// which on Windows is a launcher that would start it as a child process. An
-/// environment that cannot name an install the machine made for every user is
-/// not a shape this profile contains, and it keeps its review.
-pub(crate) fn base_interpreter(environment: &Path) -> Result<PathBuf, RestrictedPytestError> {
+/// environment that names neither an all-users install nor a complete one of
+/// the user's own is no shape this profile contains, and it keeps its review.
+pub(crate) fn base_interpreter(
+    environment: &Path,
+    workspace: &Path,
+) -> Result<PathBuf, RestrictedPytestError> {
     let configuration = environment.join("pyvenv.cfg");
     let unreadable = || {
         unavailable("Contained pytest on Windows runs from a virtual environment; this directory has no readable `pyvenv.cfg`.")
@@ -142,9 +145,8 @@ pub(crate) fn base_interpreter(environment: &Path) -> Result<PathBuf, Restricted
         .find(|(key, _)| key.trim().eq_ignore_ascii_case("home"))
         .map(|(_, value)| PathBuf::from(value.trim()))
         .ok_or_else(unreadable)?;
-    // `home` names the directory the base interpreter lives in; an all-users
-    // install ships `python.exe` there under a trusted install root.
-    crate::windows_readonly::trusted_executable(&home.join("python.exe"))
+    // `home` names the directory the base interpreter lives in.
+    crate::windows_readonly::python::interpreter(&home.join("python.exe"), workspace)
 }
 
 /// The environment's own interpreter, as a path relative to the environment.
@@ -404,7 +406,7 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
             "Contained pytest on Windows runs a virtual environment's own launcher; this command names none.",
         )
     })?;
-    base_interpreter(&environment)?;
+    base_interpreter(&environment, &workspace)?;
     let interpreter = environment_interpreter(&environment)?;
     if imports_outside_itself(&environment) {
         return Err(unavailable(

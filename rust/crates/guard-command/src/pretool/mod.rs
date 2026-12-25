@@ -102,6 +102,8 @@ mod shared_packages;
 mod venv_links;
 #[doc(hidden)]
 pub mod windows_container;
+#[doc(hidden)]
+pub mod windows_user_python;
 pub mod windows_workspace;
 #[cfg(unix)]
 pub(crate) use contained_wrapper_plan::leading_cd_target;
