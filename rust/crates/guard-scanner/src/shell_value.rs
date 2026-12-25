@@ -287,15 +287,28 @@ fn text_letters(word: &str, formats: bool) -> usize {
 
 /// The words of a command, each with whether any of it was quoted, and an empty
 /// word where one command ends. A nested substitution inside a quote is read as
-/// part of its word.
+/// part of its word. `$'…'` may spell any text with escapes, so one that is more
+/// than a separator such as `$'\t'` leaves nothing to read.
 fn words(command: &str) -> Option<Vec<(String, bool)>> {
     let mut words = Vec::new();
     let (mut word, mut quoted, mut quote) = (String::new(), false, None);
-    for character in command.chars() {
+    for (at, character) in command.char_indices() {
         match quote {
             Some(open) if character == open => quote = None,
             Some(_) => word.push(character),
             None if matches!(character, '"' | '\'') => {
+                // The dollar sign belongs to the quote, not to the text.
+                if word.ends_with('$') {
+                    word.pop();
+                    let text = &command[at + 1..];
+                    if character == '\''
+                        && !["\\t'", "\\n'", "\\r'", "\\0'"]
+                            .iter()
+                            .any(|separator| text.starts_with(separator))
+                    {
+                        return None;
+                    }
+                }
                 quote = Some(character);
                 quoted = true;
             }
