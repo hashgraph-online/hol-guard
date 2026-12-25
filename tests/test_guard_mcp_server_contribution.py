@@ -1319,7 +1319,11 @@ def test_dockside_device_local_grant_takes_precedence(tmp_path: Path) -> None:
     )
     store.replace_local_cli_commands(
         cli_identity.cli_id,
-        (LocalCliCommand("rn_type_text", "rn_type_text", "Type text"),),
+        (
+            LocalCliCommand(
+                command_id="rn_type_text", name="rn_type_text", usage="rn_type_text", description="Type text"
+            ),
+        ),
     )
     store.upsert_local_cli_grant(
         identity=cli_identity,
