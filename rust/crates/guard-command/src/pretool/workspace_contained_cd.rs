@@ -5,6 +5,7 @@
 //! nothing the checks did not see. Such a fresh directory may also be the
 //! value of a variable that later programs read.
 
+use crate::pretool::directory_targets::quoted_brackets::literal_brackets;
 use crate::pretool::generic::chain_literals::inert::temp_cd;
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Path, PathBuf};
@@ -26,7 +27,7 @@ pub(super) fn below(target: &str, workspace: &Path) -> bool {
     !target.is_empty()
         && !target.starts_with(['~', '-'])
         && !target.contains('$')
-        && !rewritten_before_cd(target)
+        && !rewritten_before_cd(target, false)
         && path
             .components()
             .all(|component| !matches!(component, std::path::Component::ParentDir))
@@ -184,13 +185,14 @@ pub(super) fn bounded(target: &str, workspace: &Path, temp_fixed: bool) -> bool 
 /// and so follows the return as precisely as the move. It is admitted only
 /// beside `cwd::moves_stay_inside`, whose own proof is that the move lands
 /// inside the workspace, so what this reading adds over [`below`] is the
-/// parent step that proof already covers.
-pub(super) fn walked(target: &str) -> bool {
+/// parent step that proof already covers, and a quoted bracket, whose name
+/// may be a link the spelling alone says nothing about.
+pub(super) fn walked(target: &str, segment: &CommandSegmentV1) -> bool {
     target == "-"
         || (!target.is_empty()
             && !target.contains('$')
             && !target.starts_with(['~', '-', '+'])
-            && !rewritten_before_cd(target))
+            && !rewritten_before_cd(target, literal_brackets(segment)))
 }
 
 /// Whether the shell rewrites `target` before `cd` ever sees it. Both
@@ -202,9 +204,11 @@ pub(super) fn walked(target: &str) -> bool {
 /// `{1..1}` to the walk and `../1` to the shell; where both names exist the
 /// walk can clear one while the run enters the other. A rewrite standing for
 /// more than one name gives `cd` two operands and fails, so nothing ordinary
-/// is lost.
-fn rewritten_before_cd(target: &str) -> bool {
-    target.contains(['*', '?', '[', '{', '}'])
+/// is lost. Frameworks name route folders with brackets (`app/[slug]`), and
+/// inside quotes those are letters like any other, which `literal_brackets`
+/// says.
+fn rewritten_before_cd(target: &str, literal_brackets: bool) -> bool {
+    target.contains(['*', '?', '{', '}']) || (!literal_brackets && target.contains('['))
 }
 
 /// Whether every temporary stand-in in the command is the only operand of a
