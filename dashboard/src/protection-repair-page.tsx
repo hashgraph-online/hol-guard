@@ -8,7 +8,8 @@ import {
 } from "./extension-controls-api";
 import { protectionCenterLoadError } from "./protection-center/copy/protection-copy";
 import { ExtensionsLoadError } from "./protection-center/protection-workspace-states";
-import { createAnswerOrder } from "./use-automatic-retry";
+import { PAGE_READ_LIMIT_MS } from "./page-read";
+import { createAnswerOrder, withDeadline } from "./use-automatic-retry";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 
@@ -96,10 +97,10 @@ export function ProtectionRepairPage(props: {
   const load = useCallback(async () => {
     const mayShow = answerOrderRef.current.begin();
     try {
-      const [effective, gate] = await Promise.all([
+      const [effective, gate] = await withDeadline(Promise.all([
         fetchEffectiveExtensionControls(),
         fetchResolvedApprovalGate(),
-      ]);
+      ]), PAGE_READ_LIMIT_MS);
       if (!mayShow()) return;
       setPage({
         kind: "ready",
@@ -130,6 +131,8 @@ export function ProtectionRepairPage(props: {
         setError("Guard could not verify repaired protection. Press Repair protection and try again.");
         return;
       }
+      // A load that started before this result would bring the old state back.
+      answerOrderRef.current.begin()();
       setProofOpen(false);
       setPage({
         kind: "ready",

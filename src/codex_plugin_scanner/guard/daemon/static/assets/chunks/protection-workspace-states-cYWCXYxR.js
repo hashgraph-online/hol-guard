@@ -1,4 +1,58 @@
-import { r as reactExports, em as useAutomaticRetry, eY as guardIsUnreachable, j as jsxRuntimeExports, ay as ServiceRecoveryPanel, i as HiMiniArrowPath, gI as retryStatus } from "../guard-dashboard.js";
+import { r as reactExports, em as useAutomaticRetry, eY as guardIsUnreachable, j as jsxRuntimeExports, ay as ServiceRecoveryPanel, i as HiMiniArrowPath, gJ as retryStatus } from "../guard-dashboard.js";
+const PAGE_READ_LIMIT_MS = 2e4;
+function createPageRead(read, onAnswer, now = Date.now) {
+  let started = 0;
+  let oldestWanted = 0;
+  let underWay = null;
+  const start = () => {
+    started += 1;
+    const turn = started;
+    const settle = (answer) => {
+      if (underWay === entry) underWay = null;
+      if (turn < oldestWanted) return;
+      if ("error" in answer && turn < started) return;
+      oldestWanted = turn;
+      onAnswer(answer);
+    };
+    const entry = {
+      startedAt: now(),
+      done: read().then((value) => settle({ value }), (error) => settle({ error }))
+    };
+    underWay = entry;
+    return entry.done;
+  };
+  return {
+    /** Reads what is true now, after a change: answers to earlier reads no longer count. */
+    fresh() {
+      oldestWanted = started + 1;
+      return start();
+    },
+    /** Reads again after a failure. Settles once that read has been answered. */
+    again() {
+      return underWay !== null && now() - underWay.startedAt < PAGE_READ_LIMIT_MS ? underWay.done : start();
+    },
+    /** The page moved on; nothing that still arrives belongs to it. */
+    close() {
+      oldestWanted = Number.POSITIVE_INFINITY;
+    }
+  };
+}
+function usePageRead(read, onStart, onAnswer) {
+  const handlers = reactExports.useRef({ onStart, onAnswer });
+  handlers.current = { onStart, onAnswer };
+  const current = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    const pageRead = createPageRead(read, (answer) => handlers.current.onAnswer(answer));
+    current.current = pageRead;
+    handlers.current.onStart();
+    void pageRead.fresh();
+    return () => pageRead.close();
+  }, [read]);
+  return reactExports.useMemo(() => ({
+    fresh: () => current.current?.fresh() ?? Promise.resolve(),
+    again: () => current.current?.again() ?? Promise.resolve()
+  }), []);
+}
 const EXTENSION_PANEL_CLASS = "guard-extensions-panel p-5 sm:p-6";
 const EXTENSION_CHIP_CLASS = "guard-extensions-chip";
 const EXTENSION_ROW_CLASS = "guard-extensions-row";
@@ -100,10 +154,12 @@ function ExtensionsNotFound(props) {
 }
 export {
   EXTENSION_ROW_CLASS as E,
+  PAGE_READ_LIMIT_MS as P,
   RefreshWhileShown as R,
   EXTENSION_PANEL_CLASS as a,
   EXTENSION_CHIP_CLASS as b,
   ExtensionsLoadingState as c,
   ExtensionsLoadError as d,
-  ExtensionsNotFound as e
+  ExtensionsNotFound as e,
+  usePageRead as u
 };

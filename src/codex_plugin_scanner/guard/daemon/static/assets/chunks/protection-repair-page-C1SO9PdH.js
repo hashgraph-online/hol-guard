@@ -1,6 +1,6 @@
-import { r as reactExports, eT as createAnswerOrder, dt as fetchEffectiveExtensionControls, bb as fetchResolvedApprovalGate, e_ as recoverExtensionControlAuthority, j as jsxRuntimeExports, bg as ApprovalProofModal, de as ExtensionControlApiError } from "../guard-dashboard.js";
+import { r as reactExports, eT as createAnswerOrder, gI as withDeadline, dt as fetchEffectiveExtensionControls, bb as fetchResolvedApprovalGate, e_ as recoverExtensionControlAuthority, j as jsxRuntimeExports, bg as ApprovalProofModal, de as ExtensionControlApiError } from "../guard-dashboard.js";
 import { p as protectionCenterLoadError } from "./protection-copy-CHeruyEj.js";
-import { d as ExtensionsLoadError } from "./protection-workspace-states-xYuKo2oX.js";
+import { P as PAGE_READ_LIMIT_MS, d as ExtensionsLoadError } from "./protection-workspace-states-cYWCXYxR.js";
 const PROTECTION_REPAIR_ROUTE = "/protection/repair";
 const REPAIRABLE_HEALTH = /* @__PURE__ */ new Set(["tampered", "recovery-required"]);
 function protectionRepairView(health, gateReady) {
@@ -55,10 +55,10 @@ function ProtectionRepairPage(props) {
   const load = reactExports.useCallback(async () => {
     const mayShow = answerOrderRef.current.begin();
     try {
-      const [effective, gate] = await Promise.all([
+      const [effective, gate] = await withDeadline(Promise.all([
         fetchEffectiveExtensionControls(),
         fetchResolvedApprovalGate()
-      ]);
+      ]), PAGE_READ_LIMIT_MS);
       if (!mayShow()) return;
       setPage({
         kind: "ready",
@@ -84,6 +84,7 @@ function ProtectionRepairPage(props) {
         setError("Guard could not verify repaired protection. Press Repair protection and try again.");
         return;
       }
+      answerOrderRef.current.begin()();
       setProofOpen(false);
       setPage({
         kind: "ready",

@@ -281,3 +281,18 @@ test("the repair page says what is wrong when Guard answers with an error", asyn
   await expect(repair.getByText(/signs this session/)).toBeVisible();
   await expect(repair.getByTestId("service-recovery-panel")).toHaveCount(0);
 });
+
+test("the repair page recovers from a first request that never answers", async ({ page }) => {
+  test.setTimeout(90_000);
+  await mountRecoveryFixture(page);
+  let hang = true;
+  await page.route("**/v1/extension-controls/effective", async (route) => {
+    if (hang) return;
+    await route.fallback();
+  });
+  await page.goto(`/protection/repair?${DAEMON}`);
+  await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 30_000 });
+  hang = false;
+  await expect(page.getByTestId("service-recovery-panel")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Repair protection", exact: true })).toBeVisible();
+});

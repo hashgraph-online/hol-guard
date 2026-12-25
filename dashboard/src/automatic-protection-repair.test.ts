@@ -114,6 +114,18 @@ assert.deepEqual(escalated.calls, ["protection", "full", "protection"]);
 const refused = run({ protection: [left], full: new Error("full repair refused") });
 await assert.rejects(refused.done, left, "a full repair that cannot run never hides the first result");
 
+await assert.rejects(repairUntilSettled({
+  mayRunFullRepair: true,
+  stepLimitMs: 5,
+  repairProtection: async () => { throw left; },
+  runFullRepair: () => new Promise(() => undefined),
+}), left, "a full repair that never answers still ends, so the page offers its next step");
+await assert.rejects(repairUntilSettled({
+  mayRunFullRepair: false,
+  stepLimitMs: 5,
+  repairProtection: () => new Promise(() => undefined),
+}), /did not answer in time/);
+
 const gated = run({ protection: [left], mayRunFullRepair: false });
 await assert.rejects(gated.done, left);
 assert.deepEqual(gated.calls, ["protection"], "the full repair never runs around an approval gate");

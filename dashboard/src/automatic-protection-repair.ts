@@ -133,6 +133,9 @@ export function fullRepairLeftovers(report: GuardRepairReport): string {
   return ` Not finished: ${titles.join(", ")}. Repair Guard in Settings shows why.`;
 }
 
+/** Longer than any repair step takes, so a request that never answers still gives the page back. */
+export const REPAIR_STEP_LIMIT_MS = 180_000;
+
 /**
  * Repairs protection, and goes on to the full repair when the quick one leaves
  * something behind. With proof the full repair runs first. Without it, a full
@@ -143,11 +146,15 @@ export async function repairUntilSettled(input: {
   credentials?: GuardRepairCredentials;
   mayRunFullRepair: boolean;
   runFullRepair?: (credentials?: GuardRepairCredentials) => Promise<GuardRepairReport>;
+  stepLimitMs?: number;
 }): Promise<ProtectionRepairResult> {
-  const runFullRepair = input.runFullRepair
+  const stepLimitMs = input.stepLimitMs ?? REPAIR_STEP_LIMIT_MS;
+  const requestFullRepair = input.runFullRepair
     ?? ((credentials?: GuardRepairCredentials) => runGuardRepair({ credentials }));
+  const runFullRepair = (credentials?: GuardRepairCredentials) => withDeadline(requestFullRepair(credentials), stepLimitMs);
+  const repairProtection = () => withDeadline(input.repairProtection(), stepLimitMs);
   const recheckAfter = async (report: GuardRepairReport) => {
-    const { message, unfinished } = await input.repairProtection();
+    const { message, unfinished } = await repairProtection();
     const leftovers = fullRepairLeftovers(report);
     return { message: `${message}${leftovers}`, unfinished: unfinished || leftovers !== "" };
   };
@@ -157,7 +164,7 @@ export async function repairUntilSettled(input: {
   let quick: ProtectionRepairResult | null = null;
   let failure: unknown = null;
   try {
-    quick = await input.repairProtection();
+    quick = await repairProtection();
   } catch (error: unknown) {
     failure = error;
   }

@@ -1,5 +1,5 @@
 import { j as jsxRuntimeExports, f2 as fetchBrowserProtectionApi, cB as guardAwareHref, fi as loadCurrentDashboardBuild, fj as isProviderId, fk as DASHBOARD_LOCATION_EVENT, r as reactExports, fl as parseDiscoveryProjection, fm as joinDiscoveryPlacements, fn as ProviderIntegrationApiError, fo as safeHttpsUrl, fp as previewProviderConnect, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, A as ActionButton, fq as connectProvider, c3 as HiMiniArrowTopRightOnSquare, fr as undoProviderQuiet, fs as sponsoredProviderIds, ft as joinProviderPlacements, fu as fetchProviderDetail, eY as guardIsUnreachable, eN as fetchDiscoveryPlacements, fv as fetchProviderList, aE as HiMiniShieldCheck, a5 as HiMiniChevronRight, er as sponsoredCardLabel, cn as HiMiniArrowLeft, fw as HiMiniCheckBadge } from "../guard-dashboard.js";
-import { a as EXTENSION_PANEL_CLASS, c as ExtensionsLoadingState, d as ExtensionsLoadError, e as ExtensionsNotFound, b as EXTENSION_CHIP_CLASS } from "./protection-workspace-states-xYuKo2oX.js";
+import { a as EXTENSION_PANEL_CLASS, c as ExtensionsLoadingState, d as ExtensionsLoadError, e as ExtensionsNotFound, u as usePageRead, b as EXTENSION_CHIP_CLASS } from "./protection-workspace-states-cYWCXYxR.js";
 const PULSE_SITE_URL = "https://pulse.yanez.ai/?referrer_id=holguard";
 const PULSE_LABEL_CLASS = "text-xs font-semibold uppercase tracking-[0.18em] text-slate-500";
 const PULSE_INPUT_CLASS = "mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-dark focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
@@ -725,60 +725,6 @@ function redirectToBrowserSettings() {
   replaceExtensionHistory(BROWSER_SETTINGS_HREF);
   window.dispatchEvent(new Event(DASHBOARD_LOCATION_EVENT));
 }
-const PAGE_READ_LIMIT_MS = 2e4;
-function createPageRead(read, onAnswer, now = Date.now) {
-  let started = 0;
-  let oldestWanted = 0;
-  let underWay = null;
-  const start = () => {
-    started += 1;
-    const turn = started;
-    const settle = (answer) => {
-      if (underWay === entry) underWay = null;
-      if (turn < oldestWanted) return;
-      if ("error" in answer && turn < started) return;
-      oldestWanted = turn;
-      onAnswer(answer);
-    };
-    const entry = {
-      startedAt: now(),
-      done: read().then((value) => settle({ value }), (error) => settle({ error }))
-    };
-    underWay = entry;
-    return entry.done;
-  };
-  return {
-    /** Reads what is true now, after a change: answers to earlier reads no longer count. */
-    fresh() {
-      oldestWanted = started + 1;
-      return start();
-    },
-    /** Reads again after a failure. Settles once that read has been answered. */
-    again() {
-      return underWay !== null && now() - underWay.startedAt < PAGE_READ_LIMIT_MS ? underWay.done : start();
-    },
-    /** The page moved on; nothing that still arrives belongs to it. */
-    close() {
-      oldestWanted = Number.POSITIVE_INFINITY;
-    }
-  };
-}
-function usePageRead(read, onStart, onAnswer) {
-  const handlers = reactExports.useRef({ onStart, onAnswer });
-  handlers.current = { onStart, onAnswer };
-  const current = reactExports.useRef(null);
-  reactExports.useEffect(() => {
-    const pageRead = createPageRead(read, (answer) => handlers.current.onAnswer(answer));
-    current.current = pageRead;
-    handlers.current.onStart();
-    void pageRead.fresh();
-    return () => pageRead.close();
-  }, [read]);
-  return reactExports.useMemo(() => ({
-    fresh: () => current.current?.fresh() ?? Promise.resolve(),
-    again: () => current.current?.again() ?? Promise.resolve()
-  }), []);
-}
 const DISCOVERY_REFRESH_MS = 1e4;
 function useDiscoveryFeed(active, fetchPlacements) {
   const [status, setStatus] = reactExports.useState("loading");
@@ -1484,66 +1430,64 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  SITE_GRANT_SUGGESTION as $,
+  hiddenSitesNote as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
-  previewHistory as C,
-  settledMessage as D,
+  Empty as C,
+  Row as D,
   ErrorNote as E,
   Field as F,
-  Empty as G,
-  Row as H,
+  connectionDriverName as G,
+  protectionLabel as H,
   IconTile as I,
-  connectionDriverName as J,
-  protectionLabel as K,
-  Details as L,
-  askAgain as M,
-  intentLabel as N,
-  Identifier as O,
+  Details as J,
+  askAgain as K,
+  intentLabel as L,
+  Identifier as M,
+  sessionHeadline as N,
+  profileModeLabel as O,
   PULSE_INPUT_CLASS as P,
-  sessionHeadline as Q,
+  profileModeDetail as Q,
   RowList as R,
   Section as S,
-  profileModeLabel as T,
-  profileModeDetail as U,
-  targetLabel as V,
-  remainingLabel as W,
-  shortHash as X,
-  unlistedToolsReport as Y,
-  Group as Z,
-  promptCountText as _,
+  targetLabel as T,
+  remainingLabel as U,
+  shortHash as V,
+  unlistedToolsReport as W,
+  Group as X,
+  promptCountText as Y,
+  SITE_GRANT_SUGGESTION as Z,
+  siteRowLabel as _,
   PULSE_SITE_URL as a,
-  siteRowLabel as a0,
-  hiddenSitesNote as a1,
-  browserHeroSummary as a2,
-  siteSections as a3,
-  fetchBrowserArea as a4,
-  isBrowserAreaPath as a5,
-  parseIntegrationsRoute as a6,
-  IntegrationsWorkspace as a7,
+  browserHeroSummary as a0,
+  siteSections as a1,
+  fetchBrowserArea as a2,
+  isBrowserAreaPath as a3,
+  parseIntegrationsRoute as a4,
+  IntegrationsWorkspace as a5,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
   BrowserProtectionApiError as e,
   followExtensionsLink as f,
   browserErrorMessage as g,
-  PAGE_READ_LIMIT_MS as h,
-  providerHref as i,
-  useDiscoveryFeed as j,
-  useJoinedDiscovery as k,
-  pushExtensionHistory as l,
-  BROWSER_SETTINGS_HREF as m,
-  BROWSER_AREA_DENSITIES as n,
-  densityLabel as o,
+  providerHref as h,
+  useJoinedDiscovery as i,
+  pushExtensionHistory as j,
+  BROWSER_SETTINGS_HREF as k,
+  BROWSER_AREA_DENSITIES as l,
+  densityLabel as m,
+  isRecord as n,
+  applyBrowserChange as o,
   pulseCooldownLabel as p,
-  isRecord as q,
+  previewQuestion as q,
   replaceExtensionHistory as r,
-  applyBrowserChange as s,
+  previewBlock as s,
   text as t,
-  usePageRead as u,
-  previewQuestion as v,
-  previewBlock as w,
-  previewForget as x,
-  previewRevoke as y,
-  previewDevice as z
+  useDiscoveryFeed as u,
+  previewForget as v,
+  previewRevoke as w,
+  previewDevice as x,
+  previewHistory as y,
+  settledMessage as z
 };

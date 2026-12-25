@@ -1,7 +1,7 @@
 import { r as reactExports, dd as fetchExtensionCatalog, de as ExtensionControlApiError, df as normalizeExtensionCatalogSummary, dg as normalizeExtensionPermission, dh as ExtensionControlProtocolError, di as normalizeExtensionCatalogItem, dj as guardApiCacheScope, dk as fetchExtensionCatalogV2Api, dl as localPermissionDraftState, dm as setLocalPermissionDraftState, dn as extensionPolicyAuthorityUnchanged, dp as newExtensionPolicyDraftIdentity, dq as extensionPolicyDraftIsDirty, dr as setLocalPermissionDraftStates, ds as buildExtensionPolicyDraftMutation, dt as fetchEffectiveExtensionControls, du as previewExtensionMutation, dv as isCurrentExtensionPolicyDraft, dw as applyExtensionMutation, dx as fetchExtensionControlHistory, j as jsxRuntimeExports, dy as managedPermissionState, aK as HiMiniSparkles, ah as HiMiniCheckCircle, ab as HiMiniNoSymbol, aj as HiMiniLockClosed, aR as HiMiniExclamationTriangle, dz as controlProvenance, dA as treatmentLabel, b$ as isApprovalProofSubmitDisabled, aL as HiMiniXMark, b_ as ApprovalProofFieldInputs, dB as useResolvedApprovalGate, dC as groupPermissionsByFamily, i as HiMiniArrowPath, aE as HiMiniShieldCheck, dD as HiMiniInformationCircle, c0 as buildApprovalProofCredentials, dE as LocalCliApiError, dF as hasSuggestedRules, dG as approvalProofRecentlySatisfied, g as HiMiniMagnifyingGlass, dH as StyledSelect, dI as bulkCommandState, a5 as HiMiniChevronRight, dJ as fetchLocalCliApi, dK as ExtensionBrandMark, a9 as HiMiniChevronDown, dL as fetchMcpProviderActions, dM as connectorSetupReady, dN as shortIdentity, dO as customExtensionDisplayName, dP as previewLocalCliMutation, dQ as applyLocalCliMutation, dR as LOCAL_CLI_CAPABILITIES, dS as loadLocalCliCommands, dT as DiscoveryFailure, dU as readJson, cH as useConfirmDialog, dV as enrollablePackageScriptCommands, dW as seenSuggestionMeta, H as HiMiniPlus, dX as looksLikeProjectRelocatePaste, dY as packageScriptFilterNeedle, aa as HiMiniCheck, dZ as initialAddCommand, d_ as suggestedPackageScriptExtensions, d$ as filterExtensionSuggestions, e0 as suggestedHarnessExtensions, e1 as suggestedSeenExtensions, e2 as keepsPackageScriptCatalog, e3 as prefillSuggestedStates, e4 as recognizeLocalCli, e5 as preferredPackageScriptExtension, e6 as looksLikePackageScriptPaste, e7 as enrollmentCommandStates, e8 as isBulkApproveGateReady, cn as HiMiniArrowLeft, e9 as fetchLocalCliList, ea as normalizeLocalCliList, eb as unreviewedToolChangeCount, ec as connectorSetupMatch, ed as refreshMcpInventory, ee as connectorGroupOutcome, ef as allowedEarlierVersion, eg as startGuardCloudConnect, eh as extensionEffectiveState, ei as permissionEffectiveState, c3 as HiMiniArrowTopRightOnSquare, aO as HiMiniCloud, ej as fetchExtensionControlApi, ek as permissionForRule, el as refreshEffectiveExtensionControls, em as useAutomaticRetry, bg as ApprovalProofModal, br as HiMiniClipboardDocumentCheck, bs as HiMiniClipboard, en as discoveryFamily, eo as fetchExtensionDiscoveryApi, ep as discoveryMeasurementPath, ai as HiMiniArrowRight, eq as featuredWindowLabel, er as sponsoredCardLabel, c9 as HiMiniClock, es as useProviderPlacements, et as shelfCells, eu as advertiseUrl, aq as createCommandActivityClient, ar as fetchCommandActivityApi, ev as startCancelableDiscoveryJob, ew as waitForMcpDiscoveryJob, ex as isLocalCliId, cB as guardAwareHref, ey as localCliHref, cl as isGuardDemoMode, ez as fetchPluginUpdatesApi, eA as filterCodexHostApps, eB as connectorWorkspaceItems, eC as customExtensionNeedsReview, eD as profileSetupCommand, eE as customExtensionBadge, bW as HiMiniAdjustmentsHorizontal, eF as extensionDisplayName, eG as catalogRowSecondLine, eH as extensionStateLabel, bX as HiMiniGlobeAlt, eI as HiMiniFunnel, eJ as discoveryFailureMessage, eK as orderCatalogRows, eL as MIN_ORGANIC_ROWS_BEFORE_IN_FEED, eM as inFeedSlotIndexes, Y as WorkspacePageHeader, eN as fetchDiscoveryPlacements, eO as refreshCodexHostInventory, eP as CODEX_HOST_FALLBACK, eQ as CONFIGURED_CONNECTIONS_FALLBACK, eR as readExtensionDetailUrlState, eS as parseProtectionRoute, eT as createAnswerOrder, eU as canonicalExtensionId, eV as extensionDetailHref, eW as DEFAULT_EXTENSION_DETAIL_URL_STATE, eX as addCustomExtensionPrefillHref, eY as guardIsUnreachable, eZ as acknowledgeDegradedExtensionControlAuthority, e_ as recoverExtensionControlAuthority, e$ as connectorSetupLinkFromSearch, f0 as addCustomExtensionHref, f1 as HiMiniCog6Tooth, f2 as fetchBrowserProtectionApi, f3 as HiMiniLink, f4 as HiMiniShieldExclamation, f5 as HiMiniSignal, f6 as HiMiniStop, f7 as runsAtText, f8 as HiMiniPause, f9 as HiMiniPlay, ag as HiMiniDocumentText, fa as LoggedActionPanel, e as HiMiniComputerDesktop, fb as fetchBrowserDriverRestarts, fc as fetchBrowserDriverUpdates, fd as HiMiniArrowUpCircle, fe as browserConnectPath, c6 as commitDashboardLocation, ff as CONNECT_HARNESSES, fg as HiMiniWindow, aP as HiMiniQuestionMarkCircle, fh as HiMiniUserCircle, dc as HiMiniKey } from "../guard-dashboard.js";
-import { h as PAGE_READ_LIMIT_MS, u as usePageRead, i as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, j as useDiscoveryFeed, k as useJoinedDiscovery, r as replaceExtensionHistory, l as pushExtensionHistory, m as BROWSER_SETTINGS_HREF, n as BROWSER_AREA_DENSITIES, o as densityLabel, q as isRecord$2, e as BrowserProtectionApiError, t as text$1, g as browserErrorMessage, s as applyBrowserChange, v as previewQuestion, w as previewBlock, x as previewForget, y as previewRevoke, z as previewDevice, C as previewHistory, D as settledMessage, S as Section, R as RowList, G as Empty, H as Row, J as connectionDriverName, K as protectionLabel, L as Details, M as askAgain, A as ACTION, N as intentLabel, O as Identifier, Q as sessionHeadline, T as profileModeLabel, U as profileModeDetail, V as targetLabel, W as remainingLabel, X as shortHash, Y as unlistedToolsReport, Z as Group, _ as promptCountText, $ as SITE_GRANT_SUGGESTION, a0 as siteRowLabel, a1 as hiddenSitesNote, a2 as browserHeroSummary, a3 as siteSections, a4 as fetchBrowserArea, a5 as isBrowserAreaPath, a6 as parseIntegrationsRoute, a7 as IntegrationsWorkspace } from "./integrations-workspace-kzlCHe08.js";
-import { E as EXTENSION_ROW_CLASS, a as EXTENSION_PANEL_CLASS, b as EXTENSION_CHIP_CLASS, c as ExtensionsLoadingState, d as ExtensionsLoadError, R as RefreshWhileShown, e as ExtensionsNotFound } from "./protection-workspace-states-xYuKo2oX.js";
+import { P as PAGE_READ_LIMIT_MS, E as EXTENSION_ROW_CLASS, a as EXTENSION_PANEL_CLASS, b as EXTENSION_CHIP_CLASS, u as usePageRead, c as ExtensionsLoadingState, d as ExtensionsLoadError, R as RefreshWhileShown, e as ExtensionsNotFound } from "./protection-workspace-states-cYWCXYxR.js";
 import { P as PROTECTION_TERMS, p as protectionCenterLoadError } from "./protection-copy-CHeruyEj.js";
+import { h as providerHref, f as followExtensionsLink, B as BROWSER_AREA_HREF, u as useDiscoveryFeed, i as useJoinedDiscovery, r as replaceExtensionHistory, j as pushExtensionHistory, k as BROWSER_SETTINGS_HREF, l as BROWSER_AREA_DENSITIES, m as densityLabel, n as isRecord$2, e as BrowserProtectionApiError, t as text$1, g as browserErrorMessage, o as applyBrowserChange, q as previewQuestion, s as previewBlock, v as previewForget, w as previewRevoke, x as previewDevice, y as previewHistory, z as settledMessage, S as Section, R as RowList, C as Empty, D as Row, G as connectionDriverName, H as protectionLabel, J as Details, K as askAgain, A as ACTION, L as intentLabel, M as Identifier, N as sessionHeadline, O as profileModeLabel, Q as profileModeDetail, T as targetLabel, U as remainingLabel, V as shortHash, W as unlistedToolsReport, X as Group, Y as promptCountText, Z as SITE_GRANT_SUGGESTION, _ as siteRowLabel, $ as hiddenSitesNote, a0 as browserHeroSummary, a1 as siteSections, a2 as fetchBrowserArea, a3 as isBrowserAreaPath, a4 as parseIntegrationsRoute, a5 as IntegrationsWorkspace } from "./integrations-workspace-Dmnwl4JW.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -6663,7 +6663,11 @@ function ProtectionAuthorityNotice(props) {
   reactExports.useEffect(() => {
     if (props.status) setProofOpen(false);
   }, [props.status]);
-  useAutomaticRetry(health === "protected" || props.busy || proofOpen ? void 0 : props.onCheckAgain);
+  const actionNeedsProof = view.action.kind === "repair" || view.action.kind === "acknowledge";
+  reactExports.useEffect(() => {
+    if (!actionNeedsProof) setProofOpen(false);
+  }, [actionNeedsProof]);
+  useAutomaticRetry(health === "protected" || props.busy || proofOpen && actionNeedsProof ? void 0 : props.onCheckAgain);
   if (health === "protected") return null;
   const gatePending = props.approvalGate === null;
   const copyCommand = async () => {
@@ -9915,6 +9919,7 @@ function ProtectionCenterWorkspace(props) {
   const unsettledRef = reactExports.useRef(false);
   const catalogRef = reactExports.useRef(null);
   const refreshInFlightRef = reactExports.useRef(null);
+  const refreshStartedAtRef = reactExports.useRef(0);
   const localClis = useLocalCliCatalog();
   const startLoad = reactExports.useCallback(() => {
     const mayShow = answerOrderRef.current.begin();
@@ -10018,12 +10023,18 @@ function ProtectionCenterWorkspace(props) {
   const localClisNotice = localClis.error !== null && guardIsUnreachable(localClis.error) ? "Guard is not answering. This list updates on its own when Guard is back." : localClis.error;
   const retryLocalClis = reactExports.useCallback(() => localClis.recover(addingCustom), [addingCustom, localClis.recover]);
   const refreshLocalClis = reactExports.useCallback(() => localClis.recover(false), [localClis.recover]);
+  const forgetHungReads = reactExports.useCallback(() => {
+    const oldest = Date.now() - PAGE_READ_LIMIT_MS;
+    if (loadStartedAtRef.current <= oldest) loadInFlightRef.current = null;
+    if (refreshStartedAtRef.current <= oldest) refreshInFlightRef.current = null;
+  }, []);
   const retryLoad = reactExports.useCallback(() => {
-    if (Date.now() - loadStartedAtRef.current >= PAGE_READ_LIMIT_MS) loadInFlightRef.current = null;
+    forgetHungReads();
     return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
-  }, [load, localClisMissing, retryLocalClis]);
+  }, [forgetHungReads, load, localClisMissing, retryLocalClis]);
   const refreshProtection = reactExports.useCallback(() => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
+    refreshStartedAtRef.current = Date.now();
     const request2 = (async () => {
       const [refreshed] = await Promise.all([load(), props.onRefreshRuntime()]);
       if (refreshed === null) {
@@ -10139,8 +10150,11 @@ function ProtectionCenterWorkspace(props) {
       () => void 0
     );
     const effective = await fetchEffectiveExtensionControls();
-    if (state.unsettled || effectiveStatusKey(effective) !== shown) await refreshProtection();
-  }, [approvalSettingsError, refreshApprovalGate, refreshProtection, state]);
+    if (state.unsettled || effectiveStatusKey(effective) !== shown) {
+      forgetHungReads();
+      await refreshProtection();
+    }
+  }, [approvalSettingsError, forgetHungReads, refreshApprovalGate, refreshProtection, state]);
   const handleOpenApprovalSettings = reactExports.useCallback(() => {
     props.onNavigate("/settings?section=approval&returnTo=extensions");
   }, [props.onNavigate]);

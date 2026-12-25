@@ -162,7 +162,12 @@ export function ProtectionAuthorityNotice(props: {
   useEffect(() => {
     if (props.status) setProofOpen(false);
   }, [props.status]);
-  useAutomaticRetry(health === "protected" || props.busy || proofOpen ? undefined : props.onCheckAgain);
+  // The approval setup can change while the form is open and take the form away with it.
+  const actionNeedsProof = view.action.kind === "repair" || view.action.kind === "acknowledge";
+  useEffect(() => {
+    if (!actionNeedsProof) setProofOpen(false);
+  }, [actionNeedsProof]);
+  useAutomaticRetry(health === "protected" || props.busy || (proofOpen && actionNeedsProof) ? undefined : props.onCheckAgain);
   if (health === "protected") return null;
   const gatePending = props.approvalGate === null;
 

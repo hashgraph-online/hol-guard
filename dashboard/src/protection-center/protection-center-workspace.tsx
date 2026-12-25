@@ -88,6 +88,7 @@ export function ProtectionCenterWorkspace(props: {
   const unsettledRef = useRef(false);
   const catalogRef = useRef<CatalogReadModel | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshStartedAtRef = useRef(0);
   const localClis = useLocalCliCatalog();
   const startLoad = useCallback((): Promise<EffectiveExtensionControls | null> => {
     const mayShow = answerOrderRef.current.begin();
@@ -211,13 +212,20 @@ export function ProtectionCenterWorkspace(props: {
     : localClis.error;
   const retryLocalClis = useCallback(() => localClis.recover(addingCustom), [addingCustom, localClis.recover]);
   const refreshLocalClis = useCallback(() => localClis.recover(false), [localClis.recover]);
+  // An automatic try must not join a read that hung. A late answer from it is dropped by its age.
+  const forgetHungReads = useCallback(() => {
+    const oldest = Date.now() - PAGE_READ_LIMIT_MS;
+    if (loadStartedAtRef.current <= oldest) loadInFlightRef.current = null;
+    if (refreshStartedAtRef.current <= oldest) refreshInFlightRef.current = null;
+  }, []);
   const retryLoad = useCallback(() => {
-    if (Date.now() - loadStartedAtRef.current >= PAGE_READ_LIMIT_MS) loadInFlightRef.current = null;
+    forgetHungReads();
     // One outage fails both reads, so one card brings both back.
     return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
-  }, [load, localClisMissing, retryLocalClis]);
+  }, [forgetHungReads, load, localClisMissing, retryLocalClis]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
+    refreshStartedAtRef.current = Date.now();
     const request = (async () => {
       const [refreshed] = await Promise.all([load(), props.onRefreshRuntime()]);
       if (refreshed === null) {
@@ -359,8 +367,11 @@ export function ProtectionCenterWorkspace(props: {
     );
     const effective = await fetchEffectiveExtensionControls();
     // A list that did not match the settings yet is read again until it does.
-    if (state.unsettled || effectiveStatusKey(effective) !== shown) await refreshProtection();
-  }, [approvalSettingsError, refreshApprovalGate, refreshProtection, state]);
+    if (state.unsettled || effectiveStatusKey(effective) !== shown) {
+      forgetHungReads();
+      await refreshProtection();
+    }
+  }, [approvalSettingsError, forgetHungReads, refreshApprovalGate, refreshProtection, state]);
 
   const handleOpenApprovalSettings = useCallback(() => {
     props.onNavigate("/settings?section=approval&returnTo=extensions");
