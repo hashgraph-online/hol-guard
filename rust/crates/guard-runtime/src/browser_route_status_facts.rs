@@ -93,7 +93,15 @@ impl Facts {
             }],
         }))
         .ok()?;
-        answer["verified"][harness].as_bool()
+        let stand = answer["verified"][harness].as_bool()?;
+        // Grok's hooks are read from its own files. For the others, an install without a recorded
+        // proof answers "no" although nothing was checked.
+        let checked = harness == "grok"
+            || install
+                .manifest
+                .get("protection_artifact_proof")
+                .is_some_and(Value::is_object);
+        (stand || checked).then_some(stand)
     }
 }
 
