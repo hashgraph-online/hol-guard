@@ -57,7 +57,7 @@ SHELL = {
 READ = {"zcode": "Read", "claude-code": "Read", "omp": "read", "pi": "read", "cursor": "Read"}
 GLOB = {"claude-code": "Glob", "omp": "glob"}
 GREP = {"claude-code": "Grep", "omp": "grep", "pi": "grep", "cursor": "Grep"}
-WRITE = {"zcode": "Write", "claude-code": "Write", "omp": "write", "pi": "write", "cursor": "Write"}
+WRITE = {"zcode": "Write", "claude-code": "Write", "omp": "write", "pi": "write", "cursor": "Write", "qoder": "Write"}
 FIXED = {
     "eval": "eval",
     "task": "task",
@@ -283,7 +283,7 @@ def payload_input(case: ReplayCase, resolved: dict[str, object]) -> dict[str, ob
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "grep":
         resolved = cursor_grep_input(resolved)
-    if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
+    if case.harness in {"claude-code", "zcode", "cursor", "qoder"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
 
