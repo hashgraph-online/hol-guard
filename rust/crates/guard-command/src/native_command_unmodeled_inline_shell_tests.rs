@@ -229,6 +229,8 @@ fn only_a_list_that_goes_on_reads_both_places() {
         "cd app; true",
         "cd app\ntrue",
         "cd app && ls || true",
+        "cd app || exit42; true",
+        "cd app || exit-later; true",
     ] {
         assert_eq!(runs(text), Some(true), "{text}");
     }

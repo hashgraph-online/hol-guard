@@ -485,6 +485,7 @@ def create_fixture(
         SCRIPT_BESIDE_LOOKUP_CASE,
         SCRIPT_OUTPUT_READ_BACK_CASE,
         LOOP_BUILT_VALUE_CASE,
+        NOHUP_SCRIPT_CASE,
         EXPORTED_FOLDER_CASE,
         LOOPED_SCRIPT_CASE,
         COPY_THEN_STATUS_CASE,
@@ -495,7 +496,8 @@ def create_fixture(
         # Two cases hand this script a revision a substitution prints, one
         # runs it under shell startup options, one parses it, one runs it
         # with a harmless setting after a Git read, one hands it a setting
-        # whose value a substitution prints, one a value a loop builds, and one runs it
+        # whose value a substitution prints, one a value a loop builds, one starts it
+        # behind nohup with a log, and one runs it
         # after a search path exported below the working folder. One runs it in a
         # loop after an exported lookup, one after a copy, one replaces it
         # before the run, and one names it before a loop that runs it. Without
@@ -893,6 +895,8 @@ SCRIPT_BESIDE_LOOKUP_CASE = "approved-retry-script-beside-a-lookup"
 SCRIPT_OUTPUT_READ_BACK_CASE = "approved-retry-script-output-read-back"
 # The same script with a value each pass of a loop builds.
 LOOP_BUILT_VALUE_CASE = "approved-retry-loop-built-value"
+# The same script started behind nohup, with its output kept in a log.
+NOHUP_SCRIPT_CASE = "approved-retry-nohup-script-with-a-log"
 # The same script after an exported search path, with its output kept in a file.
 EXPORTED_FOLDER_CASE = "approved-retry-exported-folder"
 # The same script in a loop after an exported lookup.
