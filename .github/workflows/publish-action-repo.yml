@@ -19,7 +19,14 @@ permissions:
 concurrency:
   # One group for every ref, so a run always resolves the newest release after
   # the previous run finished and cannot overwrite its pull requests.
-  group: ai-plugin-scanner-action-repo
+  # GitHub keeps one waiting run per group, so runs the job skips get their own
+  # group and cannot replace a waiting publication.
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+    (github.event.workflow_run.event == 'pull_request' ||
+    github.event.workflow_run.conclusion != 'success') &&
+    format('ai-plugin-scanner-action-skipped-{0}', github.run_id) ||
+    'ai-plugin-scanner-action-repo' }}
   cancel-in-progress: false
 
 jobs:
