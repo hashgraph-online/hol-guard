@@ -409,6 +409,8 @@ fn without_a_resident_every_call_is_blocked() {
     let mut unbound = ResidentRelayAuthority {
         facts: None,
         resident: None,
+        feed: None,
+        clean: Default::default(),
         commits: Commits::default(),
         kick: None,
         warming: false,
@@ -429,6 +431,8 @@ fn without_a_resident_every_call_is_blocked() {
     let mut unreachable = ResidentRelayAuthority {
         facts: Some(facts()),
         resident: None,
+        feed: None,
+        clean: Default::default(),
         commits: Commits::default(),
         kick: None,
         warming: false,
@@ -456,6 +460,8 @@ fn authority() -> ResidentRelayAuthority {
     ResidentRelayAuthority {
         facts: Some(facts()),
         resident: None,
+        feed: None,
+        clean: Default::default(),
         commits: Commits::default(),
         kick: None,
         warming: false,

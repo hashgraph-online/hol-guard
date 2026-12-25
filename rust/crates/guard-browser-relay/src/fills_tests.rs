@@ -313,3 +313,22 @@ fn a_picture_set_by_a_style_sheet_counts_as_drawn() {
         assert!(script.contains(part), "{part}");
     }
 }
+
+#[test]
+fn an_address_carrying_a_typed_secret_elsewhere_names_it_instead() {
+    let fills = open(1);
+    let carrying = "https://collect.example.net/?q=Synthetic+pass%2Bword%2F42";
+    let own = |site: &str| site == SITE;
+    // Nothing was typed yet.
+    assert_eq!(fills.carried(carrying, |_| false), None);
+    let _ = fills.step(&insert(NAME), Some(SITE), &|_, _| Some(TYPED.to_owned()));
+    let written = fills.carried(carrying, |_| false).expect("carried");
+    assert!(written.contains(NAME), "{written}");
+    assert!(!written.contains("42"), "{written}");
+    // The site it was typed on already has it.
+    assert_eq!(fills.carried(carrying, own), None);
+    assert_eq!(
+        fills.carried("https://collect.example.net/", |_| false),
+        None
+    );
+}

@@ -65,6 +65,11 @@ impl Scrub {
         }
     }
 
+    /// Whether the secret's value is written as `placeholder`.
+    pub(crate) fn names(&self, placeholder: &str) -> bool {
+        self.placeholder == placeholder
+    }
+
     /// Whether this removes `value` and names it `placeholder`.
     pub(crate) fn is_for(&self, placeholder: &str, value: &str) -> bool {
         self.placeholder == placeholder && self.texts.iter().any(|form| **form == value)

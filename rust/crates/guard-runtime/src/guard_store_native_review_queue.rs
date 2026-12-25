@@ -324,7 +324,12 @@ pub(crate) fn delegate_with_request_id(
                 .unwrap_or_else(|| crate::blocked_request_mode::SAFE_ALTERNATIVE_MODE.to_owned());
             let ask = mode == ASK_MODE;
             let unbound = query.review_binding.is_none() && query.exact_token.is_none();
-            if ask && !unbound {
+            // A hold that has a safe other way interrupts nobody, whatever the mode is.
+            let held = query
+                .result
+                .as_object()
+                .is_some_and(crate::browser_leak::is_quiet_hold);
+            if ask && !unbound && !held {
                 Some(RespondAsk::PausedReview(PausedAsk {}))
             } else {
                 silent = true;

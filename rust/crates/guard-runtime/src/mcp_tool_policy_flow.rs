@@ -27,6 +27,8 @@ use crate::mcp_tool_policy_site_deny::{batch, blocked_by_site, site_denied};
 
 #[path = "mcp_tool_policy_fill.rs"]
 mod fill_steer;
+#[path = "mcp_tool_policy_leaving.rs"]
+mod leaving;
 #[path = "mcp_tool_policy_team.rs"]
 pub(crate) mod team_steer;
 
@@ -370,6 +372,7 @@ fn pass_over(
     let current = fill_steer::ask_first(ctx, subject, current);
     let current = team_steer::always_ask(ctx, subject, intent.as_ref(), current);
     let current = batch::always_ask(ctx, subject, current)?;
+    let current = leaving::ask(ctx, subject, current);
     // What the relay decided before a provider floor. A floor that raises or upholds a review
     // adds its signal, so an unchanged action, source and signal list is a floor that kept out
     // of it.

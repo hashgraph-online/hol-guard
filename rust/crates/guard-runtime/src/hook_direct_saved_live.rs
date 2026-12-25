@@ -25,11 +25,11 @@ pub(super) fn call(context: &Context<'_>) -> Option<Call> {
     )
 }
 
-/// Whether the review is filed without asking anyone, as `safe-alternative` does. Such a review
+/// Whether the review is filed without asking anyone, as `safe-alternative` and a quiet hold do. Such a review
 /// is not an ask, so it takes no place and does not count.
-fn silent(context: &Context<'_>) -> bool {
+fn silent(context: &Context<'_>, result: &Object) -> bool {
     let mode = context.binding.review.blocked_request_mode.as_deref();
-    mode.is_some_and(|mode| mode != ASK_MODE)
+    mode.is_some_and(|mode| mode != ASK_MODE) || crate::browser_leak::is_quiet_hold(result)
 }
 
 /// The place this ask takes in its session, kept once its card is filed, or the block that replaces
@@ -39,7 +39,7 @@ pub(super) fn over_cap(
     result: &Object,
     call: Option<&Call>,
 ) -> Result<Result<Option<AskPlace>, Value>, HookDirectDefer> {
-    let Some(call) = call.filter(|_| !silent(context)) else {
+    let Some(call) = call.filter(|_| !silent(context, result)) else {
         return Ok(Ok(None));
     };
     let cap = crate::guard_config_load::browser_ask_cap(Path::new(context.guard_home));
@@ -67,7 +67,7 @@ pub(super) fn shown(
         hook::call_id_of(context.payload).as_deref(),
         result.get("reason_code").and_then(Value::as_str),
     );
-    if let Some(call) = call.filter(|_| !silent(context)) {
+    if let Some(call) = call.filter(|_| !silent(context, result)) {
         call.asked();
     }
     if let Some(place) = place {

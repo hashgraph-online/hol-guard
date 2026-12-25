@@ -221,7 +221,7 @@ fn shown_line(prompt: &str) -> Option<String> {
 
 /// `prompt` after the tagged blocks an agent tool puts before the person's own words. Text that
 /// opens a block without closing it is the tool's, so nothing is left.
-fn own_text(prompt: &str) -> Option<&str> {
+pub(crate) fn own_text(prompt: &str) -> Option<&str> {
     let mut rest = prompt.trim_start();
     while let Some(tagged) = rest.strip_prefix('<') {
         let name_end = tagged.find(|c: char| !(c.is_ascii_alphanumeric() || "-_".contains(c)))?;

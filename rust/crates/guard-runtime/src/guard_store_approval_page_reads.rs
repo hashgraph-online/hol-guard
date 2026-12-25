@@ -7,6 +7,7 @@ use base64ct::{Base64UrlUnpadded, Encoding};
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
+use crate::browser_leak_key::HELD_FIELD;
 use crate::cloud_request_text::py_strip;
 use crate::daemon_edge_request_offers::attach_from;
 use crate::guard_store_approval_read_rows::{
@@ -27,6 +28,10 @@ pub(crate) const SUMMARY_COLUMNS: &str =
      queue_group_id, dedupe_count, raw_command_text, fallback_cli_command, \
      watch_only_observation, review_command, created_at, last_seen_at, status, \
      browser_intent_json, scanner_evidence_json";
+/// The field is Guard's own, at the top of the envelope, where no text of a call can stand.
+pub(crate) const NOT_HELD: &str =
+    "coalesce(json_extract(case when json_valid(action_envelope_json) \
+     then action_envelope_json end, '$.browser_held'), 0) = 0";
 const SEARCH_COLUMNS: [&str; 15] = [
     "artifact_name",
     "artifact_id",
@@ -139,6 +144,14 @@ impl Filter {
         }
     }
 
+    /// Leaves out the steps Guard held without asking (`browser_leak_key::HELD_FIELD`): nobody has
+    /// to answer them, so nothing that tells a person of waiting reviews counts them.
+    pub(crate) fn exclude_quiet_holds(&mut self, exclude: bool) {
+        if exclude {
+            self.push(NOT_HELD, Vec::new());
+        }
+    }
+
     /// The `where ...` text, empty without clauses, and its parameters.
     pub(crate) fn finish(self) -> (String, Vec<Value>) {
         let sql = if self.clauses.is_empty() {
@@ -157,6 +170,7 @@ pub(crate) fn count_approval_requests(
     args: &Args<'_>,
 ) -> StoreResult<Value> {
     let mut filter = queue_filter(args, args.opt_str("status")?)?;
+    filter.exclude_quiet_holds(args.flag("exclude_quiet_holds")?);
     if let Some(from) = args.opt_str("resolved_at_from")? {
         filter.push("resolved_at >= ?", vec![Value::from(from)]);
     }
@@ -389,6 +403,9 @@ pub(crate) fn summary(
         "watch_only_observation".to_owned(),
         Value::Bool(py_bool(&raw(row, "watch_only_observation"))),
     );
+    if projection["action_envelope_json"][HELD_FIELD] == Value::Bool(true) {
+        payload.insert(HELD_FIELD.to_owned(), Value::Bool(true));
+    }
     payload.insert("created_at".to_owned(), text("created_at")?);
     payload.insert("last_seen_at".to_owned(), raw(row, "last_seen_at"));
     payload.insert("display_status".to_owned(), text("status")?);

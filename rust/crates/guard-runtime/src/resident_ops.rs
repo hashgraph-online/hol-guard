@@ -241,6 +241,9 @@ pub(crate) fn evaluate_resident_bytes_with_cancellation(
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;
                 crate::mcp_relay_decide::claim(&request, policy_store)
             }
+            ResidentOperationV1::BrowserLeak(request) => {
+                crate::browser_leak::relay::answer(&request)
+            }
             ResidentOperationV1::McpRelayServerReport(request) => {
                 let policy_store =
                     policy_store.ok_or_else(|| "native_policy_snapshot_unavailable".to_owned())?;

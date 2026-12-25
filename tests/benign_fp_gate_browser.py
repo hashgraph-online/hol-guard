@@ -67,7 +67,10 @@ PAGE_SITE_GRANT = "page-site-grant"
 # BPN-T041a: an earlier task for the tool's own agent, in the same relay session and on the same
 # site, was answered with "This session on this site" (`benign_fp_gate_delegate`).
 DELEGATED_GRANT = "delegated-session-grant"
-BROWSER_STATES = frozenset({*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT})
+# SBP-T022: a site grant, and a page the same session read whose text belongs to no web site.
+PRIVATE_TEXT_SEEN = "private-text-seen"
+PRIVATE_PAGE = "http://127.0.0.1:4173/records"
+BROWSER_STATES = frozenset({*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT, PRIVATE_TEXT_SEEN})
 # R-QUIET-1: the gate makes the same call once before the measured call and leaves it unanswered.
 PENDING_SAME_CALL = "pending-same-call"
 # BP-T065: an earlier call on the same site was approved with a site grant.
@@ -84,6 +87,7 @@ SITE_ANSWERS = {
     SITE_GRANT: ("allow", "site", "1h"),
     PAGE_SITE_GRANT: ("allow", "site", "1h"),
     DELEGATED_GRANT: ("allow", "site", "1h"),
+    PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
     SAVED_VERB_SITE: ("allow", "site-verb", "always"),
     SITE_BLOCKED: ("block", "deny-site", "always"),
 }
@@ -213,6 +217,10 @@ def lead_case(case: Any) -> Any | None:
     call that names no URL (BP-T062). A fresh session has no answer yet, so the row first makes its
     granted seed navigation in the same session, as an agent opens a page before it acts on it.
     """
+    if case.state == PRIVATE_TEXT_SEEN:
+        # The seed itself runs in a session of its own, before anything private was read.
+        seeding = urlsplit(_row_url(case)).path == SITE_GRANT_SEED_PATH
+        return None if seeding else replace(case, tool=NAVIGATE_TOOLS[case.server], arguments={"url": PRIVATE_PAGE})
     if case.state not in SITE_STATES or _row_url(case) or _relayed(case):
         return None
     return _site_grant_seed(case)

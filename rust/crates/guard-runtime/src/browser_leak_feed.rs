@@ -1,0 +1,217 @@
+//! Reads the person's request and the tools' answers into the session's memory (B1).
+//!
+//! | Source                                   | Counts as                                  |
+//! | ---------------------------------------- | ------------------------------------------ |
+//! | the person's request                     | given by the person, never private         |
+//! | a web fetch or a web search              | public, and its addresses count as given   |
+//! | a page in a browser                      | private to that page's site                |
+//! | a public page in a clean browser         | public, as a web fetch is                  |
+//! | cookies and storage                      | private to that page's site, value by value |
+//! | a picture of a page                      | something private no rule can read         |
+//! | a file tool                              | private to this computer                   |
+//! | a command's output                       | private to this computer                   |
+//!
+//! An address in a file or in a command's output does not count as given (T019). No other tool is
+//! read. The answer has already reached the agent, so nothing here can hold it back.
+
+use guard_command::browser_leak_address::{is_local, is_public_page, site_of};
+use guard_command::browser_leak_index::LeakPlace;
+use guard_command::browser_leak_step::stored_values;
+use guard_contracts::GuardHookEnvelopeV2;
+use serde_json::{json, Value};
+
+use super::hook::{call_name, session_key, Call};
+use super::{with_session, Session};
+
+/// Most text one answer adds, and how deep it is read.
+const MAX_ANSWER_BYTES: usize = 512 * 1024;
+const MAX_DEPTH: usize = 12;
+const PROMPT_KEYS: [&str; 3] = ["prompt", "user_prompt", "userPrompt"];
+const ANSWER_KEYS: [&str; 4] = [
+    "tool_response",
+    "toolResponse",
+    "tool_result",
+    "toolResultPreview",
+];
+const FILE_TOOLS: [&str; 7] = [
+    "read",
+    "readfile",
+    "grep",
+    "searchfiles",
+    "notebookread",
+    "viewfile",
+    "cat",
+];
+const COMMAND_TOOLS: [&str; 9] = [
+    "bash",
+    "shell",
+    "bashoutput",
+    "taskoutput",
+    "powershell",
+    "terminal",
+    "execcommand",
+    "runterminalcmd",
+    "localshell",
+];
+
+/// Reads one hook event after Guard answered it.
+pub(crate) fn note(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    event_name: &str,
+    result: &Value,
+) {
+    let Some(key) = session_key(harness, &envelope.raw_payload) else {
+        return;
+    };
+    match event_name {
+        "UserPromptSubmit" => {
+            let allowed = result.get("minimum_action").and_then(Value::as_str) == Some("allow");
+            let request = PROMPT_KEYS
+                .iter()
+                .find_map(|key| envelope.raw_payload.get(*key)?.as_str())
+                .filter(|_| allowed)
+                .and_then(crate::browser_user_request::own_text);
+            if let Some(request) = request {
+                with_session(&key, |session| session.leaks.note_request(request));
+            }
+        }
+        "PostToolUse" => {
+            let payload = &envelope.raw_payload;
+            let answer = ANSWER_KEYS.iter().find_map(|key| payload.get(*key));
+            with_session(&key, |session| {
+                // A saved approval let the call run, so it was no hold.
+                session.unhold(&call_name(payload));
+                read_answer(session, harness, payload, answer);
+            });
+        }
+        _ => {}
+    }
+}
+
+fn read_answer(session: &mut Session, harness: &str, payload: &Value, answer: Option<&Value>) {
+    let answer = answer.unwrap_or(&Value::Null);
+    let mut read = Read::default();
+    read.value(answer, 0);
+    if let Some(call) = Call::read(harness, payload) {
+        // The hook does not know how the browser was started, so it never calls it clean.
+        let page = answered_page(answer);
+        page_answer(session, &call, page.as_deref(), &read, false);
+        return;
+    }
+    let tool = ["tool_name", "toolName"]
+        .iter()
+        .find_map(|key| payload.get(*key)?.as_str())
+        .unwrap_or_default();
+    let tool: String = tool
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|character| character.to_ascii_lowercase())
+        .collect();
+    let place = if FILE_TOOLS.contains(&tool.as_str()) {
+        LeakPlace::File
+    } else if COMMAND_TOOLS.contains(&tool.as_str()) {
+        LeakPlace::Command
+    } else {
+        return;
+    };
+    session.leaks.note_private(&place, &read.text);
+}
+
+/// Reads the answer of a browser or web call, which left the browser on `page`. A `clean` browser
+/// has nothing of the person's in it, so a public page it shows is not private.
+pub(super) fn page_answer(
+    session: &mut Session,
+    call: &Call,
+    page: Option<&str>,
+    read: &Read,
+    clean: bool,
+) {
+    // The step ran, after an approval if Guard had held it.
+    call.note(session);
+    if call.web {
+        session.leaks.note_public(&read.text);
+        return;
+    }
+    let tab = call.tab.as_str();
+    if let Some(page) = page {
+        session.set_page(tab, page);
+    }
+    if clean && page.is_some_and(is_public_page) {
+        session.leaks.note_public(&read.text);
+        return;
+    }
+    // A page this computer serves is a local file, not a site.
+    let place = match session.page(tab) {
+        Some(page) if is_local(page) => LeakPlace::File,
+        Some(page) => site_of(page).map_or_else(unnamed_page, LeakPlace::Site),
+        None => unnamed_page(),
+    };
+    session.leaks.note_private(&place, &read.text);
+    if call.stored {
+        // A cookie or a storage entry is private whole, however little it looks like an id.
+        for value in stored_values(&read.text) {
+            session.leaks.note_private_value(&place, value);
+        }
+    }
+    if read.picture {
+        session.leaks.note_private_view();
+    }
+}
+
+fn unnamed_page() -> LeakPlace {
+    LeakPlace::Site(super::UNNAMED_PAGE.to_owned())
+}
+
+/// The page the browser says it is on after the call.
+fn answered_page(answer: &Value) -> Option<String> {
+    let content = match answer {
+        Value::Array(_) => json!({ "result": { "content": answer } }),
+        Value::Object(_) => json!({ "result": answer }),
+        Value::String(text) => {
+            json!({ "result": { "content": [{ "type": "text", "text": text }] } })
+        }
+        _ => return None,
+    };
+    crate::mcp_relay_browser_page::reported_page_url(&content)
+}
+
+/// The text of an answer, as the agent reads it.
+#[derive(Default)]
+pub(crate) struct Read {
+    pub(crate) text: String,
+    pub(crate) picture: bool,
+}
+
+impl Read {
+    pub(crate) fn value(&mut self, value: &Value, depth: usize) {
+        if depth > MAX_DEPTH || self.text.len() >= MAX_ANSWER_BYTES {
+            return;
+        }
+        match value {
+            Value::Object(fields) => {
+                if fields.get("type").and_then(Value::as_str) == Some("image") {
+                    self.picture = true;
+                    return;
+                }
+                for value in fields.values() {
+                    self.value(value, depth + 1);
+                }
+            }
+            Value::Array(items) => {
+                for item in items {
+                    self.value(item, depth + 1);
+                }
+            }
+            Value::String(text) => {
+                let mut end = text.len().min(MAX_ANSWER_BYTES - self.text.len());
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                self.text.push_str(&text[..end]);
+                self.text.push('\n');
+            }
+            _ => {}
+        }
+    }
+}

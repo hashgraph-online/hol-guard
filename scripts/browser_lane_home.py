@@ -253,6 +253,18 @@ class Lane:
         for _ in self._run_hooks(event, tool, payload):
             pass
 
+    def tell(self, tool: str, arguments: dict[str, object], output: str) -> None:
+        """Tell the tool's hook what one of its own tools, such as its shell, gave the agent."""
+
+        event = _AFTER.get(self.tool)
+        if event is None or not self.hooked:
+            return
+        self._call += 1
+        payload = {**self._payload(event, tool, arguments), "tool_name": tool, "tool_response": {"stdout": output}}
+        payload.pop("command", None)
+        for _ in self._run_hooks(event, tool, payload, name=tool):
+            pass
+
     def _hook(self, tool: str, arguments: dict[str, object]) -> Answer | None:
         """How the tool's registered hook stopped the call, or None when it did not."""
 
@@ -264,11 +276,12 @@ class Lane:
         return None
 
     def _run_hooks(
-        self, event: str, tool: str, payload: dict[str, object]
+        self, event: str, tool: str, payload: dict[str, object], *, name: str | None = None
     ) -> Iterator[subprocess.CompletedProcess[str]]:
         """Each hook the tool registered for ``event``, run on ``payload`` one after the other."""
 
-        for argv in hook_commands(self.home / _HOOKS[self.tool][0], event, f"mcp__{self.server}__{tool}"):
+        heard_as = name or f"mcp__{self.server}__{tool}"
+        for argv in hook_commands(self.home / _HOOKS[self.tool][0], event, heard_as):
             yield subprocess.run(
                 argv,
                 input=json.dumps(payload),

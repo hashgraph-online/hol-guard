@@ -16,6 +16,7 @@ import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserArea
 import { withRouteStatus } from "./browser-area-routes";
 import { RoutesSection } from "./browser-area-routes-section";
 import { ConnectionsSection } from "./browser-area-connections-section";
+import { HoldsSection } from "./browser-area-holds-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
 import { ForgetDeviceSection, HistorySection } from "./browser-area-history-section";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
@@ -92,6 +93,7 @@ export function BrowserAreaWorkspace() {
               density={density}
             />
             <UnlistedToolsSection tools={load.data.unlistedTools} status={load.data.unlistedStatus} />
+            <HoldsSection holds={load.data.holds} density={density} loadError={load.data.holdsError} onRetry={reload} />
             <ExpiredAsksSection
               asks={load.data.expiredAsks}
               density={density}

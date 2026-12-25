@@ -120,6 +120,13 @@ pub(crate) trait RelayAuthority {
     /// Record a forwarded call's outcome and return the host response.
     fn complete(&mut self, ticket: ForwardTicket, response: Value) -> Value;
 
+    /// Whether the browser may not load `url`, because it would send private text away. `None` when
+    /// nothing answered in time, which the caller holds. Only the resident keeps what a session
+    /// read, so any other authority has nothing to compare with.
+    fn load_leaves(&mut self, _url: &str, _redirected: bool) -> Option<bool> {
+        Some(false)
+    }
+
     /// Finish recording after the host was sent a response, so that work
     /// never delays the response itself.
     fn settle(&mut self) {}

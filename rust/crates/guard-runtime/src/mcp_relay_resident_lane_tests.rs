@@ -26,6 +26,8 @@ fn kicked(answer: Kick) -> (ResidentRelayAuthority, std::rc::Rc<std::cell::Cell<
     let authority = ResidentRelayAuthority {
         facts: Some(facts()),
         resident: None,
+        feed: None,
+        clean: Default::default(),
         commits: Commits::default(),
         kick: None,
         warming: false,
@@ -210,6 +212,8 @@ fn the_probe_names_why_it_could_not_ask() {
     let mut unbound = ResidentRelayAuthority {
         facts: None,
         resident: None,
+        feed: None,
+        clean: Default::default(),
         commits: Commits::default(),
         kick: None,
         warming: false,

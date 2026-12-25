@@ -46,6 +46,16 @@ pub(super) fn settle(
     let harness = request.build.harness.as_str();
     let tool = &request.build.tool_name;
     let server = &request.build.server_name;
+    // The session remembers what a browser call did only once its answer is known.
+    if let Some(call) = crate::browser_leak::relay::Relayed::of_request(request) {
+        match &routed {
+            Routed::Forward { .. } => call.ran(),
+            _ if decision.source == crate::browser_leak::REASON_CODE => {
+                call.held(&decision.summary)
+            }
+            _ => {}
+        }
+    }
     let mut review = None;
     let mut approval = None;
     let mut remembered = false;
@@ -157,6 +167,14 @@ pub(super) fn settle(
                 data["guardReasonCode"] =
                     Value::String("runtime_tool_call_connector_setup_required".to_owned());
             }
+            // The agent is told what would leave and what to do instead.
+            let leaves = decision.source == crate::browser_leak::REASON_CODE;
+            let message = if leaves {
+                data["guardReasonCode"] = json!(crate::browser_leak::REASON_CODE);
+                decision.summary.clone()
+            } else {
+                message
+            };
             (
                 Some(Answer::Block { message, data }),
                 "block",

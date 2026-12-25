@@ -75,7 +75,7 @@ fn ensure_table(connection: &Connection) -> rusqlite::Result<()> {
     connection.execute_batch(CREATE_ASKED_AGAIN)
 }
 
-fn approvals_exist(connection: &Connection) -> rusqlite::Result<bool> {
+pub(crate) fn approvals_exist(connection: &Connection) -> rusqlite::Result<bool> {
     connection
         .query_row(
             "select 1 from sqlite_master where type = 'table' and name = 'approval_requests'",
@@ -86,7 +86,7 @@ fn approvals_exist(connection: &Connection) -> rusqlite::Result<bool> {
         .map(|found| found.is_some())
 }
 
-fn intent_fields(text: Option<&str>) -> (String, Option<String>) {
+pub(crate) fn intent_fields(text: Option<&str>) -> (String, Option<String>) {
     let intent = text
         .and_then(|text| serde_json::from_str::<Value>(text).ok())
         .and_then(|value| value.as_object().cloned())
@@ -248,7 +248,7 @@ fn list(context: &BrowserContext<'_>) -> Result<RouteAnswer, RouteAnswer> {
     Ok(ok(json!({ "asks": items })))
 }
 
-fn request_id(fields: &Map<String, Value>) -> Result<String, RouteAnswer> {
+pub(crate) fn request_id(fields: &Map<String, Value>) -> Result<String, RouteAnswer> {
     fields
         .get("request_id")
         .and_then(Value::as_str)
@@ -262,7 +262,7 @@ fn request_id(fields: &Map<String, Value>) -> Result<String, RouteAnswer> {
         .ok_or_else(|| error(400, INVALID_REQUEST))
 }
 
-fn now_text(now_ms: u64) -> Option<String> {
+pub(crate) fn now_text(now_ms: u64) -> Option<String> {
     let micros = i64::try_from(now_ms).ok()?.checked_mul(1_000)?;
     crate::policy_bundle_time::micros_to_utc_isoformat(micros, "+00:00")
 }

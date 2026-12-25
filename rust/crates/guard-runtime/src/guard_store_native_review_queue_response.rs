@@ -95,7 +95,14 @@ impl Delegated {
                 let (mut result, mut setup_reason) =
                     (respond.result.clone(), respond.setup_reason.clone());
                 let unblock = respond.retry_reuses_approval || respond.exact_action_allowable;
-                crate::browser_hold_text::note_silent(row, unblock, &mut result, &mut setup_reason);
+                if !crate::browser_leak::is_quiet_hold(&result) {
+                    crate::browser_hold_text::note_silent(
+                        row,
+                        unblock,
+                        &mut result,
+                        &mut setup_reason,
+                    );
+                }
                 let inputs = SilentReviewBlockInputsV1 {
                     harness: respond.harness.clone(),
                     result,

@@ -181,6 +181,7 @@ pub(super) fn review_item(
     );
     file_risk(&mut item, &decision.risk_categories);
     bind_exact_tool_target(&mut item, artifact_hash);
+    crate::browser_leak_key::name_in_item(&mut item, &decision.source, &decision.summary);
     item
 }
 

@@ -137,6 +137,8 @@ struct State {
     held_keys: Vec<String>,
     /// Every secret typed so far, or about to be.
     scrubs: Vec<Scrub>,
+    /// The site each of them was typed on, by placeholder.
+    sites: Vec<(String, String)>,
 }
 
 /// The orders and typed secrets of one relay.
@@ -196,6 +198,23 @@ impl Fills {
         keeping_id(value, |value| {
             clean_value(&state.scrubs.iter().collect::<Vec<_>>(), value)
         });
+    }
+
+    /// `address` with the typed secrets it carries written as their placeholders. `None` when it
+    /// carries none, or only secrets that were typed on the site it leads to (`own_site`).
+    pub fn carried(&self, address: &str, own_site: impl Fn(&str) -> bool) -> Option<String> {
+        let state = self.lock();
+        let foreign = |scrub: &&Scrub| {
+            scrub.holds(address)
+                && !state
+                    .sites
+                    .iter()
+                    .any(|(placeholder, site)| scrub.names(placeholder) && own_site(site))
+        };
+        state.scrubs.iter().find(foreign)?;
+        let mut written = Value::String(address.to_owned());
+        clean_value(&state.scrubs.iter().collect::<Vec<_>>(), &mut written);
+        written.as_str().map(str::to_owned)
     }
 
     /// `message` from the browser without any typed secret; `None` when it holds none.
@@ -308,6 +327,10 @@ impl State {
             return false;
         };
         *times += 1;
+        let site = (order.placeholder.clone(), order.site.clone());
+        if !self.sites.contains(&site) {
+            self.sites.push(site);
+        }
         if !self
             .scrubs
             .iter()
