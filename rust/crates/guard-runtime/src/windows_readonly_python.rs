@@ -80,15 +80,14 @@ impl PythonLaunch {
             return Ok(None);
         }
         let root = root_of(executable, workspace).ok_or_else(changed)?;
-        let unused = match environment {
-            Some(environment) => !shares_base_packages(environment),
-            None => arguments
+        // The planner admits `-S` alone or joined with `-I`.
+        let unused = environment.is_some_and(|environment| !shares_base_packages(environment))
+            || arguments
                 .iter()
                 .take_while(|argument| {
                     argument.starts_with('-') && !matches!(argument.as_str(), "-c" | "-m")
                 })
-                .any(|argument| argument == "-S"),
-        };
+                .any(|argument| matches!(argument.as_str(), "-S" | "-IS" | "-SI"));
         let packages = if unused {
             Packages::Unused
         } else if fits(&root.join("Lib").join("site-packages")) {

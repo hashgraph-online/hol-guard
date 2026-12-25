@@ -164,3 +164,26 @@ fn a_library_that_lives_elsewhere_is_refused() {
     std::os::unix::fs::symlink(home.join("elsewhere"), install.join("Lib")).unwrap();
     assert_eq!(found(&home, "programs/Python312/python.exe"), None);
 }
+
+/// The copy follows no link inside the installation either.
+#[cfg(unix)]
+#[test]
+fn a_library_behind_a_link_inside_the_installation_is_refused() {
+    for linked in [
+        "Lib",
+        "Lib/encodings",
+        "Lib/encodings/__init__.py",
+        "Lib/os.py",
+    ] {
+        let (_directory, home) = home();
+        let install = home.join("programs/Python312");
+        assert!(found(&home, "programs/Python312/python.exe").is_some());
+        std::fs::rename(install.join(linked), install.join("moved")).unwrap();
+        std::os::unix::fs::symlink(install.join("moved"), install.join(linked)).unwrap();
+        assert_eq!(
+            found(&home, "programs/Python312/python.exe"),
+            None,
+            "{linked}"
+        );
+    }
+}

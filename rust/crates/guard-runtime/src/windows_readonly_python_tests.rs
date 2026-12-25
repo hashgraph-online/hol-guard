@@ -275,7 +275,11 @@ fn base_packages_are_copied_only_when_the_run_uses_them_and_they_fit() {
             .unwrap()
             .unwrap()
     };
-    assert_eq!(of(&["-I", "-S", "a.py"], None).packages, Packages::Unused);
+    for flags in [&["-I", "-S"][..], &["-IS"], &["-SI"], &["-u", "-IS"]] {
+        let run = [flags, &["-m", "unittest"]].concat();
+        assert_eq!(of(&run, None).packages, Packages::Unused, "{run:?}");
+    }
+    assert_eq!(of(&["-I", "a.py"], None).packages, Packages::Copied);
     assert_eq!(of(&["a.py", "-S"], None).packages, Packages::Copied);
     assert_eq!(of(&["-c", "-S"], None).packages, Packages::Copied);
     let environment = profile.join("environment");
@@ -291,6 +295,8 @@ fn base_packages_are_copied_only_when_the_run_uses_them_and_they_fit() {
     ] {
         write(&environment.join("pyvenv.cfg"), recorded.as_bytes());
         assert_eq!(of(&[], Some(&environment)).packages, packages, "{recorded}");
+        let without_site = of(&["-IS"], Some(&environment)).packages;
+        assert_eq!(without_site, Packages::Unused, "{recorded}");
     }
 
     let large = std::fs::File::create(root.join(r"Lib\site-packages\large.bin")).unwrap();

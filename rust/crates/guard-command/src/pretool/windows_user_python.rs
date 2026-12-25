@@ -44,6 +44,15 @@ fn resolved(path: &Path) -> Option<PathBuf> {
         .filter(|path| local_absolute(path))
 }
 
+/// Whether two paths have the same parts, whatever their case.
+fn same_spelling(left: &Path, right: &Path) -> bool {
+    left.components().count() == right.components().count()
+        && left
+            .components()
+            .zip(right.components())
+            .all(|(left, right)| left.as_os_str().eq_ignore_ascii_case(right.as_os_str()))
+}
+
 /// Whether `name` is an interpreter library: `python312.dll`, or
 /// `python313t.dll` for a free-threaded build. `python3.dll` only forwards to
 /// one of them.
@@ -94,10 +103,11 @@ pub fn distribution_root(python: &Path, workspace: &Path, home: Option<&Path>) -
         return None;
     }
     let root = python.parent()?;
-    // Python needs its codecs before it runs a line of any program.
+    // Python needs its codecs before it runs a line of any program. A copy
+    // follows no link, so a library reached through one is missing from it.
     let whole = ["os.py", "encodings/__init__.py"].iter().all(|module| {
-        resolved(&root.join("Lib").join(module))
-            .is_some_and(|path| path.is_file() && path.starts_with(root))
+        let named = root.join("Lib").join(module);
+        resolved(&named).is_some_and(|path| path.is_file() && same_spelling(&path, &named))
     });
     if !whole
         || root.join("conda-meta").exists()

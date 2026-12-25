@@ -90,7 +90,9 @@ user profile, which the container never reads, so Guard copies it beside the
 snapshot and starts the copy. The live installation is not granted to the run.
 
 Only a complete installation is copied: `python.exe` beside the interpreter
-library it starts and over its standard library. These keep their review:
+library it starts and over its standard library. With any other Python a pytest
+run keeps its review, and a script or an inline program Guard sends to the
+sandbox is refused before it starts. That covers:
 
 - a store alias, a version manager's shim, a conda environment, or a program
   without its libraries;
