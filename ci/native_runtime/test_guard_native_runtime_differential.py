@@ -15,6 +15,7 @@ from ci.native_runtime.post_tool_review import (
     HookSourceFileRef,
     parity_signature,
     review_post_tool_native,
+    withheld_output_action,
 )
 from codex_plugin_scanner.guard.native_resident_client import close_native_residents
 
@@ -124,21 +125,22 @@ def _assert_parity(request: HookReviewRequest, case_id: str) -> None:
     with native_policy_snapshot(request.guard_home) as snapshot:
         native_response = review_post_tool_native(request, observe_mode=False, policy_snapshot=snapshot)
     assert native_response is not None
-    _assert_native_security_floor(native_response, _expectation(case_id))
+    _assert_native_security_floor(native_response, _expectation(case_id), request.harness)
 
 
 def _assert_native_security_floor(
     native_response: HookReviewResponse,
     expected: dict[str, object],
+    harness: str,
 ) -> None:
     """Allow native policy floors to add metadata without weakening the oracle."""
 
     if expected["decision"] == "deny":
         assert native_response.decision == "deny"
-        assert native_response.model_output_action == "block"
+        assert native_response.model_output_action == withheld_output_action(harness)
         return
     if native_response.decision == "deny":
-        assert native_response.model_output_action == "block"
+        assert native_response.model_output_action == withheld_output_action(harness)
         return
     assert native_response.decision == "allow"
     native_signature = parity_signature(native_response)

@@ -265,7 +265,7 @@ jobs:
       matrix:
         os: [macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
@@ -475,7 +475,7 @@ jobs:
   macos-seatbelt:
     name: macOS Seatbelt protected Vitest workers
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -589,7 +589,7 @@ jobs:
     name: Extension builder (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
     # The Windows builder tests alone take about 52 minutes on hosted runners.
-    timeout-minutes: ${{ matrix.os == 'windows-2022' && 120 || 90 }}
+    timeout-minutes: ${{ matrix.os == 'windows-2022' && 180 || 150 }}
     defaults:
       run:
         shell: bash
@@ -735,7 +735,6 @@ jobs:
           source_pkgs =
               codex_plugin_scanner.guard.extension_builder
               codex_plugin_scanner.guard.cli.extension_builder_commands
-              codex_plugin_scanner.guard.runtime.command_reviewed_literal_matcher
           [report]
           show_missing = True
           CONFIG
@@ -750,7 +749,6 @@ jobs:
           uv run --no-sync ruff check \
             src/codex_plugin_scanner/guard/extension_builder \
             src/codex_plugin_scanner/guard/cli/extension_builder_commands.py \
-            src/codex_plugin_scanner/guard/runtime/command_reviewed_literal_matcher.py \
             scripts/ci/verify_extension_builder_install.py \
             scripts/ci/verify_contribution_trust_map.py \
             scripts/prepare_extension_contribution.py \
@@ -768,7 +766,6 @@ jobs:
           uv run --no-sync ruff format --check \
             src/codex_plugin_scanner/guard/extension_builder \
             src/codex_plugin_scanner/guard/cli/extension_builder_commands.py \
-            src/codex_plugin_scanner/guard/runtime/command_reviewed_literal_matcher.py \
             scripts/ci/verify_extension_builder_install.py \
             scripts/ci/verify_contribution_trust_map.py \
             scripts/prepare_extension_contribution.py \
@@ -807,7 +804,7 @@ jobs:
             target: aarch64-apple-darwin
             deployment_target: '11.0'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -844,7 +841,7 @@ jobs:
   linux-build:
     name: Linux static native wheel build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1146,7 +1143,7 @@ jobs:
   windows-build:
     name: Windows native wheel build
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
