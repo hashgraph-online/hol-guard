@@ -314,7 +314,10 @@ pub(crate) fn evaluate(input: &Value) -> Result<Value, String> {
             // later. A core whose compiler differs from the current publication
             // would trade the two on every catalog refresh, and each trade
             // closes policy admission and drops a trust hold for that moment.
-            let settled = !old.pending && active_digest == old.active;
+            // A bundle that lists other revocations still reaches the check below.
+            let settled = !old.pending
+                && active_digest == old.active
+                && root["policy"]["revocations"] == old.root["policy"]["revocations"];
             if input["profile"] == "installed"
                 && old.identity["profile"] == "remote"
                 && epoch == old.epoch

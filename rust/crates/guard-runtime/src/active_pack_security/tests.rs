@@ -371,6 +371,31 @@ fn a_catalog_refresh_leaves_a_complete_root_of_another_engine_alone() {
 }
 
 #[test]
+fn a_bundle_listing_other_revocations_is_refused_over_a_complete_root() {
+    let key = [7; 32];
+    let release = installed('a', "3.55.1", 3);
+    let floor = crate::pack_lifecycle::enrolled_floor(&release.1, &key);
+    let observed = begin_remote(&key, None, &floor, &remote('d', "900.1", 3), &release);
+    let record = completed(&key, &observed);
+
+    // Same authority and epoch, different list: never passed over in silence.
+    let (publication, mut identity) = release.clone();
+    let publication = publication.replace(
+        "\"revoked\":[]",
+        "\"revoked\":[{\"extension_id\":\"example\"}]",
+    );
+    identity["root"] = hex::encode(Sha256::digest(publication.as_bytes())).into();
+    let refused = begin_under(
+        &key,
+        Some(&record),
+        &floor,
+        &(publication, identity),
+        &release,
+    );
+    assert_eq!(refused, json!({"error":"active_security_epoch_reused"}));
+}
+
+#[test]
 fn a_complete_root_of_another_engine_is_taken_back_for_another_activation() {
     let key = [7; 32];
     let upgrade = installed('b', "3.56.0a3", 3);
