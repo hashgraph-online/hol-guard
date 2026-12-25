@@ -260,8 +260,8 @@ fn a_list_the_box_cannot_run_keeps_its_route() {
 fn a_project_that_holds_guards_own_folder_runs_nothing() {
     for on in [false, true] {
         let bench = Bench::new(on);
-        assert!(bench.planned("ls && rm notes.txt")["value"].is_object());
-        for text in ["ls", "ls && rm notes.txt"] {
+        for text in ["ls && cat notes.txt", "ls && rm notes.txt"] {
+            assert!(bench.planned(text)["value"].is_object(), "{text}");
             let answer = bench.planned_around_guard(text);
             assert_eq!(answer["reason_code"], UNAVAILABLE, "{text}: {answer}");
         }
