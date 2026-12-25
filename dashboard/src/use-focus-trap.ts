@@ -21,6 +21,13 @@ export function useFocusTrap(
   initialFocusRef?: React.RefObject<HTMLElement | null>,
 ) {
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const trappingRef = useRef(false);
+
+  // Read while rendering, before the content exists. An `autoFocus` control inside it takes focus
+  // before any effect runs, and focus would then be handed back to a button that is gone.
+  if (!trappingRef.current && typeof document !== "undefined") {
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+  }
 
   useEffect(() => {
     if (!active) return;
@@ -28,7 +35,7 @@ export function useFocusTrap(
     if (!container) return;
     const focusContainer = container;
 
-    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    trappingRef.current = true;
 
     const preferred = initialFocusRef?.current;
     if (preferred && getFocusableElements(focusContainer).some((element) => element === preferred)) {
@@ -60,6 +67,7 @@ export function useFocusTrap(
 
     focusContainer.addEventListener("keydown", handleKeyDown);
     return () => {
+      trappingRef.current = false;
       focusContainer.removeEventListener("keydown", handleKeyDown);
       if (previouslyFocusedRef.current && previouslyFocusedRef.current.isConnected) {
         previouslyFocusedRef.current.focus();

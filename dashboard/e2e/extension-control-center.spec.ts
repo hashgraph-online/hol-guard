@@ -204,28 +204,35 @@ test("dirty permission drafts require confirmation before click or keyboard tab 
   await page.getByRole("radio", { name: "Block" }).click();
   await expect(page.getByText("1 unsaved setting change.")).toBeVisible();
 
-  page.once("dialog", async (dialog) => {
-    expect(dialog.message()).toBe("Discard your unreviewed protection setting changes?");
-    await dialog.dismiss();
-  });
-  await page.getByRole("tab", { name: "Activity" }).click();
-  await expect(page.getByRole("tab", { name: "Permissions" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
+  const permissions = page.getByRole("tab", { name: "Permissions" });
+  const confirmation = page.getByRole("dialog", { name: "Discard unreviewed changes?" });
+  const expectDraftKept = async () => {
+    await expect(confirmation).toHaveCount(0);
+    await expect(permissions).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
+  };
 
-  await page.getByRole("tab", { name: "Permissions" }).focus();
-  page.once("dialog", async (dialog) => {
-    expect(dialog.message()).toBe("Discard your unreviewed protection setting changes?");
-    await dialog.dismiss();
-  });
-  await page.getByRole("tab", { name: "Permissions" }).press("ArrowRight");
-  await expect(page.getByRole("tab", { name: "Permissions" })).toBeFocused();
-  await expect(page.getByRole("tab", { name: "Permissions" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("radio", { name: "Block" })).toHaveAttribute("aria-checked", "true");
-
-  page.once("dialog", async (dialog) => {
-    await dialog.accept();
-  });
   await page.getByRole("tab", { name: "Activity" }).click();
+  await expect(confirmation).toContainText("Discard your unreviewed protection setting changes?");
+  await confirmation.getByRole("button", { name: "Keep editing" }).click();
+  await expectDraftKept();
+
+  // Keeping the draft must also keep the person's place in the tab list.
+  await permissions.focus();
+  await permissions.press("ArrowRight");
+  await expect(confirmation.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expectDraftKept();
+  await expect(permissions).toBeFocused();
+
+  await permissions.press("ArrowRight");
+  await expect(confirmation).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expectDraftKept();
+  await expect(permissions).toBeFocused();
+
+  await page.getByRole("tab", { name: "Activity" }).click();
+  await confirmation.getByRole("button", { name: "Discard changes" }).click();
   await expect(page.getByRole("tab", { name: "Activity" })).toHaveAttribute("aria-selected", "true");
 });
 

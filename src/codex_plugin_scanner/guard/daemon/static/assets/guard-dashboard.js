@@ -27848,12 +27848,16 @@ function getFocusableElements(container2) {
 }
 function useFocusTrap(active, containerRef, initialFocusRef) {
   const previouslyFocusedRef = reactExports.useRef(null);
+  const trappingRef = reactExports.useRef(false);
+  if (!trappingRef.current && typeof document !== "undefined") {
+    previouslyFocusedRef.current = document.activeElement;
+  }
   reactExports.useEffect(() => {
     if (!active) return;
     const container2 = containerRef.current;
     if (!container2) return;
     const focusContainer = container2;
-    previouslyFocusedRef.current = document.activeElement;
+    trappingRef.current = true;
     const preferred = initialFocusRef?.current;
     if (preferred && getFocusableElements(focusContainer).some((element) => element === preferred)) {
       preferred.focus();
@@ -27882,6 +27886,7 @@ function useFocusTrap(active, containerRef, initialFocusRef) {
     }
     focusContainer.addEventListener("keydown", handleKeyDown);
     return () => {
+      trappingRef.current = false;
       focusContainer.removeEventListener("keydown", handleKeyDown);
       if (previouslyFocusedRef.current && previouslyFocusedRef.current.isConnected) {
         previouslyFocusedRef.current.focus();
