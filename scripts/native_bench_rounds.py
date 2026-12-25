@@ -35,15 +35,17 @@ def summary(values: list[float]) -> dict[str, float]:
 def browser_rounds(
     measure: Callable[[], Series], rounds: int = BROWSER_ROUNDS
 ) -> tuple[list[float], list[float], list[float]]:
-    """Return the first browser and MCP series within the limit, and what the missed rounds added.
+    """Return the first browser and MCP series within the limit, and what each missed round added.
 
-    When every round misses, the last one is returned, so the gate fails on it.
+    When every round misses, the last one is returned too, so the gate fails on it.
     """
 
     missed: list[float] = []
     while True:
         browser, plain = measure()
         browser_p95_ms, mcp_p95_ms = summary(browser)["p95_ms"], summary(plain)["p95_ms"]
-        if len(missed) + 1 >= rounds or browser_decision_gate(browser_p95_ms=browser_p95_ms, mcp_p95_ms=mcp_p95_ms):
+        if browser_decision_gate(browser_p95_ms=browser_p95_ms, mcp_p95_ms=mcp_p95_ms):
             return browser, plain, missed
         missed.append(round(browser_p95_ms - mcp_p95_ms, 3))
+        if len(missed) >= rounds:
+            return browser, plain, missed

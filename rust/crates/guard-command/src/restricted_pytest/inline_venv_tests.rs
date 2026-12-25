@@ -149,6 +149,18 @@ fn only_the_projects_own_link_reaches_the_developer_tool() {
     let hop = outside.0.join("python3");
     symlink(&tool, &hop).unwrap();
     assert!(!approved(&hop));
+    // Only the environment's Python launcher is lent the tool: not a link
+    // beside it under another name, nor a Python name outside its `bin`.
+    let git = tool.with_file_name("git");
+    for (name, target) in [(".venv/bin/git", &git), ("git", &git), ("python", &tool)] {
+        let link = project.0.join(name);
+        symlink(target, &link).unwrap();
+        assert!(!approved(&link), "{name}");
+    }
+    // A Python name in that `bin` that starts another tool is not a launcher.
+    let disguised = project.0.join(".venv/bin/python3.99");
+    symlink(&git, &disguised).unwrap();
+    assert!(!approved(&disguised));
     let through = project.0.join("python3");
     symlink(&hop, &through).unwrap();
     assert!(!approved(&through));

@@ -403,8 +403,8 @@ fn a_new_temporary_folder_gets_the_answers_a_present_one_gets() {
 }
 
 /// A Mac's `$TMPDIR` is private to its user, unlike `/tmp`. A plain new file
-/// there is a bounded write. A folder others may write in, a link, a hidden
-/// file and a credential-shaped name keep their review.
+/// there is a bounded write. A folder others may write in, a link, a program,
+/// a hidden file and a credential-shaped name keep their review.
 #[cfg(target_os = "macos")]
 #[test]
 fn a_file_in_the_private_mac_temporary_folder_is_a_bounded_write() {
@@ -419,6 +419,11 @@ fn a_file_in_the_private_mac_temporary_folder_is_a_bounded_write() {
     std::fs::set_permissions(scratch.join("open"), everyone).unwrap();
     std::os::unix::fs::symlink("/etc", scratch.join("link")).unwrap();
     std::os::unix::fs::symlink("/etc/hosts", scratch.join("notes.txt")).unwrap();
+    std::fs::create_dir(scratch.join("real")).unwrap();
+    std::os::unix::fs::symlink(scratch.join("real"), scratch.join("alias")).unwrap();
+    std::fs::write(scratch.join("tool"), "#!/bin/sh\n").unwrap();
+    let program = std::fs::Permissions::from_mode(0o755);
+    std::fs::set_permissions(scratch.join("tool"), program).unwrap();
     let workspace = Workspace::new("mac-own");
     let place = scratch.display();
     for harness in HARNESSES {
@@ -432,6 +437,15 @@ fn a_file_in_the_private_mac_temporary_folder_is_a_bounded_write() {
         for asks in [
             format!("ln -s /etc {place}/new && echo hi > {place}/new/out.txt"),
             format!("cp -R sub {place}/new && echo hi > {place}/new/out.txt"),
+            format!("mkdir -p {place}/alias/new && echo hi > {place}/alias/new/out.txt"),
+            format!(
+                "echo hi > /var/tmp/guard-redirect-{}.txt",
+                std::process::id()
+            ),
+            format!(
+                "echo hi > /private/var/tmp/guard-redirect-{}.txt",
+                std::process::id()
+            ),
             format!("mkdir -p {place}/link/new && echo hi > {place}/link/new/out.txt"),
         ] {
             let (action, reason) = workspace.action(harness, &asks);
@@ -440,7 +454,9 @@ fn a_file_in_the_private_mac_temporary_folder_is_a_bounded_write() {
         for file in [
             "open/out.txt",
             "link/out.txt",
+            "alias/out.txt",
             "notes.txt",
+            "tool",
             ".zshrc",
             "id_ed25519",
         ] {

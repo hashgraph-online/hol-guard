@@ -33,7 +33,7 @@ def test_a_slower_browser_path_misses_every_round_and_fails() -> None:
     slower = ([2.0 + MAX_BROWSER_ADDED_P95_MS + 0.1] * 100, PLAIN)
     series, missed, measured = _run(*[slower] * (BROWSER_ROUNDS + 1))
     assert not _passes(series)
-    assert missed == [5.1] * (BROWSER_ROUNDS - 1)
+    assert missed == [5.1] * BROWSER_ROUNDS
     assert measured == BROWSER_ROUNDS
 
 

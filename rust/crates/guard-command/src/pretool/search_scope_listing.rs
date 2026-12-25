@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use super::search_scope_ignore::{IgnoreTiers, ScopeUnproven, MAX_IGNORE_RULES};
+use super::search_scope_late::out_of_time;
 
 /// One entry of a directory listing: its name and its own kind, as the
 /// listing reports it, so a link is never followed.
@@ -106,11 +107,6 @@ fn read_listing_with_clock(
         }
     });
     Some(listed)
-}
-
-/// Whether a walk held to `stop` has none of its time left.
-pub(super) fn out_of_time(stop: Option<Instant>) -> bool {
-    stop.is_some_and(|stop| Instant::now() >= stop)
 }
 
 /// Whether a directory listing may hold an entry the file system would open

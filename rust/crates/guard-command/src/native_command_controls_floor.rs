@@ -129,15 +129,20 @@ pub(super) fn explain_expired_deadline(result: &mut PreToolResultV1, deadline: O
 /// rather than wait on an approval. Only a plain review changes; a stronger
 /// floor, or a review with a reason of its own, keeps its answer.
 ///
-/// A search tool's review is the same when the walk that would have settled it
-/// stopped on the clock. One whose target is itself sensitive needs no walk,
-/// and keeps the reason that says so.
-pub(crate) fn explain_expired_proof(result: &mut PreToolResultV1, probe_budget_spent: bool) {
+/// A file read is such a review only when a search tool's own walk stopped on
+/// the clock, which `search_ran_late` says. A direct read, a search refused
+/// without a walk, and one whose target is itself sensitive were decided on
+/// what was found, and keep the reason that says so.
+pub(crate) fn explain_expired_proof(
+    result: &mut PreToolResultV1,
+    probe_budget_spent: bool,
+    search_ran_late: bool,
+) {
     let plain_review = match result.reason_code.as_str() {
         "native_command_extension_review"
         | "native_command_review_required"
         | "native_command_redirect_write_review" => true,
-        "native_file_read_review" => !result.action.sensitive_target,
+        "native_file_read_review" => search_ran_late && !result.action.sensitive_target,
         _ => false,
     };
     explain_timed_out_review(result, plain_review && probe_budget_spent);

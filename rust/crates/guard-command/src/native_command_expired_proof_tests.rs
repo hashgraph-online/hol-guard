@@ -26,7 +26,7 @@ fn a_plain_review_left_by_a_spent_probe_budget_is_reported_as_a_timeout() {
         "native_file_read_review",
     ] {
         let mut result = review(reason, "review");
-        explain_expired_proof(&mut result, true);
+        explain_expired_proof(&mut result, true, true);
         assert_eq!(
             result.reason_code,
             "native_command_extension_evaluation_timed_out"
@@ -44,7 +44,7 @@ fn a_review_with_time_left_keeps_its_reason() {
         "native_file_read_review",
     ] {
         let mut result = review(reason, "review");
-        explain_expired_proof(&mut result, false);
+        explain_expired_proof(&mut result, false, true);
         assert_eq!(result.reason_code, reason);
         assert_eq!(result.reason, "matched rule");
     }
@@ -60,7 +60,7 @@ fn a_stronger_floor_or_a_reason_of_its_own_is_never_relabelled() {
         ("native_command_extension_uncertain", "review"),
     ] {
         let mut result = review(reason, action);
-        explain_expired_proof(&mut result, true);
+        explain_expired_proof(&mut result, true, true);
         assert_eq!(result.reason_code, reason, "{reason} at {action}");
         assert_eq!(result.minimum_action, action);
     }
@@ -71,7 +71,16 @@ fn a_stronger_floor_or_a_reason_of_its_own_is_never_relabelled() {
 fn a_sensitive_read_past_the_probe_budget_keeps_its_reason() {
     let mut result = review("native_file_read_review", "review");
     result.action.sensitive_target = true;
-    explain_expired_proof(&mut result, true);
+    explain_expired_proof(&mut result, true, true);
+    assert_eq!(result.reason_code, "native_file_read_review");
+    assert_eq!(result.reason, "matched rule");
+}
+
+/// Time that ran out elsewhere says nothing about a read decided on its path.
+#[test]
+fn a_read_no_search_walk_ran_late_for_keeps_its_reason() {
+    let mut result = review("native_file_read_review", "review");
+    explain_expired_proof(&mut result, true, false);
     assert_eq!(result.reason_code, "native_file_read_review");
     assert_eq!(result.reason, "matched rule");
 }
