@@ -13,6 +13,9 @@ use crate::daemon_lifecycle_text::{norm_path, py_strip, python_int};
 const DEFAULT_PORT: i64 = 4781;
 const PORT_RANGE: i64 = 1000;
 const CANDIDATE_WINDOW: i64 = 25;
+/// Ports in Guard's range that browsers refuse to open (the SIP ports of the fetch standard's
+/// blocked list). A daemon on one of them runs, but its dashboard never loads.
+const BROWSER_BLOCKED_PORTS: [i64; 2] = [5060, 5061];
 const START_TIMEOUT_SECONDS: f64 = 15.0;
 const POST_UPDATE_START_TIMEOUT_SECONDS: f64 = 30.0;
 // A frozen Windows daemon unpacks its runtime, reads the installed
@@ -33,14 +36,18 @@ const NT_START_TIMEOUT_SECONDS: f64 = 60.0;
 const NT_POST_UPDATE_START_TIMEOUT_SECONDS: f64 = 75.0;
 const START_TIMEOUT_MARGIN_SECONDS: f64 = 5.0;
 
-/// `_stable_port_for_guard_home`: a port derived from the resolved home.
-fn stable_port(ctx: &Ctx, guard_home: &str) -> i64 {
+/// `_stable_port_for_guard_home`: ports from one derived from the resolved home, in the order the
+/// daemon tries them.
+fn stable_ports(ctx: &Ctx, guard_home: &str) -> Vec<i64> {
     let resolved = ctx
         .resolve(guard_home)
         .unwrap_or_else(|| norm_path(guard_home));
     let digest = Sha256::digest(resolved.as_bytes());
     let prefix = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
-    DEFAULT_PORT + i64::from(prefix) % PORT_RANGE
+    (0..CANDIDATE_WINDOW)
+        .map(|step| DEFAULT_PORT + (i64::from(prefix) + step) % PORT_RANGE)
+        .filter(|port| !BROWSER_BLOCKED_PORTS.contains(port))
+        .collect()
 }
 
 fn explicit_env(env_port: Option<&String>) -> Option<&str> {
@@ -53,7 +60,7 @@ fn explicit_env(env_port: Option<&String>) -> Option<&str> {
 fn configured_port(ctx: &Ctx, env_port: Option<&String>, guard_home: &str) -> i64 {
     match explicit_env(env_port).and_then(python_int) {
         Some(port) if port > 0 => port,
-        _ => stable_port(ctx, guard_home),
+        _ => stable_ports(ctx, guard_home)[0],
     }
 }
 
@@ -76,15 +83,16 @@ fn prepend_preferred(ports: Vec<i64>, preferred: Option<i64>) -> Vec<i64> {
 }
 
 pub(crate) fn candidate_ports(ctx: &Ctx, query: &DaemonCandidatePortsQueryV1) -> Value {
-    let configured = configured_port(ctx, query.env_port.as_ref(), &query.guard_home);
+    // A daemon that ran on a blocked port before moves off it at its next start.
+    let preferred = query
+        .preferred_port
+        .filter(|port| !BROWSER_BLOCKED_PORTS.contains(port));
     if explicit_env(query.env_port.as_ref()).is_some() {
-        return json!({"ports": prepend_preferred(vec![configured], query.preferred_port)});
+        let configured = configured_port(ctx, query.env_port.as_ref(), &query.guard_home);
+        return json!({"ports": prepend_preferred(vec![configured], preferred)});
     }
-    let offset = configured - DEFAULT_PORT;
-    let ports = (0..CANDIDATE_WINDOW.min(PORT_RANGE))
-        .map(|step| DEFAULT_PORT + (offset + step).rem_euclid(PORT_RANGE))
-        .collect();
-    json!({"ports": prepend_preferred(ports, query.preferred_port)})
+    let ports = stable_ports(ctx, &query.guard_home);
+    json!({"ports": prepend_preferred(ports, preferred)})
 }
 
 /// `_adoptable_guard_daemon_ports`: state port, configured port, running ports.

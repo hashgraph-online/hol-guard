@@ -415,7 +415,7 @@ mod encode;
 use encode::encode;
 #[path = "mcp_relay_decide_flow.rs"]
 mod flow;
-pub(crate) use claim::claim;
+pub(crate) use claim::{claim, CLAIM_AUTHORITY_CHANGED};
 use flow::decide;
 // `mcp_relay_decide_package_tests.rs` reaches the evaluation leg through this
 // module, so the name stays in scope for the test build.

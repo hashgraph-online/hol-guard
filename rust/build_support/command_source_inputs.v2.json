@@ -44,6 +44,7 @@
       "src/browser_driver_match.rs",
       "src/browser_element_target.rs",
       "src/browser_first_party_drivers.rs",
+      "src/browser_frame_scope.rs",
       "src/browser_local_reach.rs",
       "src/browser_guard_origin.rs",
       "src/browser_hook_mcp.rs",

@@ -17891,7 +17891,8 @@ const AGENT_TEXT_KEYS = ["thought", "use_case"];
 function explainMcpCall(item) {
   const envelope = item.action_envelope_json;
   if (!envelope) return null;
-  const ref = resolveMcpRef(envelope);
+  const browserCard = parseBrowserCard(item.browser_card);
+  const ref = resolveMcpRef(envelope) ?? (browserCard === null ? null : bareToolRef(envelope));
   if (ref === null) return null;
   const raw = recordOf(envelope.raw_payload_redacted);
   const selected = selectToolInput(raw);
@@ -17900,7 +17901,6 @@ function explainMcpCall(item) {
   const host = hostAppTool(ref.server, shortTool, { harness: item.harness, raw });
   const harness = host?.requester ?? harnessDisplayName(item.harness);
   const connector = host?.app ?? (ref.server.length > 0 ? serviceDisplayName(ref.server) : UNKNOWN_SERVER);
-  const browserCard = parseBrowserCard(item.browser_card);
   const body = (browserCard !== null ? explainBrowserCard(browserCard, {
     connector,
     input,
@@ -17908,6 +17908,7 @@ function explainMcpCall(item) {
     harness: item.harness,
     mcpServer: item.action_envelope_json?.mcp_server ?? null
   }) : null) ?? (host !== null ? explainHostAppTool(host, input) : null) ?? (ref.server.toLowerCase() === "composio" ? explainComposioTool(shortTool, { harness, input }) : null) ?? explainGenericTool({ harness, connector, shortTool, input });
+  const reviewedBy = ref.server.length > 0 ? connector : null;
   return {
     ...body,
     consequence: body.consequence ?? consequenceFor(body.effect, whereItActs(body, connector)),
@@ -17916,9 +17917,11 @@ function explainMcpCall(item) {
     rawInput: selected.text,
     truncated: wasTruncated(item, selected),
     toolId: ref.server.length > 0 ? `${ref.server} / ${ref.tool}` : ref.tool,
-    whyAsked: whyAskedFor(host, ref.server.length > 0 ? connector : null)
+    // Core only builds a browser card for a tool its driver profile covers, so the tool is not the reason.
+    whyAsked: browserCard !== null ? BROWSER_STEP_ASKED : whyAskedFor(host, reviewedBy)
   };
 }
+const BROWSER_STEP_ASKED = "Guard asks before a browser step that its checks or your settings do not clear.";
 function whyAskedFor(host, connector) {
   if (host !== null) return `Guard asks before any tool it has not reviewed, including tools built into ${host.app}.`;
   if (connector !== null) return `Guard asks before any tool it has not reviewed, and it has not reviewed this ${connector} tool.`;
@@ -17942,6 +17945,9 @@ function resolveMcpRef(envelope) {
   const tool = recordedTool(envelope, fromToolName, fromMcpTool);
   if (tool === null) return null;
   return unwrapCodexApps({ server: recordedServer(envelope, fromToolName, fromMcpTool), tool });
+}
+function bareToolRef(envelope) {
+  return isPlainNamePart(envelope.tool_name) ? { server: "", tool: envelope.tool_name } : null;
 }
 function recordedTool(envelope, fromToolName, fromMcpTool) {
   if (fromMcpTool !== null) return fromMcpTool.tool;

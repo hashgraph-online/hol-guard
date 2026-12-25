@@ -390,6 +390,10 @@ allow `https://docs.example.com`, the agent can also open and read `https://www.
 card. A page on another registrable domain still gets a card. An IP address or a single-label host is
 kept as its exact origin.
 
+Chrome DevTools MCP can act in a tab other than the selected one, by the tab's number. Guard knows the
+site of the selected tab only, so an allowed site does not cover a call that names another tab. That
+call asks. When the agent selects the tab first, Guard reads its site and an allowed site counts again.
+
 For browsers Guard starts, it uses a fresh Chrome profile. On normal disconnect, Guard closes that
 browser and tries to remove the profile. If cleanup fails, the folder can remain on disk. Guard does
 not start, close, or remove the profile of a browser you supply yourself.
@@ -424,6 +428,10 @@ Known limits:
 
 ```bash
 hol-guard browser status
+```
+
+```bash
+hol-guard browser asks
 ```
 
 ```bash
@@ -469,6 +477,12 @@ hol-guard browser state --forget
 ```bash
 hol-guard browser forget-device
 ```
+
+`browser asks` lists the browser calls that wait for your answer: the card's headline, the site and the
+class. A call is `routine` when it is one plain step, such as opening a page or a click, on a site Guard
+can name, and the card has nothing else to point out. Every other call is `strict`. The Desktop app reads
+the same list with `--json`: a notification can answer a routine card, and a strict one opens the full
+card. The command only lists; it cannot answer.
 
 `browser state` prints the [recent sessions](#recent-sessions) as text, and `--forget` removes them.
 `browser forget-device` does what **Forget this device** does in the Browser area.
@@ -626,5 +640,7 @@ See [provider-integrations.md](provider-integrations.md) for every setting.
 - Design records: [CDP relay](adr/0017-browser-cdp-relay.md),
   [provider integration authority](adr/0018-provider-integration-authority.md) and
   [browser driver identity](adr/0019-browser-driver-identity.md).
+- [Browser release checks](browser-release-checks.md): the live session and the hijack set that run
+  against an installed build, and a known gap for private text in an address.
 - Contributing: [browser driver profiles](extensions/browser-driver-contributing.md) and
   [provider integrations](extensions/provider-integration-contributing.md).

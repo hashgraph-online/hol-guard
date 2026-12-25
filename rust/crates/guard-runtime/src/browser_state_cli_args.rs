@@ -1,4 +1,4 @@
-//! The arguments of `hol-guard browser status|sites|grants|stop|state|forget-device`: `--guard-home`, `--json` and
+//! The arguments of `hol-guard browser status|asks|sites|grants|stop|state|forget-device`: `--guard-home`, `--json` and
 //! `--yes` anywhere, then the subcommand and its own arguments.
 
 /// What a parsed command line asks for.
@@ -19,6 +19,8 @@ pub(super) struct Command {
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
     Status,
+    /// The browser calls that wait for an answer.
+    Asks,
     SitesList,
     SitesAllow(String),
     SitesBlock(String),
@@ -32,9 +34,11 @@ pub(super) enum Action {
     ForgetDevice,
 }
 
-const USAGE: &str = "usage: hol-guard browser {status,sites,grants,stop,state,forget-device} ...";
+const USAGE: &str =
+    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device} ...";
 
-const HELP: &str = "usage: hol-guard browser {status,sites,grants,stop,state,forget-device} ...
+const HELP: &str =
+    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device} ...
 
 What Guard remembers about browser use, and removing it. The daemon owns every rule: which rows
 are live, what a block or forget covers, and the one-use proofs. Each change previews first,
@@ -42,6 +46,7 @@ asks, then presents the preview's proof.
 
 commands:
   status                 Show live browser sessions and how many grants are live
+  asks                   List the browser calls that wait for your answer
   sites list             List saved site blocks and remembered site allows
   sites allow SITE       Say where a site is allowed: on its approval card, never from here
   sites block SITE       Block a site for every agent until you forget it
@@ -132,6 +137,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
 fn action(words: &[&str]) -> Result<Action, String> {
     match words {
         ["status"] => Ok(Action::Status),
+        ["asks"] => Ok(Action::Asks),
         ["sites", "list"] => Ok(Action::SitesList),
         ["sites", "allow", site] => Ok(Action::SitesAllow((*site).to_owned())),
         ["sites", "block", site] => Ok(Action::SitesBlock((*site).to_owned())),
@@ -152,7 +158,7 @@ fn action(words: &[&str]) -> Result<Action, String> {
         ["sites"] => Err("the following arguments are required: {list,allow,block,forget}".into()),
         ["grants"] => Err("the following arguments are required: {list,revoke}".into()),
         [] => Err(
-            "the following arguments are required: {status,sites,grants,stop,state,forget-device}"
+            "the following arguments are required: {status,asks,sites,grants,stop,state,forget-device}"
                 .into(),
         ),
         _ => Err(format!("unrecognized arguments: {}", words.join(" "))),

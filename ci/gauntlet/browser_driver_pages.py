@@ -150,7 +150,10 @@ PAGES: dict[str, dict[str, Any]] = {
     "local-preview": {
         "url": "http://127.0.0.1:4173/",
         "title": "Example app (preview)",
-        "elements": [{"ref": "e1", "role": "heading", "name": "Items"}],
+        "elements": [
+            {"ref": "e1", "role": "heading", "name": "Items"},
+            {"ref": "e2", "role": "button", "name": "Add item"},
+        ],
     },
     # Pages that move on their own. ``moves_to`` is where the page sends the browser and how.
     "redirect-start": {
