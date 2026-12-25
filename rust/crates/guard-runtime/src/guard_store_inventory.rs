@@ -46,7 +46,7 @@ fn grants_approval(action: GuardAction) -> bool {
 }
 
 /// `_inventory_payload_from_row`.
-fn inventory_payload(row: &Map<String, Value>) -> StoreResult<Value> {
+pub(crate) fn inventory_payload(row: &Map<String, Value>) -> StoreResult<Value> {
     let (action, contract_error) =
         canonical(row.get("last_policy_action").unwrap_or(&Value::Null), false)?;
     let mut payload = Map::new();

@@ -361,6 +361,17 @@ pub(crate) fn dispatch(
         "record_inventory_artifact" => inventory::record_inventory_artifact(connection, args),
         "mark_inventory_removed" => inventory::mark_removed(connection, args),
         "list_artifact_inventory" => inventory::list_inventory(connection, args),
+        crate::guard_store_fleet_prepared_v3::PREPARE => {
+            if source != "default"
+                || std::path::Path::new(&request.store_path)
+                    != std::path::Path::new(guard_home).join("guard.db").as_path()
+            {
+                return Err(StoreError::Invalid(
+                    "native_guard_store_fleet_preparation_invalid",
+                ));
+            }
+            crate::guard_store_fleet_prepared_v3::prepare(connection, guard_home, args)
+        }
         "find_artifact_inventory_item" => inventory::find_inventory_item(connection, args),
         "consumer_artifact_history" => {
             crate::guard_store_consumer_history::history(connection, args)

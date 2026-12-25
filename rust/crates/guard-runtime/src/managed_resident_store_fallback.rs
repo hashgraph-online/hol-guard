@@ -69,6 +69,13 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     // The caller's digest covers the request as sent; the local busy wait
     // only gets the time that discovery and the resident exchange left.
     let request_sha256 = crate::guard_store_op::request_digest(&request).ok()?;
+    let is_prepare_v3 = request.method == crate::guard_store_fleet_prepared_v3::PREPARE;
+    if is_prepare_v3
+        && (response["request_id"] != request.request_id
+            || response["request_sha256"] != request_sha256)
+    {
+        return None;
+    }
     let left_ms = u64::try_from(
         deadline
             .saturating_duration_since(Instant::now())
@@ -87,7 +94,11 @@ fn answer_unknown_read(payload: &[u8], response: &Value, deadline: Instant) -> O
     answer
         .as_object_mut()?
         .insert("request_sha256".to_owned(), Value::from(request_sha256));
-    serde_json::to_vec(&answer).ok()
+    let encoded = serde_json::to_vec(&answer).ok()?;
+    if is_prepare_v3 && Instant::now() >= deadline {
+        return None;
+    }
+    Some(encoded)
 }
 
 fn reports_unknown_method(response: &Value) -> bool {
@@ -127,12 +138,20 @@ fn answer_unknown_continuation_projection(
             | "continuation_resolution_copy"
             | "continuation_offer_target"
             | "continuation_store_coordinate"
+            | crate::guard_store_fleet_prepared_v3::FINISH
     ) || response["request_id"] != request.request_id
         || response["request_sha256"] != request_digest(&request).ok()?
     {
         return None;
     }
-    evaluate_runner_authority(&request).ok()
+    if request.kind == crate::guard_store_fleet_prepared_v3::FINISH && Instant::now() >= deadline {
+        return None;
+    }
+    let answer = evaluate_runner_authority(&request).ok();
+    if request.kind == crate::guard_store_fleet_prepared_v3::FINISH && Instant::now() >= deadline {
+        return None;
+    }
+    answer
 }
 
 // Re-decode the authenticated row when an older resident returned the event
@@ -168,6 +187,10 @@ fn answer_legacy_review_event(
     }
     evaluate_runner_authority(&request).ok()
 }
+
+#[cfg(test)]
+#[path = "managed_resident_fleet_prepared_fallback_tests.rs"]
+mod fleet_prepared_tests;
 
 #[cfg(test)]
 #[path = "managed_resident_store_fallback_tests.rs"]

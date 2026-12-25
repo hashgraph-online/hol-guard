@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, cast
 
@@ -59,6 +59,7 @@ def runtimes_section(
     hash_key: bytes,
     now: datetime,
     ttl_seconds: int = RUNTIMES_TTL_SECONDS,
+    defer_save: Callable[[Callable[[], None]], None] | None = None,
 ) -> dict[str, object] | None:
     """The cached section, refreshed when older than ``ttl_seconds``; ``None`` when it cannot be built."""
 
@@ -80,10 +81,17 @@ def runtimes_section(
         valid_until = source.get("valid_until") if isinstance(source, Mapping) else None
         if isinstance(valid_until, bool) or not isinstance(valid_until, (int, float)):
             valid_until = None
-        try:
-            store.record_fleet_posture_runtimes(scope=scope, section=section, valid_until=valid_until, now=iso(now))
-        except Exception:
-            _LOGGER.debug("fleet posture: runtime posture cache could not be saved", exc_info=True)
+
+        def save() -> None:
+            try:
+                store.record_fleet_posture_runtimes(scope=scope, section=section, valid_until=valid_until, now=iso(now))
+            except Exception:
+                _LOGGER.debug("fleet posture: runtime posture cache could not be saved", exc_info=True)
+
+        if defer_save is None:
+            save()
+        else:
+            defer_save(save)
     return section
 
 
