@@ -409,10 +409,7 @@ fn a_leading_cd_into_the_workspace_moves_the_plan() {
         )
         .expect("lockfile");
     }
-    let linked = workspace
-        .join("linked")
-        .canonicalize()
-        .expect("canonical linked");
+    let linked = crate::test_paths::real(workspace.join("linked"));
     #[cfg(unix)]
     std::os::unix::fs::symlink(workspace.join("linked"), workspace.join("alias")).expect("alias");
     let declared = json!({"environment_names": ["PATH", "HOME"], "path": "/usr/bin"});
@@ -439,7 +436,10 @@ fn a_leading_cd_into_the_workspace_moves_the_plan() {
             "{command}"
         );
     }
-    let absolute = format!("cd {} && npm ci --ignore-scripts", linked.to_string_lossy());
+    let absolute = format!(
+        "cd '{}' && npm ci --ignore-scripts",
+        linked.to_string_lossy()
+    );
     assert_eq!(
         planned_in(workspace, &absolute, None)["workspace"],
         json!(linked.to_string_lossy())

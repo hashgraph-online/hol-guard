@@ -1395,14 +1395,6 @@
    "body": "4183089b80f8"
   },
   {
-   "verdict": "windows-permissive",
-   "note": "No device and inode number is compared, so the creation time stands in. Windows can hand a deleted file's creation time to a new file of the same name made within seconds, so a log swapped that fast can still read as the open one. A log that is missing, or is a link, is still noticed. Closing this needs a `GetFileInformationByHandle` call for the volume and file index.",
-   "file": "rust/crates/guard-egress-broker/src/audit_log.rs",
-   "item": "fn same_file(named: &Metadata, open: &Metadata) -> bool",
-   "cfg": "not(unix)",
-   "body": "0b51246262f2"
-  },
-  {
    "verdict": "windows-unsupported",
    "note": "The engine is reached over a Unix socket only. Off Unix the stream type is a placeholder and the connect arm below always fails, so no container engine is lent there. Fails closed.",
    "file": "rust/crates/guard-egress-broker/src/container_lend.rs",

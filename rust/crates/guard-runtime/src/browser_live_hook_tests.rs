@@ -16,7 +16,7 @@ fn home(tag: &str) -> PathBuf {
     let home = std::env::temp_dir().join(format!("hg-live-hook-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
-    let home = home.canonicalize().unwrap();
+    let home = crate::test_paths::real(home);
     Connection::open(home.join(STORE_FILE_NAME)).unwrap();
     home
 }

@@ -78,7 +78,7 @@ struct Home {
 impl Home {
     fn new() -> Self {
         let dir = TempDir::new().unwrap();
-        let root = fs::canonicalize(dir.path()).unwrap();
+        let root = crate::test_paths::real(dir.path());
         fs::create_dir_all(root.join("home")).unwrap();
         fs::create_dir_all(root.join("guard")).unwrap();
         Self { _dir: dir, root }
@@ -179,6 +179,23 @@ fn frozen_with_runtime(home: &Home) -> (Value, String) {
     (stamp, copy.to_string_lossy().into_owned())
 }
 
+/// `'guard hook'` as each platform's shell quotes it inside a TOML string.
+const QUOTED_HOOK: &str = if cfg!(windows) {
+    r#"\"guard hook\""#
+} else {
+    "'guard hook'"
+};
+
+/// Whether a path answered as text ends with `tail`, in either separator.
+fn ends_with(path: &Value, tail: &str) -> bool {
+    std::path::Path::new(path.as_str().unwrap()).ends_with(tail)
+}
+
+/// Whether a launcher starts with this `#!` line, under either line ending.
+fn runs_with(launcher: &str, interpreter: &str) -> bool {
+    launcher.lines().next() == Some(&format!("#!{interpreter}"))
+}
+
 fn shim() -> String {
     r#"{"shim_path": "/g/bin/guard-x", "notes": ["shim note"]}"#.to_owned()
 }
@@ -264,7 +281,7 @@ fn kimi_install_adds_the_hook_and_keeps_shim_notes_last() {
     let change = &answer["files"][0];
     assert_eq!(change["before"], Value::Null);
     assert_eq!(change["after_mode"], 0o644);
-    assert!(after(change).contains("'guard hook'"));
+    assert!(after(change).contains(QUOTED_HOOK));
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(
         manifest["notes"],
@@ -290,10 +307,10 @@ fn devin_install_backs_up_the_config_and_records_state() {
     );
     let files = answer["files"].as_array().unwrap();
     assert_eq!(files.len(), 3);
-    assert!(files[0]["path"]
-        .as_str()
-        .unwrap()
-        .ends_with("managed/devin/config.json.backup"));
+    assert!(ends_with(
+        &files[0]["path"],
+        "managed/devin/config.json.backup"
+    ));
     assert_eq!(after(&files[0]), "{}\n");
     assert!(after(&files[1]).contains("/py hook"));
     for file in files {

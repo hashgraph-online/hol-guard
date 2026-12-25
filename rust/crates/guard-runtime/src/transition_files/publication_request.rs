@@ -22,12 +22,20 @@ const CHUNK: usize = 64 * 1024;
 const PATH_INVALID: Fault = Fault::Transition("authority_repair_request_path_invalid");
 const CHANGED: Fault = Fault::Transition("authority_repair_request_changed");
 
+/// The real path of `parent` as callers spell it. Windows resolves a path to
+/// its `\\?\` form, which no caller sends.
+fn resolved(parent: &Path) -> Option<std::path::PathBuf> {
+    fs::canonicalize(parent)
+        .ok()
+        .map(crate::grok_executable_paths::strip_verbatim)
+}
+
 /// The artifact path: absolute, under a parent that already resolves to itself.
 fn validate_path(path: &Path) -> Step<()> {
     let parent = path.parent().ok_or(PATH_INVALID)?;
     if !path.is_absolute()
         || path.file_name().is_none()
-        || fs::canonicalize(parent).ok().as_deref() != Some(parent)
+        || resolved(parent).as_deref() != Some(parent)
     {
         return Err(PATH_INVALID);
     }

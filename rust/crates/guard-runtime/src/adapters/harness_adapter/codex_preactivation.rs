@@ -196,27 +196,32 @@ mod tests {
 
     use super::super::codex_owners::dispatch;
     use super::super::{Failure, Step};
+    use crate::test_paths::absolute;
 
-    const COMMAND: &str = "/opt/tools/lint-hook";
+    const COMMAND: &str = if cfg!(windows) {
+        "C:/opt/tools/lint-hook"
+    } else {
+        "/opt/tools/lint-hook"
+    };
 
     fn ask(hooks: &Value, owned: &Value, enabled: bool) -> Step<Value> {
         let request = json!({
             "op": "preactivation",
-            "windows": false,
+            "windows": cfg!(windows),
             "long_paths": {},
             "hooks": hooks.to_string(),
             "owned": owned.to_string(),
             "tokens": {},
-            "source_path": "/home/u/.codex/config.toml",
+            "source_path": absolute("/home/u/.codex/config.toml"),
             "scope": "global",
             "format": "toml",
             "hooks_enabled": enabled,
-            "cwd": "/home/u",
-            "guard_home": "/home/u/.hol-guard",
-            "package_root": "/opt/guard/site-packages",
+            "cwd": absolute("/home/u"),
+            "guard_home": absolute("/home/u/.hol-guard"),
+            "package_root": absolute("/opt/guard/site-packages"),
             "expected": "[]",
-            "argv": ["/opt/guard/bin/python", "-I", "/opt/guard/bridge.py"],
-            "legacy_argv": ["/usr/bin/python3", "-I", "/opt/guard/bridge.py"],
+            "argv": [absolute("/opt/guard/bin/python"), "-I", absolute("/opt/guard/bridge.py")],
+            "legacy_argv": [absolute("/usr/bin/python3"), "-I", absolute("/opt/guard/bridge.py")],
             "statuses": ["HOL Guard reviewing"],
         });
         dispatch(request.as_object().unwrap())
@@ -250,8 +255,9 @@ mod tests {
     fn a_disabled_source_refuses_unmanaged_executables() {
         let message = refusal(ask(&hooks(), &json!([]), false));
         assert!(message.starts_with("codex_hook_inventory_unmanaged_executable: "));
-        assert!(message
-            .contains("present at PreToolUse/group[0]/handler[0] in /home/u/.codex/config.toml."));
+        let source = absolute("/home/u/.codex/config.toml");
+        let place = format!("present at PreToolUse/group[0]/handler[0] in {source}.");
+        assert!(message.contains(&place), "{message}");
     }
 
     #[test]
@@ -265,7 +271,11 @@ mod tests {
     #[test]
     fn hooks_that_are_not_a_table_are_the_first_issue() {
         let message = refusal(ask(&json!(["x"]), &json!([]), true));
-        assert!(message.contains(": /home/u/.codex/config.toml in /home/u/.codex/config.toml. "));
+        let source = absolute("/home/u/.codex/config.toml");
+        assert!(
+            message.contains(&format!(": {source} in {source}. ")),
+            "{message}"
+        );
         assert_eq!(
             ask(&Value::Null, &json!([]), false).ok(),
             Some(json!({"owners": []}))

@@ -21,7 +21,14 @@ fn apply(files: &[Value]) {
 }
 
 fn scrub(value: &Value, root: &Path) -> Value {
-    let text = value.to_string().replace(root.to_str().unwrap(), "<ROOT>");
+    let root = json!(root).to_string();
+    let text = value.to_string().replace(root.trim_matches('"'), "<ROOT>");
+    // The vectors are recorded with `/`; Windows writes `\` inside JSON.
+    let text = if cfg!(windows) {
+        text.replace(r"\\", "/")
+    } else {
+        text
+    };
     serde_json::from_str(&text).unwrap()
 }
 

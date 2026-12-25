@@ -18,6 +18,15 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+/// The file Cline runs for `event` on this platform.
+fn slot(event: &str) -> String {
+    if cfg!(windows) {
+        format!("{event}.ps1")
+    } else {
+        event.to_owned()
+    }
+}
+
 fn hook_root(home: &Home) -> PathBuf {
     home.home().join("Documents/Cline/Hooks")
 }
@@ -107,14 +116,17 @@ fn frozen_hook_repair_is_a_runtime_error_the_install_can_report() {
 #[test]
 fn hook_install_never_overwrites_a_user_hook() {
     let home = Home::new();
-    write(&hook_root(&home).join("PreToolUse"), "#!/bin/sh\nexit 0\n");
+    write(
+        &hook_root(&home).join(slot("PreToolUse")),
+        "#!/bin/sh\nexit 0\n",
+    );
     let answer = install_hooks(&home);
     assert!(answer["runtime_error"]
         .as_str()
         .unwrap()
         .contains("user-owned PreToolUse hook"));
     assert_eq!(
-        fs::read_to_string(hook_root(&home).join("PreToolUse")).unwrap(),
+        fs::read_to_string(hook_root(&home).join(slot("PreToolUse"))).unwrap(),
         "#!/bin/sh\nexit 0\n"
     );
 }
@@ -125,7 +137,7 @@ fn hook_install_replaces_legacy_workers_and_runs_the_canary() {
     let workers = managed(&home).join("hook-workers");
     write(&workers.join("PreToolUse.py"), MARKER);
     write(&workers.join("PostToolUse.py"), "print('user file')\n");
-    write(&hook_root(&home).join("PreToolUse"), MARKER);
+    write(&hook_root(&home).join(slot("PreToolUse")), MARKER);
     let answer = install_hooks(&home);
     assert!(!workers.join("PreToolUse.py").exists());
     assert!(workers.join("PostToolUse.py").exists());
@@ -162,7 +174,7 @@ fn a_failed_canary_removes_the_hooks_it_judged() {
         .as_str()
         .unwrap()
         .contains("bounded canary"));
-    assert!(!hook_root(&home).join("PreToolUse").exists());
+    assert!(!hook_root(&home).join(slot("PreToolUse")).exists());
 }
 
 #[test]
@@ -208,16 +220,19 @@ fn a_passing_canary_confirms_hooks_and_finish_records_the_transport() {
     let removed = home.ask("cline", "uninstall", json!({"surface": "hooks"}));
     assert_eq!(removed["manifest"]["native_hooks"]["complete"], true);
     assert_eq!(removed["remove_shim"], false);
-    assert!(!hook_root(&home).join("PreToolUse").exists());
+    assert!(!hook_root(&home).join(slot("PreToolUse")).exists());
 }
 
 #[test]
 fn a_user_hook_in_a_later_slot_leaves_no_launcher_behind() {
     let home = Home::new();
-    write(&hook_root(&home).join("PostToolUse"), "#!/bin/sh\nexit 0\n");
+    write(
+        &hook_root(&home).join(slot("PostToolUse")),
+        "#!/bin/sh\nexit 0\n",
+    );
     let answer = install_hooks(&home);
     assert!(answer["runtime_error"].is_string());
-    assert!(!hook_root(&home).join("PreToolUse").exists());
+    assert!(!hook_root(&home).join(slot("PreToolUse")).exists());
 }
 
 #[test]

@@ -245,7 +245,7 @@ fn mode(path: &Path) -> u32 {
 fn the_guard_home_probe_directory_is_made_private() {
     use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().unwrap();
-    let root = fs::canonicalize(home.path()).unwrap();
+    let root = crate::test_paths::real(home.path());
     let guard_home = root.join("guard");
     let made = probe_dir(Some(&json!({"guard_home": guard_home})))
         .unwrap()
@@ -278,7 +278,7 @@ fn the_guard_home_probe_directory_is_made_private() {
 fn a_preparation_scope_must_be_a_private_directory() {
     use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().unwrap();
-    let root = fs::canonicalize(home.path()).unwrap();
+    let root = crate::test_paths::real(home.path());
     let scope = root.join("scope");
     fs::create_dir(&scope).unwrap();
     fs::set_permissions(&scope, fs::Permissions::from_mode(0o700)).unwrap();

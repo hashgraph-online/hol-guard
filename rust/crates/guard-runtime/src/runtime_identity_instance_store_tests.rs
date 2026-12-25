@@ -6,7 +6,9 @@ use serde_json::{json, Value};
 use super::{remember, stored, MAX_STORED, STORE_NAME};
 use crate::runtime_identity_probe::run_command;
 
-const MISSING: &str = "/nonexistent/guard-runtime-probe/node";
+fn missing() -> String {
+    crate::test_paths::absolute("/nonexistent/guard-runtime-probe/node")
+}
 
 fn artifact() -> Value {
     json!({
@@ -156,10 +158,10 @@ fn an_instance_home_needs_instances_and_replaces_known_instances() {
     let home = tempfile::tempdir().expect("tempdir");
     let path = home.path().to_string_lossy().into_owned();
     for request in [
-        json!({"paths": [MISSING], "instance_home": path}),
-        json!({"paths": [MISSING], "instances": true, "instance_home": path,
+        json!({"paths": [missing()], "instance_home": path}),
+        json!({"paths": [missing()], "instances": true, "instance_home": path,
                "known_instances": [known(7, "path:node")]}),
-        json!({"paths": [MISSING], "instances": true, "instance_home": "guard-home"}),
+        json!({"paths": [missing()], "instances": true, "instance_home": "guard-home"}),
     ] {
         let reply = run_command(request.to_string().as_bytes()).expect("parsed");
         assert_eq!(
@@ -174,7 +176,7 @@ fn an_instance_home_needs_instances_and_replaces_known_instances() {
 fn a_probe_reads_and_updates_the_record_in_its_home() {
     let home = tempfile::tempdir().expect("tempdir");
     let path = home.path().to_string_lossy().into_owned();
-    let location = probe(json!({"paths": [MISSING]}))["locations"][0]["location_id"]
+    let location = probe(json!({"paths": [missing()]}))["locations"][0]["location_id"]
         .as_str()
         .expect("location")
         .to_owned();
@@ -182,7 +184,7 @@ fn a_probe_reads_and_updates_the_record_in_its_home() {
     let elsewhere = known(9, "path:elsewhere");
     store(home.path(), &[gone, elsewhere.clone()]);
 
-    let result = probe(json!({"paths": [MISSING], "instances": true, "instance_home": path}));
+    let result = probe(json!({"paths": [missing()], "instances": true, "instance_home": path}));
 
     let instance = &result["instances"][0];
     assert_eq!(instance["state"], "exited");
@@ -196,7 +198,7 @@ fn a_probe_without_a_record_starts_one() {
     let guard_home = home.path().join("guard-home");
     let path = guard_home.to_string_lossy().into_owned();
 
-    let result = probe(json!({"paths": [MISSING], "instances": true, "instance_home": path}));
+    let result = probe(json!({"paths": [missing()], "instances": true, "instance_home": path}));
 
     assert_eq!(result["instances"], json!([]));
     let written: Value =

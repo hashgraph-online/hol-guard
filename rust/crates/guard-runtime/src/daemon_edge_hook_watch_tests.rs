@@ -26,7 +26,7 @@ fn home(signed: &[(&str, &str)], set: &[(&str, &str)]) -> Home {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
     }
-    let path = root.path().canonicalize().unwrap();
+    let path = crate::test_paths::real(root.path());
     sign_postures(&path, "enforce", signed);
     let mut text = "protection_posture = \"protected\"\n[harness_postures]\n".to_owned();
     for (harness, posture) in set {

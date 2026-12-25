@@ -15,7 +15,7 @@ const WAIT: Duration = Duration::from_secs(1);
 
 fn tempdir() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let root = fs::canonicalize(dir.path()).expect("canonical tempdir");
+    let root = crate::test_paths::real(dir.path());
     (dir, root)
 }
 

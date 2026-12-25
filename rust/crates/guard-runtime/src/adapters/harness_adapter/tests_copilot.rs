@@ -109,7 +109,10 @@ fn copilot_install_names_a_frozen_callers_durable_runtime_copy() {
         .iter()
         .find(|change| change["path"] == json!(home.home().join(".copilot/config.json")))
         .unwrap();
-    assert!(after(config).contains(&format!("{copy} bounded-hook-bridge '")));
+    let quote = if cfg!(windows) { r#"\""# } else { "'" };
+    let written = json!(copy).to_string();
+    let command = format!("{} bounded-hook-bridge {quote}", written.trim_matches('"'));
+    assert!(after(config).contains(&command), "{}", after(config));
 }
 
 #[test]

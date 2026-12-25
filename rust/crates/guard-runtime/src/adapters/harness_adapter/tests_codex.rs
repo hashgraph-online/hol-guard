@@ -3,6 +3,7 @@
 
 use std::fs;
 
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
 
 use super::{after, Home};
@@ -67,7 +68,14 @@ fn argv_wraps_the_bridge_and_derives_its_launch_commands() {
         argv[..2],
         [json!("/g/hol-guard-runtime"), json!("codex-hook-bridge")]
     );
-    let config: Value = serde_json::from_str(argv[2].as_str().unwrap()).unwrap();
+    let written = argv[2].as_str().unwrap();
+    // Windows carries the JSON as base64url, which no command line re-quotes.
+    let text = if cfg!(windows) {
+        URL_SAFE_NO_PAD.decode(written).unwrap()
+    } else {
+        written.as_bytes().to_vec()
+    };
+    let config: Value = serde_json::from_slice(&text).unwrap();
     assert_eq!(config["hook_timeouts"]["PreToolUse"], 85);
     assert_eq!(config["hook_timeouts"]["PermissionRequest"], 30);
     let fallback = answer["fallback"].as_array().unwrap();
