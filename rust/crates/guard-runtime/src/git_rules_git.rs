@@ -357,7 +357,9 @@ fn runs_no_hook(key: &str, value: &str, top: Option<&Path>) -> bool {
         return false;
     }
     let path = Path::new(value);
-    let folder = match (path.is_absolute(), top) {
+    // `/hooks` names no drive, so Windows does not call it absolute, but no
+    // folder it is read from changes where it points.
+    let folder = match (path.has_root(), top) {
         (true, _) => path.to_path_buf(),
         (false, Some(top)) => top.join(path),
         (false, None) => return false,

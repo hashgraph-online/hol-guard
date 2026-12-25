@@ -23,19 +23,22 @@ fn uv_pip_install_into_a_fresh_venv_is_guard_free() {
     let python = venv(&root);
     let command = format!(
         "uv pip install --no-cache --python {} --no-deps /wheels/abc/hol_guard-3.61.0-py3-none-any.whl",
-        python.display()
+        crate::test_shell_paths::shell_word(&python)
     );
     assert!(guard_free(&command, None));
     let inline = format!(
         "uv pip install --python={} ./hol_guard.whl",
-        python.display()
+        crate::test_shell_paths::shell_word(&python)
     );
     assert!(guard_free(&inline, None));
-    let venv_dir = format!("uv pip install -p {} ./hol_guard.whl", root.display());
+    let venv_dir = format!(
+        "uv pip install -p {} ./hol_guard.whl",
+        crate::test_shell_paths::shell_word(&root)
+    );
     assert!(guard_free(&venv_dir, None));
     let sync = format!(
         "uv pip sync -q --python {} requirements.txt",
-        python.display()
+        crate::test_shell_paths::shell_word(&python)
     );
     assert!(guard_free(&sync, None));
     // A relative interpreter resolves against the working directory, and
@@ -50,7 +53,7 @@ fn a_target_directory_that_does_not_exist_yet_is_guard_free() {
     let dir = tempfile::tempdir().unwrap();
     let command = format!(
         "uv pip install --target {} ./hol_guard.whl",
-        dir.path().join("fresh").display()
+        crate::test_shell_paths::shell_word(&dir.path().join("fresh"))
     );
     assert!(guard_free(&command, None));
 }
@@ -64,7 +67,7 @@ fn an_environment_that_already_holds_guard_keeps_its_review() {
         .unwrap();
     let command = format!(
         "uv pip install --python {} ./hol_guard.whl",
-        python.display()
+        crate::test_shell_paths::shell_word(&python)
     );
     assert!(!guard_free(&command, None));
 
@@ -73,7 +76,7 @@ fn an_environment_that_already_holds_guard_keeps_its_review() {
     std::fs::write(scripts.join("bin/hol-guard"), b"").unwrap();
     let command = format!(
         "uv pip install --python {} ./hol_guard.whl",
-        python.display()
+        crate::test_shell_paths::shell_word(&python)
     );
     assert!(!guard_free(&command, None));
 
@@ -84,15 +87,18 @@ fn an_environment_that_already_holds_guard_keeps_its_review() {
         b"",
     )
     .unwrap();
-    let command = format!("uv pip install -p {} ./hol_guard.whl", editable.display());
+    let command = format!(
+        "uv pip install -p {} ./hol_guard.whl",
+        crate::test_shell_paths::shell_word(&editable)
+    );
     assert!(!guard_free(&command, None));
 
     let target = dir.path().join("target");
     std::fs::create_dir_all(target.join("hol_guard-3.60.0.dist-info")).unwrap();
     let command = format!(
         "uv pip install --python {} --target {} ./hol_guard.whl",
-        dir.path().join("candidate/.venv").display(),
-        target.display()
+        crate::test_shell_paths::shell_word(&dir.path().join("candidate/.venv")),
+        crate::test_shell_paths::shell_word(&target)
     );
     venv(&dir.path().join("candidate/.venv"));
     assert!(!guard_free(&command, None));
@@ -113,14 +119,14 @@ fn a_target_inside_a_guard_environment_keeps_its_review() {
     ] {
         let command = format!(
             "uv pip install --target {} ./hol_guard.whl",
-            target.display()
+            crate::test_shell_paths::shell_word(&target)
         );
         assert!(!guard_free(&command, None), "{command}");
     }
     // A fresh directory beside the Guard environment is still Guard-free.
     let command = format!(
         "uv pip install --prefix {} ./hol_guard.whl",
-        dir.path().join("beside").display()
+        crate::test_shell_paths::shell_word(&dir.path().join("beside"))
     );
     assert!(guard_free(&command, None));
 }
@@ -135,7 +141,7 @@ fn the_environment_running_guard_keeps_its_review() {
     std::fs::write(&runtime, b"").unwrap();
     let command = format!(
         "uv pip install --python {} ./hol_guard.whl",
-        python.display()
+        crate::test_shell_paths::shell_word(&python)
     );
     assert!(installs_into_guard_free_environment(&command, None, None));
     assert!(!installs_into_guard_free_environment(

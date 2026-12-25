@@ -20,7 +20,7 @@ impl Fixture {
     pub(super) fn new() -> Self {
         let root = tempfile::tempdir().expect("a temporary directory");
         // Identities record canonical paths, so the fixture lives under one.
-        let base = fs::canonicalize(root.path()).expect("a canonical root");
+        let base = crate::test_paths::real(root.path());
         let config = base.join("config.toml");
         let bridge = base.join("bridge.py");
         let interpreter = base.join("python");

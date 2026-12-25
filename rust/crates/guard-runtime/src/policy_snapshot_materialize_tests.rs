@@ -289,7 +289,7 @@ fn a_held_lock_times_out() {
     materialize(&value).unwrap();
     let path = root.join(LOCK_NAME);
     #[cfg(windows)]
-    let (holder, _binding) = crate::resident_state::private_lock_file(&path, &root).unwrap();
+    let (holder, binding) = crate::resident_state::private_lock_file(&path, &root).unwrap();
     #[cfg(not(windows))]
     let holder = fs::OpenOptions::new()
         .read(true)
@@ -304,6 +304,9 @@ fn a_held_lock_times_out() {
     );
     fs2::FileExt::unlock(&holder).unwrap();
     drop(holder);
+    // The binding keeps the folder open, which Windows will not remove.
+    #[cfg(windows)]
+    drop(binding);
     fs::remove_dir_all(root).unwrap();
 }
 

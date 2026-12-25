@@ -30,7 +30,10 @@ fn a_written_script_in_the_project_keeps_its_containment() {
     let command = "cat > g.py <<'PY'\nimport json\nprint(1)\nPY\npython3 g.py";
     let result = evaluate_in(&binding, command, home.path(), &project);
     assert_ne!(result.minimum_action, "allow", "{}", result.reason_code);
-    assert_ne!(result.minimum_action, "review", "{}", result.reason_code);
+    // Windows has no sandbox for this run, so a review is what it reaches.
+    if cfg!(unix) {
+        assert_ne!(result.minimum_action, "review", "{}", result.reason_code);
+    }
     assert_ne!(
         result.reason_code, "native_command_extension_evaluation_failed",
         "{command}"

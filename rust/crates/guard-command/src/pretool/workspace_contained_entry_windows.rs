@@ -107,8 +107,11 @@ fn copied(root: &Path, path: &Path) -> bool {
 
 /// `text` as a list the sandbox may run whole for this harness.
 fn boxed(text: &str, cwd: &str, home: Option<&str>, guard_home: &Path) -> Option<Chain> {
-    windows_workspace::split_boxed(text, Path::new(cwd), home)
-        .filter(|chain| fits_command_line(text) && boxable(chain, guard_home))
+    windows_workspace::split_boxed(text, Path::new(cwd), home).filter(|chain| {
+        fits_command_line(text)
+            && boxable(chain, guard_home)
+            && !windows_workspace::cargo_step::has_unstartable_build(chain)
+    })
 }
 
 fn refused(guard_home: &Path, root: &Path, text: &str) -> bool {

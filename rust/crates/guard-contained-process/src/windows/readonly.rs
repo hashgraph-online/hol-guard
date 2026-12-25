@@ -207,6 +207,19 @@ pub fn run_readonly_snapshot(run: ReadonlySnapshotRun<'_>) -> io::Result<Capture
     run_readonly_snapshot_noted(run, &std::cell::Cell::new(false))
 }
 
+/// The temporary folder by its long name, in the plain `C:\\...` spelling; the
+/// folder as the system names it when that spelling does not exist.
+fn long_temporary_folder() -> PathBuf {
+    let named = std::env::temp_dir();
+    fs::canonicalize(&named)
+        .ok()
+        .and_then(|path| {
+            let plain = path.to_str()?.strip_prefix(r"\\?\")?.to_owned();
+            (plain.as_bytes().get(1) == Some(&b':')).then(|| PathBuf::from(plain))
+        })
+        .unwrap_or(named)
+}
+
 /// [`run_readonly_snapshot`], which also sets `started` once the program may
 /// have run, so a caller can tell a launch that failed from a run that did.
 pub fn run_readonly_snapshot_noted(
@@ -222,9 +235,11 @@ pub fn run_readonly_snapshot_noted(
     if !cwd.as_os_str().is_empty() {
         bound_fs::relative_components(&cwd)?;
     }
+    // The long name of the temporary folder: a program inside the container
+    // may not look up a short (8.3) one, and Cargo then cannot start rustc.
     let staging = tempfile::Builder::new()
         .prefix("hol-guard-readonly-")
-        .tempdir()?;
+        .tempdir_in(long_temporary_folder())?;
     let snapshot = staging.path().join("workspace");
     let home = staging.path().join("home");
     let temp = staging.path().join("tmp");

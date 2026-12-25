@@ -27,7 +27,7 @@ struct Fixture {
 
 fn fixture() -> Fixture {
     let root = TempDir::new().expect("temp root");
-    let resolved = fs::canonicalize(root.path()).expect("canonical root");
+    let resolved = crate::test_paths::real(root.path());
     let workspace = resolved.join("workspace");
     let home = resolved.join("home");
     fs::create_dir_all(&workspace).expect("workspace");

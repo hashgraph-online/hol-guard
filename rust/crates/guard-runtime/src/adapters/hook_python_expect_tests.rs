@@ -56,7 +56,7 @@ fn url_path(path: &Path) -> String {
 fn an_installed_wheel_imports_from_its_one_site_directory() {
     let (_home, root) = site();
     let site = root.join("site");
-    let package = site.join("codex_plugin_scanner/__init__.py");
+    let package = site.join("codex_plugin_scanner").join("__init__.py");
     let request = facts(
         &package,
         json!(site),
@@ -68,7 +68,7 @@ fn an_installed_wheel_imports_from_its_one_site_directory() {
         json!({
             "package_file": package,
             "package_root": site,
-            "cryptography_file": site.join("cryptography/__init__.py"),
+            "cryptography_file": site.join("cryptography").join("__init__.py"),
             "import_roots": [site],
             "hol_distribution_root": site,
             "cryptography_distribution_root": site,
@@ -92,7 +92,7 @@ fn an_installed_wheel_imports_from_its_one_site_directory() {
 fn a_distribution_at_another_version_or_entry_point_is_a_mismatch() {
     let (_home, root) = site();
     let site = root.join("site");
-    let package = site.join("codex_plugin_scanner/__init__.py");
+    let package = site.join("codex_plugin_scanner").join("__init__.py");
     for hol in [
         hol(&site, "2.0", json!(ENTRY), Value::Null),
         hol(&site, "1.0", json!("other:main"), Value::Null),
@@ -115,7 +115,7 @@ fn a_distribution_at_another_version_or_entry_point_is_a_mismatch() {
 fn cryptography_must_be_inside_its_distribution() {
     let (_home, root) = site();
     let site = root.join("site");
-    let package = site.join("codex_plugin_scanner/__init__.py");
+    let package = site.join("codex_plugin_scanner").join("__init__.py");
     let hol = || hol(&site, "1.0", json!(ENTRY), Value::Null);
     for (cryptography, reason) in [
         (
@@ -136,8 +136,8 @@ fn cryptography_must_be_inside_its_distribution() {
         fs::create_dir(root.join("elsewhere")).unwrap();
         touch(&root.join("other/cryptography/__init__.py"));
         std::os::unix::fs::symlink(
-            root.join("other/cryptography"),
-            root.join("elsewhere/cryptography"),
+            root.join("other").join("cryptography"),
+            root.join("elsewhere").join("cryptography"),
         )
         .unwrap();
         let request = facts(&package, Value::Null, json!(root.join("elsewhere")), hol());
@@ -154,7 +154,7 @@ fn an_editable_checkout_imports_its_src_directory() {
     let site = root.join("site");
     let checkout = root.join("my checkout");
     let src = checkout.join("src");
-    let package = src.join("codex_plugin_scanner/__init__.py");
+    let package = src.join("codex_plugin_scanner").join("__init__.py");
     touch(&package);
     touch(&checkout.join("pyproject.toml"));
     let bare = facts(&package, Value::Null, json!(site), Value::Null);
@@ -245,12 +245,12 @@ fn mode(path: &Path) -> u32 {
 fn the_guard_home_probe_directory_is_made_private() {
     use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().unwrap();
-    let root = fs::canonicalize(home.path()).unwrap();
+    let root = crate::test_paths::real(home.path());
     let guard_home = root.join("guard");
     let made = probe_dir(Some(&json!({"guard_home": guard_home})))
         .unwrap()
         .unwrap();
-    assert_eq!(made, guard_home.join("runtime/python-probe"));
+    assert_eq!(made, guard_home.join("runtime").join("python-probe"));
     assert_eq!(mode(&guard_home), 0o700);
     assert_eq!(mode(&made), 0o700);
     fs::set_permissions(&made, fs::Permissions::from_mode(0o755)).unwrap();
@@ -265,8 +265,8 @@ fn the_guard_home_probe_directory_is_made_private() {
         Err("guard_hook_python_neutral_cwd_unavailable")
     );
     fs::set_permissions(&guard_home, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::remove_dir(guard_home.join("runtime/python-probe")).unwrap();
-    std::os::unix::fs::symlink(&root, guard_home.join("runtime/python-probe")).unwrap();
+    fs::remove_dir(guard_home.join("runtime").join("python-probe")).unwrap();
+    std::os::unix::fs::symlink(&root, guard_home.join("runtime").join("python-probe")).unwrap();
     assert_eq!(
         probe_dir(Some(&json!({"guard_home": guard_home}))).unwrap(),
         Err("guard_hook_python_neutral_cwd_unavailable")
@@ -278,7 +278,7 @@ fn the_guard_home_probe_directory_is_made_private() {
 fn a_preparation_scope_must_be_a_private_directory() {
     use std::os::unix::fs::PermissionsExt;
     let home = tempfile::tempdir().unwrap();
-    let root = fs::canonicalize(home.path()).unwrap();
+    let root = crate::test_paths::real(home.path());
     let scope = root.join("scope");
     fs::create_dir(&scope).unwrap();
     fs::set_permissions(&scope, fs::Permissions::from_mode(0o700)).unwrap();

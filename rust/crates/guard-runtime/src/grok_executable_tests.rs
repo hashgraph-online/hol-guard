@@ -151,7 +151,8 @@ fn standard_user_install_roots_are_automatic() {
         let candidate = write_executable(&fixture.home().join(relative), &body);
         let answer = fixture.resolve(json!({ "candidate": candidate }));
         let executable = &answer["executable"];
-        assert_eq!(executable["path"], json!(candidate), "{answer}");
+        let resolved = executable["path"].as_str().map(Path::new);
+        assert_eq!(resolved, Some(candidate.as_path()), "{answer}");
         assert_eq!(executable["source"], "automatic");
         assert_eq!(executable["content_sha256"], sha256_hex(body.as_bytes()));
     }

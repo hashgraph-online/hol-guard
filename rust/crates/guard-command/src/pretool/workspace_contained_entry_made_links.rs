@@ -159,7 +159,10 @@ fn protected_target(target: &str, workspace: &Path) -> bool {
         return true;
     }
     let path = Path::new(target);
-    if path.is_absolute() && !path.starts_with(workspace) {
+    // On Windows `/etc/hosts` and `C:notes` are no absolute paths, yet neither
+    // is read from the folder the link is in.
+    let rooted = path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)));
+    if rooted && !path.starts_with(workspace) {
         return true;
     }
     path.components().any(|component| match component {

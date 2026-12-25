@@ -14,6 +14,9 @@ pub(crate) mod git_helper_fixture;
 #[path = "support/business_properties.rs"]
 pub(crate) mod business_properties;
 
+#[path = "support/plain_paths.rs"]
+pub(crate) mod plain_paths;
+
 #[path = "support/worktree_chain_fixture.rs"]
 pub(crate) mod worktree_chain_fixture;
 

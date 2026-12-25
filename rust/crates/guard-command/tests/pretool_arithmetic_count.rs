@@ -4,6 +4,7 @@
 //! command was hidden and the whole command reached an evaluation failure:
 //! a block with no approval to give. The same count kept in a variable first
 //! was already allowed.
+use crate::plain_paths;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -23,14 +24,19 @@ fn workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
     std::fs::create_dir_all(project.join(".git")).unwrap();
     std::fs::write(project.join("README.md"), "# Notes\nTODO one\n").unwrap();
     std::fs::create_dir_all(project.join("docs")).unwrap();
-    let home = std::fs::canonicalize(home).unwrap();
-    let project = std::fs::canonicalize(project).unwrap();
+    let home = plain_paths::canonicalize(home).unwrap();
+    let project = plain_paths::canonicalize(project).unwrap();
     (root, home, project)
 }
 
 fn action(home: &Path, cwd: &Path, harness: &str, command: &str) -> String {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
-        path: "/usr/bin:/bin".to_owned(),
+        // Git is in neither folder on Windows.
+        path: if cfg!(windows) {
+            std::env::var("PATH").unwrap()
+        } else {
+            "/usr/bin:/bin".to_owned()
+        },
         environment_digest: "0".repeat(64),
         environment_names: vec!["PATH".to_owned(), "HOME".to_owned()],
         home: Some(home.to_str().unwrap().to_owned()),
