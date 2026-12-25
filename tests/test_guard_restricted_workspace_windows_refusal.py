@@ -57,8 +57,8 @@ def test_a_filtered_run_with_merged_errors_keeps_the_reason(windows_sink, monkey
     state, launches, _, root = windows_sink
     # The command as issued is asked first, then the run the filter reads.
     state["refuse"] = True
-    state["reasons"] = {1: "the filtered command", 2: "the run on its own"}
     piped = "pytest -q 2>&1 | head -5"
+    state["reasons"] = {piped: "the filtered command", "pytest -q": "the run on its own"}
 
     def peel(command, **_):
         return ("pytest -q", root, OutputFilter("head", 5, True)) if command == piped else None
@@ -82,5 +82,5 @@ def test_a_filtered_run_with_merged_errors_keeps_the_reason(windows_sink, monkey
             home_dir=root,
         )
     assert str(refused.value).endswith("so it was not started. the run on its own")
-    assert state["prepares"] == 2
+    assert state["texts"] == [piped, "pytest -q"]
     assert launches == []

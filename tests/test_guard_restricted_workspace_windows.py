@@ -74,6 +74,7 @@ def windows_sink(monkeypatch, tmp_path):
             return state["read"]
         assert operation == "prepare_workspace_contained"
         state["prepares"] = state.get("prepares", 0) + 1
+        state.setdefault("texts", []).append(fields["text"])
         if state.get("silent", 0) >= state["prepares"]:
             raise RestrictedPytestError(
                 "pytest_restricted_sandbox_unavailable",
@@ -82,9 +83,7 @@ def windows_sink(monkeypatch, tmp_path):
             )
         if state.get("refuse"):
             reasons = state.get("reasons", {})
-            raise RestrictedPytestError(
-                "pytest_restricted_invalid_command", reasons.get(state["prepares"], "not a list")
-            )
+            raise RestrictedPytestError("pytest_restricted_invalid_command", reasons.get(fields["text"], "not a list"))
         state["fields"] = dict(fields)
         box = {"box": state["box"]} if "box" in state else {}
         return {"root": str(tmp_path), "steps": state["steps"], **box}
