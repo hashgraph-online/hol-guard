@@ -47,9 +47,12 @@ def _runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: dict[str, 
     return calls
 
 
-def test_a_stuck_resident_is_stopped_and_reported_restarted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+@pytest.mark.parametrize("state", ["stuck", "unresponsive"])
+def test_a_stuck_resident_is_stopped_and_reported_restarted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, state: str
+) -> None:
     guard_home = _guard_home(tmp_path)
-    calls = _runtime(monkeypatch, tmp_path, {"state": "stuck", "stuck_workers": 15, "workers": 15, "stopped": True})
+    calls = _runtime(monkeypatch, tmp_path, {"state": state, "stuck_workers": 15, "workers": 15, "stopped": True})
 
     result = repair_engine._daemon_result(guard_home, home_dir=tmp_path, dry_run=False)
 
@@ -78,6 +81,7 @@ def test_a_dry_run_reports_a_stuck_resident_without_stopping_it(
     [
         {"state": "serving", "stuck_workers": 0, "workers": 15, "stopped": False},
         {"state": "absent", "stuck_workers": 0, "workers": 0, "stopped": False},
+        {"state": "unanswered", "stuck_workers": 0, "workers": 0, "stopped": False},
         None,
     ],
 )

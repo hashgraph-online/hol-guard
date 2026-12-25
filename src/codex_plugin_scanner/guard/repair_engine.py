@@ -80,11 +80,12 @@ class StuckResidentNotStoppedError(RuntimeError):
 
 
 def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
-    """Ask the native runtime to stop a resident whose review workers are stuck.
+    """Ask the native runtime to stop a resident that is stuck or unresponsive.
 
     A resident whose evaluation workers are all blocked still answers its
     health check, so the daemon looks healthy while every hook runs out of
-    time. Rust decides whether any worker is stuck and stops the resident; this
+    time. A frozen resident answers nothing and keeps a replacement from
+    starting. Rust decides whether either is so and stops the resident; this
     only runs it. Returns ``stuck`` when a stuck resident was found (and, unless
     ``dry_run``, stopped), and ``ok`` otherwise, including when it cannot ask.
     Raises ``StuckResidentNotStoppedError`` when a stuck resident was found
@@ -112,7 +113,7 @@ def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
         payload = json.loads(answer) if answer else None
     except (OSError, RuntimeError, ValueError):
         return "ok"
-    if not isinstance(payload, dict) or payload.get("state") != "stuck":
+    if not isinstance(payload, dict) or payload.get("state") not in ("stuck", "unresponsive"):
         return "ok"
     if dry_run or payload.get("stopped") is True:
         return "stuck"

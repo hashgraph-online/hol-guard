@@ -44,7 +44,7 @@ pub(crate) fn parent_process_id() -> Option<u32> {
 }
 
 /// Return the current parent of any process, if it is still running.
-fn process_parent_id(process_id: u32) -> Option<u32> {
+pub(crate) fn process_parent_id(process_id: u32) -> Option<u32> {
     let pid = Pid::from_u32(process_id);
     let mut system = System::new();
     system.refresh_processes_specifics(
@@ -57,6 +57,21 @@ fn process_parent_id(process_id: u32) -> Option<u32> {
         .and_then(|process| process.parent())
         .map(|parent| parent.as_u32())
         .filter(|parent| *parent > 0)
+}
+
+/// The first argument a running process was started with, which names the mode
+/// a runtime process runs in.
+#[cfg(unix)]
+pub(crate) fn process_mode(process_id: u32) -> Option<String> {
+    let pid = Pid::from_u32(process_id);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing().with_cmd(sysinfo::UpdateKind::Always),
+    );
+    let argument = system.process(pid)?.cmd().get(1)?;
+    argument.to_str().map(str::to_owned)
 }
 
 #[cfg(not(windows))]

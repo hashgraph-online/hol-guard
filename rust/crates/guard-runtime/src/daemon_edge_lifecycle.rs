@@ -50,7 +50,7 @@ const STARTED_EVENTS: [&str; 7] = [
     "reconcile_deferred",
 ];
 /// Records also written to `logs/daemon.log`, where people look first.
-const LOGGED_EVENTS: [&str; 11] = [
+const LOGGED_EVENTS: [&str; 13] = [
     "published",
     "ready",
     "reconcile_deferred",
@@ -61,6 +61,8 @@ const LOGGED_EVENTS: [&str; 11] = [
     "unclean_exit_detected",
     "repair_requested",
     "publishers_restarted",
+    "resident_replaced",
+    "resident_not_replaced",
     "leftover_left_alone",
 ];
 
