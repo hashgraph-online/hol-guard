@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-Co7p1v7B.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-BoymTfWW.js","assets/chunks/connect-guard-cloud-button-Dyv5QecE.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-BNiGolWW.js","assets/chunks/home-protection-module-C6gJd54O.js","assets/chunks/supply-chain-protection-stats-CDBSnogf.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-CoED5C3U.js","assets/chunks/harness-version-label-BLtxXOf4.js","assets/chunks/settings-workspace-Ge4HLSeV.js","assets/chunks/integrations-workspace-biHPmwEX.js","assets/chunks/selection-settings-CriKcajI.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-BH98HjYq.js","assets/chunks/pin-driver-link-Oq_1wkEk.js","assets/chunks/app-detail-workspace-C-SP0UqF.js","assets/chunks/harness-action-errors-teHNuK2I.js","assets/chunks/supply-chain-hub-workspace-DBL51-Gr.js","assets/chunks/policy-workspace-page-CKXiNRFr.js","assets/chunks/about-workspace-BDVsK90i.js","assets/about-workspace.css","assets/chunks/browser-connect-page-CmgpN0j1.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-B22TJvsb.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-DMCoAkJ6.js","assets/chunks/network-workspace-tvRY13fK.js","assets/chunks/connect-guard-cloud-button-D8--MX-h.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-B2Yi2bAE.js","assets/chunks/home-dashboard-Dsk7mT_h.js","assets/chunks/home-protection-module-BZweY2ZV.js","assets/chunks/supply-chain-protection-stats-CTsR0omO.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-B42SLiYj.js","assets/chunks/harness-version-label-Ikl9e4eR.js","assets/chunks/settings-workspace-DMNuXqxL.js","assets/chunks/integrations-workspace-CgD6pd_w.js","assets/chunks/protection-workspace-states-AUVB2w9j.js","assets/chunks/selection-settings-86IQYxB8.js","assets/chunks/vault-workspace-pgztRt2r.js","assets/chunks/extensions-workspace-ChDg9cNY.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/pin-driver-link-DBBFE7E8.js","assets/chunks/app-detail-workspace-B84FgOe4.js","assets/chunks/harness-action-errors-pwRHhMfn.js","assets/chunks/supply-chain-hub-workspace-Dh_yfR7U.js","assets/chunks/policy-workspace-page-BdITCMhF.js","assets/chunks/about-workspace-Lz_Q83SN.js","assets/about-workspace.css","assets/chunks/browser-connect-page-DbAnEQT-.js","assets/chunks/protection-repair-page-DEPa2-Ry.js"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -43012,6 +43012,114 @@ function useShownRequestCheck(requestId) {
   }, [requestId]);
   return reactExports.useCallback((expected) => shown.current === expected, []);
 }
+const RETRY_DELAYS_SECONDS = [2, 4, 8, 10];
+const RETRIES_BEFORE_HELP = 3;
+const TRY_TIMEOUT_MS = 1e4;
+class DeadlineError extends Error {
+  constructor() {
+    super("Guard did not answer in time.");
+    this.name = "DeadlineError";
+  }
+}
+async function withDeadline(work, ms = TRY_TIMEOUT_MS) {
+  let timer;
+  const deadline = new Promise((_resolve, reject) => {
+    timer = setTimeout(() => reject(new DeadlineError()), ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function retryDelaySeconds(failedTries) {
+  const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
+  return RETRY_DELAYS_SECONDS[index];
+}
+function waitAfterTry(failedTries, tryTookMs) {
+  return Math.max(RETRY_DELAYS_SECONDS[0], retryDelaySeconds(failedTries) - Math.floor(tryTookMs / 1e3));
+}
+function createAnswerOrder() {
+  let started = 0;
+  let newest = 0;
+  return {
+    /** Call before a request; the result says whether its answer may still be shown. */
+    begin() {
+      const turn = ++started;
+      return () => {
+        if (turn < newest) return false;
+        newest = turn;
+        return true;
+      };
+    }
+  };
+}
+function retryStatus(trying, secondsLeft) {
+  if (trying || secondsLeft <= 0) return "Trying now…";
+  return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
+}
+function useAutomaticRetry(attempt, options = {}) {
+  const soon = options.soon === true;
+  const [failedTries, setFailedTries] = reactExports.useState(0);
+  const [secondsLeft, setSecondsLeft] = reactExports.useState(retryDelaySeconds(0));
+  const [trying, setTrying] = reactExports.useState(false);
+  const attemptRef = reactExports.useRef(attempt);
+  const failedTriesRef = reactExports.useRef(0);
+  const runningRef = reactExports.useRef(false);
+  const mountedRef = reactExports.useRef(true);
+  const soonRef = reactExports.useRef(soon);
+  attemptRef.current = attempt;
+  soonRef.current = soon;
+  const tryNow = reactExports.useCallback(() => {
+    const run = attemptRef.current;
+    if (run === void 0 || runningRef.current) return;
+    runningRef.current = true;
+    const startedAt = Date.now();
+    setTrying(true);
+    void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current))).catch(() => void 0).finally(() => {
+      runningRef.current = false;
+      if (!mountedRef.current) return;
+      failedTriesRef.current += 1;
+      setFailedTries(failedTriesRef.current);
+      setSecondsLeft(waitAfterTry(soonRef.current ? 0 : failedTriesRef.current, Date.now() - startedAt));
+      setTrying(false);
+    });
+  }, []);
+  reactExports.useEffect(() => {
+    if (soon) setSecondsLeft((seconds) => Math.min(seconds, retryDelaySeconds(0)));
+  }, [soon]);
+  const automatic = attempt !== void 0;
+  reactExports.useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  reactExports.useEffect(() => {
+    if (!automatic || trying) return void 0;
+    if (secondsLeft <= 0) {
+      tryNow();
+      return void 0;
+    }
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "hidden") setSecondsLeft((seconds) => seconds - 1);
+    }, 1e3);
+    return () => clearInterval(timer);
+  }, [automatic, secondsLeft, tryNow, trying]);
+  reactExports.useEffect(() => {
+    if (!automatic) return void 0;
+    const handleReturn = () => {
+      if (document.visibilityState !== "hidden") tryNow();
+    };
+    document.addEventListener("visibilitychange", handleReturn);
+    window.addEventListener("online", handleReturn);
+    return () => {
+      document.removeEventListener("visibilitychange", handleReturn);
+      window.removeEventListener("online", handleReturn);
+    };
+  }, [automatic, tryNow]);
+  return { failedTries, secondsLeft, trying, tryNow };
+}
 async function fetchResolvedApprovalGate(fetcher = fetchSettings) {
   const payload = await fetcher();
   return payload.settings.approval_gate ?? null;
@@ -43021,10 +43129,12 @@ function useResolvedApprovalGate(initialGate) {
   reactExports.useEffect(() => {
     setResolvedApprovalGate(initialGate);
   }, [initialGate]);
+  const answerOrderRef = reactExports.useRef(createAnswerOrder());
   const refreshApprovalGate = reactExports.useCallback(async (options) => {
+    const mayShow = answerOrderRef.current.begin();
     try {
       const gate = await fetchResolvedApprovalGate();
-      setResolvedApprovalGate(gate);
+      if (mayShow()) setResolvedApprovalGate(gate);
       return gate;
     } catch (error) {
       if (options?.failClosed) {
@@ -47016,104 +47126,6 @@ async function runAutomaticProtectionRepair(input) {
     { ...repairCheckReasons, ...gapReasons(remainingHealth.checks) }
   );
 }
-const RETRY_DELAYS_SECONDS = [2, 4, 8, 15, 30];
-const RETRIES_BEFORE_HELP = 3;
-const TRY_TIMEOUT_MS = 1e4;
-async function withDeadline(work, ms = TRY_TIMEOUT_MS) {
-  let timer;
-  const deadline = new Promise((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("Guard did not answer in time.")), ms);
-  });
-  try {
-    return await Promise.race([work, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-function retryDelaySeconds(failedTries) {
-  const index = Math.min(Math.max(failedTries, 0), RETRY_DELAYS_SECONDS.length - 1);
-  return RETRY_DELAYS_SECONDS[index];
-}
-function createAnswerOrder() {
-  let started = 0;
-  let newest = 0;
-  return {
-    /** Call before a request; the result says whether its answer may still be shown. */
-    begin() {
-      const turn = ++started;
-      return () => {
-        if (turn < newest) return false;
-        newest = turn;
-        return true;
-      };
-    }
-  };
-}
-function retryStatus(trying, secondsLeft) {
-  if (trying || secondsLeft <= 0) return "Trying now…";
-  return `Trying again in ${secondsLeft} ${secondsLeft === 1 ? "second" : "seconds"}.`;
-}
-function useAutomaticRetry(attempt, options = {}) {
-  const soon = options.soon === true;
-  const [failedTries, setFailedTries] = reactExports.useState(0);
-  const [secondsLeft, setSecondsLeft] = reactExports.useState(retryDelaySeconds(0));
-  const [trying, setTrying] = reactExports.useState(false);
-  const attemptRef = reactExports.useRef(attempt);
-  const failedTriesRef = reactExports.useRef(0);
-  const runningRef = reactExports.useRef(false);
-  const mountedRef = reactExports.useRef(true);
-  const soonRef = reactExports.useRef(soon);
-  attemptRef.current = attempt;
-  soonRef.current = soon;
-  const tryNow = reactExports.useCallback(() => {
-    const run = attemptRef.current;
-    if (run === void 0 || runningRef.current) return;
-    runningRef.current = true;
-    setTrying(true);
-    void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current))).catch(() => void 0).finally(() => {
-      runningRef.current = false;
-      if (!mountedRef.current) return;
-      failedTriesRef.current += 1;
-      setFailedTries(failedTriesRef.current);
-      setSecondsLeft(retryDelaySeconds(soonRef.current ? 0 : failedTriesRef.current));
-      setTrying(false);
-    });
-  }, []);
-  reactExports.useEffect(() => {
-    if (soon) setSecondsLeft((seconds) => Math.min(seconds, retryDelaySeconds(0)));
-  }, [soon]);
-  const automatic = attempt !== void 0;
-  reactExports.useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-  reactExports.useEffect(() => {
-    if (!automatic || trying) return void 0;
-    if (secondsLeft <= 0) {
-      tryNow();
-      return void 0;
-    }
-    const timer = setInterval(() => {
-      if (document.visibilityState !== "hidden") setSecondsLeft((seconds) => seconds - 1);
-    }, 1e3);
-    return () => clearInterval(timer);
-  }, [automatic, secondsLeft, tryNow, trying]);
-  reactExports.useEffect(() => {
-    if (!automatic) return void 0;
-    const handleReturn = () => {
-      if (document.visibilityState !== "hidden") tryNow();
-    };
-    document.addEventListener("visibilitychange", handleReturn);
-    window.addEventListener("online", handleReturn);
-    return () => {
-      document.removeEventListener("visibilitychange", handleReturn);
-      window.removeEventListener("online", handleReturn);
-    };
-  }, [automatic, tryNow]);
-  return { failedTries, secondsLeft, trying, tryNow };
-}
 const AUTOMATIC_REPAIR_DELAY_MS = 2e3;
 const AUTOMATIC_REPAIR_INTERVAL_MS = 10 * 6e4;
 const STORAGE_KEY = "hol-guard.automatic-repair";
@@ -47180,10 +47192,14 @@ function fullRepairLeftovers(report) {
   if (titles.length === 0) return "";
   return ` Not finished: ${titles.join(", ")}. Repair Guard in Settings shows why.`;
 }
+const REPAIR_STEP_LIMIT_MS = 18e4;
 async function repairUntilSettled(input) {
-  const runFullRepair = input.runFullRepair ?? ((credentials) => runGuardRepair({ credentials }));
+  const stepLimitMs = input.stepLimitMs ?? REPAIR_STEP_LIMIT_MS;
+  const requestFullRepair = input.runFullRepair ?? ((credentials) => runGuardRepair({ credentials }));
+  const runFullRepair = (credentials) => withDeadline(requestFullRepair(credentials), stepLimitMs);
+  const repairProtection = () => withDeadline(input.repairProtection(), stepLimitMs);
   const recheckAfter = async (report2) => {
-    const { message, unfinished } = await input.repairProtection();
+    const { message, unfinished } = await repairProtection();
     const leftovers = fullRepairLeftovers(report2);
     return { message: `${message}${leftovers}`, unfinished: unfinished || leftovers !== "" };
   };
@@ -47193,8 +47209,9 @@ async function repairUntilSettled(input) {
   let quick = null;
   let failure2 = null;
   try {
-    quick = await input.repairProtection();
+    quick = await repairProtection();
   } catch (error) {
+    if (error instanceof DeadlineError) throw error;
     failure2 = error;
   }
   if (quick !== null && (!quick.unfinished || !input.mayRunFullRepair)) return quick;
@@ -47316,7 +47333,7 @@ function runtimeErrorKind(message) {
   return queueErrorIsUnauthorizedSession(message) ? "session" : "daemon";
 }
 function guardIsUnreachable(message) {
-  return /^(?:failed to fetch|load failed|networkerror when attempting to fetch resource)\.?$/i.test(message.trim());
+  return /^(?:failed to fetch|load failed|networkerror when attempting to fetch resource|guard did not answer in time)\.?$/i.test(message.trim());
 }
 function connectionLostCopy(needsHelp) {
   return needsHelp ? {
@@ -47437,7 +47454,6 @@ function getRecoveryCapabilities(options) {
   }
   return { kind: "fallback", installMode: resolvedInstallMode, reason };
 }
-const DESKTOP_WINDOW_RECOVERY_MESSAGE = "The HOL Guard recovery screen is not reachable from this page. Use the HOL Guard icon instead.";
 function recoveryRunsInDesktopWindow(capability) {
   if (capability.kind !== "fallback" || capability.reason !== "bridge_missing") return false;
   if (capability.installMode !== "desktop-bundled" && capability.installMode !== "desktop-external") return false;
@@ -47561,52 +47577,39 @@ function ServiceRecoveryPanel(props) {
     () => getRecoveryCapabilities({ bridge: props.bridge, installMode: props.installMode }),
     [props.bridge, props.installMode]
   );
-  const inDesktopWindow = reactExports.useMemo(() => recoveryRunsInDesktopWindow(capability), [capability]);
+  const inDesktopWindow = reactExports.useMemo(
+    () => recoveryRunsInDesktopWindow(capability) || capability.kind === "native" && capability.installMode.startsWith("desktop-"),
+    [capability]
+  );
   const instructions = reactExports.useMemo(
     () => inDesktopWindow ? resolveDesktopWindowRecoveryInstructions() : resolveRecoveryInstructions(capability.installMode),
     [inDesktopWindow, capability.installMode]
   );
   const ownRetry = useAutomaticRetry(props.retry === void 0 ? props.onRetryConnection : void 0);
   const retry = props.retry ?? ownRetry;
-  const [stepsChoice, setStepsChoice] = reactExports.useState(null);
   const [opening, setOpening] = reactExports.useState(false);
   const [handoffError, setHandoffError] = reactExports.useState(null);
   const [handoffStatus, setHandoffStatus] = reactExports.useState(null);
-  const [copyState, setCopyState] = reactExports.useState("idle");
   const automatic = props.retry !== void 0 || props.onRetryConnection !== void 0;
   const needsHelp = !automatic || retry.failedTries >= (props.triesBeforeHelp ?? RETRIES_BEFORE_HELP);
   const native = capability.kind === "native";
-  const stepsOpen = stepsChoice ?? (handoffError !== null || needsHelp && !native);
+  const showSteps = needsHelp && (!native || handoffError !== null);
   const copy = connectionLostCopy(needsHelp);
-  const reportHandoffFailure = (message) => {
-    setHandoffError(message);
-    setStepsChoice(null);
-  };
   const handleOpenRecovery = async () => {
     if (opening) return;
     setOpening(true);
-    setHandoffError(null);
     setHandoffStatus(null);
     try {
       const result = props.onOpenRecovery ? await props.onOpenRecovery() : await openRecoveryView({ bridge: native ? capability.bridge : props.bridge, installMode: capability.installMode });
       if (result && result.kind !== "opened") {
-        reportHandoffFailure(handoffFailureMessage(result));
+        setHandoffError(handoffFailureMessage(result));
         return;
       }
       setHandoffStatus("Recovery opened in the trusted native view. Confirm Restart Guard there; this tab did not restart the service.");
     } catch {
-      reportHandoffFailure("The trusted Recovery view could not be opened. Use the local recovery steps below.");
+      setHandoffError("The trusted Recovery view could not be opened. Use the local recovery steps below.");
     } finally {
       setOpening(false);
-    }
-  };
-  const handleCopyCommand = async () => {
-    if (!instructions.command) return;
-    try {
-      await navigator.clipboard.writeText(instructions.command);
-      setCopyState("copied");
-    } catch {
-      setCopyState("failed");
     }
   };
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -47627,42 +47630,18 @@ function ServiceRecoveryPanel(props) {
             automatic ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm tabular-nums text-slate-600", "data-testid": "service-recovery-countdown", children: retryStatus(retry.trying, retry.secondsLeft) }) : null
           ] })
         ] }),
-        needsHelp && (native || automatic) ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-5", children: native ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void handleOpenRecovery(), disabled: opening, "data-testid": "service-recovery-open", children: opening ? "Opening recovery…" : "Open recovery" }) : /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: retry.tryNow, disabled: retry.trying, "data-testid": "service-recovery-retry", children: "Try now" }) }) : null,
+        needsHelp && !showSteps ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { onClick: () => void handleOpenRecovery(), disabled: opening, "data-testid": "service-recovery-open", children: opening ? "Opening recovery…" : "Open recovery" }) }) : null,
         handoffStatus ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "status", children: handoffStatus }) : null,
         handoffError ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-4 text-sm text-slate-700", role: "alert", children: handoffError }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            "button",
-            {
-              type: "button",
-              onClick: () => setStepsChoice(!stepsOpen),
-              "aria-expanded": stepsOpen,
-              "aria-controls": "service-recovery-steps",
-              "data-testid": "service-recovery-steps-toggle",
-              className: "inline-flex min-h-8 items-center gap-1 text-sm font-medium text-brand-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2",
-              children: [
-                "Restart steps",
-                /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniChevronDown, { className: `h-4 w-4 transition-transform ${stepsOpen ? "rotate-180" : ""}`, "aria-hidden": "true" })
-              ]
-            }
-          ),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { id: "service-recovery-steps", hidden: !stepsOpen, "data-testid": "service-recovery-instructions", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "mt-2 text-sm font-semibold text-brand-dark", children: instructions.title }),
-            capability.kind === "fallback" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-relaxed text-slate-600", "data-testid": "service-recovery-fallback", children: inDesktopWindow ? DESKTOP_WINDOW_RECOVERY_MESSAGE : fallbackMessage(capability) }) : null,
-            /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-relaxed text-slate-600", children: instructions.body }),
-            /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-3 max-w-2xl list-decimal space-y-2 pl-5 text-sm text-slate-700", children: instructions.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: step }, step)) }),
-            instructions.command ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-4 flex max-w-2xl items-center gap-2", children: [
-              /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "min-w-0 flex-1 overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100", "data-testid": "service-recovery-command", children: instructions.command }),
-              /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => void handleCopyCommand(), "aria-label": "Copy command", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniClipboardDocument, { className: "h-4 w-4", "aria-hidden": "true" }) })
-            ] }) : null,
-            copyState === "copied" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-emerald-700", role: "status", children: "Recovery command copied." }) : null,
-            copyState === "failed" ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-xs text-slate-700", role: "status", children: "Copy was unavailable. Select the command above instead." }) : null,
-            props.reported ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-3 break-words text-xs text-slate-500", children: [
-              "Guard reported: ",
-              props.reported
-            ] }) : null
-          ] })
-        ] })
+        showSteps ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-5", "data-testid": "service-recovery-instructions", children: [
+          /* @__PURE__ */ jsxRuntimeExports.jsx("h3", { className: "text-sm font-semibold text-brand-dark", children: instructions.title }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("ol", { className: "mt-2 max-w-2xl list-decimal space-y-2 pl-5 text-sm text-slate-700", children: instructions.steps.map((step) => /* @__PURE__ */ jsxRuntimeExports.jsx("li", { children: step }, step)) }),
+          instructions.command ? /* @__PURE__ */ jsxRuntimeExports.jsx("code", { className: "mt-4 block max-w-2xl select-all overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100", "data-testid": "service-recovery-command", children: instructions.command }) : null,
+          props.reported ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-3 break-words text-xs text-slate-600", children: [
+            "Guard reported: ",
+            props.reported
+          ] }) : null
+        ] }) : null
       ]
     }
   );
@@ -48829,7 +48808,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-CuS0iV2k.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-BfH2RRfB.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -49924,41 +49903,41 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
   );
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-Co7p1v7B.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-BoymTfWW.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-BNiGolWW.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-CoED5C3U.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-Ge4HLSeV.js"), true ? __vite__mapDeps([17,7,8,18,6,19,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
-const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([20,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-B22TJvsb.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-tvRY13fK.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-Dsk7mT_h.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-B42SLiYj.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-DMNuXqxL.js"), true ? __vite__mapDeps([17,7,8,18,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-pgztRt2r.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-BH98HjYq.js"), true ? __vite__mapDeps([21,18,13,22]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-ChDg9cNY.js"), true ? __vite__mapDeps([22,19,23,18,13,24]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-C-SP0UqF.js"), true ? __vite__mapDeps([23,24,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-B84FgOe4.js"), true ? __vite__mapDeps([25,26,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-vZI7Q2Ii.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-DBL51-Gr.js").then((n) => n.d), true ? __vite__mapDeps([25,24]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-Dh_yfR7U.js").then((n) => n.d), true ? __vite__mapDeps([27,26]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-CKXiNRFr.js"), true ? __vite__mapDeps([26,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-BdITCMhF.js"), true ? __vite__mapDeps([28,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-BDVsK90i.js"), true ? __vite__mapDeps([27,13,14,28]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-Lz_Q83SN.js"), true ? __vite__mapDeps([29,13,14,30]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-DxRixViP.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-BKAJVx56.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-CmgpN0j1.js"), true ? __vite__mapDeps([29,22]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-DbAnEQT-.js"), true ? __vite__mapDeps([31,24]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-D1QoFZkg.js"), true ? [] : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-DEPa2-Ry.js"), true ? __vite__mapDeps([32,23,19]) : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -51299,7 +51278,7 @@ export {
   managedPermissionState as dy,
   controlProvenance as dz,
   HiMiniComputerDesktop as e,
-  addCustomExtensionHref as e$,
+  connectorSetupLinkFromSearch as e$,
   suggestedHarnessExtensions as e0,
   suggestedSeenExtensions as e1,
   keepsPackageScriptCatalog as e2,
@@ -51310,33 +51289,33 @@ export {
   enrollmentCommandStates as e7,
   isBulkApproveGateReady as e8,
   fetchLocalCliList as e9,
-  connectorWorkspaceItems as eA,
-  customExtensionNeedsReview as eB,
-  profileSetupCommand as eC,
-  customExtensionBadge as eD,
-  extensionDisplayName as eE,
-  catalogRowSecondLine as eF,
-  extensionStateLabel as eG,
-  HiMiniFunnel as eH,
-  discoveryFailureMessage as eI,
-  orderCatalogRows as eJ,
-  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eK,
-  inFeedSlotIndexes as eL,
-  fetchDiscoveryPlacements as eM,
-  refreshCodexHostInventory as eN,
-  CODEX_HOST_FALLBACK as eO,
-  CONFIGURED_CONNECTIONS_FALLBACK as eP,
-  readExtensionDetailUrlState as eQ,
-  parseProtectionRoute as eR,
-  createAnswerOrder as eS,
-  canonicalExtensionId as eT,
-  extensionDetailHref as eU,
-  DEFAULT_EXTENSION_DETAIL_URL_STATE as eV,
-  addCustomExtensionPrefillHref as eW,
-  guardIsUnreachable as eX,
-  acknowledgeDegradedExtensionControlAuthority as eY,
-  recoverExtensionControlAuthority as eZ,
-  connectorSetupLinkFromSearch as e_,
+  filterCodexHostApps as eA,
+  connectorWorkspaceItems as eB,
+  customExtensionNeedsReview as eC,
+  profileSetupCommand as eD,
+  customExtensionBadge as eE,
+  extensionDisplayName as eF,
+  catalogRowSecondLine as eG,
+  extensionStateLabel as eH,
+  HiMiniFunnel as eI,
+  discoveryFailureMessage as eJ,
+  orderCatalogRows as eK,
+  MIN_ORGANIC_ROWS_BEFORE_IN_FEED as eL,
+  inFeedSlotIndexes as eM,
+  fetchDiscoveryPlacements as eN,
+  refreshCodexHostInventory as eO,
+  CODEX_HOST_FALLBACK as eP,
+  CONFIGURED_CONNECTIONS_FALLBACK as eQ,
+  readExtensionDetailUrlState as eR,
+  parseProtectionRoute as eS,
+  createAnswerOrder as eT,
+  canonicalExtensionId as eU,
+  extensionDetailHref as eV,
+  DEFAULT_EXTENSION_DETAIL_URL_STATE as eW,
+  addCustomExtensionPrefillHref as eX,
+  guardIsUnreachable as eY,
+  acknowledgeDegradedExtensionControlAuthority as eZ,
+  recoverExtensionControlAuthority as e_,
   normalizeLocalCliList as ea,
   unreviewedToolChangeCount as eb,
   connectorSetupMatch as ec,
@@ -51349,145 +51328,146 @@ export {
   fetchExtensionControlApi as ej,
   permissionForRule as ek,
   refreshEffectiveExtensionControls as el,
-  discoveryFamily as em,
-  fetchExtensionDiscoveryApi as en,
-  discoveryMeasurementPath as eo,
-  featuredWindowLabel as ep,
-  sponsoredCardLabel as eq,
-  useProviderPlacements as er,
-  shelfCells as es,
-  advertiseUrl as et,
-  startCancelableDiscoveryJob as eu,
-  waitForMcpDiscoveryJob as ev,
-  isLocalCliId as ew,
-  localCliHref as ex,
-  fetchPluginUpdatesApi as ey,
-  filterCodexHostApps as ez,
+  useAutomaticRetry as em,
+  discoveryFamily as en,
+  fetchExtensionDiscoveryApi as eo,
+  discoveryMeasurementPath as ep,
+  featuredWindowLabel as eq,
+  sponsoredCardLabel as er,
+  useProviderPlacements as es,
+  shelfCells as et,
+  advertiseUrl as eu,
+  startCancelableDiscoveryJob as ev,
+  waitForMcpDiscoveryJob as ew,
+  isLocalCliId as ex,
+  localCliHref as ey,
+  fetchPluginUpdatesApi as ez,
   fetchContextAssistance as f,
-  ActionResultPanel as f$,
-  HiMiniCog6Tooth as f0,
-  fetchBrowserProtectionApi as f1,
-  HiMiniLink as f2,
-  HiMiniShieldExclamation as f3,
-  HiMiniSignal as f4,
-  HiMiniStop as f5,
-  runsAtText as f6,
-  HiMiniPause as f7,
-  HiMiniPlay as f8,
-  LoggedActionPanel as f9,
-  GuardHarnessActionError as fA,
-  HiMiniRocketLaunch as fB,
-  fetchGuardApi as fC,
-  formatHarnessCommand as fD,
-  appModes as fE,
-  fetchApprovalPage as fF,
-  fetchPolicy as fG,
-  appSetupTarget as fH,
-  guardActionPresentation as fI,
-  DEFAULT_FILTER_STATE as fJ,
-  filterEvidence as fK,
-  sortEvidence as fL,
-  computeMetrics as fM,
-  CommandActivityWorkspace as fN,
-  EvidenceFilterBar as fO,
-  EvidenceInsightStrip as fP,
-  EvidenceActionList as fQ,
-  EvidenceActionDetail as fR,
-  policyIdentityKey as fS,
-  clearLabelForScope as fT,
-  HiMiniChartBar as fU,
-  isSupplyChainAuditIncomplete as fV,
-  isSupplyChainAuditEvidence as fW,
-  readString$1 as fX,
-  IconActionButton as fY,
-  HiMiniBugAnt as fZ,
-  ActivationSummary as f_,
-  fetchBrowserDriverFloats as fa,
-  fetchBrowserDriverRestarts as fb,
-  fetchBrowserDriverUpdates as fc,
-  HiMiniArrowUpCircle as fd,
-  browserConnectPath as fe,
-  CONNECT_HARNESSES as ff,
-  HiMiniWindow as fg,
-  HiMiniUserCircle as fh,
-  loadCurrentDashboardBuild as fi,
-  isProviderId as fj,
-  DASHBOARD_LOCATION_EVENT as fk,
-  parseDiscoveryProjection as fl,
-  joinDiscoveryPlacements as fm,
-  useAutomaticRetry as fn,
-  retryStatus as fo,
-  ProviderIntegrationApiError as fp,
-  safeHttpsUrl as fq,
-  previewProviderConnect as fr,
-  connectProvider as fs,
-  undoProviderQuiet as ft,
-  sponsoredProviderIds as fu,
-  joinProviderPlacements as fv,
-  fetchProviderDetail as fw,
-  fetchProviderList as fx,
-  HiMiniCheckBadge as fy,
-  runHarnessAction as fz,
+  fetchSupplyChainBundle as f$,
+  addCustomExtensionHref as f0,
+  HiMiniCog6Tooth as f1,
+  fetchBrowserProtectionApi as f2,
+  HiMiniLink as f3,
+  HiMiniShieldExclamation as f4,
+  HiMiniSignal as f5,
+  HiMiniStop as f6,
+  runsAtText as f7,
+  HiMiniPause as f8,
+  HiMiniPlay as f9,
+  HiMiniRocketLaunch as fA,
+  fetchGuardApi as fB,
+  formatHarnessCommand as fC,
+  appModes as fD,
+  fetchApprovalPage as fE,
+  fetchPolicy as fF,
+  appSetupTarget as fG,
+  guardActionPresentation as fH,
+  DEFAULT_FILTER_STATE as fI,
+  filterEvidence as fJ,
+  sortEvidence as fK,
+  computeMetrics as fL,
+  CommandActivityWorkspace as fM,
+  EvidenceFilterBar as fN,
+  EvidenceInsightStrip as fO,
+  EvidenceActionList as fP,
+  EvidenceActionDetail as fQ,
+  policyIdentityKey as fR,
+  clearLabelForScope as fS,
+  HiMiniChartBar as fT,
+  isSupplyChainAuditIncomplete as fU,
+  isSupplyChainAuditEvidence as fV,
+  readString$1 as fW,
+  IconActionButton as fX,
+  HiMiniBugAnt as fY,
+  ActivationSummary as fZ,
+  ActionResultPanel as f_,
+  LoggedActionPanel as fa,
+  fetchBrowserDriverFloats as fb,
+  fetchBrowserDriverRestarts as fc,
+  fetchBrowserDriverUpdates as fd,
+  HiMiniArrowUpCircle as fe,
+  browserConnectPath as ff,
+  CONNECT_HARNESSES as fg,
+  HiMiniWindow as fh,
+  HiMiniUserCircle as fi,
+  loadCurrentDashboardBuild as fj,
+  isProviderId as fk,
+  DASHBOARD_LOCATION_EVENT as fl,
+  parseDiscoveryProjection as fm,
+  joinDiscoveryPlacements as fn,
+  ProviderIntegrationApiError as fo,
+  safeHttpsUrl as fp,
+  previewProviderConnect as fq,
+  connectProvider as fr,
+  undoProviderQuiet as fs,
+  sponsoredProviderIds as ft,
+  joinProviderPlacements as fu,
+  fetchProviderDetail as fv,
+  fetchProviderList as fw,
+  HiMiniCheckBadge as fx,
+  runHarnessAction as fy,
+  GuardHarnessActionError as fz,
   HiMiniMagnifyingGlass as g,
-  fetchSupplyChainBundle as g0,
-  closeOnEscape as g1,
-  ConnectFlowCard as g2,
-  ApprovalProofInline as g3,
-  HiMiniCloudArrowDown as g4,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as g5,
-  fetchPackageFirewallStatus as g6,
-  runPackageAudit as g7,
-  resolveSupplyChainAuditFailure as g8,
-  runPackageSync as g9,
-  HiMiniEllipsisHorizontal as gA,
-  HiMiniMinus as gB,
-  HiMiniWrench as gC,
-  HiMiniArrowLongRight as gD,
-  fetchReleaseFeedApi as gE,
-  previewBrowserConnect as gF,
-  confirmBrowserConnect as gG,
-  BrowserConnectError as gH,
-  dashboardSessionScope as gI,
-  readGuardToken as gJ,
-  fetchMcpPolicyRequest as gK,
-  resolveMcpPolicyRequest as gL,
-  HiMiniDocumentPlus as gM,
-  HiMiniArrowUpRight as gN,
-  revokeContextAgentSession as gO,
-  authorizeContextAgentSession as gP,
-  HiMiniArrowUturnLeft as gQ,
-  parseContextAssistanceStatus as gR,
-  HiMiniChevronLeft as gS,
-  HiMiniArrowDown as gT,
-  runAuditRemediation as gU,
-  isBlockedGuardAction as gV,
-  isSupplyChainScannerEvidence as gW,
-  GuardOperationTimeoutError as ga,
-  startPackageFirewallConnect as gb,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as gc,
-  repairSupplyChainProtection as gd,
-  runPackageFirewallAction as ge,
-  parseInterceptProofSnapshot as gf,
-  activatePackageFirewallRuntime as gg,
-  EntitlementNotice as gh,
-  chooseSupplyChainAuditFolder as gi,
-  fetchReceipts as gj,
-  scopeLabel as gk,
-  HiMiniCloudArrowUp as gl,
-  HiMiniCodeBracket as gm,
-  HiMiniUsers as gn,
-  HiMiniIdentification as go,
-  policyActionLabel as gp,
-  createCloudExceptionRequest as gq,
-  HiMiniPuzzlePiece as gr,
-  fetchCloudExceptions as gs,
-  fetchCloudExceptionRequests as gt,
-  PaginationControls as gu,
-  PolicyStatField as gv,
-  HiMiniInbox as gw,
-  HiMiniQueueList as gx,
-  startNetworkConsent as gy,
-  Surface as gz,
+  closeOnEscape as g0,
+  ConnectFlowCard as g1,
+  ApprovalProofInline as g2,
+  HiMiniCloudArrowDown as g3,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as g4,
+  fetchPackageFirewallStatus as g5,
+  runPackageAudit as g6,
+  resolveSupplyChainAuditFailure as g7,
+  runPackageSync as g8,
+  GuardOperationTimeoutError as g9,
+  HiMiniMinus as gA,
+  HiMiniWrench as gB,
+  HiMiniArrowLongRight as gC,
+  fetchReleaseFeedApi as gD,
+  previewBrowserConnect as gE,
+  confirmBrowserConnect as gF,
+  BrowserConnectError as gG,
+  dashboardSessionScope as gH,
+  readGuardToken as gI,
+  withDeadline as gJ,
+  retryStatus as gK,
+  fetchMcpPolicyRequest as gL,
+  resolveMcpPolicyRequest as gM,
+  HiMiniDocumentPlus as gN,
+  HiMiniArrowUpRight as gO,
+  revokeContextAgentSession as gP,
+  authorizeContextAgentSession as gQ,
+  HiMiniArrowUturnLeft as gR,
+  parseContextAssistanceStatus as gS,
+  HiMiniChevronLeft as gT,
+  HiMiniArrowDown as gU,
+  runAuditRemediation as gV,
+  isBlockedGuardAction as gW,
+  isSupplyChainScannerEvidence as gX,
+  startPackageFirewallConnect as ga,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as gb,
+  repairSupplyChainProtection as gc,
+  runPackageFirewallAction as gd,
+  parseInterceptProofSnapshot as ge,
+  activatePackageFirewallRuntime as gf,
+  EntitlementNotice as gg,
+  chooseSupplyChainAuditFolder as gh,
+  fetchReceipts as gi,
+  scopeLabel as gj,
+  HiMiniCloudArrowUp as gk,
+  HiMiniCodeBracket as gl,
+  HiMiniUsers as gm,
+  HiMiniIdentification as gn,
+  policyActionLabel as go,
+  createCloudExceptionRequest as gp,
+  HiMiniPuzzlePiece as gq,
+  fetchCloudExceptions as gr,
+  fetchCloudExceptionRequests as gs,
+  PaginationControls as gt,
+  PolicyStatField as gu,
+  HiMiniInbox as gv,
+  HiMiniQueueList as gw,
+  startNetworkConsent as gx,
+  Surface as gy,
+  HiMiniEllipsisHorizontal as gz,
   HiMiniListBullet as h,
   HiMiniArrowPath as i,
   jsxRuntimeExports as j,

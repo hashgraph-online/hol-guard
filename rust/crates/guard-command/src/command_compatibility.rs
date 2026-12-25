@@ -639,6 +639,16 @@ pub(crate) fn git_read_starts_no_user_program(arguments: &[String]) -> bool {
     git::starts_no_user_program(arguments)
 }
 
+/// See [`git::starts_only_repository_programs`].
+pub(crate) fn git_read_starts_only_repository_programs(arguments: &[String]) -> bool {
+    git::starts_only_repository_programs(arguments)
+}
+
+/// See [`git::prints_a_named_object`].
+pub(crate) fn git_prints_a_named_object(arguments: &[String]) -> bool {
+    git::prints_a_named_object(arguments)
+}
+
 /// A lowercase shell variable such as `dir` or `out_dir` is not one Git, or
 /// a program Git starts, reads from its environment. Git's own settings are
 /// uppercase (`GIT_DIR`, `PAGER`, `EDITOR`), and

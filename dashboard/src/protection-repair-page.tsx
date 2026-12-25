@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApprovalProofModal } from "./approval-proof-modal";
 import {
@@ -6,6 +6,10 @@ import {
   fetchEffectiveExtensionControls,
   recoverExtensionControlAuthority,
 } from "./extension-controls-api";
+import { protectionCenterLoadError } from "./protection-center/copy/protection-copy";
+import { ExtensionsLoadError } from "./protection-center/protection-workspace-states";
+import { PAGE_READ_LIMIT_MS } from "./page-read";
+import { createAnswerOrder, withDeadline } from "./use-automatic-retry";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 
@@ -64,7 +68,7 @@ type ReadyState = {
 
 type PageState =
   | { kind: "loading" }
-  | { kind: "error" }
+  | { kind: "error"; message: string }
   | ReadyState;
 
 function repairFailureMessage(error: unknown): string {
@@ -87,22 +91,27 @@ export function ProtectionRepairPage(props: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const answerOrderRef = useRef(createAnswerOrder());
+
+  // What is on screen stays there during a retry, so the page never flashes back to loading.
   const load = useCallback(async () => {
-    setPage({ kind: "loading" });
-    setError(null);
+    const mayShow = answerOrderRef.current.begin();
     try {
-      const [effective, gate] = await Promise.all([
+      const [effective, gate] = await withDeadline(Promise.all([
         fetchEffectiveExtensionControls(),
         fetchResolvedApprovalGate(),
-      ]);
+      ]), PAGE_READ_LIMIT_MS);
+      if (!mayShow()) return;
       setPage({
         kind: "ready",
         health: effective.health,
         gateReady: Boolean(gate?.configured && gate.enabled),
         approvalGate: gate,
       });
-    } catch {
-      setPage({ kind: "error" });
+    } catch (caught) {
+      if (!mayShow()) return;
+      const message = caught instanceof Error ? caught.message : "";
+      setPage((current) => (current.kind === "ready" ? current : { kind: "error", message }));
     }
   }, []);
 
@@ -122,6 +131,8 @@ export function ProtectionRepairPage(props: {
         setError("Guard could not verify repaired protection. Press Repair protection and try again.");
         return;
       }
+      // A load that started before this result would bring the old state back.
+      answerOrderRef.current.begin()();
       setProofOpen(false);
       setPage({
         kind: "ready",
@@ -146,15 +157,11 @@ export function ProtectionRepairPage(props: {
   }
 
   if (page.kind === "error") {
+    // Only a Guard that does not answer needs restart advice. Any other answer says what is wrong.
+    const { detail, reference } = protectionCenterLoadError(page.message);
     return (
-      <section className="mx-auto w-full max-w-prose pt-6" aria-labelledby="protection-repair-heading">
-        <h1 id="protection-repair-heading" className="text-2xl font-semibold text-brand-dark">Repair protection</h1>
-        <p className="mt-3 max-w-prose text-base leading-7 text-brand-dark/80">HOL Guard could not load protection status.</p>
-        <button
-          type="button"
-          className="mt-6 inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-brand-blue px-4 text-sm font-semibold text-white hover:bg-brand-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:w-auto"
-          onClick={() => { void load(); }}
-        >Try again</button>
+      <section className="mx-auto w-full max-w-prose pt-6" aria-label="Repair protection">
+        <ExtensionsLoadError title="Guard could not check protection" detail={detail} reference={reference} onRetry={load} />
       </section>
     );
   }

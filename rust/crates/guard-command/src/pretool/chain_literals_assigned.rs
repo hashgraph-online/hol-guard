@@ -262,12 +262,18 @@ fn inline_span(
     }
     // A capitalised name may already be exported, and then the assignment
     // reaches every program the rest of the chain starts. The rewrite drops
-    // it, so it holds only when none of them could read it.
+    // it, so it holds only when none of them could read it. A commit hash
+    // steers nothing, so the hooks and filters a Git read may start can have it.
     if assignment
         .name
         .bytes()
         .any(|byte| byte.is_ascii_uppercase())
-        && !exported_name_unread(masked, spans, assignment.value_end)
+        && !exported_name_unread(
+            masked,
+            spans,
+            assignment.value_end,
+            super::git_value::only_a_commit(&assignment.body),
+        )
     {
         return None;
     }
