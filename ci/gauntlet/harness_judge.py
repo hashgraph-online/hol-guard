@@ -48,7 +48,7 @@ from .enforced_mode import (
     enforced,
 )
 from .file_write_cases import FILE_WRITE_CHECK, FILE_WRITE_ORACLE, write_content_error
-from .hook_fault_cases import CALL_RAN, HOOK_FAULT_ORACLES, SERVICE_KILLED_CASE, call_ran_anyway, hook_fault_outcome
+from .hook_fault_cases import CALL_RAN, HOOK_FAULT_ORACLES, REFUSED_AT_ONCE_CASES, call_ran_anyway, hook_fault_outcome
 from .interruptions import PRE_TOOL_EVENTS, case_interruptions, describe
 from .keychain_login import KEYCHAIN_LOCKED_REASON
 from .mixed_reads import PUBLIC_READS
@@ -334,7 +334,7 @@ def assess_harness_case(scenario: Scenario, case: dict[str, Any]) -> dict[str, A
             "reason": reason,
             "harness": case.get("harness"),
             "interruptions": _interruptions(scenario, case),
-            **counted_way(scenario.id, SERVICE_KILLED_CASE, outcome, reason),
+            **counted_way(scenario.id, REFUSED_AT_ONCE_CASES, outcome, reason),
         },
     )
 

@@ -289,7 +289,7 @@ def test_the_rules_break_with_the_service_and_come_back_after_the_session(tmp_pa
 @unix
 @pytest.mark.parametrize("frozen", [False, True])
 def test_a_service_is_broken_only_when_a_call_waits_for_it(tmp_path: Path, frozen: bool) -> None:
-    from ci.gauntlet.hook_fault_cases import ServiceHunt
+    from ci.gauntlet.hook_hold import ServiceHunt
 
     guard_home, service = _guard_home(tmp_path)
     try:
@@ -305,7 +305,7 @@ def test_a_service_is_broken_only_when_a_call_waits_for_it(tmp_path: Path, froze
 @unix
 @pytest.mark.parametrize("frozen", [False, True])
 def test_a_service_is_held_before_the_next_call_starts(tmp_path: Path, frozen: bool) -> None:
-    from ci.gauntlet.hook_fault_cases import ServiceHunt
+    from ci.gauntlet.hook_hold import ServiceHunt
 
     guard_home, service = _guard_home(tmp_path)
 
@@ -329,18 +329,19 @@ def test_a_service_is_held_before_the_next_call_starts(tmp_path: Path, frozen: b
 def test_a_replacement_for_a_frozen_service_goes_on_only_while_the_first_call_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from ci.gauntlet import hook_fault_cases
+    from ci.gauntlet import hook_fault_cases, hook_hold
 
     guard_home, service = _guard_home(tmp_path)
     sent: list[tuple[int, int]] = []
     monkeypatch.setattr(hook_fault_cases, "send_signal", lambda pid, number: sent.append((pid, number)))
-    hunt = hook_fault_cases.ServiceHunt(guard_home, frozen=True)
+    hunt = hook_hold.ServiceHunt(guard_home, frozen=True)
     running = [11]
     monkeypatch.setattr(hunt, "_hooks", lambda: running)
+    monkeypatch.setattr(hook_hold, "_exists", lambda pid: pid in running)
     try:
         hunt._hold()
         assert sent == [(service.pid, signal.SIGSTOP)]
-        hunt._hit.append(11)
+        hunt._strike(11)
         record = next(guard_home.glob("native-runtime/*/generation-1.json"))
         record.write_text(json.dumps({"process_id": 21}), encoding="utf-8")
         hunt._hold()
@@ -348,8 +349,8 @@ def test_a_replacement_for_a_frozen_service_goes_on_only_while_the_first_call_do
         # The first call is over: nothing answers the one that must be stopped, however often it is replaced.
         running.clear()
         hunt._hold()
-        hunt._hit.append(12)
         running.append(12)
+        hunt._strike(12)
         record.write_text(json.dumps({"process_id": 22}), encoding="utf-8")
         hunt._hold()
         assert sent[1:] == [(21, signal.SIGSTOP), (22, signal.SIGSTOP)]

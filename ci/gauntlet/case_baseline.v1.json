@@ -10134,6 +10134,10 @@
    {
     "sha256": "8f7e4117371b4e2e73a5c313680b436157e46e08c2b5d3d401989cdd191f0371",
     "reason": "The GitHub stand-in answers an interpolated title read, pr checks and a count of open jobs. No verdict changes."
+   },
+   {
+    "sha256": "1ce7f10e4bfa08ae4254cd1956186240aaf7a6893ef4ec9f6e2dfd9b8864f183",
+    "reason": "The frozen-service case counts a refusal seen while no service could answer"
    }
   ]
  }
