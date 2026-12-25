@@ -1,4 +1,5 @@
-import { j as jsxRuntimeExports, f2 as fetchBrowserProtectionApi, cB as guardAwareHref, fi as loadCurrentDashboardBuild, fj as isProviderId, fk as DASHBOARD_LOCATION_EVENT, r as reactExports, fl as parseDiscoveryProjection, fm as joinDiscoveryPlacements, i as HiMiniArrowPath, em as useAutomaticRetry, eY as guardIsUnreachable, ay as ServiceRecoveryPanel, fn as retryStatus, fo as ProviderIntegrationApiError, fp as safeHttpsUrl, fq as previewProviderConnect, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, A as ActionButton, fr as connectProvider, c3 as HiMiniArrowTopRightOnSquare, fs as undoProviderQuiet, ft as sponsoredProviderIds, fu as joinProviderPlacements, fv as fetchProviderDetail, eN as fetchDiscoveryPlacements, fw as fetchProviderList, aE as HiMiniShieldCheck, a5 as HiMiniChevronRight, er as sponsoredCardLabel, cn as HiMiniArrowLeft, fx as HiMiniCheckBadge } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, f2 as fetchBrowserProtectionApi, cB as guardAwareHref, fi as loadCurrentDashboardBuild, fj as isProviderId, fk as DASHBOARD_LOCATION_EVENT, r as reactExports, fl as parseDiscoveryProjection, fm as joinDiscoveryPlacements, fn as ProviderIntegrationApiError, fo as safeHttpsUrl, fp as previewProviderConnect, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, A as ActionButton, fq as connectProvider, c3 as HiMiniArrowTopRightOnSquare, fr as undoProviderQuiet, fs as sponsoredProviderIds, ft as joinProviderPlacements, fu as fetchProviderDetail, eY as guardIsUnreachable, eN as fetchDiscoveryPlacements, fv as fetchProviderList, aE as HiMiniShieldCheck, a5 as HiMiniChevronRight, er as sponsoredCardLabel, cn as HiMiniArrowLeft, fw as HiMiniCheckBadge } from "../guard-dashboard.js";
+import { a as EXTENSION_PANEL_CLASS, c as ExtensionsLoadingState, d as ExtensionsLoadError, e as ExtensionsNotFound, b as EXTENSION_CHIP_CLASS } from "./protection-workspace-states-xYuKo2oX.js";
 const PULSE_SITE_URL = "https://pulse.yanez.ai/?referrer_id=holguard";
 const PULSE_LABEL_CLASS = "text-xs font-semibold uppercase tracking-[0.18em] text-slate-500";
 const PULSE_INPUT_CLASS = "mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-dark focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
@@ -847,105 +848,6 @@ function useJoinedDiscovery(feed, catalogExtensions) {
     [catalogExtensions, feed.projection, feed.status]
   );
 }
-const EXTENSION_PANEL_CLASS = "guard-extensions-panel p-5 sm:p-6";
-const EXTENSION_CHIP_CLASS = "guard-extensions-chip";
-const EXTENSION_ROW_CLASS = "guard-extensions-row";
-function ExtensionsLoadingState(props) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "grid min-h-[60vh] place-items-center", "aria-busy": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col items-center gap-3", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm text-brand-dark/70", children: props.label }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      HiMiniArrowPath,
-      {
-        className: "size-7 animate-spin text-brand-blue motion-reduce:animate-none",
-        "aria-hidden": "true"
-      }
-    )
-  ] }) });
-}
-const LIST_NOT_OPEN_YET = "catalog_read_model_unavailable";
-const STARTING_LIMIT_MS = 25e3;
-function ExtensionsLoadError(props) {
-  const { onRetry } = props;
-  const notOpenYet = props.reference === LIST_NOT_OPEN_YET || props.detail === LIST_NOT_OPEN_YET;
-  const startingSince = reactExports.useRef(null);
-  const [stuck, setStuck] = reactExports.useState(false);
-  reactExports.useEffect(() => {
-    startingSince.current = notOpenYet ? Date.now() : null;
-    setStuck(false);
-  }, [notOpenYet]);
-  const starting = notOpenYet && !stuck;
-  const retry = useAutomaticRetry(async () => {
-    await onRetry();
-    const since = startingSince.current;
-    if (since !== null && Date.now() - since >= STARTING_LIMIT_MS) setStuck(true);
-  }, { soon: starting });
-  if (props.unreachable || guardIsUnreachable(props.detail)) {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-load-error", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceRecoveryPanel, { retry }) });
-  }
-  if (starting) return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsStartingState, {});
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadErrorCard, { ...props, retry });
-}
-function RefreshWhileShown(props) {
-  const { run } = props;
-  useAutomaticRetry(async () => {
-    await run();
-  });
-  return null;
-}
-function ExtensionsStartingState() {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx(
-    "section",
-    {
-      className: "w-full rounded-2xl border border-brand-blue/15 bg-brand-blue/[0.03] p-5 sm:p-6",
-      "data-testid": "extensions-starting",
-      children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-start gap-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-blue/10 text-brand-blue", "aria-hidden": "true", children: /* @__PURE__ */ jsxRuntimeExports.jsx(HiMiniArrowPath, { className: "h-5 w-5 animate-spin motion-reduce:animate-none" }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "min-w-0", role: "status", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-lg font-semibold tracking-tight text-brand-dark", children: "Guard is starting" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 max-w-2xl text-sm leading-relaxed text-slate-600", children: "Your extensions open here on their own in a few seconds. You don't need to do anything." })
-        ] })
-      ] })
-    }
-  );
-}
-function ExtensionsLoadErrorCard(props) {
-  const { retry } = props;
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-load-error", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `${EXTENSION_PANEL_CLASS} guard-extensions-tone-danger`, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-xl font-semibold text-red-950", children: props.title }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: props.detail }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-xs font-medium text-red-900", children: "Local protection continues on this device. This page keeps trying on its own." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs tabular-nums text-red-900", "data-testid": "extensions-load-countdown", children: retryStatus(retry.trying, retry.secondsLeft) }),
-    props.reference ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 text-xs text-red-900", children: [
-      "Reference: ",
-      /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono break-all", children: props.reference })
-    ] }) : null,
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "button",
-      {
-        type: "button",
-        onClick: retry.tryNow,
-        className: "mt-4 min-h-11 rounded-xl bg-red-800 px-4 text-sm font-semibold text-white",
-        children: "Try again"
-      }
-    )
-  ] }) });
-}
-function ExtensionsNotFound(props) {
-  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-not-found", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `${EXTENSION_PANEL_CLASS} guard-extensions-tone-attention`, children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "font-semibold text-amber-950", children: props.title }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-2 text-sm text-amber-900", children: props.detail }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      "button",
-      {
-        type: "button",
-        onClick: props.onBack,
-        className: "mt-4 min-h-11 rounded-xl bg-brand-blue px-4 text-sm font-semibold text-white",
-        children: "Back to Extensions"
-      }
-    )
-  ] }) });
-}
 const CAPABILITIES = {
   "browser.origin-reputation": {
     label: "Site reputation",
@@ -1582,50 +1484,43 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  profileModeDetail as $,
+  SITE_GRANT_SUGGESTION as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
-  applyBrowserChange as C,
-  previewQuestion as D,
+  previewHistory as C,
+  settledMessage as D,
   ErrorNote as E,
   Field as F,
-  previewBlock as G,
-  previewForget as H,
+  Empty as G,
+  Row as H,
   IconTile as I,
-  previewRevoke as J,
-  previewDevice as K,
-  previewHistory as L,
-  settledMessage as M,
-  RowList as N,
-  Empty as O,
+  connectionDriverName as J,
+  protectionLabel as K,
+  Details as L,
+  askAgain as M,
+  intentLabel as N,
+  Identifier as O,
   PULSE_INPUT_CLASS as P,
-  Row as Q,
-  RefreshWhileShown as R,
+  sessionHeadline as Q,
+  RowList as R,
   Section as S,
-  connectionDriverName as T,
-  protectionLabel as U,
-  Details as V,
-  askAgain as W,
-  intentLabel as X,
-  Identifier as Y,
-  sessionHeadline as Z,
-  profileModeLabel as _,
+  profileModeLabel as T,
+  profileModeDetail as U,
+  targetLabel as V,
+  remainingLabel as W,
+  shortHash as X,
+  unlistedToolsReport as Y,
+  Group as Z,
+  promptCountText as _,
   PULSE_SITE_URL as a,
-  targetLabel as a0,
-  remainingLabel as a1,
-  shortHash as a2,
-  unlistedToolsReport as a3,
-  Group as a4,
-  promptCountText as a5,
-  SITE_GRANT_SUGGESTION as a6,
-  siteRowLabel as a7,
-  hiddenSitesNote as a8,
-  browserHeroSummary as a9,
-  siteSections as aa,
-  fetchBrowserArea as ab,
-  isBrowserAreaPath as ac,
-  parseIntegrationsRoute as ad,
-  IntegrationsWorkspace as ae,
+  siteRowLabel as a0,
+  hiddenSitesNote as a1,
+  browserHeroSummary as a2,
+  siteSections as a3,
+  fetchBrowserArea as a4,
+  isBrowserAreaPath as a5,
+  parseIntegrationsRoute as a6,
+  IntegrationsWorkspace as a7,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
@@ -1633,22 +1528,22 @@ export {
   followExtensionsLink as f,
   browserErrorMessage as g,
   PAGE_READ_LIMIT_MS as h,
-  EXTENSION_ROW_CLASS as i,
-  EXTENSION_PANEL_CLASS as j,
-  EXTENSION_CHIP_CLASS as k,
-  ExtensionsLoadingState as l,
-  ExtensionsLoadError as m,
-  providerHref as n,
-  useDiscoveryFeed as o,
+  providerHref as i,
+  useDiscoveryFeed as j,
+  useJoinedDiscovery as k,
+  pushExtensionHistory as l,
+  BROWSER_SETTINGS_HREF as m,
+  BROWSER_AREA_DENSITIES as n,
+  densityLabel as o,
   pulseCooldownLabel as p,
-  useJoinedDiscovery as q,
+  isRecord as q,
   replaceExtensionHistory as r,
-  pushExtensionHistory as s,
-  ExtensionsNotFound as t,
+  applyBrowserChange as s,
+  text as t,
   usePageRead as u,
-  BROWSER_SETTINGS_HREF as v,
-  BROWSER_AREA_DENSITIES as w,
-  densityLabel as x,
-  isRecord as y,
-  text as z
+  previewQuestion as v,
+  previewBlock as w,
+  previewForget as x,
+  previewRevoke as y,
+  previewDevice as z
 };

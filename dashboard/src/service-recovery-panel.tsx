@@ -57,7 +57,12 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
     () => getRecoveryCapabilities({ bridge: props.bridge, installMode: props.installMode }),
     [props.bridge, props.installMode],
   );
-  const inDesktopWindow = useMemo(() => recoveryRunsInDesktopWindow(capability), [capability]);
+  // Only the Desktop window carries the native handoff, so a failed one must not say to open Desktop.
+  const inDesktopWindow = useMemo(
+    () => recoveryRunsInDesktopWindow(capability)
+      || (capability.kind === "native" && capability.installMode.startsWith("desktop-")),
+    [capability],
+  );
   const instructions = useMemo(
     () => inDesktopWindow
       ? resolveDesktopWindowRecoveryInstructions()

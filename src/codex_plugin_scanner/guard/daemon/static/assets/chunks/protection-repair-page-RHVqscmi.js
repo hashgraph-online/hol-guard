@@ -1,4 +1,6 @@
-import { r as reactExports, eT as createAnswerOrder, dt as fetchEffectiveExtensionControls, bb as fetchResolvedApprovalGate, e_ as recoverExtensionControlAuthority, j as jsxRuntimeExports, ay as ServiceRecoveryPanel, bg as ApprovalProofModal, de as ExtensionControlApiError } from "../guard-dashboard.js";
+import { r as reactExports, eT as createAnswerOrder, dt as fetchEffectiveExtensionControls, bb as fetchResolvedApprovalGate, e_ as recoverExtensionControlAuthority, j as jsxRuntimeExports, bg as ApprovalProofModal, de as ExtensionControlApiError } from "../guard-dashboard.js";
+import { p as protectionCenterLoadError } from "./protection-copy-CHeruyEj.js";
+import { d as ExtensionsLoadError } from "./protection-workspace-states-xYuKo2oX.js";
 const PROTECTION_REPAIR_ROUTE = "/protection/repair";
 const REPAIRABLE_HEALTH = /* @__PURE__ */ new Set(["tampered", "recovery-required"]);
 function protectionRepairView(health, gateReady) {
@@ -64,8 +66,10 @@ function ProtectionRepairPage(props) {
         gateReady: Boolean(gate?.configured && gate.enabled),
         approvalGate: gate
       });
-    } catch {
-      setPage((current) => current.kind === "ready" ? current : { kind: "error" });
+    } catch (caught) {
+      if (!mayShow()) return;
+      const message = caught instanceof Error ? caught.message : "";
+      setPage((current) => current.kind === "ready" ? current : { kind: "error", message });
     }
   }, []);
   reactExports.useEffect(() => {
@@ -100,10 +104,8 @@ function ProtectionRepairPage(props) {
     ] });
   }
   if (page.kind === "error") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { className: "mx-auto w-full max-w-prose pt-6", "aria-labelledby": "protection-repair-heading", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { id: "protection-repair-heading", className: "text-2xl font-semibold text-brand-dark", children: "Repair protection" }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-6", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceRecoveryPanel, { onRetryConnection: load }) })
-    ] });
+    const { detail, reference } = protectionCenterLoadError(page.message);
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("section", { className: "mx-auto w-full max-w-prose pt-6", "aria-label": "Repair protection", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Guard could not check protection", detail, reference, onRetry: load }) });
   }
   const view = protectionRepairView(page.health, page.gateReady);
   const buttonDisabled = busy;

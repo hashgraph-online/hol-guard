@@ -383,7 +383,7 @@ export function FleetProtectionRecovery(props: FleetProtectionRecoveryProps) {
               ))}
             </div>
           ) : null}
-          <CloudPolicyRecovery cloudPolicy={props.cloudPolicy} />
+          {working ? null : <CloudPolicyRecovery cloudPolicy={props.cloudPolicy} />}
         </div>
       ) : null}
       {proofRequest ? (

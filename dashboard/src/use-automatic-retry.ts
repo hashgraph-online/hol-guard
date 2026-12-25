@@ -26,6 +26,11 @@ export function retryDelaySeconds(failedTries: number): number {
   return RETRY_DELAYS_SECONDS[index];
 }
 
+/** The delay counts from the start of a try, so a request that hangs does not also cost a full wait. */
+export function waitAfterTry(failedTries: number, tryTookMs: number): number {
+  return Math.max(RETRY_DELAYS_SECONDS[0], retryDelaySeconds(failedTries) - Math.floor(tryTookMs / 1000));
+}
+
 /**
  * Keeps answers in the order their requests started. A slow request can answer
  * after a newer one did, and what it says is then out of date.
@@ -84,6 +89,7 @@ export function useAutomaticRetry(
     const run = attemptRef.current;
     if (run === undefined || runningRef.current) return;
     runningRef.current = true;
+    const startedAt = Date.now();
     setTrying(true);
     void withDeadline(Promise.resolve().then(() => run(failedTriesRef.current)))
       .catch(() => undefined)
@@ -92,7 +98,7 @@ export function useAutomaticRetry(
         if (!mountedRef.current) return;
         failedTriesRef.current += 1;
         setFailedTries(failedTriesRef.current);
-        setSecondsLeft(retryDelaySeconds(soonRef.current ? 0 : failedTriesRef.current));
+        setSecondsLeft(waitAfterTry(soonRef.current ? 0 : failedTriesRef.current, Date.now() - startedAt));
         setTrying(false);
       });
   }, []);

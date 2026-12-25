@@ -264,9 +264,20 @@ test("the repair page loads by itself once Guard answers", async ({ page }) => {
     else await route.fallback();
   });
   await page.goto(`/protection/repair?${DAEMON}`);
-  await expect(page.getByRole("heading", { name: "Repair protection", exact: true })).toBeVisible();
-  await expect(page.getByText(/Trying again in/)).toBeVisible();
-  await expect(page.locator("section[aria-labelledby=protection-repair-heading]").getByRole("button")).toHaveCount(0);
+  const repair = page.getByRole("region", { name: "Repair protection", exact: true });
+  await expect(repair.getByText(/Trying again in/)).toBeVisible();
+  await expect(repair.getByRole("button")).toHaveCount(0);
   down = false;
   await expect(page.getByRole("heading", { name: "Trusted protection needs repair" })).toBeVisible({ timeout: 15_000 });
+});
+
+test("the repair page says what is wrong when Guard answers with an error", async ({ page }) => {
+  await mountRecoveryFixture(page);
+  await page.route("**/v1/extension-controls/effective", (route) => route.fulfill({
+    status: 401, contentType: "application/json", body: JSON.stringify({ error: "unauthorized" }),
+  }));
+  await page.goto(`/protection/repair?${DAEMON}`);
+  const repair = page.getByRole("region", { name: "Repair protection", exact: true });
+  await expect(repair.getByText(/signs this session/)).toBeVisible();
+  await expect(repair.getByTestId("service-recovery-panel")).toHaveCount(0);
 });

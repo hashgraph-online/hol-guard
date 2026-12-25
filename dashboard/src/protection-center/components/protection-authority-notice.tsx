@@ -28,6 +28,12 @@ const DEFAULT_TERMINAL_COMMANDS = {
   recover_authority: "hol-guard command controls recover-authority",
 } as const;
 
+const COPY_LABELS = {
+  idle: "Copy command",
+  copied: "Command copied",
+  failed: "Copy failed",
+} as const;
+
 const GATE_SETUP_SUFFIX = " Enable Ask for proof and set an Approval password in Settings > Approval gate, then return here.";
 
 /**
@@ -171,13 +177,15 @@ export function ProtectionAuthorityNotice(props: {
 
   // The button does the same repair, so the command is only worth showing once that is not enough.
   const showCommand = view.command !== "" && (view.action.kind !== "repair" || Boolean(props.error));
+  const commandText = <code className="block min-w-0 flex-1 select-all overflow-x-auto rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-brand-dark">{view.command}</code>;
+  // Next to another action the command stays plain text, so the notice never shows two buttons.
   const commandRow = <div className="mt-2 flex max-w-3xl flex-col gap-2 sm:flex-row sm:items-center">
-    <code className="min-w-0 flex-1 overflow-x-auto rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-brand-dark">{view.command}</code>
+    {commandText}
     <button
       type="button"
       onClick={() => { void copyCommand(); }}
       className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-brand-blue hover:border-brand-blue/40"
-    >{copyState === "copied" ? <HiMiniClipboardDocumentCheck className="size-4" aria-hidden="true" /> : <HiMiniClipboard className="size-4" aria-hidden="true" />}<span aria-live="polite">{copyState === "copied" ? "Command copied" : copyState === "failed" ? "Copy failed" : "Copy command"}</span></button>
+    >{copyState === "copied" ? <HiMiniClipboardDocumentCheck className="size-4" aria-hidden="true" /> : <HiMiniClipboard className="size-4" aria-hidden="true" />}<span aria-live="polite">{COPY_LABELS[copyState]}</span></button>
   </div>;
 
   const warning = view.tone === "warning";
@@ -217,7 +225,7 @@ export function ProtectionAuthorityNotice(props: {
         {showCommand && view.action.kind !== "none" ? <details className="mt-4">
           <summary className={`cursor-pointer text-sm font-semibold ${warning ? "text-amber-950" : "text-brand-dark"}`}>{view.commandLabel}</summary>
           <p className={`mt-2 text-sm leading-6 ${warning ? "text-amber-950/80" : "text-brand-dark/70"}`}>{view.terminalSummary}</p>
-          {commandRow}
+          <div className="mt-2 max-w-3xl">{commandText}</div>
         </details> : null}
       </div>
     </div>

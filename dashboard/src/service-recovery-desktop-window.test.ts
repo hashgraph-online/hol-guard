@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -68,5 +69,11 @@ const cli = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
   onRetryConnection: () => undefined,
 }));
 assert(cli.includes("hol-guard daemon recovery restart"), "#7485: a CLI install keeps its recovery command");
+
+const panelSource = readFileSync(new URL("./service-recovery-panel.tsx", import.meta.url), "utf8");
+assert(
+  panelSource.includes('capability.kind === "native" && capability.installMode.startsWith("desktop-")'),
+  "a failed native handoff keeps the icon steps instead of pointing back at the Desktop window",
+);
 
 console.log("service-recovery-desktop-window.test.ts: all assertions passed");

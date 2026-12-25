@@ -1,4 +1,4 @@
-import { aX as openPackageFirewallAuthorizeFallback, aY as waitForCloudConnection, aU as waitForAuthorizeUrl, aV as startOrRecoverCloudConnect, r as reactExports, j as jsxRuntimeExports, A as ActionButton, gk as HiMiniCloudArrowUp, gx as startNetworkConsent, aW as safeCloudConnectUrl, gb as PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE } from "../guard-dashboard.js";
+import { aX as openPackageFirewallAuthorizeFallback, aY as waitForCloudConnection, aU as waitForAuthorizeUrl, aV as startOrRecoverCloudConnect, r as reactExports, j as jsxRuntimeExports, A as ActionButton, gj as HiMiniCloudArrowUp, gw as startNetworkConsent, aW as safeCloudConnectUrl, ga as PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE } from "../guard-dashboard.js";
 const SIGN_IN_PENDING_MESSAGE = "Sign-in is still pending. Complete it in the opened window, or open sign-in again.";
 function cloudConnectErrorMessage(message) {
   if (/CERTIFICATE_VERIFY_FAILED|certificate verify failed/i.test(message)) {

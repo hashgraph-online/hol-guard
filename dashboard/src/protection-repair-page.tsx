@@ -6,7 +6,8 @@ import {
   fetchEffectiveExtensionControls,
   recoverExtensionControlAuthority,
 } from "./extension-controls-api";
-import { ServiceRecoveryPanel } from "./service-recovery-panel";
+import { protectionCenterLoadError } from "./protection-center/copy/protection-copy";
+import { ExtensionsLoadError } from "./protection-center/protection-workspace-states";
 import { createAnswerOrder } from "./use-automatic-retry";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -66,7 +67,7 @@ type ReadyState = {
 
 type PageState =
   | { kind: "loading" }
-  | { kind: "error" }
+  | { kind: "error"; message: string }
   | ReadyState;
 
 function repairFailureMessage(error: unknown): string {
@@ -106,8 +107,10 @@ export function ProtectionRepairPage(props: {
         gateReady: Boolean(gate?.configured && gate.enabled),
         approvalGate: gate,
       });
-    } catch {
-      setPage((current) => (current.kind === "ready" ? current : { kind: "error" }));
+    } catch (caught) {
+      if (!mayShow()) return;
+      const message = caught instanceof Error ? caught.message : "";
+      setPage((current) => (current.kind === "ready" ? current : { kind: "error", message }));
     }
   }, []);
 
@@ -151,10 +154,11 @@ export function ProtectionRepairPage(props: {
   }
 
   if (page.kind === "error") {
+    // Only a Guard that does not answer needs restart advice. Any other answer says what is wrong.
+    const { detail, reference } = protectionCenterLoadError(page.message);
     return (
-      <section className="mx-auto w-full max-w-prose pt-6" aria-labelledby="protection-repair-heading">
-        <h1 id="protection-repair-heading" className="text-2xl font-semibold text-brand-dark">Repair protection</h1>
-        <div className="mt-6"><ServiceRecoveryPanel onRetryConnection={load} /></div>
+      <section className="mx-auto w-full max-w-prose pt-6" aria-label="Repair protection">
+        <ExtensionsLoadError title="Guard could not check protection" detail={detail} reference={reference} onRetry={load} />
       </section>
     );
   }

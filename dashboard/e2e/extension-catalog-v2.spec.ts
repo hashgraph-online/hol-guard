@@ -176,8 +176,7 @@ test("Extensions stops calling it a start when only the list stays closed", asyn
 
   // Guard goes away and starts again: that is a new start, not the old fault.
   away = true;
-  await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 30_000 });
   away = false;
   // The page tries again within 10 seconds, and the list then runs its own quiet retries first.
   await expect(page.getByRole("heading", { name: "Guard is starting" })).toBeVisible({ timeout: 40_000 });
