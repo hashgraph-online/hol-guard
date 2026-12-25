@@ -1,8 +1,7 @@
 //! The facts of one browser call that the ledger, the cap and the strip record.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{sync_channel, SyncSender};
-use std::sync::OnceLock;
+use std::sync::mpsc::SyncSender;
 
 use guard_command::browser_first_party_drivers::{
     first_party_cloud_provider, first_party_server_driver,
@@ -42,17 +41,14 @@ pub(crate) struct Call {
     watched: bool,
 }
 
-/// How many records may wait to be written. More than that are dropped, never waited for.
-const MAX_WAITING: usize = 1024;
-
 /// What the recorder writes for a call.
-enum Record {
+pub(super) enum Record {
     Acted(Call),
     Blocked(Call),
     Refused(Call),
     Used(Use),
     Answered(Answer),
-    #[cfg(test)]
+    /// Answers once every record before it is written.
     Barrier(SyncSender<()>),
 }
 
@@ -72,78 +68,33 @@ mod test_enqueue;
 #[cfg(test)]
 pub(crate) use test_enqueue::observe_next as observe_next_enqueue_for_test;
 
-/// Hands `record` to the one thread that writes them, so a session's steps are listed in the order
-/// Guard let them through.
+/// Hands `record` to the one thread that writes them ([`queue`](super::queue)).
 fn record_soon(record: Record) {
     #[cfg(test)]
     if test_enqueue::intercept(&record) {
         return;
     }
-    let _ = recorder().try_send((record, super::now_ms()));
-}
-
-/// A record and when its call happened, in milliseconds.
-type Stamped = (Record, i64);
-
-static RECORDER: OnceLock<SyncSender<Stamped>> = OnceLock::new();
-
-fn recorder() -> &'static SyncSender<Stamped> {
-    RECORDER.get_or_init(|| {
-        let (sender, records) = sync_channel::<Stamped>(MAX_WAITING);
-        let _ = std::thread::Builder::new()
-            .name("guard-browser-strip".to_owned())
-            .spawn(move || {
-                for (record, at_ms) in records {
-                    record.write(at_ms);
-                }
-            });
-        sender
-    })
+    super::queue::push(record);
 }
 
 /// Wait for records already enqueued before removing their synthetic test home.
-/// The same FIFO consumer processes the barrier only after earlier stores have
-/// been closed. Production never waits for this best-effort recorder.
 #[cfg(test)]
 pub(crate) fn flush_records_for_test() {
-    use std::sync::mpsc::TrySendError;
-    use std::time::{Duration, Instant};
-
-    let Some(recorder) = RECORDER.get() else {
-        return;
-    };
-    let (done, received) = sync_channel(1);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut barrier = (Record::Barrier(done), 0);
-    loop {
-        match recorder.try_send(barrier) {
-            Ok(()) => break,
-            Err(TrySendError::Full(record)) => {
-                assert!(
-                    Instant::now() < deadline,
-                    "browser recorder queue did not drain"
-                );
-                barrier = record;
-                std::thread::yield_now();
-            }
-            Err(TrySendError::Disconnected(_)) => panic!("browser recorder disconnected"),
-        }
-    }
-    received
-        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .expect("browser recorder did not finish queued fixture rows");
+    assert!(
+        super::queue::written_within(std::time::Duration::from_secs(10)),
+        "browser recorder did not finish queued fixture rows"
+    );
 }
 
 impl Record {
     /// Writes what happened at `at_ms`, under that time. A history the user forgot since then stays
     /// forgotten, but the session is still listed as live so it can be stopped. A session that
     /// ended since then is not listed again.
-    fn write(self, at_ms: i64) {
+    pub(super) fn write(self, at_ms: i64) {
         let guard_home = match &self {
             Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
             Self::Used(used) => &used.guard_home,
             Self::Answered(answer) => &answer.guard_home,
-            #[cfg(test)]
             Self::Barrier(done) => {
                 let _ = done.try_send(());
                 return;
@@ -176,12 +127,7 @@ impl Record {
             Self::Refused(_) => {}
             Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
             Self::Used(used) => used.write(&write, at)?,
-            Self::Answered(answer) => {
-                if !since(history::device_forgotten_ms(&write), at_ms) {
-                    answer.write(&write, kept, at)?;
-                }
-            }
-            #[cfg(test)]
+            Self::Answered(answer) => answer.write_unless_forgotten(&write, at_ms)?,
             Self::Barrier(_) => unreachable!("barrier already handled"),
         }
         let relayed = match self {
@@ -190,17 +136,15 @@ impl Record {
             _ => None,
         };
         if let Some(answer) = relayed {
-            if !since(history::device_forgotten_ms(&write), at_ms) {
-                // A count that fails must not undo what the call left in the session.
-                let _ = answer.write(&write, kept, at);
-            }
+            // A count that fails must not undo what the call left in the session.
+            let _ = answer.write_unless_forgotten(&write, at_ms);
         }
         write.commit()
     }
 }
 
 /// Whether the user forgot after `at_ms`. A store that cannot say so records nothing.
-fn since(forgotten: rusqlite::Result<Option<i64>>, at_ms: i64) -> bool {
+pub(super) fn since(forgotten: rusqlite::Result<Option<i64>>, at_ms: i64) -> bool {
     forgotten.map_or(true, |forgotten| {
         forgotten.is_some_and(|reset| at_ms <= reset)
     })
