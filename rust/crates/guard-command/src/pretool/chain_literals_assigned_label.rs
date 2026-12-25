@@ -1,7 +1,6 @@
 //! A kept value's name written as a label: `n=$(git rev-list --count HEAD);
 //! echo "n=$n"` prints the letter `n` before the value and binds nothing.
 
-use super::literal_word_end;
 use crate::shell_structure::ShellCommandSubstitution;
 
 /// Whether the name at `at` is text its own simple command only prints: a
@@ -69,44 +68,51 @@ pub(in super::super) fn stored_by_joined_option(chars: &[char], name: &str) -> b
 }
 
 /// Whether the name at `at` is inside the format that follows `from`, or an
-/// operand after a format whose conversions only print text.
+/// operand after it, and the whole format only prints its operands as text.
+/// `printf '%n' "$o"` holds the letter `n` and stores into what `o` names.
 fn printed_by_format(chars: &[char], from: usize, at: usize) -> bool {
     let blank = |c: &char| matches!(c, ' ' | '\t');
-    let Some(start) = (from..at).find(|&index| !blank(&chars[index])) else {
-        // The name opens the format.
-        return true;
+    let Some(start) = (from..=at).find(|&index| !blank(&chars[index])) else {
+        return false;
     };
-    let head = &chars[start..at];
     // An option comes first: `-v n`, `"-v" n`, `-vn`.
-    let first = head.iter().find(|c| !matches!(c, '"' | '\''));
+    let first = chars[start..].iter().find(|c| !matches!(c, '"' | '\''));
     if matches!(first, Some('-' | '\\' | '$')) {
         return false;
     }
-    // `"%n\"" n` keeps its quote open past the escaped one, so where the
-    // format ends is not settled by the quotes alone.
-    let escapes = |pair: &[char]| pair[0] == '\\' && matches!(pair[1], '"' | '\'' | ' ' | '\t');
-    if head.windows(2).any(escapes) {
-        return false;
-    }
     let (mut single, mut double) = (false, false);
-    let ended = head.iter().any(|c| {
+    let end = (start..chars.len()).find(|&index| {
+        let c = chars[index];
         match c {
             '\'' if !double => single = !single,
             '"' if !single => double = !double,
             _ => {}
         }
-        !single && !double && blank(c)
+        !single && !double && (blank(&c) || matches!(c, '\n' | ';' | '&' | '|' | '<' | '>' | ')'))
     });
-    if !ended {
-        return !head.contains(&'$');
+    if end.is_none() && (single || double) {
+        return false;
     }
-    literal_word_end(chars, start).is_some_and(|end| {
-        let format: String = chars[start..end]
+    let end = end.unwrap_or(chars.len());
+    let word = &chars[start..end];
+    // `"%n\"" n` keeps its quote open past the escaped one, so where the
+    // format ends is not settled by the quotes alone. The escape is always
+    // in front of the end they suggest.
+    let escapes = |pair: &[char]| pair[0] == '\\' && matches!(pair[1], '"' | '\'' | ' ' | '\t');
+    if word.windows(2).any(escapes) || word.last() == Some(&'\\') {
+        return false;
+    }
+    if word.iter().any(|c| matches!(c, '$' | '`' | '(' | '{')) {
+        // What an expansion adds to the format may convert, but without an
+        // operand no conversion has a name to store into.
+        let alone = chars[end..]
             .iter()
-            .filter(|c| !matches!(c, '"' | '\''))
-            .collect();
-        end < at && super::super::display::plain_format(&format)
-    })
+            .find(|c| !blank(c))
+            .is_none_or(|c| matches!(c, '\n' | ';' | '&' | '|' | ')'));
+        return at < end && alone && !chars[start..at].contains(&'$');
+    }
+    let format: String = word.iter().filter(|c| !matches!(c, '"' | '\'')).collect();
+    super::super::display::plain_format(&format)
 }
 
 /// Whether the text before `end` may still stand inside arithmetic, a

@@ -37,6 +37,15 @@ fn a_printed_label_that_repeats_the_name_is_no_use_of_it() {
             format!("ls; printf '%s=%s\\n' n \"{shown}\""),
         ),
         (
+            "n=$(ls); printf '%s\\n' a\\ b n \"$n\"",
+            // The print reader follows no escaped operand, so the lookup stays.
+            "ls; printf '%s\\n' a\\ b n \"$(ls)\"".to_owned(),
+        ),
+        (
+            "n=$(ls); printf 'n\\n'; echo \"$n\"",
+            format!("ls; printf 'n\\n'; echo \"{shown}\""),
+        ),
+        (
             "n=$(ls); jq '.[0].a' a.json; echo \"n=$n\"",
             format!("ls; jq '.[0].a' a.json; echo \"n={shown}\""),
         ),
@@ -61,6 +70,11 @@ fn a_print_that_could_set_or_step_the_name_still_refuses() {
         "n=$(ls); printf \"%n\\\"\" n; cat \"$n\"",
         "n=$(ls); printf %n\\  n; cat \"$n\"",
         "n=$(ls); printf %n\\' n; cat \"$n\"",
+        "n=$(ls); printf '%n' \"$o\"; cat \"$n\"",
+        "n=$(ls); printf n=%n \"$o\"; cat \"$n\"",
+        "n=$(ls); printf 'n=%s%n' x \"$o\"; cat \"$n\"",
+        "n=$(ls); printf \"n=$x\" \"$o\"; cat \"$n\"",
+        "n=$(ls); printf \"n=$x\" > a \"$o\"; cat \"$n\"",
         "n=$(ls); printf '%d' n=4; cat \"$n\"",
         "n=$(ls); printf '%*s' n=4 x; cat \"$n\"",
         "n=$(ls); echo $((n=4)); cat \"$n\"",
