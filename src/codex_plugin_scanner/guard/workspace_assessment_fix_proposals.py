@@ -36,7 +36,7 @@ from .workspace_assessment_worker import queue_manual_run
 from .workspace_fix_proposal_pages import native_pages as _pages
 from .workspace_fix_proposal_pages import native_row as _row
 from .workspace_fix_proposal_pages import native_text as _text
-from .workspace_fix_verification_pending import pending_verification
+from .workspace_fix_verification_pending import SCHEMA_REPAIR_DEFERRED, pending_verification
 
 MAX_LISTED_PROPOSALS: Final = 100
 MAX_PROPOSALS_PER_PREPARE: Final = 20
@@ -230,10 +230,10 @@ def verify_proposals(
     """
 
     if _native_verification_available():
-        pending = pending_verification(store, _key_args(keys))
-        if pending is False:
-            # Keep the historical strict latest-row decode even without work.
-            assessments.latest_assessed_run(store, keys)
+        pending = pending_verification(store, _key_args(keys), try_only=_allow_unconfirmed_listing)
+        if pending is False or pending is SCHEMA_REPAIR_DEFERRED:
+            if pending is False:  # Keep the historical strict no-work decode.
+                assessments.latest_assessed_run(store, keys)
             return
         if pending is True:
             try:

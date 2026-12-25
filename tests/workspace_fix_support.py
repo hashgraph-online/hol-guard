@@ -386,9 +386,11 @@ def assert_current_verification_after_recovered_schema(
 ) -> None:
     """An older synthetic recovery replaces the DB while the same store remains live."""
     import sqlite3
+    import time
     from contextlib import closing
 
     from codex_plugin_scanner.guard.sqlite_connection_cache import close_idle_store_connections
+    from tests.workspace_verification_lock_support import assert_legacy_lock_interop, external_legacy_schema_lock
 
     args = {"codebase_key": KEYS.codebase_key, "worktree_key": KEYS.worktree_key}
     assert fixes._native_verification_available()
@@ -417,6 +419,8 @@ def assert_current_verification_after_recovered_schema(
         replacement.replace(store.path)
         current = store.path.stat()
         assert (current.st_dev, current.st_ino) != (original.st_dev, original.st_ino)
+        with closing(sqlite3.connect(store.path)) as recovered:
+            assert recovered.execute("pragma journal_mode=wal").fetchone() == ("wal",)
     assert not store._schema_is_current()
     before = assess(store, snapshot="before", at=now_ms - 400, findings=[finding()])
     proposal_id = seed_applied_verification_proposal(store, before)
@@ -436,9 +440,31 @@ def assert_current_verification_after_recovered_schema(
     def refuse_legacy(*_args: object, **_kwargs: object) -> bool:
         raise AssertionError("schema repair must not call the legacy verifier")
 
+    def list_while_busy() -> None:
+        calls.clear()
+        started = time.monotonic()
+        [listed] = fixes.list_proposals(store, KEYS, now_ms=now_ms)
+        assert time.monotonic() - started < 5
+        assert listed["proposal_id"] == proposal_id and listed["state"] == "applied"
+        assert listed["verification_run_id"] is None
+        assert calls == ["workspace_fix_verification_pending", "list_workspace_fix_proposals"]
+        assert not store._schema_is_current()
+
     with monkeypatch.context() as patches:
         patches.setattr(store, "_native_store_call", observe)
         patches.setattr(fixes, "_settle_against_newest", refuse_legacy)
+        # Both competing migration and WAL writer locks leave the old proposal readable.
+        lock = store.guard_home / "schema-migration.lock"
+        assert_legacy_lock_interop(lock)
+        with external_legacy_schema_lock(lock):
+            list_while_busy()
+        with closing(sqlite3.connect(store.path)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            try:
+                list_while_busy()
+            finally:
+                writer.rollback()
+        calls.clear()
         fixes.verify_proposals(store, KEYS, now_ms=now_ms)
     assert calls == [
         "workspace_fix_verification_pending",

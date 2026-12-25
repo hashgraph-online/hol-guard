@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import errno
 import sqlite3
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -82,8 +86,10 @@ def test_wrong_partial_index_is_never_blessed_or_recreated(predicate: str) -> No
         connection.close()
 
 
-def _repair(root: Path) -> bool:
-    return schema.restore_missing_workspace_fix_verification_indexes(guard_home=root, store_path=root / "guard.db")
+def _repair(root: Path, *, try_only: bool = False) -> bool | None:
+    return schema.restore_missing_workspace_fix_verification_indexes(
+        guard_home=root, store_path=root / "guard.db", try_only=try_only
+    )
 
 
 def test_recovered_store_repairs_only_absent_indexes_without_reinitializing(tmp_path: Path) -> None:
@@ -148,3 +154,184 @@ def test_repair_refuses_a_different_store_path(tmp_path: Path) -> None:
     assert not schema.restore_missing_workspace_fix_verification_indexes(guard_home=tmp_path, store_path=path)
     with closing(sqlite3.connect(path)) as connection:
         assert not schema.workspace_fix_verification_schema_is_current(connection)
+
+
+def test_try_repair_never_waits_for_wal_writer_and_rows_remain_readable(tmp_path: Path) -> None:
+    path = tmp_path / "guard.db"
+    with closing(sqlite3.connect(path)) as writer:
+        _old_schema(writer)
+        assert writer.execute("pragma journal_mode=wal").fetchone() == ("wal",)
+        before = list(writer.execute("select name, sql from sqlite_schema order by name"))
+        writer.execute("BEGIN IMMEDIATE")
+        try:
+            started = time.monotonic()
+            assert _repair(tmp_path, try_only=True) is None
+            assert time.monotonic() - started < 2
+            with closing(sqlite3.connect(path, timeout=0)) as reader:
+                assert list(reader.execute("select name, sql from sqlite_schema order by name")) == before
+                assert reader.execute("select count(*) from workspace_fix_proposals").fetchone() == (0,)
+        finally:
+            writer.rollback()
+    assert _repair(tmp_path, try_only=True)
+
+
+def test_try_repair_never_waits_for_schema_migration_lock(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard.advisory_lock_handoff import hold_advisory_file_lock
+
+    with closing(sqlite3.connect(tmp_path / "guard.db")) as connection:
+        _old_schema(connection)
+    with hold_advisory_file_lock(
+        path=tmp_path / "schema-migration.lock", timeout_seconds=1, poll_seconds=0.01, timeout_message="fixture"
+    ):
+        started = time.monotonic()
+        assert _repair(tmp_path, try_only=True) is None
+        assert time.monotonic() - started < 2
+    assert _repair(tmp_path, try_only=True)
+
+
+def test_try_repair_never_waits_for_exclusive_storage_gate(tmp_path: Path) -> None:
+    from codex_plugin_scanner.guard import store_storage_gate
+
+    with closing(sqlite3.connect(tmp_path / "guard.db")) as connection:
+        _old_schema(connection)
+    entered, release = threading.Event(), threading.Event()
+
+    def holder() -> None:
+        with store_storage_gate.hold_storage_gate(tmp_path, exclusive=True):
+            entered.set()
+            assert release.wait(timeout=8)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(holder)
+        try:
+            assert entered.wait(timeout=5)
+            started = time.monotonic()
+            assert _repair(tmp_path, try_only=True) is None
+            assert time.monotonic() - started < 2
+        finally:
+            release.set()
+        future.result()
+    assert _repair(tmp_path, try_only=True)
+
+
+def test_optional_repair_does_not_mistake_corruption_for_lock_contention(tmp_path: Path) -> None:
+    path = tmp_path / "guard.db"
+    path.write_bytes(b"not a sqlite database")
+    assert _repair(tmp_path, try_only=True) is False
+    assert path.read_bytes() == b"not a sqlite database"
+
+
+@pytest.mark.parametrize("phase", ["gate-open", "gate-lock", "quarantine", "advisory-lock"])
+def test_optional_repair_preserves_noncontention_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    from codex_plugin_scanner.guard import advisory_lock_handoff, store_storage_gate
+
+    with closing(sqlite3.connect(tmp_path / "guard.db")) as connection:
+        _old_schema(connection)
+
+    def failed(*_args: object, **_kwargs: object) -> None:
+        raise OSError(errno.EIO, "synthetic lock I/O failure")
+
+    if phase == "gate-open":
+        original_open = Path.open
+
+        def open_path(path: Path, *args: Any, **kwargs: Any):
+            if path.name == "storage-access.lock":
+                failed()
+            return original_open(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", open_path)
+    elif phase == "gate-lock":
+        monkeypatch.setattr(store_storage_gate, "_lock", failed)
+    elif phase == "quarantine":
+        (tmp_path / "guard.db.quarantine-pending").touch()
+    else:
+        monkeypatch.setattr(advisory_lock_handoff, "_try_strict_advisory_lock", failed)
+    assert _repair(tmp_path, try_only=True) is False
+    with closing(sqlite3.connect(tmp_path / "guard.db")) as connection:
+        assert not schema.workspace_fix_verification_schema_is_current(connection)
+
+
+def test_optional_gate_does_not_change_default_failure_behavior(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import store_storage_gate
+
+    error = OSError(errno.EIO, "synthetic lock I/O failure")
+
+    def failed(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(store_storage_gate, "_lock", failed)
+    with store_storage_gate.try_hold_storage_gate(tmp_path, exclusive=False) as acquired:
+        assert not acquired
+    with (
+        pytest.raises(OSError) as refusal,
+        store_storage_gate.try_hold_storage_gate(tmp_path, exclusive=False, strict_contention=True),
+    ):
+        raise AssertionError("failed gate acquired")
+    assert refusal.value is error
+
+
+@pytest.mark.parametrize(("winerror", "contended"), [(33, True), (5, False)])
+def test_strict_windows_advisory_lock_distinguishes_actual_lock_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, winerror: int, contended: bool
+) -> None:
+    from codex_plugin_scanner.guard import advisory_lock_handoff
+    from codex_plugin_scanner.guard import native_command_control_windows_lock as windows
+
+    error = OSError(errno.EACCES, "synthetic LockFileEx error")
+    error.winerror = winerror
+
+    def failed(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(windows, "try_lock_authority_file", failed)
+    with (tmp_path / "fixture.lock").open("a+b") as handle:
+        if contended:
+            assert not advisory_lock_handoff._try_strict_windows_advisory_lock(handle)
+        else:
+            with pytest.raises(OSError) as refusal:
+                advisory_lock_handoff._try_strict_windows_advisory_lock(handle)
+            assert refusal.value is error
+        assert handle.tell() == 0 and handle.read() == b""
+
+
+def test_strict_windows_advisory_setup_error_releases_and_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from typing import BinaryIO, cast
+
+    from codex_plugin_scanner.guard import advisory_lock_handoff
+    from codex_plugin_scanner.guard import native_command_control_windows_lock as windows
+
+    calls = []
+    error = OSError(errno.EIO, "synthetic setup failure")
+
+    class Handle:
+        def fileno(self) -> int:
+            return 1
+
+        def seek(self, _offset: int) -> None:
+            raise error
+
+    def acquire(descriptor: int, *, shared: bool) -> None:
+        assert descriptor == 1 and not shared
+        calls.append("lock")
+
+    def release(descriptor: int) -> None:
+        assert descriptor == 1
+        calls.append("unlock")
+
+    monkeypatch.setattr(windows, "try_lock_authority_file", acquire)
+    monkeypatch.setattr(windows, "unlock_authority_file", release)
+    with pytest.raises(OSError) as refusal:
+        advisory_lock_handoff._try_strict_windows_advisory_lock(cast(BinaryIO, Handle()))
+    assert refusal.value is error and calls == ["lock", "unlock"]
+
+
+def test_posix_definite_lock_contention_does_not_include_permission_or_io() -> None:
+    from codex_plugin_scanner.guard.store_storage_gate import _is_definite_lock_contention
+
+    assert _is_definite_lock_contention(OSError(errno.EAGAIN, "fixture"), windows=False)
+    assert not _is_definite_lock_contention(OSError(errno.EACCES, "fixture"), windows=False)
+    assert not _is_definite_lock_contention(OSError(errno.EIO, "fixture"), windows=False)

@@ -243,11 +243,18 @@ def _repair_verification_indexes(connection: sqlite3.Connection) -> None:
         raise RuntimeError("incomplete workspace verification schema")
 
 
-def restore_missing_workspace_fix_verification_indexes(*, guard_home: Path, store_path: Path) -> bool:
-    """Restore just the two additive indexes after the current peer's missing-schema signal."""
+class _SchemaRepairContendedError(TimeoutError):
+    """The optional schema lock was genuinely contended."""
+
+
+def restore_missing_workspace_fix_verification_indexes(
+    *, guard_home: Path, store_path: Path, try_only: bool = False
+) -> bool | None:
+    """Restore just the two indexes; None means an optional repair could not acquire a lock."""
     from . import store_storage_gate
     from .advisory_lock_handoff import hold_advisory_file_lock
-    from .sqlite_deadline_connection import connect_sqlite_with_deadline
+    from .sqlite_deadline_connection import DeadlineConnection, connect_sqlite_with_deadline
+    from .sqlite_errors import sqlite_error_is_busy_locked
     from .sqlite_tuning import sqlite_connect_timeout_seconds, sqlite_operation_deadline
 
     timeout = sqlite_connect_timeout_seconds()
@@ -258,25 +265,38 @@ def restore_missing_workspace_fix_verification_indexes(*, guard_home: Path, stor
         path = home / "guard.db"
         if store_path.name != path.name or store_path.parent.resolve(strict=True) != home:
             return False
+        gate = (
+            store_storage_gate.try_hold_storage_gate(home, exclusive=False, strict_contention=True)
+            if try_only
+            else store_storage_gate.hold_storage_gate(home, exclusive=False)
+        )
         with (
             sqlite_operation_deadline(time.monotonic() + timeout),
             hold_advisory_file_lock(
                 path=home / "schema-migration.lock",
-                timeout_seconds=timeout,
-                poll_seconds=0.05,
+                timeout_seconds=0.0 if try_only else timeout,
+                poll_seconds=0.0 if try_only else 0.05,
                 timeout_message="Timed out waiting for the Guard schema migration lock.",
+                timeout_error=_SchemaRepairContendedError if try_only else TimeoutError,
+                strict_contention=try_only,
             ),
-            store_storage_gate.hold_storage_gate(home, exclusive=False),
+            gate as acquired,
         ):
+            if try_only and not acquired:
+                return None
             # The existing storage gate excludes a legitimate recovery or
             # replacement while this non-creating connection is in use.
             identity = _store_identity(path)
-            with (
-                closing(
-                    connect_sqlite_with_deadline(path.as_uri() + "?mode=rw", timeout_seconds=timeout, uri=True)
-                ) as connection,
-                connection,
-            ):
+            uri = path.as_uri() + "?mode=rw"
+            # A listing can read committed rows while a WAL writer is busy.
+            # Retain the existing operation deadline, but never wait for a
+            # writer on an opportunistic repair (including DDL and commit).
+            opener = (
+                sqlite3.connect(uri, timeout=0, uri=True, factory=DeadlineConnection)
+                if try_only
+                else connect_sqlite_with_deadline(uri, timeout_seconds=timeout, uri=True)
+            )
+            with closing(opener) as connection, connection:
                 if _store_identity(path) != identity:
                     return False
                 connection.execute("BEGIN IMMEDIATE")
@@ -284,9 +304,14 @@ def restore_missing_workspace_fix_verification_indexes(*, guard_home: Path, stor
                 if _store_identity(path) != identity:
                     raise OSError("Guard store identity changed during schema repair")
             return _store_identity(path) == identity
-    except (OSError, RuntimeError, sqlite3.DatabaseError):
-        # Refuse malformed schema, lock contention or a replacement; a later
-        # listing can obtain a fresh pending signal. No proposal write ran.
+    except _SchemaRepairContendedError:
+        return None
+    except sqlite3.DatabaseError as error:
+        # Only a genuine SQLite lock/busy error earns the optional deferral.
+        # Preserve the old refusal for I/O, corruption and incompatible schemas.
+        return None if try_only and sqlite_error_is_busy_locked(error) else False
+    except (OSError, RuntimeError):
+        # Refuse malformed schema or a replacement; no proposal write ran.
         return False
 
 
