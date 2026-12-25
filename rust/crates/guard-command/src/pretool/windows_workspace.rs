@@ -1423,6 +1423,9 @@ fn enter(
     (directory.is_dir() && within(&directory, root)).then_some((directory, announce))
 }
 
+#[path = "windows_workspace_admitted.rs"]
+mod admitted_list;
+pub use admitted_list::{admitted, Admitted};
 #[path = "windows_workspace_cargo.rs"]
 pub mod cargo_step;
 #[path = "windows_workspace_go.rs"]

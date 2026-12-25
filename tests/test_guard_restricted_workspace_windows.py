@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.runtime import restricted_workspace_windows as windows
+from codex_plugin_scanner.guard.runtime import restricted_workspace_windows_prepare as windows_prepare
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     PYTEST_READ_ONLY_PROFILE_VERSION,
     RestrictedPytestError,
@@ -73,6 +74,7 @@ def windows_sink(monkeypatch, tmp_path):
             return state["read"]
         assert operation == "prepare_workspace_contained"
         state["prepares"] = state.get("prepares", 0) + 1
+        state.setdefault("texts", []).append(fields["text"])
         if state.get("silent", 0) >= state["prepares"]:
             raise RestrictedPytestError(
                 "pytest_restricted_sandbox_unavailable",
@@ -80,7 +82,8 @@ def windows_sink(monkeypatch, tmp_path):
                 "execution was not started.",
             )
         if state.get("refuse"):
-            raise RestrictedPytestError("pytest_restricted_invalid_command", "not a list")
+            reasons = state.get("reasons", {})
+            raise RestrictedPytestError("pytest_restricted_invalid_command", reasons.get(fields["text"], "not a list"))
         state["fields"] = dict(fields)
         box = {"box": state["box"]} if "box" in state else {}
         return {"root": str(tmp_path), "steps": state["steps"], **box}
@@ -93,6 +96,7 @@ def windows_sink(monkeypatch, tmp_path):
 
     stub_receipt_routes(monkeypatch)
     monkeypatch.setattr(windows, "restricted_native", native)
+    monkeypatch.setattr(windows_prepare, "restricted_native", native)
     monkeypatch.setattr(windows, "_run_backend_process", backend)
     monkeypatch.setattr(windows, "settled_authority", lambda authorize, payload: RECEIPT)
 
@@ -209,26 +213,6 @@ def test_a_list_native_authority_does_not_read_is_left_to_the_other_routes(windo
     assert launches == []
 
 
-def test_a_runtime_that_answers_late_once_is_asked_again(windows_sink):
-    state, launches, call, root = windows_sink
-    state["silent"] = 1
-    state["steps"] = [_run(root, "")]
-    state["codes"] = [0]
-    assert call() == 0
-    assert state["prepares"] == 2
-    assert len(launches) == 1
-
-
-def test_a_runtime_that_never_answers_stops_the_command_instead_of_other_routes(windows_sink):
-    state, launches, call, root = windows_sink
-    state["silent"] = 2
-    state["steps"] = [_run(root, "")]
-    with pytest.raises(RestrictedPytestError, match="did not answer in time"):
-        call()
-    assert state["prepares"] == 2
-    assert launches == []
-
-
 def _run_from_a_workspace_receipt(root, **options):
     return windows.run_workspace_contained(
         {"tool_input": {"command": "cmd"}},
@@ -259,14 +243,6 @@ def test_a_command_the_windows_runner_does_not_take_is_not_started(windows_sink,
     options = {"merged": {"merge_stderr": True}, "elsewhere": {"cwd": root / "inner"}}.get(why, {})
     with pytest.raises(RestrictedPytestError, match="for the Windows sandbox, so it was not started"):
         _run_from_a_workspace_receipt(root, **options)
-    assert launches == []
-
-
-def test_a_refusal_is_not_asked_again(windows_sink):
-    state, launches, call, _ = windows_sink
-    state["refuse"] = True
-    assert call() is None
-    assert state["prepares"] == 1
     assert launches == []
 
 

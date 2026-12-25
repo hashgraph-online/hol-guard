@@ -172,6 +172,11 @@ pub(crate) fn host_runs(platform: &str, profile: &str) -> bool {
     Host::parse(platform).is_some_and(|host| host.runs(profile))
 }
 
+/// Whether Windows rewrites `harness`'s call into the sink command.
+pub(crate) fn windows_sink_answers(harness: &str) -> bool {
+    WINDOWS_SINK_HARNESSES.contains(&harness)
+}
+
 pub(crate) fn containment_sink(
     inputs: &ContainmentSinkInputsV1,
 ) -> Result<ContainmentSinkV1, String> {
@@ -215,8 +220,7 @@ fn sink(inputs: &ContainmentSinkInputsV1, host: Host) -> Result<&'static str, &'
     if text(&inputs.required_execution_profile) != Some(profile) {
         return Err("profile_mismatch");
     }
-    if !host.runs(profile) || (host == Host::Windows && !WINDOWS_SINK_HARNESSES.contains(&harness))
-    {
+    if !host.runs(profile) || (host == Host::Windows && !windows_sink_answers(harness)) {
         return Err("platform_has_no_sink");
     }
     let event = text(&inputs.event_name).is_some_and(|event| PRE_TOOL_EVENTS.contains(&event));

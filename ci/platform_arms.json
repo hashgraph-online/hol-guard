@@ -2715,12 +2715,12 @@
    "body": "071cae1ef9da"
   },
   {
+   "verdict": "windows-equivalent",
+   "note": "The other arm this inventory was written for. The resident has no request writer off Unix, so a call the Windows sandbox runs defers with `ContainedRouteFailed` and the daemon writes the request and routes it. A harness Windows has no sink for keeps the stop. `hook_direct_contained_defer_tests.rs` covers both on the hosted Windows runner.",
    "file": "rust/crates/guard-runtime/src/hook_direct_contained.rs",
    "item": "mod request",
-   "verdict": "windows-unsupported",
-   "note": "The other arm this inventory was written for. Every contained hook route defers with `ContainedRouteFailed` off Unix, so a command that would run contained on macOS is reviewed on Windows. PR #5397 shipped this with `#![cfg(unix)]` test files, so the Windows arm never entered a test binary. Closing it needs a Windows containment sink.",
    "cfg": "not(unix)",
-   "body": "7414d586df8b"
+   "body": "5a2b2fca3378"
   },
   {
    "verdict": "windows-unsupported",

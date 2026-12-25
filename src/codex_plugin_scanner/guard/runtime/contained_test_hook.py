@@ -73,6 +73,7 @@ def run_authorized_contained_test(
         raise _reject()
     if cwd is None:
         cwd = workspace
+    refusals: list[RestrictedPytestError] = []
     if (
         sys.platform == "win32"
         and runs_from_workspace(tool_input, workspace)
@@ -88,6 +89,7 @@ def run_authorized_contained_test(
                 first_receipt=first,
                 home_dir=home_dir,
                 timeout_seconds=timeout_seconds,
+                refusals=refusals,
             )
             if stepped is not None:
                 return stepped
@@ -170,6 +172,7 @@ def run_authorized_contained_test(
             home_dir=home_dir,
             timeout_seconds=timeout_seconds,
             merge_stderr=merge_stderr,
+            refusals=refusals,
         )
 
     try:
@@ -260,18 +263,16 @@ def run_authorized_contained_test(
     words: list[str] | None = None
     unreadable: Exception | None = None
     try:
-        # One reading serves both the receipt peel below and the planner split
-        # further down: the text between them does not change, and every
-        # resident round trip here is on the hook's hot path.
+        # One reading serves the receipt peel below and the planner split further
+        # down: the text does not change, and each round trip is on the hot path.
         words = command_words(tool_input["command"])
     except (ValueError, RestrictedPytestError) as error:
         unreadable = error
     if words is None:
         # A transport failure, or a resident too old to know the operation,
-        # leaves the command unread: nothing is peeled, no receipt is drawn
-        # over words native authority never gave, and the command goes on to
-        # the guarded planner block, which answers that failure the way it
-        # answers one from `run_prefix_peel`.
+        # leaves the command unread: nothing is peeled, no receipt is drawn over
+        # words native authority never gave, and the guarded planner block
+        # answers that failure the way it answers one from `run_prefix_peel`.
         core, assignments, dropped = [], {}, False
     else:
         try:
