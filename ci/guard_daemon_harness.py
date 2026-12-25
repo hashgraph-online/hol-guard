@@ -349,7 +349,27 @@ def _retire_resident_hosts(guard_home: Path, extra_hosts: list[Any], deadline: f
             retired = False
         if not retired:
             pending.append(server)
+    _retire_extension_control_hosts(wanted)
     return pending
+
+
+def _retire_extension_control_hosts(guard_home: str) -> None:
+    """Drop the extension-control service this process kept for ``guard_home``.
+
+    A preview pins the pack cache with an open lease file until its service
+    goes away. In production that is when the library process ends with the
+    daemon; Windows cannot delete a Guard home while the lease is open.
+    """
+
+    from codex_plugin_scanner.guard import extension_control_host
+
+    with extension_control_host._HOSTS_LOCK:
+        keys = [key for key in extension_control_host._HOSTS if os.path.realpath(key) == guard_home]
+        hosts = [extension_control_host._HOSTS.pop(key) for key in keys]
+    for host in hosts:
+        release = getattr(getattr(host, "api", None), "release_prepared_cache_leases", None)
+        if callable(release):
+            release()
 
 
 __all__ = ["GuardDaemonServer"]
