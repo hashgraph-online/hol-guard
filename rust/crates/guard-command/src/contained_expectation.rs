@@ -156,13 +156,13 @@ fn evidence(input: &Value) -> Result<&'static str, RestrictedPytestError> {
                 "changed"
             })
         }
-        // Only Windows reader steps may proceed under an explicit warning.
+        // Only Windows reader steps may proceed under any other stated warning.
         Some(role @ ("host" | "windows_reader")) if fields.len() == 2 => {
-            let action = current.get("policy_action").and_then(Value::as_str);
-            let allowed = active(&current)
-                && current.get("decision").and_then(Value::as_str) == Some("allow")
-                && (action == Some("allow")
-                    || (role == "windows_reader" && action == Some("warn")));
+            let text = |name: &str| current.get(name).and_then(Value::as_str);
+            let warned = role == "windows_reader"
+                && text("decision") == Some("allow")
+                && text("policy_action") == Some("warn");
+            let allowed = active(&current) && (permitted(&current) || warned);
             Ok(if allowed { "allow" } else { "reject" })
         }
         _ => Err(invalid()),
@@ -290,11 +290,13 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
 }
 
 /// Whether a fresh answer lets a helper question such as `node --help` run in
-/// its box: an outright allow, or the silent warning a `warn` default puts over
-/// an action the evaluator proved safe. Guard ships with that default, so on a
-/// new install every proven-safe action answers with it. Claude Code states an
-/// allow only as the hook's permission decision, which counts when no other
-/// verdict is given.
+/// its box, or a Git step run on the host: an outright allow, or the silent
+/// warning a `warn` default puts over an action the evaluator proved safe.
+/// Guard ships with that default, so on a new install every proven-safe action
+/// answers with it. Claude Code and Codex state an allow only as the hook's
+/// permission decision, which counts when no other verdict is given. Watch
+/// gives that warning only over the same proved allow; a call it would have
+/// stopped keeps the reason of the stop, or `native_policy_observed_floor`.
 fn permitted(receipt: &Map<String, Value>) -> bool {
     let text = |name: &str| receipt.get(name).and_then(Value::as_str);
     let verdict = match receipt.get("decision") {
