@@ -187,6 +187,14 @@
    "body": "9ad477477f6d"
   },
   {
+   "verdict": "windows-unsupported",
+   "note": "Off Unix no launcher shape is read, so the folder a leading `cd` enters is not looked at and the projected list keeps the review the raw text already had. Fails closed, proven by the shared rule in `launches_as_judged` that anything but a launch of the raw text is reviewed.",
+   "file": "rust/crates/guard-command/src/pretool/chain_literals_launch.rs",
+   "item": "fn launches_where_it_enters( _command: &str, _workspace: &std::path::Path, _context: PathContext<'_>, ) -> bool",
+   "cfg": "not(unix)",
+   "body": "cde7919c5033"
+  },
+  {
    "file": "rust/crates/guard-command/src/pretool/chain_literals_launch.rs",
    "item": "fn launcher_shape(_command: &str, _workspace: &std::path::Path) -> bool",
    "verdict": "windows-unsupported",
