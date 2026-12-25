@@ -48,16 +48,17 @@ fn recorder() -> &'static SyncSender<Stamped> {
 /// Writes the records until every sender is gone.
 fn run(records: &Receiver<Stamped>) {
     let mut counts = Vec::new();
-    let mut oldest = None;
+    let mut oldest: Option<Instant> = None;
     loop {
-        let next = if counts.is_empty() {
-            records.recv().map_err(|_| RecvTimeoutError::Disconnected)
-        } else {
-            records.recv_timeout(PAUSE)
+        let next = match oldest {
+            None => records.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Some(since) => records.recv_timeout(next_wait(since.elapsed())),
         };
         match next {
             Ok((Record::Answered(answer), at_ms)) => {
-                counts.push((answer, at_ms));
+                // The AI tool's settings are read now, while they still name the server that was
+                // called, and before the store is held.
+                counts.push((answer.named(), at_ms));
                 let since = *oldest.get_or_insert_with(Instant::now);
                 if since.elapsed() < LONGEST_WAIT && counts.len() < MAX_WAITING {
                     continue;
@@ -78,6 +79,11 @@ fn run(records: &Receiver<Stamped>) {
     }
 }
 
+/// How long to wait for another record when the oldest count has waited for `age`.
+fn next_wait(age: Duration) -> Duration {
+    PAUSE.min(LONGEST_WAIT.saturating_sub(age))
+}
+
 /// Writes the waiting counts, those of one Guard home in one transaction.
 fn write_counts(counts: &mut Vec<(Answer, i64)>) {
     while let Some((first, _)) = counts.first() {
@@ -86,11 +92,6 @@ fn write_counts(counts: &mut Vec<(Answer, i64)>) {
             .into_iter()
             .partition::<Vec<_>, _>(|(answer, _)| answer.guard_home == guard_home);
         *counts = others;
-        // The AI tools' settings files are read before the store is held.
-        let here: Vec<_> = here
-            .into_iter()
-            .map(|(answer, at_ms)| (answer.named(), at_ms))
-            .collect();
         let Some(store) = super::open(&guard_home) else {
             continue;
         };
@@ -111,6 +112,12 @@ fn write_counts(counts: &mut Vec<(Answer, i64)>) {
 /// a stop.
 pub(crate) fn finish() {
     let _ = written_within(LAST_WRITE);
+}
+
+/// The same, but never past `deadline`, for a stop whose other work may have used the time.
+pub(crate) fn finish_by(deadline: Instant) {
+    let left = deadline.saturating_duration_since(Instant::now());
+    let _ = written_within(LAST_WRITE.min(left));
 }
 
 /// Whether everything recorded before now was written within `limit`.

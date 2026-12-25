@@ -1,12 +1,13 @@
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
+use std::time::Duration;
 
 use rusqlite::Connection;
 
 use super::super::call::{Record, HOOK_ROUTE};
 use super::super::routes::{answered, Answer};
 use super::super::{history, now_ms, open};
-use super::run;
+use super::{next_wait, run, LONGEST_WAIT, PAUSE};
 use crate::local_store_read::STORE_FILE_NAME;
 
 fn home() -> tempfile::TempDir {
@@ -101,4 +102,12 @@ fn waiting_counts_are_written_before_the_wait_ends() {
     assert_eq!(total(home.path()), 1);
     drop(sender);
     recorder.join().unwrap();
+}
+
+#[test]
+fn a_count_never_waits_past_the_longest_wait() {
+    assert_eq!(next_wait(Duration::ZERO), PAUSE);
+    let left = Duration::from_millis(10);
+    assert_eq!(next_wait(LONGEST_WAIT - left), left);
+    assert_eq!(next_wait(LONGEST_WAIT + left), Duration::ZERO);
 }

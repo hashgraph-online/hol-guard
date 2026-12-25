@@ -304,7 +304,6 @@ pub(crate) fn serve_managed(
             ready,
         )
     };
-    crate::browser_live::queue::finish();
     // The serve loops end on a `shutdown` operation by returning, so a requested stop reaches
     // the supervisor as a clean exit and nothing else. Leave the note here, where the reason is
     // still known, named after this process so the supervisor that reaps it reads this run's

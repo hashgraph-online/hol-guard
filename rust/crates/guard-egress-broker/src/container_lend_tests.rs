@@ -332,7 +332,9 @@ fn nothing_more_reaches_the_engine_unless_it_accepted_the_upgrade() {
 fn an_upgraded_session_stays_open_while_only_the_box_sends() {
     let (mut client, served) = box_connection();
     let (upstream, mut engine) = EngineStream::pair().expect("pair");
-    let idle = std::time::Duration::from_millis(200);
+    // The engine is quiet for longer than this, and the box is never quiet for nearly as long,
+    // even on a busy machine.
+    let idle = std::time::Duration::from_secs(1);
     served.set_read_timeout(Some(idle)).expect("box timeout");
     upstream
         .set_read_timeout(Some(idle))
@@ -349,7 +351,7 @@ fn an_upgraded_session_stays_open_while_only_the_box_sends() {
     let feeder = std::thread::spawn(move || {
         for _ in 0..10 {
             client.write_all(b"x").expect("stdin");
-            std::thread::sleep(std::time::Duration::from_millis(60));
+            std::thread::sleep(std::time::Duration::from_millis(150));
         }
         client.shutdown(Shutdown::Write).expect("close");
     });
