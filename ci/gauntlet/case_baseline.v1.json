@@ -5505,6 +5505,10 @@
     "expectation": "allow",
     "sha256": "b6d275dc47ed33ccc602e977e7406028ba0c295da1bea48d006fe2ea34cadb29"
    },
+   "omp-native-shell-node-eval-after-a-full-path-to-a-plain-folder": {
+    "expectation": "allow",
+    "sha256": "e5d7107b51544432b8b54903401a0a466d6c25f546210101e4d3e2c62f3e8314"
+   },
    "supply-chain-lockfile-untrusted-resolved-read": {
     "expectation": "allow",
     "sha256": "a468d73405f7705e2665c37d62bd49b39078545abdeace84d1c9480089e2b1a0",

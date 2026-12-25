@@ -21,8 +21,9 @@ const SESSION_ROOTED: [&str; 4] = [
 
 /// `false` when the sink would refuse the runtime the session `PATH` names,
 /// or the directory: an existing one its planner does not take as a project
-/// root. A leading directory change is the sink's own to re-anchor, and a
-/// directory that does not exist here is not this check's to judge.
+/// root, whether the session is open there or a leading `cd` enters it. Any
+/// other directory change is the sink's own to re-anchor, and a directory
+/// that does not exist here is not this check's to judge.
 pub(super) fn sink_plans_from(
     reason: Option<&str>,
     command: Option<&str>,
@@ -35,16 +36,46 @@ pub(super) fn sink_plans_from(
     if !reason.is_some_and(|reason| SESSION_ROOTED.contains(&reason)) {
         return true;
     }
-    if command.is_some_and(|command| {
-        let command = command.trim_start();
-        command.starts_with("cd ") || command.starts_with("cd\t") || command.starts_with("pushd ")
-    }) {
-        return true;
-    }
     let Some(cwd) = cwd.map(Path::new).filter(|cwd| cwd.is_dir()) else {
         return true;
     };
-    planner_accepts(cwd, home_dir.map(Path::new))
+    let entered = command.and_then(|command| {
+        let command = command.trim_start();
+        ["cd ", "cd\t", "pushd "]
+            .iter()
+            .any(|change| command.starts_with(change))
+            .then_some(command)
+    });
+    match entered {
+        None => planner_accepts(cwd, home_dir.map(Path::new)),
+        Some(command) => entered_plans(command, cwd, home_dir).unwrap_or(true),
+    }
+}
+
+/// Whether the sink plans a run behind a leading `cd` spelled in full, into
+/// the session's folder or another of the user's projects. `None` for any
+/// other `cd`.
+///
+/// The sink takes that `cd` off and asks again from the entered directory, so
+/// its planner has to take that one. Otherwise the second answer is the
+/// general workspace sandbox, which starts only at the root of a project and
+/// refuses the command it was just given. Within the session's folder the
+/// planner also has to take that folder, which stays the run's workspace
+/// unless the `cd` enters the root of a repository inside it.
+fn entered_plans(command: &str, cwd: &Path, home_dir: Option<&str>) -> Option<bool> {
+    let home = home_dir?;
+    let target = super::contained_wrapper_plan::leading_cd_target(command, home)?;
+    let (directory, session) = (target.canonicalize().ok()?, cwd.canonicalize().ok()?);
+    if !directory.is_dir() {
+        return None;
+    }
+    let accepted = |directory: &Path| planner_accepts(directory, Some(Path::new(home)));
+    if !directory.starts_with(&session) {
+        super::contained_wrapper::sibling_project_root(&directory, home)?;
+        return Some(accepted(&directory));
+    }
+    let rooted = || super::nested_project::nested_project(command, &session, home);
+    Some(accepted(&directory) && (accepted(&session) || rooted().as_ref() == Some(&directory)))
 }
 
 #[cfg(unix)]

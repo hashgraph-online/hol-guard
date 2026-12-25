@@ -56,6 +56,15 @@ fn a_directory_spelled_in_full_is_read() {
         ("cd '/srv/my app' && make", "/srv/my app"),
         ("cd \"/srv/my app\" && make", "/srv/my app"),
         ("cd ~/app && make", "/home/dev/app"),
+        ("cd /srv/caf\u{e9}/a,b && make", "/srv/caf\u{e9}/a,b"),
+        // Inside quotes the shell reads these as they are written.
+        ("cd \"/srv/app/[slug]\" && make", "/srv/app/[slug]"),
+        ("cd '/srv/app/(group)' && make", "/srv/app/(group)"),
+        ("cd \"/srv/it's a * {b}\" && make", "/srv/it's a * {b}"),
+        (
+            "cd '/srv/$5 `a` \\ \"b\"!' && make",
+            "/srv/$5 `a` \\ \"b\"!",
+        ),
     ] {
         assert_eq!(
             leading_cd_target(command, HOME),
@@ -91,6 +100,26 @@ fn a_directory_that_cannot_be_told_is_not_read() {
         "cd /srv/app",
         "cd '/srv/app",
         "cd '/srv/app'x && make",
+    ] {
+        assert_eq!(leading_cd_target(command, HOME), None, "{command}");
+    }
+}
+
+/// What the shell still reads inside double quotes, and names that need them.
+#[test]
+fn a_quoted_directory_the_shell_changes_is_not_read() {
+    for command in [
+        "cd \"/srv/$APP\" && make",
+        "cd \"/srv/`name`\" && make",
+        "cd \"/srv/a\\\"b\" && make",
+        "cd \"/srv/a!b\" && make",
+        "cd '/srv/a\nb' && make",
+        "cd '/srv/[slug]/../app' && make",
+        "cd \"~/[slug]\" && make",
+        "cd /srv/[slug] && make",
+        "cd /srv/(group) && make",
+        "cd /srv/{a,b} && make",
+        "cd /srv/'[slug]' && make",
     ] {
         assert_eq!(leading_cd_target(command, HOME), None, "{command}");
     }
