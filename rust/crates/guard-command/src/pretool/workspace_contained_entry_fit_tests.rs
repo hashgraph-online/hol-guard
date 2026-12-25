@@ -143,6 +143,78 @@ fn a_sibling_repository_is_asked_about_where_the_box_is_rooted() {
     std::fs::remove_dir_all(base).unwrap();
 }
 
+/// The box would let a program change the project it is moved into. A change
+/// under another name is reviewed there as a plain one is.
+#[test]
+fn a_renamed_change_in_an_entered_project_keeps_its_review() {
+    let base = Path::new("/tmp").join(format!("guard-renamed-sibling-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    for project in ["home/projects/app", "home/projects/other"] {
+        std::fs::create_dir_all(base.join(project).join(".git")).unwrap();
+        std::fs::write(
+            base.join(project).join(".git/config"),
+            "[core]\n\tbare = false\n",
+        )
+        .unwrap();
+    }
+    let home = std::fs::canonicalize(base.join("home")).unwrap();
+    let (app, other) = (home.join("projects/app"), home.join("projects/other"));
+    std::fs::write(other.join("notes.md"), "kept").unwrap();
+    // Two places below the entered project: its own folder, and a repository
+    // of its own.
+    let (docs, nested) = (other.join("docs"), other.join("vendor/tool"));
+    std::fs::create_dir_all(&docs).unwrap();
+    std::fs::create_dir_all(nested.join(".git")).unwrap();
+    std::fs::write(nested.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+    let on = guard_home("renamed-sibling-on", &["omp"]);
+    let evaluate_as = |session: &Path, command: &str| {
+        let context = crate::pretool::PathContext {
+            guard_home: on.to_str(),
+            ..crate::pretool::PathContext::for_session(home.to_str(), session.to_str(), None)
+        };
+        crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
+            "omp",
+            "PreToolUse",
+            &serde_json::json!({"tool_name": "bash", "tool_input": {"command": command}}),
+            Some(&controls()),
+            None,
+            context,
+            None,
+        )
+        .reason_code
+    };
+    let evaluate_from = |session: &Path, program: &str| {
+        let entered = format!("cd {} && python3", other.display());
+        let fed = evaluate_as(session, &format!("{entered} - <<'EOF'\n{program}\nEOF"));
+        // The same program as an argument takes another way into the box.
+        let typed = evaluate_as(session, &format!("{entered} -c \"{program}\""));
+        // The read-only sandbox, which lets nothing change, may take it too.
+        let read_only = "native_python_eval_readonly_containment_required";
+        assert!(
+            typed == read_only || (fed == CONTAINED) == (typed == CONTAINED),
+            "{program}: {fed}, {typed}"
+        );
+        fed
+    };
+    let evaluate = |program: &str| evaluate_from(&app, program);
+    let renamed = "import os\nfs = os\nfs.remove('notes.md')";
+    assert_ne!(evaluate_from(&nested, renamed), CONTAINED);
+    for program in [
+        "import os\nos.remove('notes.md')",
+        "import os\nfs = os\nfs.remove('notes.md')",
+        "from pathlib import Path\nlist(map(Path.unlink, Path('.').glob('*.md')))",
+    ] {
+        assert_ne!(evaluate(program), CONTAINED, "{program}");
+    }
+    if host() {
+        let read = "import os\nprint(os.path.exists('notes.md'))";
+        assert_eq!(evaluate(read), CONTAINED);
+        // Back to the root of the project the session sits in is no other one.
+        assert_eq!(evaluate_from(&docs, renamed), CONTAINED);
+    }
+    std::fs::remove_dir_all(base).unwrap();
+}
+
 /// The box cannot run beside a nested repository whose hooks it cannot learn,
 /// so the call is reviewed instead of refused at launch. One it can read
 /// changes nothing.

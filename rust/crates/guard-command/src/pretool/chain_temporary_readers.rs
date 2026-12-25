@@ -18,7 +18,7 @@ use crate::{CanonicalCommandV1, CommandSegmentV1};
 /// Programs that print what they read, beside [`CHAIN_PEERS`]. A program with
 /// an operand or option that names an output file (`xxd`, `tree -o`,
 /// `split`, `tee`) stays out.
-const PRINTERS: &[&str] = &[
+pub(super) const PRINTERS: &[&str] = &[
     "basename",
     "cksum",
     "column",

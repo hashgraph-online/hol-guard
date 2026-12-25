@@ -52,9 +52,8 @@ const connectionMarkup = renderToStaticMarkup(
 assert(
   connectionMarkup.includes("Reconnecting to Guard") &&
     connectionMarkup.includes(QUEUE_CONNECTION_NOTE) &&
-    connectionMarkup.includes("Failed to fetch") &&
-    !connectionMarkup.includes(">Repair<") &&
-    !connectionMarkup.includes("Try now"),
+    !connectionMarkup.includes("Failed to fetch") &&
+    !connectionMarkup.includes("<button"),
   "C11: a lost connection reconnects and repairs by itself, with nothing to press at first",
 );
 

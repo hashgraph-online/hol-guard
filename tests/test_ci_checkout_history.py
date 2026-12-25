@@ -194,3 +194,47 @@ def test_ci_fetches_only_the_history_required_by_each_consumer():
     assert sonar[0]["with"]["persist-credentials"] is False
     assert sonar[1]["run"] == "bash scripts/ci/fetch_analysis_history.sh"
     assert sonar[2]["uses"] == "./.github/actions/ci-job-sonar"
+
+
+@pytest.mark.parametrize(
+    ("name", "limit", "seconds"),
+    [
+        # People wait on this one, so a download that only trickles is dropped as
+        # well. The cache warmer has to run the very same steps.
+        ("ci", "1000000", "20"),
+        ("native-ci-cache-warm", "1000000", "20"),
+        ("pull-request-compiler-state", "1000", "45"),
+        ("publish", "1000", "45"),
+    ],
+)
+def test_every_checkout_gives_up_on_a_stalled_download(name: str, limit: str, seconds: str) -> None:
+    """Without a limit, Git waits on a stalled download until the job times out."""
+    jobs = yaml.safe_load((ROOT / f".github/workflows/{name}.yml").read_text(encoding="utf-8"))["jobs"]
+    checkouts = [
+        step
+        for job in jobs.values()
+        for step in job.get("steps", [])
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    assert checkouts
+    for step in checkouts:
+        # A sparse checkout downloads its files after the action's own retries are
+        # over, so only a silent download is dropped there.
+        expected = ("1000", "45") if "sparse-checkout" in step.get("with", {}) else (limit, seconds)
+        assert (step["env"]["GIT_HTTP_LOW_SPEED_LIMIT"], step["env"]["GIT_HTTP_LOW_SPEED_TIME"]) == expected
+        assert len(step["env"]) == 2
+
+
+def test_a_stalled_program_download_is_started_again() -> None:
+    """The jobs that fan out most must not wait minutes on one slow artifact download."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
+    for job in ("native-gates", "coverage"):
+        steps = jobs[job]["steps"]
+        first = next(index for index, step in enumerate(steps) if step.get("id") == "evaluators")
+        download, again = steps[first], steps[first + 1]
+        assert (download["timeout-minutes"], download["continue-on-error"]) == (1, True)
+        # The second try is the last one, and its failure fails the job.
+        assert again["if"] == "steps.evaluators.outcome == 'failure'"
+        assert "continue-on-error" not in again
+        assert again["timeout-minutes"] == 5
+        assert (again["uses"], again["with"]) == (download["uses"], download["with"])

@@ -75,8 +75,6 @@ def test_fast_paths_require_an_ordinary_main_target(event: str, base: str, head:
     for name in FAST_JOBS:
         expression = jobs[name]["env"][FLAG].removeprefix("${{ ").removesuffix(" }}")
         assert selected(expression) is expected, name
-    runtime = jobs["native-workspace-runtime"]["env"]["HOL_GUARD_CI_BUILD_JOBS"]
-    assert selected(runtime.removeprefix("${{ ").removesuffix(" && '4' || '1' }}")) is expected
     runner = jobs["macos-native-runtime"]["runs-on"]
     runner_expression = runner.removeprefix("${{ (").removesuffix(") && 'ubuntu-24.04' || 'macos-latest' }}")
     assert selected(runner_expression) is expected
@@ -412,7 +410,14 @@ def test_only_an_unpublished_wheel_is_compressed_less(tmp_path: Path) -> None:
     assert "9 if max_runtime_bytes <= _MAX_RUNTIME_BYTES else 1)" in source
 
 
-def test_optimized_runtime_tests_build_one_crate_at_a_time() -> None:
+def test_optimized_runtime_builds_never_compile_the_two_largest_crates_together() -> None:
     environment = load_ci_workflow()["jobs"]["native-workspace-runtime"]["env"]
-    fast = environment[FLAG].removeprefix("${{ ").removesuffix(" }}")
-    assert environment["HOL_GUARD_CI_BUILD_JOBS"] == f"${{{{ {fast} && '4' || '1' }}}}"
+    assert environment["HOL_GUARD_CI_BUILD_JOBS"] == "4"
+    steps = composite_action_steps("ci-job-rust-workspace")
+    names = [step.get("name") for step in steps]
+    # tests/test_ci_rust_test_compiler.py proves that the compiler wrapper takes turns.
+    swap = names.index("Add swap space for the optimized runtime build")
+    assert steps[swap]["run"] == "bash scripts/ci/add_build_swap.sh"
+    script = (ROOT / "scripts/ci/add_build_swap.sh").read_text(encoding="utf-8")
+    assert f'"${{{FLAG}:-false}}" == true' in script
+    assert swap < names.index("Archive the complete runtime test build")

@@ -527,3 +527,6 @@ fn an_unknown_settings_schema_is_refused() {
     input.extend(serde_json::to_vec(&request(&root)).unwrap());
     assert_eq!(run(input.as_slice(), Vec::new()), Err(ERROR.to_owned()));
 }
+
+#[path = "policy_snapshot_publish_hook_observations_tests.rs"]
+mod hook_observations;

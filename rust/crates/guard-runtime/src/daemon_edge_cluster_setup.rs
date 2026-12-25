@@ -250,6 +250,7 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
         harness: app,
         before: before.as_deref(),
         after: after.as_bytes(),
+        must_swap: false,
     })
     .ok()?;
     Some((

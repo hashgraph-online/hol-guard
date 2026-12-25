@@ -394,3 +394,29 @@ fn a_file_reached_through_a_link_is_not_free_to_replace() {
     ));
     assert!(through_a_link(&ws.join("out/link"), &other.join("ws")));
 }
+
+/// A linked folder can lead a new file into Git's own records, where its name
+/// makes a branch.
+#[cfg(unix)]
+#[test]
+fn git_does_not_print_through_a_linked_folder() {
+    use std::os::unix::fs::symlink;
+    if !super::host() {
+        return;
+    }
+    let ws = super::repository("shapes-printed-through-link");
+    std::fs::create_dir_all(ws.join(".git/refs/heads")).unwrap();
+    symlink(".git/refs/heads", ws.join("logs")).unwrap();
+    symlink("src", ws.join("near")).unwrap();
+    let on = super::guard_home("harm-on-printed-through-link", &["omp"]);
+    let run = |file: &str| {
+        let command = format!("rg --no-ignore kept; git log -1 --format=%H --output={file}");
+        super::decide(&command, &ws, &on).reason_code
+    };
+    for held in ["logs/new.patch", "./logs/new.patch", "near/new.patch"] {
+        assert_ne!(run(held), super::CONTAINED, "{held}");
+    }
+    for quiet in ["src/new.patch", "new.patch"] {
+        assert_eq!(run(quiet), super::CONTAINED, "{quiet}");
+    }
+}

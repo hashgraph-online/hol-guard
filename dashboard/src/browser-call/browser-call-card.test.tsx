@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GuardApprovalGatePublicConfig, GuardBrowserCardV1 } from "../guard-types";
 import { PrimaryActionCard } from "../review-states";
+import { explainMcpCall } from "../mcp-call/explain-mcp-call";
 import { maskScriptSecrets } from "../mcp-call/browser-card";
 import { browserGatePromptShown } from "./browser-gate-prompt";
 import { assert, card, item, render } from "./browser-call-fixtures";
@@ -469,4 +470,30 @@ import "./browser-call-address-card.test";
   assert(home.includes("Types into a password field on shop.example.test. What is typed goes to that site."), "T-BCC-79: a password on the allowed site stays a plain note");
   const fresh = typing({ origin: "https://sign-in.example.invalid", first_visit_in_task: true, left_granted_site: false });
   assert(fresh.includes("Types into a password field on sign-in.example.invalid, a site this task only just reached"), "T-BCC-80: a password on a site first reached mid-task leads with that");
+}
+
+// Cursor names the bare tool, and Core records the line that starts its server as the action.
+{
+  const request = item(
+    "browser_navigate",
+    { url: "https://shop.example.test/cart", command: "npx -y example-browser-server" },
+    card({ headline: "Cursor wants to open shop.example.test" }),
+  );
+  const envelope = request.action_envelope_json;
+  assert(envelope != null, "the fixture has an envelope");
+  const bare: typeof request = {
+    ...request,
+    harness: "cursor",
+    action_envelope_json: {
+      ...envelope!,
+      action_type: "shell_command",
+      command: "npx -y example-browser-server",
+      tool_name: "browser_navigate",
+      mcp_server: null,
+      mcp_tool: null,
+    },
+  };
+  assert(render(bare).includes("Opens shop.example.test in the browser."), "T-BCC-81: a call named only by its tool still gets Core's card");
+  assert(explainMcpCall(bare)?.whyAsked === "Guard asks before a browser step that its checks or your settings do not clear.", "T-BCC-82: the card never says Guard has not reviewed a tool its profile covers");
+  assert(explainMcpCall({ ...bare, browser_card: null }) === null, "T-BCC-83: a shell command is not read as a tool call");
 }

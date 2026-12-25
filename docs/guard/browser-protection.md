@@ -68,7 +68,7 @@ The choices are:
   | This kind of action on this site | One routine action type (for example typing) by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site | Every routine action by this driver on this origin | 15 minutes, 1 hour, 5 hours |
   | All routine actions on this site group | Every routine action on the registrable domain, for example every `*.example.test` origin | 15 minutes, 1 hour, 5 hours |
-  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. From a card about opening or reading a page, it covers opening and reading only. | Session (at most 5 hours) |
+  | This session on this site | Routine actions on this origin for this agent session only. Offered for shared profiles. From a card about opening or reading a page, it covers opening and reading only. From a card about handing a task to the tool's own agent, it covers further tasks on that site, but not a task that names another site or a high-stakes step such as placing an order. Guard reads the words of the task, not the steps the other agent then takes, so that agent can still leave the site or do more than the task says. | Session (at most 5 hours) |
   | Always allow this action on this site | One routine verb, for example click, on this origin, with no time limit. Offered in `isolated` and `dedicated` profiles, and in your own browser once you let the agent use it. | Until you remove it |
   | Your own browser, this session | Lets the agent work in your own browser. It names no site, so each site still asks once. | Until the agent session ends (at most 8 hours) |
   | Your own browser, always | The same, for this agent and this browser setup. | Until you remove it |
@@ -237,7 +237,7 @@ When the AI tool closes a browser driver that runs through Guard:
 - the grants you gave for that session only are removed. If Guard is killed first, they stay listed
   until they expire, but no later session can use them;
 - the connection between the driver and the browser is closed, and nothing listens on its port;
-- a browser Guard started is closed with its debugging port, and Guard removes its temporary profile;
+- a browser Guard started is closed, and Guard removes its temporary profile;
 - Guard writes the folder that holds the session's downloads to the driver's log. The files stay.
 
 A browser you started yourself stays open.
@@ -332,8 +332,22 @@ launch still asks.
 A floating tag such as `@latest`, a bare package name, a range, or any other version starts whatever
 the registry hands out that day, so Guard keeps asking about it, and the card says first: "This is not
 the driver version you connected." When the driver is already connected through an entry like that,
-`hol-guard browser connect` and the connect page say so and show the exact version to put in the
-entry. After you change the entry, connect again so Guard records that version. Guard moves the
+`hol-guard browser connect`, `hol-guard browser doctor` and the connect page say so. Where Guard can
+change that entry for you, the Browser area shows "Pin this driver": one confirmation replaces the
+package word with the exact version, leaves the rest of the entry alone and records the version. Each
+confirmation changes one entry. An entry that already runs through Guard's relay, or that another
+entry's pinned version stands in the way of, is changed by hand: put in the exact version Guard shows,
+then connect again so Guard records it.
+
+The card that holds such a start can offer three answers. "Pin and allow" makes that same change and
+then allows this start once. The held start still runs the newest version that one time; later starts
+use the pinned one, so restart the AI tool afterwards. If anything in the entry changed since the card
+was shown, Guard pins nothing and allows nothing. The answer appears only when exactly one of your
+entries has the start command on the card. Guard does not offer to pin an entry of yours on Windows,
+or on a disk that cannot replace a file in one step: change the version by hand there. "Allow once"
+leaves the entry
+as it is, and "Always allow this entry as it is" remembers the start command, which can then run a
+newer version than the one you checked. Blocking and wider choices stay under "More choices". Guard moves the
 pinned version forward in its own releases, after the newer driver has been out for at least a week.
 An entry you connected earlier keeps the version it names and the version Guard recorded for it, so
 it goes on starting without a prompt; the connect page reports it as not on the current version.
@@ -390,6 +404,10 @@ allow `https://docs.example.com`, the agent can also open and read `https://www.
 card. A page on another registrable domain still gets a card. An IP address or a single-label host is
 kept as its exact origin.
 
+Chrome DevTools MCP can act in a tab other than the selected one, by the tab's number. Guard knows the
+site of the selected tab only, so an allowed site does not cover a call that names another tab. That
+call asks. When the agent selects the tab first, Guard reads its site and an allowed site counts again.
+
 For browsers Guard starts, it uses a fresh Chrome profile. On normal disconnect, Guard closes that
 browser and tries to remove the profile. If cleanup fails, the folder can remain on disk. Guard does
 not start, close, or remove the profile of a browser you supply yourself.
@@ -424,6 +442,10 @@ Known limits:
 
 ```bash
 hol-guard browser status
+```
+
+```bash
+hol-guard browser asks
 ```
 
 ```bash
@@ -469,6 +491,12 @@ hol-guard browser state --forget
 ```bash
 hol-guard browser forget-device
 ```
+
+`browser asks` lists the browser calls that wait for your answer: the card's headline, the site and the
+class. A call is `routine` when it is one plain step, such as opening a page or a click, on a site Guard
+can name, and the card has nothing else to point out. Every other call is `strict`. The Desktop app reads
+the same list with `--json`: a notification can answer a routine card, and a strict one opens the full
+card. The command only lists; it cannot answer.
 
 `browser state` prints the [recent sessions](#recent-sessions) as text, and `--forget` removes them.
 `browser forget-device` does what **Forget this device** does in the Browser area.
@@ -626,5 +654,7 @@ See [provider-integrations.md](provider-integrations.md) for every setting.
 - Design records: [CDP relay](adr/0017-browser-cdp-relay.md),
   [provider integration authority](adr/0018-provider-integration-authority.md) and
   [browser driver identity](adr/0019-browser-driver-identity.md).
+- [Browser release checks](browser-release-checks.md): the live session and the hijack set that run
+  against an installed build, and a known gap for private text in an address.
 - Contributing: [browser driver profiles](extensions/browser-driver-contributing.md) and
   [provider integrations](extensions/provider-integration-contributing.md).

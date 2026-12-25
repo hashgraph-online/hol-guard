@@ -26,6 +26,10 @@ from .native_policy_snapshot_direct_lane import (
     local_cli_block_rules_present,
     with_direct_hook_state,
 )
+from .native_policy_snapshot_direct_lane_hook_state import (
+    DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
+    with_direct_hook_observations,
+)
 from .native_policy_snapshot_direct_lane_owner import (
     WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
     WORKSPACE_READINESS_LEASE_FEATURE,
@@ -311,7 +315,12 @@ class NativePolicySnapshotPublicationMixin:
                 )
                 if retired_generation is not None:
                     renew_after_generation = max(renew_after_generation or 0, retired_generation)
-            direct_lane = with_direct_hook_state(
+            bind_hook_state = (
+                with_direct_hook_observations
+                if {DIRECT_LANE_OBSERVATIONS_FEATURE, DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE} <= set(features)
+                else with_direct_hook_state
+            )
+            direct_lane = bind_hook_state(
                 direct_lane,
                 home_dir=publisher._direct_lane_home_dir(),
                 harness_postures=bound_postures,

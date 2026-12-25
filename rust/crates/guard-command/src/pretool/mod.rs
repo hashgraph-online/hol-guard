@@ -340,6 +340,7 @@ pub(crate) mod pipe_attacks;
 mod planted_instructions;
 mod pure_expression;
 mod python_filter;
+mod quoted_brackets;
 mod read_paths;
 mod source_file_words;
 mod source_reads;
@@ -517,7 +518,8 @@ pub(crate) use script_content::{
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
     benign_command_segments, git_read_cwd_compound_context, leading_cd_segment,
-    segments_safe_alone, verified_leading_cd_target, without_stderr_merge,
+    reads_safe_after_leading_cd, segments_safe_alone, verified_leading_cd_target,
+    without_stderr_merge,
 };
 pub(crate) use worktree_add::{entered_checkouts, new_checkout_route, verified_leading_cd};
 
@@ -1450,10 +1452,14 @@ fn rewritten_command_list(command: &str) -> Option<String> {
 /// read without its comments, as the parser reads every step.
 fn rewritten_command_list_at(command: &str, home_dir: Option<&str>) -> Option<String> {
     let command = &crate::shell_comment_lines::mask_comments(command);
+    let steps = |command: &str| {
+        for_loop_unroll::unroll_at(command, home_dir)
+            .or_else(|| control_flow_flatten::flatten(command))
+            .or_else(|| control_flow_chain::spliced(command, home_dir))
+    };
     listed_commits::rewritten(command, home_dir)
-        .or_else(|| for_loop_unroll::unroll_at(command, home_dir))
-        .or_else(|| control_flow_flatten::flatten(command))
-        .or_else(|| control_flow_chain::spliced(command, home_dir))
+        .or_else(|| steps(command))
+        .or_else(|| quoted_brackets::reread(command, steps))
         .or_else(|| list_wrapper::as_list(command))
         .or_else(|| brace_operands::expanded(command))
 }

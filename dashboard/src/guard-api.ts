@@ -1688,6 +1688,8 @@ export function parseDecisionV2(raw: unknown): GuardDecisionV2 | null {
 type LegacyPackageActionMetadata = Readonly<{
   recognized: boolean;
   action: GuardAction | null;
+  /** Set for a start the package launcher held itself, which names no agent tool. */
+  start?: { targets: string[]; command: string };
 }>;
 
 /** Recognize the historical package-receipt metadata shape without treating it as a typed action envelope. */
@@ -1706,7 +1708,13 @@ function parseLegacyPackageActionMetadata(raw: unknown): LegacyPackageActionMeta
     return { recognized: false, action: null };
   }
   const action = raw["policy_action"];
-  return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
+  return {
+    recognized: true,
+    action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null,
+    ...(raw["tool_name"] == null
+      ? { start: { targets: raw["package_targets"], command: raw["redacted_command"] } }
+      : {}),
+  };
 }
 
 /**
@@ -1895,6 +1903,7 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
     scope_restrictions: hasScopeContract ? scopeRestrictions ?? [] : undefined,
     task_capability_eligibility: hasScopeContract ? taskCapabilityEligibility : undefined,
     action_envelope_json: hasDecisionContractError ? null : actionEnvelope,
+    package_start: hasDecisionContractError ? null : legacyActionMetadata.start ?? null,
     decision_v2_json: hasDecisionContractError ? null : decisionV2,
     ...(extensionRecommendation !== null && !hasDecisionContractError
       ? { extension_recommendation: extensionRecommendation }

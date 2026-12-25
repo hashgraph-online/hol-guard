@@ -1,11 +1,12 @@
 //! Copying the live roots into a private directory.
-use super::change_set::{survey, Meter, Tree};
+use super::change_set::{folded, survey, Meter, Tree};
 use super::stale::{self, Held};
 use super::{git_data, Hold, Result, Withhold};
 use crate::bound_fs::{identity, Directory, Identity};
 use crate::windows::publish_changes::{aliased, linked};
 use guard_runtime_windows_process::{create_owner_only_directory, is_single_link_handle};
 use guard_undo_journal::Budget;
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
@@ -18,6 +19,18 @@ pub(super) struct Root {
     pub(super) identity: Identity,
     pub(super) copy: PathBuf,
     pub(super) before: Tree,
+    /// Links, and files with a second name, that the copy was made without.
+    left_out: BTreeSet<String>,
+}
+
+impl Root {
+    /// Whether `path` is a name that was left out, or lies below one.
+    pub(super) fn left_out(&self, path: &Path) -> bool {
+        !self.left_out.is_empty()
+            && path
+                .ancestors()
+                .any(|name| self.left_out.contains(&folded(name)))
+    }
 }
 
 /// Private copies of a run's writable roots. Dropping it deletes them. A
@@ -42,8 +55,9 @@ impl Drop for Layer {
 impl Layer {
     /// Copies `live` roots into a new owner-only directory in `scratch`. A
     /// root inside another one is part of that one's copy. `withhold` names
-    /// what stays out, relative to its root; `.git` always does. One budget
-    /// covers all roots.
+    /// what stays out, relative to its root; `.git` always does. A link and a
+    /// file with a second name stay out too: what they lead to may be withheld
+    /// or outside the root. One budget covers all roots.
     pub fn stage(
         scratch: &Path,
         live: &[PathBuf],
@@ -81,12 +95,13 @@ impl Layer {
             let source = Directory::open(root).map_err(|_| Hold::NotLayerable)?;
             let copy = layer.directory.join(index.to_string());
             std::fs::create_dir(&copy)?;
-            let before = copy_root(&source, &copy, withhold, &mut meter)?;
+            let (before, left_out) = copy_root(&source, &copy, withhold, &mut meter)?;
             layer.roots.push(Root {
                 live: root.clone(),
                 identity: identity(source.handle())?,
                 copy,
                 before,
+                left_out,
             });
         }
         Ok(layer)
@@ -98,6 +113,11 @@ impl Layer {
         self.roots
             .iter()
             .find_map(|root| Some(root.copy.join(below(live, &root.live)?)))
+    }
+
+    /// How many links and files with a second name the copies are without.
+    pub fn left_out(&self) -> usize {
+        self.roots.iter().map(|root| root.left_out.len()).sum()
     }
 
     pub(super) fn meter(&self) -> Meter {
@@ -126,16 +146,17 @@ fn below(path: &Path, root: &Path) -> Option<PathBuf> {
         .then(|| path[root.len()..].iter().collect())
 }
 
-/// Copies one root and returns what the copy holds. Every file is read
-/// through a bound open that refuses links, and the digest is of the bytes
-/// that were written.
+/// Copies one root and returns what the copy holds and which links and files
+/// with a second name it is without. Every file is read through a bound open
+/// that refuses links, and the digest is of the bytes that were written.
 fn copy_root(
     source: &Directory,
     copy: &Path,
     withhold: Withhold<'_>,
     meter: &mut Meter,
-) -> Result<Tree> {
+) -> Result<(Tree, BTreeSet<String>)> {
     let mut tree = Tree::default();
+    let mut left_out = BTreeSet::new();
     let mut pending = vec![PathBuf::from(".")];
     while let Some(directory) = pending.pop() {
         for name in source
@@ -151,10 +172,14 @@ fn copy_root(
             }
             meter.entry()?;
             let metadata = source.metadata(&child)?;
-            // A name the copy could not hold under the same spelling, and a
-            // link the box could write through or that hides what it names.
-            if aliased(&name) || linked(&metadata) {
+            // A name the copy could not hold under the same spelling.
+            if aliased(&name) {
                 return Err(Hold::NotLayerable);
+            }
+            // The box could write through it, and it hides what it names.
+            if linked(&metadata) {
+                left_out.insert(folded(&child));
+                continue;
             }
             let target = copy.join(&child);
             if metadata.is_dir() {
@@ -162,17 +187,24 @@ fn copy_root(
                 tree.directory(child.clone())?;
                 pending.push(child);
             } else if metadata.is_file() {
-                meter.fits(metadata.len())?;
+                // A name that is left out costs no bytes, whatever its size.
                 let mut single = true;
+                let mut fits = Ok(());
                 let read = source
                     .read_held(&child, meter.bytes_left(), |handle| {
                         single = is_single_link_handle(handle)?;
-                        Ok(single)
+                        if single {
+                            fits = meter.fits(metadata.len());
+                        }
+                        Ok(single && fits.is_ok())
                     })
                     .map_err(|error| meter.weigh(error))?;
-                let Some(file) = read.filter(|_| single) else {
-                    return Err(Hold::NotLayerable);
-                };
+                if !single {
+                    left_out.insert(folded(&child));
+                    continue;
+                }
+                fits?;
+                let file = read.ok_or(Hold::NotLayerable)?;
                 meter.bytes(file.bytes.len())?;
                 OpenOptions::new()
                     .write(true)
@@ -185,7 +217,7 @@ fn copy_root(
             }
         }
     }
-    Ok(tree)
+    Ok((tree, left_out))
 }
 
 #[cfg(test)]

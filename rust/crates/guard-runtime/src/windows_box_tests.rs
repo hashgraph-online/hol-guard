@@ -148,6 +148,15 @@ impl Bench {
         crate::windows_workspace::prepare(&self.input(text))
     }
 
+    /// The answer for a project that holds Guard's own folder.
+    fn planned_around_guard(&self, text: &str) -> Value {
+        let mut input = self.input(text);
+        self.put("state/keep", "");
+        let inside = self.workspace.path().join("state");
+        input["guard_home"] = json!(canonical(&inside).unwrap());
+        crate::windows_workspace::prepare(&input)
+    }
+
     fn boxed(&self, text: &str) -> bool {
         let planned = self.planned(text);
         assert!(planned["value"].is_object(), "{text}: {planned}");
@@ -244,6 +253,18 @@ fn a_list_the_box_cannot_run_keeps_its_route() {
     ] {
         let planned = bench.planned(text);
         assert_eq!(planned["value"]["box"], Value::Null, "{text:.60}");
+    }
+}
+
+#[test]
+fn a_project_that_holds_guards_own_folder_runs_nothing() {
+    for on in [false, true] {
+        let bench = Bench::new(on);
+        for text in ["ls && cat notes.txt", "ls && rm notes.txt"] {
+            assert!(bench.planned(text)["value"].is_object(), "{text}");
+            let answer = bench.planned_around_guard(text);
+            assert_eq!(answer["reason_code"], UNAVAILABLE, "{text}: {answer}");
+        }
     }
 }
 
@@ -363,19 +384,17 @@ fn removing_the_workspace_or_its_git_data_is_not_a_list() {
 #[test]
 fn a_workspace_that_cannot_be_copied_starts_nothing() {
     let bench = Bench::new(true);
-    std::fs::hard_link(
-        bench.workspace.path().join("notes.txt"),
-        bench.workspace.path().join("second.txt"),
-    )
-    .unwrap();
-    let outcome = bench.run("rm second.txt && ls");
+    // A name that can also be the short form of another one.
+    let odd = bench.workspace.path().join("second~1.txt");
+    std::fs::write(&odd, "second").unwrap();
+    let outcome = bench.run("rm notes.txt && ls");
     let refusal = outcome.result.unwrap_err();
     assert_eq!(refusal.reason, UNAVAILABLE, "{refusal:?}");
     // The note holds for the folder, so any list there is asked about next.
     assert!(refusal.message.ends_with(ASK_AGAIN), "{refusal:?}");
     assert!(bench.asks("rm notes.txt"));
     assert_eq!(outcome.stdout, "");
-    assert_eq!(bench.has("second.txt").as_deref(), Some("first"));
+    assert_eq!(bench.has("second~1.txt").as_deref(), Some("second"));
     bench.untouched();
 }
 
@@ -455,9 +474,9 @@ fn a_list_that_ran_leaves_no_note() {
 fn a_refusal_is_recorded_as_a_failed_contained_run() {
     use crate::hook_evidence_writer_op::contained_failure::spool::claim;
     let bench = Bench::new(true);
-    let first = bench.workspace.path().join("notes.txt");
-    std::fs::hard_link(first, bench.workspace.path().join("second.txt")).unwrap();
-    let planned = bench.planned("rm second.txt && ls");
+    let odd = bench.workspace.path().join("second~1.txt");
+    std::fs::write(odd, "second").unwrap();
+    let planned = bench.planned("rm notes.txt && ls");
     let mut argv: Vec<String> =
         serde_json::from_value(planned["value"]["box"]["argv"].clone()).unwrap();
     let guard_home = bench.guard_home.path();
@@ -473,7 +492,7 @@ fn a_refusal_is_recorded_as_a_failed_contained_run() {
     assert_eq!(saved[0]["reason_code"], UNAVAILABLE);
     assert_eq!(saved[0]["exit_code"], REFUSED);
     // It carries names and numbers only.
-    assert!(!saved[0].to_string().contains("second.txt"), "{saved:?}");
+    assert!(!saved[0].to_string().contains("notes.txt"), "{saved:?}");
     argv.truncate(3);
     assert_eq!(main(&argv[1..]), REFUSED);
 }

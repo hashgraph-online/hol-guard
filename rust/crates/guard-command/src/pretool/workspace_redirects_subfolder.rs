@@ -55,6 +55,7 @@ pub(in crate::pretool) fn contained(
         deadline,
         context,
         execution_environment,
+        false,
     );
     // Windows spells one folder in more ways than the comparisons below read,
     // so a `cd` there keeps its review.
@@ -189,6 +190,7 @@ fn folder_below(word: &str, workspace: &Path) -> Option<PathBuf> {
 
 #[path = "workspace_redirects_unread_code.rs"]
 mod unread_code;
+pub(in crate::pretool) use unread_code::may_run as may_run_unread_code;
 
 #[cfg(test)]
 #[path = "workspace_redirects_subfolder_tests.rs"]

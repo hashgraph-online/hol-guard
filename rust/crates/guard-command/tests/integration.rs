@@ -320,6 +320,7 @@ pub mod pretool_jq_command_bindings;
 pub mod pretool_jq_fallback_chains;
 pub mod pretool_jq_filter_credential_words;
 pub mod pretool_jq_sibling_filters;
+pub mod pretool_kept_folder;
 pub mod pretool_kubectl_output_templates;
 pub mod pretool_later_command_input_redirect;
 pub mod pretool_leaf_glob_directories;
@@ -553,6 +554,9 @@ pub mod sfrs_conformance;
 pub mod supply_chain_bundle_loading;
 pub mod supply_chain_bundle_offline_decisions;
 pub mod supply_chain_bundle_producer_vector;
+/// Shared by the Windows workspace sandbox tests above.
+#[cfg(windows)]
+mod windows_chains;
 pub mod workspace_sandbox_tool_path;
 pub mod workspace_write_boundaries;
 
@@ -588,6 +592,7 @@ fn every_test_file_is_compiled() {
 pub mod pretool_cd_gh_read_chain;
 pub mod pretool_empty_command_and_widened_rg_listing;
 pub mod pretool_exit_status_variable;
+pub mod pretool_file_steps_beside_reads;
 pub mod pretool_for_loop_arithmetic;
 pub mod pretool_grok_session_outputs;
 pub mod pretool_reads_of_listed_names;

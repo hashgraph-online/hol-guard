@@ -7,9 +7,9 @@ export function runtimeErrorKind(message: string): RuntimeErrorKind {
   return queueErrorIsUnauthorizedSession(message) ? "session" : "daemon";
 }
 
-/** Whether a browser's own fetch error says that nothing answered at all. Each engine words it its own way. */
+/** Whether nothing answered at all: a browser's own fetch error, worded per engine, or a request that ran out of time. */
 export function guardIsUnreachable(message: string): boolean {
-  return /^(?:failed to fetch|load failed|networkerror when attempting to fetch resource)\.?$/i.test(message.trim());
+  return /^(?:failed to fetch|load failed|networkerror when attempting to fetch resource|guard did not answer in time)\.?$/i.test(message.trim());
 }
 
 export function connectionLostCopy(needsHelp: boolean): { title: string; body: string } {

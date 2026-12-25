@@ -43,6 +43,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from tests.benign_fp_gate_browser_checks import browser_checks_path, drifted_browser_checks_path
 from tests.benign_fp_gate_claude_outputs import claude_project_path, qoder_outputs_path
 from tests.benign_fp_gate_cursor_project import cursor_project_path
 from tests.benign_fp_gate_developer_checkout import head_commit
@@ -210,6 +211,9 @@ class BenignFixture:
             "home_sibling": self.home / "other-project",
             # A checkout whose notes hold lists of file names for `xargs`.
             "name_lists": name_lists_path(self.home),
+            # Checkouts with browser test runners installed: one as locked, one not.
+            "browser_checks": browser_checks_path(self.home),
+            "browser_checks_drifted": drifted_browser_checks_path(self.home),
             # A folder that only holds checkouts: no project marker of its own.
             "code_folder": self.home / "Code",
             "org_app": self.org / "app-portal",

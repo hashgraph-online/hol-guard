@@ -404,9 +404,9 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
 
 /// Resident `prepare_workspace_contained` on Windows.
 pub(crate) fn prepare(input: &Value) -> Value {
-    let planned = plan(input).map(|mut plan| {
+    let planned = plan(input).and_then(|mut plan| {
         crate::windows_box::mark(input, &mut plan);
-        plan
+        crate::windows_box::without_guard_files(input, plan)
     });
     match crate::windows_box::required(input, planned) {
         Ok(plan) => json!({ "value": plan }),

@@ -13,9 +13,9 @@
 //!   why the receipt stands.
 //!
 //! The host table is explicit: macOS runs every contained profile, Linux the
-//! workspace sandbox and every read-only profile, Windows installed Python and
-//! Node scripts, a project's own pytest and Node test runners, Vite builds and
-//! local tool checks, and
+//! workspace sandbox and every read-only profile, Windows the workspace
+//! sandbox, installed Python and Node scripts, a project's own pytest and Node
+//! test runners, Vite builds and local tool checks, and
 //! only for Claude Code and Codex. Any other host has no sink and says so;
 //! nothing here allows a call.
 //!
@@ -69,7 +69,11 @@ pub(crate) const LINUX_PROFILES: [&str; 10] = [
     "pytest-readonly-v2",
     "package-test-readonly-v1",
 ];
-const WINDOWS_PROFILES: [&str; 8] = [
+/// Windows gives the workspace profile only to a command its planner read step
+/// by step, and the sink plans it again before any step runs: a list it cannot
+/// step, or one that needs a host step it has no runner for, is refused there.
+const WINDOWS_PROFILES: [&str; 9] = [
+    "workspace-contained-v1",
     "python-eval-readonly-v1",
     "node-eval-readonly-v1",
     "node-build-output-v1",
@@ -245,3 +249,7 @@ mod tests;
 #[cfg(test)]
 #[path = "hook_decision_containment_route_devin_tests.rs"]
 mod devin_tests;
+
+#[cfg(test)]
+#[path = "hook_decision_containment_route_windows_tests.rs"]
+mod windows_tests;

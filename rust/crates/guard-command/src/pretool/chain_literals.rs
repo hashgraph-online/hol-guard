@@ -178,8 +178,29 @@ fn project(
             || (matches!(body, "cat" | "printf") && inert::cat_unrefused(&verdict));
         producers.note(body, &verdict, allowed)
     };
-    let opened = inert::listed_files::project_in(&command, context, allowed)
-        .or_else(|| unrolled::project(&command, context, allowed));
+    // `dirname` reads no file but no read rule names it, so on its own it
+    // runs in the workspace sandbox. The contained run prints the same path,
+    // so that verdict lets it name the parent too.
+    let produces = |body: &str| {
+        let verdict = evaluate(&super::payload_with_command(payload, &command, body));
+        verdict.minimum_action == "allow"
+            || (body.starts_with("dirname ")
+                && verdict.minimum_action == "sandbox-required"
+                && verdict.reason_code == CONTAINED)
+    };
+    // A list judged on its own names its folder through the name it kept.
+    let stays = |list: &str| {
+        let named = substitute_in(list, Some(context), &ReplacementBudget::new());
+        let list = named.as_deref().unwrap_or(list);
+        evaluate(&super::payload_with_command(payload, &command, list)).minimum_action == "allow"
+    };
+    let shell_home = context.home_dir.filter(|_| context.shell_home_matches);
+    let kept_directory = context
+        .cwd
+        .and_then(|cwd| pwd::kept::written_in(&command, cwd, shell_home, produces, stays));
+    let placed = kept_directory.as_deref().unwrap_or(&command);
+    let opened = inert::listed_files::project_in(placed, context, allowed)
+        .or_else(|| unrolled::project(placed, context, allowed));
     // A fresh `mktemp -d` directory expanded later in its `&&` chain is
     // judged as `$TMPDIR`, which holds it; only a sandbox launch counts, and
     // only once `opened` found each substitution allowed on its own.
@@ -195,20 +216,11 @@ fn project(
             return projected;
         }
     }
-    // `dirname` reads no file but no read rule names it, so on its own it
-    // runs in the workspace sandbox. The contained run prints the same path,
-    // so that verdict lets it name the parent too.
-    let produces = |body: &str| {
-        let verdict = evaluate(&super::payload_with_command(payload, &command, body));
-        verdict.minimum_action == "allow"
-            || (body.starts_with("dirname ")
-                && verdict.minimum_action == "sandbox-required"
-                && verdict.reason_code == CONTAINED)
-    };
-    let unopened = opened.as_deref().unwrap_or(&command);
+    let unopened = opened.as_deref().unwrap_or(placed);
     let directory = context
         .cwd
-        .and_then(|cwd| pwd::project(unopened, cwd, produces));
+        .and_then(|cwd| pwd::project(unopened, cwd, produces))
+        .or_else(|| kept_directory.clone().filter(|_| opened.is_none()));
     let base = directory.as_deref().unwrap_or(unopened);
     // Whether a `for` loop's settings may be written in is decided on the text as written,
     // before `$PWD` or `$HOME` is projected into it.

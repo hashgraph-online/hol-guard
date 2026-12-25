@@ -68,6 +68,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
       - uses: ./.github/actions/ci-job-native-command-build
         with:
           prepare-directory: "false"
@@ -85,6 +88,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
       - uses: ./.github/actions/ci-job-macos-native-runtime
 
   windows:
@@ -98,6 +104,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
       - uses: ./.github/actions/ci-job-windows-native-runtime
 
   windows-tests:
@@ -115,6 +124,9 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           persist-credentials: false
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000000"
+          GIT_HTTP_LOW_SPEED_TIME: "20"
       - uses: ./.github/actions/ci-job-windows-native-tests
         with:
           suite: ${{ matrix.suite }}

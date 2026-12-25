@@ -78,7 +78,7 @@ pub(crate) fn apply_to_envelope(
     let weaker = ActionFloor::parse(&result.minimum_action)
         .is_some_and(|floor| floor <= ActionFloor::Review);
     // The relay raises a saved secret's own ask, on the page it reads right before the value goes in.
-    let relay_asks = || saved_secret(harness, payload, &fields) && launch().relayed;
+    let relay_asks = || site_grant::relay::types_saved_secret(harness, payload) && launch().relayed;
     if weaker && always_asks(&policy, &fields) && !relay_asks() {
         return steered(result, "require-reapproval", BROWSER_REVIEW, ALWAYS_ASK);
     }
@@ -98,12 +98,6 @@ fn steered(
     result.reason = reason.into();
     result.explicitly_benign = false;
     result
-}
-
-/// Whether the call types a saved secret, which only Guard's relay can put in.
-fn saved_secret(harness: &str, payload: &Map<String, Value>, fields: &Map<String, Value>) -> bool {
-    let intent = Value::Object(fields.clone());
-    site_grant::relay::types_saved_secret(harness, payload, &intent)
 }
 
 /// Whether the settings block the site the filed `intent` names.

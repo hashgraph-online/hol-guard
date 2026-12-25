@@ -53,6 +53,16 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 - writes only to the workspace, a private temporary root and a private scratch home;
 - Git's execution configuration, hooks and workflow files write-denied.
 
+A command that starts with a `cd` into another project runs in the sandbox of that project. Guard
+judges what follows the `cd` as it would from a session there, so saving a listing, a program's
+output or a note in that project needs no request. A note written that way and followed by anything
+but a program that prints keeps its review, because the next step could run it. So does a Python
+program spelled out in the command, together with the local modules it imports, unless all it does is
+compute, read files and write to that project. Writing elsewhere, to Git's hooks, to a startup file
+or to a credential file such as `.env` keeps its review there too, and so does saving a file version
+that Git prints, as in `git show HEAD:notes.md > saved.md`. Name the project by its full path or from
+`~`. After a relative `cd`, a command that saves keeps its review.
+
 Work outside the workspace fails inside the sandbox with an ordinary error, which the agent reads
 like any other failed command. When the output shows what the sandbox blocked, Guard adds one
 sentence after it that names the rule and what to do instead, for example:

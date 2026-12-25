@@ -93,7 +93,7 @@ def test_browser_generate_sends_the_tool_list_and_writes_the_profile(
     assert output.read_text(encoding="utf-8") == DRAFT["profileText"]
     rows = tmp_path / "browser.example-pilot.gate-rows.json"
     assert rows.read_text(encoding="utf-8") == DRAFT["gateRowsText"]
-    assert result["gateRowsOutput"] == str(rows)
+    assert Path(str(result["gateRowsOutput"])).expanduser() == rows
     assert result["gateRows"] == 2
     assert result["driverId"] == "browser.example-pilot"
     assert result["tools"] == 2
@@ -246,9 +246,9 @@ def test_browser_validate_sends_the_profile_text(
         extension_builder_browser, "native_browser_request", lambda request, *, code: sent.append(request) or reply
     )
     profile = tmp_path / "browser.example-pilot.json"
-    profile.write_text('{"id": "browser.example-pilot"}\n', encoding="utf-8")
+    profile.write_text('{"id": "browser.example-pilot"}\n', encoding="utf-8", newline="\n")
     rows = tmp_path / "rows.json"
-    rows.write_text("[]\n", encoding="utf-8")
+    rows.write_text("[]\n", encoding="utf-8", newline="\n")
     status, result = run("validate", ["--browser", str(profile), "--gate-rows", str(rows)], capsys)
     assert status == 0, result
     assert sent == [{"op": "validate", "profile": '{"id": "browser.example-pilot"}\n', "gateRows": "[]\n"}]

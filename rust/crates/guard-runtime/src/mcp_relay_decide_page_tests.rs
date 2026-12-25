@@ -76,7 +76,7 @@ fn resolved(action: GuardAction, source: &str) -> Resolved {
 }
 
 #[test]
-fn only_a_grant_allow_on_an_unconfirmed_page_needs_confirming() {
+fn only_an_allow_that_rests_on_an_unconfirmed_page_needs_confirming() {
     let grant = resolved(GuardAction::Allow, GRANT_SOURCE).decision;
     let paged = request("playwright", "browser_click", unconfirmed());
     assert!(needs_confirming(&paged, &grant));
@@ -92,7 +92,11 @@ fn only_a_grant_allow_on_an_unconfirmed_page_needs_confirming() {
         &request("playwright", "browser_click", None),
         &grant
     ));
-    // An allow from anything but a grant, or a grant that does not allow.
+    // A quiet step on a development page rests on the page too.
+    let quiet = resolved(GuardAction::Allow, LOOPBACK_SOURCE).decision;
+    assert!(needs_confirming(&paged, &quiet));
+    assert!(!needs_confirming(&confirmed, &quiet));
+    // An allow from anything else, or a grant that does not allow.
     let policy = resolved(GuardAction::Allow, "policy").decision;
     assert!(!needs_confirming(&paged, &policy));
     let review = resolved(GuardAction::Review, GRANT_SOURCE).decision;

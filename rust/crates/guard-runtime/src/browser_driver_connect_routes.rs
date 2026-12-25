@@ -126,12 +126,14 @@ pub(crate) fn connections_with(
                 match connect::plan(driver.id, harness, environment) {
                     Ok(plan) => json!({
                         "driver": driver.id,
+                        "driver_label": driver.label,
                         "harness": harness,
                         "harness_label": label,
                         "settings_path": plan.path.to_string_lossy(),
                         "action": plan.server.action,
                         "connected": plan.server.action == "already_connected",
                         "restart": restart,
+                        "pin_offer": plan.pin_offer_json(),
                         "protocol_protection": plan
                             .protection
                             .map(|read| read.given_chrome(chrome).to_json(harness)),
@@ -291,7 +293,6 @@ fn preview(
                 context.now_ms,
             )
             .ok_or_else(|| error(503, "browser_connect_unavailable"))?;
-        answer["after"] = json!(plan.server.after);
         answer["challenge"] = json!(challenge);
         answer["expires_at_ms"] = json!(expires_at_ms);
     }

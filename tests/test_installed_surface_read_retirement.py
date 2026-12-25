@@ -1,4 +1,4 @@
-"""Installed dashboard and surface-session HTTP contracts use the selected native daemon."""
+"""Installed local read views and surface-session HTTP contracts use the selected native runtime."""
 
 from __future__ import annotations
 
@@ -9,15 +9,20 @@ import sqlite3
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 from zipfile import ZipFile
 
 import pytest
 
 import codex_plugin_scanner
 from ci.native_daemon_harness import NativeGuardDaemon
+from codex_plugin_scanner.cli import main
+from codex_plugin_scanner.guard.cli import cloud_status
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
+from codex_plugin_scanner.guard.native_guard_store import CLOUD_CLI_STATUS_FEATURE
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.routes import request_handler
 from codex_plugin_scanner.guard.runtime import surface_server as surface
@@ -310,4 +315,108 @@ def test_installed_surface_writes_and_dashboard_use_selected_runtime(tmp_path: P
         _lifecycle_contract(store, daemon, str(tmp_path / "r\u00e9play"))
     finally:
         daemon.stop()
+    assert _selected_identity(kind) == selected
+
+
+def _sync_state(store: GuardStore) -> tuple[tuple[object, ...], ...]:
+    with closing(sqlite3.connect(store.path)) as connection:
+        connection.execute("pragma query_only=ON")
+        return tuple(connection.execute("select * from sync_state order by state_key").fetchall())
+
+
+def test_installed_cloud_cli_status_selects_one_current_snapshot_or_prior_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kind = os.environ["HOL_GUARD_SURFACE_RUNTIME_KIND"]
+    selected = _selected_identity(kind)
+    package = Path(codex_plugin_scanner.__file__).resolve().parent
+    assert Path(cloud_status.__file__).resolve().is_relative_to(package)
+    with ZipFile(os.environ["HOL_GUARD_SURFACE_INSTALLED_WHEEL"]) as archive:
+        assert Path(cloud_status.__file__).read_bytes() == archive.read(
+            "codex_plugin_scanner/guard/cli/cloud_status.py"
+        )
+    status = native_runtime_status()
+    assert status.capabilities is not None
+    assert (CLOUD_CLI_STATUS_FEATURE in status.capabilities.features) == (kind == "current")
+
+    guard_home = tmp_path / "cloud-guard"
+    store = GuardStore(guard_home)
+    store.set_fleet_posture_reporting(enabled=False, now=_STAMP)
+    store.request_full_fleet_inventory(source="fixture", now=_STAMP)
+    store.commit_fleet_posture_sent(
+        next_state={
+            "sentAt": _STAMP,
+            "mode": "full",
+            "inventoryDigest": "example",
+            "inventoryItemsTracked": 1,
+            "payloadBytes": 42,
+            "items": {"fixture": "do-not-project"},
+            "tools": {"pi": True, "codex": "protected"},
+            "summary": {"client": {"version": "3.62.0"}, "policy": {"status": "active", "appliedBundleVersion": 7}},
+        },
+        advanced_inventory=False,
+        now=_STAMP,
+    )
+    store.set_sync_payload("sync_summary", {"synced_at": _STAMP, "private": "do-not-project"}, _STAMP)
+    before = _sync_state(store)
+    calls: list[tuple[str, dict[str, object]]] = []
+    real_call = store._native_store_call
+
+    def observe(method: str, args: Mapping[str, object], **kwargs: Any) -> Any:
+        calls.append((method, dict(args)))
+        return real_call(method, args, **kwargs)
+
+    with monkeypatch.context() as patches:
+        patches.setattr(store, "_native_store_call", observe)
+        payload = cloud_status.build_cloud_status_payload(store, guard_config=None, now=_STAMP, fetch_cloud=False)
+    if kind == "current":
+        assert calls == [("cloud_cli_status", {"managed": False, "generated_at": _STAMP})]
+    else:
+        assert calls == [
+            ("fleet_posture_state", {"status_projection": True}),
+            ("cloud_status_rows", {}),
+        ]
+    assert payload == {
+        "generated_at": _STAMP,
+        "last_sync_at": _STAMP,
+        "fleet_posture": {
+            "reporting": "minimal",
+            "managed": False,
+            "opt_out_ignored": False,
+            "full_inventory_requested": True,
+            "last_sent": {
+                "sent_at": _STAMP,
+                "inventory_mode": "full",
+                "inventory_digest": "example",
+                "inventory_items_tracked": 1,
+                "payload_bytes": 42,
+                "client_version": "3.62.0",
+                "tools": {"codex": "protected", "pi": "True"},
+                "policy_status": "active",
+                "policy_bundle_version": 7,
+            },
+        },
+    }
+    assert "do-not-project" not in cloud_status.render_cloud_status_text(payload)
+    assert _sync_state(store) == before
+    args = [
+        "guard",
+        "cloud",
+        "status",
+        "--offline",
+        "--home",
+        str(tmp_path / "home"),
+        "--guard-home",
+        str(guard_home),
+        "--workspace",
+        str(tmp_path / "workspace"),
+    ]
+    assert main([*args, "--json"]) == 0
+    installed = json.loads(capsys.readouterr().out)
+    assert installed["last_sync_at"] == payload["last_sync_at"]
+    assert installed["fleet_posture"] == payload["fleet_posture"]
+    assert "cloud_sees" not in installed and "do-not-project" not in json.dumps(installed)
+    assert main(args) == 0
+    assert capsys.readouterr().out.rstrip("\n") == cloud_status.render_cloud_status_text(payload)
+    assert _sync_state(store) == before
     assert _selected_identity(kind) == selected

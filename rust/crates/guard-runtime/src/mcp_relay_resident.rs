@@ -428,6 +428,8 @@ pub(crate) mod defer;
 mod lane;
 #[path = "mcp_relay_python_wire.rs"]
 mod python_wire;
+#[path = "mcp_relay_resident_reclaim.rs"]
+mod reclaim;
 #[path = "mcp_relay_resident_report.rs"]
 mod report;
 #[path = "mcp_relay_resident_request.rs"]

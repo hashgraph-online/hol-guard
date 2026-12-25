@@ -38,8 +38,9 @@ use args::{Action, Parsed};
 pub(crate) const COMMAND: &str = "browser";
 
 /// The words that belong to `browser-state`.
-const STATE_COMMANDS: [&str; 6] = [
+const STATE_COMMANDS: [&str; 7] = [
     "status",
+    "asks",
     "sites",
     "grants",
     "stop",

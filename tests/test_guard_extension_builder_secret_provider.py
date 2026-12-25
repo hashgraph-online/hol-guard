@@ -88,7 +88,7 @@ def test_secret_provider_generate_writes_a_complete_contribution_root(
         artifact_dir / "docs" / "guard" / "secret-providers" / "provider.example.md",
         artifact_dir / "tests" / "test_secret_provider_example_conformance.py",
     }
-    assert set(Path(path) for path in result["artifacts"]) == expected
+    assert set(Path(path).expanduser() for path in result["artifacts"]) == expected
     assert expected.issubset({path for path in artifact_dir.rglob("*") if path.is_file()})
     manifest = json.loads((artifact_dir / "contributions/secret-providers/provider.example.json").read_text())
     trust = json.loads((artifact_dir / "contracts/secret-providers/provider.example.trust.v1.json").read_text())

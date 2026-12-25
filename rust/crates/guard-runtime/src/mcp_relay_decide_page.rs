@@ -26,9 +26,10 @@
 //! A review names the page's site on its card and offers to allow or block it, so it too waits for
 //! the probe when the page is only remembered: [`probe_stale`].
 //!
-//! A mocked development server is quiet with no grant, but only on that server's own pages
-//! (PRD C12), so it is held to the same rule: [`probe_mock`] asks for the page before the call
-//! goes out quietly.
+//! A step on a loopback development page is quiet with no grant (D10), and one that names no
+//! address rests on the page in the same way, so it is held to the same rule. So is a mocked
+//! development server, which is quiet only on that server's own pages (PRD C12): [`probe_mock`]
+//! asks for the page before the call goes out quietly.
 
 use super::{Answer, McpRelayDecideRequestV1, Resolved};
 use crate::browser_fill::{self, Fill};
@@ -130,7 +131,8 @@ pub(super) enum Checked {
     Unpaged(Box<Resolved>),
 }
 
-/// Whether `decision` is a grant allow on a page the relay has not confirmed.
+/// Whether `decision` is an allow that may rest on a page the relay has not confirmed: a site
+/// grant's, or a quiet step on a loopback development server.
 pub(super) fn needs_confirming(
     request: &McpRelayDecideRequestV1,
     decision: &crate::mcp_tool_policy_decision::Decision,
@@ -140,7 +142,7 @@ pub(super) fn needs_confirming(
         .as_ref()
         .is_some_and(|page| !page.confirmed)
         && decision.action == GuardAction::Allow
-        && decision.source == GRANT_SOURCE
+        && [GRANT_SOURCE, LOOPBACK_SOURCE].contains(&decision.source.as_str())
 }
 
 /// Record on `decision` that a grant allowed it on a page Guard just
@@ -182,8 +184,7 @@ pub(super) fn unpaged(request: &McpRelayDecideRequestV1) -> McpRelayDecideReques
     unpaged
 }
 
-/// What to do with a grant allow on an unconfirmed page, given the same call
-/// decided without the page.
+/// What to do with an allow on an unconfirmed page, given the same call decided without the page.
 pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Checked {
     if unpaged.decision.action == GuardAction::Allow {
         return Checked::Keep;

@@ -35,7 +35,9 @@ impl From<std::fs::FileType> for Kind {
     }
 }
 
-/// One listed entry.
+/// One listed entry. Each is read and dropped before the next, so its size
+/// never adds up.
+#[cfg_attr(target_os = "macos", allow(clippy::large_enum_variant))]
 pub(super) enum Listed {
     Entry(std::fs::DirEntry),
     #[cfg(target_os = "macos")]

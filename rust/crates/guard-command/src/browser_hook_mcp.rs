@@ -19,10 +19,11 @@
 //! A call this module cannot read, or whose server is not a browser server,
 //! keeps the ordinary MCP review.
 
+use crate::browser_first_party_drivers::first_party_delegates_task;
 use crate::browser_mcp_intent::{browser_risk_facts, is_browser_server};
 use crate::mcp_tool_policy::{loopback_dev_quiet_artifact, routine_browser, GUARD_ORIGIN};
 use crate::mcp_tool_risk::evaluate_tool_risk;
-use guard_contracts::BrowserMcpArtifactV1;
+use guard_contracts::{BrowserMcpArtifactV1, BrowserProfileModeV1};
 use serde_json::{json, Map, Value};
 
 /// Launchers whose first plain word is the package a Cursor server runs.
@@ -35,6 +36,24 @@ const RELAY_PROGRAM: &str = "hol-guard-runtime";
 pub struct HookBrowserMcpCall {
     pub artifact: BrowserMcpArtifactV1,
     pub arguments: Value,
+}
+
+impl HookBrowserMcpCall {
+    /// Whether this call hands an acting task to the tool's own agent (`Delegate`), by the driver's
+    /// table. A hook names no launch, so the driver's default browser decides: one that always
+    /// attaches to a shared or remote browser does not count (BPN-T041a).
+    pub fn delegates_task(&self) -> bool {
+        let server = self.artifact.metadata.get("server_name");
+        match (
+            server.and_then(Value::as_str),
+            self.artifact.command.as_deref(),
+        ) {
+            (Some(server), Some(tool)) => {
+                first_party_delegates_task(server, tool, BrowserProfileModeV1::Unknown)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// What the relay's rule answers for a hook browser call.

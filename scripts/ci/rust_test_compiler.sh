@@ -32,6 +32,14 @@ done
 fast="${HOL_GUARD_CI_FAST_NATIVE:-false}"
 runtime_threads="${HOL_GUARD_CI_RUNTIME_THREADS:-false}"
 command_library="${HOL_GUARD_CI_COMMAND_LIBRARY:-unoptimized}"
+# Optimized builds of the runtime library and its test harness each need most of
+# a standard runner's memory. The two take turns, so Cargo can still build every
+# other crate in parallel. Neither one waits for the other's output, and the
+# lock ends with the compiler process.
+if [ "$fast" != true ] && [ "$crate_name" = hol_guard_runtime ] && [ "$crate_type" != bin ] &&
+    [ -n "${RUNNER_TEMP:-}" ] && command -v flock >/dev/null 2>&1; then
+    compiler=(flock "$RUNNER_TEMP/runtime-crate.lock" "${compiler[@]}")
+fi
 if [ "$is_test" = true ]; then
     case "$fast:$crate_name:$runtime_threads" in
         true:guard_command:*|true:hol_guard_runtime:true)
@@ -63,5 +71,10 @@ if [ "$crate_name" = hol_guard_runtime ] && [ "$crate_type" = bin ]; then
     # The integration-test executable must fit the resident's byte limit.
     # Keep line tables on the test harnesses that print assertion backtraces.
     exec "${compiler[@]}" -C strip=debuginfo
+fi
+if [ "$crate_name" = hol_guard_runtime ]; then
+    # Link-time optimization between the parts of this one crate keeps all of
+    # them in memory at once, which stopped runners in the middle of the build.
+    exec "${compiler[@]}" -C lto=off
 fi
 exec "${compiler[@]}"

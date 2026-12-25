@@ -149,7 +149,7 @@ impl AppContainer {
 
     /// Whether the run starts as LPAC.
     pub(super) fn lpac(&self) -> bool {
-        !(self.winsock && !self.registry_read.is_null())
+        !self.winsock || self.registry_read.is_null()
     }
 
     /// Grants touch only newly-created private staging objects, never the live

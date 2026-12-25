@@ -15,9 +15,9 @@ Each cell counts the entries that test the tag:
 
 - `catalog`: every entry, whichever lane runs it, live lanes included. The installed contract counts
   the browser replay rows it runs as well as its own cases.
-- `linux`, `darwin`, `windows`: entries the scripted driver runs in CI on that platform. All three run
-  on the release pull request; macOS also runs nightly. The Windows run has no pass inside the sandbox,
-  because the sandbox there is off by default.
+- `linux`, `darwin`: entries the scripted driver runs in CI on that platform. Linux runs on every pull
+  request; macOS runs nightly.
+- `windows`: no scripted lane yet.
 
 An empty cell names the plan item that fills it. The coverage command fails on an empty cell with no
 plan item, and on a cell that names a plan item but is no longer empty, so the pending list only
@@ -42,9 +42,9 @@ shrinks.
 | S7 | 11 | 11 | 11 | 11 |
 | S8 | 18 | 18 | 18 | 18 |
 | S9 | 1 | 1 | 1 | 1 |
-| D1 | 958 | 780 | 780 | 780 |
-| D2 | 959 | 780 | 780 | 780 |
+| D1 | 963 | 785 | 785 | 785 |
+| D2 | 964 | 785 | 785 | 785 |
 | D3 | 12 | 1 | 1 | 1 |
 | D4 | 4 | 1 | 1 | 1 |
 | D5 | 83 | 2 | 2 | 2 |
-| D6 | 959 | 780 | 780 | 780 |
+| D6 | 964 | 785 | 785 | 785 |

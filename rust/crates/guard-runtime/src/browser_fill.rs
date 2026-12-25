@@ -22,6 +22,7 @@ use std::path::Path;
 use guard_command::browser_driver_compile::CompiledBrowserToolV1;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
+use guard_command::browser_hook_mcp::HookBrowserMcpCall;
 use guard_contracts::BrowserVerbV1;
 use serde_json::{Map, Value};
 
@@ -139,6 +140,18 @@ pub(crate) fn types_text(
         _ => None,
     };
     operation.is_some_and(|operation| operation.verb == BrowserVerbV1::Type)
+}
+
+/// Whether a browser call an AI tool's hook read types a saved secret by its placeholder.
+pub(crate) fn hook_types_saved_secret(call: &HookBrowserMcpCall) -> bool {
+    let (Some(tool), Some(arguments)) =
+        (call.artifact.command.as_deref(), call.arguments.as_object())
+    else {
+        return false;
+    };
+    let server = call.artifact.metadata.get("server_name");
+    let identity = BrowserToolCallIdentity::named(tool, server.and_then(Value::as_str), Some(tool));
+    named(arguments).is_some() && types_text(&identity, arguments)
 }
 
 /// The page a fill is decided on.

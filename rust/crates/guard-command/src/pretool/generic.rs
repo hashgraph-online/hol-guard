@@ -544,7 +544,14 @@ fn evaluate_as_written(
                 omp_bash_session_run_review(harness, event)
             });
     }
-    named_evaluation_failure(result, payload)
+    let mut result = named_evaluation_failure(result, payload);
+    // The reading that would have settled an unmatched text can be the one
+    // that ran out of time.
+    crate::native_command_controls::explain_expired_block(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+    );
+    result
 }
 
 /// The verdict for a call run in the directory `context` names.
@@ -615,6 +622,12 @@ fn judged_in_directory(
         super::venv_links::review_result(&mut result, command.as_deref(), context);
         super::git_data_folder::review_result(&mut result, command.as_deref(), context);
     }
+    // The review of the text as written can stand because a later reading of
+    // it ran out of time, which that review's own check could not know.
+    crate::native_command_controls::explain_expired_proof(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+    );
     result
 }
 
@@ -2090,6 +2103,7 @@ fn evaluate_envelope(
                 payload,
                 command_text: signals.command.as_deref(),
                 deadline,
+                before_git_floor: (&pre_floor.0, &pre_floor.1),
             },
         );
     }

@@ -1455,7 +1455,7 @@ fn plain_sequence(text: &str) -> bool {
 /// a plain value reviewed. An interpreter in the body still keeps the
 /// evaluation failure: the value a substitution keeps may become the text it
 /// runs.
-fn interpreter_free(text: &str) -> bool {
+pub(crate) fn interpreter_free(text: &str) -> bool {
     let bare = without_awk_filters(&without_redirections(&shell_text(text)));
     let bare = version_query::without_version_queries(&bare);
     let commanded = named_words(&joined_quotes(&text_in_command_positions(&bare)));

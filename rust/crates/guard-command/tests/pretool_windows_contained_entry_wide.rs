@@ -5,16 +5,13 @@
 //! only with the harness's switch on, and every twin keeps the decision it has
 //! with the switch off.
 
-#[path = "windows_chains/mod.rs"]
-mod windows_chains;
-
+use crate::windows_chains::*;
 use guard_command::contained_entry;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use guard_contracts::PreToolResultV1;
 use serde_json::json;
 use std::path::PathBuf;
-use windows_chains::*;
 
 const HARNESS: &str = "claude-code";
 
@@ -81,7 +78,7 @@ fn ordinary_file_work_enters_only_with_the_switch_on() {
     let bench = Bench::new();
     let mut kept = Vec::new();
     for command in [
-        "mv src/one.ts src/spare.ts && cat src/spare.ts",
+        "mv src lib && cat lib/one.ts",
         "mv src/one.ts src/spare.ts && mkdir -p fresh-folder",
         "mv src lib",
         "mv src/one.ts docs/",

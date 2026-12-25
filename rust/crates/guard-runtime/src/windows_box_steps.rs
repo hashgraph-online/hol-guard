@@ -101,7 +101,7 @@ impl Steps<'_> {
         let copy = self.layer.inside(live).ok_or_else(invalid)?;
         let root = self.layer.inside(self.root).ok_or_else(invalid)?;
         let relative = self.relative(live)?;
-        if relative.as_os_str().is_empty() || relative.iter().any(|part| git_name(part)) {
+        if relative.as_os_str().is_empty() || relative.iter().any(git_name) {
             return Err(invalid());
         }
         let name = copy.file_name().ok_or_else(invalid)?.to_owned();
