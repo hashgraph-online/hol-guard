@@ -64,7 +64,7 @@ pub(super) fn sink_plans_from(
 /// unless the `cd` enters the root of a repository inside it.
 fn entered_plans(command: &str, cwd: &Path, home_dir: Option<&str>) -> Option<bool> {
     let home = home_dir?;
-    let target = super::leading_cd_target(command, home)?;
+    let target = super::contained_wrapper_plan::leading_cd_target(command, home)?;
     let (directory, session) = (target.canonicalize().ok()?, cwd.canonicalize().ok()?);
     if !directory.is_dir() {
         return None;
