@@ -310,6 +310,17 @@ fn a_leading_cd_into_the_project_does_not_hide_the_written_script() {
     ] {
         assert!(!runs_only_scripts_it_wrote(&text, context), "{text:?}");
     }
+    // A Windows folder that is only named like one of them is ordinary.
+    for (path, ordinary) in [
+        ("C:/dev/project/g.py", cfg!(windows)),
+        ("/dev/project/g.py", false),
+        ("/proc/self/cwd/g.py", false),
+    ] {
+        let path = std::path::Path::new(path);
+        if path.has_root() {
+            assert_eq!(super::is_ordinary_file_path(path), ordinary, "{path:?}");
+        }
+    }
     // So is a symbolic link on the way that points into `/proc`.
     #[cfg(unix)]
     {

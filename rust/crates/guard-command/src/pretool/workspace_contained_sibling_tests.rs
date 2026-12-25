@@ -188,10 +188,11 @@ fn fixture() -> (PathBuf, PathBuf, PathBuf) {
     (home, main, tree)
 }
 
-/// Whether a command that runs from the other root is contained. The Windows
-/// sandbox takes the ones it can bound, so either answer is right there.
-fn contained_from_root(reason: &str) -> bool {
-    contained(reason) == host() || cfg!(windows)
+/// Whether a command that runs from the other root is contained where it
+/// should be. The Windows sandbox takes only the steps it can bound, which
+/// `on_windows` names; the others ask there.
+fn contained_from_root(reason: &str, on_windows: bool) -> bool {
+    contained(reason) == if cfg!(windows) { on_windows } else { host() }
 }
 
 fn contained(reason: &str) -> bool {
@@ -298,9 +299,11 @@ fn a_list_after_cd_into_a_sibling_root_runs_contained_there() {
         // worktree's root, as the checkout a chain creates beside it is.
         "cd ../app-report && node scripts/report.mjs && cat reports/weekly.md".to_owned(),
     ] {
+        let reason = reason("omp", &home, &main, &command);
+        let on_windows = command.ends_with("&& ls && rm notes.txt");
         assert!(
-            contained_from_root(&reason("omp", &home, &main, &command)),
-            "{command}"
+            contained_from_root(&reason, on_windows),
+            "{command}: {reason}"
         );
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -726,9 +729,11 @@ fn a_script_in_a_sibling_repository_runs_contained_from_its_root() {
             crate::test_shell_paths::shell_word(&other)
         ),
     ] {
+        let reason = reason("omp", &home, &main, &command);
+        let on_windows = command.contains("/node_modules/vite/bin/vite.js build");
         assert!(
-            contained_from_root(&reason("omp", &home, &main, &command)),
-            "{command}"
+            contained_from_root(&reason, on_windows),
+            "{command}: {reason}"
         );
     }
     let _ = std::fs::remove_dir_all(home.parent().unwrap());
@@ -773,9 +778,9 @@ fn a_script_outside_a_sibling_repository_keeps_its_review() {
     ] {
         let reason = reason("omp", &home, &main, &command);
         // The Windows sandbox reads only the folders it is given, so a build
-        // tool there cannot open an operand outside its own repository.
+        // tool runs in it and cannot open an operand outside its repository.
         let unreadable = cfg!(windows) && command.starts_with("node ");
-        assert!(unreadable || !contained(&reason), "{command}: {reason}");
+        assert_eq!(contained(&reason), unreadable, "{command}: {reason}");
     }
     // A relative operand names a file in the session's own checkout, which
     // the workspace sandbox already reads, so the clean script runs contained.

@@ -429,7 +429,8 @@ fn repository_hooks_below_home_are_read_like_global_ones() {
             "{value}"
         );
     }
-    let inside = format!("[core]\n\thooksPath = {}/.hooks\n", repo.display());
+    let spelled = crate::test_shell_paths::shell_word(&repo);
+    let inside = format!("[core]\n\thooksPath = {spelled}/.hooks\n");
     std::fs::write(repo.join(".git/config"), inside).unwrap();
     assert_eq!(
         workspace_write_denials(&repo, Some(&home)),

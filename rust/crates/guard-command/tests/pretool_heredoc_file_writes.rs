@@ -117,10 +117,8 @@ fn a_leading_cd_keeps_a_quoted_heredoc_into_a_temporary_file_proven() {
         // Windows has no shared `/tmp`: a write to the profile's own temporary
         // folder may ask, and the `cd` must not change that answer.
         let alone = command.split_once(" && ").unwrap().1;
-        assert!(
-            permitted(&fixture, command) || (cfg!(windows) && !permitted(&fixture, alone)),
-            "{command:?}"
-        );
+        let expected = !cfg!(windows) || permitted(&fixture, alone);
+        assert_eq!(permitted(&fixture, command), expected, "{command:?}");
     }
     let reviewed = [
         format!("cd {project} && cat > /tmp/notes.txt <<EOF\n$(id)\nEOF"),

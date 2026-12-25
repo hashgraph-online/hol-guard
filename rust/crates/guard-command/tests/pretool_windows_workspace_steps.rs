@@ -251,8 +251,12 @@ source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
         assert!(!contained(&verdict), "{file}: {verdict:?}");
         std::fs::remove_file(work.join(file)).unwrap();
     }
+    // Without those files the same run is the sandbox's, on a Windows whose
+    // sandbox can start a compiler.
     let verdict = weighed(&home, &work, "omp", "cargo test secret_scan");
-    assert!(contained(&verdict), "control: {verdict:?}");
+    let starts =
+        guard_command::pretool::windows_workspace::cargo_step::builds_start_in_the_sandbox();
+    assert_eq!(contained(&verdict), starts, "control: {verdict:?}");
 }
 
 /// A heredoc probe followed by the standard library test runner is two steps

@@ -569,11 +569,22 @@ fn parse(arguments: &[String]) -> Result<Launch, RestrictedPytestError> {
     // otherwise. A child started under the LPAC token never reports back, so
     // the run waits out its deadline. Running the files in the one process
     // keeps the same token, snapshot and loader.
-    if (tsx_test || node_test) && tail.iter().any(|word| word == "--test") {
-        arguments.push("--experimental-test-isolation=none".into());
+    let test_run = (tsx_test || node_test) && tail.iter().any(|word| word == "--test");
+    if test_run {
+        if !crate::windows_node_test::runs_in_one_process(&executable, tail) {
+            return Err(invalid());
+        }
+        arguments.push(crate::windows_node_test::ONE_PROCESS.into());
     }
     arguments.extend(lead);
-    arguments.extend(tail.iter().map(OsString::from));
+    for word in tail {
+        arguments.push(if test_run {
+            crate::windows_node_test::staged_test_word(word, &workspace, relative_cwd)
+                .ok_or_else(invalid)?
+        } else {
+            word.into()
+        });
+    }
     Ok(Launch {
         workspace,
         cwd,

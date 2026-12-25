@@ -257,17 +257,15 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
         if std::fs::symlink_metadata(drive_root.join(&present)).is_err() {
             continue;
         }
-        // An ordinary file a plain read of its full path may open needs no
-        // proof that it is missing.
+        // An ordinary file or folder a plain read of its full path may open
+        // needs no proof that it is missing.
         let full = drive_root.join(&present);
-        if full.is_file()
-            && super::read_paths::bounded_read_target(
-                full.to_str().unwrap(),
-                checkout.to_str(),
-                checkout.to_str(),
-                true,
-            )
-        {
+        if super::read_paths::bounded_read_target(
+            full.to_str().unwrap(),
+            checkout.to_str(),
+            checkout.to_str(),
+            true,
+        ) {
             continue;
         }
         for (reviewed, command) in asked {

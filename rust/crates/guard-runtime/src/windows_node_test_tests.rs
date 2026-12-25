@@ -29,7 +29,7 @@ fn fake_node(directory: &Path) -> PathBuf {
 
 fn fake_image(directory: &Path, name: &str) -> PathBuf {
     let node = directory.join(name);
-    fs::write(&node, b"MZ fixture").unwrap();
+    fs::write(&node, b"MZ fixture --experimental-test-isolation").unwrap();
     fs::OpenOptions::new()
         .write(true)
         .open(&node)
@@ -476,10 +476,21 @@ fn node_test_keeps_review_for_other_shapes() {
         &["node", "--require", "./x.js", "--test"],
         &["npx", "node", "--test"],
         &["node", "--test", "&&", "rm", "x"],
+        &["node", "--test", "--test-isolation=process"],
+        &["node", "--test", "C:/elsewhere/a.test.js"],
     ] {
         let response = node_plan_for(&workspace, &app, directory.path(), command);
         assert!(response.get("value").is_none(), "{command:?} {response}");
     }
+    // A Node from before the one-process option keeps its review as well.
+    let old = tempfile::tempdir().unwrap();
+    fs::write(
+        fake_node(old.path()),
+        vec![b'M'; MINIMUM_RUNTIME_BYTES as usize],
+    )
+    .unwrap();
+    let response = node_plan_for(&workspace, &app, old.path(), &["node", "--test"]);
+    assert!(response.get("value").is_none(), "{response}");
 }
 
 #[test]

@@ -475,9 +475,6 @@ fn a_stream_duplication_is_not_an_operand() {
         ("deploy --list \\\n  app", vec![]),
         ("deploy --list '2>&1'", vec![]),
         ("deploy --list '2>&1' 2>&1", vec![]),
-        // Windows keeps these backslashes too and answers that it cannot tell.
-        #[cfg(not(windows))]
-        ("deploy --list 2\\>\\&1", vec![]),
         ("deploy --list $'2>&1'", vec![]),
         ("2>&1 deploy --list '2>&1'", vec![]),
         ("2>&1 deploy --list 2>&1", vec![0]),
@@ -495,11 +492,7 @@ fn a_stream_duplication_is_not_an_operand() {
             "{source}"
         );
     }
-    #[cfg(windows)]
-    assert!(evaluate(
-        "zero-operand-flags.v1",
-        config,
-        &shell("deploy --list 2\\>\\&1")
-    )
-    .is_err());
+    let escaped = shell("deploy --list 2\\>\\&1");
+    let answer = evaluate("zero-operand-flags.v1", config, &escaped);
+    assert_eq!(answer.is_err(), cfg!(windows));
 }

@@ -84,7 +84,7 @@ fn configured_fsmonitor_cannot_be_admitted_as_a_benign_read() {
             // then the read asks.
             assert!(
                 formatted.decision == "allow"
-                    || (cfg!(windows) && formatted.minimum_action != "allow"),
+                    || (cfg!(windows) && formatted.minimum_action == "review"),
                 "{harness}: {command}: {}",
                 formatted.reason_code
             );

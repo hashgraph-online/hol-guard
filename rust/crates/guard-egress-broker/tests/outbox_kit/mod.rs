@@ -47,7 +47,10 @@ pub fn git_in(dir: &Path, home: &Path, args: &[&str]) -> Output {
 pub fn resolved(path: &Path) -> PathBuf {
     let path = path.canonicalize().unwrap();
     let text = path.to_str().unwrap();
-    text.strip_prefix(r"\\?\").unwrap_or(text).into()
+    match text.strip_prefix(r"\\?\UNC\") {
+        Some(share) => format!(r"\\{share}").into(),
+        None => text.strip_prefix(r"\\?\").unwrap_or(text).into(),
+    }
 }
 
 /// Git for Windows checks a certificate with Windows, which wants a revocation

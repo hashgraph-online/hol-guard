@@ -54,11 +54,11 @@ fn searches(files_per_run: usize, may_run_out_of_time: bool) {
     let home = plain_paths::canonicalize(home).unwrap();
     let tools = plain_paths::canonicalize(tools).unwrap();
     // Quoted so a checkout path holding a space stays one argument.
-    let mut folder = tools.to_string_lossy().replace('\'', r"'\''");
+    let mut folder = tools.to_string_lossy().into_owned();
     if cfg!(windows) {
         folder = folder.replace('\\', "/");
     }
-    let folder = format!("'{folder}'");
+    let folder = format!("'{}'", folder.replace('\'', r"'\''"));
     for harness in ["claude-code", "codex", "omp"] {
         for (command, expected) in [
             (
@@ -93,6 +93,8 @@ fn searches(files_per_run: usize, may_run_out_of_time: bool) {
                 result = weigh();
             }
             if expected && may_run_out_of_time && result.minimum_action == "review" {
+                // An unfinished walk is an ordinary question, nothing stricter.
+                assert_eq!(result.reason_code, "native_command_review_required");
                 continue;
             }
             assert_eq!(

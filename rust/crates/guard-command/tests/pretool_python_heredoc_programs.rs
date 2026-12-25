@@ -116,8 +116,7 @@ fn stays_held((action, _): &(String, String), command: &str) -> bool {
         && (command.ends_with("\ngit add -A")
             || command.contains("rg \"X\\$HOME\" pkg")
             || command.starts_with("rg -nz ")
-            || command.contains("coding: utf-7")
-            || command.contains("coding=utf-7"));
+            || (!command.contains('\r') && command.replace('=', ": ").contains("coding: utf-7")));
     action != "allow" && (action != "sandbox-required" || boxed)
 }
 
