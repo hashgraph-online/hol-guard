@@ -83,8 +83,12 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
             (all.then_some(folders), root)
         }
         // A folder of the session's own project that is not written out adds
-        // nothing: the box hides what it cannot read. The others still count.
-        (_, Some(home)) => (Some(entered_folders(command, cwd, cwd, home).0), workspace),
+        // nothing: the box hides what it cannot read. The others still count,
+        // and too many to follow may hide a use of the environment.
+        (_, Some(home)) => {
+            let (folders, _) = entered_folders(command, cwd, cwd, home);
+            ((folders.len() <= MAX_FOLDERS).then_some(folders), workspace)
+        }
         _ => (Some(vec![cwd.to_path_buf()]), workspace),
     };
     let environments = environments(&root);
@@ -97,13 +101,13 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
 /// named after a `cd`, a `pushd` or a `-C`. A relative name counts from each
 /// folder before it that holds it, because parentheses, a pipe or a second
 /// `-C` decide which one the shell is in. The flag says whether these are all:
-/// not when they are too many to follow or one is not written out in full.
+/// not when one is not written out in full, or when they are too many to
+/// follow, and then the list holds one more than `MAX_FOLDERS`.
 fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> (Vec<PathBuf>, bool) {
     let mut folders = vec![root.to_path_buf()];
-    let mut all = true;
-    let Some(command) = &at_home(command, home) else {
-        return (folders, false);
-    };
+    let filled = at_home(command, home);
+    let mut all = filled.is_some();
+    let command = filled.as_deref().unwrap_or(command);
     let mut change = false;
     let mut end = 0;
     for word in words(command) {
@@ -136,10 +140,10 @@ fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> (Vec<
             if folders.contains(&folder) {
                 continue;
             }
-            if folders.len() == MAX_FOLDERS {
+            folders.push(folder);
+            if folders.len() > MAX_FOLDERS {
                 return (folders, false);
             }
-            folders.push(folder);
         }
     }
     (folders, all)
@@ -180,10 +184,12 @@ fn written_out(before: &str, word: &str, after: &str) -> bool {
         },
         _ => return false,
     };
-    // `~+`, `~-` and `~name` are other folders than the home folder.
-    let tilde = word
-        .strip_prefix('~')
-        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'));
+    // Without quotes, `~+`, `~-` and `~name` are other folders than the home
+    // folder.
+    let tilde = quote.is_empty()
+        && word
+            .strip_prefix('~')
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'));
     !tilde
         && !word.contains(['\\', '*', '?'])
         && closed

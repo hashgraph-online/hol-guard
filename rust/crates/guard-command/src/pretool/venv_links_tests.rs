@@ -253,6 +253,23 @@ fn a_folder_entered_in_the_session_s_project_is_read_too() {
     std::fs::rename(web.join("Makefile"), home.0.join("work/app/~/Makefile")).unwrap();
     assert!(home.asks("cd '~' && make check"));
     assert!(!home.asks("cd ~ && make check"));
+    let named = home.0.join("work/app/~tools");
+    std::fs::rename(home.0.join("work/app/~"), &named).unwrap();
+    assert!(home.asks("cd '~tools' && make check"));
+    assert!(home.asks("make -C \"~tools\" check"));
+    assert!(!home.asks("cd ~tools && make check"));
+    // Single quotes keep a variable too. The folders after it still count.
+    assert!(home.asks("cd '$HOME'; cd '~tools' && make check"));
+    // More folders than are followed may hide a use of Python.
+    let enter = |count: usize| -> String {
+        let steps = (0..count).map(|n| {
+            std::fs::create_dir_all(home.0.join(format!("work/app/d{n}"))).unwrap();
+            format!("(cd d{n} && node --test a.test.js); ")
+        });
+        steps.collect()
+    };
+    assert!(!home.asks(&enter(MAX_FOLDERS - 1)));
+    assert!(home.asks(&enter(MAX_FOLDERS)));
 }
 
 /// Below the root of the other repository a relative `cd` names no certain
