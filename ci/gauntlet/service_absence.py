@@ -90,8 +90,23 @@ class ServiceAbsence:
         self._last: float | None = None
         self.verdict: bool | None = None
 
-    def look(self, now: float, running: set[int] | None, recorded: set[int], hooks: set[int]) -> None:
-        """Take one look; ``verdict`` stays None until the second hook has ended or the answer is no."""
+    def look(
+        self,
+        now: float,
+        running: set[int] | None,
+        recorded: set[int],
+        hooks: set[int],
+        hooks_after: set[int] | None = None,
+    ) -> None:
+        """Take one look; ``verdict`` stays None until the second hook has ended or the answer is no.
+
+        ``hooks`` were seen before the services and ``hooks_after`` after them, or the same when not given.
+        """
+        still_there = hooks if hooks_after is None else hooks_after
+        if running is not None and not running and hooks & self._first and not still_there & self._first:
+            # The first hook ended during this look, so finding no service may describe a later moment,
+            # even one after the second hook. Keep the earlier answer, and let the gap keep growing.
+            return
         late = self._last is not None and now - self._last > _LONGEST_GAP_SECONDS
         self._last = now
         absent = running is not None and not running and recorded <= self._ended
@@ -183,7 +198,8 @@ class AbsenceWatch:
             hooks = set(self._hooks())
             # The services after the hooks: a hook seen here was already running when none was found.
             running = (answering_services if self._frozen else running_services)(self._guard_home)
-            absence.look(time.monotonic(), running, self._recorded(), hooks)
+            recorded = self._recorded()
+            absence.look(time.monotonic(), running, recorded, hooks, set(self._hooks()))
 
 
 def refused_without_service(case: dict[str, Any], call: dict[str, Any]) -> bool:

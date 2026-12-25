@@ -203,6 +203,37 @@ def test_a_second_hook_between_two_looks_is_covered_by_the_looks_around_it() -> 
         assert _verdict([*unseen[:-1], bad], closed=True) is False
 
 
+@pytest.mark.parametrize("frozen", [False, True])
+def test_a_sample_taken_after_the_first_hook_ended_does_not_show_what_came_before_the_second(frozen: bool) -> None:
+    def judged(*, stalled_at: float, earlier: bool) -> bool | None:
+        absence = ServiceAbsence({11}, {5}, frozen=frozen)
+        if earlier:
+            absence.look(0.0, set(), {5}, {11}, {11})
+        # The hooks were read, then this look stalled: the first hook had ended when no service was found.
+        absence.look(stalled_at, set(), {5}, {11}, set())
+        absence.look(stalled_at + 0.1, set(), {5}, set(), set())
+        absence.close()
+        return absence.verdict
+
+    assert judged(stalled_at=0.1, earlier=False) is False
+    # An earlier look still counts, as long as the stall did not leave a gap.
+    assert judged(stalled_at=0.1, earlier=True) is True
+    assert judged(stalled_at=3.0, earlier=True) is False
+
+
+def test_the_watch_reads_the_hooks_again_after_the_services(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    hooks = [11]
+
+    def sample(_home: Path) -> set[int]:
+        hooks.clear()
+        return set()
+
+    monkeypatch.setattr("ci.gauntlet.service_absence.running_services", sample)
+    watch = AbsenceWatch(tmp_path, set, lambda: list(hooks))
+    watch.start(11, {5})
+    assert watch.finish() == {"second_hook": {"no_live_service": False}}
+
+
 def test_replacements_that_gave_up_beside_a_frozen_service_do_not_count_against_it() -> None:
     gave_up = [
         (0.0, {6}, {5, 6}, {11}),
