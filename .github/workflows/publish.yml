@@ -378,6 +378,8 @@ jobs:
       contents: read
     uses: ./.github/workflows/dispat-tests.yml
     with:
+      stable-version: ${{ inputs.release_channel == 'stable' && inputs.release_version || '' }}
+      authorized-alpha-sha: ${{ needs.authorize-pull-request-alpha.outputs.source_sha }}
       source: ${{ needs.authorize-pull-request-alpha.outputs.source_sha || (github.event_name == 'pull_request' && github.event.pull_request.head.sha) || github.sha }}
       packages: '["guard", "scanner", "desktop-macos-arm64", "desktop-linux-x64"]'
 
@@ -1013,6 +1015,16 @@ jobs:
           echo "base_version=$BASE_VERSION" >> "$GITHUB_OUTPUT"
           echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
           echo "Computed $CHANNEL version: $VERSION"
+      - name: Bind stable builds to the tested source
+        if: steps.version.outputs.channel == 'stable'
+        env:
+          TESTED_SHA: ${{ needs.package-tests.outputs.stable-sha }}
+          SOURCE_SHA: ${{ steps.version.outputs.source_sha }}
+        run: |
+          if [[ -z "$TESTED_SHA" || "$SOURCE_SHA" != "$TESTED_SHA" || "$(git rev-parse HEAD)" != "$TESTED_SHA" ]]; then
+            echo "The stable source changed after package tests. Start a fresh dispatch." >&2
+            exit 1
+          fi
       - name: Require current harness protection claims
         # Runs after the version step may have checked out a repaired release
         # tag, so it checks the source the package is built from. An expired or
@@ -1145,6 +1157,7 @@ jobs:
         id: projections
         env:
           REPAIR: ${{ steps.version.outputs.release_repair }}
+          ALPHA_SHA: ${{ needs.authorize-pull-request-alpha.outputs.source_sha }}
           VERSION: ${{ steps.version.outputs.version }}
           HOL_GUARD_BUILD_SHA: ${{ steps.version.outputs.source_sha }}
           HOL_GUARD_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
@@ -1156,16 +1169,25 @@ jobs:
           SCCACHE_GHA_RW_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
           SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         run: |
-          # Only an immutable repair source predating Dispat may use the old path.
+          # Only pinned repairs and authorized PR alphas can predate Dispat.
+          legacy=false
+          if [[ ! -f dispat.yaml ]]; then
+            if [[ "$REPAIR" != true ]]; then
+              [[ -n "$ALPHA_SHA" && "$ALPHA_SHA" == "$HOL_GUARD_BUILD_SHA" && "$(git rev-parse HEAD)" == "$ALPHA_SHA" ]] || exit 1
+            fi
+            previous=$(git log -1 --format=%H -- dispat.yaml)
+            [[ -z "$previous" ]] || exit 1
+            legacy=true
+          fi
           targets=(-p guard-command --bin guard-command-source)
-          if [[ "$REPAIR" != true || -f dispat.yaml ]]; then
+          if [[ "$legacy" == false ]]; then
             targets+=(-p hol-guard-runtime --bin hol-guard-runtime)
           fi
           cargo +1.89.0 build --manifest-path rust/Cargo.toml --locked --release \
             --config 'profile.release.lto="off"' --config 'profile.release.codegen-units=16' \
             "${targets[@]}"
           "$SCCACHE_PATH" --show-stats
-          if [[ "$REPAIR" == true && ! -f dispat.yaml ]]; then
+          if [[ "$legacy" == true ]]; then
             python scripts/build_native_command_program.py --compiler rust/target/release/guard-command-source
             echo "HOL_GUARD_BUILD_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
             exit 0
@@ -1918,6 +1940,17 @@ jobs:
         env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "45"
+      - name: Select the canary publisher from the trusted base
+        id: canary-publisher
+        run: |
+          if [[ -f .publisher/.github/actions/dispat-pypi/action.yml ]]; then
+            echo "mode=dispat" >> "$GITHUB_OUTPUT"
+          elif [[ ! -f .publisher/dispat.yaml ]]; then
+            echo "mode=legacy" >> "$GITHUB_OUTPUT"
+          else
+            echo "Missing Dispat publisher on the base branch" >&2
+            exit 1
+          fi
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
         with:
           version: "0.9.26"
@@ -1928,12 +1961,18 @@ jobs:
       - name: Keep only the Guard canary distribution
         run: rm -f dist/plugin_scanner-* dist/plugin-scanner-*
       - name: Publish Guard to TestPyPI
+        if: steps.canary-publisher.outputs.mode == 'dispat'
         uses: ./.publisher/.github/actions/dispat-pypi
         with:
           package: guard
           registry: testpypi
           version: ${{ needs.build.outputs.version }}
           packages-dir: dist/
+      - name: Publish the Guard canary on a pre-Dispat base
+        if: steps.canary-publisher.outputs.mode == 'legacy'
+        uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
+        with:
+          repository-url: https://test.pypi.org/legacy/
       - name: Show canary install command
         env:
           VERSION: ${{ needs.build.outputs.version }}

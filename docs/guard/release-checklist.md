@@ -126,6 +126,26 @@ enabled, two packages sharing a tag can collide on a receipt (`E224`) or on
 different commits (`E335`). Even with a common HEAD, a partial publish can leave
 the tag visible for both packages. Direct `dispat release` is disabled here.
 
+#### Reconcile a manual stable release
+
+A break-glass dispatch can publish a newer version while leaving the source
+version on `main` unchanged. Automatic planning stops on this mismatch.
+
+1. Confirm the stable publication completed. Repair any incomplete release first.
+   Start a clean branch from current `main` with full history and up-to-date tags.
+   Use an ordinary branch name distinct from `dispat--main`.
+2. With the GitHub CLI available, run `python -m scripts.ci.dispat_plan --reconcile`.
+   It checks the newest reachable stable tag, the version in the tagged source,
+   and the successful publication status for that version and commit. It writes
+   only the three version files and changelog in your checkout.
+3. If the command reports that Unreleased notes changed, compare them with
+   `git show vX.Y.Z:CHANGELOG.md` for the confirmed publication. Move only the
+   shipped notes to the new section and leave later changes under Unreleased.
+   Run `python scripts/sync_repo_version.py --version X.Y.Z` for that same version.
+4. Preview with `python -m scripts.ci.dispat_plan` and review the metadata in a
+   `chore` pull request. Merging resumes planning from the published tag.
+   Leave the tag intact and do not dispatch another publication for that version.
+
 #### Test and publish stages
 
 The [package test workflow](../../.github/workflows/dispat-tests.yml) runs one
@@ -133,6 +153,10 @@ The [package test workflow](../../.github/workflows/dispat-tests.yml) runs one
 all four jobs before packaging or native precompilation. Each desktop workflow
 requires Guard and its own platform tests before building. All Dispat checkouts
 need full Git history, even with `--since all`.
+For stable repairs the workflow resolves the tag once before the matrix starts.
+Every package tests that commit. The build rechecks the resolved source and
+checkout against the tested commit, stopping if the tag changed in between.
+Repairs of tags predating Dispat use the same focused suites as older PR alphas.
 
 Before publication, the assembly job runs native artifact validation and Twine
 metadata checks in parallel. Both must pass. Each upload job selects a single
@@ -141,7 +165,8 @@ The release workflow still controls approvals, tag reservations, quotas, immutab
 repair inputs and post-upload checks. Use that workflow for retries.
 
 - The PyPI jobs use the workflow revision for publishing code, or the base
-  revision for PR canaries. They sign with the locked `release-signing` group
+  revision for PR canaries. A canary targeting a pre-Dispat base uses the
+  previous pinned TestPyPI action. Dispat jobs sign with the locked `release-signing` group
   and use `uv publish` with trusted publishing and PEP 740 attestations.
   Guard runs first. The stable scanner upload waits when Guard is deferred.
 - Each desktop feed keeps its own runner, queue and signing policy. After the
@@ -234,6 +259,7 @@ gh workflow run "Publish to PyPI" --repo hashgraph-online/hol-guard --ref main \
 ```
 
 - `expected_sha` must be that pull request's head at dispatch, including a head that lives in a fork. The workflow builds that commit and publishes the next `X.Y.0aN`.
+- If the approved commit predates `dispat.yaml`, all four package jobs run focused tests directly from that checkout and the build uses its original preparation scripts. Removing an existing configuration fails the gate.
 - A person who is not a repository admin can start the workflow, and the admin check stops it before it builds. The GitHub Actions bot cannot use this input. Any repository admin can publish; the two-maintainer allowlist applies only to an ordinary main alpha.
 - Release scripts in the publish jobs come from `main`. The pull request is the source that gets compiled. That build does not write the main release caches, and it does not publish a container image.
 - Leave `pull_request` empty for a normal main or `release/3.0` alpha. This path does not change those dispatches.
