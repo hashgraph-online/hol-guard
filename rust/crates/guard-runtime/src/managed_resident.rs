@@ -46,7 +46,7 @@ mod managed_resident_transport;
 mod managed_resident_windows;
 #[path = "managed_resident_unresponsive.rs"]
 mod unresponsive;
-pub(crate) use unresponsive::end_unresponsive;
+pub(crate) use unresponsive::{end_unresponsive, has_exited};
 #[path = "managed_resident_owner_lock.rs"]
 mod owner_lock;
 #[path = "managed_resident_prewarm.rs"]

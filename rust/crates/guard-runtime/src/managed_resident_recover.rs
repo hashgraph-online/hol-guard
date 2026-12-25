@@ -387,7 +387,9 @@ fn recover_unresponsive(state_base: &Path, action: Action, silent: &[Published])
             stop_error.get_or_insert(error);
         }
     }
-    let gone = !silent.iter().any(|(_, _, state)| still_running(state));
+    let gone = silent
+        .iter()
+        .all(|(_, _, state)| crate::managed_resident::has_exited(state));
     left.ended(state_base, action, stop_error, gone)
 }
 

@@ -51,16 +51,22 @@ pub(crate) fn end_unresponsive(
     Ok(())
 }
 
+/// Whether that exact process is proved to have ended. One that cannot be
+/// identified has not been.
+pub(crate) fn has_exited(state: &ResidentState) -> bool {
+    // A frozen supervisor never collects it, so its id stays taken.
+    #[cfg(target_os = "linux")]
+    if crate::resident_process_identity::process_awaits_collection(state.process_id) {
+        return true;
+    }
+    super::containment::state_resident_exited(state)
+}
+
 /// A process that was just ended cannot be identified for a moment before it
 /// is gone, so wait for proof instead of taking the first look.
 fn wait_until_exited(state: &ResidentState) -> Result<(), String> {
     let deadline = Instant::now() + SUPERVISOR_GRACE;
-    while !super::containment::state_resident_exited(state) {
-        // A frozen supervisor never collects it, so its id stays taken.
-        #[cfg(target_os = "linux")]
-        if crate::resident_process_identity::process_awaits_collection(state.process_id) {
-            return Ok(());
-        }
+    while !has_exited(state) {
         if Instant::now() >= deadline {
             return Err(IDENTITY_UNAVAILABLE.to_owned());
         }

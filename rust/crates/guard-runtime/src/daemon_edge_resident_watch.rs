@@ -87,8 +87,10 @@ impl Watch {
         } else if recovery.stop_error.is_some() {
             self.pending.get_or_insert((recovery.state, 0));
         }
-        let absent = recovery.stopped || recovery.state == "absent";
-        match self.pending.as_mut().filter(|_| absent) {
+        // A failed start can leave a record of a process that is gone, which
+        // reads as unanswered. A start joins a resident that is there after all.
+        let missing = recovery.stopped || matches!(recovery.state, "absent" | "unanswered");
+        match self.pending.as_mut().filter(|_| missing) {
             Some((_, attempts)) => {
                 *attempts += 1;
                 true
@@ -166,6 +168,18 @@ mod tests {
         let gave_up = Some(("resident_not_replaced", NOT_STARTED));
         assert_eq!(watch.settle(false), gave_up);
         assert!(!watch.needs_start(&recovery("absent", false, None)));
+    }
+
+    #[test]
+    fn an_owed_replacement_that_left_only_a_record_is_still_bounded() {
+        let mut watch = Watch::default();
+        assert!(watch.needs_start(&recovery("unresponsive", true, None)));
+        for _ in 1..START_ATTEMPTS {
+            assert_eq!(watch.settle(false), None);
+            assert!(watch.needs_start(&recovery("unanswered", false, None)));
+        }
+        let gave_up = Some(("resident_not_replaced", NOT_STARTED));
+        assert_eq!(watch.settle(false), gave_up);
     }
 
     #[test]
