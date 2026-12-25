@@ -324,6 +324,9 @@ fn later_steps_read_the_file_the_run_wrote() {
 #[test]
 fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
     let f = fixture();
+    for folder in ["certs.key/deep", "certs/deep"] {
+        fs::create_dir_all(f.app.join(folder)).unwrap();
+    }
     let run_js = "node node_modules/jest/bin/jest.js";
     let outside = spelled(&f.home.join("x.log"));
     let inside = spelled(&f.app.join("calc.log"));
@@ -364,6 +367,10 @@ fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
         format!("{run_js} > dashboard/.env"),
         format!("{run_js} > .npmrc"),
         format!("{run_js} > server.key"),
+        // A file in a folder with such a name.
+        format!("{run_js} > certs.key/calc.log"),
+        format!("{run_js} > CERTS.KEY./calc.log"),
+        format!("{run_js} > certs.key/deep/calc.log"),
         // Another redirect, or one the sink does not apply.
         format!("{run_js} >> calc.log"),
         format!("{run_js} >| calc.log"),
@@ -389,6 +396,11 @@ fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
     ];
     for command in commands {
         assert!(chain(&f, &command).is_none(), "{command}");
+    }
+    // The same saves in a folder with an ordinary name are read.
+    for target in ["certs/calc.log", "certs/deep/calc.log"] {
+        let command = format!("{run_js} > {target}");
+        assert!(chain(&f, &command).is_some(), "{command}");
     }
 }
 

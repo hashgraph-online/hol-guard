@@ -136,8 +136,9 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
     remove::removable(target, current, root, false).filter(|entry| !withheld(entry, root))
 }
 
-/// Whether the sandbox withholds `entry`, by its name as written or as stored:
-/// Windows also opens a file by its short name and with dots after it.
+/// Whether the sandbox withholds `entry` or a folder it is in, by its name as
+/// written or as stored: Windows also opens a file by its short name and with
+/// dots after it.
 fn withheld(entry: &Path, root: &Path) -> bool {
     let named = |path: &Path| {
         let path = path.to_string_lossy().replace('\\', "/");
@@ -148,7 +149,10 @@ fn withheld(entry: &Path, root: &Path) -> bool {
         crate::credential_patterns::withholds(&path)
             || crate::credential_patterns::withholds(&trimmed.join("/"))
     };
-    let below = |path: &Path, root: &Path| path.strip_prefix(root).map(named).unwrap_or(true);
+    let below = |path: &Path, root: &Path| {
+        path.strip_prefix(root)
+            .map_or(true, |inside| inside.ancestors().any(named))
+    };
     below(entry, root)
         || std::fs::canonicalize(entry).is_ok_and(|stored| {
             std::fs::canonicalize(root).map_or(true, |root| below(&stored, &root))
