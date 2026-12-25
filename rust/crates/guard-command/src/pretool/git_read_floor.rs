@@ -174,9 +174,9 @@ use split::split;
 /// a shell ties to its own state (zsh's `path`, `cdpath`, `fpath`) or that
 /// name a proxy or a credential. Only a bare assignment counts: no command
 /// word, so nothing runs with it in its environment. The value is a literal
-/// path or a double-quoted `$HOME` root, so no substitution, arithmetic or
-/// subscript runs while it is set. A name with capitals may already be
-/// exported and so reach Git, so it counts only when
+/// path, a double-quoted `$HOME` root or nothing at all (`last=""`), so no
+/// substitution, arithmetic or subscript runs while it is set. A name with
+/// capitals may already be exported and so reach Git, so it counts only when
 /// [`plain_name`](super::generic::chain_literals::inert::assigned::plain_name)
 /// accepts it: no `GIT_` prefix, no name the shell or a pager reads
 /// (`PAGER`, `LESS`), and no part of a name a program reads to choose what it
@@ -195,6 +195,7 @@ pub(super) fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool 
                 .strip_prefix('"')
                 .and_then(|rest| rest.strip_suffix('"'))
         })
+        .or_else(|| (value == "''").then_some(""))
         .unwrap_or(value);
     segment.executable.is_none()
         && segment.wrapper_chain.is_empty()
@@ -208,7 +209,6 @@ pub(super) fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool 
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         && name.bytes().any(|byte| byte.is_ascii_alphabetic())
         && super::generic::chain_literals::inert::assigned::plain_name(name)
-        && !value.is_empty()
         && value.chars().all(|c| {
             c.is_ascii_alphanumeric()
                 || matches!(c, '_' | '.' | '/' | '@' | '%' | '+' | ':' | ',' | '-')

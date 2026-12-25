@@ -248,3 +248,38 @@ fn an_error_sink_ahead_of_the_test_keeps_the_slot() {
         assert_eq!(projected(command), None, "{command}");
     }
 }
+
+/// A whole quoted name across from the value is one string to the test.
+#[test]
+fn a_value_compared_with_a_kept_name_takes_the_stand_in() {
+    let v = DISPLAY_VALUE;
+    for (command, expected) in [
+        (
+            r#"[ "$(git rev-parse HEAD)" != "$old" ] && echo changed"#,
+            format!(r#"[ "{v}" != "$old" ] && echo changed"#),
+        ),
+        (
+            r#"test "${old}" = "$(git rev-parse HEAD)" && echo same"#,
+            format!(r#"test "${{old}}" = "{v}" && echo same"#),
+        ),
+    ] {
+        assert_eq!(
+            projected(command).as_deref(),
+            Some(expected.as_str()),
+            "{command}"
+        );
+    }
+    for command in [
+        r#"[ "$(git rev-parse HEAD)" != $old ] && echo changed"#,
+        r#"[ "$(git rev-parse HEAD)" != "$old:P" ] && echo changed"#,
+        r#"[ "$(git rev-parse HEAD)" != "$old[1]" ] && echo changed"#,
+        r#"[ "$(git rev-parse HEAD)" != "${old:-x}" ] && echo changed"#,
+        r#"[ "$(git rev-parse HEAD)" != "${!old}" ] && echo changed"#,
+        r#"[ "$(git rev-parse HEAD)" != "$1" ] && echo changed"#,
+        r#"[ "$(git rev-parse HEAD)" "$op" main ] && echo changed"#,
+        r#"[ "$(wc -l < a.txt)" -gt "$old" ] && echo more"#,
+        r#"declare -n old='a[$(id)]'; [ "$(git rev-parse HEAD)" != "$old" ] && echo changed"#,
+    ] {
+        assert_eq!(projected(command), None, "{command}");
+    }
+}
