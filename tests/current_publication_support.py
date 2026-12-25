@@ -237,8 +237,7 @@ def setup(tmp_path, monkeypatch):
     return state
 
 
-@pytest.fixture
-def publication(tmp_path, monkeypatch, native_hook_force):
+def _publication(tmp_path, monkeypatch, native_hook_force):
     for field, value in dict(
         _home=None, _worker=None, _handle=None, _retry_after=0.0, _refresh_worker=None, _refresh_after=0.0
     ).items():
@@ -265,6 +264,10 @@ def publication(tmp_path, monkeypatch, native_hook_force):
             worker.join(60)
             assert not worker.is_alive()
     close_native_residents(guard_home=state.home)
+
+
+# Every test module that uses the fixture imports it by this name.
+publication = pytest.fixture(_publication, name="publication")
 
 
 def workers():

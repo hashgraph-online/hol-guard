@@ -39,37 +39,38 @@ def _die_in_a_worker(parent: int, number: int) -> int:
     return number
 
 
-@pytest.fixture
-def shared(monkeypatch: pytest.MonkeyPatch) -> None:
+def _share_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(source_workers, "SMALLEST_SHARED", 1)
     monkeypatch.setattr(source_workers.os, "cpu_count", lambda: 3)
 
 
-@pytest.mark.usefixtures("shared")
-@pytest.mark.parametrize("count", [1, 2, 11, 12, 13, 100])
-def test_shared_results_keep_their_order(count: int) -> None:
-    results = source_workers.call_each(_label, [(str(number), number) for number in range(count)])
-    assert [result[:2] for result in results] == [(str(number), number * 2) for number in range(count)]
-    assert os.getpid() not in {result[2] for result in results}
+def test_shared_results_keep_their_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    _share_everything(monkeypatch)
+    # Around twelve calls, three workers with four parts each stop getting equal parts.
+    for count in (1, 2, 11, 12, 13, 100):
+        results = source_workers.call_each(_label, [(str(number), number) for number in range(count)])
+        assert [result[:2] for result in results] == [(str(number), number * 2) for number in range(count)]
+        assert os.getpid() not in {result[2] for result in results}
 
 
-@pytest.mark.usefixtures("shared")
-@pytest.mark.parametrize(("first", "error"), [(0, source_ids.SourceIdentityError), (8, FileNotFoundError)])
-def test_the_first_refusal_in_a_worker_is_raised_here(first: int, error: type[Exception]) -> None:
-    with pytest.raises(error):
-        source_workers.call_each(_refuse, [(number,) for number in range(first, 40)])
+def test_the_first_refusal_in_a_worker_is_raised_here(monkeypatch: pytest.MonkeyPatch) -> None:
+    _share_everything(monkeypatch)
+    for first, error in ((0, source_ids.SourceIdentityError), (8, FileNotFoundError)):
+        with pytest.raises(error):
+            source_workers.call_each(_refuse, [(number,) for number in range(first, 40)])
 
 
-@pytest.mark.usefixtures("shared")
-def test_a_worker_reports_every_identity_field(tmp_path: Path) -> None:
+def test_a_worker_reports_every_identity_field(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _share_everything(monkeypatch)
     (tmp_path / "file").write_text("content", encoding="utf-8")
     (info,) = source_workers.call_each(_stat, [(str(tmp_path / "file"),)])
     assert source_ids._identity(info) == source_ids._identity(os.lstat(tmp_path / "file"))
 
 
-@pytest.mark.usefixtures("shared")
-@pytest.mark.skipif(os.name == "nt", reason="ends the worker with a POSIX signal")
-def test_a_dead_worker_leaves_the_work_to_this_process() -> None:
+def test_a_dead_worker_leaves_the_work_to_this_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    if os.name == "nt":
+        pytest.skip("ends the worker with a POSIX signal")
+    _share_everything(monkeypatch)
     calls = [(number,) for number in range(20)]
     assert source_workers.call_each(partial(_die_in_a_worker, os.getpid()), calls) == list(range(20))
 
