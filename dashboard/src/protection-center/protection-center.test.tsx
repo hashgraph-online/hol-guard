@@ -147,12 +147,19 @@ for (const message of ["unauthorized", "catalog_read_model_unavailable", "catalo
   assert.doesNotMatch(protectionCenterLoadError(message).detail, /[Ll]ocal protection/);
 }
 
+// Guard answers this way for some seconds after every start, so the page says that and offers nothing to press.
+for (const answer of [protectionCenterLoadError("catalog_read_model_unavailable"), { title: "Extension details unavailable", detail: "catalog_read_model_unavailable" }]) {
+  const starting = renderToStaticMarkup(createElement(ExtensionsLoadError, { ...answer, onRetry: async () => {} }));
+  assert.match(starting, /Guard is starting/);
+  assert.doesNotMatch(starting, /<button|Quit HOL Guard|catalog_read_model_unavailable/);
+}
+
 const errorCard = renderToStaticMarkup(createElement(ExtensionsLoadError, {
-  ...protectionCenterLoadError("catalog_read_model_unavailable"),
-  onRetry: () => {},
+  ...protectionCenterLoadError("catalog_read_preparation_failed"),
+  onRetry: async () => {},
 }));
-assert.match(errorCard, /Guard cannot open your extension list/);
-assert.match(errorCard, /Reference: <span[^>]*>catalog_read_model_unavailable<\/span>/);
+assert.match(errorCard, /Guard cannot rebuild your extension list/);
+assert.match(errorCard, /Reference: <span[^>]*>catalog_read_preparation_failed<\/span>/);
 assert.doesNotMatch(renderToStaticMarkup(createElement(ExtensionsLoadError, {
   ...protectionCenterLoadError("catalog mismatch"),
   onRetry: () => {},

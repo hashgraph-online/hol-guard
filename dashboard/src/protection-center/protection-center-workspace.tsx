@@ -6,6 +6,7 @@ import {
   readExtensionDetailUrlState,
   type ExtensionDetailUrlState,
 } from "../extension-control-center-model";
+import { guardIsUnreachable } from "../home-runtime-error";
 import { parseProtectionRoute, localCliHref, addCustomExtensionHref, type ProtectionRoute } from "../local-cli-links";
 import { addCustomExtensionPrefillHref, connectorSetupLinkFromSearch } from "./custom-extension-profile";
 import { AddCustomExtensionWorkspace, LocalCliDetail, useLocalCliCatalog } from "./local-clis-panel";
@@ -35,6 +36,7 @@ import { ExtensionsOverview } from "./extensions-overview";
 import { pushExtensionHistory, replaceExtensionHistory } from "./extension-navigation";
 import {
   ExtensionsLoadError,
+  RefreshWhileShown,
   ExtensionsLoadingState,
   ExtensionsNotFound,
 } from "./protection-workspace-states";
@@ -237,7 +239,12 @@ export function ProtectionCenterWorkspace(props: {
 
   const addingCustom = routeState.route.kind === "add-custom";
   const localClisMissing = localClis.data === null && localClis.error !== null;
+  // The list on screen refreshes by itself, so an outage needs no browser wording and no step.
+  const localClisNotice = localClis.error !== null && guardIsUnreachable(localClis.error)
+    ? "Guard is not answering. This list updates on its own when Guard is back."
+    : localClis.error;
   const retryLocalClis = useCallback(() => localClis.recover(addingCustom), [addingCustom, localClis.recover]);
+  const refreshLocalClis = useCallback(() => localClis.recover(false), [localClis.recover]);
   const retryLoad = useCallback(() => {
     if (Date.now() - loadStartedAtRef.current >= PAGE_READ_LIMIT_MS) loadInFlightRef.current = null;
     // One outage fails both reads, so one card brings both back.
@@ -481,7 +488,7 @@ export function ProtectionCenterWorkspace(props: {
           localCliItems={localClis.data?.items ?? []}
           seededItems={localClis.data?.seeded_items ?? []}
           hostInventory={localClis.data?.host_inventory}
-          localCliError={localClis.error}
+          localCliError={localClisNotice}
           localCliNotice={localClis.discoveryNotice}
           mutationError={mutationError && !pending ? mutationError : null}
           recoveryStatus={recoveryStatus}
@@ -503,8 +510,9 @@ export function ProtectionCenterWorkspace(props: {
           onRetry={retryLocalClis}
         />
       ) : null}
+      {localClis.error && localClis.data && !localClis.discovering ? <RefreshWhileShown run={refreshLocalClis} /> : null}
       {showLocalCli && localClis.error && localClis.data ? (
-        <p role="alert" className="mb-3 text-sm font-medium text-rose-800">{localClis.error}</p>
+        <p role="alert" className="mb-3 text-sm font-medium text-rose-800">{localClisNotice}</p>
       ) : null}
       {(showLocalCli || routeState.route.kind === "add-custom") && localClis.discoveryNotice && localClis.data ? (
         <p role="status" className="mb-3 rounded-xl border border-brand-blue/20 bg-brand-blue/5 p-3 text-sm text-brand-dark">
