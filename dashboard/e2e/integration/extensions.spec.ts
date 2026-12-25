@@ -48,7 +48,7 @@ test("catalog lists every built-in tool the daemon's real catalog serves", async
 
   await expect(searchBox(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add custom extension" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: /^(Protected|Finish setup|Needs repair|Protection limited|Emergency Lockdown active)$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(Protected|Finish setup|Protection needs repair|Protection is limited|Emergency Lockdown active)$/ })).toBeVisible();
 });
 
 test("search matches command patterns across tools and recovers from no results", async ({ page }) => {

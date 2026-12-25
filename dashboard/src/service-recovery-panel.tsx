@@ -147,7 +147,7 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
       {showSteps ? (
         <div className="mt-5" data-testid="service-recovery-instructions">
           <h3 className="text-sm font-semibold text-brand-dark">{instructions.title}</h3>
-          <ol className="mt-2 max-w-2xl list-decimal space-y-2 pl-5 text-sm text-slate-700">
+          <ol className="mt-2 max-w-2xl list-decimal space-y-2 break-words pl-5 text-sm text-slate-700">
             {instructions.steps.map((step) => <li key={step}>{step}</li>)}
           </ol>
           {instructions.command ? (
