@@ -304,13 +304,13 @@ fn a_find_that_follows_links_is_kept_only_where_there_is_one() {
     runs_contained(true);
     for outside in [
         "find -L .. -exec grep x {} +",
-        "find -L src /Users/nobody/.aws -exec cat {} +",
+        "find -L src /srv/other/.aws -exec cat {} +",
         "find -L src -exec rm {} +",
         "find -L src -files0-from list -exec grep x {} +",
     ] {
         let after = decide("omp", outside, &ws, &on);
         assert_ne!(after.reason_code, CONTAINED, "{outside}");
     }
-    std::os::unix::fs::symlink("/Users/nobody/.aws", ws.join("src/deep/link")).unwrap();
+    std::os::unix::fs::symlink("/srv/other/.aws", ws.join("src/deep/link")).unwrap();
     runs_contained(false);
 }
