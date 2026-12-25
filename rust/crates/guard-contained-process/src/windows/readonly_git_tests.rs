@@ -112,6 +112,7 @@ fn run(
             staged_environment: None,
             git_metadata,
             winsock: false,
+            node_preload: None,
         })
         .unwrap(),
     )

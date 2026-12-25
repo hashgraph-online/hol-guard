@@ -80,7 +80,9 @@ def windows_sink(monkeypatch, tmp_path):
             )
         if state.get("refuse"):
             raise RestrictedPytestError("pytest_restricted_invalid_command", "not a list")
-        return {"root": str(tmp_path), "steps": state["steps"]}
+        state["fields"] = dict(fields)
+        box = {"box": state["box"]} if "box" in state else {}
+        return {"root": str(tmp_path), "steps": state["steps"], **box}
 
     def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
         launches.append(

@@ -336,8 +336,8 @@ keep their reviews there.
 | Cursor | the `preToolUse` shell route only | the same, where the probe passes | no |
 
 Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
-its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
-there.
+its review. Windows has a workspace-write sandbox that is off for every harness and still being
+tested ([ADR 0031](adr/0031-windows-workspace-write-box.md)).
 
 ### What Linux needs
 
@@ -419,7 +419,7 @@ for every harness. `entry off` records itself even before anything else created 
 | Cursor | only the `preToolUse` shell route can rewrite a call |
 | Devin, OpenCode | their hooks cannot name contained entry |
 | Every harness on Linux | the box may not start, for example where AppArmor blocks it (see [What Linux needs](#what-linux-needs)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
-| Every harness on Windows | there is no box |
+| Every harness on Windows | no floor gate and no live lane has run with the Windows sandbox yet |
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
 cannot start inside it, so such a turn keeps its reviews. Contained entry takes effect for Codex only

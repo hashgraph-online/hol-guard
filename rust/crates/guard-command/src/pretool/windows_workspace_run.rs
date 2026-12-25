@@ -21,6 +21,7 @@ pub(super) fn run(
     current: &Path,
     root: &Path,
     home: Option<&str>,
+    wide: bool,
 ) -> Option<Run> {
     let (command, filters) = match tokens.iter().position(|token| operator(token) == Some("|")) {
         Some(index) => (&tokens[..index], Some(&tokens[index + 1..])),
@@ -73,6 +74,12 @@ pub(super) fn run(
     {
         return None;
     }
+    if matches!(program, Program::PythonScript { .. })
+        && !rest.is_empty()
+        && (!wide || rest.iter().any(|argument| steps_up(argument)))
+    {
+        return None;
+    }
     // `> /tmp/<name>.log` is a scratch log the sink keeps in the profile's
     // temporary folder; any other `/tmp` word keeps its review.
     let (redirect_file, scratch_log) = match file {
@@ -98,6 +105,13 @@ pub(super) fn run(
         redirect: redirect_file,
         scratch_log,
     })
+}
+
+/// Whether an argument names a folder above the one the run starts in.
+fn steps_up(argument: &str) -> bool {
+    argument
+        .split(['/', '\\', '=', ':', ','])
+        .any(|part| part == "..")
 }
 
 /// The file a `> target` names, as the entry the sink writes inside `root`.
@@ -188,21 +202,6 @@ fn program<'a>(
                 },
                 &[],
             )),
-            // One script of the workspace and nothing after it: the file is a
-            // plain `.py` entry inside the root, not a link or Git's own
-            // directory, named by a path that stays below the directory it
-            // runs from.
-            [script] => {
-                script_entry(script, current, root)?;
-                Some((
-                    Program::PythonScript {
-                        interpreter: (*first).to_owned(),
-                        runtime_arguments,
-                        script: script.clone(),
-                    },
-                    &[],
-                ))
-            }
             // The standard library test runner and its own arguments. No
             // other module: `-m pip`, `-m http.server` and the rest keep the
             // review they have.
@@ -214,6 +213,22 @@ fn program<'a>(
                 },
                 &rest[runtime_arguments.len() + 2..],
             )),
+            // One script of the workspace: the file is a plain `.py` entry
+            // inside the root, not a link or Git's own directory, named by a
+            // path that stays below the directory it runs from. [`run`]
+            // decides whether arguments may follow it.
+            [script, ..] => {
+                script_entry(script, current, root)?;
+                let after = runtime_arguments.len() + 1;
+                Some((
+                    Program::PythonScript {
+                        interpreter: (*first).to_owned(),
+                        runtime_arguments,
+                        script: script.clone(),
+                    },
+                    &rest[after..],
+                ))
+            }
             _ => None,
         };
     }

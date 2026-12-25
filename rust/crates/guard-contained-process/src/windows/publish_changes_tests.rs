@@ -28,6 +28,7 @@ fn budget(entries: usize, bytes: usize) -> WorkspaceWrites {
     WorkspaceWrites {
         max_entries: entries,
         max_bytes: bytes,
+        refuse_withheld: false,
     }
 }
 

@@ -19,14 +19,6 @@ pub(super) fn windows_chain(
     let Some(text) = command_text else {
         return;
     };
-    // `src:$PYTHONPATH` keeps the value the session exports, which the
-    // planner drops; an exported one keeps the review of the command as sent,
-    // as the settings route does.
-    if crate::native_command_controls::literal_inherited_pythonpath(text.trim()).is_some()
-        && super::settings::inherited_pythonpath_exported(execution_environment)
-    {
-        return;
-    }
     let Some(chain) = windows_workspace::split(text, Path::new(cwd), context.home_dir) else {
         return;
     };
@@ -62,12 +54,8 @@ pub(super) fn windows_chain(
     // needs nothing from outside the root.
     let local_entry =
         !package && (runs_planned_local_entry(model, &chain) || runs_planned_go(model, &chain));
-    // The private copy does not withhold every file the read review holds:
-    // a search widened past ignore rules keeps its review, as on other hosts.
     if !extensions_contain(result, controls, model, package || local_entry)
         || credential_names::names_credential_path(model, &chain.root)
-        || search_widening::widens_past_ignore_rules(model, Path::new(cwd))
-        || search_widening::widens_past_ignore_rules(model, &chain.root)
     {
         return;
     }
@@ -77,9 +65,7 @@ pub(super) fn windows_chain(
         .steps
         .iter()
         .any(|step| matches!(step.action, windows_workspace::Action::Remove { .. }));
-    if windows_content_keeps_review(result, model, text, context)
-        || windows_python_steps_keep_review(result, model, &chain, context)
-        || windows_pytest_steps_keep_review(model, &chain)
+    if windows_list_keeps_review(result, model, &chain, text, context, execution_environment)
         || (removes
             && (removal::destroys_workspace(result, model, &chain.root)
                 || removal::loses_work(result, model, context, execution_environment)))
@@ -87,4 +73,30 @@ pub(super) fn windows_chain(
         return;
     }
     mark_contained(result);
+}
+
+/// The checks on a list the step reader read that its text alone does not
+/// answer. Contained entry asks them too.
+pub(super) fn windows_list_keeps_review(
+    result: &mut PreToolResultV1,
+    model: &CanonicalCommandV1,
+    chain: &windows_workspace::Chain,
+    text: &str,
+    context: PathContext<'_>,
+    execution_environment: Option<&GuardExecutionEnvironmentV1>,
+) -> bool {
+    // `src:$PYTHONPATH` keeps the value the session exports, which the
+    // planner drops; an exported one keeps the review of the command as sent,
+    // as the settings route does.
+    (crate::native_command_controls::literal_inherited_pythonpath(text.trim()).is_some()
+        && super::settings::inherited_pythonpath_exported(execution_environment))
+        // The private copy does not withhold every file the read review holds:
+        // a search widened past ignore rules keeps its review, as on other hosts.
+        || context
+            .cwd
+            .is_none_or(|cwd| search_widening::widens_past_ignore_rules(model, Path::new(cwd)))
+        || search_widening::widens_past_ignore_rules(model, &chain.root)
+        || windows_content_keeps_review(result, model, text, context)
+        || windows_python_steps_keep_review(result, model, chain, context)
+        || windows_pytest_steps_keep_review(model, chain)
 }

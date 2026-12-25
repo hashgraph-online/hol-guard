@@ -5,10 +5,25 @@
 //! STATUS_DLL_INIT_FAILED. The child instead gets a new window station holding
 //! one desktop that only this user and the run's container SID can open, so it
 //! never reaches the user's desktop, clipboard or global atoms.
-use super::*;
+//!
+//! Windows lets only some callers name a window station, so creation can fail
+//! on an ordinary account. The launch then refuses the run, so nothing runs
+//! unprotected, but by then the review the command would have had is gone.
+//! `private_desktop_available` asks the same question before a command is
+//! routed to the container.
+use std::ffi::OsStr;
+use std::io;
+use std::mem::size_of;
+use std::os::windows::ffi::OsStrExt;
+use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+use winapi::shared::ntdef::HANDLE;
 use winapi::um::minwinbase::SECURITY_ATTRIBUTES;
+use winapi::um::winbase::LocalFree;
+use winapi::um::winnt::PSECURITY_DESCRIPTOR;
+use windows_permissions::utilities::current_process_sid;
 
 const GENERIC_ALL: u32 = 0x1000_0000;
 // Window station: enumerate, read/write attributes, clipboard, create
@@ -47,26 +62,12 @@ unsafe extern "system" {
 
 #[link(name = "advapi32")]
 unsafe extern "system" {
-    fn ConvertSidToStringSidW(sid: PSID, text: *mut *mut u16) -> i32;
     fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
         text: *const u16,
         revision: u32,
         descriptor: *mut PSECURITY_DESCRIPTOR,
         size: *mut u32,
     ) -> i32;
-    fn OpenProcessToken(process: HANDLE, access: u32, token: *mut HANDLE) -> i32;
-    fn GetTokenInformation(
-        token: HANDLE,
-        class: u32,
-        information: *mut std::ffi::c_void,
-        length: u32,
-        returned: *mut u32,
-    ) -> i32;
-}
-
-#[link(name = "kernel32")]
-unsafe extern "system" {
-    fn GetCurrentProcess() -> HANDLE;
 }
 
 struct Local(*mut std::ffi::c_void);
@@ -78,25 +79,41 @@ impl Drop for Local {
     }
 }
 
-pub(super) struct PrivateDesktop {
+/// SIDs of the shape a launch passes, that no process carries: the probe's
+/// desktop is closed before anything could open it.
+const PROBE_CONTAINER: &str = "S-1-15-2-1-1-1-1-1-1-1";
+const PROBE_RUN: &str = "S-1-9-1-1-1-1-1-1-1-1";
+
+/// Whether this process can make the private desktop a contained launch
+/// needs. The launch's own function is asked once per process, and what it
+/// opens is closed again on every path. An error is a no.
+///
+/// The answer speaks for this process. A launch from a process with other
+/// rights can still be refused, as before.
+pub fn private_desktop_available() -> bool {
+    static ANSWER: OnceLock<bool> = OnceLock::new();
+    *ANSWER.get_or_init(|| PrivateDesktop::create(PROBE_CONTAINER, PROBE_RUN).is_ok())
+}
+
+pub struct PrivateDesktop {
     station: HANDLE,
     desktop: HANDLE,
     /// `station\desktop`, NUL-terminated, for `STARTUPINFO.lpDesktop`.
-    pub(super) path: Vec<u16>,
+    path: Vec<u16>,
 }
 
 impl PrivateDesktop {
-    pub(super) fn create(container: PSID, run: PSID) -> io::Result<Self> {
-        let user = user_sid()?;
-        let container = sid_string(container)?;
-        let run = sid_string(run)?;
+    /// A desktop only this user and the SIDs `container` and `run`, written
+    /// as text, can open.
+    pub fn create(container: &str, run: &str) -> io::Result<Self> {
+        let user = current_process_sid()?.to_string();
         let station_name = format!(
             "HolGuard-{}-{}",
             std::process::id(),
             SEQUENCE.fetch_add(1, Ordering::Relaxed)
         );
-        let station_security = descriptor(&user, &container, &run, STATION_RIGHTS)?;
-        let desktop_security = descriptor(&user, &container, &run, DESKTOP_RIGHTS)?;
+        let station_security = descriptor(&user, container, run, STATION_RIGHTS)?;
+        let desktop_security = descriptor(&user, container, run, DESKTOP_RIGHTS)?;
         let mut station_attributes = attributes(&station_security);
         let mut desktop_attributes = attributes(&desktop_security);
         let station_wide = wide(OsStr::new(&station_name))?;
@@ -150,6 +167,12 @@ impl PrivateDesktop {
             return Err(desktop_error);
         }
         Ok(created)
+    }
+
+    /// The NUL-terminated name for `STARTUPINFO.lpDesktop`, which stays valid
+    /// while this desktop is held.
+    pub fn startup_name(&mut self) -> *mut u16 {
+        self.path.as_mut_ptr()
     }
 }
 
@@ -212,41 +235,52 @@ fn descriptor(user: &str, container: &str, run: &str, rights: u32) -> io::Result
     Ok(Local(descriptor))
 }
 
-pub(super) fn sid_string(sid: PSID) -> io::Result<String> {
-    let mut text = null_mut();
-    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
-        return Err(io::Error::last_os_error());
+fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
+    let mut result: Vec<u16> = value.encode_wide().collect();
+    if result.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "NUL in desktop value",
+        ));
     }
-    let _text = Local(text.cast());
-    let length = (0..)
-        .take_while(|&index| unsafe { *text.add(index) } != 0)
-        .count();
-    let value = unsafe { std::slice::from_raw_parts(text, length) };
-    Ok(String::from_utf16_lossy(value))
+    result.push(0);
+    Ok(result)
 }
 
-fn user_sid() -> io::Result<String> {
-    const TOKEN_QUERY: u32 = 0x0008;
-    const TOKEN_USER: u32 = 1;
-    let mut token = null_mut();
-    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return Err(io::Error::last_os_error());
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The window station is one for the whole process, so a test that reads
+    /// it must not run while another one switches it.
+    static STATION: Mutex<()> = Mutex::new(());
+
+    fn station() -> std::sync::MutexGuard<'static, ()> {
+        STATION
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
-    let token = unsafe { OwnedHandle::from_raw_handle(token) };
-    let mut buffer = vec![0usize; 64];
-    let mut returned = 0;
-    if unsafe {
-        GetTokenInformation(
-            token.as_raw_handle() as HANDLE,
-            TOKEN_USER,
-            buffer.as_mut_ptr().cast(),
-            (buffer.len() * size_of::<usize>()) as u32,
-            &mut returned,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
+
+    #[test]
+    fn a_probe_hands_the_process_back_its_own_window_station() {
+        let _alone = station();
+        let before = unsafe { GetProcessWindowStation() };
+        let first = private_desktop_available();
+        assert_eq!(unsafe { GetProcessWindowStation() }, before);
+        assert_eq!(private_desktop_available(), first);
+        assert_eq!(
+            PrivateDesktop::create(PROBE_CONTAINER, PROBE_RUN).is_ok(),
+            first,
+            "the probe answers what a launch would find"
+        );
+        assert_eq!(unsafe { GetProcessWindowStation() }, before);
     }
-    // TOKEN_USER begins with the user's SID_AND_ATTRIBUTES.
-    sid_string(buffer[0] as PSID)
+
+    #[test]
+    fn a_failed_creation_is_an_error_and_keeps_the_own_window_station() {
+        let _alone = station();
+        let before = unsafe { GetProcessWindowStation() };
+        assert!(PrivateDesktop::create("not a sid", PROBE_RUN).is_err());
+        assert_eq!(unsafe { GetProcessWindowStation() }, before);
+    }
 }

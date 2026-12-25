@@ -100,6 +100,8 @@ mod readonly_sink_shape;
 mod shared_packages;
 #[cfg(target_os = "linux")]
 mod venv_links;
+#[doc(hidden)]
+pub mod windows_container;
 pub mod windows_workspace;
 #[cfg(unix)]
 pub(crate) use contained_wrapper_plan::leading_cd_target;
@@ -116,6 +118,9 @@ pub use contained_wrapper_plan::{
 pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
+#[cfg(windows)]
+pub use workspace_contained::entry::windows::{fits_command_line, reads_past_the_copy};
+pub(crate) use workspace_contained::entry::ENTRY_REASON_TEXT;
 mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;

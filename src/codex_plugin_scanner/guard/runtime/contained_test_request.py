@@ -160,7 +160,7 @@ def workspace_evidence(role: str, response: object, *, first: Mapping[str, objec
     if isinstance(answer, dict) and set(answer) == {"evidence"}:
         result = answer["evidence"]
         expected = {
-            "chain": ("reject", "sandbox", "worktree", "publish"),
+            "chain": ("reject", "sandbox", "boxed", "worktree", "publish"),
             "recheck": ("reject", "changed", "same"),
             "host": ("reject", "allow"),
             "windows_reader": ("reject", "allow"),

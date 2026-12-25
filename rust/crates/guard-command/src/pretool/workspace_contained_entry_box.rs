@@ -20,7 +20,8 @@ pub(in crate::pretool) fn serves(
     };
     enabled(guard_home.map(std::path::Path::new), harness)
         && payload.get(UNREACHABLE_FIELD) != Some(&serde_json::Value::Bool(true))
-        && super::super::host_eligible(harness, event, payload)
+        && (super::super::host_eligible(harness, event, payload)
+            || super::super::windows_eligible(harness, event))
         && !runtime_sink_off(std::env::var_os(RUNTIME_SINK_SWITCH).as_deref())
         && !drives_a_browser(payload)
 }

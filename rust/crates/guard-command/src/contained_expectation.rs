@@ -60,13 +60,20 @@ pub fn workspace_receipt(receipt: &Map<String, Value>) -> bool {
 }
 
 /// The execution boundary named by a live workspace receipt.
+///
+/// Windows also steps a list on the live tree, each run in its own sandbox. A
+/// list that entered unproven never runs that way: `boxed` says it runs whole
+/// on a private copy or not at all.
 pub fn workspace_chain(receipt: &Map<String, Value>) -> Option<&'static str> {
+    use crate::contained_entry::UNFINISHED_ENTRY_REASON;
     use crate::pretool::{
         CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+        ENTRY_REASON_TEXT,
     };
     workspace_receipt(receipt).then(|| match receipt.get("reason").and_then(Value::as_str) {
         Some(CONTAINED_PUBLISH_REASON) => "publish",
         Some(CONTAINED_WORKTREE_ADD_REASON) => "worktree",
+        Some(ENTRY_REASON_TEXT | UNFINISHED_ENTRY_REASON) if cfg!(windows) => "boxed",
         Some(CONTAINED_WRITTEN_SCRIPT_REASON) => "written",
         _ => "sandbox",
     })
@@ -86,7 +93,13 @@ pub fn evidence_changed(first: &Map<String, Value>, current: &Map<String, Value>
 
 /// Recheck both receipts, including the boundary around any host steps.
 pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> bool {
-    workspace_chain(first).is_some_and(|kind| workspace_chain(current) == Some(kind))
+    let (kind, now) = (workspace_chain(first), workspace_chain(current));
+    // An unfinished first check only ran out of time before it could prove the
+    // classifier's own route; the finished one here proves it, and the launch
+    // still runs under the first receipt's stricter boundary.
+    let settled = unfinished(first) && kind == Some("boxed") && now == Some("sandbox");
+    kind.is_some()
+        && (kind == now || settled)
         && !unfinished(current)
         && !evidence_changed(first, current)
 }
@@ -96,6 +109,7 @@ pub fn same_chain(current: &Map<String, Value>, first: &Map<String, Value>) -> b
 fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError> {
     use crate::pretool::{
         CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+        ENTRY_REASON_TEXT,
     };
     use sha2::{Digest, Sha256};
     let mut receipt = value.as_object().ok_or_else(invalid)?.clone();
@@ -116,6 +130,7 @@ fn projected(value: &Value) -> Result<Map<String, Value>, RestrictedPytestError>
             CONTAINED_WORKTREE_ADD_REASON,
             CONTAINED_WRITTEN_SCRIPT_REASON,
             crate::contained_entry::UNFINISHED_ENTRY_REASON,
+            ENTRY_REASON_TEXT,
         ] {
             if hash == format!("{:x}", Sha256::digest(reason.as_bytes())) {
                 receipt.insert("reason".into(), json!(reason));

@@ -12,12 +12,16 @@
 //! hook reads so the same command is reviewed instead. The note can only turn
 //! the sandbox off for a folder, never on.
 
-use sha2::{Digest, Sha256};
+use crate::contained_box_refusal::{
+    self as refusal, folder_note, recent, refused, says_too_large, written, TOO_LARGE,
+};
+#[cfg(test)]
+use crate::contained_box_refusal::{REFUSALS, REFUSAL_AGE};
 use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 /// How long a folder's answer is used.
 const ANSWER_AGE: Duration = Duration::from_secs(600);
@@ -31,13 +35,6 @@ const MAX_FOLDERS: usize = 64;
 /// The searches running at once. A folder past that keeps its review.
 /// Tests run many folders side by side, so they are not held to two.
 const MAX_SEARCHES: usize = if cfg!(test) { MAX_FOLDERS } else { 2 };
-/// How long a launch's refusal keeps a folder out of the box, and how long one
-/// over its size stands before the folder is searched again.
-const REFUSAL_AGE: Duration = Duration::from_secs(3600);
-const REFUSALS: &str = "contained-box-refused-v1";
-/// What the note holds when the folder was too large to search. Such a note
-/// stands until a search in the background finds the folder small enough.
-const TOO_LARGE: &[u8] = b"too large\n";
 
 /// A folder by its real path and the directory behind it.
 type Folder = (PathBuf, u64, u64);
@@ -267,71 +264,25 @@ fn search(
     Box::new(move || crate::restricted_pytest::workspace_fits(&workspace, home.as_deref(), bounds))
 }
 
-fn refusal_note(guard_home: &Path, workspace: &Path) -> Option<PathBuf> {
-    let (path, device, inode) = folder(workspace)?;
-    let mut digest = Sha256::new();
-    digest.update(path.as_os_str().as_encoded_bytes());
-    digest.update(device.to_le_bytes());
-    digest.update(inode.to_le_bytes());
-    Some(
-        guard_home
-            .join(REFUSALS)
-            .join(format!("{:x}", digest.finalize())),
-    )
-}
-
 /// Note that a launch refused `workspace`, so the next hook reviews instead.
 /// `false` when the note could not be written.
 pub fn record_refusal(guard_home: &Path, workspace: &Path) -> bool {
-    // A folder noted as too large is still too large after another refusal.
-    let too_large = refusal_note(guard_home, workspace).is_some_and(|note| says_too_large(&note));
-    write_note(guard_home, workspace, too_large)
+    forget_answers();
+    refusal::record(guard_home, workspace)
 }
 
 /// Note that `workspace` was too large for the launch to search. The note
 /// stands for as long as that is so, so no later command is refused for it.
 pub fn record_too_large(guard_home: &Path, workspace: &Path) -> bool {
-    write_note(guard_home, workspace, true)
+    forget_answers();
+    refusal::record_too_large(guard_home, workspace)
 }
 
-fn write_note(guard_home: &Path, workspace: &Path, too_large: bool) -> bool {
-    let Some(note) = refusal_note(guard_home, workspace) else {
-        return false;
-    };
+/// A launch has just searched for itself, so what is remembered is behind.
+fn forget_answers() {
     if let Ok(mut folders) = memory().folders.lock() {
         folders.retain(|_, slot| slot.searching);
     }
-    let text = if too_large { TOO_LARGE } else { b"refused\n" };
-    note.parent()
-        .is_some_and(|parent| std::fs::create_dir_all(parent).is_ok())
-        && std::fs::write(&note, text).is_ok()
-}
-
-fn says_too_large(note: &Path) -> bool {
-    std::fs::symlink_metadata(note)
-        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == TOO_LARGE.len() as u64)
-        && std::fs::read(note).is_ok_and(|text| text == TOO_LARGE)
-}
-
-fn written(note: &Path) -> Option<SystemTime> {
-    std::fs::symlink_metadata(note).ok()?.modified().ok()
-}
-
-/// A note dated in the future counts as recent.
-fn recent(written: SystemTime) -> bool {
-    SystemTime::now()
-        .duration_since(written)
-        .map_or(true, |age| age < REFUSAL_AGE)
-}
-
-/// Whether a launch refused `workspace` recently, or refused it for its size
-/// and no search since has found it small enough.
-pub(crate) fn refused(guard_home: Option<&Path>, workspace: &Path) -> bool {
-    guard_home
-        .and_then(|guard_home| refusal_note(guard_home, workspace))
-        .is_some_and(|note| {
-            written(&note).is_some_and(|written| recent(written) || says_too_large(&note))
-        })
 }
 
 /// Search a folder refused for its size again in the background once its note
@@ -350,8 +301,7 @@ pub(crate) fn recheck(guard_home: Option<&Path>, workspace: &Path, home: Option<
 }
 
 fn recheck_with(memory: &Arc<Memory>, guard_home: &Path, workspace: &Path, search: Search) {
-    let (Some(note), Some(folder)) = (refusal_note(guard_home, workspace), folder(workspace))
-    else {
+    let (Some(note), Some(folder)) = (folder_note(guard_home, workspace), folder(workspace)) else {
         return;
     };
     let Some(noted) = written(&note).filter(|at| !recent(*at) && says_too_large(&note)) else {

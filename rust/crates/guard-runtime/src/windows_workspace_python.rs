@@ -55,7 +55,9 @@ pub(crate) fn plan(
             } => (
                 interpreter,
                 runtime_arguments,
-                vec![script.clone()],
+                std::iter::once(script.clone())
+                    .chain(run.arguments.iter().cloned())
+                    .collect(),
                 Value::Null,
                 Map::new(),
                 Value::Null,
