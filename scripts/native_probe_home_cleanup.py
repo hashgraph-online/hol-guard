@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 HOME_RELEASE_TIMEOUT_SECONDS = 10.0
@@ -33,13 +33,21 @@ def clean_up_released_folder(
 
 
 @contextmanager
-def released_folder(*, prefix: str, parent: Path | str) -> Iterator[str]:
-    """A temporary folder for a probe that stops its daemon before it leaves."""
+def released_folder(*, prefix: str, parent: Path | str | None) -> Iterator[str]:
+    """A temporary folder for a probe that stops its daemon before it leaves.
+
+    A probe that failed keeps its own error: a file its daemon still holds must
+    not replace the reason the probe stopped.
+    """
 
     folder = tempfile.TemporaryDirectory(prefix=prefix, dir=parent)
-    with folder as temporary:
-        yield temporary
-        clean_up_released_folder(folder)
+    try:
+        yield folder.name
+    except BaseException:
+        with suppress(OSError):
+            folder.cleanup()
+        raise
+    clean_up_released_folder(folder)
 
 
 __all__ = ["HOME_RELEASE_TIMEOUT_SECONDS", "clean_up_released_folder", "released_folder"]

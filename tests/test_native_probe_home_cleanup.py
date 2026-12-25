@@ -51,3 +51,16 @@ def test_released_folder_is_gone_after_success_and_after_a_failure(tmp_path: Pat
     with pytest.raises(RuntimeError, match="probe failed"), released_folder(prefix="probe-", parent=tmp_path):
         raise RuntimeError("probe failed")
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_held_file_does_not_hide_why_the_probe_failed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def always_busy(_folder: object) -> None:
+        raise PermissionError(13, "file is in use", "guard.db")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(tempfile.TemporaryDirectory, "cleanup", always_busy)
+        with (
+            pytest.raises(RuntimeError, match="policy_not_ready"),
+            released_folder(prefix="probe-", parent=tmp_path),
+        ):
+            raise RuntimeError("policy_not_ready")
