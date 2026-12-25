@@ -93,6 +93,9 @@ def test_only_ordinary_pull_requests_use_the_linux_wheel() -> None:
     pure = names.index("Build the universal wheel")
     assert [linux.index(step) for step in built] == [pure + 1, pure + 2]
     assert names.index("Seal the native wheel") == pure + 3
+    # Building and checking the bundle both run the compiler this commit built.
+    compiler = {"HOL_GUARD_BUILD_SOURCE_COMPILER": "rust/target/release/guard-command-source"}
+    assert [linux[index]["env"] for index in (pure, pure + 1, pure + 3)] == [compiler] * 3
     wait, download = downloaded
     assert "python -m scripts.ci.wait_for_run_job dashboard-integration-wheel " in " ".join(wait["run"].split())
     assert f'--step "{built[1]["name"]}"' in wait["run"]

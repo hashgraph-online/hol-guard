@@ -1122,6 +1122,8 @@ jobs:
           retention-days: 1
           overwrite: true
       - name: Seal the native wheel
+        env:
+          HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
         run: |
           set -euo pipefail
           runtime=rust/target/release/hol-guard-runtime
