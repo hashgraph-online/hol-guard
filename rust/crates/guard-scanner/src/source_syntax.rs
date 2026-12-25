@@ -171,7 +171,9 @@ fn is_path(path: &str) -> bool {
         && plain_code(path.trim_start_matches(['{', '*', '<']))
 }
 
-/// What a match arm answers with: code, or a label of plain words.
+/// What a match arm answers with: code, or a label. Joined words count as a label
+/// only when one of them names a credential (`client_secret_basic`); any other
+/// phrase may itself be a passphrase and stays flagged.
 fn is_arm(arm: &str) -> bool {
     let arm = arm.trim();
     match crate::code_expression::leading_literal(arm.as_bytes()) {
@@ -180,12 +182,20 @@ fn is_arm(arm: &str) -> bool {
                 && text_ok(literal)
                 && literal
                     .iter()
-                    .all(|byte| byte.is_ascii_lowercase() || b"_-. ".contains(byte))
+                    .all(|byte| byte.is_ascii_lowercase() || b"_-".contains(byte))
+                && is_label(literal)
                 && !crate::code_expression::spelled_word(literal)
                 && matches!(&arm[literal.len() + 1..], "\"" | "'" | "\"," | "',")
         }
         None => no_literal_value(arm) && plain_code(arm),
     }
+}
+
+/// One word, or two or three joined words of which one names a credential.
+fn is_label(literal: &[u8]) -> bool {
+    let words = || literal.split(|byte| b"_-".contains(byte));
+    let names: [&[u8]; 6] = [b"secret", b"token", b"password", b"key", b"login", b"auth"];
+    words().count() == 1 || (words().count() <= 3 && words().any(|word| names.contains(&word)))
 }
 
 /// The literal of `&str = "…"` after a name's colon.

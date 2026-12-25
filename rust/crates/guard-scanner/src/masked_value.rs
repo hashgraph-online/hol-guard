@@ -26,24 +26,28 @@ pub(crate) fn is_masked(value: &str) -> bool {
 }
 
 /// Whether a value is the bare `***` that build logs print in place of a
-/// secret, with nothing joined to it on its line.
+/// secret, with no text of its own after it: the line ends there, or goes on
+/// with closing marks and a comment of plain words.
 pub(crate) fn is_bare_mask(value: &str, rest_of_line: &str) -> bool {
     let ending = ['"', '\'', '`', ',', ';', ')', '.'];
-    let after = rest_of_line.trim_start_matches(ending);
-    let apart = after
-        .chars()
-        .next()
-        .is_none_or(|next| next.is_whitespace() || "\\}])|&<".contains(next));
-    let next = after.trim_start();
-    let word = next.split_whitespace().next().unwrap_or_default();
-    // A value written behind the mask is still a value.
-    let given = word.len() >= 8
-        && word.bytes().any(|byte| byte.is_ascii_digit())
-        && word.bytes().any(|byte| byte.is_ascii_alphabetic());
+    let after = rest_of_line.trim_start_matches(|c: char| {
+        ending.contains(&c) || matches!(c, '}' | ']') || c.is_ascii_whitespace()
+    });
     value.trim_end_matches(ending) == "***"
-        && apart
-        && !given
-        && !next.starts_with(['"', '\'', '`', '+', '\\', '*', '.'])
+        && (after.is_empty() || (rest_of_line != after && is_plain_comment(after)))
+}
+
+/// `# hidden by the runner`: short words of letters only.
+fn is_plain_comment(text: &str) -> bool {
+    ["#", "//"]
+        .iter()
+        .find_map(|mark| text.strip_prefix(mark))
+        .is_some_and(|words| {
+            words.starts_with(' ')
+                && words
+                    .split_ascii_whitespace()
+                    .all(|word| word.len() < 16 && word.bytes().all(|b| b.is_ascii_alphabetic()))
+        })
 }
 
 #[cfg(test)]
@@ -74,6 +78,11 @@ mod tests {
             " + \"hunter2\"",
             " \\",
             "\" 'hunter2'",
+            " correcthorse",
+            " | hunter22",
+            ", hunter",
+            "# hidden",
+            "  # was hunter22",
         ] {
             assert!(!is_bare_mask("***", rest), "{rest}");
         }
