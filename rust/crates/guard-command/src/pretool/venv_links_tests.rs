@@ -143,6 +143,21 @@ fn a_box_in_another_project_does_not_ask_for_the_session_s_packages() {
 }
 
 #[test]
+fn a_folder_of_the_same_name_in_the_session_is_not_the_one_entered() {
+    let home = Beside::new("same-name");
+    home.environment("work/other", true);
+    let other = home.other();
+    let own = home.0.join("work/app/web");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("Makefile"), "check:\n\tpytest -q\n").unwrap();
+    std::fs::write(format!("{other}/web/Makefile"), "check:\n\techo done\n").unwrap();
+    let run = format!("cd {other} && cd web && make check");
+    assert!(!home.asks(&run));
+    std::fs::write(format!("{other}/web/Makefile"), "check:\n\tpytest -q\n").unwrap();
+    assert!(home.asks(&run));
+}
+
+#[test]
 fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
     let home = Beside::new("asks");
     home.environment("work/other", true);
@@ -186,7 +201,7 @@ fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
         "cd '${HOME}/work'",
     ] {
         let command = format!("cd {other} && {step} && ./run.sh");
-        let folders = entered_folders(&command, &home.0, Path::new(&other), &home.0);
+        let folders = entered_folders(&command, Path::new(&other), &home.0);
         assert!(!folders.1, "{step}");
         assert!(home.asks(&command), "{step}");
     }
@@ -200,7 +215,7 @@ fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
         let steps: String = (0..count).map(|n| format!("cd {other}/d{n} && ")).collect();
         format!("cd {other} && {steps}node --test a.test.js")
     };
-    let folders = |count| entered_folders(&enter(count), &home.0, Path::new(&other), &home.0);
+    let folders = |count| entered_folders(&enter(count), Path::new(&other), &home.0);
     let (found, all) = folders(MAX_FOLDERS - 1);
     assert_eq!((found.len(), all), (MAX_FOLDERS, true));
     assert!(!folders(MAX_FOLDERS).1);

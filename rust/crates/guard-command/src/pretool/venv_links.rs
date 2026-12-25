@@ -79,14 +79,14 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
     });
     let (folders, root) = match (other, home) {
         (Some(root), Some(home)) => {
-            let (folders, all) = entered_folders(command, cwd, &root, home);
+            let (folders, all) = entered_folders(command, &root, home);
             (all.then_some(folders), root)
         }
         // A folder of the session's own project that is not written out adds
         // nothing: the box hides what it cannot read. The others still count,
         // and too many to follow may hide a use of the environment.
         (_, Some(home)) => {
-            let (folders, _) = entered_folders(command, cwd, cwd, home);
+            let (folders, _) = entered_folders(command, cwd, home);
             ((folders.len() <= MAX_FOLDERS).then_some(folders), workspace)
         }
         _ => (Some(vec![cwd.to_path_buf()]), workspace),
@@ -100,10 +100,11 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
 /// The folders a command may start its programs from: `root` and every folder
 /// named after a `cd`, a `pushd` or a `-C`. A relative name counts from each
 /// folder before it that holds it, because parentheses, a pipe or a second
-/// `-C` decide which one the shell is in. The flag says whether these are all:
+/// `-C` decide which one the shell is in. The folder of the session is not one
+/// of them when the box starts in another project. The flag says whether these are all:
 /// not when one is not written out in full, or when they are too many to
 /// follow, and then the list holds one more than `MAX_FOLDERS`.
-fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> (Vec<PathBuf>, bool) {
+fn entered_folders(command: &str, root: &Path, home: &Path) -> (Vec<PathBuf>, bool) {
     let mut folders = vec![root.to_path_buf()];
     let filled = at_home(command, home);
     let mut all = filled.is_some();
@@ -130,8 +131,8 @@ fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> (Vec<
         let named: Vec<PathBuf> = match word.strip_prefix('~').filter(|_| tilde) {
             Some(below) => vec![home.join(below.trim_start_matches('/'))],
             None if word.starts_with('/') => vec![PathBuf::from(word)],
-            None => std::iter::once(cwd)
-                .chain(folders.iter().map(PathBuf::as_path))
+            None => folders
+                .iter()
                 .map(|place| place.join(word))
                 .filter(|folder| folder.is_dir())
                 .collect(),
