@@ -156,7 +156,7 @@ fn closes_last(text: &str) -> bool {
 /// last word of each command, so it never does, and zsh ties `path`, `fpath`
 /// and `cdpath` to the search paths, so writing one changes which programs the
 /// rest of the body runs.
-pub(super) fn kept_name(ident: &str) -> bool {
+pub(in crate::pretool) fn kept_name(ident: &str) -> bool {
     let mut chars = ident.chars();
     chars
         .next()

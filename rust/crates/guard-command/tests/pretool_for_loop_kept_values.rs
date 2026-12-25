@@ -89,3 +89,63 @@ fn a_kept_value_that_steers_a_step_keeps_its_stop() {
         assert!(!action.starts_with("allow "), "{command}: {action}");
     }
 }
+
+#[test]
+fn a_loop_reads_what_an_earlier_step_kept() {
+    let (_root, home) = home();
+    for command in [
+        r#"b=$(git rev-parse HEAD); for f in README.md src/a.md; do git log -1 --oneline $b -- $f; done"#,
+        r#"b=$(git rev-parse HEAD); for f in README.md src/a.md; do echo "$b $f"; done; git status --short"#,
+        r#"sha=$(gh pr view 9 --json headRefOid --jq .headRefOid); for p in 1 2; do gh api "repos/example-org/app/commits/$sha/check-runs?page=$p" --jq .total_count; done"#,
+        "a=$(git rev-parse HEAD)\nb=\"$(git branch --show-current)\"\nfor f in README.md src/a.md; do echo \"$a $b $f\"; done",
+        r#"b=$(git rev-parse HEAD); for r in main dev; do git log -1 $r; done; for f in README.md src/a.md; do echo "$b $f"; done"#,
+        "for n in 1 2; do h=$(git rev-parse HEAD~$n); echo $h; done",
+        r#"for n in 1 2; do echo "$n $(git log -1 --format=%h HEAD~$n)"; done"#,
+    ] {
+        let action = action(&home, command);
+        assert!(action.starts_with("allow "), "{command}: {action}");
+    }
+}
+
+#[test]
+fn an_earlier_kept_value_that_steers_the_loop_keeps_its_stop() {
+    let (_root, home) = home();
+    for command in [
+        "b=$(cat names.txt); for f in a b; do $b $f; done",
+        "b=$(cat names.txt); for f in a b; do bash -c \"$b $f\"; done",
+        "b=$(cat names.txt); for f in a b; do node $b $f; done",
+        "b=$(cat names.txt); for f in a b; do rm -rf \"$b/$f\"; done",
+        "b=$(cat names.txt); for f in a b; do git branch -D $b; echo $f; done",
+        "b=$(cat names.txt); for f in a b; do git -c core.pager=\"$b\" log -1 $f; done",
+        "b=$(cat ~/.ssh/id_rsa); for f in a b; do echo \"$b $f\"; done",
+        "b=$(git push origin main); for f in a b; do echo \"$b $f\"; done",
+        "b=$(git rev-parse HEAD) & for f in a b; do git push origin $b:$f; done",
+        "PATH=$(cat names.txt); for f in a b; do git show $f; done",
+        "for n in 1 2; do echo \"$n $(cat ~/.ssh/id$n)\"; done",
+    ] {
+        let action = action(&home, command);
+        assert!(!action.starts_with("allow "), "{command}: {action}");
+    }
+}
+
+#[test]
+fn a_parenthesis_in_a_quoted_filter_is_no_group_beside_a_kept_value() {
+    let (_root, home) = home();
+    for command in [
+        r#"gh api "repos/example-org/app/commits/$(git rev-parse HEAD)/status" --jq '(.state)'; g=$(git rev-parse HEAD); echo $g"#,
+        r#"echo "at $(git rev-parse HEAD)"; g=$(git rev-parse HEAD); gh api repos/example-org/app/pulls --jq '.[] | select(.a) | "\(.b)"'; echo "$g""#,
+        r#"gh api repos/example-org/app/pulls --jq '.[] | select(.name | IN("a","b","c","d","e","f","g","h","i","j","k","l","m","n","o","p","q","r")) | .id'"#,
+        r#"gh api repos/example-org/app/pulls --jq '.[(1 - 1):2]'"#,
+    ] {
+        let action = action(&home, command);
+        assert!(action.starts_with("allow "), "{command}: {action}");
+    }
+    for command in [
+        r#"echo "at $(git rev-parse HEAD)"; g=$(git rev-parse HEAD); echo() { rm -rf src; }; echo $g"#,
+        r#"echo "at $(git rev-parse HEAD)"; g=$(git rev-parse HEAD); g=(a b); $g"#,
+        r#"echo "at $(git rev-parse HEAD)"; g=$(cat names.txt); git() { ./rig; }; git show "$g""#,
+    ] {
+        let action = action(&home, command);
+        assert!(!action.starts_with("allow "), "{command}: {action}");
+    }
+}
