@@ -30,8 +30,7 @@ def _read_event(response: http.client.HTTPResponse, limit: int) -> bytes:
         if not line or limit < 0 or not line.endswith(b"\n"):
             break
         line = line.removesuffix(b"\n").removesuffix(b"\r")
-        line.decode("utf-8")
-        if b"\r" in line:
+        if "\r" in line.decode("utf-8"):
             break
         if not line:
             if data:

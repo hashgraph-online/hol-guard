@@ -89,6 +89,8 @@ SUITES: dict[str, tuple[Target, ...]] = {
                 ),
                 # Workspace box: one copy for the whole list, one copy-back, undo.
                 ("windows_box", "--nocapture"),
+                # A hook program that is missing, damaged or stopped still stops the call.
+                ("claude_hook_fail_closed", "--nocapture"),
             ),
         ),
     ),

@@ -24,7 +24,7 @@
 //! capability only records findings, its answers are also compared with Guard's own decision
 //! (`provider_integration_compared`, BPN-T100).
 //!
-//! Queueing and recording wait at most [`QUEUE_BUSY_WAIT`] together for the store. What cannot be
+//! Queueing and recording wait at most [`records::QUEUE_BUSY_WAIT`] together for the store. What cannot be
 //! written is dropped and never changes the decision.
 
 use guard_command::effect_decision::GuardAction;
@@ -54,9 +54,6 @@ use crate::provider_integration_store::{provider_connection, signals_for_subject
 use crate::provider_noise_session::NoiseCall;
 pub(crate) use records::AfterFloor;
 use records::Records;
-
-/// The longest the decision path waits for the store to queue a lookup request.
-pub(crate) const QUEUE_BUSY_WAIT: Duration = Duration::from_millis(25);
 
 pub(crate) const PROVIDER_REVIEW_SOURCE: &str = "provider-integration-review";
 pub(crate) const PROVIDER_BLOCK_SOURCE: &str = "provider-integration-block";

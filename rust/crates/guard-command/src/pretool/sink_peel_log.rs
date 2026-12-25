@@ -197,6 +197,8 @@ pub(in crate::pretool) fn log_target(_spelled: &str) -> Option<PathBuf> {
 /// the root of the workspace or of the sibling repository it names, where
 /// the sink asks about the core again on its own. A directory below a root
 /// runs the text whole in the workspace sandbox, which cannot open the file.
+/// The sink reads the command from the workspace with its links resolved, so
+/// it is read from there here as well.
 pub(in crate::pretool) fn sink_writes(
     command: &str,
     context: crate::pretool::PathContext<'_>,
@@ -204,8 +206,19 @@ pub(in crate::pretool) fn sink_writes(
     let Some(workspace) = context.cwd else {
         return false;
     };
-    let plan =
-        crate::pretool::contained_wrapper_plan(command, workspace, None, context.home_dir, None);
+    let Ok(inside) = std::fs::canonicalize(workspace) else {
+        return false;
+    };
+    let Some(resolved_workspace) = inside.to_str() else {
+        return false;
+    };
+    let plan = crate::pretool::contained_wrapper_plan(
+        command,
+        resolved_workspace,
+        None,
+        context.home_dir,
+        None,
+    );
     if plan.refusal.is_some() || plan.worktree_add.is_some() {
         return false;
     }
@@ -219,10 +232,7 @@ pub(in crate::pretool) fn sink_writes(
     {
         return false;
     }
-    let (Ok(inside), Ok(resolved)) = (
-        std::fs::canonicalize(workspace),
-        std::fs::canonicalize(&peeled.directory),
-    ) else {
+    let Ok(resolved) = std::fs::canonicalize(&peeled.directory) else {
         return false;
     };
     let root = if resolved.starts_with(&inside) && plan.nested_project.is_none() {

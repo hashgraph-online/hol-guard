@@ -29,6 +29,9 @@ use rewrite::{remove_output_redirect, same_command_aside_from_descriptor_spacing
 #[path = "redirect_stdin.rs"]
 mod stdin;
 pub(super) use stdin::{heredoc_records_commit_message, heredoc_segment, skip_bodies};
+#[cfg(any(windows, target_os = "macos"))]
+#[path = "redirect_private_temporary.rs"]
+mod redirect_private_temporary;
 #[path = "redirect_targets.rs"]
 mod targets;
 

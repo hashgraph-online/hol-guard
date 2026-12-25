@@ -143,7 +143,7 @@ fn a_windows_browser_answers_on_the_pipe_and_opens_no_port() {
     let environment: BTreeMap<String, String> = std::env::vars().collect();
     let edge = ["ProgramFiles(x86)", "ProgramFiles"]
         .iter()
-        .filter_map(|name| std::env::var_os(name))
+        .filter_map(std::env::var_os)
         .map(|folder| Path::new(&folder).join("Microsoft/Edge/Application/msedge.exe"));
     let browser = installed_chrome(&environment)
         .into_iter()
