@@ -1,7 +1,6 @@
 //! The daemon lifecycle journal (`<guard home>/daemon-lifecycle/`): one small
 //! private JSON file per event, read back by `load_events` without opening
-//! Guard SQLite. Writing is best effort, as it was for the daemon.
-//!
+//! Guard SQLite. Writing is best effort.
 //! Every hook that cannot reach the daemon asks for recovery, so recovery
 //! events keep their own short ring (`*.recovery.json`). They no longer push
 //! the daemon's own start, exit and retirement history out of the journal.
@@ -29,8 +28,7 @@ const MAX_PREDECESSOR_SCAN: usize = 256;
 const MAX_LOCATION_BYTES: usize = 96;
 
 /// Records that give a daemon's run a known end. `death_observed` is
-/// written when a launcher finds the published daemon gone; it names no
-/// cause, but the exit is already on record.
+/// written when a launcher finds the daemon gone, without a cause.
 pub(crate) const TERMINAL_EVENTS: [&str; 6] = [
     "death_observed",
     "exiting",

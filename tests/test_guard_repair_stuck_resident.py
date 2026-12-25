@@ -60,6 +60,18 @@ def test_a_stuck_resident_is_stopped_and_reported_restarted(
     assert calls == [("resident-recover", "--state-dir", str(guard_home / "native-runtime"))]
 
 
+def test_a_resident_nothing_replaced_fails_the_daemon_step(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    guard_home = _guard_home(tmp_path)
+    answer = {"state": "unresponsive", "stopped": True, "start_error": "native_resident_start_timeout"}
+    _runtime(monkeypatch, tmp_path, answer)
+
+    result = repair_engine._daemon_result(guard_home, home_dir=tmp_path, dry_run=False)
+
+    assert result["error_type"] == "StuckResidentNotStoppedError"
+    assert "native_resident_start_timeout" in str(result["error_message"])
+    assert "runtime_status" not in result
+
+
 def test_a_dry_run_reports_a_stuck_resident_without_stopping_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

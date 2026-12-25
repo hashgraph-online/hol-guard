@@ -237,31 +237,32 @@ fn recover_stops_a_resident_whose_evaluation_worker_is_stuck() {
     assert!(stuck["stuck_workers"].as_u64().unwrap() >= 1, "{stuck}");
     assert_eq!(stuck["stopped"], false, "a dry run must not stop it");
 
+    // The hold would keep the replacement from answering too, so release it as
+    // soon as the stuck resident is gone. An ownerless resident retires on its
+    // own about a second after its last lease goes; the prewarm holds one
+    // throughout, as a live session would, so only the stop can end this one.
+    let (marker, stopped) = (home.hold_marker(), before.clone());
+    let release = std::thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while stopped.iter().any(|pid| alive(*pid)) {
+            assert!(Instant::now() < deadline, "the stuck resident kept running");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        fs::remove_file(marker).unwrap();
+    });
     let recovery = home.recover(false);
+    release.join().unwrap();
     drop(held);
     assert_eq!(recovery["state"], "stuck", "{recovery}");
     assert_eq!(recovery["stopped"], true, "{recovery}");
     assert!(recovery.get("stop_error").is_none(), "{recovery}");
+    assert!(recovery.get("start_error").is_none(), "{recovery}");
 
-    let deadline = Instant::now() + Duration::from_secs(10);
-    // An ownerless resident retires on its own about a second after its last
-    // lease goes, so a stop that did nothing would still pass a later check.
-    while before.iter().any(|pid| alive(*pid)) {
-        assert!(Instant::now() < deadline, "the stuck resident kept running");
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    // The held client can start a replacement before it is dropped and send its
-    // request again, which the marker would hold there too. The stopped resident
-    // is already gone, so release the hold and let any replacement finish.
-    fs::remove_file(home.hold_marker()).unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
     while home.recover(true)["state"] == "stuck" {
         assert!(Instant::now() < deadline, "a stuck resident is still there");
         std::thread::sleep(Duration::from_millis(50));
     }
-    // The prewarm's client lease stayed held throughout, as a live session's
-    // would, so the resident went because recover stopped it, not because it
-    // ran out of clients.
     drop(prewarm);
 
     let prewarm = home.start();
@@ -339,6 +340,9 @@ fn a_frozen_resident_is_replaced(freeze_supervisor: bool) {
     assert_eq!(recovery["state"], "unresponsive", "{recovery}");
     assert_eq!(recovery["stopped"], true, "{recovery}");
     assert!(recovery.get("stop_error").is_none(), "{recovery}");
+    assert!(recovery.get("start_error").is_none(), "{recovery}");
+    let replacement = published_pids(&home.state());
+    assert!(!replacement.contains(&resident), "{replacement:?}");
     // The prewarm started the supervisor and does not collect its exit.
     drop(prewarm);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -435,10 +439,18 @@ fn a_running_daemon_replaces_a_frozen_resident_by_itself() {
         assert!(Instant::now() < deadline, "the frozen resident was left");
         std::thread::sleep(Duration::from_millis(250));
     }
+    // The daemon writes this once it has seen the replacement answer.
+    let path = home.dir.path().join(".hol-guard/logs/daemon.log");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let log = fs::read_to_string(&path).unwrap_or_default();
+        if log.contains("resident_replaced") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "not journaled: {log}");
+        std::thread::sleep(Duration::from_millis(250));
+    }
     home.wait_for("serving", Duration::from_secs(30));
     assert!(!published_pids(&home.state()).contains(&resident));
-    let log = home.dir.path().join(".hol-guard/logs/daemon.log");
-    let log = fs::read_to_string(log).unwrap();
-    assert!(log.contains("resident_replaced"), "{log}");
     drop((daemon, stdin));
 }

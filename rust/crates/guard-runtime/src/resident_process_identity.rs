@@ -61,7 +61,6 @@ pub(crate) fn process_parent_id(process_id: u32) -> Option<u32> {
 
 /// The first argument a running process was started with, which names the mode
 /// a runtime process runs in.
-#[cfg(unix)]
 pub(crate) fn process_mode(process_id: u32) -> Option<String> {
     let pid = Pid::from_u32(process_id);
     let mut system = System::new();
