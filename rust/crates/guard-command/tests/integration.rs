@@ -554,6 +554,9 @@ pub mod sfrs_conformance;
 pub mod supply_chain_bundle_loading;
 pub mod supply_chain_bundle_offline_decisions;
 pub mod supply_chain_bundle_producer_vector;
+/// Shared by the Windows workspace sandbox tests above.
+#[cfg(windows)]
+mod windows_chains;
 pub mod workspace_sandbox_tool_path;
 pub mod workspace_write_boundaries;
 

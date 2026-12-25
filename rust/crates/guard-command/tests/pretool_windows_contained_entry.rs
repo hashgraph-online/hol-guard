@@ -4,9 +4,7 @@
 //! on a private copy once the harness's switch is on. Everything Guard holds
 //! for harm, and every text the step reader cannot read, keeps its review.
 
-#[path = "windows_chains/mod.rs"]
-mod windows_chains;
-
+use crate::windows_chains::*;
 use guard_command::pretool::windows_container::answering;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use guard_command::{contained_box_refusal, contained_entry};
@@ -14,7 +12,6 @@ use guard_contracts::PreToolResultV1;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use windows_chains::*;
 
 const HARNESS: &str = "claude-code";
 const RUN: &str = "node node_modules/jest/bin/jest.js";
