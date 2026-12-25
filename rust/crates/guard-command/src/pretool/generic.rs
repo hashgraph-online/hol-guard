@@ -544,7 +544,14 @@ fn evaluate_as_written(
                 omp_bash_session_run_review(harness, event)
             });
     }
-    named_evaluation_failure(result, payload)
+    let mut result = named_evaluation_failure(result, payload);
+    // The reading that would have settled an unmatched text can be the one
+    // that ran out of time.
+    crate::native_command_controls::explain_expired_block(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+    );
+    result
 }
 
 /// The verdict for a call run in the directory `context` names.

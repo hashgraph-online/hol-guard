@@ -200,16 +200,16 @@ def build_fixture(root: Path) -> BenignFixture:
     _write(worktree / "tools" / "report.py", "import sys\nprint('since', sys.argv[2])\n")
     # A static page a session loads in a headless browser to check what it renders.
     _write(worktree / "site" / "index.html", "<title>Widgets</title>\n<h1>Widgets 2.0</h1>\n")
+    _write(worktree / "site" / "index-v2.html", "<title>Widgets</title>\n<h1>Widgets 2.1</h1>\n")
     # Reply drafted for a PR review conversation, posted with `gh pr comment --body-file`.
     _write(worktree / ".tmp" / "body.md", "Fixed in the latest push; the parser now rejects empty input.\n")
     # The application database a session opens with `sqlite3` to read its tables.
     _application_database(worktree / ".tmp" / "app.db")
     # Worktree package borrowing the canonical checkout's installed node_modules through a symlink.
     _node_toolchain(parent / "dashboard")
-    # A second checkout beside the session whose dependencies pnpm installed.
-    # Resolving the launcher the package manager linked is how an agent finds
-    # which binary that project runs, and the shim is a link into the hidden
-    # content store below its `node_modules`.
+    # A second checkout beside the session whose dependencies pnpm installed. An agent resolves the
+    # launcher the package manager linked to find which binary that project runs, and the shim is a
+    # link into the hidden content store below its `node_modules`.
     _pnpm_store_package(home / "codegen-app", "codegen-kit", "2.1.0")
     _write(worktree / "dashboard" / "package.json", (parent / "dashboard" / "package.json").read_text())
     # pnpm's workspace root: `pnpm -w run build` runs the root package's script

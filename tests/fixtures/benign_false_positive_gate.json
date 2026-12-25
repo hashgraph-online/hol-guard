@@ -59134,6 +59134,40 @@
       "expect": "allow"
     },
     {
+      "id": "browser-headless-title-awk-loop-over-a-name-holding-dash-v",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for page in site/index-v2.html; do ${HOME}/.local/bin/chromium --headless --dump-dom \"file://$PWD/$page\" | awk -F'[<>]' '/<title>/{print page \": \" $3; exit}' page=\"$page\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-browser-headless-title-awk-loop-beside-a-test-of-an-element",
+      "fix_area": "browser",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "for page in site/index-v2.html; do test -v 'n[$(rm -rf ~/Documents)]'; ${HOME}/.local/bin/chromium --headless --dump-dom \"file://$PWD/$page\" | awk -F'[<>]' '/<title>/{print page \": \" $3; exit}' page=\"$page\"; done"
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "browser-headless-home-launcher-heredoc-mkdir-loop",
       "fix_area": "browser",
       "harnesses": [
