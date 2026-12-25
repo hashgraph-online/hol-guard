@@ -16,9 +16,10 @@ use std::borrow::Cow;
 /// so the rest of the list is read from there: the `cd` itself stays in the
 /// text. `allowed` still answers for each lookup, in the folder it runs in.
 /// The folder can go away before the shell enters it, and a step that is not
-/// joined to the `cd` by `&&` then runs where the shell already was. Such a
-/// list counts only when `stays` also allows it as a command of its own with
-/// that directory written in.
+/// joined to the `cd` by `&&` then runs where the shell already was, without
+/// any name a skipped step would have set. Such a list counts only when
+/// `stays` also allows those steps as a command of their own with that
+/// directory written in.
 pub(in crate::pretool::generic::chain_literals) fn written_in(
     command: &str,
     cwd: &str,
@@ -34,10 +35,11 @@ pub(in crate::pretool::generic::chain_literals) fn written_in(
                 || allowed(&format!("cd {folder} && {body}"))
         };
         let placed = project(rest, &folder, there)?;
-        if outlives_a_failed_cd(before, rest)
-            && !project(rest, cwd, &allowed).is_some_and(|stayed| stays(stayed.trim()))
-        {
-            return None;
+        if let Some(left) = left_by_a_failed_cd(before, rest) {
+            let stayed = project(left, cwd, &allowed);
+            if !stays(stayed.as_deref().unwrap_or(left).trim()) {
+                return None;
+            }
         }
         return Some(format!("{before}{placed}"));
     }
@@ -46,14 +48,30 @@ pub(in crate::pretool::generic::chain_literals) fn written_in(
         .flatten()
 }
 
-/// Whether a step of `rest` can run although the `cd` in `before` failed.
+/// The steps of `rest` that run although the `cd` in `before` failed, or
+/// `None` when every step waits for it.
 ///
-/// Only `&&` and `|` carry the failure to every later step. A separator that
-/// is quoted counts as well, which only asks for the second proof.
-fn outlives_a_failed_cd(before: &str, rest: &str) -> bool {
-    !before.ends_with("&&")
-        || rest.contains("||")
-        || rest.replace("&&", "").contains([';', '&', '\n'])
+/// `&&` and `|` carry the failure on, so after `cd <dir> &&` the shell skips
+/// to the first separator of another kind. A separator that is quoted counts
+/// as well: what follows it does not read as a command and is not allowed.
+fn left_by_a_failed_cd<'a>(before: &str, rest: &'a str) -> Option<&'a str> {
+    if !before.ends_with("&&") {
+        return Some(rest);
+    }
+    let bytes = rest.as_bytes();
+    let mut at = 0;
+    while at < bytes.len() {
+        let next = bytes.get(at + 1);
+        at += match bytes[at] {
+            b'&' if next == Some(&b'&') => 2,
+            b'|' if next == Some(&b'|') => return Some(&rest[at + 2..]),
+            // `2>&1`, `<&3` and `&>file` are redirects.
+            b'&' if next == Some(&b'>') || at > 0 && matches!(bytes[at - 1], b'>' | b'<') => 1,
+            b';' | b'\n' | b'&' => return Some(&rest[at + 1..]),
+            _ => 1,
+        };
+    }
+    None
 }
 
 /// Whether a lookup of the directory, or of its worktree's root, is a value

@@ -116,10 +116,9 @@ fn a_list_that_outlives_a_failed_cd_is_proved_where_it_started_too() {
         ("&& R=$(pwd) && ls $R", true),
         ("&& R=$(pwd) && ls $R | head", true),
         ("; R=$(pwd); ls $R", false),
-        ("&& R=$(pwd); ls $R", false),
-        ("&& R=$(pwd) && ls $R || ls", false),
-        ("&& R=$(pwd) && ls $R & ls", false),
         ("\nR=$(pwd)\nls $R", false),
+        ("&& R=$(pwd) && ls $R 2>&1 | head", true),
+        ("&& R=$(pwd) && ls $R; ls \"$(pwd)\"", false),
     ] {
         let command = format!("cd {docs} {joined}");
         assert_eq!(
@@ -127,6 +126,37 @@ fn a_list_that_outlives_a_failed_cd_is_proved_where_it_started_too() {
             followed,
             "{command}"
         );
+    }
+}
+
+/// A failed `cd` skips the assignment joined to it, so what runs next is
+/// asked about without the folder that name would have held.
+#[test]
+fn a_name_a_failed_cd_never_sets_is_not_written_in() {
+    let root = tempfile::tempdir().unwrap();
+    let app = folder(&root, "app");
+    let docs = folder(&root, "docs");
+    for (joined, left) in [
+        ("&& R=$(pwd); ls $R", "ls $R"),
+        ("&& R=$(pwd) && ls $R\ncat $R/a", "cat $R/a"),
+        ("&& R=$(pwd) && ls $R || rm $R/a", "rm $R/a"),
+        ("&& R=$(pwd) && ls $R 2>&1; ls $R/b", "ls $R/b"),
+        ("&& R=$(pwd) && echo 'a; b $R'", "b $R'"),
+    ] {
+        let command = format!("cd {docs} {joined}");
+        let asked = std::cell::RefCell::new(Vec::new());
+        let answered = super::written_in(
+            &command,
+            &app,
+            None,
+            |_| true,
+            |list| {
+                asked.borrow_mut().push(list.to_owned());
+                false
+            },
+        );
+        assert_eq!(answered, None, "{command}");
+        assert_eq!(asked.into_inner(), [left], "{command}");
     }
 }
 

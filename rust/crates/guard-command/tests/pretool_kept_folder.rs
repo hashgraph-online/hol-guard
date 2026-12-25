@@ -122,6 +122,8 @@ fn a_kept_folder_that_is_run_changed_or_replaced_keeps_its_stop() {
         format!("cd {project}; R=$(pwd); git -C $R clean -fdx"),
         format!("cd {project}; export GIT_DIR=$(pwd)/x; git log -1"),
         format!("cd {project}/none; R=$(pwd); git -C $R log -1"),
+        // The name is unset, or inherited, when the `cd` fails.
+        format!("cd {project} && R=$(pwd); cat $R/README.md"),
     ] {
         let action = action(&home, &command);
         assert!(!action.starts_with("allow "), "{command}: {action}");
