@@ -52,6 +52,7 @@ fn run_with(
         build: None,
         stage_executable: false,
         staged_environment: None,
+        python: None,
         git_metadata: None,
         winsock,
         node_preload: None,

@@ -1241,6 +1241,7 @@
       "src/pretool/windows_escaped_paths.rs",
       "src/pretool/windows_host_steps.rs",
       "src/pretool/windows_pytest_base.rs",
+      "src/pretool/windows_user_python.rs",
       "src/pretool/windows_workspace.rs",
       "src/pretool/windows_workspace_admitted.rs",
       "src/pretool/windows_workspace_cargo.rs",

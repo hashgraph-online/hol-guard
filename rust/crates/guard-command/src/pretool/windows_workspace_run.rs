@@ -342,7 +342,7 @@ fn program<'a>(
     if !first.contains(['/', '\\']) {
         return None;
     }
-    if let Some(launcher) = pytest_launcher(first, current, root) {
+    if let Some(launcher) = pytest_launcher(first, current, root, home) {
         return Some((
             Program::Pytest {
                 launcher,
@@ -367,10 +367,11 @@ const ENVIRONMENT_BINARIES: &[&str] = &["bin", "Scripts"];
 
 /// The launcher a `<environment>/<bin|Scripts>/pytest` word names, when it is
 /// a plain relative path to a file inside `root` whose folder belongs to a
-/// virtual environment (`pyvenv.cfg` beside it). Which interpreter that
-/// environment runs, and whether the profile can contain it, is decided by the
-/// sink's pytest planner, as for the same command on its own.
-fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
+/// virtual environment (`pyvenv.cfg` beside it). One whose base Python is on
+/// this machine and could not start in the sandbox keeps its review. Anything
+/// else about that interpreter is decided by the sink's pytest planner, as for
+/// the same command on its own.
+fn pytest_launcher(first: &str, current: &Path, root: &Path, home: Option<&str>) -> Option<String> {
     let name = first.rsplit('/').next()?;
     if !PYTEST_LAUNCHERS
         .iter()
@@ -396,7 +397,12 @@ fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
         && within(environment, root)
         && python_resolved(environment, environment.to_path_buf())
             != python_resolved(root, root.to_path_buf())
-        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file()))
+        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file())
+        && !super::super::windows_pytest_base::records_refused_base(
+            environment,
+            root,
+            home.map(Path::new),
+        ))
     .then(|| first.to_owned())
 }
 

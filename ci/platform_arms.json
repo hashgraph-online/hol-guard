@@ -244,7 +244,7 @@
   },
   {
    "verdict": "windows-unsupported",
-   "note": "Off Unix the hook does not ask whether the sandbox would start the runtime on `PATH`, because that question is answered by the planner built only on macOS and Linux. Nothing is allowed by it: the Windows launcher (`windows_readonly::trusted_executable`) checks the program itself and refuses one outside the trusted install roots before it starts. The route is what it was before this check existed, so such a run on Windows still ends in that refusal instead of a review.",
+   "note": "Off Unix the hook does not ask whether the sandbox would start the runtime on `PATH`, because that question is answered by the planner built only on macOS and Linux. Nothing is allowed by it: the Windows launcher (`windows_readonly_python::interpreter`) checks the program itself and refuses one that is neither under the trusted install roots nor a complete per-user installation before it starts. The route is what it was before this check existed, so such a run on Windows still ends in that refusal instead of a review.",
    "file": "rust/crates/guard-command/src/pretool/contained_workspace_root.rs",
    "item": "fn runtime_refused( _reason: Option<&str>, _command: Option<&str>, _cwd: Option<&str>, _home_dir: Option<&str>, ) -> bool",
    "cfg": "not(unix)",

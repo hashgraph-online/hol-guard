@@ -341,6 +341,7 @@ pub(super) fn launch(
         workspace_writes: true,
         python_path: None,
         go: None,
+        python: None,
         cargo: Some(CargoLaunch {
             sysroot,
             program: relative.to_path_buf(),
