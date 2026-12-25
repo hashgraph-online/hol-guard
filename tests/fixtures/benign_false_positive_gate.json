@@ -122619,7 +122619,7 @@
       ],
       "tool": "shell",
       "tool_input": {
-        "command": "rg --no-ignore kept docs && mv test_calc.py spare.py && cat spare.py"
+        "command": "rg --no-ignore kept docs; mv test_calc.py spare.py && cat spare.py"
       },
       "cwd": "worktree",
       "expect": "allow",
