@@ -202,7 +202,7 @@ fn findings(
     parsed(command).map(|model| super::assess(&model, context))
 }
 
-fn parsed(command: &str) -> Option<crate::CanonicalCommandV1> {
+pub(in crate::pretool) fn parsed(command: &str) -> Option<crate::CanonicalCommandV1> {
     crate::parse_command(&crate::CommandModelRequestV1 {
         command: command.to_owned(),
         dialect: "posix".to_owned(),

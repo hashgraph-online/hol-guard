@@ -44,6 +44,9 @@ pub(super) fn contained(
     let root = crate::contained_box_fit::launch_root(command, &session, home)?;
     let rest = entry::launch_folder::without_entering(command, &root, Some(home))?;
     let (projected, _, named, _) = super::project_scan(command, Some(&root))?;
+    if !named.written.is_empty() && prints_stored_files(&projected) {
+        return None;
+    }
     entry::raw_shape(command, &root, Some(home))?;
     let inside = PathContext {
         cwd: Some(root.to_str()?),
@@ -95,6 +98,26 @@ pub(super) fn contained(
     }
     workspace_contained::mark_contained(&mut whole);
     Some(whole)
+}
+
+/// Whether `projected` has Git print a stored version of a file, also from a
+/// nested shell. Saved in the project it enters, that version takes the place
+/// of a file nobody in this session has read, so the review stays.
+fn prints_stored_files(projected: &str) -> bool {
+    let Some(model) = fed::parsed(projected) else {
+        return true;
+    };
+    model.segments.iter().any(|segment| {
+        let (mut git, mut prints) = (false, false);
+        let words = segment.executable.iter().chain(&segment.arguments);
+        for word in words
+            .flat_map(|text| text.split(|c: char| !(c.is_ascii_alphanumeric() || "-_".contains(c))))
+        {
+            git |= word == "git";
+            prints |= matches!(word, "show" | "cat-file");
+        }
+        git && prints
+    })
 }
 
 #[cfg(test)]

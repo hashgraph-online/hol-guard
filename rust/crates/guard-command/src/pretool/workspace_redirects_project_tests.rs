@@ -195,6 +195,36 @@ fn a_save_that_is_reviewed_in_its_own_project_is_reviewed_after_the_cd() {
 }
 
 #[test]
+fn a_stored_file_version_saved_in_the_entered_project_keeps_its_review() {
+    let home = home("stored");
+    let on = guard_home("redirect-project-stored", &["omp"]);
+    let held = [
+        "cd OTHER && git show HEAD:notes.md > saved.md",
+        "cd OTHER && git show HEAD:notes.md | head -5 > saved.md",
+        "cd OTHER && git --no-pager show HEAD:notes.md > saved.md",
+        "cd OTHER && git cat-file -p HEAD:notes.md > saved.md",
+        "cd OTHER && bash -c 'git show HEAD:notes.md' > saved.md",
+        "cd OTHER && ls > names.txt && git show HEAD:notes.md > saved.md",
+    ];
+    for command in commands(&held, &home) {
+        assert_ne!(decide(&command, &home, &on), CONTAINED, "{command}");
+    }
+    for command in commands(
+        &[
+            "cd OTHER && ls > names.txt",
+            "cd OTHER && echo show > a.txt",
+        ],
+        &home,
+    ) {
+        assert_eq!(
+            decide(&command, &home, &on) == CONTAINED,
+            host(),
+            "{command}"
+        );
+    }
+}
+
+#[test]
 fn a_write_that_leaves_the_entered_project_keeps_its_review() {
     let home = home("held");
     let on = guard_home("redirect-project-held", &["omp"]);
