@@ -5,8 +5,7 @@
 //! depend on that spelling: the direct build sink parses the program name the
 //! same way, and a package script keeps the review prompt either way.
 
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
+use crate::plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use guard_contracts::PreToolResultV1;
 use serde_json::json;

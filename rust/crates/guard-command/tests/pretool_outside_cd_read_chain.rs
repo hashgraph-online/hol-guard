@@ -2,9 +2,8 @@
 //! the session's folder, for example
 //! `cd <sibling>/tool; cd .. && git status --short`.
 
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
 use crate::git_helper_fixture as fixture;
+use crate::plain_paths;
 use fixture::FixtureCleanup;
 use serde_json::json;
 use std::path::{Path, PathBuf};

@@ -5,8 +5,7 @@
 //! a "folder" that holds the home directory, proves nothing and keeps its
 //! review.
 
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
+use crate::plain_paths;
 use std::path::{Path, PathBuf};
 
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;

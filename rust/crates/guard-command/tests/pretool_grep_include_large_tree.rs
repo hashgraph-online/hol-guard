@@ -2,8 +2,7 @@
 //! few thousand generated files and a gitignored secrets file beside the
 //! notes being searched.
 
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
+use crate::plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
 

@@ -1,7 +1,6 @@
 //! Grok's folder search and folder listing under the names Grok's hook sends:
 //! `grep` and `list_dir`, lower case, with camel-case copies of each field.
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
+use crate::plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};

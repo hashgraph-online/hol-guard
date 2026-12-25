@@ -3,8 +3,7 @@
 //! searches and Git inspection that name a child or sibling repository by its
 //! absolute or `~` path are ordinary work and must not ask for review, while
 //! hidden, linked-away, sensitive and helper-configured targets still do.
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
+use crate::plain_paths;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 

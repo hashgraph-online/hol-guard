@@ -3,8 +3,7 @@
 //! check alone, so it does not depend on a workspace sandbox to run the `cat`,
 //! which Windows does not have.
 
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
+use crate::plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
 use std::path::{Path, PathBuf};

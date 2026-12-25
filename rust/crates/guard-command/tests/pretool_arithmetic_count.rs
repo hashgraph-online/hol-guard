@@ -4,8 +4,7 @@
 //! command was hidden and the whole command reached an evaluation failure:
 //! a block with no approval to give. The same count kept in a variable first
 //! was already allowed.
-#[path = "support/plain_paths.rs"]
-mod plain_paths;
+use crate::plain_paths;
 use guard_command::pretool::{evaluate_pre_tool_envelope_with_execution_context, PathContext};
 use serde_json::json;
 use std::path::{Path, PathBuf};
