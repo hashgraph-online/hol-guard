@@ -124,8 +124,14 @@ fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
     std::fs::write(project.path().join("plain notes.txt"), "a").unwrap();
     std::os::unix::fs::symlink("/srv/elsewhere", project.path().join("my notes.txt")).unwrap();
     std::os::unix::fs::symlink("/srv/elsewhere", sub.join("sub notes.txt")).unwrap();
+    let twice = project.path().join("again/again");
+    std::fs::create_dir_all(&twice).unwrap();
+    std::os::unix::fs::symlink("/srv/elsewhere", twice.join("deep notes.txt")).unwrap();
     let cwd = project.path().to_str();
     let opens = |text: &str| bare_targets(text).unwrap().opens_a_link(cwd);
+    // The reader follows no function at all.
+    let twice = r#"down() { cd again; }; down; down; printf x > "deep notes.txt""#;
+    assert!(bare_targets(twice).is_none_or(|read| read.opens_a_link(cwd)));
     for text in [
         r#"make check > "my notes.txt""#,
         r#"make check > "sub/sub notes.txt""#,
@@ -142,6 +148,10 @@ fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
         r#"time cd sub; make check > "sub notes.txt""#,
         r#"command cd sub && make check > "sub notes.txt""#,
         r#"$GO sub && make check > "sub notes.txt""#,
+        // The second round of each enters `again/again`.
+        r#"for x in a b; do cd ./again; done; printf x > "deep notes.txt""#,
+        r#"while make next; do cd again; done; printf x > "deep notes.txt""#,
+        r#"until make next; do cd again; done; printf x > "deep notes.txt""#,
     ] {
         assert!(opens(text), "{text}");
     }
@@ -150,6 +160,8 @@ fn a_renamed_file_that_is_a_link_is_not_judged_by_its_stand_in() {
         r#"make check > "new notes.txt""#,
         r#"cd sub && make check > "new notes.txt""#,
         r#"FLAG=1; make check > "new notes.txt""#,
+        r#"for x in a b; do printf "$x"; done > "new notes.txt""#,
+        r#"cd /srv && for x in a b; do printf "$x"; done > "new notes.txt""#,
         r#"printf cd > "new notes.txt""#,
         r#"echo cd sub; ./tools/check cd-notes > "new notes.txt""#,
         r#"make check > "notes.txt""#,

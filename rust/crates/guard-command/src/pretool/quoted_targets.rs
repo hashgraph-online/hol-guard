@@ -236,6 +236,14 @@ fn bare_targets(text: &str) -> Option<Restated> {
             Some(_) => {}
         }
     }
+    // A relative step that runs again enters a folder below the last one.
+    if may_repeat(&outside)
+        && entered
+            .as_ref()
+            .is_some_and(|entered| entered.iter().any(|folder| !folder.starts_with('/')))
+    {
+        entered = None;
+    }
     edits.sort_by_key(|edit| edit.0);
     let (mut bare_text, mut at) = (String::with_capacity(text.len()), 0);
     for (start, end, name) in edits {
@@ -250,6 +258,19 @@ fn bare_targets(text: &str) -> Option<Restated> {
         renamed: renamed.into_iter().map(|(name, _)| name).collect(),
         entered,
     })
+}
+
+/// Whether a loop, a function or an alias in `text` may run a step twice.
+/// The command reader drops these words, so the text itself is searched.
+fn may_repeat(text: &str) -> bool {
+    let joined = text.replace("\\\n", "");
+    let named = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    joined.split(|c| !named(c)).any(|word| {
+        matches!(
+            word,
+            "for" | "foreach" | "while" | "until" | "select" | "repeat" | "function" | "alias"
+        )
+    }) || joined.split_whitespace().collect::<String>().contains("()")
 }
 
 /// `text` with each heredoc blanked byte for byte, so offsets still hold, and
