@@ -7442,6 +7442,10 @@
     "expectation": "allow",
     "sha256": "7b4d598d853b14b807bb2c66023ba4fa85cfeb7de7255af7e8f007a48480730c"
    },
+   "omp-native-labels-named-like-the-value": {
+    "expectation": "allow",
+    "sha256": "060158187cf93516a2d2c64957b87f74e0e39a88cd409f547fc55b262a713c1c"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
@@ -9217,6 +9221,10 @@
    }
   },
   "approval_retry.json": {
+   "approved-retry-nohup-script-with-a-log": {
+    "expectation": "allow",
+    "sha256": "d28fbb662672d5efe16064df7932c1939a9c2c21efc51c9ba626ddf8748fbcbe"
+   },
    "approved-retry-read-loop-over-named-files": {
     "expectation": "allow",
     "sha256": "a365400dfac4ea2ce7953bbbf644d5c61c429e6d2a1129859c44eb7220c5d402"
@@ -9580,9 +9588,9 @@
     "expectation": "allow",
     "sha256": "d1c95e52281f832a667ca144a56875705418456825d70023050812f4896c4de1"
    },
-   "approved-retry-nohup-script-with-a-log": {
+   "approved-retry-output-into-a-quoted-file-name": {
     "expectation": "allow",
-    "sha256": "d28fbb662672d5efe16064df7932c1939a9c2c21efc51c9ba626ddf8748fbcbe"
+    "sha256": "b398065f440336b314adfc79336dc27eacad5692bb7f8c882310870679d3edad"
    },
    "approved-retry-loop-built-value": {
     "expectation": "allow",

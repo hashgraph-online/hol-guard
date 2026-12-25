@@ -42,6 +42,19 @@ def test_the_resident_sees_only_receipt_fields(monkeypatch: pytest.MonkeyPatch) 
     ]
 
 
+def test_only_a_helper_question_forwards_the_verdict_inside_the_hook_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = _answer(monkeypatch, {"outcome": "accept"})
+    response = {
+        "policy_action": "warn",
+        "reason_code": "native_policy_warning",
+        "hookSpecificOutput": {"permissionDecision": "allow", "permissionDecisionReason": "private"},
+    }
+    receipt = {"policy_action": "warn", "reason_code": "native_policy_warning"}
+    for role, expected in (("capability", {**receipt, "permission_decision": "allow"}), ("planned", receipt)):
+        check_receipt("node_test", None, ["node", "--test"], response, role=role)
+        assert asked.pop()[1]["check"] == {"role": role, "receipt": expected}
+
+
 @pytest.mark.parametrize(
     "reply",
     [

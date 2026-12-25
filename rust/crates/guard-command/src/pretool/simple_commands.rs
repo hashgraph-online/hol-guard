@@ -40,9 +40,27 @@ pub(crate) struct Simple {
     pub(crate) leading_output: bool,
 }
 
+/// One redirect that opens a file or copies a descriptor with `<` or `>`.
+#[derive(Clone, Debug)]
+pub(crate) struct Redirect {
+    /// What follows the operator: a file, a descriptor number or `-`.
+    pub(crate) target: Word,
+    /// Whether it opens the file to read from it.
+    pub(crate) input: bool,
+    /// Whether `target` follows `<&`, `>&` or `<>`.
+    pub(crate) copies: bool,
+    /// The program of the command it stands in, when that was written first.
+    pub(crate) program: Option<Word>,
+}
+
 /// Every simple command in `text`, those inside a substitution before the one
 /// that holds it.
 pub(crate) fn simple_commands(text: &str) -> Option<Vec<Simple>> {
+    commands_and_redirects(text).map(|(commands, _)| commands)
+}
+
+/// [`simple_commands`], and every redirect in `text` in the order written.
+pub(crate) fn commands_and_redirects(text: &str) -> Option<(Vec<Simple>, Vec<Redirect>)> {
     if text.len() > MAX_CHARS || text.contains("\\\n") {
         return None;
     }
@@ -50,15 +68,17 @@ pub(crate) fn simple_commands(text: &str) -> Option<Vec<Simple>> {
         text,
         at: 0,
         found: Vec::new(),
+        redirects: Vec::new(),
     };
     scan.list(false, 0)?;
-    Some(scan.found)
+    Some((scan.found, scan.redirects))
 }
 
 struct Scan<'a> {
     text: &'a str,
     at: usize,
     found: Vec<Simple>,
+    redirects: Vec<Redirect>,
 }
 
 impl Scan<'_> {
@@ -94,7 +114,7 @@ impl Scan<'_> {
                 '&' if self.starts("&>") => {
                     self.at += 1;
                     current.leading_output |= current.words.is_empty();
-                    self.output(depth)?;
+                    self.output(&current, depth)?;
                 }
                 // Two of these in a row part nothing more than one does.
                 '\n' | ';' | '&' | '|' => {
@@ -116,7 +136,7 @@ impl Scan<'_> {
                 '<' => self.input(&mut current, depth)?,
                 '>' => {
                     current.leading_output |= current.words.is_empty();
-                    self.output(depth)?;
+                    self.output(&current, depth)?;
                 }
                 _ => {
                     let word = self.word(depth)?;
@@ -156,23 +176,38 @@ impl Scan<'_> {
             return None;
         }
         self.at += 1;
-        if matches!(self.peek(), Some('&' | '>')) {
+        let copies = matches!(self.peek(), Some('&' | '>'));
+        if copies {
             self.at += 1;
         }
         self.blanks();
-        self.word(depth)?;
+        let target = self.word(depth)?;
+        self.redirects.push(Redirect {
+            target,
+            input: true,
+            copies,
+            program: current.words.first().cloned(),
+        });
         current.other_input = true;
         Some(())
     }
 
-    fn output(&mut self, depth: usize) -> Option<()> {
+    fn output(&mut self, current: &Simple, depth: usize) -> Option<()> {
         self.at += 1;
+        let copies = self.peek() == Some('&');
         if matches!(self.peek(), Some('>' | '&' | '|')) {
             self.at += 1;
         }
         self.blanks();
         // `>(` starts a program, and no word can start with `(`.
-        self.word(depth).map(|_| ())
+        let target = self.word(depth)?;
+        self.redirects.push(Redirect {
+            target,
+            input: false,
+            copies,
+            program: current.words.first().cloned(),
+        });
+        Some(())
     }
 
     /// The word at the cursor; `None` when there is none.
