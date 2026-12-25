@@ -13,7 +13,7 @@ use super::pwd::project_uses;
 /// The command with each home-directory expansion replaced by `home`; `None`
 /// when nothing is replaced, the directory is not a plain absolute literal,
 /// or any step at or before a replaced use could set `HOME`.
-pub(super) fn project(command: &str, home: &str) -> Option<String> {
+pub(crate) fn project(command: &str, home: &str) -> Option<String> {
     project_uses(command, home, "HOME", use_width, |_| false)
 }
 

@@ -128,6 +128,22 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         if let Some(projected) = temp_cd::project(text) {
             return reading_shape(&projected, workspace, round).filter(runs_whole);
         }
+        // `cd ~/app; T=make; $T check` in a run that starts in `~/app`: the
+        // step moves nothing, so the text runs what the rest of it runs.
+        #[cfg(unix)]
+        if let Some(shape) = super::workspace_contained::session_home()
+            .and_then(|home| {
+                super::workspace_contained::entry::launch_folder::without_entering(
+                    text,
+                    workspace,
+                    Some(&home),
+                )
+            })
+            .and_then(|rest| reading_shape(rest, workspace, round))
+            .filter(runs_whole)
+        {
+            return Some(shape);
+        }
         // `git commit -m "$(cat <<'EOF' ... EOF)"` and
         // `git commit -m "$(printf '...')"` hand the program a literal message.
         // The sandbox runs the raw text, where the real `cat` or `printf`
@@ -178,7 +194,13 @@ fn reading_shape(text: &str, workspace: &Path, round: usize) -> Option<Shape> {
         {
             return Some(shape);
         }
-        let direct = match chain_literals::substitute(text) {
+        // `V=$HOME/app/.venv/bin/python; $V -m pytest`: a setting under the
+        // session's home is that literal path in every use after it.
+        let homed = super::workspace_contained::session_home()
+            .and_then(|home| chain_literals::with_home(text, home.to_str()?));
+        let substituted =
+            chain_literals::substitute(text).or_else(|| chain_literals::substitute(&homed?));
+        let direct = match substituted {
             Some(substituted) => literal_shape(&substituted, workspace).filter(runs_whole),
             None => literal_shape(text, workspace),
         };
