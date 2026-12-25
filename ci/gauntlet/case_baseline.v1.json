@@ -10202,6 +10202,10 @@
    {
     "sha256": "9f6d6b131b0ee498e1cd25344c36f17e5161d8927ebcbca79881937cd17ebae5",
     "reason": "Test runs through a setting must print the suite summary, not only exit cleanly"
+   },
+   {
+    "sha256": "9509aa21c4ff8b8587e858bca511207036beeeaaf7733c8c031ee548b4835e77",
+    "reason": "Adds the private-text-seen browser fixture and its pages to the staged workspace; the shared checks and every existing verdict stay as they are"
    }
   ]
  }

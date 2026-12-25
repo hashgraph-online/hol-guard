@@ -78,6 +78,9 @@ Object.defineProperty(globalThis, "window", {
 try {
   globalThis.fetch = async () => Response.json({});
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/routes")).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds")).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds/wrong", { method: "POST" })).status, 200);
+  await assert.rejects(fetchBrowserProtectionApi("/v1/browser/holds/x"), /Invalid browser protection API path/);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/routes/x"), /Invalid browser protection API path/);
 } finally {
   globalThis.fetch = originalFetch;

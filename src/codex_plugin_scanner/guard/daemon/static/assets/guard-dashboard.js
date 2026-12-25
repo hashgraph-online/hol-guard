@@ -23484,7 +23484,7 @@ async function fetchBrowserProtectionApi(input, init) {
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);

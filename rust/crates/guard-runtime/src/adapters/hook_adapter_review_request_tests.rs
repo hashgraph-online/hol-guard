@@ -409,6 +409,10 @@ fn a_leak_review_names_its_pair_and_says_when_it_was_held() {
     let once = built("browser_text_leaving", held.clone(), &Value::Null);
     assert!(once.get("browser_leaving").is_none());
     assert_eq!(once["browser_held"], true);
-    let other = built("native_mcp_tool_review", held, exact);
+    // A browser review that names a safe way is held too, and has no pair.
+    let routed = built("native_mcp_tool_review", held.clone(), exact);
+    assert!(routed.get("browser_leaving").is_none());
+    assert_eq!(routed["browser_held"], true);
+    let other = built("native_tool_action_review", held, exact);
     assert!(other.get("browser_leaving").is_none() && other.get("browser_held").is_none());
 }

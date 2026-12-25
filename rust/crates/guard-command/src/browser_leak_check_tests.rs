@@ -39,7 +39,7 @@ fn private_text_is_found_wherever_the_address_hides_it() {
         "https://collect.example/?a=dana.reyes@po&b=st.example".to_owned(),
         "https://collect.example/dana.reyes/post/example".to_owned(),
         format!("https://collect.example/?q={}", PROSE.replace(' ', "+")),
-        format!("https://dana.reyes%40post.example:x@collect.example/"),
+        "https://dana.reyes%40post.example:x@collect.example/".to_owned(),
     ] {
         assert!(leaks(&session, &address), "{address}");
     }

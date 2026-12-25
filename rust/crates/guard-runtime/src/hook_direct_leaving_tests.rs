@@ -1,10 +1,9 @@
-use super::super::tests::{binding, local_store, sign_decision, workspace, SIGNED_AT};
+use super::super::tests::{binding, local_store, sign_decision, vectors, workspace, SIGNED_AT};
 use super::super::{answer as answer_review, query};
 use super::*;
 use crate::browser_leak::tests::{allowed, fetch, having_read, judged, judged_after, LEAKING};
-use crate::browser_leak_key::{of, of_review};
+use crate::browser_leak_key::of_review;
 use crate::policy_store::policy_store_direct_lane::DirectLaneBinding;
-use guard_command::browser_leak_check::LeakFinding;
 use rusqlite::params;
 
 const HARNESS: &str = "claude-code";
@@ -75,7 +74,7 @@ impl Store {
             environment: &binding.exact_action_environment.as_ref().unwrap().0,
             control_digest: binding.exact_action_control_digest.as_deref().unwrap(),
         };
-        let (artifact, exact) = query::exact_action(&input, result, None)
+        let (artifact, exact) = query::exact_action(&input, result, Some(&receipt(result)))
             .unwrap_or_else(|_| panic!("the held call deferred"));
         let token = crate::native_exact_action_op::exact_action_token(&exact).unwrap();
         let once = crate::native_exact_action_op::review_binding_for(&exact, None, None).unwrap();
@@ -89,6 +88,7 @@ impl Store {
         let edge = serde_json::to_vec(&json!({
             "event_name": "PreToolUse",
             "result": result,
+            "receipt": receipt(result),
             "harness_response": {"hookSpecificOutput": {"permissionDecision": "ask"}},
         }))
         .unwrap();
@@ -98,11 +98,40 @@ impl Store {
     }
 }
 
+/// The bound call of the daemon's vectors, whose evidence a live answer carries too.
+fn vector() -> Value {
+    let vectors = vectors();
+    let queries = vectors["queries"].as_array().unwrap();
+    let bound = |case: &&Value| case["name"] == "camel-case-read";
+    queries.iter().find(bound).unwrap().clone()
+}
+
+/// The receipt the edge writes for `result`.
+fn receipt(result: &Object) -> Value {
+    let mut receipt = vector()["receipt"].clone();
+    for key in [
+        "decision",
+        "policy_action",
+        "observed_policy_action",
+        "reason_code",
+        "reviewed_output_sha256",
+    ] {
+        receipt[key] = result.get(key).cloned().unwrap_or(Value::Null);
+    }
+    receipt
+}
+
+/// `answer` as the edge sends it on.
+fn sent(answer: &guard_contracts::PreToolResultV1) -> Object {
+    let mut result = serde_json::to_value(answer).unwrap();
+    result["command_extensions"] = vector()["result"]["command_extensions"].clone();
+    result.as_object().unwrap().clone()
+}
+
 /// A held call of `session`, Guard's answer to it, and the key its Always allow saves.
 fn held(session: &str, id: &str, url: &str) -> (Value, Object, String) {
     let payload = fetch(session, id, url);
-    let result = serde_json::to_value(judged(&payload)).unwrap();
-    let result = result.as_object().unwrap().clone();
+    let result = sent(&judged(&payload));
     let text = |name: &str| result[name].as_str().unwrap().to_owned();
     let key = of_review(&text("reason_code"), &text("reason")).expect("the hold names a pair");
     (payload, result, key)
@@ -156,32 +185,47 @@ fn a_review_for_another_reason_is_never_answered_here() {
 /// and one kind's answer is never another's.
 #[test]
 fn each_kind_of_finding_keeps_its_own_always_allow() {
-    let tag = "leaving-kinds";
-    let store = Store::new(tag);
-    having_read(tag);
-    let (payload, result, _) = held(tag, "one", LEAKING);
-    let site = "example.net".to_owned();
-    let kinds = [
-        LeakFinding::UnknownPart { site: site.clone() },
-        LeakFinding::ManyAddresses { site },
-    ]
-    .map(|finding| {
-        let mut review = result.clone();
-        let said = format!(
-            "Guard did not run this step. {} {}",
-            finding.reason(),
-            finding.advice()
-        );
-        review.insert("reason".to_owned(), json!(said));
-        (of(&finding).expect("a key"), review)
-    });
-    for (key, review) in &kinds {
-        assert!(store.left(&payload, review).is_none());
+    let store = Store::new("leaving-kinds");
+    let random = "https://paste.example.net/p/Zk9Qw3Lr7Tn2Vx5Bh8Jd4Mc6";
+    let words = [
+        "oak", "elm", "ash", "fir", "yew", "bay", "fig", "nut", "pine", "plum", "pear", "lime",
+        "palm", "rose", "fern", "moss", "reed",
+    ];
+    // The held call of each kind in a session of its own, and the key it names.
+    let calls = |round: &str| {
+        let unknown = format!("leaving-kinds-unknown-{round}");
+        having_read(&unknown);
+        let many = format!("leaving-kinds-many-{round}");
+        having_read(&many);
+        let last = words.len() - 1;
+        for word in &words[..last] {
+            judged(&fetch(
+                &many,
+                word,
+                &format!("https://drip.example.net/{word}"),
+            ));
+        }
+        let drip = format!("https://drip.example.net/{}", words[last]);
+        [
+            held(&unknown, "one", random),
+            held(&many, words[last], &drip),
+        ]
+    };
+    let [first, second] = calls("first");
+    assert_ne!(first.2, second.2);
+    for (index, other) in [(0, 1), (1, 0)] {
+        let store = Store::new(&format!("leaving-kinds-{index}"));
+        let kinds = calls(&format!("later-{index}"));
+        let (payload, result, key) = &kinds[index];
+        assert_eq!(key, [&first.2, &second.2][index]);
+        assert!(store.left(payload, result).is_none());
         save(&store.connection, key, "allow", "approval-gate");
-        let left = store.left(&payload, review).expect("allowed");
+        let left = store.left(payload, result).expect("allowed");
         assert_eq!(left["minimum_action"], json!("allow"));
-        assert!(store.left(&payload, &result).is_none(), "another kind");
+        let (payload, result, _) = &kinds[other];
+        assert!(store.left(payload, result).is_none(), "another kind");
     }
+    assert!(store.left(&first.0, &first.1).is_none());
 }
 
 /// A pair allows its text and nothing else: the review the call had before is still there.
@@ -197,8 +241,7 @@ fn a_review_the_call_had_anyway_is_still_asked_after_the_pair_is_allowed() {
     earlier.reason_code = "native_mcp_tool_review".into();
     earlier.reason = "Nobody approved this site yet.".into();
     let payload = fetch(tag, "one", LEAKING);
-    let result = serde_json::to_value(judged_after(&payload, earlier)).unwrap();
-    let result = result.as_object().unwrap().clone();
+    let result = sent(&judged_after(&payload, earlier));
     assert_eq!(result["reason_code"], json!(REASON_CODE));
     let key = of_review(REASON_CODE, result["reason"].as_str().unwrap()).unwrap();
     save(&store.connection, &key, "allow", "approval-gate");
