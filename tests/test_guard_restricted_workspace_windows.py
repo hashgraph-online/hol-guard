@@ -229,6 +229,39 @@ def test_a_runtime_that_never_answers_stops_the_command_instead_of_other_routes(
     assert launches == []
 
 
+def _run_from_a_workspace_receipt(root, **options):
+    return windows.run_workspace_contained(
+        {"tool_input": {"command": "cmd"}},
+        workspace=root,
+        authorize=lambda payload: RECEIPT,
+        first_receipt=RECEIPT,
+        **{"cwd": root, "home_dir": root, "timeout_seconds": 60, **options},
+    )
+
+
+def test_a_receipt_that_comes_late_still_runs_the_windows_steps(windows_sink, monkeypatch):
+    state, launches, _, root = windows_sink
+    monkeypatch.setattr(windows, "_run_posix_workspace", lambda *_, **__: pytest.fail("used the POSIX plan"))
+    state["steps"] = [_run(root, "")]
+    state["codes"] = [0]
+    assert _run_from_a_workspace_receipt(root) == 0
+    assert len(launches) == 1
+
+
+@pytest.mark.parametrize("why", ["refused", "merged", "elsewhere"])
+def test_a_command_the_windows_runner_does_not_take_is_not_started(windows_sink, monkeypatch, why):
+    state, launches, _, root = windows_sink
+    monkeypatch.setattr(windows, "_run_posix_workspace", lambda *_, **__: pytest.fail("used the POSIX plan"))
+    state["steps"] = [_run(root, "")]
+    state["codes"] = [0]
+    state["refuse"] = why == "refused"
+    (root / "inner").mkdir()
+    options = {"merged": {"merge_stderr": True}, "elsewhere": {"cwd": root / "inner"}}.get(why, {})
+    with pytest.raises(RestrictedPytestError, match="for the Windows sandbox, so it was not started"):
+        _run_from_a_workspace_receipt(root, **options)
+    assert launches == []
+
+
 def test_a_refusal_is_not_asked_again(windows_sink):
     state, launches, call, _ = windows_sink
     state["refuse"] = True
@@ -1004,6 +1037,26 @@ def test_a_save_that_fails_after_the_run_is_the_steps_failure(windows_sink, caps
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "calc.log" in captured.err
+
+
+def test_a_folder_put_where_the_save_goes_is_the_steps_failure(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+
+    def backend(argv, *, env, timeout_seconds, cwd, stdout_capture, **_):
+        (root / "calc.log").unlink(missing_ok=True)
+        (root / "calc.log").mkdir()
+        return 0
+
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+    state["steps"] = [
+        _run(root, "", redirect=root / "calc.log"),
+        {"link": "and", "kind": "print", "text": "saved\n"},
+    ]
+    assert call() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "calc.log" in captured.err
+    assert list((root / "calc.log").iterdir()) == []
 
 
 def test_a_folder_an_earlier_run_took_away_ends_the_list(windows_sink, capsys, monkeypatch):

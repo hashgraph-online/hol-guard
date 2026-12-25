@@ -448,6 +448,13 @@ fn execute(
             "Guard could not make a private copy of the workspace ({hold})."
         ))
     })?;
+    if layer.left_out() > 0 {
+        let note = format!(
+            "hol-guard: {} links or files with a second name are missing in the sandbox\n",
+            layer.left_out()
+        );
+        sinks.err(note.as_bytes());
+    }
     let mut steps = steps::Steps {
         root: &root,
         layer: &layer,

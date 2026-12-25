@@ -46,8 +46,8 @@ from .restricted_pytest_model import (
     PYTEST_INVALID_COMMAND_REASON_CODE,
 )
 from .restricted_pytest_validation import _path_is_within
-from .restricted_workspace import receipt_matches, run_workspace_contained
-from .restricted_workspace_windows import run_windows_chain
+from .restricted_workspace import receipt_matches
+from .restricted_workspace_windows import run_windows_chain, run_workspace_contained
 
 
 def run_authorized_contained_test(

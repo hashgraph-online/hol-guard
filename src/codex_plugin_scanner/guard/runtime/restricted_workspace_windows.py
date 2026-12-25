@@ -28,9 +28,14 @@ from .contained_authority import settled_authority
 from .contained_test_request import workspace_evidence
 from .contained_wrapper import bounded_output, output_filter
 from .host_steps import run_git_on_host
-from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
+from .restricted_pytest_model import (
+    _DEFAULT_TIMEOUT_SECONDS,
+    PYTEST_READ_ONLY_PROFILE_VERSION,
+    RestrictedPytestError,
+)
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, _reject
+from .restricted_workspace import run_workspace_contained as _run_posix_workspace
 from .restricted_workspace_windows_box import box_launch, switch_fields
 from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
@@ -199,11 +204,13 @@ def _write_redirect(redirect: object, output: bytes, *, root: Path, scratch: boo
     """Put a run's captured output in the file its `> file` named, which is
     judged again because the run's changes were copied back since. Whether all
     of it landed there."""
-    entry = _redirect_entry(redirect, root=root, scratch=scratch)
     try:
-        entry.write_bytes(output)
-    except OSError as error:
-        sys.stderr.write(f"bash: {entry.name}: {error.strerror or 'cannot write'}\n")
+        _redirect_entry(redirect, root=root, scratch=scratch).write_bytes(output)
+    except (OSError, RestrictedPytestError) as error:
+        # The program put a folder or a link in the file's place meanwhile, or
+        # the disk refused the write.
+        reason = getattr(error, "strerror", None) or "cannot write"
+        sys.stderr.write(f"bash: {Path(str(redirect)).name}: {reason}\n")
         sys.stderr.flush()
         return False
     return True
@@ -470,6 +477,47 @@ def _prepare(fields: dict[str, object]) -> dict[str, object] | None:
                     "Guard's runtime did not answer in time, so the command was not started. Try it again."
                 ) from error
     return None
+
+
+def run_workspace_contained(
+    payload: dict[str, object],
+    *,
+    workspace: Path,
+    cwd: Path,
+    authorize: Callable[[dict[str, object]], object],
+    first_receipt: Mapping[str, object],
+    home_dir: Path | None = None,
+    timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS,
+    merge_stderr: bool = False,
+) -> int:
+    """Run a command that holds a workspace receipt in this platform's sandbox.
+
+    Windows has one runner for it. A command that runner does not take ends
+    here: the macOS and Linux plan never describes a Windows run."""
+    if sys.platform != "win32":
+        return _run_posix_workspace(
+            payload,
+            workspace=workspace,
+            cwd=cwd,
+            authorize=authorize,
+            first_receipt=first_receipt,
+            home_dir=home_dir,
+            timeout_seconds=timeout_seconds,
+            merge_stderr=merge_stderr,
+        )
+    status = None
+    if not merge_stderr and cwd.resolve(strict=True) == workspace.resolve(strict=True):
+        status = run_windows_chain(
+            payload,
+            workspace=workspace,
+            authorize=authorize,
+            first_receipt=first_receipt,
+            home_dir=home_dir,
+            timeout_seconds=timeout_seconds,
+        )
+    if status is None:
+        raise _reject("Guard could not prepare this command for the Windows sandbox, so it was not started.")
+    return status
 
 
 def run_windows_chain(
