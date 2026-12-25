@@ -117,6 +117,7 @@ fn routine(card: &BrowserCardV1) -> bool {
         && card.detail.facts.is_empty()
         && card.steps.is_empty()
         && card.secret.is_none()
+        && card.runs_at.is_none()
         && card.risk_chips.is_empty()
         && card.provider_findings.is_empty()
         && card.more_provider_findings == 0

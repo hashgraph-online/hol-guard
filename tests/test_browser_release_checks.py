@@ -65,6 +65,12 @@ def test_only_a_clear_yes_lets_a_call_through(code: int, stdout: str, stderr: st
         (0, "oops", "the hook's answer is not JSON: oops", False),
         (1, "", "the hook ended with 1", False),
         (2, "", "HOL Guard is still starting", False),
+        (
+            0,
+            '{"hookSpecificOutput": {"permissionDecision": "deny"}}',
+            "HOL Guard could not finish reviewing this action, so it stopped it.",
+            False,
+        ),
     ],
 )
 def test_only_a_clear_no_counts_as_a_refusal(code: int, stdout: str, stopped: str, expected: bool) -> None:

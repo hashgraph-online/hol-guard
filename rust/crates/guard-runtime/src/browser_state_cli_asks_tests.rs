@@ -81,6 +81,9 @@ fn everything_else_on_a_card_makes_it_strict() {
     let mut card = plain();
     card["skips_browser_prompt"] = json!(true);
     assert_eq!(only(card)["class"], "strict");
+    let mut card = plain();
+    card["runs_at"] = json!("Browserbase");
+    assert_eq!(only(card)["class"], "strict");
     for name in [
         "a password field is masked and shows its chip",
         "a payment element masks even a plain-looking value",

@@ -71,3 +71,19 @@ fn an_imitated_entry_names_no_tab() {
         assert_eq!(selected_tab(&pages(&text), SHOP), None, "{extra}");
     }
 }
+
+/// A title with a line break splits its own entry, and each part can look like another tab's.
+#[test]
+fn a_title_that_splits_its_entry_names_no_tab() {
+    let bank = "2: Bank (https://bank.example.test/)";
+    for text in [
+        format!("## Pages\n1: Shop\n2: {SHOP} [selected]\nend ({SHOP}) [selected]\n{bank}"),
+        format!("## Pages\n1: Shop\n2: end ({SHOP}) [selected]\n{bank}"),
+    ] {
+        assert_eq!(selected_tab(&pages(&text), SHOP), None, "{text}");
+        let mut page = BrowserPage::default();
+        page.probed(Some(&pages(&text)));
+        page.aim(&call("click", json!({"pageId": 2})));
+        assert!(page.for_decide().is_none(), "{text}");
+    }
+}

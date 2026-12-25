@@ -47,7 +47,12 @@ _HOOKS = {
 # Claude Code also tells its hook what a call answered.
 _AFTER = {"claude-code": "PostToolUse"}
 # A cold runtime can miss its decision deadline; Guard then stops the call and files nothing.
-_UNDECIDED = ("could not obtain a native decision", "still starting", "could not finish checking")
+_UNDECIDED = (
+    "could not obtain a native decision",
+    "still starting",
+    "could not finish checking",
+    "could not finish reviewing",
+)
 _UNDECIDED_TRIES = 5
 # Codex holds a call for its hook this long while the person answers; the others give up sooner.
 _HOOK_SECONDS = 150
