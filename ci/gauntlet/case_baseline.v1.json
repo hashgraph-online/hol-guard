@@ -10154,6 +10154,10 @@
    {
     "sha256": "035f550fdfbf900a121066d2d9489499ef9a4938be29432c17639ddefdb36e9a",
     "reason": "The frozen-service case counts a refusal seen while no service could answer, and a lone liveness probe may name another user's process"
+   },
+   {
+    "sha256": "9f6d6b131b0ee498e1cd25344c36f17e5161d8927ebcbca79881937cd17ebae5",
+    "reason": "Test runs through a setting must print the suite summary, not only exit cleanly"
    }
   ]
  }
