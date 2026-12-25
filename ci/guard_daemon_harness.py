@@ -366,16 +366,27 @@ def _retire_extension_control_hosts(guard_home: Path, deadline: float) -> bool:
     from codex_plugin_scanner.guard import extension_control_host
     from codex_plugin_scanner.guard.extension_controls.extension_control_prepared import release_all_leases
 
+    def left() -> float:
+        return max(0.0, deadline - time.monotonic())
+
     wanted = os.path.realpath(guard_home)
-    with extension_control_host._HOSTS_LOCK:
+    # The lock is held while another home's service starts, which can outlast this stop.
+    lock = extension_control_host._HOSTS_LOCK
+    if not lock.acquire(timeout=left()):
+        return False
+    try:
         hosts = {key: host for key, host in extension_control_host._HOSTS.items() if os.path.realpath(key) == wanted}
+    finally:
+        lock.release()
     released = True
     for key, host in hosts.items():
-        if release_all_leases(host.api, timeout=max(0.0, deadline - time.monotonic())) is False:
+        if release_all_leases(host.api, timeout=left()) is False or not lock.acquire(timeout=left()):
             released = False
             continue
-        with extension_control_host._HOSTS_LOCK:
+        try:
             extension_control_host._HOSTS.pop(key, None)
+        finally:
+            lock.release()
     return released
 
 

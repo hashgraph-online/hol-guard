@@ -77,3 +77,27 @@ def test_a_daemon_that_could_not_release_its_packs_is_not_stopped_until_a_later_
     assert daemon._finish_service() is True
     assert hosts == {}
     assert closed == ["busy"]
+
+
+def test_a_stop_does_not_wait_out_another_homes_starting_service(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    closed: list[str] = []
+    hosts = {tmp_path: _host("idle", closed)}
+    monkeypatch.setattr(extension_control_host, "_HOSTS", hosts)
+    monkeypatch.setattr(guard_daemon_harness, "_HOST_RETIRE_SECONDS", 0.05)
+    daemon = _daemon(tmp_path)
+
+    with extension_control_host._HOSTS_LOCK:
+        started = time.monotonic()
+        daemon.stop()
+        waited = time.monotonic() - started
+
+    assert waited < 2.0
+    assert daemon._finish_service() is False
+    assert list(hosts) == [tmp_path]
+
+    daemon.stop()
+
+    assert daemon._finish_service() is True
+    assert closed == ["idle"]
