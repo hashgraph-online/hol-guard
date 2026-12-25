@@ -1,4 +1,4 @@
-"""Contracts for Release Please stable publication and optional main alphas."""
+"""Contracts for Dispat stable publication and optional main alphas."""
 
 from __future__ import annotations
 
@@ -7,17 +7,15 @@ from pathlib import Path
 from tests.release_workflow_helpers import load_workflow
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASE_PLEASE_WORKFLOW = ROOT / ".github" / "workflows" / "release-please.yml"
+DISPAT_WORKFLOW = ROOT / ".github" / "workflows" / "dispat.yml"
 PUBLISH_WORKFLOW = ROOT / ".github" / "workflows" / "publish.yml"
-RELEASE_PLEASE_CONFIG = ROOT / "release-please-config.json"
-RELEASE_PLEASE_MANIFEST = ROOT / ".release-please-manifest.json"
-PINNED_RELEASE_PLEASE_ACTION = "googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071"
+PINNED_DISPAT_ACTION = "yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e"
 
 
-def test_release_please_runs_on_main_pushes_and_maintainer_alpha_requests() -> None:
-    workflow = load_workflow(RELEASE_PLEASE_WORKFLOW)
+def test_dispat_runs_on_main_pushes_and_maintainer_alpha_requests() -> None:
+    workflow = load_workflow(DISPAT_WORKFLOW)
 
-    assert workflow["name"] == "Release Please"
+    assert workflow["name"] == "Dispat"
     assert workflow["permissions"] == {}
     assert workflow[True]["push"] == {"branches": ["main"]}
     assert workflow[True]["workflow_dispatch"]["inputs"] == {
@@ -28,17 +26,18 @@ def test_release_please_runs_on_main_pushes_and_maintainer_alpha_requests() -> N
         }
     }
     assert workflow["concurrency"] == {
-        "group": "hol-guard-release-please-${{ github.event_name }}-${{ github.ref }}",
+        "group": "hol-guard-dispat-${{ github.event_name }}-${{ github.ref }}",
         "cancel-in-progress": False,
+        "queue": "max",
     }
 
 
-def test_release_please_job_is_pinned_and_least_privilege() -> None:
-    jobs = load_workflow(RELEASE_PLEASE_WORKFLOW)["jobs"]
-    release = jobs["release-please"]
+def test_dispat_job_is_pinned_and_least_privilege() -> None:
+    jobs = load_workflow(DISPAT_WORKFLOW)["jobs"]
+    release = jobs["dispat"]
     dispatch = jobs["dispatch-stable-publish"]
 
-    assert release["permissions"] == {"contents": "write", "pull-requests": "write"}
+    assert release["permissions"] == {"contents": "read", "pull-requests": "read"}
     assert release["if"] == "github.repository == 'hashgraph-online/hol-guard' && github.event_name == 'push'"
     assert release["outputs"]["release_created"] == "${{ steps.release.outputs.release_created }}"
     assert release["outputs"]["tag_name"] == "${{ steps.release.outputs.tag_name }}"
@@ -53,16 +52,34 @@ def test_release_please_job_is_pinned_and_least_privilege() -> None:
     assert "The release GitHub App token is not available." in require_token["run"]
     assert require_token["env"]["APP_TOKEN_SOURCE"] == "${{ steps.release-token.outputs.source }}"
     step = next(s for s in release["steps"] if s.get("id") == "release")
-    assert step["uses"] == PINNED_RELEASE_PLEASE_ACTION
-    assert step["with"]["token"] == "${{ steps.release-token.outputs.token }}"
-    assert step["with"]["target-branch"] == "main"
-    assert step["with"]["config-file"] == "release-please-config.json"
-    assert step["with"]["manifest-file"] == ".release-please-manifest.json"
-    assert "skip-github-release" not in step.get("with", {})
+    by_id = {s["id"]: s for s in release["steps"] if "id" in s}
+    assert release["steps"][0]["with"]["fetch-depth"] == 0
+    assert release["steps"][0]["with"]["persist-credentials"] is False
+    for job in (release, load_workflow(PUBLISH_WORKFLOW)["jobs"]["build"]):
+        setup = next(s for s in job["steps"] if s.get("uses") == PINNED_DISPAT_ACTION)
+        assert setup["with"]["version"] == "1.11.0-rc.19"
+    review = by_id["review"]["run"]
+    assert ".merge_commit_sha == $sha" in review and ".head.repo.full_name == $repo" in review
+    assert '.head.ref == "dispat--main"' in review and '.base.ref == "main"' in review
+    assert "--verify-merge" in by_id["plan"]["run"]
+    proposal = next(s for s in release["steps"] if "create-pull-request@" in s.get("uses", ""))
+    assert proposal["with"]["token"] == "${{ steps.release-token.outputs.token }}"
+    assert proposal["with"]["base"] == "main"
+    assert proposal["with"]["branch"] == "dispat--main"
+    assert set(proposal["with"]["add-paths"].split()) == {
+        "CHANGELOG.md",
+        "pyproject.toml",
+        "src/codex_plugin_scanner/version.py",
+        "uv.lock",
+    }
+    assert step["if"] == "steps.review.outputs.merged == 'true'"
+    assert step["env"]["VERSION"] == "${{ steps.plan.outputs.version }}"
+    assert "gh api --method POST" in step["run"] and "PATCH" not in step["run"]
+    assert '== "$GITHUB_SHA"' in step["run"]
 
-    assert dispatch["needs"] == "release-please"
+    assert dispatch["needs"] == "dispat"
     assert dispatch["permissions"] == {"actions": "write", "contents": "read"}
-    assert dispatch["if"] == "needs.release-please.outputs.release_created == 'true'"
+    assert dispatch["if"] == "needs.dispat.outputs.release_created == 'true'"
     assert "github.run_attempt == 1" not in str(dispatch.get("if", ""))
     run = dispatch["steps"][0]["run"]
     assert 'gh workflow run "Publish to PyPI"' in run
@@ -119,7 +136,7 @@ def test_existing_notes_only_github_release_receives_stable_assets() -> None:
     assert 'gh release create "$tag"' in stable_run
 
 
-def test_stable_jobs_accept_the_release_please_tag_ref() -> None:
+def test_stable_jobs_accept_the_dispat_tag_ref() -> None:
     jobs = load_workflow(PUBLISH_WORKFLOW)["jobs"]
     tag_ref = "github.ref == format('refs/tags/v{0}', github.event.inputs.release_version)"
     for job_name in (
@@ -154,7 +171,7 @@ def test_stable_jobs_accept_the_release_please_tag_ref() -> None:
 
 
 def test_alpha_dispatch_is_maintainer_only_and_targets_main() -> None:
-    dispatch = load_workflow(RELEASE_PLEASE_WORKFLOW)["jobs"]["dispatch-alpha-publish"]
+    dispatch = load_workflow(DISPAT_WORKFLOW)["jobs"]["dispatch-alpha-publish"]
     step = next(s for s in dispatch["steps"] if s.get("name") == "Dispatch an alpha of the current main commit")
     run = step["run"]
 
@@ -180,7 +197,7 @@ def test_alpha_dispatch_is_maintainer_only_and_targets_main() -> None:
     assert '-f expected_sha="$SHA"' in run
 
 
-def test_main_alpha_publication_trusts_the_release_please_bot_and_main_ancestry() -> None:
+def test_main_alpha_publication_trusts_the_dispat_bot_and_main_ancestry() -> None:
     jobs = load_workflow(PUBLISH_WORKFLOW)["jobs"]
     authorize = jobs["authorize-release"]["steps"][0]["run"]
     main_alpha_gate = authorize[

@@ -13,7 +13,7 @@ from scripts.ci.compiler_state import RECIPES, WARM_WORKFLOW
 from tests.support.ci_workflow import ROOT, step_index
 
 WORKFLOW = ROOT / ".github/workflows/extension-discovery-macos-ci.yml"
-ORDINARY = "github.base_ref == 'main' && !startsWith(github.head_ref, 'release-please--')"
+ORDINARY = "github.base_ref == 'main' && !startsWith(github.head_ref, 'dispat--')"
 FAST = "env.HOL_GUARD_CI_FAST_NATIVE == 'true'"
 ON_A_MAC = "env.HOL_GUARD_CI_FAST_NATIVE != 'true'"
 

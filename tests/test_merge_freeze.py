@@ -17,7 +17,7 @@ from scripts.ci import merge_freeze as freeze
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "hashgraph-online/hol-guard"
-RELEASE_BRANCH = "release-please--branches--main--components--hol-guard"
+RELEASE_BRANCH = "dispat--main"
 
 
 def pull(number: int = 7, sha: str = "a" * 40) -> freeze.Pull:
@@ -154,7 +154,7 @@ def test_a_dispatched_run_passes_when_not_frozen(tmp_path: Path) -> None:
     assert freeze.run_gate(dispatch_env(tmp_path, "refs/heads/feature", MERGE_FREEZE="false"), None) == 0
 
 
-def test_gate_ignores_a_release_please_branch_name() -> None:
+def test_gate_ignores_a_dispat_branch_name() -> None:
     """A writer can name any branch, so only the admin allowlist exempts a pull request."""
     assert freeze.run_gate(gate_env(HEAD_REF=RELEASE_BRANCH, HEAD_REPO=REPO), None) == 1
 

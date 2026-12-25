@@ -50,6 +50,7 @@ on:
       - ".github/workflows/release-native-prepare.yml"
       - ".github/workflows/release-native-wheel.yml"
       - "README.md"
+      - "distributions/plugin-scanner/**"
       - "src/**"
       - "scripts/**"
       - "rust/**"
@@ -131,7 +132,7 @@ jobs:
               fi
               ;;
             alpha:main:refs/heads/main)
-              # Release Please dispatches main alphas only after checking the requesting maintainer.
+              # Dispat dispatches main alphas only after checking the requesting maintainer.
               if [[ "$GITHUB_ACTOR_ID" != "6068672" && "$GITHUB_ACTOR_ID" != "301892678" && "$GITHUB_ACTOR_ID" != "41898282" ]]; then
                 echo "Release dispatch actor is not an authorized maintainer" >&2
                 exit 1
@@ -1116,8 +1117,15 @@ jobs:
         uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
         with:
           version: v0.18.0
+      - name: Set up Dispat for the fixed Python release group
+        uses: yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e # v1.11.0-rc.19
+        with:
+          version: "1.11.0-rc.19"
       - name: Generate projections for release source distributions
+        id: projections
         env:
+          REPAIR: ${{ steps.version.outputs.release_repair }}
+          VERSION: ${{ steps.version.outputs.version }}
           HOL_GUARD_BUILD_SHA: ${{ steps.version.outputs.source_sha }}
           HOL_GUARD_PACKAGE_VERSION: ${{ steps.version.outputs.version }}
           # Content-addressed reuse survives fresh-checkout mtimes. Only trusted
@@ -1128,13 +1136,34 @@ jobs:
           SCCACHE_GHA_RW_MODE: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'READ_WRITE' || 'READ_ONLY' }}
           SCCACHE_IGNORE_SERVER_IO_ERROR: '1'
         run: |
-          rustup toolchain install 1.89.0 --profile minimal
+          # Only an immutable repair source predating Dispat may use the old path.
+          targets=(-p guard-command --bin guard-command-source)
+          if [[ "$REPAIR" != true || -f dispat.yaml ]]; then
+            targets+=(-p hol-guard-runtime --bin hol-guard-runtime)
+          fi
           cargo +1.89.0 build --manifest-path rust/Cargo.toml --locked --release \
             --config 'profile.release.lto="off"' --config 'profile.release.codegen-units=16' \
-            -p guard-command --bin guard-command-source
-          python scripts/build_native_command_program.py --compiler rust/target/release/guard-command-source
-          echo "HOL_GUARD_BUILD_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
+            "${targets[@]}"
           "$SCCACHE_PATH" --show-stats
+          if [[ "$REPAIR" == true && ! -f dispat.yaml ]]; then
+            python scripts/build_native_command_program.py --compiler rust/target/release/guard-command-source
+            echo "HOL_GUARD_BUILD_SOURCE_COMPILER=$GITHUB_WORKSPACE/rust/target/release/guard-command-source" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # Stable dispatches already have a tag. Always prepare both packages.
+          export STAGING_DIR
+          STAGING_DIR=$(mktemp -d "$RUNNER_TEMP/inputs.XXXXXXXX")
+          dispat run prepare --since all --group python --config dispat.yaml --env-file /dev/null
+          test -s "$STAGING_DIR/directory/summary.json"
+          test -s "$STAGING_DIR/plugin-scanner/pyproject.toml"
+          echo "staging=$STAGING_DIR" >> "$GITHUB_OUTPUT"
+      - name: Retain the checked extension directory and counts
+        if: steps.projections.outputs.staging != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: extension-directory-${{ steps.version.outputs.version }}
+          path: ${{ steps.projections.outputs.staging }}/directory/
+          if-no-files-found: error
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.3.14"
@@ -1173,10 +1202,14 @@ jobs:
         # those sources keep the full scanner build they shipped with.
         env:
           HOL_GUARD_BUILD_SOURCE_COMPILER: rust/target/release/guard-command-source
+          STAGING_DIR: ${{ steps.projections.outputs.staging }}
         run: |
+          if [[ -n "$STAGING_DIR" ]]; then
+            uv run --no-sync python -m build --outdir dist "$STAGING_DIR/plugin-scanner"
+            exit 0
+          fi
           if [[ -f scripts/build_plugin_scanner_dist.py ]]; then
-            stage_dir="$RUNNER_TEMP/plugin-scanner"
-            rm -rf "$stage_dir"
+            stage_dir="$(mktemp -d)/plugin-scanner"
             python3 scripts/build_plugin_scanner_dist.py --output-dir "$stage_dir"
             uv run --no-sync python -m build --outdir dist "$stage_dir"
             exit 0
@@ -3271,7 +3304,7 @@ jobs:
           fi
           mapfile -d '' local_files < <(find dist -maxdepth 1 -type f -print0 | sort -z)
           [[ "${#local_files[@]}" -gt 0 ]]
-          # Release Please usually creates this release first. Only "not found"
+          # A repair can find an existing release. Only "not found"
           # may fall through to create; a rate-limited or failed lookup retries.
           release_json=""
           for attempt in 1 2 3 4 5; do

@@ -447,8 +447,8 @@ def test_main_alpha_train_requires_a_canonical_stable_base() -> None:
         _ = validate_release_train("3.43.0a1", "refs/heads/main", ReleaseChannel.ALPHA, base_version="3.42.0a1")
 
 
-def test_main_stable_releases_stay_on_the_release_please_path() -> None:
-    with pytest.raises(ValueError, match="Release Please"):
+def test_main_stable_releases_stay_on_the_dispat_path() -> None:
+    with pytest.raises(ValueError, match="Dispat"):
         _ = validate_release_train(
             "3.43.0",
             "refs/heads/main",

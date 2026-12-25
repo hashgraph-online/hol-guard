@@ -318,7 +318,7 @@ def test_the_warmer_compiles_the_tests_as_pull_requests_do() -> None:
     assert 'echo "HOL_GUARD_CI_COMMAND_LIBRARY=optimized" >> "$GITHUB_ENV"' in recipe_route
     ordinary = (
         "${{ github.event_name == 'pull_request' && github.base_ref == 'main' && "
-        "!startsWith(github.head_ref, 'release-please--') }}"
+        "!startsWith(github.head_ref, 'dispat--') }}"
     )
     jobs = load_ci_workflow()["jobs"]
     for name in ("native-workspace", "native-workspace-runtime"):

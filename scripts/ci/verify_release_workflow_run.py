@@ -14,7 +14,7 @@ from pathlib import Path
 
 _WORKFLOW_PATH = ".github/workflows/publish.yml"
 _RELEASE_BRANCHES = frozenset({"main", "release/3.0"})
-# Release Please dispatches each stable publication on its tag, so GitHub reports
+# Dispat dispatches each stable publication on its tag, so GitHub reports
 # the tag name as the run's head_branch. The tagged commit must still be on main.
 _STABLE_TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 _RUN_ID = re.compile(r"[1-9][0-9]{0,19}")

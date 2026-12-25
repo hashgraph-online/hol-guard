@@ -1,0 +1,76 @@
+# Dispat 1.11.0-rc.19. One repository, two distributions, one stable tag.
+repository: hol-guard
+runtime: {type: os}
+tagFormat: 'v{version}'
+versionGroups:
+  python:
+    versioning: fixed
+
+# Historical subsystem scopes are not distribution names. The preview is
+# advisory. CI prepares the whole group even at an already tagged commit.
+nonPackageScopes:
+  - release
+  - browser
+  - ci
+  - cigar
+  - clusters
+  - daemon
+  - dashboard
+  - extensions
+  - files
+  - gate
+  - gauntlet
+  - git
+  - hooks
+  - mcp
+  - mcp-servers
+  - runtime
+  - rust
+  - sandbox
+  - search
+  - shell
+  - store
+  - update
+  - windows
+parser:
+  issueTrailers: [Closes, Fixes, Refs, Resolves, PR]
+  separator: '---release-unit---'
+
+packages:
+  guard:
+    path: src
+    versionGroup: python
+    manifestNames: [hol-guard]
+    scripts:
+      prepare: |
+        set -eu
+        cd ..
+        actual=$(uv run --no-sync python scripts/sync_repo_version.py --check)
+        if [ "$actual" != "${VERSION:?}" ]; then
+          echo "Repository version differs from the authorized build version" >&2
+          exit 1
+        fi
+        export HOL_GUARD_NATIVE=force
+        export HOL_GUARD_NATIVE_BINARY="$PWD/rust/target/release/hol-guard-runtime"
+        uv run --no-sync python scripts/ci/verify_native_command_program.py \
+          --compiler rust/target/release/guard-command-source --prepare-directory \
+          --directory-output "${STAGING_DIR:?}/directory"
+  scanner:
+    path: distributions/plugin-scanner
+    versionGroup: python
+    manifestNames: [plugin-scanner]
+    dependencies: [guard]
+    scripts:
+      prepare: |
+        set -eu
+        cd ../..
+        python3 scripts/build_plugin_scanner_dist.py --output-dir "${STAGING_DIR:?}/plugin-scanner"
+
+# The reviewed workflow owns the shared tag. A scripts-only release must never
+# record publication merely because preparation succeeded.
+run:
+  beforeAll: require-workflow
+scripts:
+  require-workflow: |
+    echo "Use the repository release workflow for publication." >&2
+    exit 1

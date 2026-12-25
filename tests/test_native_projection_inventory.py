@@ -290,8 +290,8 @@ def test_verifier_exports_the_validated_target_after_alias_retargeting(inputs, m
     environment = root / "workflow-environment"
     monkeypatch.setenv("GITHUB_ENV", str(environment))
 
-    def prepare(original, runtime):
-        assert (original, runtime) == (alias, None)
+    def prepare(original, runtime, output):
+        assert (original, runtime, output) == (alias, None, None)
         alias.unlink()
         alias.symlink_to(replacement)
         return compiler.resolve(strict=True)
@@ -386,3 +386,21 @@ def test_directory_cli_preserves_existing_modes(monkeypatch, capsys, arguments, 
     with pytest.raises(SystemExit) as failure:
         directory.main(["--check", "--write-and-check"])
     assert failure.value.code == 2
+
+
+@pytest.mark.parametrize("legacy", ["available", "directory-bytes"])
+def test_release_directory_never_includes_stale_compatibility_files(tmp_path, monkeypatch, legacy):
+    monkeypatch.setattr(verifier, "ROOT", tmp_path)
+    directory_root = tmp_path / "docs/guard/extensions"
+    directory_root.mkdir(parents=True)
+    catalogs = {"catalog.v1.json", "catalog.v2.json"}
+    for name in {"README.md", directory.UNAVAILABLE, *catalogs}:
+        (directory_root / name).write_text(name)
+    summary = {"extensions": 7, "legacy": legacy}
+    output = tmp_path / "staging"
+    verifier._stage_directory(output, summary, directory.UNAVAILABLE)
+    expected = catalogs if legacy == "available" else {directory.UNAVAILABLE}
+    assert {file.name for file in output.iterdir()} == {"README.md", "summary.json", *expected}
+    assert json.loads((output / "summary.json").read_text()) == summary
+    with pytest.raises(FileExistsError):
+        verifier._stage_directory(output, summary, directory.UNAVAILABLE)

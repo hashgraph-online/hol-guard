@@ -41,7 +41,7 @@ runs:
     # Release PRs must not ship coverage records bound to another Guard build.
     run: |
       args=()
-      if [[ "${HEAD_REF}" == release-please--* ]]; then args+=(--release); fi
+      if [[ "${HEAD_REF}" == dispat--* ]]; then args+=(--release); fi
       uv run --no-sync python scripts/ci/validate_harness_version_coverage.py "${args[@]}"
     shell: bash
     env:
@@ -95,7 +95,7 @@ runs:
         tests/test_release_compiler_cache.py \
         tests/test_release_critical_path.py \
         tests/test_release_native_binary_cache.py \
-        tests/test_release_please_workflow.py \
+        tests/test_dispat_workflow.py \
         tests/test_release_publication_workflow.py \
         tests/test_release_train_workflow.py \
         tests/test_unpublished_alpha_reservation.py \
@@ -182,7 +182,7 @@ runs:
         tests/test_release_compiler_cache.py \
         tests/test_release_critical_path.py \
         tests/test_release_native_binary_cache.py \
-        tests/test_release_please_workflow.py \
+        tests/test_dispat_workflow.py \
         tests/test_release_publication_workflow.py \
         tests/test_release_train_workflow.py \
         tests/test_unpublished_alpha_reservation.py \

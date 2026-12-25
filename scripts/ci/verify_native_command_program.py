@@ -35,7 +35,21 @@ def _wait_for(signal: Path, seconds: float = 1200.0) -> None:
         time.sleep(0.2)
 
 
-def _prepare_directory(compiler: Path, built: Path | None = None) -> Path:
+def _stage_directory(destination: Path, summary: dict, unavailable: str) -> None:
+    """Keep only files verified for this build, never stale compatibility copies."""
+    source = ROOT / "docs/guard/extensions"
+    files = ["README.md"]
+    if summary["legacy"] == "available":
+        files.extend(["catalog.v1.json", "catalog.v2.json"])
+    else:
+        files.append(unavailable)
+    destination.mkdir()
+    for name in files:
+        (destination / name).write_bytes((source / name).read_bytes())
+    (destination / "summary.json").write_text(json.dumps(summary, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _prepare_directory(compiler: Path, built: Path | None = None, output: Path | None = None) -> Path:
     """Keep one private inventory alive across all five unchanged checks."""
     scripts = str(ROOT / "scripts")
     sys.path.insert(0, scripts)
@@ -66,16 +80,13 @@ def _prepare_directory(compiler: Path, built: Path | None = None) -> Path:
             for check in (False, True):
                 started = time.monotonic()
                 inventory.validate()
-                print(
-                    json.dumps(
-                        directory.prepare(inventory.compiler, check=check, root=ROOT, inventory=inventory),
-                        sort_keys=True,
-                    ),
-                    flush=True,
-                )
+                summary = directory.prepare(inventory.compiler, check=check, root=ROOT, inventory=inventory)
+                print(json.dumps(summary, sort_keys=True), flush=True)
                 inventory.validate()
                 phase = "directory-check" if check else "directory-build"
                 print(f"Projection preparation {phase} completed in {time.monotonic() - started:.3f}s", flush=True)
+        if output is not None:
+            _stage_directory(output, summary, directory.UNAVAILABLE)
         return inventory.compiler
     finally:
         sys.path.remove(scripts)
@@ -88,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--prepare-directory", action="store_true", help="Prepare and check directory outputs in this invocation."
     )
+    parser.add_argument("--directory-output", type=Path, help="Stage checked directory files in a new directory.")
     parser.add_argument(
         "--wait-for-build", type=Path, help="Write nothing until this file reports that a running build has ended."
     )
@@ -96,11 +108,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Accepted for existing callers; validation always covers the complete current source tree.",
     )
     args = parser.parse_args(argv)
+    if args.directory_output and not args.prepare_directory:
+        parser.error("--directory-output requires --prepare-directory")
     if sys.platform == "win32" and not Path(args.compiler).suffix:
         args.compiler += ".exe"
     prepared_compiler = None
     if args.prepare_directory:
-        prepared_compiler = _prepare_directory(Path(args.compiler), args.wait_for_build)
+        prepared_compiler = _prepare_directory(Path(args.compiler), args.wait_for_build, args.directory_output)
     else:
         command = [sys.executable, "scripts/build_native_command_program.py", "--compiler", args.compiler]
         # Check Git blobs first; scratch regeneration cannot repair missing PR inputs.

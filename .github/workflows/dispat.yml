@@ -1,4 +1,4 @@
-name: Release Please
+name: Dispat
 
 on:
   push:
@@ -14,11 +14,12 @@ permissions: {}
 
 concurrency:
   # Alpha requests queue apart so they never displace a pending stable run.
-  group: hol-guard-release-please-${{ github.event_name }}-${{ github.ref }}
+  group: hol-guard-dispat-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
-  release-please:
+  dispat:
     name: Open or tag the next stable release
     # Release automation is upstream-only: on a fork this job skips instead
     # of failing to mint the release App token (its secrets are not copied
@@ -26,27 +27,74 @@ jobs:
     if: github.repository == 'hashgraph-online/hol-guard' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      pull-requests: read
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
       sha: ${{ steps.release.outputs.sha }}
       version: ${{ steps.release.outputs.version }}
     steps:
-      - name: Check out release API token tooling
+      - name: Check out the exact main revision and stable history
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
-          path: .release-api-token
-          sparse-checkout: .github/actions/release-api-token
-          sparse-checkout-cone-mode: false
+      - uses: yohimik/dispat@3213501fe5a86f4e82661a5adada265d59ad2e7e # v1.11.0-rc.19
+        with:
+          version: "1.11.0-rc.19"
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+      - name: Install version validation dependency
+        run: python -m pip install packaging==25.0
+      - name: Identify a merged release pull request
+        id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            jq -r --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" '
+              map(select(.merged_at != null and .merge_commit_sha == $sha and
+                         .base.ref == "main" and .head.repo.full_name == $repo and
+                         .head.ref == "dispat--main")) |
+              if length > 1 then error("Ambiguous release merge") else "merged=\(length == 1)" end' >> "$GITHUB_OUTPUT"
+      - name: Compute or revalidate the complete fixed group
+        id: plan
+        env:
+          MERGED: ${{ steps.review.outputs.merged }}
+        run: |
+          mode=--write
+          if [[ "$MERGED" == true ]]; then mode=--verify-merge; fi
+          python -m scripts.ci.dispat_plan "$mode" --github-output "$GITHUB_OUTPUT"
+      - name: Protect manual release evidence and reject stale proposals
+        id: propose
+        if: steps.review.outputs.merged == 'false' && steps.plan.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            exit 0
+          fi
+          # Never reset the release branch over a maintainer's promotion commit.
+          number=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:dispat--main" --jq '.[].number')
+          if [[ -n "$number" ]]; then
+            [[ "$number" =~ ^[0-9]+$ ]]
+            count=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .commits)
+            if [[ "$count" != 1 ]]; then
+              echo "Release PR has manual changes. Keeping the reviewed branch intact."
+              exit 0
+            fi
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
 
       - name: Select release API token
+        if: steps.review.outputs.merged == 'true' || steps.propose.outputs.ready == 'true'
         id: release-token
-        uses: ./.release-api-token/.github/actions/release-api-token
+        uses: ./.github/actions/release-api-token
         with:
           client-id: ${{ vars.HOL_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.HOL_RELEASE_APP_PRIVATE_KEY }}
@@ -54,6 +102,7 @@ jobs:
           permission-pull-requests: write
 
       - name: Require a token that can open pull requests
+        if: steps.review.outputs.merged == 'true' || steps.propose.outputs.ready == 'true'
         env:
           APP_TOKEN_SOURCE: ${{ steps.release-token.outputs.source }}
         run: |
@@ -64,18 +113,50 @@ jobs:
           fi
           echo "Using the scoped release GitHub App installation token."
 
-      - id: release
-        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+      - name: Open or refresh the reviewed stable release
+        if: steps.propose.outputs.ready == 'true'
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           token: ${{ steps.release-token.outputs.token }}
-          target-branch: main
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
+          base: main
+          branch: dispat--main
+          sign-commits: true
+          add-paths: |
+            CHANGELOG.md
+            pyproject.toml
+            src/codex_plugin_scanner/version.py
+            uv.lock
+          commit-message: "chore(release): ${{ steps.plan.outputs.version }}"
+          title: "chore(release): ${{ steps.plan.outputs.version }}"
+          body: |
+            Release hol-guard and plugin-scanner together at ${{ steps.plan.outputs.version }}.
+            Review the changelog and harness coverage before merging.
+      - name: Reserve the single reviewed tag without moving an existing ref
+        id: release
+        if: steps.review.outputs.merged == 'true'
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$VERSION"
+          if ! git show-ref --verify --quiet "refs/tags/$tag"; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          {
+            echo "release_created=true"
+            echo "tag_name=$tag"
+            echo "version=$VERSION"
+            echo "sha=$GITHUB_SHA"
+          } >> "$GITHUB_OUTPUT"
 
   dispatch-stable-publish:
     name: Dispatch stable PyPI publish
-    if: needs.release-please.outputs.release_created == 'true'
-    needs: release-please
+    if: needs.dispat.outputs.release_created == 'true'
+    needs: dispat
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -85,20 +166,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          VERSION: ${{ needs.release-please.outputs.version }}
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-          SHA: ${{ needs.release-please.outputs.sha }}
+          VERSION: ${{ needs.dispat.outputs.version }}
+          TAG_NAME: ${{ needs.dispat.outputs.tag_name }}
+          SHA: ${{ needs.dispat.outputs.sha }}
         run: |
-          if [[ -z "$VERSION" ]]; then
-            VERSION="${TAG_NAME#v}"
-          fi
-          if [[ -z "$TAG_NAME" ]]; then
-            TAG_NAME="v${VERSION}"
-          fi
-          if [[ -z "$VERSION" || -z "$SHA" || -z "$TAG_NAME" ]]; then
-            echo "Release Please did not report a version, tag, and SHA" >&2
-            exit 1
-          fi
+          [[ "$TAG_NAME" == "v$VERSION" && "$SHA" =~ ^[0-9a-f]{40}$ ]]
           if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Release version is not a canonical stable X.Y.Z" >&2
             exit 1

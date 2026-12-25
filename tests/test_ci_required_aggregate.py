@@ -362,7 +362,7 @@ def test_offline_upgrade_checks_the_direct_producers_not_the_pr_only_planner(
 GAUNTLET_JOBS = ("gauntlet-scripted", "gauntlet-box-overhead")
 REPOSITORY = "example-org/example-repo"
 RELEASE_PR = {
-    "PR_HEAD_REF": "release-please--branches--main",
+    "PR_HEAD_REF": "dispat--main",
     "PR_HEAD_REPO": REPOSITORY,
     "GITHUB_REPOSITORY": REPOSITORY,
 }
@@ -409,7 +409,7 @@ def test_gauntlet_jobs_run_only_for_a_release_or_a_manual_dispatch() -> None:
         "!cancelled() && needs.dashboard-integration-wheel.result == 'success' && "
         "(github.event_name == 'workflow_dispatch' || "
         "(github.event_name == 'pull_request' && "
-        "startsWith(github.event.pull_request.head.ref, 'release-please--') && "
+        "startsWith(github.event.pull_request.head.ref, 'dispat--') && "
         "github.event.pull_request.head.repo.full_name == github.repository))"
     )
     # The overhead job cannot start unless the scripted job ran and passed.

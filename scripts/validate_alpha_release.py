@@ -129,7 +129,7 @@ def main_alpha_train(base_version: str) -> ReleaseTrain:
 def _resolve_train(git_ref: str, channel: ReleaseChannel, base_version: str | None) -> ReleaseTrain:
     if git_ref == MAIN_REF:
         if channel is not ReleaseChannel.ALPHA:
-            raise ValueError(f"{MAIN_REF} stable releases are cut by Release Please, not this validator")
+            raise ValueError(f"{MAIN_REF} stable releases are cut by Dispat, not this validator")
         if base_version is None:
             raise ValueError(f"{MAIN_REF} alpha releases require --base-version")
         return main_alpha_train(base_version)

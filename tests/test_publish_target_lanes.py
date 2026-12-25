@@ -50,7 +50,7 @@ def test_quality_lints_and_formats_all_changed_contracts_without_dropping_existi
         "tests/test_release_compiler_cache.py",
         "tests/test_release_critical_path.py",
         "tests/test_release_native_binary_cache.py",
-        "tests/test_release_please_workflow.py",
+        "tests/test_dispat_workflow.py",
         "tests/test_release_publication_workflow.py",
         "tests/test_release_train_workflow.py",
         "tests/test_unpublished_alpha_reservation.py",

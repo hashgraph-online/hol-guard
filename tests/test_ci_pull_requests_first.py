@@ -10,7 +10,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 JOBS = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))["jobs"]
 LIMIT = re.compile(
-    r"\$\{\{ \(github\.ref == 'refs/heads/main' \|\| startsWith\(github\.head_ref, 'release-please--'\)\)"
+    r"\$\{\{ \(github\.ref == 'refs/heads/main' \|\| startsWith\(github\.head_ref, 'dispat--'\)\)"
     r" && (\d+) \|\| (\d+) \}\}"
 )
 # `github.ref` is main for its pushes, manual runs and schedule, but not for release branches.

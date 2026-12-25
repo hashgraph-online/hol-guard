@@ -15,7 +15,7 @@ then the fix-forward.
 | --- | --- |
 | Dispatch **Delete alpha release** | Only the maintainers whose GitHub actor IDs are `6068672` or `301892678`. The workflow refuses anyone else. |
 | Yank on PyPI | A PyPI owner or maintainer of the `hol-guard` project, signed in at pypi.org. Trusted publishing tokens cannot yank, and PyPI has no yank API. |
-| Ship the fix-forward alpha | Only the same maintainers (actor IDs `6068672` or `301892678`), by dispatching **Release Please** on `main`. It refuses to dispatch an alpha publish for anyone else. |
+| Ship the fix-forward alpha | Only the same maintainers (actor IDs `6068672` or `301892678`), by dispatching **Dispat** on `main`. It refuses to dispatch an alpha publish for anyone else. |
 
 ## 1. Withdraw the alpha (about 5 minutes)
 
@@ -92,10 +92,10 @@ fix-forward alpha, or a manual pinned reinstall such as
 ## 3. Ship the fix-forward alpha (about 30 minutes after merge)
 
 1. Merge the fix to `main`.
-2. Dispatch **Release Please** on `main`; `alpha_version` defaults to `next`:
+2. Dispatch **Dispat** on `main`; `alpha_version` defaults to `next`:
 
    ```bash
-   gh workflow run release-please.yml --repo hashgraph-online/hol-guard --ref main
+   gh workflow run dispat.yml --repo hashgraph-online/hol-guard --ref main
    ```
 
 3. `publish.yml` builds, publishes to PyPI and the prerelease, and wakes both Core feeds.
