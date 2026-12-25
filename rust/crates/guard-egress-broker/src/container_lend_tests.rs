@@ -332,8 +332,8 @@ fn nothing_more_reaches_the_engine_unless_it_accepted_the_upgrade() {
 fn an_upgraded_session_stays_open_while_only_the_box_sends() {
     let (mut client, served) = box_connection();
     let (upstream, mut engine) = EngineStream::pair().expect("pair");
-    // The engine is quiet for longer than this, and the box is never quiet for nearly as long,
-    // even on a busy machine.
+    // The engine is quiet for more than two of these, so every write of the box has to count, and
+    // the box is never quiet for nearly as long, even on a busy machine.
     let idle = std::time::Duration::from_secs(1);
     served.set_read_timeout(Some(idle)).expect("box timeout");
     upstream
@@ -349,7 +349,7 @@ fn an_upgraded_session_stays_open_while_only_the_box_sends() {
         reached
     });
     let feeder = std::thread::spawn(move || {
-        for _ in 0..10 {
+        for _ in 0..20 {
             client.write_all(b"x").expect("stdin");
             std::thread::sleep(std::time::Duration::from_millis(150));
         }
@@ -357,8 +357,8 @@ fn an_upgraded_session_stays_open_while_only_the_box_sends() {
     });
     let (sent, _) = relay(served, upstream, true, idle);
     feeder.join().expect("feeder");
-    assert_eq!(sent, 10);
-    assert_eq!(engine_side.join().expect("engine thread"), b"xxxxxxxxxx");
+    assert_eq!(sent, 20);
+    assert_eq!(engine_side.join().expect("engine thread"), [b'x'; 20]);
 }
 
 #[cfg(unix)]

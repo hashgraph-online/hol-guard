@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
 use super::super::call::{Record, HOOK_ROUTE};
 use super::super::routes::{answered, Answer};
 use super::super::{history, now_ms, open};
-use super::{next_wait, run, LONGEST_WAIT, PAUSE};
+use super::{called, next_wait, run, write_counts, Waiting, LONGEST_WAIT, PAUSE};
 use crate::local_store_read::STORE_FILE_NAME;
 
 fn home() -> tempfile::TempDir {
@@ -110,4 +110,56 @@ fn a_count_never_waits_past_the_longest_wait() {
     let left = Duration::from_millis(10);
     assert_eq!(next_wait(LONGEST_WAIT - left), left);
     assert_eq!(next_wait(LONGEST_WAIT + left), Duration::ZERO);
+}
+
+/// A recorder that was busy does not start the wait anew.
+#[test]
+fn the_wait_starts_at_the_call() {
+    let waited = |ago: i64| Instant::now().duration_since(called(now_ms() - ago));
+    assert!(waited(1_500) >= Duration::from_millis(1_400));
+    assert!(waited(60_000) >= LONGEST_WAIT);
+    assert!(waited(60_000) < Duration::from_secs(30));
+    assert!(waited(-60_000) < Duration::from_secs(30));
+}
+
+/// Counts that all waited behind a slow write still go into one write.
+#[test]
+fn counts_that_waited_too_long_are_written_together() {
+    let home = home();
+    let before = changes(home.path());
+    let late = now_ms() - 60_000;
+    record(
+        (0..40)
+            .map(|_| (count(home.path(), "task"), late))
+            .collect(),
+    );
+    assert_eq!(changes(home.path()) - before, 1);
+    assert_eq!(total(home.path()), 40);
+}
+
+#[test]
+fn counts_the_store_did_not_take_are_tried_once_more() {
+    let home = home();
+    let waiting = || Waiting {
+        answer: Answer::of_hook_for_test(home.path(), HOOK_ROUTE, "task"),
+        at_ms: now_ms(),
+        retried: false,
+    };
+    let store = home.path().join(STORE_FILE_NAME);
+    let away = home.path().join("away");
+    let mut counts = vec![waiting(), waiting()];
+    std::fs::rename(&store, &away).unwrap();
+    write_counts(&mut counts);
+    assert_eq!(counts.len(), 2);
+    std::fs::rename(&away, &store).unwrap();
+    write_counts(&mut counts);
+    assert!(counts.is_empty());
+    assert_eq!(total(home.path()), 2);
+
+    // A store that stays away does not keep them forever.
+    counts.push(waiting());
+    std::fs::rename(&store, &away).unwrap();
+    write_counts(&mut counts);
+    write_counts(&mut counts);
+    assert!(counts.is_empty());
 }
