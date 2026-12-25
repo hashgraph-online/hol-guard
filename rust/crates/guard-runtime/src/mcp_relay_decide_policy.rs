@@ -183,7 +183,7 @@ mod tests {
     fn relay_policy_uses_the_captured_active_mcp_collection() {
         use crate::contributed_mcp_decision_op::Catalog;
         use guard_contracts::McpToolPolicySubjectV1;
-        use serde_json::{json, Value};
+        use serde_json::Value;
         let home =
             std::env::temp_dir().join(format!("hol-guard-mcp-relay-active-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
