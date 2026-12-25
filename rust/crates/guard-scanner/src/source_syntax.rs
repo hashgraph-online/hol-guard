@@ -172,7 +172,7 @@ fn is_path(path: &str) -> bool {
 }
 
 /// What a match arm answers with: code, or a label. Joined words count as a label
-/// only when one of them names a credential (`client_secret_basic`); any other
+/// only when one of them names a credential (`password label`); any other
 /// phrase may itself be a passphrase and stays flagged.
 fn is_arm(arm: &str) -> bool {
     let arm = arm.trim();
@@ -182,7 +182,7 @@ fn is_arm(arm: &str) -> bool {
                 && text_ok(literal)
                 && literal
                     .iter()
-                    .all(|byte| byte.is_ascii_lowercase() || b"_-".contains(byte))
+                    .all(|byte| byte.is_ascii_lowercase() || b"_- ".contains(byte))
                 && is_label(literal)
                 && !crate::code_expression::spelled_word(literal)
                 && matches!(&arm[literal.len() + 1..], "\"" | "'" | "\"," | "',")
@@ -193,7 +193,7 @@ fn is_arm(arm: &str) -> bool {
 
 /// One word, or two or three joined words of which one names a credential.
 fn is_label(literal: &[u8]) -> bool {
-    let words = || literal.split(|byte| b"_-".contains(byte));
+    let words = || literal.split(|byte| b"_- ".contains(byte));
     let names: [&[u8]; 6] = [b"secret", b"token", b"password", b"key", b"login", b"auth"];
     words().count() == 1 || (words().count() <= 3 && words().any(|word| names.contains(&word)))
 }

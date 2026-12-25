@@ -41,6 +41,7 @@ fn a_path_or_a_match_arm_is_not_a_credential() {
         "use crate::secret::Store;",
         "    let found = secret::read(&path)?;",
         "        Kind::Token => \"client_secret_basic\",",
+        "        Kind::Password => \"password label\",",
         "        Kind::Secret => value.len(),",
     ] {
         assert!(!flagged(line), "{line}");
@@ -102,6 +103,7 @@ fn literal_values_beside_source_syntax_are_still_credentials() {
         format!("Kind::Secret => \"{live}\","),
         "'password' => 'winterharbour'".to_owned(),
         "Kind::Secret => \"correct horse battery staple\",".to_owned(),
+        "Kind::Secret => \"correct horse battery\",".to_owned(),
         "Kind::Secret => \"correct_horse_battery\",".to_owned(),
         "Kind::Secret => \"correct-horse\",".to_owned(),
         "password = {user.password}".to_owned(),
