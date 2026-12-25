@@ -29,12 +29,17 @@ class _Lane:
         self.now = 0.0
         self.answers = list(answers)
         self.uncertain = uncertain
+        self.took = 0.05
+        self.shares: list[float] = []
         self.budgets: list[float] = []
         self.worker_budgets: list[float] = []
 
-        def direct(*, deadline: float, on_uncertain: Any, **_kwargs: object) -> dict[str, object] | None:
+        def direct(
+            *, deadline: float, on_uncertain: Any, answer_seconds: float, **_kwargs: object
+        ) -> dict[str, object] | None:
             self.budgets.append(deadline - self.now)
-            self.now += 0.05
+            self.shares.append(answer_seconds)
+            self.now += self.took
             if self.uncertain:
                 on_uncertain()
             return self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
@@ -52,8 +57,10 @@ class _Lane:
         monkeypatch.setattr(authority, "ResidentEvidenceClient", lambda **_kwargs: None)
         monkeypatch.setattr(authority, "HookWorker", lambda **_kwargs: SimpleNamespace(review_http_payload=review))
 
-    def ask(self, tmp_path: Path, wait: float | None) -> dict[str, object]:
+    def ask(self, tmp_path: Path, wait: float | None, share: float | None = None) -> dict[str, object]:
         options: dict[str, Any] = {} if wait is None else {"lane_wait_seconds": wait}
+        if share is not None:
+            options["direct_answer_seconds"] = share
         return authority.try_native_hook_authority(
             payload={},
             harness="claude-code",
@@ -106,6 +113,30 @@ def test_an_ordinary_hook_does_not_wait(monkeypatch: pytest.MonkeyPatch, tmp_pat
     lane = _Lane(monkeypatch, _defer("direct_lane_ack_missing"))
     assert lane.ask(tmp_path, None) == WORKER
     assert len(lane.budgets) == 1
+
+
+def test_an_ordinary_hook_keeps_its_share_of_the_lane(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    lane = _Lane(monkeypatch, ANSWER)
+    assert lane.ask(tmp_path, None) == ANSWER["harness_response"]
+    assert lane.shares == [0.75]
+
+
+def test_a_slow_answer_does_not_move_a_hooks_deadline(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    lane = _Lane(monkeypatch, _defer("direct_approval_required"))
+    lane.took = 1.0
+    assert lane.ask(tmp_path, None) == WORKER
+    assert lane.worker_budgets == [pytest.approx(7.0)]
+
+
+@pytest.mark.parametrize(("took", "worker"), [(0.4, 7.6), (0.75, 7.25), (2.5, 7.25), (3.0, 6.75)])
+def test_a_longer_lane_answer_is_not_taken_from_the_worker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, took: float, worker: float
+) -> None:
+    lane = _Lane(monkeypatch, _defer("direct_approval_required"))
+    lane.took = took
+    assert lane.ask(tmp_path, 6.0, share=2.5) == WORKER
+    assert lane.shares == [2.5]
+    assert lane.worker_budgets == [pytest.approx(worker)]
 
 
 def test_only_windows_with_a_daemon_waits(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

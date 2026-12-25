@@ -28,7 +28,7 @@ from ..native_hook_availability import (
     availability_harness_response,
     canonical_hook_event_name,
 )
-from ..native_hook_direct import native_hook_direct
+from ..native_hook_direct import DIRECT_ANSWER_SECONDS, native_hook_direct
 from ..native_hook_edge_envelope import completed_harness_response
 from ..native_hook_render import (
     native_cli_hook_emit,
@@ -213,6 +213,7 @@ def try_native_hook_authority(
     event_name: str | None = None,
     trace: dict[str, object] | None = None,
     lane_wait_seconds: float = 0.0,
+    direct_answer_seconds: float = DIRECT_ANSWER_SECONDS,
 ) -> dict[str, Any]:
     """Review one hook with the same fail-closed worker the daemon uses.
 
@@ -224,6 +225,9 @@ def try_native_hook_authority(
     publishes a policy snapshot of its own, which withdraws the acknowledgement
     every other command is waiting for. The wait comes on top of ``deadline``,
     so the worker keeps its whole budget.
+
+    ``direct_answer_seconds`` is how long the direct lane gets for one answer.
+    Time past the hook's own share is not taken from the worker either.
 
     Rust's direct lane answers settled requests without starting a short-lived
     Python worker. Deferred reviews keep the worker route because it owns the
@@ -241,6 +245,7 @@ def try_native_hook_authority(
         started = time.monotonic()
         budget = None if deadline is None else deadline - started
         while True:
+            asked = time.monotonic()
             direct = native_hook_direct(
                 on_uncertain=lost_reply,
                 harness=harness,
@@ -249,6 +254,7 @@ def try_native_hook_authority(
                 workspace=workspace,
                 home_dir=home_dir,
                 deadline=deadline,
+                answer_seconds=direct_answer_seconds,
             )
             waited = time.monotonic() - started
             # A request that may have reached the store is never sent again here.
@@ -261,6 +267,10 @@ def try_native_hook_authority(
             rendered = direct.get("harness_response")
             if isinstance(rendered, dict):
                 return completed_harness_response(rendered, direct, deadline)
+        if deadline is not None:
+            # Nothing for a hook, whose deadline is the harness's own.
+            extra = direct_answer_seconds - DIRECT_ANSWER_SECONDS
+            deadline += max(0.0, min(extra, time.monotonic() - asked - DIRECT_ANSWER_SECONDS))
         if trace is not None and isinstance(direct, dict) and isinstance(direct.get("reason"), str):
             trace["direct_defer"] = direct["reason"]
         # Short-lived CLI hooks publish and await the resident-ACKed policy
