@@ -11,7 +11,7 @@ fn tree(label: &str) -> PathBuf {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "x\n").unwrap();
     }
-    std::fs::canonicalize(root).unwrap()
+    crate::runtime_read_paths::canonicalize_text(&root).unwrap()
 }
 
 #[test]

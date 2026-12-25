@@ -15,7 +15,7 @@ fn scripted_context() -> (tempfile::TempDir, std::path::PathBuf) {
     // read screen keeps out of reach, so the home gets a plain name.
     let home = tempfile::Builder::new()
         .prefix("home")
-        .tempdir_in(std::fs::canonicalize(&root).unwrap())
+        .tempdir_in(crate::runtime_read_paths::canonicalize_text(&root).unwrap())
         .unwrap();
     let project = home.path().join("project");
     std::fs::create_dir_all(&project).unwrap();

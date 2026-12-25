@@ -26,13 +26,13 @@ impl Project {
         controls: &CompiledNativeCommandControls,
         command: &str,
     ) -> (String, String) {
-        let root = std::fs::canonicalize(self.0.path()).unwrap();
+        let root = crate::runtime_read_paths::canonicalize_text(self.0.path()).unwrap();
         decision_at(controls, &root, &root, command, &[])
     }
 
     /// The folder the commands write their own scripts to.
     fn scratch(&self) -> String {
-        let root = std::fs::canonicalize(self.0.path()).unwrap();
+        let root = crate::runtime_read_paths::canonicalize_text(self.0.path()).unwrap();
         root.join("scratch").display().to_string()
     }
 

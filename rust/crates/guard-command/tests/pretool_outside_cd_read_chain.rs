@@ -2,6 +2,8 @@
 //! the session's folder, for example
 //! `cd <sibling>/tool; cd .. && git status --short`.
 
+#[path = "support/plain_paths.rs"]
+mod plain_paths;
 use crate::git_helper_fixture as fixture;
 use fixture::FixtureCleanup;
 use serde_json::json;
@@ -59,7 +61,7 @@ fn checkouts(label: &str) -> (PathBuf, PathBuf, PathBuf, FixtureCleanup) {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")
     };
     std::fs::create_dir_all(&base).unwrap();
-    let root = std::fs::canonicalize(base)
+    let root = plain_paths::canonicalize(base)
         .unwrap()
         .join(format!("guard-outside-cd-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

@@ -19,7 +19,7 @@ fn scratch(name: &str) -> Scratch {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::create_dir_all(root.join("git")).unwrap();
-    Scratch(std::fs::canonicalize(root).unwrap())
+    Scratch(crate::runtime_read_paths::canonicalize_text(&root).unwrap())
 }
 
 /// No system files and no user configuration directory, so only the

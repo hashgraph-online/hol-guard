@@ -161,9 +161,12 @@ fn fixture() -> (PathBuf, PathBuf, PathBuf) {
     ] {
         std::fs::create_dir_all(directory).unwrap();
     }
-    let home = root.join("home").canonicalize().unwrap();
-    let (main, tree) = (main.canonicalize().unwrap(), tree.canonicalize().unwrap());
-    let admin = admin.canonicalize().unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&root.join("home")).unwrap();
+    let (main, tree) = (
+        crate::runtime_read_paths::canonicalize_text(&main).unwrap(),
+        crate::runtime_read_paths::canonicalize_text(&tree).unwrap(),
+    );
+    let admin = crate::runtime_read_paths::canonicalize_text(&admin).unwrap();
     for config in [main.join(".git/config"), projects.join("other/.git/config")] {
         std::fs::write(config, "[core]\n\tbare = false\n").unwrap();
     }

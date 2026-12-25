@@ -9,7 +9,7 @@ fn directory(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-chain-pwd-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("sub")).unwrap();
-    root.canonicalize().unwrap()
+    crate::runtime_read_paths::canonicalize_text(&root).unwrap()
 }
 
 /// The absolute path an agent spells. A Windows canonical path carries the

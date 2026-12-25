@@ -682,7 +682,7 @@ fn the_unstaged_index_comparison_reads_what_diff_owns() {
 #[test]
 fn a_home_variable_route_needs_a_home_that_reaches_git_as_one_word() {
     let root = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(root.path()).unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(root.path()).unwrap();
     let route = |home: &str| {
         let home = root.join(home);
         let project = home.join("proj");

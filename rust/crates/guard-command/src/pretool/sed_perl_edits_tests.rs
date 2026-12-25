@@ -38,7 +38,13 @@ fn layout(name: &str) -> Layout {
     write(&workspace.join(".github/workflows/ci.yml"), "on: push\n");
     write(&workspace.join("tools/deploy.ps1"), "Write-Host deploy\n");
     write(&home.join("notes.txt"), "Draft\n");
-    let canonical = |path: PathBuf| path.canonicalize().unwrap().to_str().unwrap().to_owned();
+    let canonical = |path: PathBuf| {
+        crate::runtime_read_paths::canonicalize_text(&path)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned()
+    };
     Layout {
         home: canonical(home),
         workspace: canonical(workspace),

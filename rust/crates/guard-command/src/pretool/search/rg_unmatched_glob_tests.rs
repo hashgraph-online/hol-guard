@@ -29,7 +29,7 @@ fn a_root_glob_that_matches_nothing_reads_nothing() {
         .prefix("guard-rg-unmatched")
         .tempdir()
         .unwrap();
-    let home = std::fs::canonicalize(root.path()).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).unwrap();
     let repo = home.join("work/app");
     std::fs::create_dir_all(repo.join("src")).unwrap();
     std::fs::create_dir_all(home.join(".ssh")).unwrap();

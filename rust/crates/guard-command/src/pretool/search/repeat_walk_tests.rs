@@ -16,7 +16,7 @@ fn a_submission_walks_each_include_tree_once() {
         .prefix("guard-repeat-walk")
         .tempdir()
         .expect("temp root");
-    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).expect("canonical home");
     let worktree = home.join("projects").join("feature");
     for (path, body) in [
         ("src/App.tsx", "export const App = () => null;\n"),
@@ -81,7 +81,7 @@ fn a_submission_walks_each_rg_glob_tree_once() {
         .prefix("guard-repeat-rg-walk")
         .tempdir()
         .expect("temp root");
-    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).expect("canonical home");
     let worktree = home.join("projects").join("storefront");
     for (path, body) in [
         ("app/items/page.tsx", "export const Page = () => null;\n"),
@@ -149,7 +149,7 @@ fn a_submission_lists_each_rg_directory_once() {
         .prefix("guard-repeat-rg-listing")
         .tempdir()
         .expect("temp root");
-    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).expect("canonical home");
     let worktree = home.join("projects").join("storefront");
     for (path, body) in [
         ("app/items/page.tsx", "export const Page = () => null;\n"),
@@ -214,7 +214,7 @@ fn a_submission_expands_each_search_glob_once() {
         .prefix("guard-repeat-glob")
         .tempdir()
         .expect("temp root");
-    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).expect("canonical home");
     let worktree = home.join("projects").join("storefront");
     for (path, body) in [
         ("tests/test_items.py", "def test_items():\n    pass\n"),
@@ -270,7 +270,7 @@ fn a_submission_lists_a_large_glob_directory_once() {
         .prefix("guard-repeat-glob-listing")
         .tempdir()
         .expect("temp root");
-    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).expect("canonical home");
     let source = home.join("projects").join("engine").join("src");
     std::fs::create_dir_all(&source).expect("source directory");
     // More matches than a glob expansion keeps, so the search is proven
@@ -324,7 +324,7 @@ fn a_glob_directory_replaced_mid_proof_proves_nothing() {
         .prefix("guard-glob-directory-swap")
         .tempdir()
         .expect("temp root");
-    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).expect("canonical home");
     let source = home.join("projects").join("engine").join("src");
     let skills = home.join(".agent").join("skills").join("engine");
     for directory in [&source, &skills] {
@@ -383,7 +383,7 @@ fn a_submission_proves_each_grep_segment_once() {
         .prefix("guard-repeat-grep-proof")
         .tempdir()
         .expect("temp root");
-    let home = std::fs::canonicalize(root.path()).expect("canonical home");
+    let home = crate::runtime_read_paths::canonicalize_text(root.path()).expect("canonical home");
     let worktree = home.join("projects").join("feature");
     for (path, body) in [
         ("src/index.ts", "export const ready = true;\n"),

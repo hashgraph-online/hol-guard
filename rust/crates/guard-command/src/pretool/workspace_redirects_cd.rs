@@ -132,7 +132,7 @@ mod tests {
             .join(format!("python-after-cd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("project/sub")).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
         let ws = root.join("project");
         let cwd = ws.to_str().unwrap();
         let context = PathContext {

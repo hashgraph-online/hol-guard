@@ -11,7 +11,7 @@ struct Place {
 
 fn place() -> Place {
     let held = tempfile::tempdir().unwrap();
-    let base = std::fs::canonicalize(held.path()).unwrap();
+    let base = crate::runtime_read_paths::canonicalize_text(held.path()).unwrap();
     for folder in ["repo/.git", "repo/src", "scratch", "plain"] {
         std::fs::create_dir_all(base.join(folder)).unwrap();
     }
@@ -227,7 +227,7 @@ fn a_moved_tree_counts_in_a_folder_the_command_leaves() {
     let place = place();
     let next = format!("{}/../next", place.repo);
     std::fs::create_dir_all(format!("{next}/.git")).unwrap();
-    let next = std::fs::canonicalize(next).unwrap();
+    let next = crate::runtime_read_paths::canonicalize_text(next.as_ref()).unwrap();
     let next = next.to_str().unwrap();
     let command = format!("git checkout main; cd {next}; make check > SCRATCH/o.log");
     assert_ne!(decision(&place, "REPO", &command).1, FAILED);
@@ -243,7 +243,7 @@ fn a_linked_worktree_reads_the_settings_it_shares() {
     let side = format!("{}/../side", place.repo);
     std::fs::create_dir_all(&own).unwrap();
     std::fs::create_dir_all(&side).unwrap();
-    let side = std::fs::canonicalize(side).unwrap();
+    let side = crate::runtime_read_paths::canonicalize_text(side.as_ref()).unwrap();
     let side = side.to_str().unwrap();
     std::fs::write(format!("{side}/.git"), format!("gitdir: {own}\n")).unwrap();
     std::fs::write(format!("{own}/commondir"), "../..\n").unwrap();

@@ -125,7 +125,7 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("home")).unwrap();
     std::fs::create_dir_all(root.join("repo/app")).unwrap();
-    root.canonicalize().unwrap()
+    crate::runtime_read_paths::canonicalize_text(&root).unwrap()
 }
 
 #[cfg(unix)]

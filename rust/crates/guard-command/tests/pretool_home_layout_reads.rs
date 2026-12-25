@@ -3,6 +3,8 @@
 //! searches and Git inspection that name a child or sibling repository by its
 //! absolute or `~` path are ordinary work and must not ask for review, while
 //! hidden, linked-away, sensitive and helper-configured targets still do.
+#[path = "support/plain_paths.rs"]
+mod plain_paths;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -242,7 +244,7 @@ fn git_inspection_of_linked_worktree_below_home_is_allowed_unless_forged() {
 fn git_inspection_of_owned_sibling_below_tmp_is_allowed_unless_shared() {
     use std::os::unix::fs::PermissionsExt;
     let layout = layout("git-tmp");
-    let scratch = std::fs::canonicalize("/tmp")
+    let scratch = plain_paths::canonicalize("/tmp")
         .unwrap()
         .join(format!("guard-tmp-siblings-{}", std::process::id()));
     let _cleanup = fixture::FixtureCleanup(scratch.clone());

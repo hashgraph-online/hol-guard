@@ -108,7 +108,7 @@ fn git_steps_or_unparsed_checks_count_as_git() {
 
 #[test]
 fn only_checkouts_in_home_or_a_temporary_directory_are_served() {
-    let home = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&std::env::temp_dir()).unwrap();
     let home_text = home.to_str().unwrap();
     let context = PathContext {
         home_dir: Some(home_text),

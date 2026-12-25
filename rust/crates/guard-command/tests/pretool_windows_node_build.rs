@@ -5,6 +5,8 @@
 //! depend on that spelling: the direct build sink parses the program name the
 //! same way, and a package script keeps the review prompt either way.
 
+#[path = "support/plain_paths.rs"]
+mod plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use guard_contracts::PreToolResultV1;
 use serde_json::json;
@@ -19,7 +21,7 @@ fn project() -> (PathBuf, PathBuf) {
     let nonce = crate::unique_nanos::unique_nanos();
     let root = std::env::temp_dir().join(format!("guard-win-build-{}-{nonce}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = plain_paths::canonicalize(&root).unwrap();
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let project = root.join("app");

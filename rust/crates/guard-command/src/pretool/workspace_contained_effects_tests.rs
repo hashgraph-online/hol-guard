@@ -92,7 +92,10 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
     std::fs::write(repo.join(".gitignore"), "dist/\n").unwrap();
     std::fs::write(repo.join("dist/out.js"), "1").unwrap();
     std::fs::write(repo.join("src/a.ts"), "1").unwrap();
-    let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
+    let (home, repo) = (
+        crate::runtime_read_paths::canonicalize_text(&home).unwrap(),
+        crate::runtime_read_paths::canonicalize_text(&repo).unwrap(),
+    );
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: path_with_node(&home),
         environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],
@@ -282,7 +285,10 @@ fn removal_after_entering_a_directory_is_judged_where_it_runs() {
         std::os::unix::fs::symlink("../../src", app.join("dist/src")).unwrap();
         std::os::unix::fs::symlink("src", app.join("linked-out")).unwrap();
     }
-    let (home, repo) = (home.canonicalize().unwrap(), repo.canonicalize().unwrap());
+    let (home, repo) = (
+        crate::runtime_read_paths::canonicalize_text(&home).unwrap(),
+        crate::runtime_read_paths::canonicalize_text(&repo).unwrap(),
+    );
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
         path: path_with_node(&home),
         environment_names: vec!["GIT_CONFIG_NOSYSTEM".into()],

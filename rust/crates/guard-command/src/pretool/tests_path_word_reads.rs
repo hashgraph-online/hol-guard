@@ -10,9 +10,10 @@ fn request(command: &str) -> CommandModelRequestV1 {
 }
 
 fn allowed(command: &str) -> bool {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .canonicalize()
-        .unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(std::path::Path::new(env!(
+        "CARGO_MANIFEST_DIR"
+    )))
+    .unwrap();
     let root = root.to_str().unwrap();
     evaluate_pre_tool_with_context(&request(command), Some(root), Some(root))
         .is_ok_and(|decision| decision.minimum_action == "allow")
@@ -137,7 +138,7 @@ fn package_tree_checkout() -> tempfile::TempDir {
 
 #[cfg(unix)]
 fn allowed_in(home: &std::path::Path, command: &str) -> bool {
-    let home = home.canonicalize().expect("home");
+    let home = crate::runtime_read_paths::canonicalize_text(home).expect("home");
     let workspace = home.join("session-workspace");
     std::fs::create_dir_all(&workspace).ok();
     evaluate_pre_tool_with_context(&request(command), home.to_str(), workspace.to_str())
@@ -148,9 +149,7 @@ fn allowed_in(home: &std::path::Path, command: &str) -> bool {
 #[test]
 fn resolving_a_package_manager_shim_needs_no_review() {
     let home = package_tree_checkout();
-    let root = home
-        .path()
-        .canonicalize()
+    let root = crate::runtime_read_paths::canonicalize_text(home.path())
         .expect("home")
         .join("other-project");
     let root = root.display();
@@ -168,9 +167,7 @@ fn resolving_a_package_manager_shim_needs_no_review() {
 #[test]
 fn another_hidden_directory_beside_the_package_tree_keeps_its_review() {
     let home = package_tree_checkout();
-    let root = home
-        .path()
-        .canonicalize()
+    let root = crate::runtime_read_paths::canonicalize_text(home.path())
         .expect("home")
         .join("other-project");
     let root = root.display();
@@ -234,13 +231,14 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
     }
     // Something that is there, at the root of the working directory's drive,
     // under a name Git keeps no folder for, keeps its review.
-    let drive_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .canonicalize()
-        .unwrap()
-        .ancestors()
-        .last()
-        .unwrap()
-        .to_path_buf();
+    let drive_root = crate::runtime_read_paths::canonicalize_text(std::path::Path::new(env!(
+        "CARGO_MANIFEST_DIR"
+    )))
+    .unwrap()
+    .ancestors()
+    .last()
+    .unwrap()
+    .to_path_buf();
     let present = std::fs::read_dir(&drive_root)
         .unwrap()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())

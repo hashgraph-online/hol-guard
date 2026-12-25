@@ -72,8 +72,8 @@ fn a_match_that_would_split_into_several_words_reads_each_field() {
     std::fs::create_dir_all(&source).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(source.join("one.ts"), "export {};\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -139,8 +139,8 @@ fn a_non_ascii_name_is_screened_when_some_locale_could_match_it() {
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(source.join("settings.ts"), "export {};\n").unwrap();
     std::fs::write(source.join("caf\u{e9}.ts"), "export {};\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -179,8 +179,8 @@ fn a_match_that_would_expand_again_is_refused() {
     std::fs::create_dir_all(&source).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(source.join("notes.md"), "notes\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -210,8 +210,8 @@ fn a_pattern_without_a_directory_expands_in_the_working_directory() {
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(workspace.join("notes.md"), "notes\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -242,8 +242,8 @@ fn a_bare_pattern_still_refuses_an_option_or_a_secret() {
     std::fs::create_dir_all(&workspace).unwrap();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(workspace.join("report.txt"), "report\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
@@ -293,8 +293,8 @@ fn a_pattern_that_matches_nothing_reads_nothing() {
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
     std::fs::write(workspace.join("src/main.rs"), "fn main() {}\n").unwrap();
     std::fs::write(workspace.join("src/.local.toml"), "x = 1\n").unwrap();
-    let home = std::fs::canonicalize(&home).unwrap();
-    let workspace = std::fs::canonicalize(&workspace).unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(&home).unwrap();
+    let workspace = crate::runtime_read_paths::canonicalize_text(&workspace).unwrap();
     let context = super::super::super::PathContext {
         home_dir: home.to_str(),
         cwd: workspace.to_str(),
