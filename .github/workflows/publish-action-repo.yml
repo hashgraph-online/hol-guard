@@ -10,7 +10,8 @@ on:
   workflow_run:
     workflows: ["Publish to PyPI"]
     types: [completed]
-    branches: [main]
+    # No ref filter: stable releases are dispatched on their vX.Y.Z tag, and a
+    # branch filter drops every run whose ref is a tag. The job decides below.
 
 permissions:
   contents: read
@@ -29,15 +30,20 @@ jobs:
       github.repository == 'hashgraph-online/hol-guard' &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main'))
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       ((github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main') ||
+        (github.event.workflow_run.event == 'workflow_dispatch' &&
+         startsWith(github.event.workflow_run.head_branch, 'v')))))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     env:
       ACTION_REPOSITORY: hashgraph-online/ai-plugin-scanner-action
       AWESOME_CODEX_PLUGINS_REPOSITORY: hashgraph-online/awesome-codex-plugins
-      SOURCE_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+      # github.sha is the default branch for a tag-dispatched release run, so the
+      # bundle and the scripts below always come from reviewed main history.
+      SOURCE_REF: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha || github.sha }}
       SOURCE_REPOSITORY: ${{ github.repository }}
       SOURCE_SERVER_URL: ${{ github.server_url }}
     steps:
@@ -385,9 +391,9 @@ jobs:
             --path CONTRIBUTING.md \
             --scanner-version "$SCANNER_VERSION" \
             --scanner-sha256 "$SCANNER_SHA256"
-          sed -i -E "s|(hashgraph-online/ai-plugin-scanner-action@)[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+|\1${ACTION_PIN}|g" \
+          sed -i -E "s~(hashgraph-online/ai-plugin-scanner-action@)([0-9a-f]{40}|v[0-9]+(\.[0-9]+){0,2})( # v[0-9]+\.[0-9]+\.[0-9]+)?~\1${ACTION_PIN}~g" \
             CONTRIBUTING.md README.md SCANNER_GUIDE.md
-          sed -i -E "s|plugin-scanner==[0-9]+\.[0-9]+\.[0-9]+|plugin-scanner==${SCANNER_VERSION}|g" \
+          sed -i -E "s|plugin-scanner==[0-9]([0-9A-Za-z.+_-]*[0-9A-Za-z])?|plugin-scanner==${SCANNER_VERSION}|g" \
             .agents/skills/list-my-plugin/SKILL.md
           if [ -n "$(git status --short)" ]; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -399,45 +405,9 @@ jobs:
         if: steps.awesome_diff.outputs.changed == 'true'
         working-directory: awesome-codex-plugins-repo
         env:
-          BRANCH: automation/scanner-guides
           GH_TOKEN: ${{ steps.awesome_app_token.outputs.token || secrets.AWESOME_CODEX_PLUGINS_TOKEN }}
           SCANNER_VERSION: ${{ steps.scanner_version.outputs.version }}
-        run: |
-          # main only takes commits that carry the star status, so a direct push
-          # is refused and the update has to go through a pull request.
-          TITLE="docs: refresh plugin scanner submission guide (${SCANNER_VERSION})"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
-          git add CONTRIBUTING.md README.md SCANNER_GUIDE.md .agents/skills/list-my-plugin/SKILL.md
-          git commit -m "$TITLE"
-          git push --force origin "HEAD:refs/heads/${BRANCH}"
-          HEAD_SHA="$(git rev-parse HEAD)"
-
-          PR="$(gh pr list --repo "$AWESOME_CODEX_PLUGINS_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // ""')"
-          if [ -z "$PR" ]; then
-            gh pr create --repo "$AWESOME_CODEX_PLUGINS_REPOSITORY" --head "$BRANCH" --base main --title "$TITLE" \
-              --body "Moves the scanner version, wheel digest and Action pins in the guides to the newest release."
-            PR="$(gh pr view "$BRANCH" --repo "$AWESOME_CODEX_PLUGINS_REPOSITORY" --json number --jq .number)"
-          else
-            gh pr edit "$PR" --repo "$AWESOME_CODEX_PLUGINS_REPOSITORY" --title "$TITLE"
-          fi
-
-          for attempt in $(seq 1 40); do
-            STATE="$(gh api "repos/${AWESOME_CODEX_PLUGINS_REPOSITORY}/commits/${HEAD_SHA}/status" \
-              --jq '[.statuses[] | select(.context == "Repository Star Requirement") | .state][0] // "pending"')"
-            if [ "$STATE" = "success" ]; then
-              gh pr merge "$PR" --repo "$AWESOME_CODEX_PLUGINS_REPOSITORY" --squash --delete-branch \
-                --match-head-commit "$HEAD_SHA" --subject "$TITLE" --body ""
-              exit 0
-            fi
-            if [ "$STATE" != "pending" ]; then
-              break
-            fi
-            sleep 30
-          done
-          echo "The awesome-codex-plugins guide update is waiting in pull request ${PR}; its star status is ${STATE}." >&2
-          exit 1
+        run: bash "${GITHUB_WORKSPACE}/scripts/ci/merge_awesome_codex_guides.sh"
 
       - name: Select token for this repository
         id: own_token
@@ -450,67 +420,10 @@ jobs:
           permission-pull-requests: write
 
       - name: Propose the newest action pin for this repository
-        if: ${{ !cancelled() && steps.own_token.outputs.source == 'app' }}
+        if: ${{ !cancelled() && steps.own_token.outputs.source != '' }}
         env:
           ACTION_PIN: ${{ steps.newest_action.outputs.pin }}
           ACTION_TAG: ${{ steps.newest_action.outputs.tag }}
           GH_TOKEN: ${{ steps.own_token.outputs.token }}
-        run: |
-          # The README and `plugin-scanner` CI setup hand out a pinned workflow.
-          # The commit is made through the API so GitHub signs it.
-          PREFIX="automation/scanner-action-"
-          BRANCH="${PREFIX}${ACTION_TAG}"
-          TITLE="chore(scanner): pin the copied workflow to action ${ACTION_TAG}"
-          BASE="$(gh api "repos/${SOURCE_REPOSITORY}/git/ref/heads/main" --jq .object.sha)"
-          WORK="$(mktemp -d)"
-          echo '[]' > "$WORK/additions.json"
-          for FILE in README.md src/codex_plugin_scanner/ci_scaffold.py; do
-            gh api -H "Accept: application/vnd.github.raw+json" "repos/${SOURCE_REPOSITORY}/contents/${FILE}?ref=${BASE}" > "$WORK/current"
-            sed -E "s|(hashgraph-online/ai-plugin-scanner-action@)[0-9a-f]{40} # v[0-9]+\.[0-9]+\.[0-9]+|\1${ACTION_PIN}|g" "$WORK/current" > "$WORK/updated"
-            if ! grep -Fq "ai-plugin-scanner-action@${ACTION_PIN}" "$WORK/updated"; then
-              echo "${FILE} no longer contains a pinned scanner workflow." >&2
-              exit 1
-            fi
-            if ! cmp -s "$WORK/current" "$WORK/updated"; then
-              base64 -w0 "$WORK/updated" > "$WORK/encoded"
-              jq --arg path "$FILE" --rawfile contents "$WORK/encoded" '. + [{path: $path, contents: $contents}]' \
-                "$WORK/additions.json" > "$WORK/next.json"
-              mv "$WORK/next.json" "$WORK/additions.json"
-            fi
-          done
-          if [ "$(jq length "$WORK/additions.json")" -eq 0 ]; then
-            echo "The copied workflows already use ${ACTION_TAG}."
-            exit 0
-          fi
-
-          OPEN="$(gh pr list --repo "$SOURCE_REPOSITORY" --base main --state open --limit 200 --json number,headRefName \
-            --jq ".[] | select(.headRefName | startswith(\"${PREFIX}\")) | \"\(.number) \(.headRefName)\"")"
-          if printf '%s\n' "$OPEN" | grep -q " ${BRANCH}$"; then
-            echo "A pull request for ${ACTION_TAG} is already open."
-            exit 0
-          fi
-
-          if gh api "repos/${SOURCE_REPOSITORY}/git/ref/heads/${BRANCH}" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/${SOURCE_REPOSITORY}/git/refs/heads/${BRANCH}" -f sha="$BASE" -F force=true >/dev/null
-          else
-            gh api "repos/${SOURCE_REPOSITORY}/git/refs" -f ref="refs/heads/${BRANCH}" -f sha="$BASE" >/dev/null
-          fi
-          jq -n --arg repo "$SOURCE_REPOSITORY" --arg branch "$BRANCH" --arg head "$BASE" --arg title "$TITLE" \
-            --slurpfile additions "$WORK/additions.json" '{
-              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
-              variables: {input: {
-                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
-                expectedHeadOid: $head,
-                message: {headline: $title},
-                fileChanges: {additions: $additions[0]}
-              }}
-            }' > "$WORK/request.json"
-          gh api graphql --input "$WORK/request.json" --jq .data.createCommitOnBranch.commit.oid
-          gh pr create --repo "$SOURCE_REPOSITORY" --head "$BRANCH" --base main --title "$TITLE" \
-            --body "Moves the scanner workflow in the README and in the generated CI setup to the newest Action release."
-
-          printf '%s\n' "$OPEN" | while read -r NUMBER _; do
-            if [ -n "$NUMBER" ]; then
-              gh pr close "$NUMBER" --repo "$SOURCE_REPOSITORY" --delete-branch
-            fi
-          done
+          TOKEN_SOURCE: ${{ steps.own_token.outputs.source }}
+        run: bash scripts/ci/propose_scanner_action_pin.sh
