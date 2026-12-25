@@ -110,6 +110,7 @@ fn run(
             build: None,
             stage_executable: false,
             staged_environment: None,
+            python: None,
             git_metadata,
             winsock: false,
             node_preload: None,

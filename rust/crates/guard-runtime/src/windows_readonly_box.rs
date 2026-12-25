@@ -136,6 +136,12 @@ impl Prepared {
             ended.status = 124;
             ended.cut_short = Some("A program of the command ran out of time");
         }
+        let python = self.0.python.as_ref();
+        if let Some(note) = python.and_then(|python| python.failure_note(ended.status)) {
+            ended
+                .stderr
+                .extend_from_slice(format!("{note}\n").as_bytes());
+        }
         if refused.get() {
             ended.cut_short = Some(READS_A_PROGRAM);
         }

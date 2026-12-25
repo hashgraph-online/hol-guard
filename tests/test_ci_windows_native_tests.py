@@ -90,6 +90,7 @@ def test_every_original_windows_selection_still_runs() -> None:
                 ),
             ),
             (runtime, ("windows_box", "--nocapture")),
+            (runtime, ("windows_readonly::python", "--nocapture")),
             (runtime, ("claude_hook_fail_closed", "--nocapture")),
         ],
         "command": [
@@ -97,6 +98,7 @@ def test_every_original_windows_selection_still_runs() -> None:
             (integration, ("pretool_python_heredoc_workspace_path", "--nocapture")),
             (integration, ("browser_launch_gate_rows", "portable_command_source_fixtures")),
             (integration, ("pretool_windows_container_probe", "--nocapture")),
+            (integration, ("pretool_windows_user_python_base", "--nocapture")),
             (integration, ("pretool_windows_contained_entry", "--nocapture")),
             (integration, ("box_layer_paths", "--nocapture")),
             (("-p", "guard-runtime-windows-process", "--lib"), ("restricted_output_launch", "--nocapture")),

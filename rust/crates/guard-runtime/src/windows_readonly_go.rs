@@ -177,6 +177,7 @@ pub(super) fn launch(
             tools,
             environment: environment(),
         }),
+        python: None,
     })
 }
 
