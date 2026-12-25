@@ -409,6 +409,45 @@ fn host_steps_require_explicit_active_permission() {
     }
 }
 
+/// Claude Code and Codex state an allow only as the hook's permission decision,
+/// and a new install answers every proven-safe step with the silent warning.
+#[test]
+fn a_host_step_takes_the_allow_an_installed_guard_really_gives() {
+    let outcome = |role: &str, current: &Value| {
+        let request = json!({"evidence":{"role":role,"current":current}});
+        expectation(&request).unwrap()["evidence"].clone()
+    };
+    let nested = json!({"permission_decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    let stated = json!({"decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    let plain = json!({"permission_decision":"allow", "policy_action":"allow"});
+    for role in ["host", "windows_reader"] {
+        for answer in [&nested, &stated, &plain] {
+            assert_eq!(outcome(role, answer), "allow", "{role} {answer}");
+        }
+        for (field, value) in [
+            ("reason_code", json!("native_command_review_required")),
+            ("reason_code", Value::Null),
+            ("policy_action", json!("review")),
+            ("policy_action", json!("sandbox-required")),
+            ("policy_action", json!("block")),
+            ("policy_action", Value::Null),
+            ("observe_mode", json!(true)),
+            ("decision", json!("deny")),
+            ("decision", json!("ask")),
+            ("decision", Value::Null),
+            ("permission_decision", json!("ask")),
+            ("permission_decision", json!("deny")),
+            ("permission_decision", Value::Null),
+        ] {
+            let mut changed = nested.clone();
+            changed[field] = value;
+            assert_eq!(outcome(role, &changed), "reject", "{role} {changed}");
+        }
+    }
+}
+
 #[test]
 fn a_finished_boxed_first_answer_never_matches_the_sandbox() {
     use crate::contained_entry::UNFINISHED_ENTRY_REASON;

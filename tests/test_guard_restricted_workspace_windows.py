@@ -15,7 +15,7 @@ from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     RestrictedPytestError,
 )
 from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
-from tests.restricted_native_clients import stub_receipt_routes
+from tests.restricted_native_clients import CLAUDE_ALLOW, stub_receipt_routes
 
 RECEIPT = {
     "decision": "deny",
@@ -577,6 +577,9 @@ def test_a_reader_step_that_does_not_match_its_text_is_refused(windows_sink, mon
     [
         ({"decision": "allow", "policy_action": "allow"}, True),
         ({"decision": "allow", "policy_action": "warn", "reason_code": "native_policy_warning"}, True),
+        (CLAUDE_ALLOW, True),
+        ({**CLAUDE_ALLOW, "reason_code": "native_command_review_required"}, False),
+        ({**CLAUDE_ALLOW, "hookSpecificOutput": {"permissionDecision": "ask"}}, False),
         ({"decision": "allow", "policy_action": "review"}, False),
         ({"decision": "allow", "policy_action": "sandbox-required"}, False),
         ({"decision": "allow", "policy_action": "warn", "observe_mode": True}, False),
@@ -590,7 +593,7 @@ def test_a_git_step_runs_only_when_guard_lets_it_run_on_its_own(windows_sink, mo
 
     def settled(authorize, payload):
         judged.append(payload["tool_input"]["command"])
-        return {**RECEIPT, **answer} if len(judged) > 1 else RECEIPT
+        return answer if len(judged) > 1 else RECEIPT
 
     monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
     monkeypatch.setattr(windows, "settled_authority", settled)
