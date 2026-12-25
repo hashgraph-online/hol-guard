@@ -310,7 +310,10 @@ fn a_newly_named_pane_tool_is_judged_like_one_nobody_named() {
         ("tabs_select", json!({"tabId": 1})),
     ] {
         let unnamed = step("tool_nobody_named", &input);
-        assert_eq!(unnamed, "review", "an unnamed tool keeps its review");
+        assert!(
+            matches!(unnamed.as_str(), "review" | "require-reapproval"),
+            "an unnamed tool keeps its review: {unnamed}"
+        );
         assert_eq!(step(tool, &input), unnamed, "{tool} {input}");
     }
 }

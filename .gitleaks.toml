@@ -392,6 +392,15 @@ regexes = [
 ]
 
 [[rules.allowlists]]
+description = "SHA-256 digests of public browser test cases in the freeze file, not credentials"
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)ci/gauntlet/browser_freeze\.v1\.json$''']
+regexes = [
+  '''^[\t\r\n ]*"[A-Za-z0-9._/#\-]+": "[0-9a-f]{64}",?[\t\r\n ]*$''',
+]
+
+[[rules.allowlists]]
 description = "SHA-256 digests of public contribution files recorded in authoring record.json, not credentials"
 condition = "AND"
 regexTarget = "line"

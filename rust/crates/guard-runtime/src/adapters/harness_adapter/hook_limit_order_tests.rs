@@ -28,13 +28,18 @@ fn guard_limit(home: &Home, harness: &str) -> i64 {
 }
 
 /// The settings text without Muse's session start and stop hooks. They only
-/// report, so no call waits for them and their limit may be shorter.
+/// report, so no call waits for them and their limit may be shorter. Its other
+/// file is the hook command itself, which is not JSON.
 fn holding_hooks(harness: &str, text: String) -> String {
     if harness != "muse" {
         return text;
     }
-    let mut settings: Value = serde_json::from_str(&text).expect("Muse settings");
-    let hooks = settings["hooks"].as_object_mut().expect("Muse hooks");
+    let Ok(mut settings) = serde_json::from_str::<Value>(&text) else {
+        return text;
+    };
+    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else {
+        return text;
+    };
     for event in ["SessionStart", "Stop"] {
         assert!(hooks.remove(event).is_some(), "Muse has no {event} hook");
     }
