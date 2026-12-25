@@ -227,6 +227,58 @@ fn a_receipt_is_bound_to_the_role_and_the_actual_planner() {
     assert!(refused(input));
 }
 
+/// The answer a new install gives a helper question, whose default is `warn`.
+#[test]
+fn a_helper_question_takes_the_silent_warning_of_the_default_settings() {
+    let outcome = |role: &str, receipt: Value| {
+        let input = json!({"kind":"inline_eval", "plan_profile":"node-eval-readonly-v1",
+            "command":["node", "-e", "1"], "check":{"role":role, "receipt":receipt}});
+        expectation(&input).expect("reply")["outcome"].clone()
+    };
+    let warned = json!({"decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    let nested = json!({"permission_decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    assert_eq!(outcome("capability", warned.clone()), "accept");
+    assert_eq!(outcome("capability", nested.clone()), "accept");
+    assert_eq!(
+        outcome(
+            "capability",
+            json!({"permission_decision":"allow", "policy_action":"allow"})
+        ),
+        "accept"
+    );
+    for base in [&warned, &nested] {
+        for (field, value) in [
+            ("reason_code", json!("native_command_review_required")),
+            ("reason_code", Value::Null),
+            ("policy_action", json!("review")),
+            ("policy_action", json!("block")),
+            ("policy_action", Value::Null),
+            ("observe_mode", json!(true)),
+            ("decision", json!("deny")),
+            ("decision", json!("ask")),
+            ("decision", Value::Null),
+        ] {
+            let mut changed = base.clone();
+            changed[field] = value;
+            assert_eq!(
+                outcome("capability", changed.clone()),
+                "reject",
+                "{changed}"
+            );
+        }
+        // The command itself still needs its own sandbox answer.
+        assert_eq!(outcome("planned", base.clone()), "reject");
+        assert_eq!(outcome("package", base.clone()), "reject");
+    }
+    for verdict in [json!("ask"), json!("deny"), Value::Null] {
+        let mut changed = nested.clone();
+        changed["permission_decision"] = verdict;
+        assert_eq!(outcome("capability", changed), "reject");
+    }
+}
+
 #[test]
 fn route_distinguishes_wrapper_workspace_and_plain_answers() {
     let workspace = json!({
