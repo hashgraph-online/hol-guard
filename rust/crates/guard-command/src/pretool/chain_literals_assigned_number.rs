@@ -230,7 +230,7 @@ fn inline(
         return None;
     }
     if name.bytes().any(|byte| byte.is_ascii_uppercase())
-        && !exported_name_unread(&place.flat, spans, from)
+        && !exported_name_unread(&place.flat, spans, from, false)
     {
         return None;
     }
