@@ -39282,7 +39282,8 @@ async function pinLaunch(float, attempt = { tried: false }) {
   const preview = await previewBrowserConnect({ driver: float.driver, harness: float.harness, version: float.version });
   const change = preview.pinnedEntry;
   if (attempt.tried && change === null && preview.action === "already_connected" && // With a second entry, the version this answer is about may be the other one's.
-  preview.connectedAs.length === 1 && preview.connectedAs[0] === float.entry && !preview.floatingEntries.includes(float.entry)) return { recorded: preview.unrecordedVersion === null };
+  preview.connectedAs.length === 1 && preview.connectedAs[0] === float.entry && !preview.floatingEntries.includes(float.entry) && // Set only when the entry starts another version than the one offered here.
+  preview.unrecordedVersion === null) return { recorded: !preview.recordsOnly };
   if (change === null || change.name !== float.entry || change.from !== float.from || change.entrySha256 !== float.entrySha256) {
     throw new BrowserConnectError(
       "settings_changed",

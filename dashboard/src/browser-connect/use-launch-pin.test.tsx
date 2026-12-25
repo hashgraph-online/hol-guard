@@ -130,8 +130,12 @@ function card(eligible: boolean, checked: boolean): string {
     answerWith(null, pinned);
     assert.deepEqual(await pinLaunch(float, { tried: true }), { recorded: true });
     assert.equal(calls.length, 1);
-    answerWith(null, { ...pinned, unrecorded_version: "0.0.86" });
+    // Only the version's record is missing, so the card still says that later starts ask.
+    answerWith(null, { ...pinned, records_only: true });
     assert.deepEqual(await pinLaunch(float, { tried: true }), { recorded: false });
+    // The entry starts some other version that Guard has not recorded, so this pin is not the one in place.
+    answerWith(null, { ...pinned, unrecorded_version: "0.0.86" });
+    await assert.rejects(pinLaunch(float, { tried: true }), /could not confirm that the web entry is pinned/);
     // A second entry may be the one at that version, so nothing is taken as pinned.
     answerWith(null, { ...pinned, connected_as: ["other", "web"] });
     await assert.rejects(pinLaunch(float, { tried: true }), /could not confirm that the web entry is pinned/);
