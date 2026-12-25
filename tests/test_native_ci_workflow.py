@@ -89,6 +89,30 @@ def test_macos_gauntlet_jobs_run_for_the_release_pull_request_only(job: str) -> 
     assert workflow[True]["workflow_dispatch"]["inputs"]["macos_checks"]["default"] is False
 
 
+@pytest.mark.parametrize("job", ["windows-native-build", "windows-scripted-gauntlet"])
+def test_windows_gauntlet_jobs_run_for_the_release_pull_request_only(job: str) -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gauntlet-full-task-runtime.yml").read_text(encoding="utf-8"))
+    assert workflow["jobs"][job]["if"] == "github.event_name == 'push' || inputs.windows_checks"
+    assert workflow[True]["workflow_dispatch"]["inputs"]["windows_checks"]["default"] is False
+    # A public log keeps case names and outcomes; commands, paths and transcripts stay on the runner.
+    uploads = [
+        step["with"]["path"].splitlines()
+        for step in workflow["jobs"]["windows-scripted-gauntlet"]["steps"]
+        if step.get("uses", "").startswith("actions/upload-artifact@")
+    ]
+    folder = "${{ runner.temp }}/scripted"
+    assert uploads == [[f"{folder}/summary.json", f"{folder}/summary.partial.json"]]
+
+
+def test_the_windows_gauntlet_runs_every_shard_it_names() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/gauntlet-full-task-runtime.yml").read_text(encoding="utf-8"))
+    job = workflow["jobs"]["windows-scripted-gauntlet"]
+    shards = job["strategy"]["matrix"]["shard"]
+    step = next(step for step in job["steps"] if "ci.gauntlet scripted" in step.get("run", ""))
+    assert shards == list(range(len(shards)))
+    assert step["env"]["SHARD"] == f"${{{{ matrix.shard }}}}/{len(shards)}"
+
+
 def _cache_write_allowed(ref, event, platform, opt_in, push_ref) -> bool:
     action = yaml.safe_load((ROOT / ".github/actions/setup-rust/action.yml").read_text(encoding="utf-8"))
     cache = next(step for step in action["runs"]["steps"] if step.get("uses", "").startswith("Swatinem/"))

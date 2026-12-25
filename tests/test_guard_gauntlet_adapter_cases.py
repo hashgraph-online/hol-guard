@@ -297,6 +297,7 @@ def test_only_the_scripted_jobs_stage_the_address_and_the_name() -> None:
     assert users == {
         ("ci.yml", "gauntlet-scripted"),
         ("gauntlet-full-task-runtime.yml", "macos-scripted-gauntlet"),
+        ("gauntlet-full-task-runtime.yml", "windows-scripted-gauntlet"),
     }
 
 

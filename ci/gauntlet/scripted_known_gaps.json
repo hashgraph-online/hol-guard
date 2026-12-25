@@ -207,5 +207,6 @@
       "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     }
-  }
+  },
+  "windows": {}
 }

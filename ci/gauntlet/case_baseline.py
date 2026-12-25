@@ -203,7 +203,7 @@ def known_gap_ids(directory: Path = HERE) -> set[str]:
         if not path.exists():
             continue
         data = json.loads(path.read_text(encoding="utf-8"))
-        sections = ("known_gaps",) if name == "known_gaps.json" else ("darwin", "linux")
+        sections = ("known_gaps",) if name == "known_gaps.json" else ("darwin", "linux", "windows")
         if isinstance(data, dict):
             for section in sections:
                 entries = data.get(section)

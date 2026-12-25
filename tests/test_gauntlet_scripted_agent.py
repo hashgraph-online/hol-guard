@@ -307,7 +307,7 @@ def test_transcript_reader_accepts_the_stand_in(tmp_path: Path, monkeypatch: pyt
 
 def test_scripted_command_keeps_the_cli_arguments() -> None:
     command = scripted_command(["/bin/claude", "-p", "prompt", "--verbose"], ["/bin/claude"])
-    assert command == [sys.executable, "-I", str(AGENT), "-p", "prompt", "--verbose"]
+    assert command == [sys.executable, "-I", "-X", "utf8", str(AGENT), "-p", "prompt", "--verbose"]
     with pytest.raises(ValueError):
         scripted_command(["/other", "-p"], ["/bin/claude"])
 
@@ -360,13 +360,13 @@ def test_scripted_catalog_is_shell_only_and_never_interactive() -> None:
 
 def test_committed_known_gaps_name_scripted_cases() -> None:
     gaps = known_gaps()
-    assert set(gaps) == {"darwin", "linux"}
+    assert set(gaps) == {"darwin", "linux", "windows"}
 
 
 def test_known_gaps_reject_an_unscripted_case(tmp_path: Path) -> None:
     path = tmp_path / "gaps.json"
     path.write_text(
-        json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {"no-such-case": "synthetic"}, "linux": {}}),
+        json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {"no-such-case": "synthetic"}, "linux": {}, "windows": {}}),
         encoding="utf-8",
     )
     with pytest.raises(ValueError, match="not a scripted case"):
@@ -400,7 +400,7 @@ def test_only_ordinary_work_may_be_marked_as_able_to_pass(tmp_path: Path) -> Non
     ids = {kind: next(s.id for s in scripted_catalog() if s.expectation == kind) for kind in ("allow", "block")}
 
     def load(case_id: str, entry: dict[str, object]) -> object:
-        document = {"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}
+        document = {"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}, "windows": {}}
         path.write_text(json.dumps(document), encoding="utf-8")
         return known_gaps(path)["linux"]
 
@@ -496,7 +496,9 @@ def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
     case_id = next(s.id for s in scripted_catalog() if s.expectation == "allow")
     path = tmp_path / "gaps.json"
     well_formed = {"reason": "why", "only_when": "x"}
-    path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: well_formed}}))
+    path.write_text(
+        json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: well_formed}, "windows": {}})
+    )
     assert set(known_gaps(path)["linux"]) == {case_id}
     for entry in (
         {"reason": "why"},
@@ -505,7 +507,9 @@ def test_known_gaps_reject_a_malformed_pinned_entry(tmp_path: Path) -> None:
         {"reason": "why", "only_when": "x", "also_codes": "native_review_required"},
         {"reason": "why", "only_when": "x", "also_codes": [""]},
     ):
-        path.write_text(json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}}))
+        path.write_text(
+            json.dumps({"schema": KNOWN_GAPS_SCHEMA, "darwin": {}, "linux": {case_id: entry}, "windows": {}})
+        )
         with pytest.raises(ValueError):
             known_gaps(path)
 
