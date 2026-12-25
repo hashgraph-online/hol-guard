@@ -187,7 +187,8 @@ fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
     ] {
         let command = format!("cd {other} && {step} && ./run.sh");
         let folders = entered_folders(&command, &home.0, Path::new(&other), &home.0);
-        assert_eq!(folders, None, "{step}");
+        assert!(!folders.1, "{step}");
+        assert!(home.asks(&command), "{step}");
     }
     // A command there with no sign of Python keeps its route, and a script of
     // the same name in the session's project says nothing about it.
@@ -200,8 +201,9 @@ fn a_box_in_another_project_asks_for_the_packages_of_that_project() {
         format!("cd {other} && {steps}node --test a.test.js")
     };
     let folders = |count| entered_folders(&enter(count), &home.0, Path::new(&other), &home.0);
-    assert_eq!(folders(MAX_FOLDERS - 1).unwrap().len(), MAX_FOLDERS);
-    assert_eq!(folders(MAX_FOLDERS), None);
+    let (found, all) = folders(MAX_FOLDERS - 1);
+    assert_eq!((found.len(), all), (MAX_FOLDERS, true));
+    assert!(!folders(MAX_FOLDERS).1);
     assert!(!home.asks("python3 tool.py"), "the session's own project");
 }
 
@@ -243,6 +245,14 @@ fn a_folder_entered_in_the_session_s_project_is_read_too() {
     assert!(home.asks("make -C web check"));
     assert!(!home.asks("make check"));
     assert!(!home.asks("cd $PART && make check"));
+    // A folder read before or after one that is not written out still counts.
+    assert!(home.asks("cd web && cd \"$PART\" && make check"));
+    assert!(home.asks("cd $PART; cd web && make check"));
+    // Quotes keep `~` as it is: a folder of that name, not the home folder.
+    std::fs::create_dir(home.0.join("work/app/~")).unwrap();
+    std::fs::rename(web.join("Makefile"), home.0.join("work/app/~/Makefile")).unwrap();
+    assert!(home.asks("cd '~' && make check"));
+    assert!(!home.asks("cd ~ && make check"));
 }
 
 /// Below the root of the other repository a relative `cd` names no certain

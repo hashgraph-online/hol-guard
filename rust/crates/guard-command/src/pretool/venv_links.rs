@@ -78,13 +78,13 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
         (root != workspace).then_some(root)
     });
     let (folders, root) = match (other, home) {
-        (Some(root), Some(home)) => (entered_folders(command, cwd, &root, home), root),
-        // A folder of the session's own project that is not written out adds
-        // nothing: the box hides what it cannot read.
-        (_, Some(home)) => {
-            let folders = entered_folders(command, cwd, cwd, home);
-            (folders.or(Some(vec![cwd.to_path_buf()])), workspace)
+        (Some(root), Some(home)) => {
+            let (folders, all) = entered_folders(command, cwd, &root, home);
+            (all.then_some(folders), root)
         }
+        // A folder of the session's own project that is not written out adds
+        // nothing: the box hides what it cannot read. The others still count.
+        (_, Some(home)) => (Some(entered_folders(command, cwd, cwd, home).0), workspace),
         _ => (Some(vec![cwd.to_path_buf()]), workspace),
     };
     let environments = environments(&root);
@@ -96,11 +96,14 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
 /// The folders a command may start its programs from: `root` and every folder
 /// named after a `cd`, a `pushd` or a `-C`. A relative name counts from each
 /// folder before it that holds it, because parentheses, a pipe or a second
-/// `-C` decide which one the shell is in. `None` when they are too many to
-/// follow or one is not written out in full.
-fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Option<Vec<PathBuf>> {
-    let command = &at_home(command, home)?;
+/// `-C` decide which one the shell is in. The flag says whether these are all:
+/// not when they are too many to follow or one is not written out in full.
+fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> (Vec<PathBuf>, bool) {
     let mut folders = vec![root.to_path_buf()];
+    let mut all = true;
+    let Some(command) = &at_home(command, home) else {
+        return (folders, false);
+    };
     let mut change = false;
     let mut end = 0;
     for word in words(command) {
@@ -115,9 +118,12 @@ fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Optio
             continue;
         }
         if !written_out(before, word, &command[end..]) {
-            return None;
+            all = false;
+            continue;
         }
-        let named: Vec<PathBuf> = match word.strip_prefix('~') {
+        // Quotes keep `~` as it is: a folder of that name.
+        let tilde = before.trim_start().is_empty();
+        let named: Vec<PathBuf> = match word.strip_prefix('~').filter(|_| tilde) {
             Some(below) => vec![home.join(below.trim_start_matches('/'))],
             None if word.starts_with('/') => vec![PathBuf::from(word)],
             None => std::iter::once(cwd)
@@ -131,12 +137,12 @@ fn entered_folders(command: &str, cwd: &Path, root: &Path, home: &Path) -> Optio
                 continue;
             }
             if folders.len() == MAX_FOLDERS {
-                return None;
+                return (folders, false);
             }
             folders.push(folder);
         }
     }
-    Some(folders)
+    (folders, all)
 }
 
 /// `command` with the two spellings of the home folder's variable filled in,
