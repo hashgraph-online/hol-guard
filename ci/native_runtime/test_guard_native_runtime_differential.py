@@ -10,6 +10,7 @@ import pytest
 
 from ci.native_runtime.native_policy_test_support import native_policy_snapshot
 from ci.native_runtime.post_tool_review import (
+    STRICTER_NATIVE_REASONS,
     HookReviewRequest,
     HookReviewResponse,
     HookSourceFileRef,
@@ -140,6 +141,7 @@ def _assert_native_security_floor(
         assert native_response.model_output_action == withheld_output_action(harness)
         return
     if native_response.decision == "deny":
+        assert native_response.reason_code in STRICTER_NATIVE_REASONS
         assert native_response.model_output_action == withheld_output_action(harness)
         return
     assert native_response.decision == "allow"
