@@ -88,7 +88,8 @@ for (const width of [1280, 390]) {
         const body = route.request().postDataJSON();
         // The page looks for connections by itself on opening. That never starts this connector.
         if (body.operation) {
-          await route.fulfill({ json: { job_id: "e".repeat(32), cli_id: "inventory:configured", state: "complete", error: null } });
+          const scanned = body.operation === "codex-host-connections" ? "inventory:codex-host" : "inventory:configured";
+          await route.fulfill({ json: { job_id: "e".repeat(32), cli_id: scanned, state: "complete", error: null } });
           return;
         }
         if (body.cancel) {

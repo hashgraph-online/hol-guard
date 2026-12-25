@@ -47497,7 +47497,7 @@ function resolveDesktopWindowRecoveryInstructions() {
 }
 const BROWSER_RESTART_STEPS = [
   "If you use HOL Guard Desktop, open it and choose Troubleshoot Guard, then Restart Guard.",
-  `If you installed Guard from a terminal, run: ${CLI_RESTART_COMMAND}`
+  `If you installed Guard from a terminal, run this, adding --guard-home <folder> if you chose your own Guard folder: ${CLI_RESTART_COMMAND}`
 ];
 function resolveRecoveryInstructions(installMode) {
   switch (installMode) {

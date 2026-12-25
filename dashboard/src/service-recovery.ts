@@ -227,7 +227,7 @@ export function resolveDesktopWindowRecoveryInstructions(): RecoveryInstructions
 /** The page cannot tell how Guard was installed, so each step names the install it is for. */
 const BROWSER_RESTART_STEPS: readonly string[] = [
   "If you use HOL Guard Desktop, open it and choose Troubleshoot Guard, then Restart Guard.",
-  `If you installed Guard from a terminal, run: ${CLI_RESTART_COMMAND}`,
+  `If you installed Guard from a terminal, run this, adding --guard-home <folder> if you chose your own Guard folder: ${CLI_RESTART_COMMAND}`,
 ];
 
 export function resolveRecoveryInstructions(installMode: RecoveryInstallMode): RecoveryInstructions {
