@@ -48,14 +48,10 @@ fn a_path_or_a_match_arm_is_not_a_credential() {
 }
 
 #[test]
-fn a_sentence_that_calls_something_a_secret_is_not_a_credential() {
-    for line in [
-        "The folder name is a secret: the user's own note says so, and it stays out.",
-        "That key is not a secret: it names the row that the report reads.",
-        "    \"api_token\": self.base / \"tools\" / \"issue-api\",",
-    ] {
-        assert!(!flagged(line), "{line}");
-    }
+fn a_path_joined_from_a_member_is_not_a_credential() {
+    assert!(!flagged(
+        "    \"api_token\": self.base / \"tools\" / \"issue-api\","
+    ));
     for line in [
         "This is a secret: winterharbour-lantern-meadow",
         "This is a secret: the user's word is Kq7xY2mN9pL4vR8t for everyone",
@@ -112,4 +108,17 @@ fn literal_values_beside_source_syntax_are_still_credentials() {
     ] {
         assert!(flagged(&line), "{line}");
     }
+}
+
+#[test]
+fn a_literal_behind_a_name_or_an_empty_string_keeps_the_finding() {
+    for line in [
+        "const TOKEN: &str = \"\" + \"Kq7xY2mN9pL4vR8t\";",
+        "const TOKEN: string = '' + 'Kq7xY2mN9pL4vR8t';",
+        "return { apiToken: row.token?.id ?? \"Kq7xY2mN9pL4vR8t\" };",
+        "return { apiToken: row.token?.concat(\"Kq7xY2mN9pL4vR8t\") };",
+    ] {
+        assert!(flagged(line), "{line}");
+    }
+    assert!(!flagged("return { apiToken: row.token?.id };"));
 }

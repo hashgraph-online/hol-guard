@@ -25,12 +25,11 @@ pub(crate) fn is_type_or_pattern(matched: &str, preceding: &str, rest_of_line: &
     let Some(index) = matched.find([':', '=']) else {
         return false;
     };
-    let mut value = String::with_capacity(matched.len() - index + rest_of_line.len());
-    value.push_str(&matched[index..]);
-    value.push_str(rest_of_line);
-    if value.len() > 600 || value.contains(['\r', '\n']) {
+    let tail = &matched[index..];
+    if tail.len() + rest_of_line.len() > 600 || tail.contains(['\r', '\n']) {
         return false;
     }
+    let value = format!("{tail}{rest_of_line}");
     let quoted_key = matched[..index].contains(['"', '\'']);
     if let Some(compared) = value
         .strip_prefix("===")
@@ -52,9 +51,17 @@ fn is_mark_or_kind(compared: &str, preceding: &str) -> bool {
     let Some(quote) = compared.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
         return false;
     };
-    let Some(literal) = compared[1..].split(quote).next() else {
+    let Some((literal, after)) = compared[1..].split_once(quote) else {
         return false;
     };
+    // Another piece of text may be joined to this one, or stand in for it.
+    let joined = after.trim_start_matches([' ', ')', '|', '?', '+', '&', '%', '.', '\\']);
+    if after.trim_start().starts_with(['+', '.', '%', '\\'])
+        || joined.starts_with(['"', '\'', '`'])
+        || joined.starts_with("or \"")
+    {
+        return false;
+    }
     let words =
         preceding.trim_end_matches(|c: char| c.is_ascii_alphanumeric() || "_.$".contains(c));
     if literal == "string" && words.trim_end().ends_with("typeof") {
@@ -126,7 +133,7 @@ fn is_type(typed: &str) -> bool {
 /// Whether a pattern spells out fixed text: three plain words in a row, or a
 /// long word that mixes letters and digits. `PASSWORD = re.compile(r"(?i)…")`
 /// around a pass phrase still holds that pass phrase.
-fn spells_a_phrase(pattern: &str) -> bool {
+pub(crate) fn spells_a_phrase(pattern: &str) -> bool {
     let mut run = 0;
     let mut rest = pattern;
     while !rest.is_empty() {
@@ -157,6 +164,43 @@ fn spells_a_phrase(pattern: &str) -> bool {
     false
 }
 
+/// The body of a quoted literal that is the whole value: only brackets, flags
+/// and an ending may stand behind it.
+fn whole_literal(quoted: &str) -> Option<&str> {
+    let quote = quoted.chars().next()?;
+    let (body, after) = quoted[1..].split_once(quote)?;
+    let after = after.split(" #").next().unwrap_or(after);
+    let after = after.split(" //").next().unwrap_or(after);
+    let flags = after
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '.'))
+        .all(|word| {
+            word.is_empty()
+                || word
+                    .strip_prefix("re.")
+                    .is_some_and(|flag| flag.bytes().all(|byte| byte.is_ascii_uppercase()))
+                || ["unwrap", ".unwrap", "expect", ".expect"].contains(&word)
+        });
+    (flags && !after.contains(['"', '\'', '`', '+'])).then_some(body)
+}
+
+/// Whether a pattern written bare holds next to no text outside its sets.
+fn few_letters_outside_sets(pattern: &str) -> bool {
+    let (mut inside, mut letters) = (false, 0);
+    let mut characters = pattern.chars().take_while(|c| !c.is_whitespace());
+    while let Some(character) = characters.next() {
+        match character {
+            '\\' => {
+                characters.next();
+            }
+            '[' => inside = true,
+            ']' => inside = false,
+            _ if !inside && character.is_ascii_alphanumeric() => letters += 1,
+            _ => {}
+        }
+    }
+    !inside && letters <= 6
+}
+
 /// A regular expression, raw or handed to its compiler, or one written bare
 /// after the name it looks for (`token=[A-Za-z0-9]+`).
 fn is_pattern(assigned: &str, spaced: bool) -> bool {
@@ -170,13 +214,11 @@ fn is_pattern(assigned: &str, spaced: bool) -> bool {
         .or_else(|| raw.strip_prefix('r'))
         .map(|raw| raw.trim_start_matches('#'));
     let pattern = match raw.filter(|raw| spaced && raw.starts_with(['"', '\''])) {
-        Some(pattern) => PATTERNS
-            .iter()
-            .any(|mark| pattern.contains(mark))
-            .then_some(pattern),
+        Some(pattern) => whole_literal(pattern)
+            .filter(|pattern| PATTERNS.iter().any(|mark| pattern.contains(mark))),
         None => ["(?P<", "(?<", "[A-Za-z", "[a-z", "[^"]
             .iter()
-            .any(|open| assigned.starts_with(open))
+            .any(|open| assigned.starts_with(open) && few_letters_outside_sets(assigned))
             .then_some(assigned),
     };
     pattern.is_some_and(|pattern| {

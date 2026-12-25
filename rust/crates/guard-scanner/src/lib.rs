@@ -471,6 +471,7 @@ fn is_sample(
             || assignment_value(matched).is_some_and(|value| {
                 inert_code_expression_regex().is_match(value)
                     || masked_value::is_masked(value)
+                    || (!continued && masked_value::is_bare_mask(value, rest_of_line))
                     || punctuation_value::is_bare_marks(value, line)
             })
             || reference_value::is_reference(matched, line)

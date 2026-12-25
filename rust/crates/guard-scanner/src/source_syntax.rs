@@ -37,12 +37,10 @@ pub(crate) fn is_source_name(
         return false;
     };
     let (key, tail) = matched.split_at(index);
-    let mut value = String::with_capacity(tail.len() + rest_of_line.len());
-    value.push_str(tail);
-    value.push_str(rest_of_line);
-    if value.len() > MAX_EXPRESSION_BYTES || value.contains(['\r', '\n']) {
+    if tail.len() + rest_of_line.len() > MAX_EXPRESSION_BYTES || tail.contains(['\r', '\n']) {
         return false;
     }
+    let value = format!("{tail}{rest_of_line}");
     let before = preceding.rsplit(['\r', '\n']).next().unwrap_or_default();
     if let Some(path) = value.strip_prefix("::") {
         return is_path(path);
@@ -50,17 +48,15 @@ pub(crate) fn is_source_name(
     if let Some(arm) = value.strip_prefix("=>") {
         return !key.contains(['"', '\'']) && before.ends_with("::") && is_arm(arm);
     }
-    if let Some(sentence) = value.strip_prefix(": ") {
-        if is_sentence(key, before, sentence) {
-            return true;
-        }
-    }
     if let Some(joined) = assigned_path(&value) {
         return is_path_join(joined);
     }
     if let Some(annotated) = value.strip_prefix(':') {
         if let Some(literal) = typed_literal(annotated) {
-            return !flagged(&format!("{} = {literal}", key.trim()));
+            // An empty string that something is joined to has no literal the
+            // rule reads.
+            let joined = literal.starts_with("\"\"") || literal.starts_with("''");
+            return !joined && !flagged(&format!("{} = {literal}", key.trim()));
         }
     }
     let Some(assigned) = value.strip_prefix(['=', ':']) else {
@@ -78,34 +74,6 @@ pub(crate) fn is_source_name(
     assigned.starts_with(' ')
         && (assigned.trim_start().starts_with("self.") || assigned.trim_start().starts_with('&'))
         && is_reference(assigned.trim_start(), false)
-}
-
-/// Words that join a sentence, which a pass phrase of picked words has not.
-const JOINS: [&str; 12] = [
-    "is", "are", "was", "so", "and", "that", "which", "because", "for", "in", "of", "to",
-];
-
-/// `The folder name is a secret: the user's own note says so`: prose that calls
-/// something a secret and goes on to say why. An answer that names its value
-/// (`the password: …`) has no article in front of a sentence.
-fn is_sentence(key: &str, before: &str, sentence: &str) -> bool {
-    let named = ["secret", "credential", "credentials"].contains(&key.trim());
-    let lead = before.trim_end().rsplit(' ').next().unwrap_or_default();
-    let mut words = sentence.split(' ');
-    let opens = words
-        .next()
-        .is_some_and(|word| ["the", "it", "a", "an", "this", "that", "its", "no"].contains(&word));
-    let plain = |word: &str| !word.bytes().any(|byte| byte.is_ascii_digit()) && word.len() <= 16;
-    named
-        && before.ends_with(' ')
-        && ["a", "not", "no"].contains(&lead)
-        && opens
-        && sentence.split(' ').count() >= 5
-        && sentence
-            .split(' ')
-            .skip(1)
-            .any(|word| JOINS.contains(&word))
-        && sentence.split(' ').all(plain)
 }
 
 /// The value of `name: self.base / "tools"` or `name = self.base / "tools"`.
@@ -164,7 +132,20 @@ fn names_a_member(key: &str, value: &str) -> bool {
         && ["token", "secret", "password", "key", "credential"]
             .iter()
             .any(|name| member.ends_with(name))
-        && (after.starts_with(" }") || after.starts_with(',') || after.starts_with("?."))
+        && (after.starts_with(" }") || after.starts_with(',') || is_optional_member(after))
+}
+
+/// `?.id }`: names alone after an optional member, up to the end of the value.
+fn is_optional_member(after: &str) -> bool {
+    after.strip_prefix("?.").is_some_and(|names| {
+        let end = names
+            .bytes()
+            .position(|byte| !(is_identifier_byte(byte) || b"?.".contains(&byte)))
+            .unwrap_or(names.len());
+        let (names, after) = names.split_at(end);
+        !names.bytes().any(|byte| byte.is_ascii_digit())
+            && (after.starts_with(" }") || after.starts_with(','))
+    })
 }
 
 /// Whether the text in front of a name ends in a declaring keyword. The name
@@ -201,9 +182,7 @@ fn is_arm(arm: &str) -> bool {
                     .iter()
                     .all(|byte| byte.is_ascii_lowercase() || b"_-. ".contains(byte))
                 && !crate::code_expression::spelled_word(literal)
-                && arm[literal.len() + 1..]
-                    .trim_start_matches(['"', '\'', ','])
-                    .is_empty()
+                && matches!(&arm[literal.len() + 1..], "\"" | "'" | "\"," | "',")
         }
         None => no_literal_value(arm) && plain_code(arm),
     }

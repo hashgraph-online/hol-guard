@@ -12,6 +12,7 @@
 //! may print variables only. A default that spells a value stays a finding.
 
 use crate::command_value::{ends_word, inert_word, MAX_COMMAND_BYTES, PRINTERS};
+use crate::source_types::spells_a_phrase;
 
 /// Marks of a filter, a format or a pattern, which a pass phrase has not.
 const PATTERN_MARKS: [char; 8] = ['{', '[', '%', '\\', '*', '^', '|', '?'];
@@ -34,9 +35,17 @@ pub(crate) fn is_lookup(matched: &str, rest_of_line: &str) -> bool {
         return false;
     };
     let tail = &matched[index + 1..];
-    if tail.contains(['\r', '\n']) || tail.starts_with([' ', '\t']) {
+    if tail.contains(['\r', '\n'])
+        || tail.starts_with([' ', '\t'])
+        || !tail.trim_start_matches(['"', '\\']).starts_with('$')
+    {
         return false;
     }
+    // A command longer than the reader follows is not read, so a long line is
+    // never copied once for each name on it.
+    let Some(rest_of_line) = head(rest_of_line) else {
+        return false;
+    };
     let mut line = String::with_capacity(tail.len() + rest_of_line.len());
     line.push_str(tail);
     line.push_str(rest_of_line);
@@ -58,6 +67,29 @@ pub(crate) fn is_lookup(matched: &str, rest_of_line: &str) -> bool {
         .is_some_and(|name| names_a_credential(name, quoted))
 }
 
+/// `.data.API_KEY` or `{.data.API_KEY}`: names joined by dots alone.
+fn is_field_path(word: &str) -> bool {
+    let path = word.strip_prefix("jsonpath=").unwrap_or(word);
+    path.trim_start_matches('{').starts_with('.')
+        && path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_.{}[]".contains(&byte))
+}
+
+/// The part of a line the reader may need, or nothing when it may be cut in the
+/// middle of the value.
+fn head(rest_of_line: &str) -> Option<&str> {
+    if rest_of_line.len() <= MAX_COMMAND_BYTES {
+        return Some(rest_of_line);
+    }
+    let cut = rest_of_line
+        .bytes()
+        .take(MAX_COMMAND_BYTES)
+        .rposition(|byte| byte == b' ')?;
+    // The space stays, so what stands before it ends a word.
+    rest_of_line.get(..=cut)
+}
+
 /// Whether nothing is joined to the value. A quote right after an unquoted
 /// one closes the string around the whole assignment.
 fn word_ends(after: &str, quoted: bool) -> bool {
@@ -70,7 +102,7 @@ fn word_ends(after: &str, quoted: bool) -> bool {
         return false;
     }
     match after.strip_prefix('"') {
-        Some(rest) => ends_word(rest) || rest.starts_with(['\'', '`']),
+        Some(rest) => ends_word(rest.strip_prefix(['\'', '`']).unwrap_or(rest)),
         None => !quoted && ends_word(after),
     }
 }
@@ -137,7 +169,19 @@ fn inert_command(command: &str) -> bool {
         if word.contains("$(") && word.split([' ', '(']).any(is_printer) {
             return false;
         }
-        if prints && !word.starts_with('-') && !prints_no_text(word) {
+        if prints && !prints_no_text(word) {
+            return false;
+        }
+        // `'{.data.key}'` and `'/^token/ {print $2}'` look something up; a
+        // program that prints a text of its own, or spells a phrase, does not.
+        if *quoted && !word.contains('/') && !is_field_path(word) && spells_a_phrase(word) {
+            return false;
+        }
+        if word
+            .split("print")
+            .skip(1)
+            .any(|printed| printed.contains(['"', '\'']) && !prints_no_text(printed))
+        {
             return false;
         }
         prints = prints || is_printer(word);
@@ -219,6 +263,9 @@ fn inert_expansion(expansion: &str) -> bool {
     if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) {
         return false;
     }
+    if edit.is_empty() {
+        return true;
+    }
     if let Some(default) = edit.strip_prefix(":-").or_else(|| edit.strip_prefix('-')) {
         return default.is_empty()
             || default
@@ -226,11 +273,23 @@ fn inert_expansion(expansion: &str) -> bool {
                 .and_then(|inner| inner.strip_suffix('}'))
                 .is_some_and(inert_expansion);
     }
-    // An edit of a few characters (`//%/%25`, `#Bearer `, `%$'\n'`).
-    edit.starts_with(['/', '#', '%'])
-        && edit.len() <= 16
-        && edit.bytes().filter(u8::is_ascii_digit).count() <= 2
-        && edit.bytes().filter(u8::is_ascii_alphanumeric).count() <= 6
+    let few = |text: &str, most: usize| {
+        text.len() <= 16
+            && !text.contains("${")
+            && !text.contains("$(")
+            && text.bytes().filter(u8::is_ascii_digit).count() <= 2
+            && text.bytes().filter(u8::is_ascii_alphanumeric).count() <= most
+    };
+    // `#Bearer ` and `%$'\n'` take text away. `//%/%25` puts text in, and may
+    // put in no more than an escape.
+    if edit.starts_with(['#', '%']) {
+        return few(edit, 6);
+    }
+    edit.strip_prefix('/').is_some_and(|edit| {
+        let edit = edit.strip_prefix('/').unwrap_or(edit);
+        let (from, to) = edit.split_once('/').unwrap_or((edit, ""));
+        few(from, 6) && few(to, 2)
+    })
 }
 
 /// `$token gh api …`: a bare variable named for a credential in front of the

@@ -65,6 +65,11 @@ fn values_beside_types_and_patterns_are_still_credentials() {
         "PASSWORD = re.compile(r\"(?i)harbour77lantern\")".to_owned(),
         format!("TOKEN = r\"{live}\""),
         format!("token=[a-z{live}"),
+        "token=[a-z]winterharbour".to_owned(),
+        format!("TOKEN = r\"[a-z]+\" + \"{live}\""),
+        "PASSWORD = r\"winterharbour\"; note(r\"[a-z]+\")".to_owned(),
+        format!("if token == \"--\" + \"{live}\" {{"),
+        format!("if token == \"--\" || \"{live}\" {{"),
         "PASSWORD = r\"winterharbour\"".to_owned(),
     ] {
         assert!(flagged(&line), "{line}");

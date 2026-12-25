@@ -6,12 +6,8 @@
 //! so blocking that output stopped agents from checking their login.
 
 /// Whether an assignment value is a masked display: a run of at least four
-/// mask characters and no more than eight visible letters or digits, or the
-/// bare `***` that build logs print in place of a secret.
+/// mask characters and no more than eight visible letters or digits.
 pub(crate) fn is_masked(value: &str) -> bool {
-    if value.trim_end_matches(['"', '\'', '`', ',', ';', ')', '\\', '.']) == "***" {
-        return true;
-    }
     let mut run = 0usize;
     let mut longest = 0usize;
     let mut visible = 0usize;
@@ -29,9 +25,30 @@ pub(crate) fn is_masked(value: &str) -> bool {
     longest >= 4 && visible <= 8
 }
 
+/// Whether a value is the bare `***` that build logs print in place of a
+/// secret, with nothing joined to it on its line.
+pub(crate) fn is_bare_mask(value: &str, rest_of_line: &str) -> bool {
+    let ending = ['"', '\'', '`', ',', ';', ')', '.'];
+    let after = rest_of_line.trim_start_matches(ending);
+    let apart = after
+        .chars()
+        .next()
+        .is_none_or(|next| next.is_whitespace() || "\\}])|&<".contains(next));
+    let next = after.trim_start();
+    let word = next.split_whitespace().next().unwrap_or_default();
+    // A value written behind the mask is still a value.
+    let given = word.len() >= 8
+        && word.bytes().any(|byte| byte.is_ascii_digit())
+        && word.bytes().any(|byte| byte.is_ascii_alphabetic());
+    value.trim_end_matches(ending) == "***"
+        && apart
+        && !given
+        && !next.starts_with(['"', '\'', '`', '+', '\\', '*', '.'])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_masked;
+    use super::{is_bare_mask, is_masked};
     use crate::scan_text;
     use guard_rules::MAX_SCAN_BYTES;
 
@@ -47,9 +64,20 @@ mod tests {
         assert!(is_masked(&format!("gho_{}", "*".repeat(36))));
         assert!(is_masked("****abcd"));
         assert!(is_masked("••••••••"));
-        assert!(is_masked("***"));
-        assert!(is_masked("***\","));
-        assert!(!is_masked("***hunter2"));
+        for rest in ["", "\",", "  # hidden by the runner"] {
+            assert!(is_bare_mask("***", rest), "{rest}");
+        }
+        for rest in [
+            " hunter22",
+            "hunter2",
+            "\"hunter2\"",
+            " + \"hunter2\"",
+            " \\",
+            "\" 'hunter2'",
+        ] {
+            assert!(!is_bare_mask("***", rest), "{rest}");
+        }
+        assert!(!is_bare_mask("***hunter2", ""));
         assert!(!is_masked("gho_***"));
         assert!(!is_masked("abcdefghij****"));
         assert!(!is_masked("****abcdefghijklmnopqrstuvwx"));
