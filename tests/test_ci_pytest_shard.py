@@ -146,7 +146,7 @@ def test_ci_workflow_cancels_stale_runs_and_uses_precomputed_affinity_shards() -
         assert "--ignore" not in commands
         assert '"@$shard_file"' in commands
         assert "--coverage-resources" in commands
-        assert "--dist loadfile --max-worker-restart 0" in commands
+        assert "--dist loadfile --max-worker-restart 0 --no-loadscope-reorder" in commands
         assert "-n 4" not in commands
 
     coverage_job = _workflow_job(workflow, "coverage", "duration-manifest-candidate")

@@ -21,7 +21,7 @@ if not __package__:
 
 from scripts.ci.parallel_collection import collect_markers
 from scripts.ci.pytest_duration_manifest import load_latest_duration_manifest, node_id_digest
-from scripts.ci.pytest_shard_resources import deadline_counts, deadline_family, resource_metadata
+from scripts.ci.pytest_shard_resources import NORMAL_WORKERS, deadline_counts, deadline_family, resource_metadata
 from scripts.ci.test_inventory import build_inventory, build_suite_metrics
 
 PLAN_SCHEMA_VERSION = 1
@@ -210,6 +210,22 @@ def _split_file_nodes(
     return [(file_path, index, sorted(chunk), loads[index]) for index, chunk in enumerate(chunks) if chunk]
 
 
+def order_for_workers(shard: Sequence[str], estimates: Mapping[str, float]) -> list[str]:
+    """Put a shard's slowest files first, so none of them starts after the rest is done.
+
+    A worker takes whole files in this order, and takes a second one right away
+    when its first holds a test or two. The shortest files fill those second
+    places, so no slow file waits behind another while a worker is free.
+    """
+    by_file: dict[str, list[str]] = defaultdict(list)
+    for node_id in sorted(shard):
+        by_file[node_file(node_id)].append(node_id)
+    files = sorted(by_file, key=lambda path: (-sum(estimates[node] for node in by_file[path]), path))
+    first, rest = files[:NORMAL_WORKERS], files[NORMAL_WORKERS:]
+    split = max(0, len(rest) - NORMAL_WORKERS)
+    return [node for path in (*first, *rest[split:], *rest[:split]) for node in by_file[path]]
+
+
 def build_affinity_node_shards(
     node_ids: Sequence[str],
     shard_count: int,
@@ -266,8 +282,7 @@ def build_affinity_node_shards(
 
     if any(not shard for shard in shards):
         raise ValueError("every pytest shard must contain at least one test node")
-    for shard in shards:
-        shard.sort()
+    shards = [order_for_workers(shard, estimates) for shard in shards]
 
     flattened = [node_id for shard in shards for node_id in shard]
     if len(flattened) != len(nodes) or set(flattened) != set(nodes):

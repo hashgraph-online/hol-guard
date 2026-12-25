@@ -259,7 +259,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [test-runtime-1, test-runtime-2, test-runtime-3, test-runtime-4, test-runtime-programs]
+        check: [test-runtime-1, test-runtime-2, test-runtime-3, test-runtime-4, test-runtime-5, test-runtime-6, test-runtime-programs]
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -736,7 +736,7 @@ jobs:
           PYTHONPATH=scripts/ci GUARD_PYTEST_DURATION_OUTPUT=pytest-durations.json \
             uv run --no-sync python scripts/ci/run_projection_shard.py --coverage-resources "$shard_file" -- \
             -p pytest_duration_report "@$shard_file" --tb=short --durations=10 \
-            --dist loadfile --max-worker-restart 0 \
+            --dist loadfile --max-worker-restart 0 --no-loadscope-reorder \
             --reruns 1 --reruns-delay 2 \
             --deselect tests/test_guard_benign_false_positive_gate.py \
             --deselect tests/test_guard_benign_gate_entry_on.py \
@@ -1962,6 +1962,37 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/ci-job-cisco-full
 
+  windows-source-dating:
+    # These checks build nothing, so they do not wait for a build.
+    needs: plan
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' ||
+       (needs.plan.result == 'success' && needs.plan.outputs.data_only != 'true' &&
+        needs.plan.outputs.platform_required != 'false'))
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+        with:
+          version: "0.9.26"
+          enable-cache: true
+          cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+          save-cache: false
+      - run: uv sync --frozen --no-dev --group ci-test --python 3.12
+        shell: pwsh
+      - name: Check that Windows builds can start from main's saved state
+        # Without source dating main saves nothing, and nothing else would fail.
+        # The shared test setup needs generated catalogs, which only a build makes.
+        shell: pwsh
+        run: uv run --no-sync python -m pytest --noconftest tests/test_ci_source_ids.py tests/test_ci_source_identity_windows.py tests/test_ci_source_workers.py --tb=short -rs
+
   cross-platform:
     needs: [plan, native-command-evaluators, windows-native-runtime]
     if: >-
@@ -2651,7 +2682,7 @@ jobs:
   required:
     name: hol-guard / required
     if: always()
-    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, pytest-shard-plan, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-pi-recovery, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
+    needs: [plan, native-workspace, native-workspace-runtime, native-command-evaluators, pytest-shard-plan, native-offline-previous, native-offline-upgrade, native-gates, quality, python-focused, coverage, ci-contract-tests, compatibility, scheduling-sensitive, dashboard, dashboard-integration-wheel, dashboard-integration, linux-installed-discovery, linux-installed-doctor-reliability, mcp-installed-retirement, gauntlet-scripted, gauntlet-box-overhead, cisco-full, pi-exact-continuation, cross-platform, windows-source-dating, windows-native-runtime, windows-native-tests, windows-installed-wheel, windows-pi-recovery, windows-installed-discovery, windows-shim-admin, windows-packaged-daemon, macos-native-runtime, macos-skill-identity, macos-gates]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     permissions:
@@ -2696,7 +2727,7 @@ jobs:
                                 "dashboard-integration-wheel", "dashboard-integration", "linux-installed-discovery", "linux-installed-doctor-reliability", "mcp-installed-retirement",
                                 "gauntlet-scripted", "gauntlet-box-overhead", "compatibility",
                                 "scheduling-sensitive", "cisco-full", "pi-exact-continuation",
-                                "cross-platform", "windows-native-runtime", "windows-native-tests",
+                                "cross-platform", "windows-source-dating", "windows-native-runtime", "windows-native-tests",
                                 "windows-installed-wheel", "windows-pi-recovery", "windows-installed-discovery",
                                 "windows-shim-admin", "windows-packaged-daemon", "macos-native-runtime",
                                 "macos-skill-identity", "macos-gates"]
@@ -2710,7 +2741,7 @@ jobs:
           # plan; failure/cancelled always fails.
           required = ["python-focused","coverage","ci-contract-tests","compatibility","scheduling-sensitive",
                       "dashboard","dashboard-integration-wheel","dashboard-integration", "linux-installed-discovery","linux-installed-doctor-reliability", "mcp-installed-retirement",
-                      "gauntlet-scripted","gauntlet-box-overhead","cisco-full","pi-exact-continuation","cross-platform",
+                      "gauntlet-scripted","gauntlet-box-overhead","cisco-full","pi-exact-continuation","cross-platform","windows-source-dating",
                       "windows-native-runtime","windows-native-tests","windows-installed-wheel","windows-pi-recovery","windows-installed-discovery","windows-shim-admin","windows-packaged-daemon",
                       "macos-native-runtime","macos-skill-identity","macos-gates"]
           providers = always_on + data_only_providers + required
