@@ -28,6 +28,7 @@ from tests.benign_fp_gate_browser import (
     start_page,
     unwired_state,
 )
+from tests.benign_fp_gate_browser_team import TEAM_READ_LIST, TEAM_SITE_BLOCKED, team_key_set
 from tests.benign_fp_gate_mcp import McpCase, mcp_cases
 from tests.benign_fp_gate_mcp_outcome import mcp_failure
 from tests.benign_fp_gate_mcp_servers import server_command
@@ -290,3 +291,25 @@ def test_grant_site_resolves_the_seeded_review_with_the_preset_choice(
     (call,) = calls
     assert (call["request_id"], call["action"]) == ("seeded", action)
     assert (call["mcp_grant_target"], call["mcp_grant_duration"]) == (target, duration)
+
+
+@pytest.mark.parametrize(
+    ("state", "key"),
+    [(TEAM_SITE_BLOCKED, "browser_blocked_sites"), (TEAM_READ_LIST, "browser_read_sites")],
+)
+@pytest.mark.parametrize("before", [None, "[section]\nkept = true\n"])
+def test_a_team_state_holds_its_key_for_the_row_and_puts_the_file_back(
+    state: str, key: str, before: str | None, tmp_path: Path
+) -> None:
+    config = tmp_path / "config.toml"
+    if before is not None:
+        config.write_text(before, encoding="utf-8")
+    with team_key_set(state, tmp_path):
+        # The key stands before the first table, where it is a top-level key.
+        assert config.read_text(encoding="utf-8") == f'{key} = ["docs.example.test"]\n{before or ""}'
+    assert (config.read_text(encoding="utf-8") if config.exists() else None) == before
+
+
+def test_a_row_without_a_team_state_leaves_the_config_alone(tmp_path: Path) -> None:
+    with team_key_set(SITE_GRANT, tmp_path):
+        assert not (tmp_path / "config.toml").exists()

@@ -276,3 +276,36 @@ fn verify_is_a_bodiless_request_on_a_declared_host() {
     );
     assert!(compile(&without("", "verify")).is_ok());
 }
+
+/// BPN-T100: a checker sees action facts and the "You asked" line, and no other check sees that line.
+#[test]
+fn a_checker_takes_action_facts_and_the_asked_line_only() {
+    let checker = |facts: Value| {
+        let mut changed = with("/capabilities/0/id", json!("browser.action-check"));
+        let body: serde_json::Map<String, Value> = facts
+            .as_array()
+            .unwrap()
+            .iter()
+            .enumerate()
+            .map(|(index, fact)| (format!("field{index}"), json!({ "fact": fact })))
+            .collect();
+        changed["capabilities"][0]["request"]["body"] = Value::Object(body);
+        changed["capabilities"][0]["shares"] = facts;
+        changed
+    };
+    compile(&checker(json!([
+        "action.verb",
+        "target.origin",
+        "asked.line"
+    ])))
+    .unwrap();
+    for fact in ["page.script_hashes", "download.sha256"] {
+        refused(
+            checker(json!(["action.verb", fact])),
+            E::FactNotForCapability,
+        );
+    }
+    let mut reputation = checker(json!(["target.origin", "asked.line"]));
+    reputation["capabilities"][0]["id"] = json!("browser.origin-reputation");
+    refused(reputation, E::FactNotForCapability);
+}

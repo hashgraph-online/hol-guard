@@ -32,6 +32,7 @@
 
 use super::{Answer, McpRelayDecideRequestV1, Resolved};
 use crate::browser_fill::{self, Fill};
+use crate::browser_team_policy;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::effect_decision::GuardAction;
@@ -193,6 +194,19 @@ pub(super) fn check(request: &McpRelayDecideRequestV1, unpaged: Resolved) -> Che
     }
 }
 
+/// Whether the call goes to a card: an ordinary review, or an ask the settings raised.
+fn asks(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
+    decision.action == GuardAction::Review
+        || (decision.action == GuardAction::RequireReapproval
+            && decision.summary == browser_team_policy::ALWAYS_ASK)
+}
+
+/// Whether the settings' blocked list refused the call. On a page only the relay remembers, the
+/// browser may have left that site since.
+fn blocked_site(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
+    decision.action == GuardAction::Block && decision.summary == browser_team_policy::BLOCKED_SITE.1
+}
+
 /// BP-T057: the page probe to send for a reviewed call when the relay knows no page. A driver
 /// whose ordinary answers name no page leaves the relay without one, so without this a site grant
 /// could never cover its calls that carry no URL. The relay asks only when it has no page, no call
@@ -202,17 +216,14 @@ pub(super) fn probe_unknown(
     request: &McpRelayDecideRequestV1,
     decision: &crate::mcp_tool_policy_decision::Decision,
 ) -> Option<Answer> {
-    if request.browser_page.is_some()
-        || !request.browser_page_probe
-        || decision.action != GuardAction::Review
-    {
+    if request.browser_page.is_some() || !request.browser_page_probe || !asks(decision) {
         return None;
     }
     probe(request)
 }
 
-/// The page probe to send before a call that names no site goes to review on the page the relay
-/// remembers. The card names that page's site and offers to allow or block it, so it is read from the
+/// The page probe to send before a call that names no site goes to review, or is refused for a
+/// blocked site, on the page the relay remembers. The card names that page's site and offers to allow or block it, so it is read from the
 /// browser first: the page may have moved on by itself after the driver's last answer. A decide that
 /// carries the answer to its own card follows the one whose probe confirmed the page. The call is
 /// decided again at most once: a probed page arrives confirmed, and a failed probe sends none.
@@ -226,7 +237,7 @@ pub(super) fn probe_stale(
         .is_some_and(|page| !page.confirmed);
     if !unconfirmed
         || request.inline.answer.is_some()
-        || resolved.decision.action != GuardAction::Review
+        || !(asks(&resolved.decision) || blocked_site(&resolved.decision))
     {
         return None;
     }

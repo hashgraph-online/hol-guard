@@ -43,6 +43,7 @@ impl RelayAuthority for ResidentRelayAuthority {
             "answer": answer,
         });
         let started = self.page.started_package();
+        let relayed = self.page.relayed();
         let page = self.page.for_decide();
         // The site to remember as allowed, when the answer says a site grant
         // allowed the call: a mock or a saved secret is probed for as well.
@@ -58,6 +59,12 @@ impl RelayAuthority for ResidentRelayAuthority {
         // BPN-T074: sent only when set, so every other request reads as it did before.
         if crate::browser_fill_relay::ready(started, params) {
             request["browser_fill_ready"] = Value::Bool(true);
+        }
+        if relayed
+            && crate::guard_config_load::browser_team_policy(Path::new(&facts.guard_home))
+                .relay_required
+        {
+            request["browser_relayed"] = Value::Bool(true);
         }
         let Some(payload) = request::decide_payload(&request) else {
             defer::note(defer::REQUEST_UNSENDABLE);

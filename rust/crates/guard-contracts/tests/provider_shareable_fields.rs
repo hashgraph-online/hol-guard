@@ -177,6 +177,7 @@ fn the_fact_list_is_closed_and_complete() {
             "page.script_hashes",
             "download.sha256",
             "guard.version",
+            "asked.line",
         ]
     );
     assert!(serde_json::from_value::<ProviderShareableFactV1>(json!("page.text")).is_err());
@@ -184,5 +185,41 @@ fn the_fact_list_is_closed_and_complete() {
         .into_iter()
         .filter(|fact| fact.opt_in_only())
         .collect();
-    assert_eq!(opt_in, [ProviderShareableFactV1::TargetPathPrefix]);
+    assert_eq!(
+        opt_in,
+        [
+            ProviderShareableFactV1::TargetPathPrefix,
+            ProviderShareableFactV1::AskedLine,
+        ]
+    );
+}
+
+/// The checker slot (BPN-T100): action facts and the "You asked" line, and nothing a page or a
+/// file holds. No other capability receives that line.
+#[test]
+fn a_checker_receives_action_facts_and_the_asked_line_only() {
+    use ProviderShareableFactV1 as Fact;
+    for capability in ProviderCapabilityV1::ALL {
+        let withheld: Vec<_> = Fact::ALL
+            .into_iter()
+            .filter(|fact| !capability.may_receive(*fact))
+            .collect();
+        if capability == ProviderCapabilityV1::ActionCheck {
+            assert_eq!(withheld, [Fact::PageScriptHashes, Fact::DownloadSha256]);
+        } else {
+            assert_eq!(withheld, [Fact::AskedLine], "{}", capability.as_str());
+        }
+    }
+    // Every fact a checker receives is a field of the action, the asked line or Guard's version.
+    let from_action: BTreeSet<_> = BROWSER_ACTION_FIELD_SHARING
+        .iter()
+        .filter_map(|(_, fact)| *fact)
+        .collect();
+    for fact in Fact::ALL {
+        if ProviderCapabilityV1::ActionCheck.may_receive(fact) {
+            let known =
+                from_action.contains(&fact) || matches!(fact, Fact::AskedLine | Fact::GuardVersion);
+            assert!(known, "{fact:?}");
+        }
+    }
 }

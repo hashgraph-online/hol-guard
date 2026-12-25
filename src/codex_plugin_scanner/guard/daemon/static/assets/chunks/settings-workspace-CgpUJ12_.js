@@ -1,7 +1,7 @@
 import { r as reactExports, bt as planGuardHookRemoval, bb as fetchResolvedApprovalGate, bu as removeAllGuardHooks, bv as GuardRepairRequestError, j as jsxRuntimeExports, A as ActionButton, bg as ApprovalProofModal, T as Tag, bw as runGuardRepair, bx as repairApprovalCenter, b8 as repairProofRejected, by as PROTECTION_POSTURE_COPY, bz as POSTURE_OUTCOME_COLUMNS, bA as harnessPostureRows, bB as overrideRows, bk as harnessRowTone, bC as harnessPostureSummary, bD as joinNames, bE as sortHarnessRows, bF as globalPosture, bG as selectHarnessPosture, bH as restartHarnessWatch, g as HiMiniMagnifyingGlass, bI as harnessWatchPrompt, bJ as harnessPostureOptions, bK as canRestartHarnessWatch, bn as HiMiniEye, aE as HiMiniShieldCheck, bm as harnessRowStatus, bL as PULSE_FACE_SCAN_OPTIONS, bM as authorizeApprovalGatePulseSetup, bN as confirmApprovalGatePulseEnrollment, bO as waitForPulseApproval, v as fetchWithGuardAuth, bP as beginApprovalGatePulseEnrollment, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, bR as SelectMenu, bS as disableApprovalGatePulse, bT as setApprovalGatePulseShowCommand, bU as recoverApprovalGatePulse, Z as HiMiniBeaker, d as HiMiniSquares2X2, aj as HiMiniLockClosed, bV as HiMiniBellAlert, bW as HiMiniAdjustmentsHorizontal, bX as HiMiniGlobeAlt, c as HiMiniCircleStack, aO as HiMiniCloud, bY as TabBar, a5 as HiMiniChevronRight, aQ as useFocusTrap, bZ as fetchCloudReviewSettings, i as HiMiniArrowPath, b_ as ApprovalProofFieldInputs, b$ as isApprovalProofSubmitDisabled, c0 as buildApprovalProofCredentials, c1 as changeCloudReviewSettings, a as HiMiniCommandLine, c2 as isRecord$1, c3 as HiMiniArrowTopRightOnSquare, a4 as contextStatusCopy, c4 as engineLabel, ah as HiMiniCheckCircle, aR as HiMiniExclamationTriangle, c5 as HiMiniPauseCircle, S as SettingsSaveProofModal, c6 as commitDashboardLocation, c7 as HiMiniCodeBracketSquare, c8 as HiMiniFolderPlus, c9 as HiMiniClock, l as listContextWorkspaces, ca as HiMiniFolderOpen, b as HiMiniFolder, n as harnessDisplayName, ag as HiMiniDocumentText, C as ContextAssistanceApiError, cb as refusal, cc as grantContextWorkspace, cd as manageContextWorkspace, ce as compileWorkspaceContext, ai as HiMiniArrowRight, cf as HiMiniChatBubbleLeftEllipsis, cg as HiMiniDocumentMagnifyingGlass, aa as HiMiniCheck, ch as HiMiniPower, ci as HiMiniEyeSlash, cj as HiMiniCpuChip, ck as HiMiniAcademicCap, aP as HiMiniQuestionMarkCircle, cl as isGuardDemoMode, cm as HiMiniClipboardDocument, cn as HiMiniArrowLeft, aK as HiMiniSparkles, co as subscribeDashboardLocation, cp as HiMiniChatBubbleLeftRight, cq as turnOnJob, cr as shouldResumeTurnOn, cs as turnOnRequestedAt, ct as forgetTurnOn, cu as rememberTurnOn, cv as forgetTurnOnClick, cw as rememberTurnOnJob, f as fetchContextAssistance, a3 as controlContextAssistance, cx as fetchContextInstallations, cy as HiMiniArrowDownTray, cz as downloadBlob, cA as savedEvidenceCopy, cB as guardAwareHref, cC as ConfirmDialog, cD as fetchContextData, cE as forgetContextHistory, cF as forgetSavedEvidence, cG as resolveProtectionLevelCopy, cH as useConfirmDialog, E as fetchSettings, cI as fetchRuntimeSnapshot, cJ as clearHarnessWatchOverrides, cK as withHarnessPosturePatch, cL as updateSettings, cM as clearPolicy, cN as clearReviewQueue, cO as revokeApprovalGateCooldown, cP as disableApprovalGateTotp, cQ as importSettings, cR as resetSettings, cS as resolveSettingsSaveProofKind, cT as requiresSettingsSaveProof, cU as enrollApprovalGateTotp, cV as verifyApprovalGateTotp, cW as clearEvidence, cX as exportDiagnostics, cY as exportSettings, cZ as setupDesktopNotifications, aM as EmptyState, c_ as settingsWatchBannerModel, Y as WorkspacePageHeader, aB as WatchProtectionBanner, c$ as navigateFromAnchor, a9 as HiMiniChevronDown, B as Badge, d0 as resolveSettingsSaveProofModalCopy, d1 as isProtectionPosture, d2 as deriveProtectionPosture, d3 as normalizeHarnessPostures, d4 as approvalGateCooldownLabel } from "../guard-dashboard.js";
 import { f as filterSettingsBySearch, R as RISK_CONTROL_CONSEQUENCES } from "./app-catalog-QSejsdJy.js";
 import { Q as QRCode, c as clusterNoteSource } from "./index-B2Yi2bAE.js";
-import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-D-Q_vJWp.js";
+import { F as Field, P as PULSE_INPUT_CLASS, p as pulseCooldownLabel, E as ErrorNote, a as PULSE_SITE_URL, b as PULSE_LABEL_CLASS, c as ProviderListPanel, B as BROWSER_AREA_HREF, I as IconTile, f as followExtensionsLink, d as fetchBrowserDrivers, e as BrowserProtectionApiError, g as browserErrorMessage, A as ACTION } from "./integrations-workspace-DDAKE5BR.js";
 import { C as ConnectGuardCloudButton } from "./connect-guard-cloud-button-dSTkeTII.js";
 import { i as installationLabel, v as versionQuiet, a as versionButton, r as runtimeHostLabel, p as platformLabel, b as versionPrimary, c as versionField, s as saveCigarPreference, d as versionHeading, e as versionLead, f as readRecentProjects, g as forgetProject, P as ProjectFilesPicker, M as MAX_PROJECT_FILES, F as FolderPickerDialog, h as rememberProject, C as ContextNotesPanel, j as ContextAgentsPanel, k as clearRecentProjects, l as CIGAR_SETUP_STAGE_LABELS, m as cigarJobPending, n as canCommitCigarJob, o as loadCigarVersionsData, q as requestCigarVersions, t as cigarJobActive, u as planCigarSetup, w as planCigarHeldJob, x as planCigarStart, y as CigarSetupStopped, z as runCigarSetup, A as CigarSetupError, B as cigarSetupReason, D as parseCigarVersionJob, E as sameCigarPreferences, G as versionList, H as withCigarSelection } from "./selection-settings-Bi9enOcx.js";
 import { u as usesPromptContext, s as setSwarmContextTarget, a as useSwarmContextTarget } from "./swarm-handoff-BIqKreGh.js";
@@ -1981,6 +1981,54 @@ function BrowserAskLimitField(props) {
     /* @__PURE__ */ jsxRuntimeExports.jsx("span", { id: hint, className: "mt-2 block text-sm text-brand-dark/70", children: props.locked ? "Your organization sets this limit." : `From 1 to 100. Guard uses ${DEFAULT_BROWSER_ASK_CAP} unless you change it.` })
   ] });
 }
+const BROWSER_RULES = [
+  {
+    key: "browser_own_browser_allowed",
+    byDefault: true,
+    label: "Let agents use your own browser",
+    description: "Off keeps agents to browsers that hold none of your sign-ins."
+  },
+  {
+    key: "browser_high_stakes_always_ask",
+    byDefault: false,
+    label: "Ask every time for high-stakes steps",
+    description: "Paying, sending and deleting ask each time, even where you chose Always allow."
+  },
+  {
+    key: "browser_site_bound_passwords",
+    byDefault: false,
+    label: "Only type saved passwords",
+    description: "Guard refuses a password an agent types itself. One saved for the site still works."
+  },
+  {
+    key: "browser_relay_required",
+    byDefault: false,
+    label: "Require protocol protection for your own browser",
+    description: "Guard refuses your own browser unless it can watch the connection to it."
+  },
+  {
+    key: "browser_pinned_drivers_only",
+    byDefault: false,
+    label: "Only exact driver versions",
+    description: "Guard refuses a browser driver whose setup does not name one exact version."
+  }
+];
+function BrowserRulesFields(props) {
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(jsxRuntimeExports.Fragment, { children: BROWSER_RULES.map((rule) => {
+    const locked = props.locked(rule.key);
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(
+      SettingsToggleRow,
+      {
+        label: rule.label,
+        description: locked ? `${rule.description} Your organization sets this.` : rule.description,
+        checked: props.values[rule.key] ?? rule.byDefault,
+        disabled: locked,
+        onChange: (value) => props.onChange(rule.key, value)
+      },
+      rule.key
+    );
+  }) });
+}
 function BrowserSettings(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex min-h-0 flex-1 flex-col space-y-6", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserSettingsLink, {}),
@@ -1992,6 +2040,7 @@ function BrowserSettings(props) {
         children: /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserAskLimitField, { ...props.askLimit })
       }
     ),
+    props.rules === void 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(SettingsFormSection, { title: "Browser rules", description: "Limits that hold for every agent on this computer.", children: /* @__PURE__ */ jsxRuntimeExports.jsx(BrowserRulesFields, { ...props.rules }) }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
       SettingsFormSection,
       {
@@ -6744,6 +6793,10 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
     },
     []
   );
+  const handleBrowserRuleChange = reactExports.useCallback((key2, value) => {
+    setDraft((settings) => settings === null ? settings : { ...settings, [key2]: value });
+    setSaveError(null);
+  }, []);
   reactExports.useCallback((event) => {
     const nextMode = event.target.value;
     if (nextMode === "observe") {
@@ -7945,6 +7998,11 @@ function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeS
                   value: draft.browser_ask_cap,
                   locked: lockedSetting(draft, "browser_ask_cap"),
                   onChange: handleNumberChange("browser_ask_cap")
+                },
+                rules: {
+                  values: draft,
+                  locked: (key2) => lockedSetting(draft, key2),
+                  onChange: handleBrowserRuleChange
                 }
               }
             ),

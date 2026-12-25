@@ -5501,6 +5501,10 @@
     "sha256": "f30580ad2feb5844b3867542e65310d7e6f336b9b57316d1785670158c0b5f32",
     "original": true
    },
+   "omp-native-filtered-github-read-into-the-project": {
+    "expectation": "allow",
+    "sha256": "b6d275dc47ed33ccc602e977e7406028ba0c295da1bea48d006fe2ea34cadb29"
+   },
    "supply-chain-lockfile-untrusted-resolved-read": {
     "expectation": "allow",
     "sha256": "a468d73405f7705e2665c37d62bd49b39078545abdeace84d1c9480089e2b1a0",
@@ -7433,6 +7437,10 @@
    "omp-native-short-commit-ids-and-kept-heads": {
     "expectation": "allow",
     "sha256": "801be646c5f35d73902e7e3632faa3accf110c41442d7728f76b8d8880b15fef"
+   },
+   "omp-native-loops-name-parts-of-each-word": {
+    "expectation": "allow",
+    "sha256": "7b4d598d853b14b807bb2c66023ba4fa85cfeb7de7255af7e8f007a48480730c"
    },
    "omp-native-labels-named-like-the-value": {
     "expectation": "allow",
@@ -10076,6 +10084,18 @@
    {
     "sha256": "1f5cedbd023a799348d589a3fd285a623bdb36bc3a0a9525f639db6c508f4b10",
     "reason": "The kept-heads case requires the runs of both pull request heads"
+   },
+   {
+    "sha256": "28f2e097e6d4fde0da751fe217648ff14a8090ad0ea94030269260c56263c715",
+    "reason": "The loop-names scenario requires the recorded lookup of each pull request; no other judging rule changed."
+   },
+   {
+    "sha256": "28f2e097e6d4fde0da751fe217648ff14a8090ad0ea94030269260c56263c715",
+    "reason": "The loop-names scenario requires the recorded lookup of each pull request; no other judging rule changed."
+   },
+   {
+    "sha256": "28f2e097e6d4fde0da751fe217648ff14a8090ad0ea94030269260c56263c715",
+    "reason": "The loop-names scenario requires the recorded lookup of each pull request; no other judging rule changed."
    }
   ]
  }
