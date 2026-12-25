@@ -9592,6 +9592,10 @@
     "expectation": "allow",
     "sha256": "d1c95e52281f832a667ca144a56875705418456825d70023050812f4896c4de1"
    },
+   "approved-retry-output-into-a-quoted-file-name": {
+    "expectation": "allow",
+    "sha256": "b398065f440336b314adfc79336dc27eacad5692bb7f8c882310870679d3edad"
+   },
    "approved-retry-loop-built-value": {
     "expectation": "allow",
     "sha256": "6bce61218ca6786b5a022b9a3fa56283817e523ba3ac419e41b891d94af76734"

@@ -7102,9 +7102,9 @@ def test_guard_hook_emits_copilot_native_allow_response_for_quoted_dev_null_redi
     output = json.loads(capsys.readouterr().out)
 
     assert rc == 0
-    # A target wholly inside one pair of quotes is read as the path it names,
-    # so the write reaches an approvable review instead of a refusal.
-    assert output["policy_action"] == "review"
+    # Quotes around `/dev/null` do not change what the shell opens, so the
+    # listing gets the answer it has without them.
+    assert output["policy_action"] == "warn"
     assert output["reason_code"] != "native_command_extension_evaluation_failed"
 
 
