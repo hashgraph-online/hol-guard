@@ -375,6 +375,41 @@ fn a_renamed_server_behind_the_relay_counts_for_the_driver_it_starts() {
     );
 }
 
+/// The settings are those of the AI tool that started the relay, not of the resident.
+#[test]
+fn a_relayed_call_is_looked_up_in_the_settings_its_relay_was_started_with() {
+    let home = home();
+    let servers = json!({"mcpServers": {"web": {
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp@latest"],
+    }}});
+    let profile = home.path().join("work-profile");
+    std::fs::create_dir(&profile).unwrap();
+    std::fs::write(profile.join(".claude.json"), servers.to_string()).unwrap();
+    let folder = home.path().to_str().unwrap();
+    let started = |value: &str| {
+        let environment = [
+            ("CLAUDE_CONFIG_DIR".to_owned(), value.to_owned()),
+            ("OTHER".to_owned(), "kept out".to_owned()),
+        ];
+        relayed_by(home.path(), "task", "web").launched_from(
+            folder,
+            Some(folder),
+            &environment.into(),
+        )
+    };
+    let variables = |call: &Call| call.renamed.as_ref().unwrap().variables.clone().unwrap();
+    assert!(variables(&started("")).is_empty());
+    let call = started("work-profile");
+    assert_eq!(variables(&call).len(), 1);
+    call.acted_soon();
+    flush_records_for_test();
+    assert_eq!(
+        seen(home.path()),
+        [("browser.playwright-mcp".to_owned(), MCP_ROUTE.to_owned(), 1)]
+    );
+}
+
 /// A route that cannot be counted takes nothing from the session's own history.
 #[test]
 fn a_route_count_that_fails_keeps_what_the_session_did() {

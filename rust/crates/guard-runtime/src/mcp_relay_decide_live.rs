@@ -27,7 +27,7 @@ pub(super) fn call(
         return Ok(None);
     };
     let intent = serde_json::to_value(&intent).map_err(|_| IDENTITY_FAILED)?;
-    Ok(Call::of(
+    let call = Call::of(
         Path::new(&request.guard_home),
         key,
         &request.build.harness,
@@ -35,7 +35,9 @@ pub(super) fn call(
         &intent,
         &crate::browser_grant_scope::arguments_map(&subject.arguments),
         page_url,
-    ))
+    );
+    let folder = request.cwd.as_deref();
+    Ok(call.map(|call| call.launched_from(&request.launcher_home, folder, &request.environment)))
 }
 
 /// Empties the sessions' read lists when the user forgot this device since they were filled. It

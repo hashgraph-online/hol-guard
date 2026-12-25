@@ -101,6 +101,20 @@ fn a_blocked_site_in_any_step_refuses_the_batch() {
 }
 
 #[test]
+fn a_batch_with_a_step_nobody_read_is_refused() {
+    let read = json!({"name": "read_page", "input": {}});
+    let mut long = vec![read; guard_command::browser_batch::MAX_PARTS];
+    long.push(open(PAGE));
+    for actions in [json!(long), json!([{"name": "find", "then": "upload"}])] {
+        // It is refused before any site is looked up.
+        let held = refusal(&batch("Claude_Browser", actions), &[]);
+        let held = held.ok().flatten().expect("refused");
+        assert_eq!(held.action, GuardAction::Block);
+        assert_eq!(held.summary, UNREAD_BATCH);
+    }
+}
+
+#[test]
 fn a_call_that_is_no_batch_has_no_steps() {
     assert!(steps(&batch("playwright", json!([open(PAGE)]))).is_empty());
 }

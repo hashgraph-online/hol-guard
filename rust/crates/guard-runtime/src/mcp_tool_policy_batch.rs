@@ -1,19 +1,21 @@
 //! The steps of a batched browser call, each held to the saved site blocks and the team policy as a
 //! call of its own (SBP-T010). A batch is refused when one of its steps would be.
 
-use guard_command::browser_batch::{browser_batch_parts, part_artifact};
+use guard_command::browser_batch::{
+    browser_batch_parts, browser_batch_unread, part_artifact, UNREAD_BATCH,
+};
 use guard_command::effect_decision::GuardAction;
 use guard_contracts::{McpToolArgumentsV1, McpToolPolicySubjectV1};
 use serde_json::Value;
 
 use super::{blocked_by_site, site_denied};
 use crate::browser_grant_scope::arguments_map;
-use crate::mcp_tool_policy_decision::Current;
+use crate::mcp_tool_policy_decision::{replaced, Current};
 use crate::mcp_tool_policy_flow::{team_steer, Ctx, Flow, Phase};
 use crate::mcp_tool_policy_grants::browser_intent;
 
 /// Each step `subject` batches, as the subject it would be alone. A call that is no batch, or one
-/// whose steps cannot be read, has none and keeps the review of the whole call.
+/// whose steps cannot be read, has none; [`refused`] refuses the second.
 fn steps(subject: &McpToolPolicySubjectV1) -> Vec<McpToolPolicySubjectV1> {
     let artifact = &subject.artifact;
     let server = artifact.metadata.get("server_name").and_then(Value::as_str);
@@ -36,13 +38,35 @@ fn steps(subject: &McpToolPolicySubjectV1) -> Vec<McpToolPolicySubjectV1> {
         .collect()
 }
 
-/// The block a saved site block or the team policy gives any one step.
+/// Whether `subject` is a batch with steps Guard could not read.
+fn unread(subject: &McpToolPolicySubjectV1) -> bool {
+    let artifact = &subject.artifact;
+    let server = artifact.metadata.get("server_name").and_then(Value::as_str);
+    server
+        .zip(artifact.command.as_deref())
+        .is_some_and(|(server, tool)| {
+            let arguments = Value::Object(arguments_map(&subject.arguments));
+            browser_batch_unread(server, tool, &arguments)
+        })
+}
+
+/// The block a saved site block or the team policy gives any one step. A step nobody could read
+/// may be one of those, so a batch with one is refused too.
 pub(crate) fn refused(
     ctx: &Ctx,
     phase: Phase,
     subject: &McpToolPolicySubjectV1,
     current: &Current,
 ) -> Flow<Option<Current>> {
+    if current.action != GuardAction::Block && unread(subject) {
+        let refused = replaced(
+            current.clone(),
+            GuardAction::Block,
+            crate::browser_team_hook::UNREAD_BATCH_CODE,
+            UNREAD_BATCH,
+        );
+        return Ok(Some(refused));
+    }
     for step in steps(subject) {
         let intent = browser_intent(&step)?;
         if current.action != GuardAction::Block

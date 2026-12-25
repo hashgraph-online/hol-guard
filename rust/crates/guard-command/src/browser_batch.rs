@@ -7,7 +7,8 @@
 //! This module only reads the list. Each part is judged by the same rules as a call of its own,
 //! and its risks are added to the batch's: a batch is never judged more mildly than its strictest
 //! part, and never more mildly than the batch tool itself. A list this module cannot read in full
-//! gives no parts, so the call keeps the outcome of the batch tool, which asks.
+//! gives no parts, and [`browser_batch_unread`] names it: a blocked site could sit in a step nobody
+//! read, so the runtime refuses the call and the agent sends shorter, plainer ones.
 
 use guard_contracts::BrowserMcpArtifactV1;
 use serde_json::{Map, Value};
@@ -43,6 +44,24 @@ pub fn browser_batch_parts(
     collect(arguments, 1, &mut parts)?;
     (!parts.is_empty()).then_some(parts)
 }
+
+/// Whether the call is a batch with steps Guard cannot read in full: too many, nested too deep, or
+/// not in the shape this module knows. A batch that lists no step at all has nothing to read.
+pub fn browser_batch_unread(server: &str, tool: &str, arguments: &Value) -> bool {
+    let listed = match arguments.get("actions") {
+        None | Some(Value::Null) => false,
+        Some(Value::Array(actions)) => !actions.is_empty(),
+        Some(_) => true,
+    };
+    listed
+        && is_batch(tool)
+        && opens_batches(server)
+        && browser_batch_parts(server, tool, arguments).is_none()
+}
+
+/// What the agent reads when a batch is refused because it was not read in full.
+pub const UNREAD_BATCH: &str = "HOL Guard could not check every step of this batch, so it did not \
+     run. Send the steps one at a time, or in batches of at most 64 plain steps.";
 
 fn is_batch(tool: &str) -> bool {
     tool.eq_ignore_ascii_case(BATCH_TOOL)

@@ -19,7 +19,7 @@
 //! A call this module cannot read, or whose server is not a browser server,
 //! keeps the ordinary MCP review.
 
-use crate::browser_batch::{browser_batch_parts, BrowserBatchPart};
+use crate::browser_batch::{browser_batch_parts, browser_batch_unread, BrowserBatchPart};
 use crate::browser_first_party_drivers::first_party_delegates_task;
 use crate::browser_mcp_intent::{browser_risk_facts, is_browser_server};
 use crate::mcp_tool_policy::{loopback_dev_quiet_artifact, routine_browser, GUARD_ORIGIN};
@@ -41,7 +41,7 @@ pub struct HookBrowserMcpCall {
 
 impl HookBrowserMcpCall {
     /// The steps of a batched call, each as a call of its own. Empty for any other call and for a
-    /// batch Guard cannot read in full, which keeps the outcome of the batch tool.
+    /// batch Guard cannot read in full ([`Self::batch_unread`]).
     pub fn batch_parts(&self) -> Vec<BrowserBatchPart> {
         let server = self.artifact.metadata.get("server_name");
         server
@@ -49,6 +49,15 @@ impl HookBrowserMcpCall {
             .zip(self.artifact.command.as_deref())
             .and_then(|(server, tool)| browser_batch_parts(server, tool, &self.arguments))
             .unwrap_or_default()
+    }
+
+    /// Whether this call is a batch with steps Guard could not read.
+    pub fn batch_unread(&self) -> bool {
+        let server = self.artifact.metadata.get("server_name");
+        server
+            .and_then(Value::as_str)
+            .zip(self.artifact.command.as_deref())
+            .is_some_and(|(server, tool)| browser_batch_unread(server, tool, &self.arguments))
     }
 
     /// Whether this call hands an acting task to the tool's own agent (`Delegate`), by the driver's

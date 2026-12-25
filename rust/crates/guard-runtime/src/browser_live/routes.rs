@@ -13,18 +13,18 @@
 //! the two apart, so a reader never adds one call up twice. The cards of a session are not counted
 //! here: `browser_ask_ledger` already holds one row for each.
 
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
 
 use guard_command::browser_hook_route::hook_browser_route;
 use guard_contracts::GuardHookEnvelopeV2;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
-use super::call::HOOK_ROUTE;
+use super::call::{Call, HOOK_ROUTE};
 use super::history::KEPT_SECONDS;
 use super::words::OTHER_DRIVER;
-use crate::browser_driver_connect::{plan, Environment, DRIVERS};
+use crate::browser_driver_connect::{plan, Environment, DRIVERS, SETTINGS_VARIABLES};
 use crate::hook_direct::saved_decision::review_request::browser::session_ref_digest;
 
 pub(super) const CREATE: &str = "create table if not exists browser_route_answers (
@@ -63,28 +63,59 @@ pub(crate) struct Answer {
 pub(crate) struct Renamed {
     pub(super) server: String,
     pub(super) home: PathBuf,
+    /// The settings variables of the process that relayed the call. `None` when nothing said them.
+    pub(super) variables: Option<HashMap<String, String>>,
 }
 
 impl Renamed {
-    /// The server behind a relayed call to a driver no profile names. The relay runs as the user
-    /// whose AI tool started it, so that user's settings say what the name starts.
+    /// The server behind a relayed call to a driver no profile names, looked up in this process's
+    /// own settings until [`Call::launched_from`] says which the relay was started with.
     pub(super) fn relayed(server: Option<&str>, driver: &str) -> Option<Self> {
         let server = server.filter(|_| driver == OTHER_DRIVER)?.to_owned();
         let home = Environment::current()?.home;
-        Some(Self { server, home })
+        Some(Self {
+            server,
+            home,
+            variables: None,
+        })
     }
 
     /// The first-party driver the settings of `harness` start under this name.
     fn driver(&self, harness: &str) -> Option<&'static str> {
         let environment = Environment {
             home: self.home.clone(),
-            variables: Environment::current().map_or_else(Default::default, |own| own.variables),
+            variables: self.variables.clone().unwrap_or_else(|| {
+                Environment::current().map_or_else(Default::default, |own| own.variables)
+            }),
         };
         DRIVERS.iter().find_map(|driver| {
             let plan = plan(driver.id, harness, &environment).ok()?;
             let named = plan.server.connected_as.contains(&self.server);
             (plan.server.action == "already_connected" && named).then_some(driver.id)
         })
+    }
+}
+
+impl Call {
+    /// The same call, relayed by a process with this home folder and environment. The resident can
+    /// serve AI tools started with other settings than its own, and theirs say what a server is.
+    pub(crate) fn launched_from(
+        mut self,
+        home: &str,
+        folder: Option<&str>,
+        environment: &BTreeMap<String, String>,
+    ) -> Self {
+        if let Some(renamed) = self.renamed.as_mut().filter(|_| !home.is_empty()) {
+            renamed.home = PathBuf::from(home);
+            let set = SETTINGS_VARIABLES.iter().filter_map(|name| {
+                let value = environment.get(*name).filter(|value| !value.is_empty())?;
+                // A relative settings folder is read from where the AI tool runs.
+                let value = folder.map_or_else(|| value.into(), |at| Path::new(at).join(value));
+                Some(((*name).to_owned(), value.to_string_lossy().into_owned()))
+            });
+            renamed.variables = Some(set.collect());
+        }
+        self
     }
 }
 
@@ -113,6 +144,7 @@ pub(crate) fn note_hook_answer(
         renamed: (driver == OTHER_DRIVER && !source.home_dir.is_empty()).then(|| Renamed {
             server,
             home: PathBuf::from(&source.home_dir),
+            variables: None,
         }),
         lane: HOOK_ROUTE,
         session: envelope

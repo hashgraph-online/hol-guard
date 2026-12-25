@@ -76,15 +76,19 @@ fn a_list_guard_cannot_read_in_full_gives_no_parts() {
         nested(MAX_DEPTH + 1, read()),
     ] {
         assert_eq!(tools(actions.clone()), None, "{actions}");
-        // Guard reads no parts, and the batch still asks as the script it can run.
+        // Guard reads no parts, so the batch is refused unless it lists no step at all.
+        let empty = actions == json!([]);
         let call = call(PANE, actions);
+        assert_eq!(call.batch_unread(), !empty);
         assert!(matches!(
             hook_browser_decision(&call),
             Some(HookBrowserDecision::Review(_))
         ));
     }
     let full: Vec<Value> = (0..MAX_PARTS).map(|_| read()).collect();
-    assert_eq!(tools(json!(full)).unwrap().len(), MAX_PARTS);
+    assert_eq!(tools(json!(full.clone())).unwrap().len(), MAX_PARTS);
+    assert!(!call(PANE, json!(full)).batch_unread());
+    assert!(!call("notes", json!("read_page")).batch_unread());
     assert_eq!(tools(nested(MAX_DEPTH, read())).unwrap(), ["read_page"]);
 }
 

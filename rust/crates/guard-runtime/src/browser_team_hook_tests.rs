@@ -226,5 +226,10 @@ fn a_blocked_site_inside_a_batch_is_refused_like_the_step_alone() {
             json!({"name": "browser_batch", "input": {"actions": [open("bad.example.com")]}});
         assert_eq!(batch(json!([read, nested])).minimum_action, "block");
         untouched(&batch(json!([read, open("docs.example.com"), read])));
+        // A step past the limit is never read, so the blocked site in it cannot be looked for.
+        let mut long = vec![read.clone(); 64];
+        untouched(&batch(json!(long)));
+        long.push(open("bad.example.com"));
+        blocked(&batch(json!(long)), UNREAD_BATCH_CODE);
     }
 }

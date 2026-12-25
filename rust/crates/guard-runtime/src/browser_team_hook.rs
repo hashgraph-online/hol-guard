@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use guard_command::browser_batch::UNREAD_BATCH;
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
 use serde_json::{Map, Value};
@@ -21,8 +22,12 @@ use crate::policy_enforcement::{hook_launch_pinned, hook_launch_relayed, ActionF
 /// The reason code of a browser call's ordinary review, so the card shows the call's own facts.
 const BROWSER_REVIEW: &str = "native_mcp_tool_review";
 
+/// The reason code of a batch refused because Guard could not read every step.
+pub(crate) const UNREAD_BATCH_CODE: &str = "browser_batch_unread";
+
 /// Refuses or asks about the browser call in `envelope`, as the team policy says. Every step of a
-/// batched call is held to the policy as a call of its own (SBP-T010).
+/// batched call is held to the policy as a call of its own (SBP-T010), and a batch with a step nobody can read is
+/// refused: that step could open a blocked site.
 pub(crate) fn apply_to_envelope(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
@@ -32,6 +37,12 @@ pub(crate) fn apply_to_envelope(
     let Some(call) = hook_browser_mcp_call(harness, &envelope.raw_payload) else {
         return result;
     };
+    if call.batch_unread()
+        && result.action.event != "UserPromptSubmit"
+        && result.minimum_action != "block"
+    {
+        return steered(result, "block", UNREAD_BATCH_CODE, UNREAD_BATCH);
+    }
     let server = call.artifact.metadata.get("server_name");
     let server = server.and_then(Value::as_str).unwrap_or_default();
     call.batch_parts().into_iter().fold(result, |result, part| {
