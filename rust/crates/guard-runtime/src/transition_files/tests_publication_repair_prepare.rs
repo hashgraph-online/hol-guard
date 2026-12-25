@@ -29,7 +29,8 @@ impl Home {
     }
 
     fn config(&self) -> PathBuf {
-        self.0.join("home/.codex/config.toml")
+        self.0
+            .join(crate::test_paths::native("home/.codex/config.toml"))
     }
 
     fn ask(&self) -> Value {

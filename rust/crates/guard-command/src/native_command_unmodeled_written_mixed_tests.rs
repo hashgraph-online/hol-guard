@@ -33,7 +33,7 @@ impl Project {
     /// The folder the commands write their own scripts to.
     fn scratch(&self) -> String {
         let root = crate::runtime_read_paths::canonicalize_text(self.0.path()).unwrap();
-        root.join("scratch").display().to_string()
+        crate::test_shell_paths::shell_word(&root.join("scratch"))
     }
 
     fn written(&self, name: &str) -> String {

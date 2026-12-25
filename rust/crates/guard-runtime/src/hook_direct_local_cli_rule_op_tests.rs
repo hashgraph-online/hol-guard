@@ -362,7 +362,7 @@ fn a_cli_run_after_cd_reads_its_own_grant() {
         RuleVerdict::None
     );
     let blocked = Case::new("after-cd-block", Some("blocked"));
-    let ws = blocked.workspace.clone();
+    let ws = blocked.workspace.replace('\\', "/");
     assert_eq!(
         read(
             &blocked,

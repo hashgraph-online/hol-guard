@@ -26,7 +26,7 @@ impl Folders {
         let folder = |name: &str| {
             let folder = base.join(name);
             std::fs::create_dir_all(folder.join("sub")).unwrap();
-            folder.to_str().unwrap().to_owned()
+            crate::test_shell_paths::shell_word(&folder)
         };
         Self {
             cwd: folder("project"),

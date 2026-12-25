@@ -31,7 +31,12 @@ fn workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
 
 fn action(home: &Path, cwd: &Path, harness: &str, command: &str) -> String {
     let environment = guard_contracts::GuardExecutionEnvironmentV1 {
-        path: "/usr/bin:/bin".to_owned(),
+        // Git is in neither folder on Windows.
+        path: if cfg!(windows) {
+            std::env::var("PATH").unwrap()
+        } else {
+            "/usr/bin:/bin".to_owned()
+        },
         environment_digest: "0".repeat(64),
         environment_names: vec!["PATH".to_owned(), "HOME".to_owned()],
         home: Some(home.to_str().unwrap().to_owned()),

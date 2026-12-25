@@ -47,9 +47,15 @@ pub fn touch(path: &Path) {
 pub fn project() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
     let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/windows-workspace-chains");
     std::fs::create_dir_all(&base).unwrap();
+    project_in(&base)
+}
+
+/// The same fixture below `base`. A Cargo test needs one outside this
+/// checkout: a crate inside it belongs to the workspace above.
+pub fn project_in(base: &Path) -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
     let fixture = tempfile::Builder::new()
         .prefix("project-")
-        .tempdir_in(&base)
+        .tempdir_in(base)
         .unwrap();
     let root = fixture.path().to_path_buf();
     let work = root.join("work");

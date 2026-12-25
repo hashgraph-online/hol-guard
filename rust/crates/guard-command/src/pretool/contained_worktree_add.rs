@@ -266,7 +266,7 @@ fn inside_home_or_temporary(checkout: &Path, context: PathContext<'_>) -> bool {
     };
     context
         .home_dir
-        .and_then(|home| std::fs::canonicalize(home).ok())
+        .and_then(|home| crate::runtime_read_paths::canonicalize_text(home.as_ref()).ok())
         .is_some_and(|home| parent.starts_with(home))
         || crate::pretool::worktree_add::fresh_temporary_parent(parent, context)
 }

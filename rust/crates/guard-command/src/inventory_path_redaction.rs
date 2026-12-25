@@ -396,10 +396,16 @@ static COMMAND_URL_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
     .expect("command url pattern")
 });
 
-/// `(^|\s)(/[^\s]+)` — an absolute POSIX path argument.
+/// `(^|\s)(/[^\s]+)` — an absolute path argument; on Windows one may also
+/// start with a drive.
 static COMMAND_PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
+    let root = if cfg!(windows) {
+        r"(?:[A-Za-z]:)?[/\\]"
+    } else {
+        "/"
+    };
     Regex::new(&format!(
-        r"(^|[{PYTHON_SPACE_CLASS}])(/[^{PYTHON_SPACE_CLASS}]+)",
+        r"(^|[{PYTHON_SPACE_CLASS}])({root}[^{PYTHON_SPACE_CLASS}]+)",
     ))
     .expect("command path pattern")
 });

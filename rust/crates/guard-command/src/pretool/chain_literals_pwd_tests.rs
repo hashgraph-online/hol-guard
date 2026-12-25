@@ -102,6 +102,7 @@ fn a_possible_directory_change_before_a_use_keeps_it_opaque() {
 fn other_expansions_and_shapes_keep_the_command_opaque() {
     let cwd = directory("shapes");
     let d = cwd.to_str().unwrap();
+    let written = crate::test_shell_paths::shell_word(&cwd);
     for command in [
         "echo $(pwd -P)",
         "echo $( pwd )",
@@ -122,11 +123,11 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     // its own command opaque wherever it stands.
     assert_eq!(
         project("echo $(pwd) $(id -u)", d),
-        Some(format!("echo {d} $(id -u)"))
+        Some(format!("echo {written} $(id -u)"))
     );
     assert_eq!(
         project("echo $(pwd)$(whoami)", d),
-        Some(format!("echo {d}$(whoami)"))
+        Some(format!("echo {written}$(whoami)"))
     );
     // A substitution body starts its own quoting: inside the outer double
     // quote, `'$PWD/notes.txt'` names a directory literally called `$PWD`.

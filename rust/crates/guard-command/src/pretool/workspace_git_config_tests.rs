@@ -419,7 +419,7 @@ fn repository_hooks_below_home_are_read_like_global_ones() {
     let (home, repo) = (root.join("home"), root.join("repo"));
     std::fs::create_dir_all(repo.join(".git")).unwrap();
     std::fs::create_dir_all(home.join("empty-hooks")).unwrap();
-    let absolute = format!("{}/empty-hooks", home.display());
+    let absolute = format!("{}/empty-hooks", crate::test_shell_paths::shell_word(&home));
     for value in ["~/empty-hooks", "~/missing/hooks", absolute.as_str()] {
         let text = format!("[core]\n\thooksPath = {value}\n");
         std::fs::write(repo.join(".git/config"), text).unwrap();

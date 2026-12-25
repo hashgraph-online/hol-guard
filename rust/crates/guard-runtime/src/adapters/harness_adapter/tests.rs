@@ -297,7 +297,9 @@ fn kimi_install_adds_the_hook_and_keeps_shim_notes_last() {
 #[test]
 fn devin_install_backs_up_the_config_and_records_state() {
     let home = Home::new();
-    let config = home.home().join(".config/devin/config.json");
+    let config = home
+        .home()
+        .join(crate::test_paths::native(".config/devin/config.json"));
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, "{}\n").unwrap();
     let answer = home.ask(
@@ -323,13 +325,17 @@ fn devin_install_backs_up_the_config_and_records_state() {
     assert!(uninstall["deletes"][0]
         .as_str()
         .unwrap()
-        .ends_with("managed/devin/install.state.json"));
+        .ends_with(&crate::test_paths::native(
+            "managed/devin/install.state.json"
+        )));
 }
 
 #[test]
 fn apply_uninstall_runs_the_plan_it_prepares_and_journals_managed_writes() {
     let home = Home::new();
-    let config = home.home().join(".config/devin/config.json");
+    let config = home
+        .home()
+        .join(crate::test_paths::native(".config/devin/config.json"));
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, "{}\n").unwrap();
     let install = home.ask(
@@ -344,7 +350,7 @@ fn apply_uninstall_runs_the_plan_it_prepares_and_journals_managed_writes() {
     }
     let plan = home.ask("devin", "prepare_uninstall", json!({}));
     let state = plan["deletes"][0].as_str().unwrap().to_owned();
-    let launcher = home.guard().join("bin/guard-devin");
+    let launcher = home.guard().join("bin").join("guard-devin");
     fs::create_dir_all(launcher.parent().unwrap()).unwrap();
     fs::write(&launcher, "#!/bin/sh\n").unwrap();
     let applied = home.ask("devin", "apply_uninstall", json!({}));
@@ -609,7 +615,7 @@ fn a_relative_paseo_home_is_refused() {
     );
     assert_eq!(
         Path::new(answer["path"].as_str().unwrap()),
-        home.home().join("p/config.json")
+        home.home().join("p").join("config.json")
     );
 }
 
@@ -704,9 +710,13 @@ fn devin_reads_its_config_from_appdata_only_on_windows() {
             .unwrap()
     };
     ctx.windows = false;
-    assert_eq!(path(&ctx), home.home().join(".config/devin/config.json"));
+    assert_eq!(
+        path(&ctx),
+        home.home()
+            .join(crate::test_paths::native(".config/devin/config.json"))
+    );
     ctx.windows = true;
-    assert_eq!(path(&ctx), appdata.join("devin/config.json"));
+    assert_eq!(path(&ctx), appdata.join("devin").join("config.json"));
 }
 
 #[cfg(unix)]

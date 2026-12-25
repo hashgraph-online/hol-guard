@@ -24,3 +24,11 @@ pub(crate) fn absolute(path: &str) -> String {
 pub(crate) fn native(path: &str) -> String {
     path.replace('/', std::path::MAIN_SEPARATOR_STR)
 }
+
+/// A Guard home only this user can read, as the store requires.
+pub(crate) fn private_home() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    #[cfg(windows)]
+    crate::resident_state::protect_windows_private_path(home.path(), true, home.path()).unwrap();
+    home
+}

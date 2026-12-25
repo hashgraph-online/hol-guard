@@ -80,7 +80,9 @@ fn configured_fsmonitor_cannot_be_admitted_as_a_benign_read() {
                 home.to_str(),
                 repository.to_str(),
             );
-            assert_eq!(formatted.decision, "allow", "{harness}: {command}");
+            // No Windows location counts as trusted, so it asks there.
+            let expected = if cfg!(windows) { "deny" } else { "allow" };
+            assert_eq!(formatted.decision, expected, "{harness}: {command}");
         }
         for option in ["--remerge-diff", "--submodule=diff"] {
             let command = format!("git log --no-ext-diff --no-textconv {option} -1");
@@ -101,7 +103,7 @@ fn configured_fsmonitor_cannot_be_admitted_as_a_benign_read() {
                 matches!(
                     formatted.minimum_action.as_str(),
                     "require-reapproval" | "sandbox-required"
-                ),
+                ) || (cfg!(windows) && formatted.minimum_action == "review"),
                 "{command}: {}",
                 formatted.minimum_action
             );

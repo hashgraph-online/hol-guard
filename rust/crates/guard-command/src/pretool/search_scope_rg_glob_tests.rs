@@ -141,7 +141,12 @@ fn an_inclusion_that_selects_git_does_not_outrank_the_metadata_check() {
 
 #[test]
 fn the_walk_renders_entries_under_the_target_as_it_was_typed() {
-    let working = std::path::Path::new("/project");
+    let project = if cfg!(windows) {
+        "C:/project"
+    } else {
+        "/project"
+    };
+    let working = std::path::Path::new(project);
     // A filesystem that ignores case resolves a typed `src` to a canonical
     // `Src`. ripgrep prints `src/app.ts`, so the walk must render that too.
     let base = crate::pretool::search_scope_glob::glob_match_base(
@@ -161,7 +166,7 @@ fn the_walk_renders_entries_under_the_target_as_it_was_typed() {
     // An absolute target is measured from the directory ripgrep matches
     // against, and one outside it carries no such path.
     let absolute = crate::pretool::search_scope_glob::glob_match_base(
-        "/project/src",
+        &format!("{project}/src"),
         &working.join("src"),
         true,
         Some(working),

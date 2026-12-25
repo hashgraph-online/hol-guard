@@ -289,7 +289,12 @@ fn routes_extended_codes_by_their_primary_byte() {
 #[test]
 fn probes_a_healthy_store_whose_path_carries_reserved_characters() {
     let (_dir, root) = tempdir();
-    let home = root.join("guard?home#1");
+    // Windows allows no `?` in a name; `%` is reserved in a store address too.
+    let home = root.join(if cfg!(windows) {
+        "guard%home#1"
+    } else {
+        "guard?home#1"
+    });
     fs::create_dir(&home).expect("home");
     let path = home.join("guard.db");
     healthy_store(&path);

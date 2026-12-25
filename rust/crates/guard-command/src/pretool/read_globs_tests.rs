@@ -102,6 +102,10 @@ fn a_match_that_would_split_into_several_words_reads_each_field() {
         "a FS=x.ts",
         "a\tb.ts",
     ] {
+        // Windows cannot hold a file whose name has a tab.
+        if cfg!(windows) && name.contains('\t') {
+            continue;
+        }
         std::fs::write(source.join(name), "export {};\n").unwrap();
         assert_eq!(
             super::glob_file_matches("src/*.ts", context),
@@ -326,7 +330,10 @@ fn a_pattern_that_matches_nothing_reads_nothing() {
         assert_eq!(super::glob_file_matches(value, context), None, "{value}");
     }
     assert!(super::bounded_glob_file_read_target("src/*.rs", planted));
-    let absolute = format!("{}/src/snapshot*.py", workspace.display());
+    let absolute = format!(
+        "{}/src/snapshot*.py",
+        crate::test_shell_paths::shell_word(&workspace)
+    );
     assert!(super::bounded_glob_file_read_target(&absolute, context));
 
     for value in ["-n*", "src/*.toml"] {

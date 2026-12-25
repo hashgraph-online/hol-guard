@@ -194,7 +194,7 @@ const LOCAL_LOCK: &str =
 /// package review.
 #[test]
 fn a_local_cargo_test_is_contained() {
-    let (_fixture, home, work, _other) = project();
+    let (_fixture, home, work, _other) = project_in(&std::env::temp_dir());
     cargo_crate(&work, LOCAL_LOCK);
     for harness in ["codex", "claude-code", "omp"] {
         for command in [
@@ -215,7 +215,7 @@ fn a_local_cargo_test_is_contained() {
 /// verbs that move cargo's output, manifest or configuration.
 #[test]
 fn a_cargo_run_the_sandbox_cannot_answer_for_keeps_its_review() {
-    let (_fixture, home, work, _other) = project();
+    let (_fixture, home, work, _other) = project_in(&std::env::temp_dir());
     let registry = "version = 3\n\n[[package]]\nname = \"log_scrubber\"\nversion = \"0.1.0\"\n\
 dependencies = [\"serde\"]\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n\
 source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";

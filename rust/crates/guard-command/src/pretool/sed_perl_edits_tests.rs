@@ -146,7 +146,7 @@ fn ordinary_workspace_files_are_proven() {
         "perl -i -pe 's|retryLimit: 3|retryLimit: 5|' src/settings.ts",
         &format!(
             "perl -pi -e 's/Draft/Final/' {}/docs/release-notes.md",
-            layout.workspace
+            crate::test_shell_paths::shell_word(layout.workspace.as_ref())
         ),
     ] {
         assert!(proven(&layout, command), "{command}");

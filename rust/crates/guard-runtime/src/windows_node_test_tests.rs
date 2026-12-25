@@ -211,7 +211,7 @@ fn tsx_test_runs_import_the_installed_loader_instead_of_the_launcher() {
         &["tsx", "--test", "a.test.ts"][..],
         &[
             "node",
-            "node_modules/tsx/dist/cli.mjs",
+            "./node_modules/tsx/dist/cli.mjs",
             "--test",
             "a.test.ts",
         ][..],
@@ -525,8 +525,7 @@ test("sum", () => {
         "--".to_owned(),
     ];
     arguments.extend(command);
-    // Node's runner starts a child Node for each test file; it has to run
-    // inside the same container and pass.
+    // The sink runs the test files in the one contained Node process.
     assert_eq!(crate::windows_readonly::main(&arguments), 0);
     assert!(!app.join("node-test-report.txt").exists());
 }

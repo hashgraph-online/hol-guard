@@ -398,8 +398,7 @@ fn a_wrapper_and_an_alias_get_the_same_class() {
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", &fixture.home)
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        // Git for Windows' own shell rewrites words that look like Unix paths
-        // before it starts a program, the remote's name among them.
+        // Git for Windows' shell rewrites words that look like Unix paths.
         .env("MSYS_NO_PATHCONV", "1")
         .env("MSYS2_ARG_CONV_EXCL", "*")
         .current_dir(&fixture.work)

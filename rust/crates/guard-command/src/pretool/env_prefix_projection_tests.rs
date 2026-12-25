@@ -334,8 +334,7 @@ fn only_plain_data_settings_are_data_the_read_only_profiles_drop() {
     ] {
         let reviewed =
             project_reviewed(command, Default::default()).unwrap_or_else(|| panic!("{command}"));
-        // Without the restricted launchers no setting is dropped.
-        assert_eq!(reviewed.data_only, cfg!(unix), "{command}");
+        assert!(reviewed.data_only, "{command}");
     }
     for command in [
         // An expansion, a search path, a temporary directory the profile

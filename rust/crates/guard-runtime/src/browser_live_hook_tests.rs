@@ -17,6 +17,8 @@ fn home(tag: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(&home).unwrap();
     let home = crate::test_paths::real(home);
+    #[cfg(windows)]
+    crate::resident_state::protect_windows_private_path(&home, true, &home).unwrap();
     Connection::open(home.join(STORE_FILE_NAME)).unwrap();
     home
 }

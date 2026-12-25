@@ -36,7 +36,7 @@ fn a_submission_walks_each_include_tree_once() {
         "grep -rln \"web-client by app\" {} --include=\"*.tsx\" --include=\"*.ts\" \
          --include=\"*.js\" --include=\"*.jsx\" --include=\"*.html\" --include=\"*.md\" \
          2>/dev/null | grep -v node_modules | head",
-        worktree.display()
+        crate::test_shell_paths::shell_word(&worktree)
     );
     take_walks();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
@@ -98,7 +98,7 @@ fn a_submission_walks_each_rg_glob_tree_once() {
     }
     let command = format!(
         "cd {} && rg -n \"showBanner|hideBanner\" -g '*.ts*' -g '!__tests__/**' app src | head -30",
-        worktree.display()
+        crate::test_shell_paths::shell_word(&worktree)
     );
     take_walks();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
@@ -163,7 +163,7 @@ fn a_submission_lists_each_rg_directory_once() {
     }
     let command = format!(
         "cd {} && rg -n \"showBanner\" app src -g '*.ts*' | head",
-        worktree.display()
+        crate::test_shell_paths::shell_word(&worktree)
     );
     take_walks();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
@@ -227,7 +227,7 @@ fn a_submission_expands_each_search_glob_once() {
     }
     let command = format!(
         "cd {} && grep -rn \"test_cart\\|test_notes\" tests/*.py tests/**/*.py 2>/dev/null | head -20",
-        worktree.display()
+        crate::test_shell_paths::shell_word(&worktree)
     );
     take_walks();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
@@ -395,7 +395,7 @@ fn a_submission_proves_each_grep_segment_once() {
     }
     let command = format!(
         "grep -rn \"read_workspace_record\" \"{}\" 2>/dev/null | head -8",
-        worktree.display()
+        crate::test_shell_paths::shell_word(&worktree)
     );
     take_walks();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(

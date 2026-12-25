@@ -7,8 +7,9 @@ const HOME: Option<&str> = Some("/srv/home");
 
 /// The answer where the shell's own home folder is the one the hook declares.
 fn verdict(command: &str) -> (String, String) {
-    let home = tempfile::tempdir().unwrap();
-    verdict_in_shell(home.path(), Some(home.path()), command)
+    let folder = tempfile::tempdir().unwrap();
+    let home = crate::runtime_read_paths::canonicalize_text(folder.path()).unwrap();
+    verdict_in_shell(&home, Some(&home), command)
 }
 
 /// The answer when the hook declares `home` and the shell's own is `shell`.
@@ -271,14 +272,16 @@ fn a_protected_path_spelled_elsewhere_does_not_hide_a_second_one() {
 #[test]
 fn a_home_folder_the_hook_cannot_confirm_is_not_written_out() {
     let command = format!("{BEFORE}V=~/tools/app/.venv/bin/python; $V -m ruff check a b");
-    let home = tempfile::tempdir().unwrap();
-    let other = tempfile::tempdir().unwrap();
+    let folders = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let [home, other] = folders
+        .each_ref()
+        .map(|folder| crate::runtime_read_paths::canonicalize_text(folder.path()).unwrap());
     for (shell, expected) in [
-        (Some(home.path()), "review"),
-        (Some(other.path()), "block"),
+        (Some(home.as_path()), "review"),
+        (Some(other.as_path()), "block"),
         (None, "block"),
     ] {
-        let (action, reason) = verdict_in_shell(home.path(), shell, &command);
+        let (action, reason) = verdict_in_shell(&home, shell, &command);
         assert_eq!(action, expected, "{shell:?}: {reason}");
     }
 }

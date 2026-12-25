@@ -143,7 +143,8 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
         let got = reason(command);
         if host() {
             assert_eq!(got, CONTAINED, "{command}");
-        } else {
+        } else if !cfg!(windows) {
+            // Windows has a sandbox of its own, with its own tests.
             assert_ne!(got, CONTAINED, "{command}");
         }
     }
@@ -214,7 +215,8 @@ fn recursive_removal_runs_in_the_sandbox_only_for_ignored_or_missing_targets() {
         let got = reason(command);
         if host() {
             assert_eq!(got, CONTAINED, "{command}");
-        } else {
+        } else if !cfg!(windows) {
+            // Windows has a sandbox of its own, with its own tests.
             assert_ne!(got, CONTAINED, "{command}");
         }
     }
@@ -314,7 +316,10 @@ fn removal_after_entering_a_directory_is_judged_where_it_runs() {
         )
         .reason_code
     };
-    let absolute = format!("cd {}/app && rm -rf .next && npm run build", repo.display());
+    let absolute = format!(
+        "cd {}/app && rm -rf .next && npm run build",
+        crate::test_shell_paths::shell_word(&repo)
+    );
     for command in [
         "cd app && rm -rf .next",
         "cd app && rm -rf .next && npm run build",
@@ -327,7 +332,8 @@ fn removal_after_entering_a_directory_is_judged_where_it_runs() {
         let got = reason(command);
         if host() {
             assert_eq!(got, CONTAINED, "{command}");
-        } else {
+        } else if !cfg!(windows) {
+            // Windows has a sandbox of its own, with its own tests.
             assert_ne!(got, CONTAINED, "{command}");
         }
     }
@@ -380,7 +386,8 @@ fn truncating_a_workspace_file_runs_in_the_workspace_sandbox() {
         let got = reason("omp", command, &ws, true);
         if host() {
             assert_eq!(got, CONTAINED, "{command}");
-        } else {
+        } else if !cfg!(windows) {
+            // Windows has a sandbox of its own, with its own tests.
             assert_ne!(got, CONTAINED, "{command}");
         }
     }
@@ -430,7 +437,8 @@ fn a_perl_in_place_edit_runs_in_the_workspace_sandbox() {
         let got = reason("omp", command, &ws, true);
         if host() {
             assert_eq!(got, CONTAINED, "{command}");
-        } else {
+        } else if !cfg!(windows) {
+            // Windows has a sandbox of its own, with its own tests.
             assert_ne!(got, CONTAINED, "{command}");
         }
     }
@@ -467,7 +475,8 @@ fn braces_in_an_in_place_edit_script_are_not_a_root_glob() {
         let got = reason("omp", command, &ws, true);
         if host() {
             assert_eq!(got, CONTAINED, "{command}");
-        } else {
+        } else if !cfg!(windows) {
+            // Windows has a sandbox of its own, with its own tests.
             assert_ne!(got, CONTAINED, "{command}");
         }
     }

@@ -14,6 +14,11 @@ fn approved(approved: bool) -> PostAdmission {
     }
 }
 
+/// Guard's own wait for an answer, on the Guard home `home`.
+fn wait_on(home: &str) -> String {
+    format!("hol-guard approvals wait abc123 --json --home '{home}'")
+}
+
 fn subprocess_review() -> PolicySnapshotV3 {
     let mut reviewed = policy("allow");
     reviewed.subprocess_action = "review".into();
@@ -177,33 +182,24 @@ fn own_approval_wait_keeps_other_reviews_and_sensitive_targets() {
 fn guard_home_must_match_for_the_inspection_witness() {
     let payload = |command: &str| json!({"tool_name": "bash", "tool_input": {"command": command}});
     let home = absolute("/home/test/fixture/guard-home");
-    let other = absolute("/home/test/other");
     let cwd = absolute("/home/test/fixture");
     assert!(crate::policy_enforcement::guard_approval_inspection(
-        &payload(&format!(
-            "hol-guard approvals wait abc123 --json --home '{home}'"
-        )),
+        &payload(&wait_on(&home)),
         &home,
         Some(&cwd),
     ));
     assert!(!crate::policy_enforcement::guard_approval_inspection(
-        &payload(&format!(
-            "hol-guard approvals wait abc123 --json --home '{other}'"
-        )),
+        &payload(&wait_on(&absolute("/home/test/other"))),
         &home,
         Some(&cwd),
     ));
     assert!(!crate::policy_enforcement::guard_approval_inspection(
-        &payload(&format!(
-            "hol-guard approvals approve abc123 --home '{home}'"
-        )),
+        &payload(&wait_on(&home).replace("wait", "approve")),
         &home,
         Some(&cwd),
     ));
     assert!(!crate::policy_enforcement::guard_approval_inspection(
-        &payload(&format!(
-            "hol-guard approvals wait abc123 --home '{home}'; rm -rf x"
-        )),
+        &payload(&(wait_on(&home) + "; rm -rf x")),
         &home,
         Some(&cwd),
     ));
@@ -250,12 +246,7 @@ fn own_approval_wait_result_is_not_held_by_the_subprocess_floor() {
     let mut request = post_request(json!({
         "tool_call_id": "call-wait",
         "tool_name": "bash",
-        "tool_input": {
-            "command": format!(
-                "hol-guard approvals wait abc123 --json --home '{}'",
-                absolute("/home/test/fixture/guard-home")
-            )
-        },
+        "tool_input": {"command": wait_on(&absolute("/home/test/fixture/guard-home"))},
         "tool_response": "{\"resolved\": true}"
     }));
     request.harness = "omp".into();
@@ -323,12 +314,7 @@ fn an_approved_inspection_call_clears_the_execution_review_floor() {
     let mut request = post_request(json!({
         "tool_call_id": "call-wait",
         "tool_name": "bash",
-        "tool_input": {
-            "command": format!(
-                "hol-guard approvals wait abc123 --json --home '{}'",
-                absolute("/home/test/fixture/guard-home")
-            )
-        },
+        "tool_input": {"command": wait_on(&absolute("/home/test/fixture/guard-home"))},
         "tool_response": "{\"resolved\": true}"
     }));
     request.harness = "omp".into();

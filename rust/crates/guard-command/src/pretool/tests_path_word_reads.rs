@@ -231,15 +231,10 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
     }
     // Something that is there, at the root of the working directory's drive,
     // under a name Git keeps no folder for, keeps its review.
-    let drive_root = crate::runtime_read_paths::canonicalize_text(std::path::Path::new(env!(
-        "CARGO_MANIFEST_DIR"
-    )))
-    .unwrap()
-    .ancestors()
-    .last()
-    .unwrap()
-    .to_path_buf();
-    let present = std::fs::read_dir(&drive_root)
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let checkout = crate::runtime_read_paths::canonicalize_text(checkout).unwrap();
+    let drive_root = checkout.ancestors().last().unwrap();
+    let present = std::fs::read_dir(drive_root)
         .unwrap()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
         .find(|name| {

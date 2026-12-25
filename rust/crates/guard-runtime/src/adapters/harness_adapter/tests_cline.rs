@@ -28,11 +28,13 @@ fn slot(event: &str) -> String {
 }
 
 fn hook_root(home: &Home) -> PathBuf {
-    home.home().join("Documents/Cline/Hooks")
+    home.home()
+        .join(crate::test_paths::native("Documents/Cline/Hooks"))
 }
 
 fn managed(home: &Home) -> PathBuf {
-    home.guard().join("managed/cline")
+    home.guard()
+        .join(crate::test_paths::native("managed/cline"))
 }
 
 /// The caller stamp whose native runtime is an empty file: it advertises every
@@ -238,7 +240,9 @@ fn a_user_hook_in_a_later_slot_leaves_no_launcher_behind() {
 #[test]
 fn a_user_package_manifest_blocks_the_plugin_install() {
     let home = Home::new();
-    let package = home.home().join(".cline/plugins/hol-guard/package.json");
+    let package = home.home().join(crate::test_paths::native(
+        ".cline/plugins/hol-guard/package.json",
+    ));
     write(&package, "{\"name\": \"mine\"}\n");
     let answer = home.ask(
         "cline",
@@ -269,7 +273,9 @@ fn a_manifest_that_stops_loading_the_plugin_fails_integrity() {
         probe["probe"]["plugin"]["integrity_ok"].clone()
     };
     assert_eq!(integrity(&home), true);
-    let package = home.home().join(".cline/plugins/hol-guard/package.json");
+    let package = home.home().join(crate::test_paths::native(
+        ".cline/plugins/hol-guard/package.json",
+    ));
     write(
         &package,
         "{\"name\": \"hol-guard-cline-plugin\", \"cline\": {\"plugins\": []}}\n",
@@ -305,9 +311,9 @@ fn a_state_path_outside_the_slots_is_never_run_or_removed() {
 #[test]
 fn mcp_proxies_keep_remote_servers_and_restore_the_exact_text() {
     let home = Home::new();
-    let settings = home
-        .home()
-        .join(".cline/data/settings/cline_mcp_settings.json");
+    let settings = home.home().join(crate::test_paths::native(
+        ".cline/data/settings/cline_mcp_settings.json",
+    ));
     let original = "{\n  \"mcpServers\": {\n    \"local\": {\"command\": \"node\", \"args\": [\"server.js\"]},\n    \"remote\": {\"url\": \"https://example.invalid/mcp\"}\n  }\n}\n";
     write(&settings, original);
     let applied = home.ask("cline", "mcp_install", json!({}));
@@ -334,9 +340,9 @@ fn mcp_proxies_keep_remote_servers_and_restore_the_exact_text() {
 #[test]
 fn two_spellings_of_one_settings_file_plan_it_once() {
     let home = Home::new();
-    let settings = home
-        .home()
-        .join(".cline/data/settings/cline_mcp_settings.json");
+    let settings = home.home().join(crate::test_paths::native(
+        ".cline/data/settings/cline_mcp_settings.json",
+    ));
     write(
         &settings,
         r#"{"mcpServers": {"local": {"command": "node", "args": []}}}"#,
@@ -479,6 +485,8 @@ fn a_transport_install_attests_the_guard_cli_itself() {
     );
     assert!(!home
         .home()
-        .join(".cline/plugins/hol-guard/package.json")
+        .join(crate::test_paths::native(
+            ".cline/plugins/hol-guard/package.json"
+        ))
         .exists());
 }

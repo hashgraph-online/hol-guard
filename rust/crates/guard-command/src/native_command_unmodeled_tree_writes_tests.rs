@@ -16,8 +16,8 @@ fn place() -> Place {
         std::fs::create_dir_all(base.join(folder)).unwrap();
     }
     Place {
-        repo: base.join("repo").to_str().unwrap().to_owned(),
-        scratch: base.join("scratch").to_str().unwrap().to_owned(),
+        repo: crate::test_shell_paths::shell_word(&base.join("repo")),
+        scratch: crate::test_shell_paths::shell_word(&base.join("scratch")),
         _held: held,
     }
 }
@@ -227,8 +227,7 @@ fn a_moved_tree_counts_in_a_folder_the_command_leaves() {
     let place = place();
     let next = format!("{}/../next", place.repo);
     std::fs::create_dir_all(format!("{next}/.git")).unwrap();
-    let next = crate::runtime_read_paths::canonicalize_text(next.as_ref()).unwrap();
-    let next = next.to_str().unwrap();
+    let next = crate::test_shell_paths::real_shell_word(next.as_ref());
     let command = format!("git checkout main; cd {next}; make check > SCRATCH/o.log");
     assert_ne!(decision(&place, "REPO", &command).1, FAILED);
     let config = format!("{}/.git/config", place.repo);
@@ -243,8 +242,8 @@ fn a_linked_worktree_reads_the_settings_it_shares() {
     let side = format!("{}/../side", place.repo);
     std::fs::create_dir_all(&own).unwrap();
     std::fs::create_dir_all(&side).unwrap();
-    let side = crate::runtime_read_paths::canonicalize_text(side.as_ref()).unwrap();
-    let side = side.to_str().unwrap();
+    let side = crate::test_shell_paths::real_shell_word(side.as_ref());
+    let side = side.as_str();
     std::fs::write(format!("{side}/.git"), format!("gitdir: {own}\n")).unwrap();
     std::fs::write(format!("{own}/commondir"), "../..\n").unwrap();
     let config = format!("{}/.git/config", place.repo);

@@ -31,7 +31,8 @@ impl Home {
     }
 
     pub(super) fn config(&self) -> PathBuf {
-        self.0.join("home/.codex/config.toml")
+        self.0
+            .join(crate::test_paths::native("home/.codex/config.toml"))
     }
 
     pub(super) fn change(&self) -> Value {
@@ -49,7 +50,9 @@ impl Home {
 
     pub(super) fn files(&self) -> Vec<Value> {
         let (_, receipt) = Call::targets(&self.guard(), &self.config().to_string_lossy());
-        let secret = self.guard().join("managed/codex/hook-manifest.key");
+        let secret = self
+            .guard()
+            .join(crate::test_paths::native("managed/codex/hook-manifest.key"));
         let mut files = vec![self.change()];
         for path in [secret, receipt, self.config()] {
             files.push(dependency(&path));

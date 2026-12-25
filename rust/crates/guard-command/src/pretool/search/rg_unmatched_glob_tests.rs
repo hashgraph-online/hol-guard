@@ -42,7 +42,7 @@ fn a_root_glob_that_matches_nothing_reads_nothing() {
         gem_config_absent: true,
         ..Default::default()
     };
-    let r = repo.display();
+    let r = crate::test_shell_paths::shell_word(&repo);
     for (command, allowed) in [
         ("rg -ln run lib.rs".to_owned(), true),
         // No `handlers_*.rs` here: the search prints an error and exits,

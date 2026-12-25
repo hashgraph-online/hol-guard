@@ -64,7 +64,7 @@ fn configured_and_included_attributes_files_are_sources() {
         scratch.0.join("extra.conf"),
         format!(
             "[core]\n\tattributesfile = \"{}\"\n",
-            scratch.0.join("included.attrs").display()
+            crate::test_shell_paths::shell_word(&scratch.0.join("included.attrs"))
         ),
     )
     .unwrap();
@@ -85,7 +85,7 @@ fn settings_git_reads_past_comments_headers_and_continuations_are_sources() {
     for name in ["a.attrs", "b.attrs", "c.attrs", "d.attrs"] {
         std::fs::write(scratch.0.join(name), "*.txt quiet\n").unwrap();
     }
-    let root = scratch.0.display();
+    let root = crate::test_shell_paths::shell_word(&scratch.0);
     std::fs::write(
         scratch.0.join("git/config"),
         format!(
@@ -139,7 +139,7 @@ fn a_path_outside_an_include_section_is_not_followed() {
         scratch.0.join("git/config"),
         format!(
             "[mergetool \"vimdiff\"]\n\tpath = {}\n[core]\n\tpath = relative-tool\n",
-            tool.display()
+            crate::test_shell_paths::shell_word(&tool)
         ),
     )
     .unwrap();
