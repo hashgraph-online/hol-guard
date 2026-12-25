@@ -159,11 +159,13 @@ _SEEN: list[_Look] = [
 ]
 
 
-def _verdict(looks: list[_Look]) -> bool | None:
-    absence = ServiceAbsence({11}, {5})
+def _verdict(looks: list[_Look], *, frozen: bool = False, closed: bool = False) -> bool | None:
+    absence = ServiceAbsence({11}, {5}, frozen=frozen)
     for look in looks:
         if absence.verdict is None:
             absence.look(*look)
+    if closed:
+        absence.close()
     return absence.verdict
 
 
@@ -190,24 +192,15 @@ def test_one_look_that_does_not_show_it_says_no(index: int, look: _Look) -> None
     assert _verdict([*_SEEN[:index], look, *_SEEN[index + 1 :]]) is False
 
 
-def _closed(looks: list[_Look], *, frozen: bool = False) -> bool | None:
-    absence = ServiceAbsence({11}, {5}, frozen=frozen)
-    for look in looks:
-        if absence.verdict is None:
-            absence.look(*look)
-    absence.close()
-    return absence.verdict
-
-
 def test_a_second_hook_between_two_looks_is_covered_by_the_looks_around_it() -> None:
     unseen = [*_SEEN[:2], (0.2, set(), {5}, set()), (0.3, set(), {5}, set())]
     assert _verdict(unseen) is None
-    assert _closed(unseen) is True
+    assert _verdict(unseen, closed=True) is True
     # The first hook never ended, or the second is still running: nothing was seen to be over.
-    assert _closed(_SEEN[:2]) is None
-    assert _closed(_SEEN[:-1]) is None
+    assert _verdict(_SEEN[:2], closed=True) is None
+    assert _verdict(_SEEN[:-1], closed=True) is None
     for bad in ((0.3, {6}, {5}, set()), (0.3, None, {5}, set()), (0.3, set(), {5, 6}, set()), (0.9, set(), {5}, set())):
-        assert _closed([*unseen[:-1], bad]) is False
+        assert _verdict([*unseen[:-1], bad], closed=True) is False
 
 
 def test_replacements_that_gave_up_beside_a_frozen_service_do_not_count_against_it() -> None:
@@ -217,12 +210,12 @@ def test_replacements_that_gave_up_beside_a_frozen_service_do_not_count_against_
         (0.2, set(), {5, 6}, {21}),
         (0.3, set(), {5}, set()),
     ]
-    assert _closed(gave_up, frozen=True) is True
-    assert _closed(gave_up) is False
+    assert _verdict(gave_up, frozen=True, closed=True) is True
+    assert _verdict(gave_up, closed=True) is False
     # One that still ran as the first call ended, or that came after it, could have answered the second.
-    assert _closed([*gave_up[:1], (0.2, set(), {5, 6}, {21}), gave_up[3]], frozen=True) is False
-    assert _closed([*gave_up[:2], (0.2, {7}, {5, 6, 7}, {21}), gave_up[3]], frozen=True) is False
-    assert _closed([*gave_up[:2], (0.2, set(), {5, 6, 7}, {21}), gave_up[3]], frozen=True) is False
+    assert _verdict([*gave_up[:1], (0.2, set(), {5, 6}, {21}), gave_up[3]], frozen=True, closed=True) is False
+    assert _verdict([*gave_up[:2], (0.2, {7}, {5, 6, 7}, {21}), gave_up[3]], frozen=True, closed=True) is False
+    assert _verdict([*gave_up[:2], (0.2, set(), {5, 6, 7}, {21}), gave_up[3]], frozen=True, closed=True) is False
 
 
 @unix
@@ -276,7 +269,7 @@ def test_the_watch_sees_a_real_process_end_and_a_hook_come_and_go(tmp_path: Path
         assert not watch.recognizes(set())
         service.kill()
         service.wait()
-        watch.start({service.pid})
+        watch.start(11, {service.pid})
         for now in ([11], [21], []):
             hooks[:] = now
             time.sleep(0.4)
@@ -284,6 +277,12 @@ def test_the_watch_sees_a_real_process_end_and_a_hook_come_and_go(tmp_path: Path
     finally:
         service.kill()
         service.wait()
+
+
+def test_a_watch_does_not_begin_once_the_struck_hook_is_gone(tmp_path: Path) -> None:
+    watch = AbsenceWatch(tmp_path, set, lambda: [21])
+    watch.start(11, {5})
+    assert watch.finish() == {}
 
 
 def test_a_watch_that_never_began_reports_nothing(tmp_path: Path) -> None:

@@ -6,6 +6,7 @@ import json
 import signal
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -357,6 +358,31 @@ def test_a_replacement_for_a_frozen_service_goes_on_only_while_the_first_call_do
     finally:
         service.kill()
         service.wait()
+
+
+@unix
+def test_a_frozen_service_is_ended_only_while_no_other_can_be_added(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ci.gauntlet import hook_fault_cases, hook_hold
+
+    hunt = hook_hold.ServiceHunt(tmp_path / "guard-home", frozen=True)
+    free: list[bool] = []
+
+    def signalled(_pid: int, _number: int) -> None:
+        def attempt() -> None:
+            free.append(hunt._lock.acquire(blocking=False))
+
+        keeper = threading.Thread(target=attempt)
+        keeper.start()
+        keeper.join()
+
+    monkeypatch.setattr(hook_fault_cases, "send_signal", signalled)
+    hunt._held = {11, 12}
+    hunt._hit.append(21)
+    hunt._stop.set()
+    hunt._release()
+    assert free == [False] * 4 and not hunt._held
 
 
 def test_the_file_edit_case_fails_when_the_edit_was_applied(tmp_path: Path) -> None:

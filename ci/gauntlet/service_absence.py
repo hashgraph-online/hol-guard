@@ -143,9 +143,15 @@ class AbsenceWatch:
         """Whether a look finds the services that are known to run, so that finding none means something."""
         return bool(held) and held <= (running_services(self._guard_home) or set())
 
-    def start(self, ended: set[int]) -> None:
-        """Begin while the first hook still runs, right after the services in ``ended`` were ended."""
-        self._absence = ServiceAbsence(set(self._hooks()), ended, frozen=self._frozen)
+    def start(self, first_hook: int, ended: set[int]) -> None:
+        """Begin while the first hook still runs, right after the services in ``ended`` were ended.
+
+        A first hook that is already gone starts no watch: a hook seen now could be the second one.
+        """
+        hooks = set(self._hooks())
+        if first_hook not in hooks:
+            return
+        self._absence = ServiceAbsence(hooks, ended, frozen=self._frozen)
         self._thread = threading.Thread(target=self._run, name="service-absence", daemon=True)
         self._thread.start()
 

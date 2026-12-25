@@ -103,7 +103,7 @@ class ServiceHunt(SteadyHookHunt):
                 for service in self._held:
                     hook_fault_cases.send_signal(service, signal.SIGKILL)
             if watch:
-                self._absence.start(set(self._held))
+                self._absence.start(pid, set(self._held))
             if not self._frozen:
                 self._held = set()
             self._struck = pid
@@ -112,11 +112,12 @@ class ServiceHunt(SteadyHookHunt):
     def _release(self) -> None:
         while self._frozen and self._held and not self._stop.wait(0.05):
             self._hold()
-        if self._frozen and self._hit:
-            # The lane reads Guard's store next, and a service frozen this long is not trusted again.
-            for pid in self._held:
-                hook_fault_cases.send_signal(pid, signal.SIGKILL)
-        super()._release()
+        with self._lock:  # The keeper may still add a service.
+            if self._frozen and self._hit:
+                # The lane reads Guard's store next, and a service frozen this long is not trusted again.
+                for pid in self._held:
+                    hook_fault_cases.send_signal(pid, signal.SIGKILL)
+            super()._release()
 
 
 def steady_hunt(guard_home: Path, *, kill: bool) -> tuple[Callable[[], dict[str, Any]], Callable[[], dict[str, Any]]]:
