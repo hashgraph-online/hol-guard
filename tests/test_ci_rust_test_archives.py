@@ -20,7 +20,7 @@ PARTITION = (
 
 COMMAND_SHARDS = 2
 COMMAND_PROGRAM_SHARDS = 2
-RUNTIME_SHARDS = 4
+RUNTIME_SHARDS = 6
 
 
 def workflow(name):
@@ -311,7 +311,7 @@ def test_archive_recipe_builds_all_selected_targets_and_replaces_only_its_stagin
 
 
 @pytest.mark.parametrize(
-    "part", ["clippy", "unknown", "test-command", "test-command-3", "test-command-programs-3", "test-runtime-5"]
+    "part", ["clippy", "unknown", "test-command", "test-command-3", "test-command-programs-3", "test-runtime-7"]
 )
 def test_archive_recipe_rejects_unsupported_selections_before_running_tools(recipe, part):
     temporary, run = recipe

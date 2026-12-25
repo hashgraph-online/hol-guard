@@ -42,6 +42,7 @@ LANE_GATED = {
     "cisco-full",
     "pi-exact-continuation",
     "cross-platform",
+    "windows-source-dating",
     "windows-native-runtime",
     "windows-native-tests",
     "windows-installed-wheel",
