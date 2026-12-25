@@ -72,6 +72,10 @@ def test_only_a_run_with_a_known_harness_asks_for_its_switch(windows_sink):  # n
     state["steps"] = [_enter(root, "", link="first")]
     assert call() == 0
     assert set(state["fields"]) == {"text", "workspace", "home"}
+    # Guard's own folder is named even then: no copied project may hold it.
+    with grant_store(SimpleNamespace(guard_home=root / "guard")):
+        assert call() == 0
+    assert set(state["fields"]) == {"text", "workspace", "home", "guard_home"}
     with grant_store(SimpleNamespace(guard_home=root / "guard"), harness="claude-code"):
         assert call() == 0
     assert state["fields"]["harness"] == "claude-code"

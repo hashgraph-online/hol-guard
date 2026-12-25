@@ -14,10 +14,13 @@ from .restricted_workspace_grant_lookup import contained_guard_home, contained_h
 
 
 def switch_fields(timeout_seconds: int) -> dict[str, object]:
-    """What the planner needs to read the harness's switch; nothing for an unnamed harness."""
+    """What the planner needs to read the harness's switch, and Guard's own
+    folder, which no copied project may hold whichever harness asked."""
     guard_home, harness = contained_guard_home(), contained_harness()
-    if guard_home is None or harness is None:
+    if guard_home is None:
         return {}
+    if harness is None:
+        return {"guard_home": guard_home}
     return {"guard_home": guard_home, "harness": harness, "timeout_seconds": timeout_seconds}
 
 

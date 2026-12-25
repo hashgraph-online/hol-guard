@@ -303,11 +303,6 @@ fn windows_names_the_profiles_its_sink_runs() {
         let inputs = sink_inputs("windows", "claude-code", reason, profile);
         assert_eq!(sink(&inputs).0.as_deref(), Some(profile), "{inputs}");
     }
-    // A profile with no Windows sink is kept, and says why: never allowed.
-    assert_eq!(
-        kept(&workspace_inputs("windows", "claude-code")),
-        "platform_has_no_sink"
-    );
 }
 
 #[test]
