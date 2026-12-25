@@ -1036,6 +1036,14 @@
   },
   {
    "verdict": "windows-unsupported",
+   "note": "Windows keeps the review a Git read asks for when a search stands beside it, as it did before this rule. Only Unix looks at the reason from before the Git check and may run the list in the sandbox. Fails closed.",
+   "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_mutation.rs",
+   "item": "fn generic_review -- cfg! expression",
+   "cfg": "unix",
+   "body": "24d2eb81ada0"
+  },
+  {
+   "verdict": "windows-unsupported",
    "note": "Windows reads no link count here, so a search into the sandbox is judged by the credential names it reaches, as it was before this check. Windows runs no shell search in its sandbox, so the contained route this scan guards is Unix only.",
    "file": "rust/crates/guard-command/src/pretool/workspace_contained_entry_protected.rs",
    "item": "fn reaches_linked_secret( _root: &Path, _cwd: &Path, _home: Option<&str>, _arguments: &[String], _rg: bool, ) -> bool",
