@@ -40,7 +40,7 @@ enum Inside {
 /// `command` with each single-quoted word of a `$( … )` that holds a bracket
 /// replaced by a stand-in, and the words in order.
 fn swapped(command: &str) -> Option<(String, Vec<String>)> {
-    if !command.contains("$(") || command.contains([OPEN, CLOSE, '`']) || command.contains("<<") {
+    if !command.contains("$(") || command.contains([OPEN, CLOSE]) {
         return None;
     }
     let mut out = String::with_capacity(command.len());
@@ -53,6 +53,9 @@ fn swapped(command: &str) -> Option<(String, Vec<String>)> {
         let double = stack.last() == Some(&Inside::Double);
         let mut taken = c.len_utf8();
         match c {
+            '`' => return None,
+            // A heredoc or here-string brings a body with rules of its own.
+            '<' if !double && after.starts_with('<') => return None,
             '\\' => taken += after.chars().next()?.len_utf8(),
             '"' if double => {
                 stack.pop();
@@ -101,8 +104,10 @@ fn swapped(command: &str) -> Option<(String, Vec<String>)> {
                 stack.pop();
             }
             'c' if stack.last() == Some(&Inside::Substitution)
-                && !previous.is_ascii_alphanumeric()
-                && after.starts_with("ase ") =>
+                && matches!(previous, ' ' | '\t' | '\n' | '(' | ';' | '&' | '|')
+                && after
+                    .strip_prefix("ase")
+                    .is_some_and(|word| word.starts_with([' ', '\t', '\n', '\\'])) =>
             {
                 return None;
             }

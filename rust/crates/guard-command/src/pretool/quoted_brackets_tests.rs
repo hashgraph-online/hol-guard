@@ -13,6 +13,8 @@ fn a_quoted_filter_comes_back_as_it_was_written() {
         r#"while true; do s=$(gh pr view 7 --jq '"\(.state)"'); echo "$s"; sleep 9; done"#,
         r#"for i in 1 2; do echo "$i $(gh pr view $i --jq='(.state)')"; done"#,
         r#"for i in 1 2; do n=$(gh pr checks $i | grep -cE '(a|b)' | head -1); done"#,
+        "for i in 1 2; do n=$(gh pr checks $i | grep --ignore-case -cE '(a|b)'); done",
+        "for i in 1 2; do n=$(gh pr checks $i | grep -cE '(<<?|`b`)'); done",
         r#"s=$(gh pr view 7 --jq '(.state)' 2>&1); case "$s" in OPEN*) echo a;; esac"#,
     ] {
         assert_eq!(same(command).as_deref(), Some(command));
@@ -55,10 +57,13 @@ fn quoting_outside_the_grammar_is_left_alone() {
         r"n=$(grep -c $'(a\')' f)",
         "n=$(grep -c '(a)' `cat f`)",
         "n=$(cat <<'(a)' f)",
+        "n=$(cat <<<'x' | grep '(a)')",
+        "n=$(echo \"`cat f`\" | grep '(a)')",
         "n=$(( 1 )); m=$(grep '(a)' f)",
         "n=$(echo ${x:-')'} '(a)')",
         "n=$( (cd a) ; grep '(a)' f)",
         "n=$(case x in x) grep '(a)' f;; esac)",
+        "n=$(true;case\tx in x) grep '(a)' f;; esac)",
         "n=$(date # it's\ngrep '(a)' f)",
         "n=$(grep '(a)' f \u{E000}0\u{E001})",
     ] {
