@@ -132,6 +132,13 @@ fn a_fed_program_that_does_more_than_write_keeps_its_review() {
         "open('../here/notes.md', 'w').write('a')",
         "exec(open('notes.md').read())",
         "open('/tmp/guard-note.txt', 'w').write('a')",
+        "open('\\x2ftmp/guard-note.txt', 'w').write('a')",
+        "open('/t' + 'mp/guard-note.txt', 'w').write('a')",
+        // The same change under another name.
+        "import os\nfs = os\nfs.remove('notes.md')",
+        "import sys, os as fs\nfs.remove('notes.md')",
+        "import sys\nsys.modules['os'].remove('notes.md')",
+        "from pathlib import Path\nlist(map(Path.unlink, [Path('notes.md')]))",
         // A module it imports is part of what it does.
         "import helper\nhelper.run()",
         "import keeper\nkeeper.run()",
@@ -205,6 +212,7 @@ fn a_stored_file_version_saved_in_the_entered_project_keeps_its_review() {
         "cd OTHER && git cat-file -p HEAD:notes.md > saved.md",
         "cd OTHER && bash -c 'git show HEAD:notes.md' > saved.md",
         "cd OTHER && ls > names.txt && git show HEAD:notes.md > saved.md",
+        "cd OTHER && echo $(git show HEAD:notes.md) > saved.md",
     ];
     for command in commands(&held, &home) {
         assert_ne!(decide(&command, &home, &on), CONTAINED, "{command}");
@@ -213,6 +221,7 @@ fn a_stored_file_version_saved_in_the_entered_project_keeps_its_review() {
         &[
             "cd OTHER && ls > names.txt",
             "cd OTHER && echo show > a.txt",
+            "cd OTHER && echo 'git show' > a.txt",
         ],
         &home,
     ) {

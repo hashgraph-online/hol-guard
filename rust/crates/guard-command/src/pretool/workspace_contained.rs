@@ -933,6 +933,14 @@ pub(super) fn convert(
         || started::keeps_review(shaped, &workspace, context, execution_environment)
         // Nor may a program start the hook an add typed here is held for.
         || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
+        // Nor may Python code change another project under a renamed module.
+        || entry::launch_folder::changes_another_project(
+            Some(cwd),
+            &workspace,
+            shaped,
+            command_text,
+            context,
+        )
     {
         return;
     }

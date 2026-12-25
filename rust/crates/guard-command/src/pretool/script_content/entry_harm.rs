@@ -50,6 +50,8 @@ mod entry_node;
 mod entry_stdin;
 #[path = "entry_lent_reads.rs"]
 mod lent_reads;
+#[path = "entry_harm_renamed.rs"]
+mod renamed;
 pub(in crate::pretool) use entry_stdin::{is_interpreter, runs_standard_input};
 
 const SHELLS: [&str; 9] = [
@@ -68,6 +70,26 @@ pub(in crate::pretool) fn keeps_unsafe_inline_code(
                 .any(|found| program_holds(found, context))
     };
     holds(model) || sent_model(model, command_text).is_some_and(|sent| holds(&sent))
+}
+
+/// Whether Python code the command spells out may change files under a name
+/// [`keeps_unsafe_inline_code`] does not read. Asked only when the command
+/// has entered another project: in the session's own, its sandbox decides.
+pub(in crate::pretool) fn changes_by_another_name(
+    model: &CanonicalCommandV1,
+    command_text: Option<&str>,
+    context: PathContext<'_>,
+) -> bool {
+    let finds = |model: &CanonicalCommandV1| {
+        assess_programs(model, context, false).iter().any(|found| {
+            found.language == Some(Language::Python)
+                && found
+                    .sources
+                    .first()
+                    .is_some_and(|program| renamed::changes_by_another_name(program))
+        })
+    };
+    finds(model) || sent_model(model, command_text).is_some_and(|sent| finds(&sent))
 }
 
 /// Whether the command runs one program from its standard input, and every
@@ -336,10 +358,11 @@ pub(super) fn holds_beyond_writes_here(found: &Findings, context: PathContext<'_
         return false;
     }
     let sources = &found.sources;
-    if sources
-        .iter()
-        .any(|source| PYTHON_CHANGES.is_match(source) || spells_ascii_otherwise(source))
-    {
+    if sources.iter().any(|source| {
+        PYTHON_CHANGES.is_match(source)
+            || renamed::changes_by_another_name(source)
+            || spells_ascii_otherwise(source)
+    }) {
         return true;
     }
     let workspace = super::super::workspace_contained::sandbox_directory(context);

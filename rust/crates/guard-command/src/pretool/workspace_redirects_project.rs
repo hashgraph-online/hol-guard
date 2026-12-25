@@ -107,7 +107,12 @@ fn prints_stored_files(projected: &str) -> bool {
     let Some(model) = fed::parsed(projected) else {
         return true;
     };
+    // `echo` alone prints its words. In a pipe or a substitution they may run.
+    let runs_words = projected.contains(['|', '`', '$', '<']);
     model.segments.iter().any(|segment| {
+        if !runs_words && matches!(segment.executable.as_deref(), Some("echo" | "printf")) {
+            return false;
+        }
         let (mut git, mut prints) = (false, false);
         let words = segment.executable.iter().chain(&segment.arguments);
         for word in words
