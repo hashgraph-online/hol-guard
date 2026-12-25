@@ -229,8 +229,14 @@ fn a_program_behind_a_plain_name_is_reviewed() {
         "M=~/.notes/app/docs\ncat > $M/a.md <<'E'\nready\nE".to_owned(),
     ] {
         let (action, reason) = verdict(&command);
-        assert_eq!(action, "review", "{command}: {reason}");
+        assert!(held(&action), "{command}: {action} {reason}");
     }
+}
+
+/// A home spelling is never written out on Windows, so there the step the
+/// reader cannot follow may be stopped instead of reviewed.
+fn held(action: &str) -> bool {
+    action == "review" || (cfg!(windows) && action == "block")
 }
 
 /// A script beside a redirect is reviewed as a launch only for a home folder
@@ -277,7 +283,10 @@ fn a_home_folder_the_hook_cannot_confirm_is_not_written_out() {
         .each_ref()
         .map(|folder| crate::runtime_read_paths::canonicalize_text(folder.path()).unwrap());
     for (shell, expected) in [
-        (Some(home.as_path()), "review"),
+        (
+            Some(home.as_path()),
+            if cfg!(windows) { "block" } else { "review" },
+        ),
         (Some(other.as_path()), "block"),
         (None, "block"),
     ] {

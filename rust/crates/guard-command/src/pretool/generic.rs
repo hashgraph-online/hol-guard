@@ -1887,6 +1887,16 @@ fn evaluate_envelope(
                 },
             )
         })
+        && !signals.command.as_deref().is_some_and(|command| {
+            heredoc_inline_route::timed_program_needs_withheld(
+                command,
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+            )
+        })
         // A program that adds a worktree starts the hook a typed add is held
         // for.
         && !command_model.is_some_and(|model| {

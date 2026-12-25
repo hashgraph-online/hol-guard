@@ -121,18 +121,19 @@ fn a_folder_the_environment_could_move_needs_a_known_environment() {
     };
     let absolute = crate::test_shell_paths::shell_word(&project.join("docs"));
     let absolute = absolute.as_str();
-    for folder in ["docs", "./docs", "~/project", "$HOME/project", absolute] {
+    for folder in ["docs", "./docs", "~/project", "$HOME/project"] {
         assert!(known(folder, true, true), "{folder}");
     }
+    // A drive path is not a plain word here, so it keeps its review.
+    assert_eq!(known(absolute, true, true), !cfg!(windows), "{absolute}");
     assert!(!known("docs", true, false));
     assert!(known("docs", false, true));
     for folder in ["~/project", "$HOME/project", "~"] {
         assert!(!known(folder, false, true), "{folder}");
         assert!(known(folder, true, false), "{folder}");
     }
-    for folder in ["./docs", absolute] {
-        assert!(known(folder, false, false), "{folder}");
-    }
+    assert!(known("./docs", false, false));
+    assert_eq!(known(absolute, false, false), !cfg!(windows), "{absolute}");
 }
 
 /// `timeout --odd 5 node b.js` is a launch too, only not one read here.

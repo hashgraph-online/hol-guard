@@ -122,8 +122,12 @@ fn a_match_that_would_split_into_several_words_reads_each_field() {
     std::fs::write(workspace.join(" ~/README.md"), "notes\n").unwrap();
     assert_eq!(super::glob_file_matches("??*/README.md", context), None);
     assert_eq!(super::glob_file_matches(" ~/*.md", context), None);
-    std::fs::write(source.join("trailing .ts "), "export {};\n").unwrap();
-    assert_eq!(super::glob_file_matches("src/*.ts*", context), None);
+    // Windows drops the trailing space, so no such name can exist there.
+    #[cfg(not(windows))]
+    {
+        std::fs::write(source.join("trailing .ts "), "export {};\n").unwrap();
+        assert_eq!(super::glob_file_matches("src/*.ts*", context), None);
+    }
 
     let _ = std::fs::remove_dir_all(&root);
 }

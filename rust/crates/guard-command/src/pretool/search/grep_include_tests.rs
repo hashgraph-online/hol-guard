@@ -56,7 +56,10 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
         ("-rn x --include *.md ~root/docs".to_owned(), false),
         // Extra slashes after the tilde stay below the home, as the shell
         // reads them, so `~//etc` is not `/etc`.
-        ("-rn x --include *.md ~//work/app/docs".to_owned(), true),
+        (
+            "-rn x --include *.md ~//work/app/docs".to_owned(),
+            cfg!(unix),
+        ),
         ("-rn x --include *.md ~//.ssh".to_owned(), false),
         // `grep` matches a glob holding a separator against the whole name
         // it reached the file by, which this walk does not render. Over a

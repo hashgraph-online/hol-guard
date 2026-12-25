@@ -18,6 +18,25 @@ impl Drop for Fixture {
     }
 }
 
+/// Give `folder` the access list of a real profile: its owner, LocalSystem
+/// and Administrators. A build folder on a shared drive lets every account
+/// write, which no profile does.
+fn as_profile(folder: &Path) {
+    let status = std::process::Command::new("icacls")
+        .arg(folder)
+        .args([
+            "/inheritance:r",
+            "/grant:r",
+            "*S-1-3-4:(OI)(CI)F",
+            "*S-1-5-18:(OI)(CI)F",
+            "*S-1-5-32-544:(OI)(CI)F",
+        ])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
 /// A profile with its own `AppData\Local\Temp`, spelled as agents see it:
 /// the ordinary drive path rather than the verbatim canonical form.
 fn fixture(name: &str) -> Fixture {
@@ -25,6 +44,8 @@ fn fixture(name: &str) -> Fixture {
         .join("../../target/pretool-temporary-writes-windows")
         .join(format!("{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("home")).unwrap();
+    as_profile(&root.join("home"));
     std::fs::create_dir_all(root.join("home/project")).unwrap();
     std::fs::create_dir_all(root.join(r"home\AppData\Local\Temp\tmp.abc123")).unwrap();
     let canonical = std::fs::canonicalize(&root).unwrap();

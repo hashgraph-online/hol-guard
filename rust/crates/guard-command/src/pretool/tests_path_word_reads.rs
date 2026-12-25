@@ -234,22 +234,46 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
     let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let checkout = crate::runtime_read_paths::canonicalize_text(checkout).unwrap();
     let drive_root = checkout.ancestors().last().unwrap();
-    let present = std::fs::read_dir(drive_root)
+    let mut kept = 0;
+    let named = std::fs::read_dir(drive_root)
         .unwrap()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .find(|name| {
+        .filter(|name| {
             name.chars().count() > 1
                 && name
                     .chars()
                     .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
                 && !super::path_word_reads::MSYS_ROOT_ENTRIES
                     .contains(&name.to_ascii_lowercase().as_str())
-        })
-        .expect("the drive root holds a plainly named entry");
-    for command in [
-        format!("realpath -m /{present}"),
-        format!("readlink -m /{present}"),
-    ] {
-        assert!(!allowed(&command), "{command}");
+        });
+    for present in named {
+        let asked = [
+            format!("realpath -m /{present}"),
+            format!("readlink -m /{present}"),
+        ]
+        .map(|command| (!allowed(&command), command));
+        // A machine's own services make and remove folders here, so only an
+        // entry that outlasted the question says anything.
+        if std::fs::symlink_metadata(drive_root.join(&present)).is_err() {
+            continue;
+        }
+        // An ordinary file a plain read of its full path may open needs no
+        // proof that it is missing.
+        let full = drive_root.join(&present);
+        if full.is_file()
+            && super::read_paths::bounded_read_target(
+                full.to_str().unwrap(),
+                Some("/home/user"),
+                checkout.to_str(),
+                true,
+            )
+        {
+            continue;
+        }
+        for (reviewed, command) in asked {
+            assert!(reviewed, "{command}");
+        }
+        kept += 1;
     }
+    assert!(kept > 0, "the drive root holds a plainly named entry");
 }

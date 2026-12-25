@@ -22,6 +22,9 @@ pub(super) fn windows_chain(
     let Some(chain) = windows_workspace::split(text, Path::new(cwd), context.home_dir) else {
         return;
     };
+    if windows_workspace::cargo_step::has_unstartable_build(&chain) {
+        return;
+    }
     // A package-manager command is admitted only as steps that start a tool
     // the workspace installed under Node, or report that a selector matched no
     // project. The planner reads no install, one-shot execution or registry

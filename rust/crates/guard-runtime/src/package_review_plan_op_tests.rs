@@ -437,8 +437,8 @@ fn a_leading_cd_into_the_workspace_moves_the_plan() {
         );
     }
     let absolute = format!(
-        "cd '{}' && npm ci --ignore-scripts",
-        linked.to_string_lossy()
+        "cd {} && npm ci --ignore-scripts",
+        linked.to_string_lossy().replace('\\', "/")
     );
     assert_eq!(
         planned_in(workspace, &absolute, None)["workspace"],

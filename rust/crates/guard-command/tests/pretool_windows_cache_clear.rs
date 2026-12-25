@@ -31,6 +31,7 @@ fn workspace() -> (tempfile::TempDir, PathBuf, PathBuf) {
 #[test]
 fn clearing_python_caches_before_the_tests_is_contained() {
     let (_fixture, home, work) = workspace();
+    let mut asked = Vec::new();
     for command in [
         "rm -rf .pytest_cache && .venv/bin/pytest -q 2>&1 | tail -20",
         "find .pytest_cache -type f -delete; .venv/bin/pytest -q 2>&1 | tail -20",
@@ -40,22 +41,40 @@ fn clearing_python_caches_before_the_tests_is_contained() {
         "find . -name '*.pyc' -delete; .venv/bin/pytest -q 2>&1 | head -30",
     ] {
         for harness in ["codex", "claude-code", "omp"] {
-            let verdict = weighed(&home, &work, harness, command);
-            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+            // A removal asks Git what it tracks, on a short clock the first
+            // start of Git on a cold machine can outlast; that only asks.
+            let mut verdict = weighed_in_session(&home, &work, harness, command);
+            for _ in 0..5 {
+                if contained(&verdict) || verdict.0 != "review" {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                verdict = weighed_in_session(&home, &work, harness, command);
+            }
+            if !contained(&verdict) {
+                asked.push(format!("{harness}: {command}: {verdict:?}"));
+            }
         }
     }
+    assert!(asked.is_empty(), "{asked:#?}");
 }
 
 #[test]
 fn a_bounded_filter_is_the_only_pytest_output_step_that_is_read() {
     let (_fixture, home, work) = workspace();
+    // The runner writes the log itself, to a plain file of the project. The
+    // same run into a file Git or a later command would execute keeps its
+    // review, as does one outside the project.
+    let verdict = weighed_in_session(&home, &work, "omp", ".venv/bin/pytest -q > results.txt");
+    assert!(contained(&verdict), "{verdict:?}");
     for command in [
-        ".venv/bin/pytest -q > results.txt",
+        ".venv/bin/pytest -q > .git/hooks/post-commit",
+        ".venv/bin/pytest -q > ../results.txt",
         ".venv/bin/pytest -q | sort",
         ".venv/bin/pytest -q 2>&1 | tail -20 > results.txt",
         "rm -rf .pytest_cache && .venv/bin/pytest -q | grep passed",
     ] {
-        let verdict = weighed(&home, &work, "omp", command);
+        let verdict = weighed_in_session(&home, &work, "omp", command);
         assert!(!contained(&verdict), "{command}: {verdict:?}");
     }
 }
@@ -81,7 +100,7 @@ fn removals_that_lose_work_or_reach_further_keep_their_review() {
         "find . -type d -name .git -exec rm -rf {} +",
     ] {
         for harness in ["codex", "claude-code", "omp"] {
-            let verdict = weighed(&home, &work, harness, command);
+            let verdict = weighed_in_session(&home, &work, harness, command);
             assert!(!contained(&verdict), "{harness}: {command}: {verdict:?}");
         }
     }
@@ -95,7 +114,7 @@ fn a_walk_that_would_take_a_nested_repository_keeps_its_review() {
         "find . -type d -name __pycache__ -exec rm -rf {} +",
         "rm -rf src/__pycache__ && .venv/bin/pytest -q 2>&1 | tail -20",
     ] {
-        let verdict = weighed(&home, &work, "omp", command);
+        let verdict = weighed_in_session(&home, &work, "omp", command);
         assert!(!contained(&verdict), "{command}: {verdict:?}");
     }
 }

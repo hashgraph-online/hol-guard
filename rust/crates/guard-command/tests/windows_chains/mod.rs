@@ -2,7 +2,10 @@
 
 #![allow(dead_code)]
 
-use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
+use guard_command::pretool::{
+    evaluate_pre_tool_envelope_with_context, evaluate_pre_tool_envelope_with_execution_context,
+    PathContext,
+};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
@@ -94,6 +97,63 @@ pub fn weighed(home: &Path, cwd: &Path, harness: &str, command: &str) -> (String
         None,
         home.to_str(),
         cwd.to_str(),
+    );
+    (result.minimum_action, result.reason_code)
+}
+
+/// As [`weighed`], with the environment an installed hook stamps on its call.
+/// Guard asks Git which files are ignored only when it knows that environment.
+pub fn weighed_in_session(
+    home: &Path,
+    cwd: &Path,
+    harness: &str,
+    command: &str,
+) -> (String, String) {
+    use sha2::{Digest, Sha256};
+    let path = std::env::var("PATH").unwrap();
+    let variables = std::collections::BTreeMap::from([
+        ("PATH", path.clone()),
+        ("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
+        ("HOME", home.to_str().unwrap().to_owned()),
+    ]);
+    let environment = guard_contracts::GuardExecutionEnvironmentV1 {
+        path,
+        environment_names: variables.keys().map(|key| (*key).to_owned()).collect(),
+        environment_digest: hex::encode(Sha256::digest(serde_json::to_vec(&variables).unwrap())),
+        home: home.to_str().map(str::to_owned),
+        git_config_no_system: true,
+        ..Default::default()
+    };
+    let result = evaluate_pre_tool_envelope_with_execution_context(
+        harness,
+        "PreToolUse",
+        &json!({"tool_name": "Bash", "tool_input": {"command": command}}),
+        Some(&default_controls()),
+        None,
+        PathContext {
+            literal_words: &[],
+            guard_home: None,
+            home_dir: home.to_str(),
+            cwd: cwd.to_str(),
+            cdpath_unset: false,
+            rustup_override_absent: false,
+            go_toolchain_inert: false,
+            cargo_config_inert: false,
+            cargo_compiler_inert: false,
+            npm_config_inert: false,
+            pip_config_inert: false,
+            python_environment_inert: false,
+            perl_environment_inert: false,
+            shell_home_matches: false,
+            ripgrep_config_absent: false,
+            gem_config_absent: false,
+            http_config_absent: false,
+            openssl_config_absent: false,
+            ffreport_absent: false,
+            psql_environment: Default::default(),
+            creates_nothing: false,
+        },
+        Some(&environment),
     );
     (result.minimum_action, result.reason_code)
 }

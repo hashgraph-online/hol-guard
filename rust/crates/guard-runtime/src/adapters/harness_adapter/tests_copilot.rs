@@ -48,10 +48,11 @@ fn install_fields(found: &Value) -> Value {
     Value::Object(fields)
 }
 
-/// How the hook command opens its quoted arguments, as JSON text shows it.
+/// How the hook command opens its first argument, as JSON text shows it.
+/// Windows quotes only an argument that holds a space and escapes each quote.
 fn quote() -> &'static str {
     if cfg!(windows) {
-        r#"\""#
+        r#"{\\\""#
     } else {
         "'"
     }
@@ -103,10 +104,9 @@ fn copilot_install_plans_both_workspace_mcp_targets() {
                     .join(crate::test_paths::native(".copilot/config.json")))
         })
         .unwrap();
-    assert!(after(config).contains(&format!(
-        "/g/hol-guard-runtime bounded-hook-bridge {}",
-        quote()
-    )));
+    let config = after(config);
+    let bridge = format!("/g/hol-guard-runtime bounded-hook-bridge {}", quote());
+    assert!(config.contains(&bridge), "{config}");
     let workspace_hook = answer["files"]
         .as_array()
         .unwrap()
@@ -119,10 +119,7 @@ fn copilot_install_plans_both_workspace_mcp_targets() {
         })
         .unwrap();
     let hook = after(workspace_hook);
-    assert!(hook.contains(&format!(
-        "/g/hol-guard-runtime bounded-hook-bridge {}",
-        quote()
-    )));
+    assert!(hook.contains(&bridge), "{hook}");
     assert!(hook.contains("--workspace"));
 }
 
@@ -145,9 +142,12 @@ fn copilot_install_names_a_frozen_callers_durable_runtime_copy() {
                     .join(crate::test_paths::native(".copilot/config.json")))
         })
         .unwrap();
-    let quote = if cfg!(windows) { r#"\""# } else { "'" };
     let written = json!(copy).to_string();
-    let command = format!("{} bounded-hook-bridge {quote}", written.trim_matches('"'));
+    let command = format!(
+        "{} bounded-hook-bridge {}",
+        written.trim_matches('"'),
+        quote()
+    );
     assert!(after(config).contains(&command), "{}", after(config));
 }
 

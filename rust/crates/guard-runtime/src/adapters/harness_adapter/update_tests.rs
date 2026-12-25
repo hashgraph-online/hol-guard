@@ -311,6 +311,12 @@ fn opencode_update_rewrites_a_stale_plugin_in_both_places() {
         .as_str()
         .unwrap()
         .to_owned();
+    // Windows text files end their lines with a carriage return as well.
+    let source = if cfg!(windows) {
+        source.replace('\n', "\r\n")
+    } else {
+        source
+    };
     for path in &paths {
         assert_eq!(fs::read_to_string(path).unwrap(), source);
     }

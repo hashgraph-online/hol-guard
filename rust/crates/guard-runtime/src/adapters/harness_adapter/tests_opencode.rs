@@ -66,7 +66,7 @@ fn install_with(home: &Home, stamp: Value) -> Value {
         "opencode",
         "prepare_install",
         json!({"shim": shim(), "plugin": args, "caller": stamp}),
-        json!({"PATH": "", "PYTHONPATH": "/g/lib", "HOL_GUARD_NATIVE": "1"}),
+        json!({"PATH": "", "PYTHONPATH": crate::test_paths::absolute("/g/lib"), "HOL_GUARD_NATIVE": "1"}),
     )
 }
 
@@ -378,7 +378,11 @@ fn install_routes_a_local_server_through_the_guard_proxy() {
     assert!(!command.contains(&json!("--workspace")));
     assert_eq!(
         companion["environment"],
-        json!({"PYTHONPATH": "/g/lib", "TOKEN": "abc", "HOL_GUARD_NATIVE": "1"})
+        json!({
+            "PYTHONPATH": crate::test_paths::absolute("/g/lib"),
+            "TOKEN": "abc",
+            "HOL_GUARD_NATIVE": "1",
+        })
     );
     let manifest: Value = serde_json::from_str(answer["manifest"].as_str().unwrap()).unwrap();
     assert_eq!(manifest["managed_servers"], json!(["files"]));

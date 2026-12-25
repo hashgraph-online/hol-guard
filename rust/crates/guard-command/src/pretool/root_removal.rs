@@ -4,7 +4,26 @@
 //! Removing a deeper path, such as a build directory inside a project, is not
 //! this hard floor; the ordinary review decides it and an approval applies.
 
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use super::executable_basename;
+
+/// `-exec rm -rf {} \;` up to the escaped `;`, with no other command between.
+static FIND_TERMINATOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(\s-(?:exec|execdir|ok|okdir)\s[^;|&\n()`]*\{\}[ \t]+)\\;")
+        .expect("static find terminator pattern")
+});
+
+/// `command` with the `\;` that ends a `find -exec` written as a bare `;`.
+/// The check below reads every `\` as a path separator, so the terminator would
+/// otherwise count as one more target, `/`, and the removal of what `find`
+/// found as the removal of the filesystem root.
+pub(super) fn without_find_terminator(command: &str) -> Cow<'_, str> {
+    FIND_TERMINATOR.replace_all(command, "$1;")
+}
 
 const SYSTEM_DIRECTORIES: [&str; 15] = [
     "applications",
@@ -153,6 +172,29 @@ fn is_root_target(target: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::removes_a_root;
+
+    #[test]
+    fn the_end_of_a_find_action_is_no_root() {
+        for command in [
+            r"find . -type d -name __pycache__ -exec rm -rf {} \;",
+            r"find . -name build -execdir rm -rf {} \; 2>/dev/null",
+            r"find a -exec rm -rf {} \; ; find b -exec rm -rf {} \;",
+        ] {
+            assert!(!crate::pretool::removes_a_root(command), "{command}");
+        }
+        for command in [
+            r"find . -name x -exec rm -rf / {} \;",
+            r"find . -name x -exec rm -rf {} / \;",
+            r"find . -name x -exec rm -rf {} \",
+            r"find . -name x -exec echo {} \; ; rm -rf \;",
+            r"find . -name x -exec rm -rf {} \; ; rm -rf /",
+            r"rm -rf {} \;",
+            r"rm -rf {} /;",
+            r"rm -rf \",
+        ] {
+            assert!(crate::pretool::removes_a_root(command), "{command}");
+        }
+    }
 
     #[test]
     fn roots_homes_and_system_directories_are_roots() {

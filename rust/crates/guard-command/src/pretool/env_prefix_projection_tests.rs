@@ -346,9 +346,13 @@ fn only_plain_data_settings_are_data_the_read_only_profiles_drop() {
         "REPORT_DIR=out NODE_PATH=/ws/node_modules vitest run",
         "REPORT_DIR=-r vitest run",
     ] {
-        assert!(
-            !project_reviewed(command, Default::default())
+        // `/ws/.venv` is no folder of its own on Windows, where the setting is
+        // plain data that the read-only profile drops.
+        let dropped = cfg!(windows) && command.contains("VIRTUAL_ENV=/ws/");
+        assert_eq!(
+            project_reviewed(command, Default::default())
                 .is_some_and(|reviewed| reviewed.data_only),
+            dropped,
             "{command}"
         );
     }

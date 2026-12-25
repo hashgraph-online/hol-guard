@@ -138,7 +138,7 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     assert_eq!(
         project("title=\"$(cat \"$PWD/notes.txt\")\"; echo \"$title\"", d),
         Some(format!(
-            "title=\"$(cat \"{d}/notes.txt\")\"; echo \"$title\""
+            "title=\"$(cat \"{written}/notes.txt\")\"; echo \"$title\""
         ))
     );
 }

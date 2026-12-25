@@ -32,6 +32,12 @@ fn isolated() -> SourceRoots {
     }
 }
 
+/// A fixture file as the product names it: resolved, with the prefix Windows
+/// puts on a resolved path.
+fn resolved(scratch: &Scratch, name: &str) -> PathBuf {
+    std::fs::canonicalize(scratch.0.join(name)).unwrap()
+}
+
 fn sources(scratch: &Scratch, roots: &SourceRoots) -> Option<Vec<PathBuf>> {
     attribute_sources(
         roots,
@@ -70,11 +76,11 @@ fn configured_and_included_attributes_files_are_sources() {
     .unwrap();
     let sources = sources(&scratch, &isolated()).unwrap();
     assert!(
-        sources.contains(&scratch.0.join("global.attrs")),
+        sources.contains(&resolved(&scratch, "global.attrs")),
         "{sources:?}"
     );
     assert!(
-        sources.contains(&scratch.0.join("included.attrs")),
+        sources.contains(&resolved(&scratch, "included.attrs")),
         "{sources:?}"
     );
 }
@@ -122,7 +128,7 @@ fn settings_git_reads_past_comments_headers_and_continuations_are_sources() {
     let sources = sources(&scratch, &roots).unwrap();
     for name in ["a.attrs", "b.attrs", "c.attrs", "d.attrs"] {
         assert!(
-            sources.contains(&scratch.0.join(name)),
+            sources.contains(&resolved(&scratch, name)),
             "{name}: {sources:?}"
         );
     }

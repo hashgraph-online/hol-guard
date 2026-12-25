@@ -80,6 +80,9 @@ fn result(action: &str) -> PreToolResultV1 {
 fn change(home: &Path, session: &str, change: Change<'_>) {
     let payload = navigation(session);
     let key = session_ref_digest(HARNESS, payload.as_object().unwrap()).unwrap();
+    // A step recorded a moment ago is still being written in the background, and
+    // a slow disk can hold the store longer than one caller waits for it.
+    super::super::call::flush_records_for_test();
     let store = open(home).unwrap();
     apply(&store.connection, &key, HARNESS, change, now_unix()).unwrap();
 }

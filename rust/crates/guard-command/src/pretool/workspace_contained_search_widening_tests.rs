@@ -105,7 +105,8 @@ fn the_widening_walk_answers_inside_the_hook_deadline() {
         .into_iter()
         .filter(|walk| walk.starts_with("rg-widening-walk"))
         .collect();
-    assert!(!walks.is_empty());
+    // Only the Unix sandbox asks for the widened walk.
+    assert_eq!(!walks.is_empty(), host());
     assert!(
         walks
             .iter()

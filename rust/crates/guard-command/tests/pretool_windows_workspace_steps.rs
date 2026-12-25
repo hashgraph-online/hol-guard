@@ -191,9 +191,12 @@ const LOCAL_LOCK: &str =
 
 /// `cargo test` with a name filter that happens to hold a credential word is a
 /// local test of the crate, so it runs in the sandbox instead of waiting on a
-/// package review.
+/// package review. Where the sandbox cannot start a compiler, as on Windows
+/// Server 2025, the same commands keep that review.
 #[test]
 fn a_local_cargo_test_is_contained() {
+    let starts =
+        guard_command::pretool::windows_workspace::cargo_step::builds_start_in_the_sandbox();
     let (_fixture, home, work, _other) = project_in(&std::env::temp_dir());
     cargo_crate(&work, LOCAL_LOCK);
     for harness in ["codex", "claude-code", "omp"] {
@@ -205,7 +208,15 @@ fn a_local_cargo_test_is_contained() {
             "cargo check --locked",
         ] {
             let verdict = weighed(&home, &work, harness, command);
-            assert!(contained(&verdict), "{harness}: {command}: {verdict:?}");
+            assert_eq!(
+                contained(&verdict),
+                starts,
+                "{harness}: {command}: {verdict:?}"
+            );
+            assert!(
+                starts || verdict.0 == "review",
+                "{harness}: {command}: {verdict:?}"
+            );
         }
     }
 }

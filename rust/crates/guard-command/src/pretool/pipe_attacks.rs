@@ -35,7 +35,11 @@ pub(crate) fn pipe_attack(model: &CanonicalCommandV1) -> Option<(&'static str, &
 /// Every distinct attack `model` pipes, in the order its pipelines show them.
 pub(crate) fn pipe_attacks(model: &CanonicalCommandV1) -> Vec<(&'static str, &'static str)> {
     let mut found = Vec::new();
-    if model.dialect != "posix" || model.transport != "shell_string" {
+    // A Windows host reads text the POSIX parser cannot prove as PowerShell, and
+    // the pipe carries the same bytes to the same program there.
+    if !matches!(model.dialect.as_str(), "posix" | "powershell")
+        || model.transport != "shell_string"
+    {
         return found;
     }
     let raw = model.normalized_text.as_str();
