@@ -41,6 +41,16 @@ pub enum Stage {
     RootsAndGrants,
     /// Linking the shared tool caches into the box.
     CacheSeeding,
+    /// Linux: reading the box's programs and the folders they run from.
+    BoxPrograms,
+    /// Linux: indexing the workspace for the box.
+    BoxWorkspaceIndex,
+    /// Linux: indexing the system, runtime and read-only folders.
+    BoxSystemIndex,
+    /// Linux: reading and hashing the files the box maps.
+    BoxMappings,
+    /// Linux: writing the box's plan.
+    BoxPlan,
     /// Building the child process and starting it.
     Spawn,
     /// The sink's second receipt, taken after planning and before launch.
@@ -50,12 +60,17 @@ pub enum Stage {
 }
 
 /// Every stage, in the order a run reaches them.
-pub const STAGES: [Stage; 8] = [
+pub const STAGES: [Stage; 13] = [
     Stage::Decision,
     Stage::Profile,
     Stage::ProtectedNames,
     Stage::RootsAndGrants,
     Stage::CacheSeeding,
+    Stage::BoxPrograms,
+    Stage::BoxWorkspaceIndex,
+    Stage::BoxSystemIndex,
+    Stage::BoxMappings,
+    Stage::BoxPlan,
     Stage::Spawn,
     Stage::SinkReceipt,
     Stage::Teardown,
@@ -70,6 +85,11 @@ impl Stage {
             Self::ProtectedNames => "protected_name_search",
             Self::RootsAndGrants => "root_and_grant_checks",
             Self::CacheSeeding => "cache_seeding",
+            Self::BoxPrograms => "box_programs",
+            Self::BoxWorkspaceIndex => "box_workspace_index",
+            Self::BoxSystemIndex => "box_system_index",
+            Self::BoxMappings => "box_mappings",
+            Self::BoxPlan => "box_plan",
             Self::Spawn => "spawn",
             Self::SinkReceipt => "sink_receipt",
             Self::Teardown => "teardown",

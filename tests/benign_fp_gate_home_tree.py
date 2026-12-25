@@ -235,7 +235,7 @@ def write_home_tree(home: Path) -> None:
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
     _uv_venv_checkout(home)
-    write_linked_venvs(home)
+    write_linked_venvs(home, _git)
     write_name_lists(home, _git)
 
 

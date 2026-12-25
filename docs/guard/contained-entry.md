@@ -359,6 +359,13 @@ mounts the overlay there, gives up every capability, rules out gaining a new one
 bubblewrap, which builds the same box. Both ways record the same changes, and Guard checks them the
 same way. Guard ships no bubblewrap and never needs root.
 
+A command in the box may read the system's libraries. Guard looks at every file of those folders
+before the start. Where only root can change a folder and everything in it, one rule covers the
+folder; otherwise each file gets its own. A folder's rule holds until the run ends, so if root adds
+or replaces a file there in the meantime, as a package update does, the command can read that file
+too. It never covers a folder that another account can change, or one that holds a file Guard
+withholds.
+
 Guard tries the whole mount, writes and removals included, before it sends any command to the box. If
 that fails, the box is not available on the machine: a command that would have gone to it keeps its
 normal review, even with contained entry on. `hol-guard sandbox status` names the cause (`box_outage`

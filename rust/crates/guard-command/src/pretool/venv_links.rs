@@ -1,6 +1,8 @@
 //! A box is chosen for a Python command only when it can read the
 //! workspace's installed packages. A command with no sign of using the
-//! environment keeps its route: the box hides what it cannot read.
+//! environment keeps its route: the box hides what it cannot read. A command
+//! that enters a repository beside the workspace runs in a box rooted there, so
+//! the packages of that repository are the ones asked about.
 
 use super::{PathContext, PreToolDecisionV1};
 use crate::restricted_pytest::venv_record::{environments, venv_links_admissible};
@@ -21,6 +23,9 @@ const PYTHON_TOOLS: [&str; 12] = [
 const MAX_SCRIPT: u64 = 64 * 1024;
 const MAX_SCRIPTS: usize = 32;
 const MAX_SCRIPT_BYTES: u64 = 256 * 1024;
+/// The most folders one command is followed into. One that names more may use
+/// the environment.
+const MAX_FOLDERS: usize = 16;
 
 /// Turns a sandbox requirement into the ordinary review.
 pub(super) fn review_result(
@@ -64,15 +69,139 @@ fn unreadable(command: Option<&str>, context: PathContext<'_>) -> bool {
     else {
         return false;
     };
-    let environments = environments(&workspace);
+    // A box that starts in another repository. A folder that cannot be told, or
+    // may not hold a box, is judged as the session's own.
+    let home = context.home_dir.map(Path::new);
+    let other = home.and_then(|home| {
+        let root = crate::contained_box_fit::launch_root(command, &workspace, home)?;
+        let root = crate::workspace_roots::workspace_admissible(&root, Some(home))?;
+        (root != workspace).then_some(root)
+    });
+    let (folders, root) = match (other, home) {
+        (Some(root), Some(home)) => {
+            let (folders, all) = entered_folders(command, &root, home);
+            (all.then_some(folders), root)
+        }
+        // A folder of the session's own project that is not written out adds
+        // nothing: the box hides what it cannot read. The others still count,
+        // and too many to follow may hide a use of the environment.
+        (_, Some(home)) => {
+            let (folders, _) = entered_folders(command, cwd, home);
+            ((folders.len() <= MAX_FOLDERS).then_some(folders), workspace)
+        }
+        _ => (Some(vec![cwd.to_path_buf()]), workspace),
+    };
+    let environments = environments(&root);
     !environments.is_empty()
-        && uses_environment(command, cwd, &environments)
-        && !venv_links_admissible(&workspace)
+        && folders.is_none_or(|folders| uses_environment(command, &folders, &environments))
+        && !venv_links_admissible(&root)
 }
 
-/// Whether `command`, or a script or task file it names, names Python, a
-/// program of one of `environments`, or one of their folders.
-fn uses_environment(command: &str, cwd: &Path, environments: &[PathBuf]) -> bool {
+/// The folders a command may start its programs from: `root` and every folder
+/// named after a `cd`, a `pushd` or a `-C`. A relative name counts from each
+/// folder before it that holds it, because parentheses, a pipe or a second
+/// `-C` decide which one the shell is in. The folder of the session is not one
+/// of them when the box starts in another project. The flag says whether these are all:
+/// not when one is not written out in full, or when they are too many to
+/// follow, and then the list holds one more than `MAX_FOLDERS`.
+fn entered_folders(command: &str, root: &Path, home: &Path) -> (Vec<PathBuf>, bool) {
+    let mut folders = vec![root.to_path_buf()];
+    let filled = at_home(command, home);
+    let mut all = filled.is_some();
+    let command = filled.as_deref().unwrap_or(command);
+    let mut change = false;
+    let mut end = 0;
+    for word in words(command) {
+        let start = word.as_ptr() as usize - command.as_ptr() as usize;
+        let before = &command[end..start];
+        end = start + word.len();
+        if matches!(word, "cd" | "pushd" | "-C") {
+            change = true;
+            continue;
+        }
+        if word.starts_with('-') || !std::mem::take(&mut change) {
+            continue;
+        }
+        if !written_out(before, word, &command[end..]) {
+            all = false;
+            continue;
+        }
+        // Quotes keep `~` as it is: a folder of that name.
+        let tilde = before.trim_start().is_empty();
+        let named: Vec<PathBuf> = match word.strip_prefix('~').filter(|_| tilde) {
+            Some(below) => vec![home.join(below.trim_start_matches('/'))],
+            None if word.starts_with('/') => vec![PathBuf::from(word)],
+            None => folders
+                .iter()
+                .map(|place| place.join(word))
+                .filter(|folder| folder.is_dir())
+                .collect(),
+        };
+        for folder in named {
+            if folders.contains(&folder) {
+                continue;
+            }
+            folders.push(folder);
+            if folders.len() > MAX_FOLDERS {
+                return (folders, false);
+            }
+        }
+    }
+    (folders, all)
+}
+
+/// `command` with the two spellings of the home folder's variable filled in,
+/// as the shell does. `None` when the home folder has no plain text, or when
+/// single quotes open right before the variable and keep it as it is.
+fn at_home(command: &str, home: &Path) -> Option<String> {
+    if command.contains("'$HOME") || command.contains("'${HOME}") {
+        return None;
+    }
+    let home = home.to_str()?;
+    let mut text = command.replace("${HOME}", home);
+    let mut from = 0;
+    while let Some(at) = text[from..].find("$HOME").map(|at| from + at) {
+        let rest = &text[at + "$HOME".len()..];
+        from = at + "$HOME".len();
+        if !rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            text.replace_range(at..from, home);
+            from = at + home.len();
+        }
+    }
+    Some(text)
+}
+
+/// Whether `word`, the target of a folder change, is all of what the shell
+/// reads there: plain text, alone or in one pair of quotes. A variable, a
+/// pattern, an escape or a name with a space in it leads somewhere that
+/// `word` does not say.
+fn written_out(before: &str, word: &str, after: &str) -> bool {
+    let quote = before.trim_start();
+    let closed = match quote {
+        "" => after,
+        "\"" | "'" => match after.strip_prefix(quote) {
+            Some(rest) => rest,
+            None => return false,
+        },
+        _ => return false,
+    };
+    // Without quotes, `~+`, `~-` and `~name` are other folders than the home
+    // folder.
+    let tilde = quote.is_empty()
+        && word
+            .strip_prefix('~')
+            .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'));
+    !tilde
+        && !word.contains(['\\', '*', '?'])
+        && closed
+            .chars()
+            .next()
+            .is_none_or(|c| c.is_whitespace() || ";&|<>()".contains(c))
+}
+
+/// Whether `command`, or a script or task file it names in one of `folders`,
+/// names Python, a program of one of `environments`, or one of their folders.
+fn uses_environment(command: &str, folders: &[PathBuf], environments: &[PathBuf]) -> bool {
     let mut files = Vec::new();
     for word in words(command) {
         if names_python(word, environments) {
@@ -85,8 +214,10 @@ fn uses_environment(command: &str, cwd: &Path, environments: &[PathBuf]) -> bool
             "task" => &["Taskfile.yml", "Taskfile.yaml"],
             _ => &[],
         };
-        files.extend(tasks.iter().map(|name| cwd.join(name)));
-        files.push(cwd.join(word));
+        for folder in folders {
+            files.extend(tasks.iter().map(|name| folder.join(name)));
+            files.push(folder.join(word));
+        }
     }
     let (mut read, mut bytes) = (0usize, 0u64);
     for file in files {

@@ -1,7 +1,7 @@
 //! Which folders a launch indexes, and which of them offer libraries to map.
 use super::paths::{walk as index, Candidates, Grant};
+use super::sealed_folders::Shared;
 use super::BoundaryResult as Result;
-use guard_command::restricted_pytest::venv_record::VenvRecords;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -62,7 +62,7 @@ pub(super) fn walks(
 pub(super) fn collect(
     walks: &[Walk],
     required: &[PathBuf],
-    records: &Mutex<VenvRecords>,
+    records: &Mutex<Shared>,
     deadline: Instant,
 ) -> Result<Vec<(Vec<Grant>, Candidates)>> {
     let next = AtomicUsize::new(0);
@@ -98,7 +98,7 @@ pub(super) fn collect(
 fn collect_one(
     walk: &Walk,
     required: &[PathBuf],
-    records: &Mutex<VenvRecords>,
+    records: &Mutex<Shared>,
     deadline: Instant,
 ) -> Result<(Vec<Grant>, Candidates)> {
     // A walk that grants everything or fails drops no subtree, so it needs no required path.
