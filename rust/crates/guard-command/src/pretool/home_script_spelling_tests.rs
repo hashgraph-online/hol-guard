@@ -20,7 +20,7 @@ fn a_script_below_home_is_written_out_wherever_it_runs() {
         format!("cd docs && python3.12 H/{SCRIPT} notes.md > out.txt"),
         format!("timeout 30 python3 H/{SCRIPT}; echo done"),
         format!("MODE=fast python3 H/{SCRIPT}"),
-        format!("n=$(python3 H/{SCRIPT} notes.md); echo \"$n\""),
+        format!("d=$(date); python3 H/{SCRIPT} \"$d\""),
         format!("if python3 H/{SCRIPT}; then echo ok; fi"),
         "node H/tools/build.mjs".into(),
         "bash H/tools/build.sh one two".into(),
@@ -111,4 +111,22 @@ fn text_that_may_read_home_differently_is_left_alone() {
     }
     assert_eq!(in_full("python3 ~/tools/check.py", "/srv/a b"), None);
     assert_eq!(in_full("python3 ~/tools/check.py", "people/ada"), None);
+}
+
+#[test]
+fn a_program_whose_output_becomes_part_of_a_command_is_left_alone() {
+    for command in [
+        "s=$(~/bin/report --json); echo \"$s\"",
+        "s=$($HOME/bin/report --json); echo \"$s\"",
+        "s=\"$(~/bin/report)\"; echo \"$s\"",
+        "echo \")\"; s=$(~/bin/report); echo \"$s\"",
+        "echo $(python3 ~/tools/check.py)",
+        "echo \"$(cd docs && python3 ~/tools/check.py)\"",
+        "echo $(echo $(~/bin/report))",
+        "ls > $(~/bin/report)",
+        "python3 ~/tools/check.py $(~/bin/report)",
+        "export MODE=$(~/bin/report); python3 ~/tools/check.py",
+    ] {
+        assert_eq!(in_full(command, HOME), None, "{command}");
+    }
 }

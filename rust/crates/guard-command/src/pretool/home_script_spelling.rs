@@ -9,7 +9,7 @@
 //! The rewrite says nothing about the script. Which files a run may start, and
 //! what they may hold, is decided about the full path as if it had been typed.
 
-use super::simple_commands::{commands_and_redirects, Simple, Word};
+use super::simple_commands::{commands_and_redirects, Redirect, Simple, Word};
 
 /// Interpreters whose first operand is the script they run.
 const SHELLS: &[&str] = &["bash", "dash", "ksh", "node", "nodejs", "sh", "zsh"];
@@ -56,6 +56,9 @@ pub(in crate::pretool) fn in_full(command: &str, home: &str) -> Option<String> {
         || !commands
             .iter()
             .any(|simple| runs_from_home(simple, command, home))
+        || commands.iter().any(|simple| {
+            runs_from_home(simple, command, home) && inside_a_word(simple, &commands, &redirects)
+        })
     {
         return None;
     }
@@ -182,6 +185,19 @@ fn runs_from_home(simple: &Simple, text: &str, home: &str) -> bool {
     words.first().is_some_and(there)
         || (0..words.len())
             .any(|at| interpreter(words[at]) && operand(&words[at + 1..]).is_some_and(there))
+}
+
+/// Whether this command runs inside a word of another one, as in
+/// `s=$(~/bin/report); echo "$s"`. What it prints becomes part of a later
+/// command, so such a line keeps the review its own spelling gets.
+fn inside_a_word(simple: &Simple, commands: &[Simple], redirects: &[Redirect]) -> bool {
+    simple.words.first().is_some_and(|first| {
+        commands
+            .iter()
+            .flat_map(|other| other.words.iter())
+            .chain(redirects.iter().map(|redirect| &redirect.target))
+            .any(|word| word.start < first.start && first.start < word.end)
+    })
 }
 
 /// The first word that is neither an option nor an option's value.
