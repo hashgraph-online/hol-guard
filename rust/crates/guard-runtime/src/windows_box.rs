@@ -39,7 +39,7 @@ mod steps;
 #[path = "windows_box_tests.rs"]
 mod tests;
 
-use refusal::{failed, record, unavailable, Refusal, NOT_APPLIED, REFUSED, UNAVAILABLE};
+use refusal::{failed, record, unavailable, Refusal, NOT_APPLIED, REFUSED};
 
 pub(crate) const COMMAND: &str = "contained-box-windows";
 /// Under the Guard home, beside the Unix journal's own folder.
@@ -384,9 +384,7 @@ fn run(request: &Request, sinks: &mut output::Sinks<'_>) -> Result<i32, Refusal>
     }
     let guard_home = Path::new(request.input["guard_home"].as_str().unwrap_or_default());
     execute(&plan, guard_home, request.timeout, sinks).map_err(|refusal| {
-        // Nothing was started, so the same command may be asked about.
-        let unstarted = refusal.reason == UNAVAILABLE;
-        let noted = unstarted && note(&request.input, refusal.folder);
+        let noted = refusal.again && note(&request.input, refusal.folder);
         refusal.noted(noted)
     })
 }
@@ -451,6 +449,7 @@ fn execute(
                     stopped.applied
                 ),
                 folder: false,
+                again: false,
             },
         }
     })?;

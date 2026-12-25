@@ -270,6 +270,8 @@ fn a_script_the_list_wrote_is_not_started() {
     for command in [
         "echo x > tools/report.py && python3 tools/report.py",
         "cp src/one.ts tools/report.py && python3 tools/report.py",
+        "cp src/one.ts tools/report.py && python3 ./tools/report.py",
+        "cp src/one.ts ./tools/report.py && python3 tools/./report.py",
         "cp src/one.ts tools && python3 tools/report.py",
         "mv tools old && python3 tools/report.py",
         "echo x > tools/Report.py ; python3 tools/report.py a",
@@ -335,6 +337,7 @@ fn a_test_named_script_is_read_by_the_same_rules_on_every_host() {
         format!("{start} $?"),
         format!("{start}; exit $?"),
         format!("echo x > tools/test_report.py && {start}"),
+        "cp src/one.ts tools/test_report.py && python3 ./tools/test_report.py".to_owned(),
         format!("cp src/one.ts tools && {start}"),
         format!("mv tools old && {start}"),
     ] {

@@ -925,6 +925,8 @@ fn capture(
             // needs the libraries installed beside it.
             executable_in_place: !launch.node,
         });
+    // Only the box layer can drop a run that the preload ended.
+    let preload = refuse_withheld.then(|| box_run::preload(launch)).flatten();
     let run = guard_contained_process::ReadonlySnapshotRun {
         workspace: &launch.workspace,
         cwd: &launch.cwd,
@@ -947,6 +949,7 @@ fn capture(
         staged_environment: outside,
         git_metadata,
         winsock: winsock(&launch.executable),
+        node_preload: preload.as_deref(),
     };
     guard_contained_process::run_readonly_snapshot_noted(run, started).map_err(|failure| {
         error(

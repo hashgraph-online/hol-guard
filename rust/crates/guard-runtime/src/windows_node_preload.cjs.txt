@@ -1,0 +1,40 @@
+'use strict';
+// Runs before a Node.js program in the Windows workspace sandbox.
+//
+// Node reads what another program prints through a named pipe. The sandbox
+// lets no program make one, and Node asks for the pipe again without end, so
+// the run would wait out its deadline. This ends it at once and says why.
+const childProcess = require('child_process');
+const { writeSync } = require('fs');
+const { syncBuiltinESMExports } = require('module');
+
+const PIPES = new Set(['pipe', 'overlapped', 'ipc']);
+
+// Node pipes the first three streams unless it is told otherwise.
+function pipes(stdio) {
+  const kinds = Array.isArray(stdio) ? [...stdio] : [stdio, stdio, stdio];
+  while (kinds.length < 3) kinds.push(undefined);
+  return kinds.some((kind, at) => PIPES.has(kind ?? (at < 3 ? 'pipe' : 'ignore')));
+}
+
+function refuse() {
+  writeSync(2, '\n@MARKER@\n');
+  process.kill(process.pid, 'SIGKILL');
+  process.exit(1);
+}
+
+const { spawn } = childProcess.ChildProcess.prototype;
+childProcess.ChildProcess.prototype.spawn = function (options) {
+  if (pipes(options?.stdio)) refuse();
+  return Reflect.apply(spawn, this, arguments);
+};
+
+for (const name of ['spawnSync', 'execFileSync', 'execSync']) {
+  const original = childProcess[name];
+  childProcess[name] = function (...given) {
+    const options = given.slice(1).find((word) => word && typeof word === 'object' && !Array.isArray(word));
+    if (pipes(options?.stdio)) refuse();
+    return Reflect.apply(original, this, given);
+  };
+}
+syncBuiltinESMExports();

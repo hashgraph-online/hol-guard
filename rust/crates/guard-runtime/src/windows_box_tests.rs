@@ -1,6 +1,6 @@
 //! Whole lists run against the layer's copy: the quiet ones land once with an
 //! undo record, the stopped ones leave every live file as it was.
-use super::refusal::ASK_AGAIN;
+use super::refusal::{ASK_AGAIN, UNAVAILABLE};
 use super::*;
 use crate::undo_journal_cli::{journal as undo, Target};
 use std::collections::BTreeSet;
@@ -86,7 +86,11 @@ impl Bench {
                     format!("fs.mkdirSync({}, {{recursive: true}});\n", quoted(path))
                 }
                 Act::Shell(text) => {
-                    format!("require('child_process').execSync({});\n", quoted(text))
+                    let options = "{stdio: 'inherit'}";
+                    format!(
+                        "require('child_process').execSync({}, {options});\n",
+                        quoted(text)
+                    )
                 }
                 Act::Print(text) => format!("console.log({});\n", quoted(text)),
                 Act::Exit(status) => format!("process.exit({status});\n"),
@@ -202,7 +206,7 @@ impl Bench {
     }
 }
 
-fn on_path(name: &str) -> bool {
+pub(super) fn on_path(name: &str) -> bool {
     let path = std::env::var("PATH").unwrap();
     crate::windows_readonly::first_on_path(&[name.to_owned()], &path).is_some()
 }

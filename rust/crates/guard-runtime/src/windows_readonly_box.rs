@@ -7,6 +7,33 @@ use super::*;
 
 pub(crate) const REASON: &str = "workspace_box_not_applied";
 
+/// Why a run ended that Node could not have finished: see the preload.
+pub(crate) const READS_A_PROGRAM: &str =
+    "A Node.js program of the command reads the output of another program it starts, which the \
+     Windows sandbox cannot do";
+/// What the preload prints. A program that prints it itself only gets its own
+/// run dropped.
+const MARKER: &str =
+    "HOL Guard ended this Node.js program: the Windows sandbox has no pipe to read \
+     another program's output through.";
+
+/// The text that runs before a Node.js program does.
+pub(super) fn preload(launch: &Launch) -> Option<Vec<u8>> {
+    let bun = |name: &std::ffi::OsStr| name.eq_ignore_ascii_case("bun.exe");
+    let node = launch.node && !launch.executable.file_name().is_some_and(bun);
+    node.then(|| {
+        include_str!("windows_node_preload.cjs.txt")
+            .replace("@MARKER@", &MARKER.replace('\'', "\\'"))
+            .into_bytes()
+    })
+}
+
+fn marked(stderr: &[u8]) -> bool {
+    stderr
+        .windows(MARKER.len())
+        .any(|part| part == MARKER.as_bytes())
+}
+
 /// The names a run in the layer never gets a copy of, relative to `root`.
 pub(crate) struct Withholding {
     patterns: Vec<Regex>,
@@ -121,6 +148,9 @@ impl Prepared {
             );
             ended.status = 124;
             ended.cut_short = Some("A program of the command ran out of time");
+        }
+        if marked(&ended.stderr) {
+            ended.cut_short = Some(READS_A_PROGRAM);
         }
         Ok(ended)
     }

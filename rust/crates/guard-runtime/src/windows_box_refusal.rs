@@ -19,6 +19,9 @@ pub(crate) struct Refusal {
     pub(super) message: String,
     /// Whether the folder, and not this list, is why nothing was started.
     pub(super) folder: bool,
+    /// Whether the next try is asked about: nothing was started, or the
+    /// sandbox can never finish the command.
+    pub(super) again: bool,
 }
 
 impl Refusal {
@@ -52,6 +55,7 @@ pub(super) fn failed(message: &str) -> Refusal {
         reason: NOT_APPLIED.to_owned(),
         message: format!("{message}. None of its changes were applied to the workspace."),
         folder: false,
+        again: false,
     }
 }
 
@@ -61,6 +65,7 @@ pub(super) fn unavailable(message: &str) -> Refusal {
         reason: UNAVAILABLE.to_owned(),
         message: format!("{message} The command did not run."),
         folder: false,
+        again: true,
     }
 }
 

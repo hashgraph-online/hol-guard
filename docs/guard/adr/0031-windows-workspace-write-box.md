@@ -93,6 +93,13 @@ only:
 - Arguments after a Python script, when none steps up to a parent folder.
 - `$?` in an `echo`.
 
+A Node.js program that reads the output of a program it starts cannot run in the sandbox. Node.js
+makes a named pipe for that, the sandbox denies it, and Node.js tries again without end. Guard loads
+a small file before the program. When the program asks for such a pipe, the file ends it at once.
+Guard then applies none of its changes, and the same command keeps its review the next time. A
+program that shares its own output with the one it starts runs as usual. The file is not a security
+boundary: a program that gets around it reaches the time limit. Bun does not load it.
+
 A list that writes a script and then starts it keeps its review, because the hook judged the file
 that was there before. A list with a here-document keeps it too: on every system, the shared check
 for harm does not let one into the sandbox.

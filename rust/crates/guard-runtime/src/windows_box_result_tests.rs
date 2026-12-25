@@ -1,7 +1,7 @@
 //! What a list answers when a step cannot be done, and what is left of it.
 use super::files_tests::{run_wide, wide};
-use super::refusal::ASK_AGAIN;
-use super::tests::{Act, Bench};
+use super::refusal::{ASK_AGAIN, UNAVAILABLE};
+use super::tests::{on_path, Act, Bench};
 use super::*;
 use crate::undo_journal_cli::journal as undo;
 
@@ -112,17 +112,80 @@ fn output_that_cannot_be_saved_is_a_failure() {
 #[test]
 fn a_program_that_ran_out_of_time_applies_nothing() {
     let bench = Bench::new(true);
-    let acts = [Act::Write("made.txt", "half"), Act::Wait(60)];
+    let acts = [Act::Write("made.txt", "half"), Act::Wait(120)];
     let Some(tool) = bench.program("tool", &acts) else {
         return;
     };
     let mut input = bench.input(&tool);
-    input["timeout_seconds"] = json!(5);
+    // Long enough for the sandbox to be ready on a slow machine.
+    input["timeout_seconds"] = json!(30);
     let planned = crate::windows_workspace::prepare(&input);
     let refusal = bench.start(&requested(&planned)).result.unwrap_err();
     assert_eq!(refusal.reason, NOT_APPLIED, "{refusal:?}");
     assert!(refusal.message.contains("out of time"), "{refusal:?}");
     bench.untouched();
+}
+
+fn installed(bench: &Bench, program: &str) -> &'static str {
+    bench.put("node_modules/fixture-tool/package.json", "{}");
+    bench.put("node_modules/fixture-tool/tool.js", program);
+    "node node_modules/fixture-tool/tool.js"
+}
+
+/// Node reads another program's output through a pipe, which the sandbox has
+/// not got. It ends at once, applies nothing and is asked about next time.
+#[test]
+fn a_node_program_that_reads_another_programs_output_is_asked_about() {
+    if !on_path("node.exe") {
+        return;
+    }
+    let reads = [
+        "require('child_process').execSync('cd');",
+        "require('child_process').execFileSync(process.execPath, ['-v'], {stdio: 'pipe'});",
+        "require('child_process').spawnSync(process.execPath, ['-v']);",
+        "require('child_process').spawn(process.execPath, ['-v']);",
+        "require('child_process').exec('cd', () => {});",
+        "require('child_process').fork(__filename);",
+        "require('child_process').spawn('cmd', ['/c'], {stdio: ['ignore', 'pipe', 'ignore']});",
+        "import('node:child_process').then(({execSync}) => execSync('cd'));",
+        "new (require('worker_threads').Worker)(\"require('child_process').execSync('cd')\", {eval: true});",
+        "try { require('child_process').execSync('cd'); } catch { process.exit(0); }",
+    ];
+    for reads in reads {
+        let bench = Bench::new(true);
+        let program = format!("require('fs').writeFileSync('made.txt', 'x');\n{reads}\n");
+        let text = installed(&bench, &program);
+        let refusal = bench.run(text).result.expect_err(reads);
+        assert_eq!(refusal.reason, NOT_APPLIED, "{reads}: {refusal:?}");
+        // One that waited its time out would say so instead.
+        assert!(
+            refusal.message.contains("reads the output of another"),
+            "{reads}: {refusal:?}"
+        );
+        assert!(refusal.message.ends_with(ASK_AGAIN), "{reads}: {refusal:?}");
+        assert!(bench.asks(text), "{reads}");
+        bench.untouched();
+    }
+}
+
+/// A program it leaves the output of alone still runs, and its changes land.
+#[test]
+fn a_node_program_that_only_starts_another_still_runs() {
+    if !on_path("node.exe") {
+        return;
+    }
+    let bench = Bench::new(true);
+    let text = installed(
+        &bench,
+        "const {execSync, spawnSync} = require('child_process');\n\
+         const inherit = {stdio: 'inherit'};\n\
+         execSync('echo x>made.txt', inherit);\n\
+         if (spawnSync('cmd', ['/c', 'exit 3'], inherit).status !== 3) process.exit(9);\n\
+         spawnSync('cmd', ['/c', 'exit 0'], {stdio: ['ignore', 'ignore', 'ignore']});\n",
+    );
+    let outcome = bench.run(text);
+    assert_eq!(outcome.result.unwrap(), 0, "{}", outcome.stderr);
+    assert!(bench.has("made.txt").is_some());
 }
 
 /// A program Windows cannot start leaves the list as it was, so it may be

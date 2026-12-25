@@ -92,6 +92,7 @@ fn run_python_as(
             staged_environment: None,
             git_metadata: None,
             winsock: false,
+            node_preload: None,
         })
         .unwrap(),
     )
@@ -137,6 +138,7 @@ fn a_relative_executable_cannot_climb_out_of_the_snapshot() {
         staged_environment: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
     })
     .expect_err("a climbing relative executable is refused");
 
@@ -292,6 +294,7 @@ fn snapshot_budget_fails_closed() {
         staged_environment: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
     });
     assert!(result.is_err());
 }
@@ -415,6 +418,7 @@ fn build_run_publishes_only_declared_output() {
         staged_environment: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
     })
     .unwrap();
     assert_eq!(
@@ -479,6 +483,7 @@ fn failed_build_publishes_nothing() {
         staged_environment: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
     })
     .unwrap();
     assert_eq!(output.exit_code, Some(3));
@@ -530,6 +535,7 @@ fn build_network_is_unavailable() {
         staged_environment: None,
         git_metadata: None,
         winsock: false,
+        node_preload: None,
     })
     .unwrap();
     assert_eq!(

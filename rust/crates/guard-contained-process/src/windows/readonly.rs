@@ -90,6 +90,9 @@ pub struct ReadonlySnapshotRun<'a> {
     /// does on import). It keeps the restricted token and has no network
     /// capability; see the module notes.
     pub winsock: bool,
+    /// A CommonJS text the staged Node.js runs before the program, kept beside
+    /// the executable where the run can only read it.
+    pub node_preload: Option<&'a [u8]>,
 }
 
 /// The part of the workspace's `.git` directory a run that reads repository
@@ -116,6 +119,7 @@ pub const STAGED_ENVIRONMENT: &str = "environment";
 pub const ENVIRONMENT_FOLDER: &str = "{hol-guard-environment}";
 /// Stands in an environment value for the run's private temporary folder.
 pub const TEMPORARY_FOLDER: &str = "{hol-guard-temp}";
+const NODE_PRELOAD: &str = "guard-preload.cjs";
 
 /// A virtual environment the run imports from that does not sit in the
 /// workspace. It is copied whole, links included: it is an installed tree, not
@@ -251,6 +255,7 @@ pub fn run_readonly_snapshot_noted(
     // A relative executable is one the snapshot itself holds: a virtual
     // environment's own interpreter, which the caller could not name
     // absolutely because the snapshot root is created here.
+    let mut preload: Vec<OsString> = Vec::new();
     let mut executable = if run.executable.is_relative() {
         bound_fs::relative_components(run.executable)?;
         snapshot.join(run.executable)
@@ -302,6 +307,11 @@ pub fn run_readonly_snapshot_noted(
             .is_some_and(|build| !build.executable_in_place)
     {
         executable = stage_executable(run.executable, &staging.path().join("bin"))?;
+        if let Some(text) = run.node_preload {
+            let file = executable.with_file_name(NODE_PRELOAD);
+            fs::write(&file, text)?;
+            preload.extend([OsString::from("--require"), file.into_os_string()]);
+        }
         grant_snapshot(&container, executable.parent().unwrap_or(staging.path()))?;
     }
     // Each tree gets its own budget: a large base installation must not
@@ -364,7 +374,11 @@ pub fn run_readonly_snapshot_noted(
         staged_search_path(&mut environment, &executable);
     }
     anchored_launcher(&mut environment, &snapshot.join(&cwd));
-    let arguments: Vec<&OsStr> = run.arguments.iter().map(OsString::as_os_str).collect();
+    let arguments: Vec<&OsStr> = preload
+        .iter()
+        .chain(run.arguments)
+        .map(OsString::as_os_str)
+        .collect();
     // Taken last, so the activation contexts built above are part of the
     // starting state and are never mistaken for the run's own writes.
     let manifest = match run

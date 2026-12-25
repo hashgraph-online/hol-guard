@@ -304,15 +304,20 @@ pub(super) fn starts_what_it_wrote(chain: &Chain) -> bool {
             }
             Action::Run(run) => {
                 let script = match &run.program {
-                    Program::PythonScript { script, .. } => folded(&run.cwd.join(script)),
+                    Program::PythonScript { script, .. } => run.cwd.join(script),
                     // It imports whatever test files are there.
                     Program::PythonModule { .. } if !written.is_empty() => return true,
                     _ => continue,
                 };
+                // A script path with a `.` part is not read at all; compare the
+                // real path too, so another name of the same file counts.
+                let mut names = vec![folded(&script.components().collect::<PathBuf>())];
+                names.extend(script.canonicalize().ok().map(|path| folded(&path)));
                 let below = |path: &String| {
-                    script
-                        .strip_prefix(path.as_str())
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                    names.iter().any(|name| {
+                        name.strip_prefix(path.as_str())
+                            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                    })
                 };
                 if written.iter().any(below) {
                     return true;

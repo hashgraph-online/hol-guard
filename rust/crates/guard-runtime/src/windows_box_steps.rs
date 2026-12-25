@@ -5,7 +5,7 @@
 //! is written where it is.
 use super::output::{print, Filter, Sinks};
 use super::{failed, invalid, unavailable, Refusal};
-use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding};
+use crate::windows_readonly::box_run::{Ended, Prepared, Unran, Withholding, READS_A_PROGRAM};
 use guard_contained_process::box_layer::Layer;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -250,7 +250,10 @@ impl Steps<'_> {
         if let Some(why) = ended.cut_short {
             sinks.out(&ended.stdout);
             sinks.err(&ended.stderr);
-            return Err(failed(why));
+            return Err(Refusal {
+                again: why == READS_A_PROGRAM,
+                ..failed(why)
+            });
         }
         let Some(file) = &redirect else {
             return Ok(print(ended, stderr, filter.as_ref(), sinks));
