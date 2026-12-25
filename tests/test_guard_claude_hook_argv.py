@@ -326,7 +326,7 @@ def test_exec_hook_does_not_run_marker_embedded_in_workspace_path(tmp_path: Path
     assert not marker_path.exists()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the installed Windows hook has no shell guard")
+@pytest.mark.skipif(sys.platform == "win32", reason="the Windows guard runs under cmd.exe")
 @pytest.mark.parametrize("watched", [False, True])
 def test_tool_hook_with_hostile_paths_runs_nothing_from_them(tmp_path: Path, watched: bool) -> None:
     hostile = "a; touch ran; $(touch ran) # 'quote $value `touch ran` 雪"

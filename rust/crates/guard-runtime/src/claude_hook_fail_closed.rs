@@ -1,10 +1,12 @@
-//! The shell guard around Claude Code's `PreToolUse` hook on macOS and Linux.
+//! The shell guard around Claude Code's `PreToolUse` hook.
 //!
 //! Claude Code lets a tool call proceed unless its hook says to stop it: exit
 //! 2 with a reason on stderr, or a JSON answer. A hook that is missing, was
 //! killed or prints nothing stops nothing. The installed command therefore
 //! runs Guard under `/bin/sh`, which passes a whole answer through and answers
-//! exit 2 when Guard ends any other way or cannot be started.
+//! exit 2 when Guard ends any other way or cannot be started. Windows has no
+//! such shell; `claude_hook_fail_closed_windows` does the same with `cmd.exe`,
+//! and what follows is about the shell.
 //!
 //! The script is one fixed text. Every value reaches it as an argument and is
 //! only ever used in double quotes, so no path or setting is read as shell.
@@ -30,6 +32,21 @@ pub(crate) const GUARDED: &str = "HOL_GUARD_HOOK_GUARDED";
 const BRIDGE_COMMAND: &str = "claude-hook-bridge";
 const EVENT: &str = "PreToolUse";
 
+macro_rules! stopped {
+    () => {
+        concat!(
+            "HOL Guard could not run its check for this action, so the action was stopped. ",
+            "Retry once. If it keeps happening, run: hol-guard install claude-code. If HOL ",
+            "Guard was removed from this computer, open settings.json in the .claude folder of ",
+            "your home folder, delete the hook entries that contain HOL_GUARD_CLAUDE, then ",
+            "start a new session."
+        )
+    };
+}
+
+#[cfg(any(windows, test))]
+const STOPPED: &str = stopped!();
+
 /// `$1` is Guard's daemon state file, whose folder holds the Watch files, and
 /// the rest is Guard's argv. Guard's stderr is dropped, since the shell
 /// reports a missing or killed program there with its path.
@@ -45,11 +62,9 @@ const SCRIPT: &str = concat!(
     pass_a_whole_answer!(),
     drain_the_input!(),
     pass_under_watch!(),
-    r#"printf "%s\n" "HOL Guard could not run its check for this action, so the action was "#,
-    r#"stopped. Retry once. If it keeps happening, run: hol-guard install claude-code. If HOL "#,
-    r#"Guard was removed from this computer, open settings.json in the .claude folder of your "#,
-    r#"home folder, delete the hook entries that contain HOL_GUARD_CLAUDE, then start a new "#,
-    r#"session." >&2; exit 2"#,
+    r#"printf "%s\n" ""#,
+    stopped!(),
+    r#"" >&2; exit 2"#,
 );
 
 /// The installed command for `event`: `argv` under the guard when a hook that
@@ -57,10 +72,7 @@ const SCRIPT: &str = concat!(
 pub(crate) fn guarded(event: &str, argv: &[String]) -> Vec<String> {
     let state = match argv {
         [_, command, marker, config]
-            if !cfg!(windows)
-                && event == EVENT
-                && command == BRIDGE_COMMAND
-                && marker == BRIDGE_MARKER =>
+            if event == EVENT && command == BRIDGE_COMMAND && marker == BRIDGE_MARKER =>
         {
             state_path(config)
         }
@@ -69,11 +81,24 @@ pub(crate) fn guarded(event: &str, argv: &[String]) -> Vec<String> {
     let Some(state) = state else {
         return argv.to_vec();
     };
+    if cfg!(windows) {
+        return under_the_command_prompt(&state, argv).unwrap_or_else(|| argv.to_vec());
+    }
     let mut wrapped = [SHELL, "-c", SCRIPT, LABEL, &state]
         .map(str::to_owned)
         .to_vec();
     wrapped.extend_from_slice(argv);
     wrapped
+}
+
+#[cfg(windows)]
+fn under_the_command_prompt(state: &str, argv: &[String]) -> Option<Vec<String>> {
+    command_prompt::wrapped(command_prompt::Programs::find()?, state, argv)
+}
+
+#[cfg(not(windows))]
+fn under_the_command_prompt(_state: &str, _argv: &[String]) -> Option<Vec<String>> {
+    None
 }
 
 fn state_path(config: &str) -> Option<String> {
@@ -85,13 +110,16 @@ fn state_path(config: &str) -> Option<String> {
 /// is not exactly the guard is returned as it is.
 #[cfg(test)]
 pub(crate) fn unguarded(argv: &[String]) -> &[String] {
-    let exact = argv.len() > 5 && guarded(EVENT, &argv[5..]) == argv;
-    if exact {
-        &argv[5..]
-    } else {
-        argv
-    }
+    let command = argv.iter().position(|part| part == BRIDGE_COMMAND);
+    command
+        .and_then(|at| argv.get(at.checked_sub(1)?..at + 3))
+        .filter(|inside| guarded(EVENT, inside) == argv)
+        .unwrap_or(argv)
 }
+
+#[cfg(any(windows, test))]
+#[path = "claude_hook_fail_closed_windows.rs"]
+mod command_prompt;
 
 #[cfg(all(test, unix))]
 #[path = "claude_hook_fail_closed_tests.rs"]
