@@ -107,7 +107,7 @@ function ExceptionTableRow({
       <button
         type="button"
         onClick={handleSelect}
-        aria-pressed={selected}
+        aria-current={selected ? "true" : undefined}
         className={`min-w-0 w-full text-left transition ${EXCEPTION_ROW_GRID} ${
           selected ? "bg-brand-blue/[0.04] ring-1 ring-inset ring-brand-blue/20" : ""
         }`}

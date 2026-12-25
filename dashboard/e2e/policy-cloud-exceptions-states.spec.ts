@@ -85,9 +85,9 @@ test.describe("Policy cloud exceptions states", () => {
     await page.getByRole("tab", { name: "Cloud exceptions" }).click();
     const row = page.getByRole("listitem").getByRole("button", { name: /codex:project:e2e-failed/ });
     await page.getByRole("button", { name: "Close exception detail" }).click();
-    await expect(row).toHaveAttribute("aria-pressed", "false");
+    await expect(row).not.toHaveAttribute("aria-current");
     await row.press("Enter");
-    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await expect(row).toHaveAttribute("aria-current", "true");
     await expect(page.getByRole("complementary", { name: "Cloud exception details" }).getByRole("paragraph").filter({ hasText: "Ack failed" })).toBeVisible();
   });
 });
