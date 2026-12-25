@@ -1,4 +1,4 @@
-import { j as jsxRuntimeExports, e$ as fetchBrowserProtectionApi, cB as guardAwareHref, ff as loadCurrentDashboardBuild, fg as isProviderId, fh as DASHBOARD_LOCATION_EVENT, r as reactExports, fi as parseDiscoveryProjection, fj as joinDiscoveryPlacements, i as HiMiniArrowPath, fk as ProviderIntegrationApiError, fl as safeHttpsUrl, fm as previewProviderConnect, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, A as ActionButton, fn as connectProvider, c3 as HiMiniArrowTopRightOnSquare, fo as undoProviderQuiet, fp as sponsoredProviderIds, fq as joinProviderPlacements, fr as fetchProviderDetail, eM as fetchDiscoveryPlacements, fs as fetchProviderList, aE as HiMiniShieldCheck, a5 as HiMiniChevronRight, eq as sponsoredCardLabel, cn as HiMiniArrowLeft, ft as HiMiniCheckBadge } from "../guard-dashboard.js";
+import { j as jsxRuntimeExports, f0 as fetchBrowserProtectionApi, cB as guardAwareHref, fh as loadCurrentDashboardBuild, fi as isProviderId, fj as DASHBOARD_LOCATION_EVENT, r as reactExports, fk as parseDiscoveryProjection, fl as joinDiscoveryPlacements, i as HiMiniArrowPath, fm as useAutomaticRetry, fg as guardIsUnreachable, ay as ServiceRecoveryPanel, fn as retryStatus, fo as ProviderIntegrationApiError, fp as safeHttpsUrl, fq as previewProviderConnect, bQ as GuardModalLayer, $ as SectionLabel, aL as HiMiniXMark, A as ActionButton, fr as connectProvider, c3 as HiMiniArrowTopRightOnSquare, fs as undoProviderQuiet, ft as sponsoredProviderIds, fu as joinProviderPlacements, fv as fetchProviderDetail, eM as fetchDiscoveryPlacements, fw as fetchProviderList, aE as HiMiniShieldCheck, a5 as HiMiniChevronRight, eq as sponsoredCardLabel, cn as HiMiniArrowLeft, fx as HiMiniCheckBadge } from "../guard-dashboard.js";
 const PULSE_SITE_URL = "https://pulse.yanez.ai/?referrer_id=holguard";
 const PULSE_LABEL_CLASS = "text-xs font-semibold uppercase tracking-[0.18em] text-slate-500";
 const PULSE_INPUT_CLASS = "mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-dark focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
@@ -724,6 +724,60 @@ function redirectToBrowserSettings() {
   replaceExtensionHistory(BROWSER_SETTINGS_HREF);
   window.dispatchEvent(new Event(DASHBOARD_LOCATION_EVENT));
 }
+const PAGE_READ_LIMIT_MS = 2e4;
+function createPageRead(read, onAnswer, now = Date.now) {
+  let started = 0;
+  let oldestWanted = 0;
+  let underWay = null;
+  const start = () => {
+    started += 1;
+    const turn = started;
+    const settle = (answer) => {
+      if (underWay === entry) underWay = null;
+      if (turn < oldestWanted) return;
+      if ("error" in answer && turn < started) return;
+      oldestWanted = turn;
+      onAnswer(answer);
+    };
+    const entry = {
+      startedAt: now(),
+      done: read().then((value) => settle({ value }), (error) => settle({ error }))
+    };
+    underWay = entry;
+    return entry.done;
+  };
+  return {
+    /** Reads what is true now, after a change: answers to earlier reads no longer count. */
+    fresh() {
+      oldestWanted = started + 1;
+      return start();
+    },
+    /** Reads again after a failure. Settles once that read has been answered. */
+    again() {
+      return underWay !== null && now() - underWay.startedAt < PAGE_READ_LIMIT_MS ? underWay.done : start();
+    },
+    /** The page moved on; nothing that still arrives belongs to it. */
+    close() {
+      oldestWanted = Number.POSITIVE_INFINITY;
+    }
+  };
+}
+function usePageRead(read, onStart, onAnswer) {
+  const handlers = reactExports.useRef({ onStart, onAnswer });
+  handlers.current = { onStart, onAnswer };
+  const current = reactExports.useRef(null);
+  reactExports.useEffect(() => {
+    const pageRead = createPageRead(read, (answer) => handlers.current.onAnswer(answer));
+    current.current = pageRead;
+    handlers.current.onStart();
+    void pageRead.fresh();
+    return () => pageRead.close();
+  }, [read]);
+  return reactExports.useMemo(() => ({
+    fresh: () => current.current?.fresh() ?? Promise.resolve(),
+    again: () => current.current?.again() ?? Promise.resolve()
+  }), []);
+}
 const DISCOVERY_REFRESH_MS = 1e4;
 function useDiscoveryFeed(active, fetchPlacements) {
   const [status, setStatus] = reactExports.useState("loading");
@@ -810,10 +864,22 @@ function ExtensionsLoadingState(props) {
   ] }) });
 }
 function ExtensionsLoadError(props) {
+  const { onRetry } = props;
+  const retry = useAutomaticRetry(async () => {
+    await onRetry();
+  });
+  if (props.unreachable || guardIsUnreachable(props.detail)) {
+    return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-load-error", children: /* @__PURE__ */ jsxRuntimeExports.jsx(ServiceRecoveryPanel, { retry }) });
+  }
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadErrorCard, { ...props, retry });
+}
+function ExtensionsLoadErrorCard(props) {
+  const { retry } = props;
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "w-full", "data-testid": "extensions-load-error", children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: `${EXTENSION_PANEL_CLASS} guard-extensions-tone-danger`, children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-xl font-semibold text-red-950", children: props.title }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "alert", className: "mt-2 text-sm text-red-800", children: props.detail }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-xs font-medium text-red-900", children: "Local protection continues on this device." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-3 text-xs font-medium text-red-900", children: "Local protection continues on this device. This page keeps trying on its own." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mt-1 text-xs tabular-nums text-red-900", "data-testid": "extensions-load-countdown", children: retryStatus(retry.trying, retry.secondsLeft) }),
     props.reference ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "mt-2 text-xs text-red-900", children: [
       "Reference: ",
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-mono break-all", children: props.reference })
@@ -822,7 +888,7 @@ function ExtensionsLoadError(props) {
       "button",
       {
         type: "button",
-        onClick: props.onRetry,
+        onClick: retry.tryNow,
         className: "mt-4 min-h-11 rounded-xl bg-red-800 px-4 text-sm font-semibold text-white",
         children: "Try again"
       }
@@ -1247,27 +1313,21 @@ function ProviderQuietedSection(props) {
 const NO_SPONSORS = /* @__PURE__ */ new Set();
 function useLoad(read) {
   const [state, setState] = reactExports.useState({ kind: "loading" });
-  const [attempt, setAttempt] = reactExports.useState({ count: 0, quiet: false });
-  reactExports.useEffect(() => {
-    let live = true;
-    if (!attempt.quiet) setState({ kind: "loading" });
-    read().then(
-      (value) => live && setState({ kind: "ready", value }),
-      (error) => live && setState(
-        (current) => (
-          // A failed refresh keeps the page that is already shown: swapping it for the error card
-          // would remove the control that just regained focus, or an open dialog and what it holds.
-          attempt.quiet && current.kind === "ready" ? current : { kind: "error", code: error instanceof ProviderIntegrationApiError ? error.code : "provider_request_failed" }
-        )
-      )
-    );
-    return () => {
-      live = false;
-    };
-  }, [read, attempt]);
-  const retry = reactExports.useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: false })), []);
-  const refresh = reactExports.useCallback(() => setAttempt((value) => ({ count: value.count + 1, quiet: true })), []);
-  return [state, retry, refresh];
+  const showLoading = reactExports.useCallback(() => setState({ kind: "loading" }), []);
+  const { fresh, again } = usePageRead(read, showLoading, (answer) => {
+    if ("value" in answer) {
+      setState({ kind: "ready", value: answer.value });
+      return;
+    }
+    const code = answer.error instanceof ProviderIntegrationApiError ? answer.error.code : "provider_request_failed";
+    const unreachable = answer.error instanceof Error && guardIsUnreachable(answer.error.message);
+    setState((current) => current.kind === "ready" ? current : { kind: "error", code, unreachable });
+  });
+  const restart = reactExports.useCallback(() => {
+    showLoading();
+    void fresh();
+  }, [fresh, showLoading]);
+  return { state, restart, refresh: fresh, again };
 }
 function BackLink(props) {
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
@@ -1425,14 +1485,14 @@ function ProviderDetailView(props) {
   ] });
 }
 function ProviderListPanel() {
-  const [state, retry] = useLoad(fetchProviderList);
+  const { state, again } = useLoad(fetchProviderList);
   const feed = useDiscoveryFeed(true, fetchDiscoveryPlacements);
   const placements = feed.status === "ready" ? feed.projection?.snapshot.placements ?? [] : [];
   const providers = state.kind === "ready" ? state.value : [];
   const sponsored = reactExports.useMemo(() => sponsoredProviderIds(joinProviderPlacements(placements, providers, Date.now())), [placements, providers]);
   if (state.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading providers" });
   if (state.kind === "error") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Providers unavailable", detail: providerErrorMessage(state.code), onRetry: retry });
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Providers unavailable", detail: providerErrorMessage(state.code), unreachable: state.unreachable, onRetry: again });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderListView, { providers: state.value, sponsoredIds: sponsored });
 }
@@ -1442,7 +1502,7 @@ function MovedToBrowserSettings() {
 }
 function ProviderDetailPage(props) {
   const read = reactExports.useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
-  const [state, retry, refresh] = useLoad(read);
+  const { state, restart, refresh, again } = useLoad(read);
   const [connecting, setConnecting] = reactExports.useState(false);
   const connectingRef = reactExports.useRef(false);
   const openConnect = (open) => {
@@ -1450,8 +1510,8 @@ function ProviderDetailPage(props) {
     setConnecting(open);
   };
   const reloadAfterUndo = reactExports.useCallback(() => {
-    if (!connectingRef.current) retry();
-  }, [retry]);
+    if (!connectingRef.current) restart();
+  }, [restart]);
   if (state.kind === "loading") return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading provider" });
   if (state.kind === "error" && state.code === "provider_not_found") {
     return /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -1464,7 +1524,7 @@ function ProviderDetailPage(props) {
     );
   }
   if (state.kind === "error") {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Provider unavailable", detail: providerErrorMessage(state.code), onRetry: retry });
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadError, { title: "Provider unavailable", detail: providerErrorMessage(state.code), unreachable: state.unreachable, onRetry: again });
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailView, { detail: state.value, onConnect: () => openConnect(true), onChanged: reloadAfterUndo }),
@@ -1476,7 +1536,7 @@ function ProviderDetailPage(props) {
         obtainUrl: state.value.obtainUrl,
         onClose: () => {
           openConnect(false);
-          refresh();
+          void refresh();
         }
       }
     ) : null
@@ -1486,70 +1546,72 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  shortHash as $,
+  targetLabel as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
-  previewBlock as C,
-  previewForget as D,
+  applyBrowserChange as C,
+  previewQuestion as D,
   ErrorNote as E,
   Field as F,
-  previewRevoke as G,
-  previewDevice as H,
+  previewBlock as G,
+  previewForget as H,
   IconTile as I,
-  previewHistory as J,
-  settledMessage as K,
-  Empty as L,
-  Row as M,
-  connectionDriverName as N,
-  protectionLabel as O,
+  previewRevoke as J,
+  previewDevice as K,
+  previewHistory as L,
+  settledMessage as M,
+  Empty as N,
+  Row as O,
   PULSE_INPUT_CLASS as P,
-  Details as Q,
+  connectionDriverName as Q,
   RowList as R,
   Section as S,
-  askAgain as T,
-  intentLabel as U,
-  Identifier as V,
-  sessionHeadline as W,
-  profileModeLabel as X,
-  profileModeDetail as Y,
-  targetLabel as Z,
-  remainingLabel as _,
+  protectionLabel as T,
+  Details as U,
+  askAgain as V,
+  intentLabel as W,
+  Identifier as X,
+  sessionHeadline as Y,
+  profileModeLabel as Z,
+  profileModeDetail as _,
   PULSE_SITE_URL as a,
-  unlistedToolsReport as a0,
-  Group as a1,
-  promptCountText as a2,
-  SITE_GRANT_SUGGESTION as a3,
-  siteRowLabel as a4,
-  hiddenSitesNote as a5,
-  fetchBrowserArea as a6,
-  browserHeroSummary as a7,
-  siteSections as a8,
-  isBrowserAreaPath as a9,
-  parseIntegrationsRoute as aa,
-  IntegrationsWorkspace as ab,
+  remainingLabel as a0,
+  shortHash as a1,
+  unlistedToolsReport as a2,
+  Group as a3,
+  promptCountText as a4,
+  SITE_GRANT_SUGGESTION as a5,
+  siteRowLabel as a6,
+  hiddenSitesNote as a7,
+  browserHeroSummary as a8,
+  siteSections as a9,
+  fetchBrowserArea as aa,
+  isBrowserAreaPath as ab,
+  parseIntegrationsRoute as ac,
+  IntegrationsWorkspace as ad,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,
   BrowserProtectionApiError as e,
   followExtensionsLink as f,
   browserErrorMessage as g,
-  EXTENSION_ROW_CLASS as h,
-  EXTENSION_PANEL_CLASS as i,
-  EXTENSION_CHIP_CLASS as j,
-  ExtensionsLoadingState as k,
-  ExtensionsLoadError as l,
-  providerHref as m,
-  useJoinedDiscovery as n,
-  pushExtensionHistory as o,
+  PAGE_READ_LIMIT_MS as h,
+  EXTENSION_ROW_CLASS as i,
+  EXTENSION_PANEL_CLASS as j,
+  EXTENSION_CHIP_CLASS as k,
+  ExtensionsLoadingState as l,
+  ExtensionsLoadError as m,
+  providerHref as n,
+  useDiscoveryFeed as o,
   pulseCooldownLabel as p,
-  ExtensionsNotFound as q,
+  useJoinedDiscovery as q,
   replaceExtensionHistory as r,
-  BROWSER_SETTINGS_HREF as s,
-  BROWSER_AREA_DENSITIES as t,
-  useDiscoveryFeed as u,
-  densityLabel as v,
-  isRecord as w,
-  text as x,
-  applyBrowserChange as y,
-  previewQuestion as z
+  pushExtensionHistory as s,
+  ExtensionsNotFound as t,
+  usePageRead as u,
+  BROWSER_SETTINGS_HREF as v,
+  BROWSER_AREA_DENSITIES as w,
+  densityLabel as x,
+  isRecord as y,
+  text as z
 };
