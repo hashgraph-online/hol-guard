@@ -14,6 +14,7 @@ from codex_plugin_scanner.guard.cli import extension_builder_browser
 from codex_plugin_scanner.guard.cli.extension_builder_cloud import _write_new
 from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.redaction import redact_local_path
 
 TOOLS = '{"tools": [{"name": "page_navigate", "inputSchema": {"properties": {"url": {}}}}, {"name": "frobnicate"}]}'
 PROFILE = {"schemaVersion": "guard.browser-driver.v1", "id": "browser.example-pilot", "tools": [{}, {}]}
@@ -93,7 +94,7 @@ def test_browser_generate_sends_the_tool_list_and_writes_the_profile(
     assert output.read_text(encoding="utf-8") == DRAFT["profileText"]
     rows = tmp_path / "browser.example-pilot.gate-rows.json"
     assert rows.read_text(encoding="utf-8") == DRAFT["gateRowsText"]
-    assert Path(str(result["gateRowsOutput"])).expanduser() == rows
+    assert result["gateRowsOutput"] == redact_local_path(str(rows))
     assert result["gateRows"] == 2
     assert result["driverId"] == "browser.example-pilot"
     assert result["tools"] == 2
