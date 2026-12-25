@@ -7446,6 +7446,10 @@
     "expectation": "allow",
     "sha256": "7b4d598d853b14b807bb2c66023ba4fa85cfeb7de7255af7e8f007a48480730c"
    },
+   "omp-native-labels-named-like-the-value": {
+    "expectation": "allow",
+    "sha256": "060158187cf93516a2d2c64957b87f74e0e39a88cd409f547fc55b262a713c1c"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"

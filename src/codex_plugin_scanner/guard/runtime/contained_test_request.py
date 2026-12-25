@@ -98,6 +98,10 @@ def check_receipt(
     receipt = {key: response[key] for key in keys if key in response}
     if isinstance(response.get("approval_resume"), Mapping):
         receipt["approval_resume"] = {}
+    # Claude Code states an allow only inside its hook output.
+    output = response.get("hookSpecificOutput")
+    if role == "capability" and isinstance(output, Mapping) and "permissionDecision" in output:
+        receipt["permission_decision"] = output["permissionDecision"]
 
     try:
         answer = restricted_native(

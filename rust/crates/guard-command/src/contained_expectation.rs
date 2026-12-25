@@ -251,7 +251,7 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
         "capability" => {
             let transform = kind == "vitest"
                 || (kind == "node_tool" && plan_profile == Some("node-build-output-v1"));
-            (decision == Some("allow") && action == Some("allow"))
+            permitted(receipt)
                 || (transform && matches_route("native_vitest_readonly_containment_required"))
         }
         _ => return Err(invalid()),
@@ -272,6 +272,26 @@ pub(crate) fn expectation(input: &Value) -> Result<Value, RestrictedPytestError>
         "reject"
     };
     Ok(json!({"outcome": outcome}))
+}
+
+/// Whether a fresh answer lets a helper question such as `node --help` run in
+/// its box: an outright allow, or the silent warning a `warn` default puts over
+/// an action the evaluator proved safe. Guard ships with that default, so on a
+/// new install every proven-safe action answers with it. Claude Code states an
+/// allow only as the hook's permission decision, which counts when no other
+/// verdict is given.
+fn permitted(receipt: &Map<String, Value>) -> bool {
+    let text = |name: &str| receipt.get(name).and_then(Value::as_str);
+    let verdict = match receipt.get("decision") {
+        Some(decision) => decision.as_str(),
+        None => text("permission_decision"),
+    };
+    verdict == Some("allow")
+        && match text("policy_action") {
+            Some("allow") => true,
+            Some("warn") => text("reason_code") == Some("native_policy_warning"),
+            _ => false,
+        }
 }
 
 fn reason(kind: &str, plan_profile: Option<&str>, program: &str) -> Option<&'static str> {

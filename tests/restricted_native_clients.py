@@ -158,7 +158,9 @@ def contained_expectation_reply(fields: object) -> dict[str, str]:
     if role == "package":
         reason, profile = "native_package_test_readonly_containment_required", "package-test-readonly-v1"
     elif role == "capability":
-        if receipt.get("decision") == action == "allow":
+        verdict = receipt.get("decision", receipt.get("permission_decision"))
+        warned = action == "warn" and receipt.get("reason_code") == "native_policy_warning"
+        if verdict == "allow" and (action == "allow" or warned):
             return {"outcome": "accept"}
         if kind != "vitest" and (kind, plan_profile) != ("node_tool", "node-build-output-v1"):
             return {"outcome": "reject"}
