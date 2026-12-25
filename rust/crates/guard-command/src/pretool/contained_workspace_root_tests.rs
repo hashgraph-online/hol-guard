@@ -1,4 +1,4 @@
-use super::sink_plans_from;
+use super::{sink_plans_from, SESSION_ROOTED};
 use crate::contained_entry::write;
 use crate::pretool::workspace_contained_tests::{controls, host, workspace, CONTAINED};
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolResultV1};
@@ -254,7 +254,7 @@ fn an_absolute_cd_into_a_plain_folder_leaves_the_read_only_profile() {
                 format!("cd \"{root}/beside tests\" && python3 -m pytest"),
                 true,
             ),
-            // The project itself, a folder that is not there, another
+            // The project itself, a folder that is not there, one in no
             // project and a relative folder are judged elsewhere.
             (format!("cd {root} && python3 -m pytest"), true),
             (format!("cd {root}/gone && python3 -m pytest"), true),
@@ -273,6 +273,42 @@ fn an_absolute_cd_into_a_plain_folder_leaves_the_read_only_profile() {
     let command = format!("cd {root}/word-count && npx tsc");
     let listed = path_with(home, ".nvm/versions/node/v20.0.0/bin", "node");
     assert!(plans(tool, &command, &ws, home, &listed));
+}
+
+/// Another project of the user's is entered the same way, and its plain
+/// folders are refused by the same planner. A folder in no project stays the
+/// sink's own to judge.
+#[test]
+fn an_absolute_cd_into_another_projects_plain_folder_leaves_the_read_only_profile() {
+    let ws = workspace("entered-neighbour", true);
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let other = home.join("projects/other");
+    for folder in [".git", "word-count", "library"] {
+        std::fs::create_dir_all(other.join(folder)).unwrap();
+    }
+    std::fs::write(other.join("library/pyproject.toml"), "[project]\n").unwrap();
+    std::fs::create_dir_all(home.join("notes")).unwrap();
+    for reason in SESSION_ROOTED {
+        for (folder, planned) in [
+            ("projects/other/word-count", false),
+            ("projects/other/library", true),
+            ("projects/other", true),
+            ("notes", true),
+        ] {
+            for spelled in [
+                format!("{}/{folder}", home.display()),
+                format!("~/{folder}"),
+            ] {
+                let command = format!("cd {spelled} && python3 -m pytest");
+                assert_eq!(
+                    plans(reason, &command, &ws, home, "/usr/bin:/bin"),
+                    planned,
+                    "{reason}: {command}"
+                );
+            }
+        }
+    }
 }
 
 /// The general sandbox takes the whole command from the project root, as it

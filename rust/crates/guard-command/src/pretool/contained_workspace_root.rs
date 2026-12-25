@@ -57,15 +57,22 @@ pub(super) fn sink_plans_from(
     planner_accepts(&directory, home_dir.map(Path::new))
 }
 
-/// The directory below the session's own that a leading `cd` spelled in full
-/// enters. The sink takes that `cd` off and asks again from there, so the
-/// directory has to be one the planner takes. Otherwise the second answer is
-/// the general workspace sandbox, which starts only at the workspace root and
-/// refuses the command it was just given.
+/// The directory below the session's own, or in another of the user's
+/// projects, that a leading `cd` spelled in full enters. The sink takes that
+/// `cd` off and asks again from there, so the directory has to be one the
+/// planner takes. Otherwise the second answer is the general workspace
+/// sandbox, which starts only at the root of a project and refuses the
+/// command it was just given.
 fn entered_directory(command: &str, cwd: &Path, home_dir: Option<&str>) -> Option<PathBuf> {
-    let target = super::leading_cd_target(command, home_dir?)?;
+    let home = home_dir?;
+    let target = super::leading_cd_target(command, home)?;
     let (directory, root) = (target.canonicalize().ok()?, cwd.canonicalize().ok()?);
-    (directory != root && directory.starts_with(&root) && directory.is_dir()).then_some(directory)
+    let judged = if directory.starts_with(&root) {
+        directory != root
+    } else {
+        super::contained_wrapper::sibling_project_root(&directory, home).is_some()
+    };
+    (judged && directory.is_dir()).then_some(directory)
 }
 
 #[cfg(unix)]
