@@ -62,10 +62,13 @@ export type AutomaticRetry = {
  * Runs `attempt` on a growing delay for as long as the component is shown.
  * The caller stops showing it once the connection is back. It waits while the
  * page is hidden and tries at once when the page or the network returns.
+ * `soon` keeps every wait at the shortest delay, for a state that ends within seconds.
  */
 export function useAutomaticRetry(
   attempt: ((failedTries: number) => void | Promise<void>) | undefined,
+  options: { soon?: boolean } = {},
 ): AutomaticRetry {
+  const soon = options.soon === true;
   const [failedTries, setFailedTries] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(retryDelaySeconds(0));
   const [trying, setTrying] = useState(false);
@@ -73,7 +76,9 @@ export function useAutomaticRetry(
   const failedTriesRef = useRef(0);
   const runningRef = useRef(false);
   const mountedRef = useRef(true);
+  const soonRef = useRef(soon);
   attemptRef.current = attempt;
+  soonRef.current = soon;
 
   const tryNow = useCallback(() => {
     const run = attemptRef.current;
@@ -87,10 +92,15 @@ export function useAutomaticRetry(
         if (!mountedRef.current) return;
         failedTriesRef.current += 1;
         setFailedTries(failedTriesRef.current);
-        setSecondsLeft(retryDelaySeconds(failedTriesRef.current));
+        setSecondsLeft(retryDelaySeconds(soonRef.current ? 0 : failedTriesRef.current));
         setTrying(false);
       });
   }, []);
+
+  // A long wait chosen before Guard answered again would outlast the short state.
+  useEffect(() => {
+    if (soon) setSecondsLeft((seconds) => Math.min(seconds, retryDelaySeconds(0)));
+  }, [soon]);
 
   const automatic = attempt !== undefined;
   useEffect(() => {

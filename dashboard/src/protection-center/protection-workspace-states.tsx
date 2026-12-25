@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { HiMiniArrowPath } from "react-icons/hi2";
 
 import { guardIsUnreachable } from "../home-runtime-error";
@@ -33,11 +34,23 @@ type ExtensionsLoadErrorProps = {
   onRetry: () => Promise<unknown>;
 };
 
+/** What Guard answers while it still opens the extension list, which takes it some seconds after every start. */
+const LIST_NOT_OPEN_YET = "catalog_read_model_unavailable";
+
+/** Tries, two seconds apart, before a list that is still not open counts as a fault. */
+const STARTING_TRIES = 15;
+
 /** What an Extensions page shows when it could not load. It keeps trying by itself. */
 export function ExtensionsLoadError(props: ExtensionsLoadErrorProps) {
   const { onRetry } = props;
   // Held here, so a Guard that is starting up and switches between no answer and an error keeps one schedule.
-  const retry = useAutomaticRetry(async () => { await onRetry(); });
+  const notOpenYet = props.reference === LIST_NOT_OPEN_YET || props.detail === LIST_NOT_OPEN_YET;
+  const [startingTries, setStartingTries] = useState(0);
+  const starting = notOpenYet && startingTries < STARTING_TRIES;
+  const retry = useAutomaticRetry(async () => {
+    if (starting) setStartingTries((tries) => tries + 1);
+    await onRetry();
+  }, { soon: starting });
   if (props.unreachable || guardIsUnreachable(props.detail)) {
     return (
       <div className="w-full" data-testid="extensions-load-error">
@@ -45,7 +58,30 @@ export function ExtensionsLoadError(props: ExtensionsLoadErrorProps) {
       </div>
     );
   }
+  if (starting) return <ExtensionsStartingState />;
   return <ExtensionsLoadErrorCard {...props} retry={retry} />;
+}
+
+/** Guard answers but has only just started. It needs nothing from the reader, so this offers nothing to press. */
+function ExtensionsStartingState() {
+  return (
+    <section
+      className="w-full rounded-2xl border border-brand-blue/15 bg-brand-blue/[0.03] p-5 sm:p-6"
+      data-testid="extensions-starting"
+    >
+      <div className="flex items-start gap-3">
+        <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-blue/10 text-brand-blue" aria-hidden="true">
+          <HiMiniArrowPath className="h-5 w-5 animate-spin motion-reduce:animate-none" />
+        </span>
+        <div className="min-w-0" role="status">
+          <h1 className="text-lg font-semibold tracking-tight text-brand-dark">Guard is starting</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-slate-600">
+            Your extensions open here on their own in a few seconds. You don't need to do anything.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 function ExtensionsLoadErrorCard(props: ExtensionsLoadErrorProps & { retry: AutomaticRetry }) {
