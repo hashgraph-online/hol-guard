@@ -1,8 +1,7 @@
 //! Content inspection: credentials, injection signal, personal data, bounds.
 
-use std::time::Instant;
-
 use serde_json::{json, Value};
+use std::time::{Duration, Instant};
 
 use crate::cloud_action_inspect::{
     inspect, inspect_until, INSPECT_REQUEST_SCHEMA, INSPECT_RESULT_SCHEMA, MAX_INSPECT_BYTES,

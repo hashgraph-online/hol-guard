@@ -1,6 +1,8 @@
 use serde_json::{json, Value};
 
-use super::{exec_request, execute, parse, render, respond, Action, Command, Parsed};
+use super::{
+    exec_request, execute, parse, parse_env_value, render, respond, Action, Command, Parsed,
+};
 
 fn words(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
@@ -40,6 +42,55 @@ fn a_reference_command_reads_its_flags_in_any_order() {
     let parsed = command(&["set", "guard-secret://native/app/example", "--value-stdin"]);
     assert_eq!(parsed.action, Action::Set { value_stdin: true });
     assert_eq!(command(&["delete", "r", "--json"]).action, Action::Delete);
+}
+
+#[test]
+fn dotenv_import_requires_a_local_file_and_scope_is_optional() {
+    let parsed = command(&["import-env", "--file", "fixture.env"]);
+    assert_eq!(
+        parsed.action,
+        Action::ImportEnv {
+            file: "fixture.env".to_owned(),
+            scope: "default".to_owned()
+        }
+    );
+    let parsed = command(&["import-env", "--file=fixture.env", "--scope", "demo"]);
+    assert_eq!(
+        parsed.action,
+        Action::ImportEnv {
+            file: "fixture.env".to_owned(),
+            scope: "demo".to_owned()
+        }
+    );
+}
+
+#[test]
+fn dotenv_values_keep_quoted_hashes_and_drop_unquoted_comments() {
+    assert_eq!(
+        parse_env_value("plain-value # note"),
+        Some("plain-value".to_owned())
+    );
+    assert_eq!(
+        parse_env_value("\"value # kept\""),
+        Some("value # kept".to_owned())
+    );
+    assert_eq!(
+        parse_env_value("\"value\" # note"),
+        Some("value".to_owned())
+    );
+    assert_eq!(
+        parse_env_value("\"a\\\"b\" # note"),
+        Some("a\"b".to_owned())
+    );
+    assert_eq!(parse_env_value(r#""a\\b""#), Some(r"a\b".to_owned()));
+    assert_eq!(parse_env_value(r#""a\nb""#), None);
+    assert_eq!(parse_env_value(r#""a\qb""#), None);
+    assert_eq!(
+        parse_env_value("\"value\" # \"x\""),
+        Some("value".to_owned())
+    );
+    assert_eq!(parse_env_value("'value'"), Some("value".to_owned()));
+    assert_eq!(parse_env_value("\"unmatched"), None);
 }
 
 #[test]
@@ -179,4 +230,40 @@ fn run_parses_vault_flags_and_preserves_child_args() {
     assert_eq!(opts.allow_hosts, vec!["api.openai.com"]);
     assert_eq!(opts.program, "node");
     assert_eq!(opts.args, words(&["app.js", "--json"]));
+}
+
+#[test]
+fn a_partial_import_refusal_keeps_its_value_free_details() {
+    let answer = json!({
+        "ok": false,
+        "error": "env_import_partial",
+        "failed_key": "API_TOKEN",
+        "recovery_failed": ["guard-secret://native/demo/API_TOKEN#value"]
+    });
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(respond(answer.clone(), true, &mut out, &mut err), 2);
+    let shown: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(shown["error"]["code"], json!("env_import_partial"));
+    assert_eq!(shown["error"]["failed_key"], json!("API_TOKEN"));
+    assert_eq!(
+        shown["error"]["recovery_failed"],
+        json!(["guard-secret://native/demo/API_TOKEN#value"])
+    );
+
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(respond(answer, false, &mut out, &mut err), 2);
+    assert!(out.is_empty());
+    let err = String::from_utf8(err).unwrap_or_default();
+    assert!(err.starts_with("env_import_partial: "), "{err}");
+    assert!(err.contains("failed_key: API_TOKEN"), "{err}");
+    assert!(err.contains("guard-secret://native/demo/API_TOKEN#value"), "{err}");
+
+    let answer = json!({"ok": false, "error": "secret_store_failed"});
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(respond(answer, true, &mut out, &mut err), 2);
+    let shown: Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(
+        shown["error"],
+        json!({"code": "secret_store_failed", "message": "The native secret operation was refused."})
+    );
 }
