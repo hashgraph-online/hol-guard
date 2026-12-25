@@ -89,7 +89,6 @@ def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
     ``ok`` otherwise, including when it cannot ask. A failed stop or start raises
     ``StuckResidentNotStoppedError``, so repair claims no restart that did not happen.
     """
-
     import json
 
     from .native_policy_snapshot_constants import NATIVE_RUNTIME_STATE_DIRECTORY
@@ -106,6 +105,7 @@ def _stuck_resident_recovery(guard_home: Path, *, dry_run: bool) -> str:
             input_text="",
             timeout_seconds=_RECOVER_TIMEOUT_SECONDS,
             output_limit=_RECOVER_OUTPUT_LIMIT,
+            windows_kill_on_job_close=dry_run,  # the replacement outlives this command
         )
         payload = json.loads(answer) if answer else None
     except (OSError, RuntimeError, ValueError):

@@ -34,8 +34,10 @@ def _runtime(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, answer: dict[str, 
     )
     monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
 
-    def run(path: Path, args: tuple[str, ...], **_: object) -> str | None:
+    def run(path: Path, args: tuple[str, ...], **options: object) -> str | None:
         calls.append(args)
+        # On Windows a replacement started by a repair must outlive the command.
+        assert options["windows_kill_on_job_close"] is ("--dry-run" in args)
         return None if answer is None else json.dumps(answer)
 
     monkeypatch.setattr(native_runtime, "_run_native_process", run)

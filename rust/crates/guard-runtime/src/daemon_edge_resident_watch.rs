@@ -79,9 +79,10 @@ impl Watch {
     }
 
     /// Whether to start a resident now, counting the attempt: this check ended
-    /// one, or an earlier check did and there is still none.
+    /// one, or an earlier check did and there is still none. A stop that failed
+    /// may have ended it all the same, so that is owed a replacement too.
     fn needs_start(&mut self, recovery: &Recovery) -> bool {
-        if recovery.stopped {
+        if recovery.stopped || recovery.stop_error.is_some() {
             self.pending = Some((recovery.state, 0));
         }
         let absent = recovery.stopped || recovery.state == "absent";
@@ -97,6 +98,11 @@ impl Watch {
     /// What to journal about a replacement still owed, if that is settled now.
     fn settle(&mut self, serving: bool) -> Option<(&'static str, &'static str)> {
         let (reason, attempts) = self.pending?;
+        if serving && attempts == 0 {
+            // The stop failed and the resident came back by itself.
+            self.pending = None;
+            return None;
+        }
         let outcome = if serving {
             ("resident_replaced", reason)
         } else if attempts >= START_ATTEMPTS {
@@ -167,6 +173,26 @@ mod tests {
         assert_eq!(watch.new_failure(&failed), Some("still_there"));
         assert_eq!(watch.new_failure(&failed), None);
         assert!(!watch.needs_start(&failed));
+    }
+
+    #[test]
+    fn a_failed_stop_that_ended_the_resident_still_gets_a_replacement() {
+        let mut watch = Watch::default();
+        let failed = recovery("unresponsive", false, Some("supervisor_left"));
+        assert!(!watch.needs_start(&failed));
+        assert_eq!(watch.settle(false), None);
+        assert!(watch.needs_start(&recovery("absent", false, None)));
+        let replaced = Some(("resident_replaced", "unresponsive"));
+        assert_eq!(watch.settle(true), replaced);
+    }
+
+    #[test]
+    fn a_resident_that_came_back_after_a_failed_stop_was_not_replaced() {
+        let mut watch = Watch::default();
+        assert!(!watch.needs_start(&recovery("unresponsive", false, Some("busy"))));
+        assert!(!watch.needs_start(&recovery("serving", false, None)));
+        assert_eq!(watch.settle(true), None);
+        assert!(!watch.needs_start(&recovery("absent", false, None)));
     }
 
     #[test]

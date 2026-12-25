@@ -119,7 +119,8 @@ pub(crate) fn start_replacement(state_base: &Path) -> Result<(), String> {
         let Err(error) = started else {
             return Ok(());
         };
-        if ask_health(state_base)?.is_some() {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if ask_health(state_base, left.min(HEALTH_TIMEOUT))?.is_some() {
             return Ok(());
         }
         if Instant::now() + SILENT_PAUSE >= deadline {
@@ -213,9 +214,9 @@ fn can_open_socket() -> bool {
 /// turn until one answers or the shared deadline runs out. A resident that
 /// refuses the probe as retryable, as a full queue does, is asked again
 /// within the same deadline rather than recorded as not answering.
-fn ask_health(state_base: &Path) -> Result<Option<Answered>, String> {
+fn ask_health(state_base: &Path, timeout: Duration) -> Result<Option<Answered>, String> {
     let digest = runtime_digest()?;
-    let deadline = Instant::now() + HEALTH_TIMEOUT;
+    let deadline = Instant::now() + timeout;
     loop {
         let mut refused = false;
         for (_scope, _digest, state) in discover_home_states_prefer(state_base, Some(&digest))? {
@@ -314,18 +315,21 @@ pub(crate) enum Action {
     Watch,
 }
 
-/// Whether reviews are waiting and no worker is left to take one. The stuck
-/// count also covers reviews that run outside the workers, so a resident with
-/// nothing waiting may still have a free worker.
+/// Whether reviews are waiting and no worker is left to take one. The counts
+/// also cover reviews that run outside the workers, so a resident with nothing
+/// waiting may still have a free worker, and one with a review that is not
+/// stuck may still have a working one.
 fn out_of_workers(evaluation: &ResidentLaneV1) -> bool {
-    evaluation.stuck >= evaluation.workers && evaluation.queued > 0
+    evaluation.stuck >= evaluation.workers
+        && evaluation.busy <= evaluation.stuck
+        && evaluation.queued > 0
 }
 
 /// Read what the serving resident reports and, unless only reporting, stop it
 /// when it can no longer do its work.
 pub(crate) fn recover(state_base: &Path, action: Action) -> Result<Recovery, String> {
     let published = !discover_home_states_prefer(state_base, Some(&runtime_digest()?))?.is_empty();
-    let answered = match ask_health(state_base)? {
+    let answered = match ask_health(state_base, HEALTH_TIMEOUT)? {
         Some(answered) => answered,
         None if !published => return Ok(Recovery::left("absent", 0, 0)),
         None => match silent_residents(state_base)? {
@@ -419,5 +423,10 @@ mod tests {
         assert!(out_of_workers(&lane(4, 1)));
         assert!(!out_of_workers(&lane(4, 0)));
         assert!(!out_of_workers(&lane(3, 5)));
+        let one_working = ResidentLaneV1 {
+            busy: 5,
+            ..lane(4, 5)
+        };
+        assert!(!out_of_workers(&one_working));
     }
 }
