@@ -7,7 +7,7 @@
 //! such as `sleep 1; nohup node server.js`. The launch then looked like a
 //! program nobody opened, and the command stopped with no approval to give it.
 
-use std::path::PathBuf;
+use std::path::{Component, Path, PathBuf};
 
 use super::{
     background_moves_shell, command_word, job_separators, moves_shell, sequential_jobs, PathContext,
@@ -130,11 +130,42 @@ impl FolderChange {
             Some(below) => home()?.join(below.strip_prefix('/')?),
             None => PathBuf::from(context.cwd?).join(&self.target),
         };
-        let folder = std::fs::canonicalize(path).ok()?;
+        let folder = std::fs::canonicalize(&path).ok()?;
+        // The shell takes `link/..` back to where the link is, and the file
+        // system to the parent of what it points at.
+        if std::fs::canonicalize(without_dots(&path)).ok()? != folder {
+            return None;
+        }
         folder
             .is_dir()
             .then(|| folder.to_str().map(str::to_owned))?
     }
+}
+
+/// `path` with each `..` taking off the part written before it.
+fn without_dots(path: &Path) -> PathBuf {
+    let mut walked = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir => {
+                walked.pop();
+            }
+            Component::CurDir => {}
+            part => walked.push(part),
+        }
+    }
+    walked
+}
+
+/// Whether `text` names the setting that says where home is, or the one that
+/// moves a relative `cd`. Using `$HOME` leaves it as it was.
+fn may_move_folders(text: &str) -> bool {
+    let bare = text.replace(['\'', '"', '\\'], "");
+    let bare = bare.replace("${HOME}", "").replace("$HOME", "");
+    bare.contains("CDPATH")
+        || bare
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|word| word == "HOME")
 }
 
 /// The folder a step that is only `cd FOLDER` names in plain characters.
@@ -187,7 +218,7 @@ fn may_change_folder(step: &str) -> bool {
 /// too: one behind more than one plain `cd`, and one that climbs out of its
 /// folder with `..`, which those checks open no file through.
 fn strip(text: &str, asks: bool) -> Option<Read> {
-    if text.contains('<') || text.contains("CDPATH") || background_moves_shell(text) {
+    if text.contains('<') || may_move_folders(text) || background_moves_shell(text) {
         return None;
     }
     let list = match job_separators(text)?.1.is_empty() {
@@ -221,10 +252,13 @@ fn strip(text: &str, asks: bool) -> Option<Read> {
                 let target = plain_target(&words).filter(|_| change.is_none() && !conditional);
                 lost |= target.is_none();
                 let before: String = chars.get(from..step.end)?.iter().collect();
-                change = target.map(|target| FolderChange {
-                    target,
-                    ends: read.len() + before.len(),
-                });
+                // A launch before this step still ran in the folder it had.
+                if let Some(target) = target {
+                    change = Some(FolderChange {
+                        target,
+                        ends: read.len() + before.len(),
+                    });
+                }
             }
             continue;
         };
@@ -248,19 +282,20 @@ fn strip(text: &str, asks: bool) -> Option<Read> {
 }
 
 /// Whether `body` starts a shell with anything but a plain script name after
-/// it, as in `bash -c 'eval ls'` or `/bin/sh -l run.sh`.
+/// it, as in `bash -c 'eval ls'` or `/bin/sh -l run.sh`. The checks for a
+/// harmful script open none behind `busybox sh`, so that one counts too.
 fn spells_shell_text(body: &str) -> bool {
     let mut words = body
         .split_whitespace()
         .map(|word| word.replace(['\'', '"', '\\'], ""));
-    let shell = words.next().is_some_and(|word| {
-        let name = word.rsplit('/').next().unwrap_or_default();
-        name.trim_end_matches(".exe").ends_with("sh")
-    });
-    shell
-        && words
-            .next()
-            .is_none_or(|word| word.starts_with(['-', '+', '$', '`']))
+    let program = words.next().unwrap_or_default();
+    let name = program.rsplit('/').next().unwrap_or_default();
+    let name = name.trim_end_matches(".exe");
+    matches!(name, "busybox" | "toybox")
+        || name.ends_with("sh")
+            && words
+                .next()
+                .is_none_or(|word| word.starts_with(['-', '+', '$', '`']))
 }
 
 #[cfg(test)]

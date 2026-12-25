@@ -167,6 +167,8 @@ pub(crate) fn goes_on_after_a_failure(rest: &str) -> bool {
         .strip_prefix("||")
         .map(str::trim_start)
         .and_then(|rest| rest.strip_prefix("exit"))
+        // `exit42` is a program of that name.
+        .filter(|rest| rest.is_empty() || rest.starts_with([' ', '\t', '\n', ';', '&']))
         .map(|rest| rest.trim_start_matches(|c: char| c == ' ' || c.is_ascii_digit()))
         .is_some_and(|rest| rest.starts_with([';', '\n']) || rest.starts_with("&&"));
     !leaves && rest.replace("&&", "").contains([';', '\n', '|', '&'])

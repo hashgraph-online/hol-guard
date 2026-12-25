@@ -63,6 +63,7 @@ fn a_launch_behind_a_folder_change_is_read_only_where_the_folder_is_known() {
         "export CI=1; nohup node a.js &",
         "cd \"$HOME/app\" && nohup node a.js &",
         "ls || true; cd app && nohup node a.js &",
+        "JAVA_HOME=/srv/java; cd ~/app && nohup node a.js &",
     ] {
         assert!(without_launchers(text).is_some(), "{text}");
     }
@@ -88,6 +89,11 @@ fn a_launch_behind_a_folder_change_is_read_only_where_the_folder_is_known() {
         "(cd a && ls); nohup node a.js &",
         "(cd a && nohup node a.js) &",
         "go() { cd a; }; go; nohup node a.js &",
+        "HOME=/srv/other; cd ~/docs && nohup node a.js &",
+        "export HO\"ME\"=/srv/other; cd $HOME/docs && nohup node a.js &",
+        "read HOME; cd ~/docs && nohup node a.js &",
+        "nohup busybox sh a.sh &",
+        "nohup /bin/busybox ash a.sh &",
     ] {
         assert_eq!(without_launchers(text), None, "{text}");
     }
@@ -138,4 +144,37 @@ fn a_launcher_that_cannot_be_read_beside_one_that_can_keeps_the_text() {
     ] {
         assert_eq!(without_launchers(text), None, "{text}");
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_behind_a_link_and_two_dots_is_not_known() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join("project");
+    let elsewhere = home.path().join("elsewhere");
+    for folder in [&project, &elsewhere] {
+        std::fs::create_dir_all(folder.join("docs")).unwrap();
+    }
+    std::fs::create_dir_all(elsewhere.join("deep")).unwrap();
+    std::os::unix::fs::symlink(elsewhere.join("deep"), project.join("link")).unwrap();
+    let context = crate::pretool::PathContext {
+        cwd: project.to_str(),
+        cdpath_unset: true,
+        ..Default::default()
+    };
+    let known = |folder: &str| {
+        super::launches_from_known_folders(&format!("cd {folder} && nohup node a.js &"), context)
+    };
+    assert!(!known("./link/../docs"));
+    assert!(known("./docs/../docs"));
+    assert!(known("./link"));
+}
+
+/// A step after the launch does not make its folder forgotten.
+#[test]
+fn a_later_folder_step_keeps_the_one_the_launch_ran_in() {
+    let read = super::strip("cd docs && nohup node a.js & cd .", true);
+    assert!(read.is_none_or(|read| read.change.is_some_and(|change| change.target == "docs")));
+    let read = super::strip("cd docs && nohup node a.js; cd .", true).unwrap();
+    assert_eq!(read.change.unwrap().target, "docs");
 }
