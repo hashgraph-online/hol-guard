@@ -15,20 +15,45 @@ use std::borrow::Cow;
 /// After a leading `cd` into a literal folder the shell reports that folder,
 /// so the rest of the list is read from there: the `cd` itself stays in the
 /// text. `allowed` still answers for each lookup, in the folder it runs in.
+/// The folder can go away before the shell enters it, and a step that is not
+/// joined to the `cd` by `&&` then runs where the shell already was. Such a
+/// list counts only when `stays` also allows it as a command of its own with
+/// that directory written in.
 pub(in crate::pretool::generic::chain_literals) fn written_in(
     command: &str,
     cwd: &str,
     home: Option<&str>,
     allowed: impl Fn(&str) -> bool,
+    stays: impl Fn(&str) -> bool,
 ) -> Option<String> {
     if let Some((entered, folder)) = leading_cd(command, home) {
         let (before, rest) = command.split_at(entered);
-        let there = |body: &str| allowed(&format!("cd {folder} && {body}"));
-        return project(rest, &folder, there).map(|rest| format!("{before}{rest}"));
+        // `dirname` is given the whole path, so it prints the same anywhere.
+        let there = |body: &str| {
+            (body.starts_with("dirname ") && allowed(body))
+                || allowed(&format!("cd {folder} && {body}"))
+        };
+        let placed = project(rest, &folder, there)?;
+        if outlives_a_failed_cd(before, rest)
+            && !project(rest, cwd, &allowed).is_some_and(|stayed| stays(stayed.trim()))
+        {
+            return None;
+        }
+        return Some(format!("{before}{placed}"));
     }
     keeps_directory(command)
         .then(|| project(command, cwd, allowed))
         .flatten()
+}
+
+/// Whether a step of `rest` can run although the `cd` in `before` failed.
+///
+/// Only `&&` and `|` carry the failure to every later step. A separator that
+/// is quoted counts as well, which only asks for the second proof.
+fn outlives_a_failed_cd(before: &str, rest: &str) -> bool {
+    !before.ends_with("&&")
+        || rest.contains("||")
+        || rest.replace("&&", "").contains([';', '&', '\n'])
 }
 
 /// Whether a lookup of the directory, or of its worktree's root, is a value

@@ -65,6 +65,7 @@ fn a_read_below_a_kept_folder_is_decided_as_the_folder() {
         format!("R={project}; cd \"$R\" && git status --short"),
         format!("cd {project}; R=$(pwd); git -C $R log -1"),
         format!("cd {project} && ls $PWD/src"),
+        format!("cd {project}/src && ls \"$(dirname \"$PWD\")\""),
     ] {
         let action = action(&home, &command);
         assert!(action.starts_with("allow "), "{command}: {action}");
@@ -122,6 +123,29 @@ fn a_kept_folder_that_is_run_changed_or_replaced_keeps_its_stop() {
         format!("cd {project}; export GIT_DIR=$(pwd)/x; git log -1"),
         format!("cd {project}/none; R=$(pwd); git -C $R log -1"),
     ] {
+        let action = action(&home, &command);
+        assert!(!action.starts_with("allow "), "{command}: {action}");
+    }
+}
+
+/// The settings between the `cd` and the read do not hide the folder the
+/// read runs in: its own configuration still decides.
+#[test]
+fn a_setting_after_a_cd_leaves_the_read_judged_in_that_folder() {
+    let (_root, home) = home();
+    let other = home.join("project/vendor");
+    for part in ["objects", "refs"] {
+        std::fs::create_dir_all(other.join(".git").join(part)).unwrap();
+    }
+    std::fs::write(other.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(
+        other.join(".git/config"),
+        "[diff]\n\texternal = ./show.sh\n",
+    )
+    .unwrap();
+    let other = other.to_str().unwrap();
+    for joined in ["; LABEL=a STEP=2;", " && LABEL=a STEP=2;", "; LABEL=a;"] {
+        let command = format!("cd {other}{joined} git diff");
         let action = action(&home, &command);
         assert!(!action.starts_with("allow "), "{command}: {action}");
     }

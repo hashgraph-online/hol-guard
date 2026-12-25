@@ -188,10 +188,16 @@ fn project(
                 && verdict.minimum_action == "sandbox-required"
                 && verdict.reason_code == CONTAINED)
     };
+    // A list judged on its own names its folder through the name it kept.
+    let stays = |list: &str| {
+        let named = substitute_in(list, Some(context), &ReplacementBudget::new());
+        let list = named.as_deref().unwrap_or(list);
+        evaluate(&super::payload_with_command(payload, &command, list)).minimum_action == "allow"
+    };
     let shell_home = context.home_dir.filter(|_| context.shell_home_matches);
     let kept_directory = context
         .cwd
-        .and_then(|cwd| pwd::kept::written_in(&command, cwd, shell_home, produces));
+        .and_then(|cwd| pwd::kept::written_in(&command, cwd, shell_home, produces, stays));
     let placed = kept_directory.as_deref().unwrap_or(&command);
     let opened = inert::listed_files::project_in(placed, context, allowed)
         .or_else(|| unrolled::project(placed, context, allowed));

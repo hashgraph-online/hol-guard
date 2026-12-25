@@ -197,7 +197,7 @@ pub(super) fn shell_local_assignment(segment: &crate::CommandSegmentV1) -> bool 
 /// nothing the bare assignment could not. Every word must be a setting that
 /// rule accepts: `export -f`, `export NAME`, a value that expands and a name
 /// a program reads to choose what it runs all keep the step unproven.
-fn settings_step(segment: &crate::CommandSegmentV1) -> bool {
+pub(super) fn settings_step(segment: &crate::CommandSegmentV1) -> bool {
     let mut words = segment
         .text
         .split([' ', '\t'])
