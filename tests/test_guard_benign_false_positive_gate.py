@@ -582,7 +582,7 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         case = case.for_host(fixture.guard_home)
         with existing_unread_source(case, fixture.cwd(case.cwd)):
             result, approvals = _review(case, fixture, worker)
-    description = _describe(case, result, approvals)
+    description = _describe(case, result, approvals) + f" input={_tool_input(case, fixture)}"
     if case.expect == "not_allow":
         assert case.case_id not in _PENDING_FIX, "negative controls cannot be pending_fix"
         # A warning or notice on an allowed call is still an allow, so check the effective decision.
