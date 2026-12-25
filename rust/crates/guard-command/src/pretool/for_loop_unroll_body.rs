@@ -34,7 +34,18 @@ pub(crate) fn body_items<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, Mode::Substitute)
+    body_items_at(text, name, terminators, 0, &[], Mode::Substitute)
+}
+
+/// [`body_items`] for a loop in a list that already kept a command's output in
+/// each of `kept`, which the body may read as it reads one it kept itself.
+pub(super) fn body_items_after<'a>(
+    text: &'a str,
+    name: &str,
+    terminators: &[&'static str],
+    kept: &[String],
+) -> Option<CommandList<'a>> {
+    body_items_at(text, name, terminators, 0, kept, Mode::Substitute)
 }
 
 /// How a reader treats the references and substitutions in a list.
@@ -58,7 +69,7 @@ pub(crate) fn body_items_keeping_substitutions<'a>(
     text: &'a str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, "", terminators, 0, Mode::KeepSubstitutions)
+    body_items_at(text, "", terminators, 0, &[], Mode::KeepSubstitutions)
 }
 
 /// [`body_items_keeping_substitutions`] for a caller that reads every step of
@@ -68,7 +79,7 @@ pub(crate) fn body_items_keeping_assignments<'a>(
     text: &'a str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, "", terminators, 0, Mode::KeepAssignments)
+    body_items_at(text, "", terminators, 0, &[], Mode::KeepAssignments)
 }
 
 /// [`body_items`] for a caller that writes the marker back as a `$NAME`
@@ -82,7 +93,7 @@ pub(crate) fn body_items_rewriting_references<'a>(
     name: &str,
     terminators: &[&'static str],
 ) -> Option<CommandList<'a>> {
-    body_items_at(text, name, terminators, 0, Mode::Rewrite)
+    body_items_at(text, name, terminators, 0, &[], Mode::Rewrite)
 }
 
 /// How deep a subshell group may nest inside a command list. A group holds a
@@ -98,6 +109,7 @@ fn body_items_at<'a>(
     name: &str,
     terminators: &[&'static str],
     depth: usize,
+    kept: &[String],
     mode: Mode,
 ) -> Option<CommandList<'a>> {
     let chars: Vec<(usize, char)> = text.char_indices().collect();
@@ -114,7 +126,7 @@ fn body_items_at<'a>(
     // follows them.
     let mut open_loops = 0usize;
     // Names an earlier item keeps a command's output in; see [`capture`].
-    let mut captured: Vec<String> = Vec::new();
+    let mut captured: Vec<String> = kept.to_vec();
     // Names an earlier item gave a plain value; see [`literal`].
     let mut values = literal::Values::reading(depth == 0 && mode == Mode::Substitute, name);
     let mut i = 0;
@@ -233,7 +245,7 @@ fn body_items_at<'a>(
                 && rest[1..].starts_with([' ', '\t', '\n']) =>
             {
                 let (inner, _, after) =
-                    body_items_at(&text[byte + 1..], name, &["}"], depth + 1, mode)?;
+                    body_items_at(&text[byte + 1..], name, &["}"], depth + 1, kept, mode)?;
                 if inner.is_empty()
                     || !inner.iter().all(|(list_item, _)| {
                         stages_are_plain(list_item)
@@ -267,7 +279,7 @@ fn body_items_at<'a>(
             // a command list, so it keeps its review.
             '(' if command_position && depth < MAX_GROUP_DEPTH && !rest.starts_with("((") => {
                 let (inner, _, after) =
-                    body_items_at(&text[byte + 1..], name, &[")"], depth + 1, mode)?;
+                    body_items_at(&text[byte + 1..], name, &[")"], depth + 1, kept, mode)?;
                 if inner.is_empty()
                     || !inner
                         .iter()

@@ -8,6 +8,38 @@ use crate::shell_structure::ShellCommandSubstitution;
 mod label;
 pub(super) use label::{printed_text, stored_by_joined_option};
 
+/// Whether `word`, spelled with its quotes, holds a parenthesis the shell
+/// reads as its own: the `()` of a function, the `(` of an array or a
+/// subshell. One inside quotes or behind a backslash is text, as in the
+/// filter of `gh api x --jq '(.a)'`. A `$'…'` word ends by rules of its own
+/// and a word whose quote never closes is not one this can read, so a
+/// parenthesis in either counts.
+pub(super) fn bare_paren(word: &str) -> bool {
+    if !word.contains(['(', ')']) {
+        return false;
+    }
+    if word.contains("$'") {
+        return true;
+    }
+    let (mut single, mut double, mut escaped) = (false, false, false);
+    for character in word.chars() {
+        if escaped {
+            escaped = false;
+        } else if single {
+            single = character != '\'';
+        } else {
+            match character {
+                '\\' => escaped = true,
+                '\'' if !double => single = true,
+                '"' => double = !double,
+                '(' | ')' if !double => return true,
+                _ => {}
+            }
+        }
+    }
+    single || double || escaped
+}
+
 /// Whether the expansion at `start` begins a word of its own after a
 /// `printf` whose earlier words are all complete literals, so the value is
 /// never part of the format. A quote still open before it

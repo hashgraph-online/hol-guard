@@ -73,8 +73,11 @@ fn a_gated_loop_holding_an_inner_loop_keeps_its_review() {
         "until test -d $d; do sleep 1; done",
     ] {
         let command = format!("for d in a b; do {body}; done; ls");
-        assert_eq!(unroll_in_list(&command, None, true), None, "{command}");
-        assert!(unroll_in_list(&command, None, false).is_some(), "{command}");
+        assert_eq!(unroll_in_list(&command, None, true, &[]), None, "{command}");
+        assert!(
+            unroll_in_list(&command, None, false, &[]).is_some(),
+            "{command}"
+        );
     }
 }
 
@@ -83,7 +86,7 @@ fn a_gated_loop_holding_an_inner_loop_keeps_its_review() {
 #[test]
 fn a_gated_loop_with_a_later_pass_changing_state_keeps_its_review() {
     let command = "for f in echo cd; do ${f:-x} safe; done";
-    assert_eq!(unroll_in_list(command, None, true), None, "{command}");
+    assert_eq!(unroll_in_list(command, None, true, &[]), None, "{command}");
 }
 
 /// The shell reads on past a line that ends in `&&` or `||`.

@@ -575,6 +575,7 @@
       "src/pretool/contained_wrapper_plan.rs",
       "src/pretool/contained_written_script.rs",
       "src/pretool/control_flow_chain.rs",
+      "src/pretool/control_flow_chain_kept.rs",
       "src/pretool/control_flow_chain_loop.rs",
       "src/pretool/control_flow_flatten.rs",
       "src/pretool/control_flow_flatten_loop.rs",
