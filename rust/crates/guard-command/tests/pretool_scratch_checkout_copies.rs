@@ -172,11 +172,15 @@ fn scratch_checkout_copies_keep_source_and_destination_screens() {
         format!("mkdir -p src/out && mv {app}/README.md src/out/"),
         format!("mkdir -p src/out && ln -s {app}/README.md src/out/readme"),
         format!("mkdir -p src/out && rm -rf {app}"),
-        // Workspace-to-workspace copies in a plain chain are unchanged.
-        "cp src/index.ts src/e.ts && echo done".to_owned(),
+        // A copy between workspace files beside a step that does more than
+        // print. `pretool_file_steps_beside_reads.rs` covers the printing ones.
+        "cp src/index.ts src/e.ts && rm -rf src".to_owned(),
+        "cp src/index.ts src/e.ts && git add -A".to_owned(),
     ] {
         assert!(!permitted(&fixture, &command), "{command}");
     }
+    let printed = "cp src/index.ts src/e.ts && echo done";
+    assert!(permitted(&fixture, printed), "{printed}");
 }
 
 /// `cp saved/src/*.ts dir/` is the explicit list the shell expands it to, so
