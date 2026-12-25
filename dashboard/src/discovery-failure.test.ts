@@ -5,6 +5,7 @@ import {
   CONFIGURED_CONNECTIONS_FALLBACK,
   DiscoveryFailure,
   discoveryFailureMessage,
+  guidanceForButton,
 } from "./discovery-failure";
 import { LocalCliApiError } from "./local-cli-api";
 import { waitForDiscoveryJob } from "./discovery-job-wait";
@@ -105,5 +106,11 @@ for (const [error, code, guidance] of [
   const unknown = new LocalCliApiError("surprise_code", "Raw daemon text that names no next step.");
   assert.equal(discoveryFailureMessage(unknown, CONFIGURED_CONNECTIONS_FALLBACK), CONFIGURED_CONNECTIONS_FALLBACK);
 }
+
+// A connector's own page has a "Refresh inventory" button, so its guidance names that one.
+assert.equal(
+  guidanceForButton("Choose Check for connectors again; if that keeps failing, restart Guard.", "Refresh inventory"),
+  "Choose Refresh inventory again; if that keeps failing, restart Guard.",
+);
 
 console.log("discovery-failure ok");

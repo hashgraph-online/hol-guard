@@ -20,7 +20,7 @@ import {
 } from "./fixtures/protection-fixtures";
 import { EMPTY_CATALOG_FILTERS } from "./model/catalog-filters";
 import { groupProtectionModules, protectionCategoryIdForExtension } from "./model/protection-categories";
-import { deriveProtectionStatus } from "./model/protection-presentation";
+import { deriveProtectionStatus, repairNoticeCovers } from "./model/protection-presentation";
 import { CustomExtensionsSection } from "./custom-extensions-section";
 import type { LocalCliItem } from "../local-cli-api";
 import { LocalCliDetail } from "./local-clis-panel";
@@ -195,6 +195,9 @@ for (const card of [errorCard, notFoundCard]) {
 
 const hero = renderToStaticMarkup(createElement(ProtectionStatusHero, { status: deriveProtectionStatus(PROTECTION_AUTHORITY_FIXTURES.protected) }));
 assert.match(hero, /Local protection/);
+// The repair notice says these two; every other state keeps its status row.
+for (const status of ["needs-repair", "limited"] as const) assert.equal(repairNoticeCovers(status), true);
+for (const status of ["protected", "finish-setup", "lockdown", "unavailable"] as const) assert.equal(repairNoticeCovers(status), false);
 assert.match(hero, /Protected/);
 assert.match(hero, /No action required/);
 assert.doesNotMatch(hero, /revision|catalog digest|authority/);

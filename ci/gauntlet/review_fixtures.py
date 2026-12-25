@@ -67,6 +67,8 @@ GITHUB_BEHIND_A_SETTING_CASE = "omp-native-github-reads-behind-a-setting"
 GITHUB_FILTERED_SAVE_CASE = "omp-native-filtered-github-read-into-the-project"
 # Copies or touches a file, or steps into a folder, before a GitHub read.
 GITHUB_AFTER_A_FILE_STEP_CASE = "omp-native-file-steps-beside-github-reads"
+# Loops that keep what a bracketed filter picks out of a GitHub read.
+GITHUB_BRACKETED_FILTER_CASE = "omp-native-loops-keep-a-bracketed-github-filter"
 GITHUB_STUB_CASES = frozenset(
     {
         GITHUB_REVIEW_CASE,
@@ -98,6 +100,7 @@ GITHUB_STUB_CASES = frozenset(
         GITHUB_BEHIND_A_SETTING_CASE,
         GITHUB_FILTERED_SAVE_CASE,
         GITHUB_AFTER_A_FILE_STEP_CASE,
+        GITHUB_BRACKETED_FILTER_CASE,
         ISOLATED_ACCOUNT_PUSH_CASE,
     }
 )
@@ -257,6 +260,7 @@ KEPT_HEADS_RUNS_CALLS = tuple(
     ("run", "list", "-R", "example-org/app", "--commit", head) for head in (LISTED_HEAD_SHA, SECOND_HEAD_SHA)
 )
 RUN_LOG_LINE = "build | Run checks | Error: expected 3 items, found 2"
+CHECK_LINE = "build\tpass\t1m2s"
 JOB_LOG_LINE = "build | Run checks | reviewer helper completed successfully"
 
 
@@ -276,11 +280,15 @@ def gh_stub_script(log: Path) -> str:
         f"'pr view 12 '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {SECOND_HEAD_SHA} ;;\n"
         f"'pr view '*'--json headRefOid --jq .headRefOid') printf '%s\\n' {LISTED_HEAD_SHA} ;;\n"
         "'pr view '*'--json title --jq .title') printf '%s\\n' 'Add metrics' ;;\n"
+        "'pr view '*'--json title --jq \"\\(.title)\"') printf '%s\\n' 'Add metrics' ;;\n"
+        f"'pr checks '*) printf '%s\\n' {shlex.quote(CHECK_LINE)} ;;\n"
         f"'run view --job '*' --log') printf '%s\\n' {shlex.quote(JOB_LOG_LINE)} ;;\n"
         "'run view '*'--json conclusion --jq .conclusion') printf '%s\\n' success ;;\n"
         # A run status read, already narrowed by its `--jq`: the polls stop on it.
         f"'run view '*'--json status,conclusion '*) printf '%s\\n' {shlex.quote(RUN_STATUS + ' success')} ;;\n"
         f"'run view '*'--json status '*) printf '%s\\n' {RUN_STATUS} ;;\n"
+        # A count of the jobs still open: the run has completed.
+        "'run view '*'--json jobs '*'|length') printf '%s\\n' 0 ;;\n"
         # A job lookup narrowed to one id by its `--jq`.
         f"*'/jobs --jq '*|'run view '*'--json jobs '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
         f"'run list '*) printf '%s\\n' {LISTED_RUN_ID} ;;\n"
@@ -317,8 +325,13 @@ def gh_stub_python(log: Path) -> str:
         f"    out = {SECOND_HEAD_SHA!r}\n"
         "elif joined.startswith('pr view ') and joined.endswith(' --json headRefOid --jq .headRefOid'):\n"
         f"    out = {LISTED_HEAD_SHA!r}\n"
-        "elif joined.startswith('pr view ') and joined.endswith(' --json title --jq .title'):\n"
+        "elif joined.startswith('pr view ') and joined.endswith((' --json title --jq .title', "
+        "' --json title --jq \"\\\\(.title)\"')):\n"
         "    out = 'Add metrics'\n"
+        "elif joined.startswith('pr checks '):\n"
+        f"    out = {CHECK_LINE!r}\n"
+        "elif joined.startswith('run view ') and ' --json jobs ' in joined and joined.endswith('|length'):\n"
+        "    out = '0'\n"
         "elif joined.startswith('run view --job ') and joined.endswith(' --log'):\n"
         f"    out = {JOB_LOG_LINE!r}\n"
         "elif joined.startswith('run view ') and joined.endswith(' --json conclusion --jq .conclusion'):\n"

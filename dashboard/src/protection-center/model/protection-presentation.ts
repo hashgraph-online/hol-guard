@@ -18,6 +18,11 @@ export type ProtectionStatusView = {
   primaryActionLabel: string | null;
 };
 
+/** The repair notice above the list already says this, so the status row would only repeat it. */
+export function repairNoticeCovers(status: ProtectionStatusView["status"]): boolean {
+  return status === "needs-repair" || status === "limited";
+}
+
 export function deriveProtectionStatus(effective: EffectiveExtensionControls): ProtectionStatusView {
   if (effective.global_lockdown) {
     return {

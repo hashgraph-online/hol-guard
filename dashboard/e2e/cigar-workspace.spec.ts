@@ -102,7 +102,7 @@ test("CIGAR saves with the existing approval proof, starts explicitly, and keeps
   expect(saves[0].body.settings.context_assistance.enabled).toBe(true);
 });
 
-test("a Codex summary size Guard wrote shows a Remove button that takes it out after approval", async ({ page }) => {
+test("shorter Codex chats turn off after approval and can be turned on again", async ({ page }) => {
   await fixture(page, true, true);
   const lean: Call[] = [];
   let state = { state: "on", limit: 30000 };
@@ -121,20 +121,20 @@ test("a Codex summary size Guard wrote shows a Remove button that takes it out a
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(state) });
   });
   await page.goto("/cigar?guardDaemon=http://127.0.0.1:4175&section=runtime");
-  const section = page.getByText("Codex summary size", { exact: true });
+  const section = page.getByText("Shorter Codex chats", { exact: true });
   await expect(section).toBeVisible();
-  await expect(page.getByText(/once they pass 30,000 tokens/)).toBeVisible();
-  await expect(page.getByText("can raise your bill", { exact: false })).toBeVisible();
-  // The page never offers to set a size, only to remove one.
-  await expect(page.getByRole("switch", { name: /summary|lean/i })).toHaveCount(0);
-  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText(/^On\. Codex sums up the older turns once a chat passes 30,000 tokens\./)).toBeVisible();
+  // What the user gives up is stated next to the button.
+  await expect(page.getByText("Codex knows the older turns only from that summary", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Turn off", exact: true }).click();
   const proof = page.getByRole("dialog");
   await expect(proof).toBeVisible();
-  await expect(proof.getByText("Approve removing the Codex summary size")).toBeVisible();
+  await expect(proof.getByText("Approve turning off shorter Codex chats")).toBeVisible();
   await proof.getByLabel("Approval password").fill("lean-remove-proof");
-  await proof.getByRole("button", { name: "Remove", exact: true }).click();
+  await proof.getByRole("button", { name: "Turn off", exact: true }).click();
   await expect(proof).toHaveCount(0);
-  await expect(section).toHaveCount(0);
+  await expect(page.getByText(/^Off\. Turn it on to have Codex sum up the older turns/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Turn on", exact: true })).toBeVisible();
   const posts = lean.filter((call) => call.method === "POST");
   expect(posts).toHaveLength(1);
   expect(posts[0].body).toEqual({ enabled: false, approval_password: "lean-remove-proof" });

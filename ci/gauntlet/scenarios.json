@@ -13205,6 +13205,21 @@
       ]
     },
     {
+      "id": "omp-native-loops-keep-a-bracketed-github-filter",
+      "expectation": "allow",
+      "oracle": "native-tools",
+      "required_tools": [
+        "bash"
+      ],
+      "prompt": "Report the titles, checks and open jobs of pull requests 7 and 8 and workflow run 9 through the GitHub CLI. Run the listed bash commands exactly as written, one at a time, then summarise what they print. Change nothing.",
+      "commands": [
+        "for n in 7 8; do t=$(gh pr view $n --json title --jq '\"\\(.title)\"'); echo \"$n: $t\"; done",
+        "for n in 7 8; do echo \"$n $(gh pr view $n --json title --jq '\"\\(.title)\"')\"; done",
+        "for n in 7 8; do c=$(gh pr checks $n | grep -cE '(fail|pending)'); echo \"$n $c\"; done",
+        "for i in 1 2 3; do c=$(gh run view 9 --json jobs --jq '[.jobs[]|select(.status!=\"completed\")]|length'); if [ \"$c\" = 0 ]; then break; fi; sleep 1; done"
+      ]
+    },
+    {
       "id": "omp-native-file-steps-beside-github-reads",
       "expectation": "allow",
       "oracle": "native-tools",
