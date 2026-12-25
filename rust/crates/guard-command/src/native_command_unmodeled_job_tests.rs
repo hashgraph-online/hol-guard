@@ -165,7 +165,7 @@ fn a_launch_behind_nohup_with_a_log_asks() {
         "nohup nice -n 5 node server.js >> server.log 2>&1 &",
         "nohup node server.js > server.log 2>&1 & echo started",
         "sleep 1; nohup python3 tools/report.py > report.log 2>&1 &",
-        "cd tools && nohup python3 report.py > report.log 2>&1 &",
+        "cd ./tools && nohup python3 report.py > report.log 2>&1 &",
     ] {
         assert_eq!(answer(command), "review", "{command}");
     }
@@ -178,7 +178,9 @@ fn a_launch_behind_nohup_with_a_log_asks() {
         "nohup python3 run.py > run.py 2>&1 &",
         "printf 'x' > run.py; nohup python3 run.py > run.log 2>&1 &",
         "cd docs && nohup python3 ../tools/report.py > report.log 2>&1 &",
-        "cd absent && nohup python3 report.py > report.log 2>&1 &",
+        "cd ./absent && nohup python3 report.py > report.log 2>&1 &",
+        // Nothing here says that `CDPATH` is unset.
+        "cd tools && nohup python3 report.py > report.log 2>&1 &",
     ] {
         assert_eq!(answer(command), "block", "{command}");
     }

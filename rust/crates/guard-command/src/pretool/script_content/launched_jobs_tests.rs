@@ -81,6 +81,41 @@ fn a_launch_behind_a_folder_change_is_read_only_where_the_folder_is_known() {
     }
 }
 
+/// An inherited `CDPATH` or another home folder moves the `cd`, and neither
+/// shows in the text.
+#[test]
+fn a_folder_the_environment_could_move_needs_a_known_environment() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(home.path().join("project/docs")).unwrap();
+    let project = home.path().join("project");
+    let known = |folder: &str, shell_home_matches: bool, cdpath_unset: bool| {
+        super::launches_from_known_folders(
+            &format!("cd {folder} && nohup node a.js &"),
+            crate::pretool::PathContext {
+                cwd: project.to_str(),
+                home_dir: home.path().to_str(),
+                shell_home_matches,
+                cdpath_unset,
+                ..Default::default()
+            },
+        )
+    };
+    let absolute = project.join("docs");
+    let absolute = absolute.to_str().unwrap();
+    for folder in ["docs", "./docs", "~/project", "$HOME/project", absolute] {
+        assert!(known(folder, true, true), "{folder}");
+    }
+    assert!(!known("docs", true, false));
+    assert!(known("docs", false, true));
+    for folder in ["~/project", "$HOME/project", "~"] {
+        assert!(!known(folder, false, true), "{folder}");
+        assert!(known(folder, true, false), "{folder}");
+    }
+    for folder in ["./docs", absolute] {
+        assert!(known(folder, false, false), "{folder}");
+    }
+}
+
 /// `timeout --odd 5 node b.js` is a launch too, only not one read here.
 #[test]
 fn a_launcher_that_cannot_be_read_beside_one_that_can_keeps_the_text() {

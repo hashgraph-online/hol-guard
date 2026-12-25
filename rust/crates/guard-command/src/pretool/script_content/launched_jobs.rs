@@ -78,7 +78,7 @@ pub(in crate::pretool) fn behind_launchers(
 pub(super) fn launches_from_known_folders(text: &str, context: PathContext<'_>) -> bool {
     strip(text, true).is_some_and(|read| {
         read.change
-            .is_none_or(|change| change.folder(context).is_some())
+            .is_none_or(|change| change.is_certain(context) && change.folder(context).is_some())
     })
 }
 
@@ -109,6 +109,18 @@ struct FolderChange {
 }
 
 impl FolderChange {
+    /// Whether the shell's own surroundings leave the folder as read here. The
+    /// shell may have another home folder than the one Guard knows, and a
+    /// `CDPATH` it inherited sends a relative `cd` elsewhere. Looking for a
+    /// harmful script does not wait for this; taking a refusal away does.
+    fn is_certain(&self, context: PathContext<'_>) -> bool {
+        match self.target.split('/').next() {
+            Some("~") => context.shell_home_matches,
+            Some("" | "." | "..") => true,
+            _ => context.cdpath_unset,
+        }
+    }
+
     /// The folder the step enters, when it is there.
     fn folder(&self, context: PathContext<'_>) -> Option<String> {
         let home = || context.home_dir.map(PathBuf::from);
