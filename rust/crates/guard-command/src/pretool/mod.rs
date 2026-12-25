@@ -280,6 +280,7 @@ mod helm_usage;
 pub(crate) mod help_probes;
 mod heredoc_page_dump;
 mod home_program_metadata;
+mod home_script_spelling;
 mod hook_neutering;
 mod host_facts;
 mod installed_program_path;
