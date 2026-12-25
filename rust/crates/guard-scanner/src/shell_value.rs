@@ -122,18 +122,25 @@ fn inert_command(command: &str) -> bool {
     let Some(words) = words(command) else {
         return false;
     };
-    let prints = words
-        .iter()
-        .any(|(word, _)| PRINTERS.contains(&word.rsplit('/').next().unwrap_or(word)));
+    let is_printer = |word: &str| PRINTERS.contains(&word.rsplit('/').next().unwrap_or(word));
+    let mut prints = false;
     words.iter().all(|(word, quoted)| {
         let filter = word.contains(PATTERN_MARKS);
-        let variable = word.starts_with('$') || word.contains("/$");
         if *quoted && word.contains(' ') && !filter && !word.contains('$') {
             return false;
         }
-        if prints && !variable && !filter && !word.starts_with('-') && word.len() > 6 {
+        if word.is_empty() && !quoted {
+            prints = false;
+            return true;
+        }
+        // A printer inside a quoted word is not followed any further.
+        if word.contains("$(") && word.split([' ', '(']).any(is_printer) {
             return false;
         }
+        if prints && !word.starts_with('-') && !prints_no_text(word) {
+            return false;
+        }
+        prints = prints || is_printer(word);
         word.split(|c: char| {
             c.is_whitespace() || PATTERN_MARKS.contains(&c) || "(){}]$;&'\"".contains(c)
         })
@@ -141,8 +148,34 @@ fn inert_command(command: &str) -> bool {
     })
 }
 
-/// The words of a command, each with whether any of it was quoted. A nested
-/// substitution inside a quote is read as part of its word.
+/// Whether what a printer is handed is a variable, a format or a short mark. A
+/// pass phrase stays one with a `%` or a `*` beside it.
+fn prints_no_text(word: &str) -> bool {
+    let mut letters = 0;
+    let mut characters = word.chars().peekable();
+    while let Some(character) = characters.next() {
+        match character {
+            '%' | '\\' => {
+                characters.next();
+            }
+            '$' => {
+                characters.next_if_eq(&'{');
+                while characters
+                    .next_if(|c| c.is_ascii_alphanumeric() || *c == '_')
+                    .is_some()
+                {}
+            }
+            _ if character.is_ascii_alphanumeric() => letters += 1,
+            _ if !character.is_ascii() => return false,
+            _ => {}
+        }
+    }
+    letters <= 6
+}
+
+/// The words of a command, each with whether any of it was quoted, and an empty
+/// word where one command ends. A nested substitution inside a quote is read as
+/// part of its word.
 fn words(command: &str) -> Option<Vec<(String, bool)>> {
     let mut words = Vec::new();
     let (mut word, mut quoted, mut quote) = (String::new(), false, None);
@@ -159,6 +192,9 @@ fn words(command: &str) -> Option<Vec<(String, bool)>> {
                     words.push((std::mem::take(&mut word), quoted));
                 }
                 quoted = false;
+                if "|;&()".contains(character) {
+                    words.push((String::new(), false));
+                }
             }
             None => word.push(character),
         }
@@ -194,6 +230,7 @@ fn inert_expansion(expansion: &str) -> bool {
     edit.starts_with(['/', '#', '%'])
         && edit.len() <= 16
         && edit.bytes().filter(u8::is_ascii_digit).count() <= 2
+        && edit.bytes().filter(u8::is_ascii_alphanumeric).count() <= 6
 }
 
 /// `$token gh api …`: a bare variable named for a credential in front of the

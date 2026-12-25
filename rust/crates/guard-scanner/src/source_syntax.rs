@@ -80,6 +80,11 @@ pub(crate) fn is_source_name(
         && is_reference(assigned.trim_start(), false)
 }
 
+/// Words that join a sentence, which a pass phrase of picked words has not.
+const JOINS: [&str; 12] = [
+    "is", "are", "was", "so", "and", "that", "which", "because", "for", "in", "of", "to",
+];
+
 /// `The folder name is a secret: the user's own note says so`: prose that calls
 /// something a secret and goes on to say why. An answer that names its value
 /// (`the password: …`) has no article in front of a sentence.
@@ -96,6 +101,10 @@ fn is_sentence(key: &str, before: &str, sentence: &str) -> bool {
         && ["a", "not", "no"].contains(&lead)
         && opens
         && sentence.split(' ').count() >= 5
+        && sentence
+            .split(' ')
+            .skip(1)
+            .any(|word| JOINS.contains(&word))
         && sentence.split(' ').all(plain)
 }
 

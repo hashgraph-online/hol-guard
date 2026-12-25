@@ -123,6 +123,40 @@ fn is_type(typed: &str) -> bool {
         }
 }
 
+/// Whether a pattern spells out fixed text: three plain words in a row, or a
+/// long word that mixes letters and digits. `PASSWORD = re.compile(r"(?i)…")`
+/// around a pass phrase still holds that pass phrase.
+fn spells_a_phrase(pattern: &str) -> bool {
+    let mut run = 0;
+    let mut rest = pattern;
+    while !rest.is_empty() {
+        let end = rest
+            .find(|c: char| !c.is_ascii_alphanumeric())
+            .unwrap_or(rest.len());
+        let (word, after) = rest.split_at(end);
+        let digits = word.bytes().any(|byte| byte.is_ascii_digit());
+        let letters = word.bytes().filter(u8::is_ascii_alphabetic).count();
+        if digits && letters >= 4 && word.len() >= 8 {
+            return true;
+        }
+        run = if letters >= 3 { run + 1 } else { 0 };
+        if run >= 3 {
+            return true;
+        }
+        let mut characters = after.chars();
+        let joined = matches!(characters.next(), Some(' ' | '-' | '_' | '.'))
+            && characters
+                .clone()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric());
+        if !joined {
+            run = 0;
+        }
+        rest = characters.as_str();
+    }
+    false
+}
+
 /// A regular expression, raw or handed to its compiler, or one written bare
 /// after the name it looks for (`token=[A-Za-z0-9]+`).
 fn is_pattern(assigned: &str, spaced: bool) -> bool {
@@ -146,9 +180,10 @@ fn is_pattern(assigned: &str, spaced: bool) -> bool {
             .then_some(assigned),
     };
     pattern.is_some_and(|pattern| {
-        pattern
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .all(|word| !generated(word.as_bytes()) && word.len() < 24)
+        !spells_a_phrase(pattern)
+            && pattern
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .all(|word| !generated(word.as_bytes()) && word.len() < 24)
     })
 }
 

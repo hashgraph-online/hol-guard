@@ -61,6 +61,8 @@ fn values_beside_types_and_patterns_are_still_credentials() {
         "if password == \"winter-harbour-29\" {".to_owned(),
         format!("TOKEN = re.compile(r\"{live}\")"),
         format!("TOKEN = re.compile(r\"(?i){live}\")"),
+        "PASSWORD = re.compile(r\"(?i)winter harbour lantern field\")".to_owned(),
+        "PASSWORD = re.compile(r\"(?i)harbour77lantern\")".to_owned(),
         format!("TOKEN = r\"{live}\""),
         format!("token=[a-z{live}"),
         "PASSWORD = r\"winterharbour\"".to_owned(),
