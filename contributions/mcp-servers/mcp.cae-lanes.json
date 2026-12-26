@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.cae-lanes",
+  "version": "1.0.0",
+  "name": "cae-lanes",
+  "description": "Local finite element workflows over stdio. plate_cmd builds a CalculiX study command for a plate with a hole without running it. plate_check reads local solver outputs to recompute stress concentration and check mesh convergence. When enabled, review result access and unlisted tools. Command generation keeps the host policy.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.amano-tooko",
+    "displayName": "Amano-Tooko",
+    "url": "https://github.com/Amano-Tooko"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#0F766E"
+  },
+  "homepage": "https://github.com/Amano-Tooko/cae-lanes",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "cae-lanes-mcp"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "local-file-write",
+    "local-command-execution"
+  ],
+  "tools": [
+    {
+      "name": "plate_cmd",
+      "state": "inherit"
+    },
+    {
+      "name": "plate_check",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/Amano-Tooko/cae-lanes/blob/main/docs/MCP-CLIENTS.md",
+    "https://github.com/Amano-Tooko/cae-lanes/tree/main/examples/plate_hole",
+    "https://github.com/Amano-Tooko/cae-lanes/blob/main/cae_lanes/mcp_server.py"
+  ],
+  "saferAlternatives": [
+    "Inspect the command returned by plate_cmd and choose a fresh output directory before running the solver separately.",
+    "Limit plate_check to the intended study directory and any approved comparison directory. Solver data can be sensitive.",
+    "Have the workflow require a successful plate_check for the same study and a JSON report with passed set to true before publishing results. Guard's call review does not validate solver output."
+  ]
+}
