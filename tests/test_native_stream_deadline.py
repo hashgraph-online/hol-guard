@@ -416,8 +416,12 @@ def test_timeout_code_survives_a_diagnostic_read_that_asks_the_resident(tmp_path
 
     monkeypatch.setattr(client, "_read_managed_diagnostics", read_through_the_resident)
     monkeypatch.setenv("HOL_GUARD_NATIVE_DIAGNOSTIC", "1")
-    client._record_phase_failure("native_client_timed_out", "response_wait")
-    assert pools.native_resident_client_failure_code() == "native_client_timed_out"
+    failure_token = pool_module._LAST_FAILURE_CODE.set(None)
+    try:
+        client._record_phase_failure("native_client_timed_out", "response_wait")
+        assert pools.native_resident_client_failure_code() == "native_client_timed_out"
+    finally:
+        pool_module._LAST_FAILURE_CODE.reset(failure_token)
 
 
 @pytest.mark.parametrize("count", [0, 10000])

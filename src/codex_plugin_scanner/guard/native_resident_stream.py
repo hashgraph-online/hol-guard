@@ -141,9 +141,9 @@ class _PersistentNativeClient:
                         for line in source.splitlines()[-64:]:
                             if _NATIVE_DIAGNOSTIC_LINE.fullmatch(line):
                                 logger.warning("%s", line.decode("ascii"))
-            # On Windows that read can ask the resident too, which clears the code
-            # the caller decides its retry on.
-            self._record_failure(code)
+                    # On Windows that read can ask the resident too, which clears the
+                    # code the caller decides its retry on.
+                    self._record_failure(code)
 
     def _read_diagnostic_tail(self) -> bytes:
         lines, lock = self._diagnostic_lines, self._diagnostic_lock
