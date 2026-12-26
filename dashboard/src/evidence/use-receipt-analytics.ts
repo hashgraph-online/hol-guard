@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GuardReceiptAnalytics } from "../guard-types";
 import { fetchReceiptAnalytics } from "../guard-api";
+import { useGuardReturnCount } from "../guard-away-context";
+import { keepLoading } from "../use-panel-load";
 
 const ANALYTICS_CACHE_TTL_MS = 60_000;
 
@@ -20,16 +22,16 @@ export async function loadReceiptAnalyticsCached(force = false): Promise<GuardRe
     return analyticsInflight;
   }
 
-  analyticsInflight = fetchReceiptAnalytics()
+  const request = fetchReceiptAnalytics()
     .then((data) => {
       analyticsCache = { data, expiresAt: Date.now() + ANALYTICS_CACHE_TTL_MS };
       return data;
     })
     .finally(() => {
-      analyticsInflight = null;
+      if (analyticsInflight === request) analyticsInflight = null;
     });
-
-  return analyticsInflight;
+  analyticsInflight = request;
+  return request;
 }
 
 export function invalidateReceiptAnalyticsCache(): void {
@@ -47,32 +49,30 @@ export function useReceiptAnalytics(enabled: boolean): ReceiptAnalyticsState {
   const [state, setState] = useState<ReceiptAnalyticsState>(() =>
     enabled ? { kind: "loading" } : { kind: "idle" },
   );
+  const guardReturns = useGuardReturnCount();
+  const readReturns = useRef(guardReturns);
 
   useEffect(() => {
     if (!enabled) {
       setState({ kind: "idle" });
       return;
     }
-    let cancelled = false;
-    setState({ kind: "loading" });
-    loadReceiptAnalyticsCached()
-      .then((data) => {
-        if (!cancelled) {
-          setState({ kind: "ready", data });
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setState({
-            kind: "error",
-            message: error instanceof Error ? error.message : "Unable to load analytics.",
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled]);
+    setState((current) => (current.kind === "ready" ? current : { kind: "loading" }));
+    // A repeated read must not join one that hung, and one after an outage must not reuse the answer from before.
+    let force = readReturns.current !== guardReturns;
+    readReturns.current = guardReturns;
+    return keepLoading({
+      load: () => {
+        const request = loadReceiptAnalyticsCached(force);
+        force = true;
+        return request;
+      },
+      onLoaded: (data) => setState({ kind: "ready", data }),
+      onFailing: (reason) => {
+        if (reason !== null) setState((current) => (current.kind === "ready" ? current : { kind: "error", message: reason }));
+      },
+    });
+  }, [enabled, guardReturns]);
 
   return state;
 }

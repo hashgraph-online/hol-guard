@@ -1195,6 +1195,7 @@ export function App() {
       onRetryDetail={() => setDetailRefreshKey((key) => key + 1)}
       onRepair={handleRepair}
       onGuardReconnected={handleRetry}
+      guardReturns={guardReturns}
       onReconnectSession={handleReconnectSession}
       onRefreshRuntime={refreshHubRuntime}
       onClearEvidence={handleClearEvidence}
@@ -1242,7 +1243,7 @@ export function App() {
             {browserConnect ? (
               <BrowserConnectPage key={browserConnectPath(browserConnect)} target={browserConnect} onNavigate={navigate} />
             ) : (
-              <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} guardReturns={guardReturns} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
+              <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
             )}
           </Suspense>
         </ErrorBoundary>

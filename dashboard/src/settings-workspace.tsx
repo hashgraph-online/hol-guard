@@ -607,7 +607,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
 
   useEffect(() => {
     return keepLoading({
-      load: () => fetchSettings(),
+      load: (signal) => fetchSettings({ signal }),
       onLoaded: (payload) => {
           // A read after an outage must not take away what somebody is editing.
           if (editingRef.current) return;
@@ -631,7 +631,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
 
   useEffect(() => {
     return keepLoading({
-      load: () => fetchRuntimeSnapshot(),
+      load: (signal) => fetchRuntimeSnapshot({}, { signal }),
       onLoaded: setPerfSnapshot,
       onFailing: () => {},
     });

@@ -8,7 +8,7 @@ import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
-import { GuardAwayNotice } from "./guard-away-notice";
+import { GuardAwayNotice, inboxShowsRecoveryCard } from "./guard-away-notice";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import type { BulkGateCredentials } from "./approval-gate-utils";
@@ -114,6 +114,8 @@ type LayoutProps = {
   onClearEvidence?: () => void;
   onRetryResume?: () => void;
   onGuardReconnected?: () => void;
+  /** Changes each time Guard comes back after an outage. */
+  guardReturns?: number;
   onReconnectSession?: () => Promise<void> | void;
   onRefreshRuntime?: () => Promise<void> | void;
 };
@@ -155,8 +157,7 @@ function renderInboxContent(props: LayoutProps): ReactNode {
     />
   );
   if (props.requests.kind === "error") return connectionError(props.requests.message);
-  // An empty queue says nothing on its own while Guard's status cannot be read.
-  if (props.runtime.kind === "error" && props.requests.items.length === 0 && props.activeRequestId === null) {
+  if (props.runtime.kind === "error" && inboxShowsRecoveryCard(props)) {
     return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
@@ -410,6 +411,8 @@ export function ApprovalCenterLayout(props: LayoutProps) {
               <GuardAwayNotice
                 view={props.view}
                 runtime={props.runtime}
+                inbox={props}
+                guardReturns={props.guardReturns}
                 onReconnectSession={props.onReconnectSession}
                 onRefreshRuntime={props.onRefreshRuntime}
               >

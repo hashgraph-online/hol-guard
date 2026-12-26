@@ -6,3 +6,10 @@ export const GuardAwayContext = createContext(false);
 export function useGuardAwayNoticeShown(): boolean {
   return useContext(GuardAwayContext);
 }
+
+export const GuardReturnsContext = createContext(0);
+
+/** Changes each time Guard comes back, so a page can read again what it showed before the outage. */
+export function useGuardReturnCount(): number {
+  return useContext(GuardReturnsContext);
+}

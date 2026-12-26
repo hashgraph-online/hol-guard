@@ -317,11 +317,8 @@ def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str
 
         status = package_shim_dashboard_status(context)
         installed = status.get("installed_managers")
-        managers = (
-            tuple(str(item) for item in installed if isinstance(item, str) and item.strip())
-            if isinstance(installed, list)
-            else ()
-        )
+        names = installed if isinstance(installed, list) else []
+        managers = tuple(item for item in names if isinstance(item, str) and item.strip())
         found: dict[str, object] = {"step": "package_shims", "managers": list(managers)}
         found["manager_states"] = _states(status)
         found["shell_profile_configured"] = status.get("shell_profile_configured") is True

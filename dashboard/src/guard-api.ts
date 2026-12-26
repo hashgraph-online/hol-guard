@@ -101,6 +101,7 @@ import { normalizeApprovalExtensionCoverage } from "./approval-extension-coverag
 import { normalizeApprovalExtensionRecommendation } from "./approval-extension-recommendation";
 import { normalizeRuntimeUpgradeAdvice } from "./runtime-upgrade-advice";
 import { observeDashboardBuild } from "./dashboard-build";
+import { withDeadline } from "./use-automatic-retry";
 import {
   decisionRefusedSession,
   decisionSessionCandidates,
@@ -244,6 +245,30 @@ async function readJson<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
     throw new Error(await requestErrorMessage(response, `Request failed with ${response.status}`));
   }
   return (await response.json()) as T;
+}
+
+/** Longer than a busy Guard needs for these reads, so only one that hangs runs into it. */
+export const STATE_READ_LIMIT_MS = 20_000;
+
+/**
+ * A read that ends even when Guard takes the request and never answers. The
+ * dashboard polls one read at a time, so a hung one would stop it for good.
+ */
+export async function readJsonInTime<T>(
+  input: RequestInfo,
+  init: Pick<RequestInit, "signal"> = {},
+  limitMs = STATE_READ_LIMIT_MS,
+): Promise<T> {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (init.signal?.aborted) cancel();
+  init.signal?.addEventListener("abort", cancel);
+  try {
+    return await withDeadline(readJson<T>(input, { signal: request.signal }), limitMs);
+  } finally {
+    init.signal?.removeEventListener("abort", cancel);
+    request.abort();
+  }
 }
 
 export class GuardOperationTimeoutError extends Error {
@@ -2343,7 +2368,7 @@ export async function fetchInboxState(input: { activeRequestId?: string } = {}):
     return { snapshot, items: snapshot.items };
   }
   const [snapshotPayload, items] = await Promise.all([
-    readJson<RuntimeSnapshotPayload>(
+    readJsonInTime<RuntimeSnapshotPayload>(
       queuePath("/v1/runtime", runtimeSnapshotSearchParams({ ...input, includeItems: false, includeReceipts: false })),
     ),
     fetchAllPendingRequests(),
@@ -2369,12 +2394,13 @@ export async function fetchApprovalPage(input: GuardApprovalPageFilters = {}): P
       status: input.status ?? "pending"
     };
   }
-  const payload = await readJson<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
+  const payload = await readJsonInTime<ApprovalRequestListPayload>(queuePath("/v1/requests", queueSearchParams(input)));
   return normalizeApprovalPage(payload, input.status ?? "pending");
 }
 
 export async function fetchRuntimeSnapshot(
   input: { includeItems?: boolean; includeReceipts?: boolean } = {},
+  init: Pick<RequestInit, "signal"> = {},
 ): Promise<GuardRuntimeSnapshot> {
   if (isGuardDemoMode()) {
     return buildDemoRuntimeSnapshot();
@@ -2382,7 +2408,7 @@ export async function fetchRuntimeSnapshot(
   const params = runtimeSnapshotSearchParams(input);
   const query = params.toString();
   const path = query.length > 0 ? `/v1/runtime?${query}` : "/v1/runtime";
-  const snapshot = await readJson<RuntimeSnapshotPayload>(path);
+  const snapshot = await readJsonInTime<RuntimeSnapshotPayload>(path, init);
   return normalizeRuntimeSnapshot(snapshot);
 }
 

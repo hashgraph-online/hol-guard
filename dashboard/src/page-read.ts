@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 
+import { useGuardReturnCount } from "./guard-away-context";
+import { retryDelaySeconds, withDeadline } from "./use-automatic-retry";
+
 /** A read that has not answered by now may be hung, so the next retry starts another one. */
 export const PAGE_READ_LIMIT_MS = 20_000;
 
@@ -17,18 +20,19 @@ export function createPageRead<T>(
 ) {
   let started = 0;
   let oldestWanted = 0;
-  let underWay: { startedAt: number; done: Promise<void> } | null = null;
+  let underWay: { startedAt: number; done: Promise<boolean> } | null = null;
 
-  const start = (): Promise<void> => {
+  const start = (): Promise<boolean> => {
     started += 1;
     const turn = started;
-    const settle = (answer: PageAnswer<T>) => {
+    const settle = (answer: PageAnswer<T>): boolean => {
       if (underWay === entry) underWay = null;
-      if (turn < oldestWanted) return;
+      if (turn < oldestWanted) return false;
       // An older read that failed says nothing about the newer one still under way.
-      if ("error" in answer && turn < started) return;
+      if ("error" in answer && turn < started) return false;
       oldestWanted = turn;
       onAnswer(answer);
+      return "value" in answer;
     };
     const entry = {
       startedAt: now(),
@@ -39,13 +43,13 @@ export function createPageRead<T>(
   };
 
   return {
-    /** Reads what is true now, after a change: answers to earlier reads no longer count. */
-    fresh(): Promise<void> {
+    /** Reads what is true now, after a change: answers to earlier reads no longer count. Tells whether it was read. */
+    fresh(): Promise<boolean> {
       oldestWanted = started + 1;
       return start();
     },
     /** Reads again after a failure. Settles once that read has been answered. */
-    again(): Promise<void> {
+    again(): Promise<boolean> {
       return underWay !== null && now() - underWay.startedAt < PAGE_READ_LIMIT_MS ? underWay.done : start();
     },
     /** The page moved on; nothing that still arrives belongs to it. */
@@ -55,12 +59,36 @@ export function createPageRead<T>(
   };
 }
 
-/** Reads when the page opens and whenever `read` changes. `onStart` runs before each of those reads. */
+/** Runs `read` until it says it was answered. The returned stop ends that. */
+export function readUntilAnswered(
+  read: () => Promise<boolean>,
+  wait: (task: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
+): () => void {
+  let stopped = false;
+  let failed = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = async () => {
+    const answered = await withDeadline(read(), PAGE_READ_LIMIT_MS).catch(() => false);
+    if (stopped || answered) return;
+    timer = wait(() => void run(), retryDelaySeconds(failed) * 1000);
+    failed += 1;
+  };
+  void run();
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
+}
+
+/**
+ * Reads when the page opens, whenever `read` changes, and after Guard was away.
+ * `onStart` runs before each read except the last kind, which keeps the page as it is.
+ */
 export function usePageRead<T>(
   read: () => Promise<T>,
   onStart: () => void,
   onAnswer: (answer: PageAnswer<T>) => void,
-): { fresh: () => Promise<void>; again: () => Promise<void> } {
+): { fresh: () => Promise<boolean>; again: () => Promise<boolean> } {
   const handlers = useRef({ onStart, onAnswer });
   handlers.current = { onStart, onAnswer };
   const current = useRef<ReturnType<typeof createPageRead<T>> | null>(null);
@@ -71,8 +99,15 @@ export function usePageRead<T>(
     void pageRead.fresh();
     return () => pageRead.close();
   }, [read]);
+  const guardReturns = useGuardReturnCount();
+  const seenReturns = useRef(guardReturns);
+  useEffect(() => {
+    if (seenReturns.current === guardReturns) return undefined;
+    seenReturns.current = guardReturns;
+    return readUntilAnswered(() => current.current?.fresh() ?? Promise.resolve(true));
+  }, [guardReturns]);
   return useMemo(() => ({
-    fresh: () => current.current?.fresh() ?? Promise.resolve(),
-    again: () => current.current?.again() ?? Promise.resolve(),
+    fresh: () => current.current?.fresh() ?? Promise.resolve(false),
+    again: () => current.current?.again() ?? Promise.resolve(false),
   }), []);
 }

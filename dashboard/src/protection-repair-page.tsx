@@ -8,7 +8,7 @@ import {
 } from "./extension-controls-api";
 import { protectionCenterLoadError } from "./protection-center/copy/protection-copy";
 import { ExtensionsLoadError } from "./protection-center/protection-workspace-states";
-import { PAGE_READ_LIMIT_MS } from "./page-read";
+import { PAGE_READ_LIMIT_MS, readUntilAnswered } from "./page-read";
 import { createAnswerOrder, withDeadline } from "./use-automatic-retry";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
@@ -97,31 +97,61 @@ export function ProtectionRepairPage(props: {
 
   const answerOrderRef = useRef(createAnswerOrder());
 
+  // What was read before an outage stays unconfirmed until a read that began after it has answered.
+  const guardAway = props.guardAway === true;
+  const [unconfirmed, setUnconfirmed] = useState(guardAway);
+  const awayRef = useRef(guardAway);
+  const outagesRef = useRef(0);
+  useEffect(() => {
+    awayRef.current = guardAway;
+    if (!guardAway) return;
+    outagesRef.current += 1;
+    setUnconfirmed(true);
+  }, [guardAway]);
+
+  // Read by answers that arrive later, which must not close an approval somebody is typing.
+  const proofOpenRef = useRef(proofOpen);
+  proofOpenRef.current = proofOpen;
+  const unconfirmedRef = useRef(unconfirmed);
+  unconfirmedRef.current = unconfirmed;
+
   // What is on screen stays there during a retry, so the page never flashes back to loading.
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
     const mayShow = answerOrderRef.current.begin();
+    const outages = outagesRef.current;
+    const readsNow = () => !awayRef.current && outages === outagesRef.current;
     try {
       const [effective, gate] = await withDeadline(Promise.all([
         fetchEffectiveExtensionControls(),
         fetchResolvedApprovalGate(),
       ]), PAGE_READ_LIMIT_MS);
-      if (!mayShow()) return;
+      if (!mayShow() || !readsNow()) return false;
+      setUnconfirmed(false);
+      if (!REPAIRABLE_HEALTH.has(effective.health)) setProofOpen(false);
       setPage({
         kind: "ready",
         health: effective.health,
         gateReady: Boolean(gate?.configured && gate.enabled),
         approvalGate: gate,
       });
+      return true;
     } catch (caught) {
-      if (!mayShow()) return;
+      if (!mayShow()) return false;
       const message = caught instanceof Error ? caught.message : "";
-      setPage((current) => (current.kind === "ready" ? current : { kind: "error", message }));
+      // The error card reads again on its own, so an old state is never left without another try.
+      const oldStateHolds = proofOpenRef.current || (readsNow() && !unconfirmedRef.current);
+      setPage((current) => (current.kind === "ready" && oldStateHolds ? current : { kind: "error", message }));
+      return false;
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load, props.refreshKey]);
+
+  // The error card retries by itself. A page kept for an open approval has no card, so it does so here.
+  const keepsChecking = page.kind === "ready" && unconfirmed && !guardAway;
+  useEffect(() => (keepsChecking ? readUntilAnswered(load) : undefined), [keepsChecking, load]);
 
   const confirmRepair = useCallback(async (credentials: {
     approval_password?: string;
@@ -138,6 +168,7 @@ export function ProtectionRepairPage(props: {
       // A load that started before this result would bring the old state back.
       answerOrderRef.current.begin()();
       setProofOpen(false);
+      setUnconfirmed(false);
       setPage({
         kind: "ready",
         health: "protected",
@@ -151,14 +182,14 @@ export function ProtectionRepairPage(props: {
     }
   }, [page]);
 
-  // A repair somebody is approving keeps its dialog; everything else waits for the notice above.
-  const unknownNow = props.guardAway === true && !proofOpen && !busy;
-  if (page.kind === "loading" || unknownNow) {
+  // A repair somebody is approving keeps its dialog, which then waits as well.
+  const unknownNow = (guardAway || unconfirmed) && !proofOpen && !busy;
+  if (page.kind === "loading" || (unknownNow && page.kind === "ready") || guardAway && page.kind === "error") {
     return (
-      <section className="mx-auto w-full max-w-prose pt-6" aria-busy={!unknownNow} aria-labelledby="protection-repair-heading">
+      <section className="mx-auto w-full max-w-prose pt-6" aria-busy={!guardAway} aria-labelledby="protection-repair-heading">
         <h1 id="protection-repair-heading" className="text-2xl font-semibold text-brand-dark">Repair protection</h1>
         <p className="mt-3 text-base leading-7 text-brand-dark/80">
-          {unknownNow ? "Guard checks your trusted settings as soon as it answers." : "Checking protection status."}
+          {guardAway ? "Guard checks your trusted settings as soon as it answers." : "Checking protection status."}
         </p>
       </section>
     );
@@ -212,6 +243,7 @@ export function ProtectionRepairPage(props: {
           requireFreshTotp={page.approvalGate?.totp_enabled === true}
           busy={busy}
           busyLabel="Repairing…"
+          waitingFor={guardAway || unconfirmed ? "Guard is not answering. You can go on here as soon as it is back." : null}
           error={error}
           onCancel={() => { if (!busy) setProofOpen(false); }}
           onConfirm={(credentials) => { void confirmRepair(credentials); }}

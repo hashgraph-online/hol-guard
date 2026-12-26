@@ -155,6 +155,9 @@ const PAGES_UNDER_THE_NOTICE = [
   ["Vault", "/vault"],
   ["About", "/about"],
   ["Releases", "/releases"],
+  ["Swarm", "/swarm"],
+  ["Browser protection", "/extensions/browser"],
+  ["Providers", "/extensions/integrations"],
 ] as const;
 
 for (const [name, path] of PAGES_UNDER_THE_NOTICE) {
@@ -170,7 +173,7 @@ for (const [name, path] of PAGES_UNDER_THE_NOTICE) {
     await expect(notice.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByTestId("service-recovery-panel")).toHaveCount(1);
     await expect(notice.getByRole("button")).toHaveCount(0);
-    await expect(page.getByText(/Failed to fetch|Settings are unavailable/)).toHaveCount(0);
+    await expect(page.getByText(/Failed to fetch|Settings are unavailable|Reconnect$/)).toHaveCount(0);
   });
 }
 
@@ -281,4 +284,67 @@ test("the warning that CIGAR may still be on outlives an outage", async ({ page 
   away = false;
   await expect(page.getByTestId("service-recovery-panel")).toHaveCount(0, { timeout: 35_000 });
   await expect(warning).toBeVisible({ timeout: 15_000 });
+});
+
+test("a Guard that takes requests and never answers is noticed like one that is gone", async ({ page }) => {
+  test.setTimeout(90_000);
+  let hung = false;
+  await routeGuard(page, () => false);
+  await page.route("**/v1/**", async (route) => {
+    // Neither answered nor refused, as with a frozen process.
+    if (!hung) await route.fallback();
+  });
+  await page.goto(`/settings?${DAEMON}`);
+  await expect(page.getByPlaceholder(/search/i).first()).toBeVisible({ timeout: 20_000 });
+  hung = true;
+  await expect(page.getByTestId("guard-away-notice")).toBeVisible({ timeout: 50_000 });
+  hung = false;
+  await expect(page.getByTestId("guard-away-notice")).toHaveCount(0, { timeout: 45_000 });
+});
+
+test("Repair protection keeps an open approval through an outage, cannot send it, and checks until it knows", async ({ page }) => {
+  test.setTimeout(120_000);
+  let away = false;
+  let failuresAfterReturn = 2;
+  let returned = false;
+  await routeGuard(page, () => away);
+  await page.route(/\/v1\/settings/, (route) => (away ? route.abort() : route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({
+      ...defaultSettingsPayload,
+      settings: {
+        ...defaultSettingsPayload.settings,
+        approval_gate: {
+          enabled: true, configured: true, fail_closed: false, cooldown_seconds: 0, totp_enabled: false,
+          strict_all_actions: false, password_method: "password", locked_until: null, cooldown_expires_at: null,
+          grant_expires_at: null,
+        },
+      },
+    }),
+  })));
+  await page.route(/\/v1\/extension-controls\/effective/, (route) => {
+    if (away) return route.abort();
+    if (returned && failuresAfterReturn > 0) {
+      failuresAfterReturn -= 1;
+      return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+    }
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...effective(), health: "tampered" }) });
+  });
+  await page.goto(`/protection/repair?${DAEMON}`);
+  await page.getByRole("button", { name: "Repair protection" }).click({ timeout: 20_000 });
+  const dialog = page.getByRole("dialog");
+  const password = dialog.getByLabel(/password/i).first();
+  const send = dialog.getByRole("button", { name: "Repair protection" });
+  await password.fill("typed-before-outage");
+  await expect(send).toBeEnabled();
+
+  away = true;
+  await expect(dialog.getByText("Guard is not answering.", { exact: false })).toBeVisible({ timeout: 45_000 });
+  await expect(send).toBeDisabled();
+
+  returned = true;
+  away = false;
+  await expect(send).toBeEnabled({ timeout: 45_000 });
+  await expect(password).toHaveValue("typed-before-outage");
+  expect(failuresAfterReturn).toBe(0);
 });
