@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Prepare a throwaway Linux runner for scripts/browser_live_fill.py: a certificate for the two
+# fixture hosts that the machine's Chrome trusts, and an open system keychain.
+#
+# Usage: browser_fill_machine.sh FOLDER
+#   FOLDER/shop.pem holds the key and the certificate when it is done.
+set -euo pipefail
+
+folder=${1:?name a folder for the certificate}
+if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
+  echo "this changes which certificates the machine's Chrome trusts; run it on a throwaway runner only" >&2
+  exit 2
+fi
+
+sudo apt-get install --yes --no-install-recommends dbus gnome-keyring openssl
+umask 077
+mkdir -p "$folder"
+
+names=$(python3 scripts/browser_live_session.py --hosts | awk '{printf "%sDNS:%s", sep, $2; sep=","}')
+openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=Synthetic fixture authority" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign" \
+  -keyout "$folder/authority.key" -out "$folder/authority.crt" 2> /dev/null
+openssl req -newkey rsa:2048 -nodes -subj "/CN=Synthetic fixture shop" \
+  -keyout "$folder/shop.key" -out "$folder/shop.csr" 2> /dev/null
+printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' "$names" > "$folder/shop.ext"
+openssl x509 -req -days 2 -in "$folder/shop.csr" -extfile "$folder/shop.ext" \
+  -CA "$folder/authority.crt" -CAkey "$folder/authority.key" -CAcreateserial -out "$folder/shop.crt" 2> /dev/null
+cat "$folder/shop.key" "$folder/shop.crt" > "$folder/shop.pem"
+# The authority can sign for any host, so its key does not outlive this step.
+rm "$folder/authority.key"
+
+# A machine policy, because the lane gives every browser a home of its own.
+sudo mkdir -p /etc/opt/chrome/policies/managed
+openssl x509 -in "$folder/authority.crt" -outform DER | base64 -w0 \
+  | python3 -c 'import json, sys; print(json.dumps({"CACertificates": [sys.stdin.read()]}))' \
+  | sudo tee /etc/opt/chrome/policies/managed/browser-live-fill.json > /dev/null
+sudo chmod 0644 /etc/opt/chrome/policies/managed/browser-live-fill.json
+
+runtime=/run/user/$(id -u)
+sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" "$runtime"
+if [[ ! -S "$runtime/bus" ]]; then
+  dbus-daemon --session --address="unix:path=$runtime/bus" --fork --nopidfile
+fi
+export XDG_RUNTIME_DIR=$runtime DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus
+printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+# A fresh keyring for this runner, opened with a throwaway word.
+printf 'synthetic' | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+gdbus wait --session --timeout 20 org.freedesktop.secrets

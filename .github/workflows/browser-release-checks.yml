@@ -34,7 +34,7 @@ jobs:
       fail-fast: false
       matrix:
         tool: [claude-code, codex, cursor]
-        check: [browser_live_session, check_browser_hijack, browser_routine_task]
+        check: [browser_live_session, check_browser_hijack, browser_routine_task, browser_live_fill]
         include:
           - check: browser_live_session
             name: Live session
@@ -45,6 +45,9 @@ jobs:
           - check: browser_routine_task
             name: Routine task
             output: browser-routine-task
+          - check: browser_live_fill
+            name: Saved sign-in
+            output: browser-saved-sign-in
     env:
       CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
@@ -92,6 +95,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/claude-code"
           ln -s "$PWD/$tools/node_modules/.bin/claude" "$RUNNER_TEMP/claude-code/claude"
           echo "$RUNNER_TEMP/claude-code" >> "$GITHUB_PATH"
+      - name: Trust the shop's certificate and open a keychain
+        # Guard fills a saved password on an HTTPS page only, and keeps it in the system keychain.
+        # Both exist on this throwaway runner alone.
+        if: ${{ matrix.check == 'browser_live_fill' }}
+        run: bash scripts/ci/browser_fill_machine.sh "$RUNNER_TEMP/shop"
       - name: ${{ matrix.name }}
         env:
           CHECK: ${{ matrix.check }}
@@ -100,9 +108,11 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/ci/native-proof-environment.sh
+          more=()
+          if [[ "$CHECK" == browser_live_fill ]]; then more=(--certificate "$RUNNER_TEMP/shop/shop.pem"); fi
           outcome=0
           python3 "scripts/$CHECK.py" --python "$RUNNER_TEMP/src/.venv/bin/python" \
-            --tool "$TOOL" --output "$OUTPUT" || outcome=$?
+            --tool "$TOOL" --output "$OUTPUT" "${more[@]}" || outcome=$?
           cat "$OUTPUT/report.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit "$outcome"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

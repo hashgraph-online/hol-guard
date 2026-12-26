@@ -76,6 +76,23 @@ takes any card with the shipped settings. With the setting that asks before ever
 each new site may take one card, for the first step there, and the allowed site none. The limits are the same
 for Claude Code, Codex and Cursor.
 
+## Saved sign-in
+
+```bash
+python3 scripts/browser_live_fill.py --python <venv>/bin/python --certificate shop.pem --output saved-sign-in
+```
+
+The person saves a password for the fixture shop and the agent signs in with its name. The first session saves
+it so that Guard asks once: the first fill must raise one card, the second none, and the same name on another
+site must be refused. The second session does the live session's job with a password saved at a terminal, where
+the person lets agents sign in. Every step of that job must go through with no card. Nothing the agent is told
+may hold the password.
+
+Guard fills a saved password on an HTTPS page only. The check needs a certificate for both fixture hosts that
+the machine's Chrome trusts, and an open system keychain. `scripts/ci/browser_fill_machine.sh` sets up both and
+refuses to run outside a CI runner. Use a throwaway machine, because the certificate authority is trusted for
+every site.
+
 ## Card ceiling
 
 The live session and the routine task also hold each job to the number of cards it raised when it was last
