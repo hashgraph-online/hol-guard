@@ -1060,14 +1060,14 @@ async function managedAgents(signal) {
   ];
   return { sessions, guidance, localApps, canStart: tools.length > 0 };
 }
-function useAgentPicker(active, refresh, setName, setError, failure) {
+function useAgentPicker(active, preferExisting, refresh, setName, setError, failure) {
   const id = reactExports.useId();
-  const [owned, setOwned] = reactExports.useState();
+  const [owned, setOwned] = reactExports.useState(preferExisting ? "" : void 0);
   const [page, setPage] = reactExports.useState();
   const [offset, setOffset] = reactExports.useState(0);
   const [lookupFailed, setLookupFailed] = reactExports.useState(false);
   const [away, setAway] = reactExports.useState(false);
-  const firstLookup = reactExports.useRef(false);
+  const firstLookup = reactExports.useRef(preferExisting);
   const lookingUp = active && owned !== void 0 && !away;
   reactExports.useEffect(() => {
     if (!lookingUp) {
@@ -1120,7 +1120,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
   const ambiguous = ambiguousLabels(page?.agents.map((a) => registeredName(a.name)) ?? []);
   const picker = /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { className: "grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-1 font-medium", children: "Is this agent already registered?" }),
+      /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { className: "mb-1 font-medium", children: "Which agent should people see?" }),
       [true, false].map((existing) => /* @__PURE__ */ jsxRuntimeExports.jsxs("label", { className: "flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "input",
@@ -1141,7 +1141,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
         ),
         /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: existing ? "Link an existing agent" : "Register a new agent" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs", children: existing ? "Free · Choose from Guard Cloud" : "Review the price before paying" })
+          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "block text-xs", children: existing ? "Free · Use a name from Guard Cloud" : "Review the price before paying" })
         ] })
       ] }, String(existing)))
     ] }),
@@ -1161,7 +1161,7 @@ function useAgentPicker(active, refresh, setName, setError, failure) {
           ] }, uaid))
         ] })
       ] }),
-      page && !page.agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent." }),
+      page && !page.agents.length && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: offset || page.more ? "No available agents on this page." : "No registered agents found in this account. Check your account or choose Register a new agent to see the price." }),
       page && [offset > 0 && -registryPageSize, page.more && registryPageSize].map((step) => step && /* @__PURE__ */ jsxRuntimeExports.jsx(
         ActionButton,
         {
@@ -1465,8 +1465,10 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const agents = device ? [device, ...sessions ?? []] : sessions ?? [];
   const selected = agents.find((a) => a.ref === (agent || device?.ref));
   const networkLabel = networkLabels(networks);
+  const localPicker = selection && isDeviceRef(ref);
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
+    provisioned !== false && (!localPicker || cloudOpen || initialAgent !== void 0) && !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
+    !!device && !!(localPicker || continueMessaging),
     refresh,
     setName,
     setError,
@@ -1807,7 +1809,6 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     if (saved || locked) return "Check saved registration";
     return "Refresh agents";
   }
-  const localPicker = selection && isDeviceRef(ref);
   const showCloud = !localPicker || cloudOpen || initialAgent !== void 0 || saved || locked || parked || connected || error;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
     starting && onNavigate && /* @__PURE__ */ jsxRuntimeExports.jsx(reactExports.Suspense, { fallback: /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Opening local task…" }), children: /* @__PURE__ */ jsxRuntimeExports.jsx(LocalTask, { onNavigate, close: () => setStarting(false), started: (ref2) => {
@@ -1920,30 +1921,25 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
                   quote.billing.workspace_suffix
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-                  fee,
-                  " ",
-                  fee === 1 ? "credit" : "credits",
-                  " · ",
-                  link ? "Preview" : "Quote",
+                  link ? "Free · Preview" : `${fee} ${fee === 1 ? "credit" : "credits"} · Quote`,
                   " expires ",
                   /* @__PURE__ */ jsxRuntimeExports.jsx("time", { dateTime: quote.expires_at, children: new Date(quote.expires_at).toLocaleString() })
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-                  link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish",
+                  link ? "Guard will verify ownership and connect" : "Broker will publish",
                   " “",
-                  name.trim(),
-                  "” with provider “",
-                  selected.provider,
-                  "”. Task text, local paths and run history stay on this device."
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: name.trim() }),
+                  "”",
+                  link ? " for messaging. No credits will be spent." : ` with provider “${selected.provider}”.`,
+                  " Task text, local paths and run history stay on this device."
                 ] }),
                 choice && /* @__PURE__ */ jsxRuntimeExports.jsxs("details", { children: [
                   /* @__PURE__ */ jsxRuntimeExports.jsx("summary", { children: "Registration details" }),
-                  choice.uaid
-                ] }),
-                link && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
-                  "Guard will connect ",
-                  selected === device ? "this device" : "this session",
-                  " to the relay using your existing identity. No credits will be spent."
+                  "Broker receives the name and provider “",
+                  selected.provider,
+                  "” for ",
+                  /* @__PURE__ */ jsxRuntimeExports.jsx("bdi", { children: choice.uaid }),
+                  "."
                 ] }),
                 /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
                   "Joining ",

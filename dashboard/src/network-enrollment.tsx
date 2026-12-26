@@ -80,8 +80,11 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const agents = device ? [device, ...sessions ?? []] : sessions ?? [];
   const selected = agents.find(a => a.ref === (agent || device?.ref));
   const networkLabel = networkLabels(networks);
+  const localPicker = selection && isDeviceRef(ref);
   const { picker, owned, setOwned, choice } = useAgentPicker(
-    !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn, refresh, setName, setError, failure);
+    provisioned !== false && (!localPicker || cloudOpen || initialAgent !== undefined) &&
+      !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
+    !!device && !!(localPicker || continueMessaging), refresh, setName, setError, failure);
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
@@ -416,7 +419,6 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     if (saved || locked) return "Check saved registration";
     return "Refresh agents";
   }
-  const localPicker = selection && isDeviceRef(ref);
   const showCloud = !localPicker || cloudOpen || initialAgent !== undefined || saved || locked || parked || connected || error;
   return <>
     {starting && onNavigate && <Suspense fallback={<p role="status">Opening local task…</p>}>
@@ -476,10 +478,9 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
         {quote && selected && destination && <div role="status" className="space-y-1 break-words rounded-lg bg-slate-50 p-3">
           <p className="break-all">{selected === device ? "Connecting" : "Local session:"} <bdi>{selected.label}</bdi></p>
           <p><strong>{link ? "" : "Bill "}Guard Cloud account …{quote.billing.account_suffix}</strong> · Workspace …{quote.billing.workspace_suffix}</p>
-          <p>{fee} {fee === 1 ? "credit" : "credits"} · {link ? "Preview" : "Quote"} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
-          <p>{link ? "Broker will verify ownership of the selected agent and receive" : "Broker will publish"} “{name.trim()}” with provider “{selected.provider}”. Task text, local paths and run history stay on this device.</p>
-          {choice && <details><summary>Registration details</summary>{choice.uaid}</details>}
-          {link && <p>Guard will connect {selected === device ? "this device" : "this session"} to the relay using your existing identity. No credits will be spent.</p>}
+          <p>{link ? "Free · Preview" : `${fee} ${fee === 1 ? "credit" : "credits"} · Quote`} expires <time dateTime={quote.expires_at}>{new Date(quote.expires_at).toLocaleString()}</time></p>
+          <p>{link ? "Guard will verify ownership and connect" : "Broker will publish"} “<bdi>{name.trim()}</bdi>”{link ? " for messaging. No credits will be spent." : ` with provider “${selected.provider}”.`} Task text, local paths and run history stay on this device.</p>
+          {choice && <details><summary>Registration details</summary>Broker receives the name and provider “{selected.provider}” for <bdi>{choice.uaid}</bdi>.</details>}
           <p>Joining {networkLabel(destination)} requires a separate confirmation. The agent’s provider may see messages you send to that agent.</p>
         </div>}
       </>}

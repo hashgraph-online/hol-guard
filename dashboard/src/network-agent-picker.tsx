@@ -37,15 +37,15 @@ export async function managedAgents(signal?: AbortSignal) {
   return { sessions, guidance, localApps, canStart: tools.length > 0 };
 }
 
-export function useAgentPicker(active: boolean, refresh: number, setName: (value: string) => void,
+export function useAgentPicker(active: boolean, preferExisting: boolean, refresh: number, setName: (value: string) => void,
   setError: React.Dispatch<React.SetStateAction<string>>, failure: (error: unknown) => void) {
   const id = useId();
-  const [owned, setOwned] = useState<string>();
+  const [owned, setOwned] = useState<string | undefined>(preferExisting ? "" : undefined);
   const [page, setPage] = useState<OwnedPage>();
   const [offset, setOffset] = useState(0);
   const [lookupFailed, setLookupFailed] = useState(false);
   const [away, setAway] = useState(false);
-  const firstLookup = useRef(false);
+  const firstLookup = useRef(preferExisting);
   const lookingUp = active && owned !== undefined && !away;
   useEffect(() => {
     if (!lookingUp) {
@@ -99,7 +99,7 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
   const ambiguous = ambiguousLabels(page?.agents.map(a => registeredName(a.name)) ?? []);
   const picker = <>
     <fieldset className="grid min-w-0 gap-2 sm:col-span-2 sm:grid-cols-2">
-      <legend className="mb-1 font-medium">Is this agent already registered?</legend>
+      <legend className="mb-1 font-medium">Which agent should people see?</legend>
       {[true, false].map(existing => <label key={String(existing)} className="flex cursor-pointer items-start gap-2 rounded-xl border p-3 has-[:checked]:border-brand-dark has-[:checked]:bg-slate-50">
         <input type="radio" name={id} className="mt-1" checked={existing === (owned !== undefined)}
           onChange={() => {
@@ -107,7 +107,7 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
             setOwned(existing ? "" : undefined); setPage(undefined); setName(""); setOffset(0); setError("");
           }} />
         <span><strong>{existing ? "Link an existing agent" : "Register a new agent"}</strong>
-          <span className="block text-xs">{existing ? "Free · Choose from Guard Cloud" : "Review the price before paying"}</span></span>
+          <span className="block text-xs">{existing ? "Free · Use a name from Guard Cloud" : "Review the price before paying"}</span></span>
       </label>)}
     </fieldset>
     {owned !== undefined && <div className="min-w-0 space-y-2 sm:col-span-2">
@@ -123,7 +123,7 @@ export function useAgentPicker(active: boolean, refresh: number, setName: (value
             {registeredName(name)}{(!name?.trim() || ambiguous(registeredName(name))) && " · " + (offset + index + 1) + " · …" + uaid.slice(-8)}
           </option>)}
         </select></label>}
-      {page && !page.agents.length && <p role="status">{offset || page.more ? "No available agents on this page." : "No registered agents found. Check your Guard Cloud account or choose Register a new agent."}</p>}
+      {page && !page.agents.length && <p role="status">{offset || page.more ? "No available agents on this page." : "No registered agents found in this account. Check your account or choose Register a new agent to see the price."}</p>}
       {page && [offset > 0 && -registryPageSize, page.more && registryPageSize].map(step => step && <ActionButton key={step} type="button" variant="quiet"
         onClick={() => { setPage(undefined); setOwned(""); setName(""); setOffset(offset + step); }}>{step < 0 ? "Previous agents" : "More agents"}</ActionButton>)}
     </div>}
