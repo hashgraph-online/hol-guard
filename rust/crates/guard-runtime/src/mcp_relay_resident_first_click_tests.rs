@@ -19,6 +19,7 @@ fn marked(relay: &FirstClick, tool: &str, arguments: Value, page: &str) -> bool 
     let mut request = json!({});
     let message = call(tool, arguments);
     relay.note(
+        Some("@playwright/mcp"),
         message["params"].as_object().unwrap(),
         Some(page),
         &mut request,
@@ -29,6 +30,30 @@ fn marked(relay: &FirstClick, tool: &str, arguments: Value, page: &str) -> bool 
 fn click(relay: &FirstClick, reference: &str) -> bool {
     let arguments = json!({"element": "a control", "ref": reference});
     marked(relay, "browser_click", arguments, SHOP)
+}
+
+#[test]
+fn a_browser_guard_did_not_start_has_no_ordinary_step() {
+    let mut request = json!({});
+    let message = call("browser_click", json!({"ref": "e1"}));
+    let params = message["params"].as_object().unwrap();
+    shown().note(None, params, Some(SHOP), &mut request);
+    assert_eq!(request, json!({}));
+}
+
+#[test]
+fn a_button_has_the_words_the_open_page_gave_it() {
+    let relay = shown();
+    let message = call("click", json!({"uid": "e2", "element": "Sign in"}));
+    let params = message["params"].as_object().unwrap();
+    assert_eq!(relay.button(params, Some(SHOP)), Some("Find"));
+    assert_eq!(
+        relay.button(params, Some("https://other.example.org/")),
+        None
+    );
+    let unseen = call("click", json!({"uid": "e99"}));
+    let params = unseen["params"].as_object().unwrap();
+    assert_eq!(relay.button(params, Some(SHOP)), None);
 }
 
 #[test]

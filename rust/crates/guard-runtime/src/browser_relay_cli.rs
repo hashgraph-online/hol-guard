@@ -223,7 +223,7 @@ pub(crate) fn connection_decider(
         decider = decider.page_loads(PageLoads::new(
             package,
             Box::new(listed_tools),
-            Box::new(move || ready_authority(&driver.args, &driver.launch)),
+            Box::new(move || ready_authority(&driver.args, &driver.launch).deciding_page_loads()),
         ));
     }
     Box::new(decider)

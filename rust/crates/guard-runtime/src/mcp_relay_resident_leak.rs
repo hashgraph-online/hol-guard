@@ -59,6 +59,7 @@ impl ResidentRelayAuthority {
             "clean": clean,
             "throwaway": throwaway,
             "signed_in": self.first_click.signed_in(),
+            "load": self.page_loads,
         }});
         let Some(payload) = leak_payload(&facts.guard_home, step) else {
             return;

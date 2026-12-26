@@ -292,3 +292,39 @@ fn two_passwords_for_one_site_ask() {
     let stands = standing(home.path(), &fill_of("shop-login"), true, Some(LOGIN));
     assert!(stands.asks_first());
 }
+
+#[test]
+fn a_click_may_send_the_form_only_when_its_button_fits_a_sign_in() {
+    let clicks = |tool: &str, package: &str, arguments: Value, button: Option<&str>| {
+        let call = BrowserToolCallIdentity {
+            harness_tool_name: tool,
+            mcp_server_name: None,
+            mcp_tool_name: Some(tool),
+            package: Some(package),
+        };
+        clicks_sign_in(&call, arguments.as_object().unwrap(), button)
+    };
+    let playwright = |element: &str, button| {
+        let arguments = json!({"ref": "e4", "element": element});
+        clicks("browser_click", "@playwright/mcp", arguments, button)
+    };
+    let devtools = |button| {
+        clicks(
+            "click",
+            "chrome-devtools-mcp",
+            json!({"uid": "1_4"}),
+            button,
+        )
+    };
+    for button in ["Sign in", "Log in", "Continue", " next "] {
+        assert!(playwright("the button", Some(button)), "{button}");
+        assert!(devtools(Some(button)), "{button}");
+    }
+    assert!(playwright("Continue", None));
+    // The page's own words win over the agent's, and no other high-stakes step passes.
+    for button in ["Find", "Continue shopping", "Delete account", "Pay now", ""] {
+        assert!(!playwright("Sign in", Some(button)), "{button}");
+    }
+    assert!(!playwright("Delete account", Some("Continue")));
+    assert!(!devtools(None));
+}

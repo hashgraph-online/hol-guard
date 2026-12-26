@@ -59,8 +59,10 @@ fn the_sign_in_click_after_guards_own_fill_needs_no_card() {
     let mut unfilled = click(home.path(), "Sign in button", here());
     unfilled.browser_sign_in_ready = false;
     assert_eq!(fill(&unfilled), None);
+    // The relay read the button's own words, so a form that goes on with "Continue" counts.
+    assert!(filled(&click(home.path(), "Continue", here())));
     // Another step, another site and a password that only the person signs in with ask too.
-    for name in ["Delete account button", "Pay now button", "Next button"] {
+    for name in ["Delete account button", "Pay now button"] {
         assert_eq!(fill(&click(home.path(), name, here())), None, "{name}");
     }
     let other = on("https://other.example.test/login", true);

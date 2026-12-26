@@ -143,14 +143,16 @@ impl FirstClick {
         }
     }
 
-    /// Tells the resident when the step in `params` is an ordinary one.
+    /// Tells the resident when the step in `params` is an ordinary one. `started` is the driver
+    /// whose browser Guard started; in any other browser no step is.
     pub(super) fn note(
         &self,
+        started: Option<&str>,
         params: &Map<String, Value>,
         page: Option<&str>,
         request: &mut Value,
     ) {
-        if self.is_ordinary(params, page).is_some() {
+        if started.is_some() && self.is_ordinary(params, page).is_some() {
             request[FIELD] = Value::Bool(true);
         }
     }
@@ -190,6 +192,13 @@ impl FirstClick {
             Some(Value::Bool(true)) => looks_up.then_some(()),
             Some(_) => None,
         }
+    }
+
+    /// The words of the control a call is aimed at on `page`, when the page itself showed them.
+    pub(super) fn button(&self, params: &Map<String, Value>, page: Option<&str>) -> Option<&str> {
+        page.filter(|page| self.shown_on.as_deref() == Some(page))?;
+        let control = self.control(params.get("arguments")?.as_object()?)?;
+        Some(control.name.as_str())
     }
 
     /// The control a call is aimed at, as the page itself showed it.

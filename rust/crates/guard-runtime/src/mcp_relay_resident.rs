@@ -123,6 +123,9 @@ pub(crate) struct ResidentRelayAuthority {
     /// The lane was not ready at startup and the first call has not waited
     /// for it yet.
     warming: bool,
+    /// Decides the page loads of a browser Guard started, so no answer it takes is read by the
+    /// agent (`browser_driver_page_load.rs`).
+    page_loads: bool,
     /// The relayed catalog's report, until the resident records it.
     report: Option<report::CatalogReport>,
     /// The last browser answer, on its way to the resident.
@@ -198,6 +201,7 @@ impl ResidentRelayAuthority {
             commits: Commits::default(),
             kick: None,
             warming: false,
+            page_loads: false,
             report: None,
             feed: None,
             unfed: Default::default(),
