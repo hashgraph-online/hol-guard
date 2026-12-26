@@ -280,6 +280,8 @@ fn a_path_named_alias_or_a_quoted_operator_is_still_written_data() {
         // Only printed, which is also how a blanked `> PATH` reads.
         "cat <<'EOF'\nTODO_FILE\nEOF\n",
         "cat   <<'EOF'\nTODO_FILE\nEOF\n",
+        // Here `.` is the folder a program reads.
+        "rg TODO . 2>&1\nfind . -name x\ncat <<'EOF'\nTODO_FILE\nEOF\n",
     ] {
         let command = format!("{prefix}{tail}");
         let expected = format!("{prefix}export TODO_FILE={t}/t.json; node src/cli.js list");
@@ -322,6 +324,12 @@ fn a_body_the_shell_expands_runs_or_redirects_elsewhere_stays_a_use() {
         "x=exec; $x >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "eval 'exec >run.sh'\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         ". ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "command . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "x=1 . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        ">&ls . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "> ls . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "echo a\\>& . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "trap '. ./setup.sh' DEBUG\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "{>&1\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF\n} | sh",
         "cat <<'EOF' && unset TODO_FILE\nTODO_FILE\nEOF",
         "sh <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",

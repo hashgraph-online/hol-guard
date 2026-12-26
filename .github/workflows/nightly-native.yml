@@ -349,6 +349,10 @@ jobs:
             /opt/homebrew/*) "$python" --version ;;
             *) brew install python3 ;;
           esac
+          # Homebrew keeps the plain `python` name in a folder of its own.
+          plain="$(brew --prefix python3)/libexec/bin"
+          "$plain/python" --version
+          echo "$plain" >> "$GITHUB_PATH"
           rg --version | head -n 1
       # The nightly saves no cache, so a family of its own would never exist.
       - uses: ./.github/actions/setup-rust
