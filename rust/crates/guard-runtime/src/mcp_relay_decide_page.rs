@@ -168,9 +168,11 @@ pub(super) fn mark_confirmed(
 }
 
 /// Whether a site grant allowed this call on a page Guard confirmed. The relay remembers that
-/// page's site as the one the user allowed; a page confirmed for a mock or a saved secret is not.
+/// page's site as the one the user allowed; a page confirmed for a mock or a saved secret is
+/// not, and neither is one where only the clean session made the step quiet.
 pub(super) fn granted_on_confirmed(decision: &crate::mcp_tool_policy_decision::Decision) -> bool {
     decision.summary != browser_fill::BOUND
+        && decision.summary != crate::mcp_tool_policy_flow::CLEAN
         && !signs_in(decision)
         && decision
             .signals

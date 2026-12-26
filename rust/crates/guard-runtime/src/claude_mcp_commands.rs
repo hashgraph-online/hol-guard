@@ -42,7 +42,9 @@ const VARIABLES: [&str; 15] = [
 pub(crate) enum Stopped {
     /// Nothing was changed: the name is not one the commands take.
     Name,
-    /// Nothing was changed: the removal did not finish.
+    /// Nothing was changed: the entry is no longer the one the change was made for.
+    Changed,
+    /// The entry is still there, or there again: the removal did not finish.
     Remove,
     /// The entry that was there is there again.
     PutBack,
@@ -57,6 +59,9 @@ impl Stopped {
     pub(crate) fn words(self) -> &'static str {
         match self {
             Self::Name => "Claude Code's own commands do not accept its name.",
+            Self::Changed => {
+                "Its entry in Claude Code's settings just changed, so Guard left it. Try again."
+            }
             Self::Remove => "`claude mcp remove` did not finish.",
             Self::PutBack => {
                 "`claude mcp add-json` did not finish, so the settings are as they were."
@@ -120,8 +125,21 @@ impl Commands {
         } else {
             Route::Argument
         };
-        if current.is_some() && !self.removed(name) {
-            return Err(Stopped::Remove);
+        // As late as it can be read. Claude Code's commands take no condition, so an edit between
+        // this read and the removal is still lost.
+        if self.entry(name).as_ref().map(text) != current.map(text) {
+            return Err(Stopped::Changed);
+        }
+        if let Some(current) = current {
+            if !self.removed(name) {
+                // A command stopped at its deadline may have removed the entry all the same.
+                let there = self.entry(name).is_some() || self.back(name, current, route);
+                return Err(if there {
+                    Stopped::Remove
+                } else {
+                    Stopped::Gone
+                });
+            }
         }
         if self.added(name, wanted, route) {
             return Ok(());
@@ -129,7 +147,7 @@ impl Commands {
         // A half-written entry may stand in the way of the one that worked.
         self.removed(name);
         match current {
-            Some(current) if !self.added(name, current, route) => Err(Stopped::Gone),
+            Some(current) if !self.back(name, current, route) => Err(Stopped::Gone),
             _ => Err(Stopped::PutBack),
         }
     }
@@ -145,6 +163,22 @@ impl Commands {
         self.run(&["mcp", "remove", "-s", "user", name], "")
     }
 
+    /// Whether the earlier entry is there again.
+    fn back(&self, name: &str, entry: &Entry, route: Route) -> bool {
+        self.added(name, entry, route) || self.holds(name, entry)
+    }
+
+    fn entry(&self, name: &str) -> Option<Entry> {
+        servers(&self.state)
+            .into_iter()
+            .find_map(|(found, entry)| (found == name).then_some(entry))
+    }
+
+    fn holds(&self, name: &str, entry: &Entry) -> bool {
+        self.entry(name)
+            .is_some_and(|found| same_launch(&found, entry))
+    }
+
     /// The command's word is not enough: the entry has to be there.
     fn added(&self, name: &str, entry: &Entry, route: Route) -> bool {
         let entry_text = text(entry);
@@ -153,9 +187,7 @@ impl Commands {
             Route::Argument => (entry_text.as_str(), ""),
         };
         self.run(&["mcp", "add-json", "-s", "user", name, argument], input)
-            && servers(&self.state)
-                .iter()
-                .any(|(found, value)| found == name && same_launch(value, entry))
+            && self.holds(name, entry)
     }
 
     fn run(&self, args: &[&str], input: &str) -> bool {
@@ -191,11 +223,14 @@ enum Route {
 fn has_variables(entry: &Entry) -> bool {
     plain(entry).is_none_or(|entry| match entry.get("env") {
         None | Some(Value::Null) => false,
-        Some(Value::Object(env)) => env
-            .keys()
-            .any(|name| name != "PYTHONPATH" && !name.starts_with("HOL_GUARD_")),
+        Some(Value::Object(env)) => env.keys().any(|name| !guards_variable(name)),
         Some(_) => true,
     })
+}
+
+/// Whether Guard's own launch sets this variable.
+pub(crate) fn guards_variable(name: &str) -> bool {
+    name == "PYTHONPATH" || name.starts_with("HOL_GUARD_")
 }
 
 fn same_launch(one: &Entry, other: &Entry) -> bool {
@@ -268,7 +303,8 @@ pub(crate) fn text(entry: &Entry) -> String {
 
 /// `claude mcp remove|add-json` as Claude Code 2.1 answers them: an entry moves to the end, an
 /// existing name is refused, and the JSON comes in on standard input. A file `refuse-relay` in
-/// the home makes it refuse Guard's own entry, and a file `old-claude` makes it a version that
+/// the home makes it refuse Guard's own entry, a file `fail-remove` makes a removal that worked
+/// answer with an error, and a file `old-claude` makes it a version that
 /// takes the JSON only as an argument.
 #[cfg(all(test, unix))]
 pub(crate) fn stand_in(home: &Path) {
@@ -290,6 +326,7 @@ assert sys.argv[1] == "mcp" and scope == "user"
 if verb == "remove":
     if servers.pop(name, None) is None:
         sys.exit(1)
+    failed = os.path.exists(os.path.join(home, "fail-remove"))
 else:
     if (sys.argv[6] == "-") == old:
         sys.exit(1)
@@ -299,6 +336,7 @@ else:
         sys.exit(1)
     servers[name] = entry
 json.dump(state, open(path, "w"), indent=2)
+sys.exit(1 if verb == "remove" and failed else 0)
 "#;
     let folder = home.join(".local").join("bin");
     std::fs::create_dir_all(&folder).expect("folder");

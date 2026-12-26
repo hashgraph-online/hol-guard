@@ -10,8 +10,9 @@
 //! It holds only for the whole command, started through `npx`, `bunx`,
 //! `pnpm exec` or the binary the project installed. Every word has to be on a
 //! short list, the one address has to be a loopback `http` or `https` page,
-//! and the one file has to be a picture or a PDF that a plain write could put
-//! there. Options that load or save a sign-in, record traffic, pick a proxy or
+//! and the one file has to be a picture or a PDF in the workspace or in a
+//! private temporary folder, where a plain write may put it too. A value the
+//! shell could turn into other words is refused. Options that load or save a sign-in, record traffic, pick a proxy or
 //! use a real browser profile are not on the list, so they keep the review.
 
 use crate::CanonicalCommandV1;
@@ -116,7 +117,9 @@ pub(crate) fn local_picture_file(words: &[String]) -> Option<&str> {
             None if DRAWING_OPTIONS.contains(&word) => words.next(),
             _ => return None,
         };
-        if value.is_none_or(|value| value.is_empty() || value.starts_with('-')) {
+        if value.is_none_or(|value| {
+            value.is_empty() || value.starts_with('-') || value.contains(['*', '?', '[', '{'])
+        }) {
             return None;
         }
     }

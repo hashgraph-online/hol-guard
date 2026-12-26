@@ -10719,6 +10719,7 @@ function PasswordRow(props) {
       props.onRemoved();
     } catch (failure) {
       setError(codeOf$1(failure));
+    } finally {
       setState("idle");
     }
   };
@@ -10752,6 +10753,7 @@ function PasswordsSection(props) {
   const [adding, setAdding] = reactExports.useState(false);
   const [saved, setSaved] = reactExports.useState(null);
   if (passwords === null && loadError === null) return null;
+  const showsEmpty = passwords?.length === 0 && !adding;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(
     Section,
     {
@@ -10772,7 +10774,8 @@ function PasswordsSection(props) {
             "Retry"
           ] })
         ] }) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-          passwords.length === 0 ? adding ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniKey, children: "Save a password, and an agent can sign in without seeing it." }) : /* @__PURE__ */ jsxRuntimeExports.jsx(RowList, { children: passwords.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(PasswordRow, { saved: row, onRemoved: props.onChanged }, row.name)) }),
+          showsEmpty ? /* @__PURE__ */ jsxRuntimeExports.jsx(Empty, { icon: HiMiniKey, children: "Save a password, and an agent can sign in without seeing it." }) : null,
+          passwords.length === 0 ? null : /* @__PURE__ */ jsxRuntimeExports.jsx(RowList, { children: passwords.map((row) => /* @__PURE__ */ jsxRuntimeExports.jsx(PasswordRow, { saved: row, onRemoved: props.onChanged }, row.name)) }),
           /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "mt-4", children: adding ? /* @__PURE__ */ jsxRuntimeExports.jsx(
             PasswordForm,
             {

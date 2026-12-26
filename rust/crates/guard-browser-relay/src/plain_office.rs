@@ -8,6 +8,9 @@ use std::collections::HashSet;
 use std::io::Read;
 
 use flate2::read::DeflateDecoder;
+use flate2::Crc;
+
+use crate::plain_picture;
 
 const END: &[u8] = b"PK\x05\x06";
 const ENTRY: &[u8] = b"PK\x01\x02";
@@ -36,9 +39,17 @@ const RUNS: &[&str] = &[
     "vbaproject",
     "activex",
     "oleobject",
-    "webservice(",
     "<!doctype",
     "<!entity",
+    // Both can split a word on this list.
+    "<![cdata[",
+    "<!--",
+];
+
+/// The one kind of outside link a reader follows only by a click.
+const LINKS: &[&str] = &[
+    "http://schemas.openxmlformats.org/officedocument/2006/relationships/hyperlink",
+    "http://purl.oclc.org/ooxml/officedocument/relationships/hyperlink",
 ];
 
 /// Fields of a document that start a program or fetch a file.
@@ -74,15 +85,10 @@ fn parts(content: &[u8]) -> Option<Vec<String>> {
         }
         let length = usize::from(short(entry, 28)?);
         let name = std::str::from_utf8(entry.get(46..46 + length)?).ok()?;
+        let part = open(content, entry, name.as_bytes(), &mut left)?;
         let name = name.to_ascii_lowercase();
-        if !seen.insert(name.clone()) || !kind_is_plain(&name) {
+        if !seen.insert(name.clone()) || !kind_is_plain(&name) || !part_is_plain(&name, part) {
             return None;
-        }
-        if name.ends_with(".xml") || name.ends_with(".rels") || name.ends_with(".vml") {
-            let text = open(content, entry, &mut left)?;
-            if !text_is_plain(&name, &text) {
-                return None;
-            }
         }
         names.push(name);
         at += 46 + length + usize::from(short(entry, 30)?) + usize::from(short(entry, 32)?);
@@ -106,40 +112,68 @@ fn kind_is_plain(name: &str) -> bool {
         )
 }
 
-/// One part, opened. `None` when it is locked, damaged or stored in another way.
-fn open(content: &[u8], entry: &[u8], left: &mut u64) -> Option<String> {
+/// Whether the opened part is what its name says.
+fn part_is_plain(name: &str, part: Vec<u8>) -> bool {
+    match name.rsplit_once('.').map(|(_, extension)| extension) {
+        _ if name.ends_with('/') => part.is_empty(),
+        Some("xml" | "rels" | "vml") => String::from_utf8(part)
+            .is_ok_and(|text| text_is_plain(name, &text.to_ascii_lowercase())),
+        Some(extension @ ("png" | "jpg" | "jpeg" | "gif")) => {
+            plain_picture::is_whole(extension, &part)
+        }
+        // A printer's settings: numbers only, and no viewer runs them.
+        _ => true,
+    }
+}
+
+/// One part, opened. `None` when it is locked, damaged, listed under another name or stored in
+/// another way.
+fn open(content: &[u8], entry: &[u8], name: &[u8], left: &mut u64) -> Option<Vec<u8>> {
     let (flags, method) = (short(entry, 8)?, short(entry, 10)?);
     let start = long(entry, 42)?;
     let local = content.get(start..)?;
     if flags & 1 != 0 || !local.starts_with(LOCAL) {
         return None;
     }
-    let data = 30 + usize::from(short(local, 26)?) + usize::from(short(local, 28)?);
+    let name_end = 30 + usize::from(short(local, 26)?);
+    if local.get(30..name_end)? != name {
+        return None;
+    }
+    let data = name_end + usize::from(short(local, 28)?);
     let packed = local.get(data..data.checked_add(long(entry, 20)?)?)?;
-    let mut text = Vec::new();
+    let mut part = Vec::new();
     match method {
-        0 => text.extend_from_slice(packed),
+        0 => part.extend_from_slice(packed),
         8 => {
-            DeflateDecoder::new(packed)
-                .take(*left + 1)
-                .read_to_end(&mut text)
-                .ok()?;
+            let mut decoder = DeflateDecoder::new(packed);
+            (&mut decoder).take(*left + 1).read_to_end(&mut part).ok()?;
+            if decoder.total_in() != packed.len() as u64 {
+                return None;
+            }
         }
         _ => return None,
     }
-    *left = left.checked_sub(text.len() as u64)?;
-    let text = String::from_utf8(text).ok()?;
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    Some(text.to_ascii_lowercase())
+    *left = left.checked_sub(part.len() as u64)?;
+    let mut crc = Crc::new();
+    crc.update(&part);
+    (part.len() == long(entry, 24)? && crc.sum().to_le_bytes() == entry.get(16..20)?)
+        .then_some(part)
 }
 
 fn text_is_plain(name: &str, text: &str) -> bool {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let head = text.split("?>").next().unwrap_or_default();
     let other_letters = head.starts_with("<?xml")
         && head.contains("encoding")
         && !head.contains("utf-8")
         && !head.contains("us-ascii");
-    if other_letters || text.contains('\0') || RUNS.iter().any(|word| text.contains(word)) {
+    if other_letters || text.contains('\0') {
+        return false;
+    }
+    let Some(read) = without_numbered_letters(text) else {
+        return false;
+    };
+    if RUNS.iter().any(|word| read.contains(word)) || fetches(&read) {
         return false;
     }
     if name.ends_with(".rels") {
@@ -148,15 +182,82 @@ fn text_is_plain(name: &str, text: &str) -> bool {
     !runs_field(text)
 }
 
+/// `text` with its `&#40;` letters read, or `None` when one is not a letter.
+fn without_numbered_letters(text: &str) -> Option<String> {
+    let mut parts = text.split("&#");
+    let mut read = parts.next()?.to_owned();
+    for part in parts {
+        let (number, rest) = part.split_once(';')?;
+        let number = match number.strip_prefix('x') {
+            Some(number) => u32::from_str_radix(number, 16),
+            None => number.parse(),
+        };
+        read.extend(char::from_u32(number.ok()?)?.to_lowercase());
+        read.push_str(rest);
+    }
+    Some(read)
+}
+
+/// Whether a cell calls the function that loads an address.
+fn fetches(text: &str) -> bool {
+    text.split("webservice")
+        .skip(1)
+        .any(|rest| rest.trim_start().starts_with('('))
+}
+
 /// Whether everything outside the file that `text` names is an ordinary link.
 fn links_are_plain(text: &str) -> bool {
-    text.split('<').all(|tag| {
-        // An attribute written in numbered letters could spell the word below.
-        if tag.contains("&#") {
-            return false;
+    // A value written in numbered letters could spell another kind.
+    !text.contains("&#")
+        && text.split('<').skip(1).all(|tag| {
+            if tag.starts_with(['/', '?']) {
+                return true;
+            }
+            let Some(values) = attributes(tag) else {
+                return false;
+            };
+            let value = |wanted| values.iter().find(|(name, _)| *name == wanted);
+            match value("targetmode") {
+                None => true,
+                Some((_, "internal")) => true,
+                Some((_, "external")) => {
+                    value("type").is_some_and(|(_, kind)| LINKS.contains(kind))
+                }
+                Some(_) => false,
+            }
+        })
+}
+
+/// The attributes of one opening tag, without their prefixes. `None` when it is not well formed.
+fn attributes(tag: &str) -> Option<Vec<(&str, &str)>> {
+    let space = |letter: char| letter.is_ascii_whitespace();
+    let mut rest = &tag[tag.find(|letter| space(letter) || matches!(letter, '/' | '>'))?..];
+    let mut found: Vec<(&str, &str)> = Vec::new();
+    loop {
+        let next = rest.trim_start_matches(space);
+        if let Some(after) = next.strip_prefix("/>").or_else(|| next.strip_prefix('>')) {
+            return after.trim_matches(space).is_empty().then_some(found);
         }
-        !tag.contains("external") || tag.contains("/relationships/hyperlink\"")
-    })
+        if next.len() == rest.len() {
+            return None;
+        }
+        let (name, after) = next.split_once('=')?;
+        let name = name.trim_end_matches(space);
+        let name = name.rsplit_once(':').map_or(name, |(_, name)| name);
+        let after = after.trim_start_matches(space);
+        let quote = after
+            .chars()
+            .next()
+            .filter(|mark| matches!(mark, '"' | '\''))?;
+        let (value, after) = after[1..].split_once(quote)?;
+        let odd =
+            name.is_empty() || name.contains(|letter| space(letter) || "'\"/>".contains(letter));
+        if odd || found.iter().any(|(seen, _)| *seen == name) {
+            return None;
+        }
+        found.push((name, value));
+        rest = after;
+    }
 }
 
 /// Whether a field of the document starts a program or fetches a file. A field's words may be

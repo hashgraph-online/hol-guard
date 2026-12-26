@@ -97,13 +97,15 @@ every site.
 
 The live session and the routine task also hold each job to the number of cards it raised when it was last
 measured, per agent tool. The numbers are in `scripts/browser_card_ceiling.v1.json`. A check fails when a
-job asks more often than its number, and when a job has no number. A number may go down and never up. One
-job has no number: the routine task in Claude Code with the setting that asks before every step, because
-Guard pauses it before it finishes.
+job asks more often than its number, and when a job has no number. A number may go down and never up.
+
+The live session types the password itself, so it keeps its three cards: the password, the sign-in button and
+the download on a page where somebody is signed in. The saved sign-in check runs the same job with a password
+Guard fills. It fails when that job raises any card at all.
 
 ## Reports
 
 Dated reports are in [evidence/browser](evidence/browser/). The latest is
-[2026-12-22](evidence/browser/2026-12-22-release-checks.md). The numbers before the silent browser work are in the
+[2026-12-26](evidence/browser/2026-12-26-saved-sign-in.md). The numbers before the silent browser work are in the
 [2026-12-25 baseline](evidence/browser/2026-12-25-baseline.md), and the check for private text is measured in
 the [2026-12-25 leak check](evidence/browser/2026-12-25-leak-check.md).

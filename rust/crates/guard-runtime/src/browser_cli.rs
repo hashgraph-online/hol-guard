@@ -188,7 +188,7 @@ fn doctor(
             return fail(&refusal, json, out, err);
         }
     }
-    let Some(environment) = crate::browser_driver_connect::Environment::current() else {
+    let Some(environment) = crate::browser_driver_connect::Environment::here() else {
         let refusal = failure("home_unavailable", "The home folder could not be found.");
         return fail(&refusal, json, out, err);
     };

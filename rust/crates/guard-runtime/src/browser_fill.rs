@@ -202,6 +202,16 @@ pub(crate) fn is_sign_in_button(name: &str) -> bool {
     name_step_kind(name) == Some(BrowserStepKindV1::SignIn) || GOES_ON.iter().any(whole)
 }
 
+/// Whether a hidden field of a sign-in form names a step a password must not confirm unseen, such as
+/// a payment or a deletion.
+pub(crate) fn is_other_step(text: &str) -> bool {
+    let small = text.to_ascii_lowercase();
+    if small.contains("transfer") || small.contains("withdraw") {
+        return true;
+    }
+    name_step_kind(text).is_some_and(|step| step != BrowserStepKindV1::SignIn)
+}
+
 /// What the first-party profile that claims `call` says its tool does.
 fn verb(
     call: &BrowserToolCallIdentity<'_>,
@@ -319,11 +329,22 @@ pub(crate) fn signing_in(
         return Some(Fill::SignIn { confirmed: false });
     };
     let site = guard_browser_relay::targets::origin(page.url)?;
-    entries(guard_home)
-        .ok()?
-        .iter()
-        .any(|entry| entry.sign_in && entry.site == site)
-        .then_some(Fill::SignIn { confirmed: true })
+    let saved = entries(guard_home).ok()?;
+    // With one password for the site, the one Guard typed there is the one the choice is about.
+    let password = only_one_for(&saved, &site)?;
+    (password.sign_in && keeps_a_password(&site)).then_some(Fill::SignIn { confirmed: true })
+}
+
+/// The one secret saved for `site`. With two of them the choice made for one says nothing about
+/// the other.
+fn only_one_for<'a>(saved: &'a [Entry], site: &str) -> Option<&'a Entry> {
+    let mut here = saved.iter().filter(|entry| entry.site == site);
+    here.next().filter(|_| here.next().is_none())
+}
+
+/// Whether a password reaches `site` unread by the network: over HTTPS, or on this machine.
+fn keeps_a_password(site: &str) -> bool {
+    site.starts_with("https://") || guard_command::browser_leak_address::is_local(site)
 }
 
 /// Whether the person saved a password that agents may sign in with.
@@ -365,7 +386,7 @@ pub(crate) fn standing(
         return Fill::Refused(OTHER_SITE);
     }
     let now = crate::approval_browser_surface::now_unix();
-    let alone = saved.iter().filter(|entry| entry.site == site).count() == 1;
+    let alone = only_one_for(&saved, &site).is_some() && keeps_a_password(&site);
     let chosen = |entry: &Entry| alone && entry.may_try(now);
     let signs_in = named.only_signs_in() && wanted.iter().all(|entry| chosen(entry));
     let secrets: Vec<Entry> = wanted

@@ -18,13 +18,19 @@ use guard_command::browser_driver_match::BrowserToolCallIdentity;
 use serde_json::{Map, Value};
 
 use crate::browser_fill::{
-    clicks_sign_in, is_sign_in_button, is_user_name, named, types_text, Named, Refusal,
+    clicks_sign_in, is_other_step, is_sign_in_button, is_user_name, named, types_text, Named,
+    Refusal,
 };
 use crate::browser_secrets::{note_try, placeholder, read, Keychain, SystemKeychain};
 
 const VALUE_UNREADABLE: Refusal = (
     "browser_secret_value_unreadable",
     "Guard could not read this secret from the system keychain. Nothing was typed.",
+);
+
+const TRIES_USED: Refusal = (
+    "browser_secret_tries_used",
+    "Guard just typed this password for you twice. Nothing was typed now. Try again, and the person is asked.",
 );
 
 /// The orders of this process, shared by the MCP relay and its protocol relay.
@@ -96,6 +102,7 @@ pub(crate) fn arm(message: &Value) {
     let words = SignInWords {
         button: is_sign_in_button,
         user_name: is_user_name,
+        other_step: is_other_step,
     };
     if let Some(key) = crate::browser_relay_cover::call_key(message) {
         shared().arm(&key, words);
@@ -135,7 +142,9 @@ fn open_in(
             .flatten()
             .ok_or(VALUE_UNREADABLE)?;
         let now = crate::approval_browser_surface::now_unix();
-        note_try(guard_home, &name, now).map_err(|_| VALUE_UNREADABLE)?;
+        if !note_try(guard_home, &name, now).map_err(|_| VALUE_UNREADABLE)? {
+            return Err(TRIES_USED);
+        }
         orders.push(FillOrder {
             placeholder: placeholder(&name),
             site: saved.site,

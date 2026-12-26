@@ -217,7 +217,7 @@ fn a_list_from_before_the_sign_in_choice_reads_back_and_keeps_asking() {
     let list = fs::read_to_string(home.path().join(DIR).join(FILE)).unwrap();
     assert!(!list.contains("sign_in") && !list.contains("typed_at"));
     // A fill of a secret without the choice changes nothing on disk.
-    note_try(home.path(), "shop-login", 100).unwrap();
+    assert!(note_try(home.path(), "shop-login", 100).unwrap());
     assert_eq!(
         fs::read_to_string(home.path().join(DIR).join(FILE)).unwrap(),
         list

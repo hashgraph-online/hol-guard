@@ -102,6 +102,9 @@ pub(crate) fn note(
                         .find(|page| answers_inside(page))
                         .map(str::to_owned)
                 });
+            let network = inside
+                .as_deref()
+                .is_some_and(|page| !on_this_computer(page));
             // Reads configuration files, so also not while the sessions are locked. Another program
             // under the product's name can write any list of tabs it likes.
             let source = &envelope.source;
@@ -124,7 +127,7 @@ pub(crate) fn note(
                     harness,
                     payload,
                     parsed.as_ref().or(answer),
-                    inside,
+                    (inside, network),
                     product_page,
                 );
                 moved
@@ -192,14 +195,15 @@ fn shown_page(product: &ProductCall, answer: &Value) -> Option<String> {
     one_page.then(|| report.page().to_owned())
 }
 
-/// `inside` is the address of a web fetch that a private network answered, `product_page` the page
-/// a browser the product ships says its answer came from.
+/// `inside` is the address of a web fetch that a private network answered, with whether another
+/// computer than this one did, `product_page` the page a browser the product ships says its answer
+/// came from.
 fn read_answer(
     session: &mut Session,
     harness: &str,
     payload: &Value,
     answer: Option<&Value>,
-    inside: Option<String>,
+    (inside, network): (Option<String>, bool),
     product_page: Option<String>,
 ) {
     let answer = answer.unwrap_or(&Value::Null);
@@ -215,7 +219,6 @@ fn read_answer(
         };
         page_answer(session, &call, page.as_deref(), &read, false);
         // Only the relay knows that a browser is thrown away afterwards.
-        let network = call.web && page.as_deref().is_some_and(|page| !on_this_computer(page));
         let browser =
             !call.web && (call.stored || !session.clean.is_relayed(call.server.as_deref()));
         if network || browser {

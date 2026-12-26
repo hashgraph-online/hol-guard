@@ -99,8 +99,14 @@ pub(crate) fn has_started(harness: &str, payload: &Value) -> bool {
     with_session(&key, |session| session.clean.started())
 }
 
+/// Remembers that a conversation went on after a resume, a compaction or a clear.
+pub(crate) fn went_on(harness: &str, session_id: &str) {
+    note_end(harness, &json!({ "session_id": session_id }));
+}
+
 /// Reads a lifecycle event. Only a new session counts: a resumed, compacted or cleared one may hold
-/// what the agent read before. Cursor names no source, and fires the event for new ones only.
+/// what the agent read before, so it ends the clean state. Cursor names no source, and fires the
+/// event for new ones only.
 pub(crate) fn on_lifecycle_event(harness: &str, event: &str, payload: &Map<String, Value>) {
     let event = event.replace(['_', '-'], "").to_ascii_lowercase();
     let source = payload.get("source");
@@ -108,8 +114,16 @@ pub(crate) fn on_lifecycle_event(harness: &str, event: &str, payload: &Map<Strin
         Some(source) => source == "startup",
         None => source.is_none() && harness == "cursor",
     };
-    if event == "sessionstart" && new {
-        note_start(harness, &Value::Object(payload.clone()));
+    match event.as_str() {
+        "sessionstart" if new => note_start(harness, &Value::Object(payload.clone())),
+        "sessionstart" | "postcompaction" => note_end(harness, &Value::Object(payload.clone())),
+        _ => {}
+    }
+}
+
+fn note_end(harness: &str, payload: &Value) {
+    if let Some(key) = hook::session_key(harness, payload) {
+        with_session(&key, |session| session.clean.end());
     }
 }
 
@@ -136,12 +150,44 @@ pub(super) fn reads_a_secret(payload: &Value) -> bool {
     texts(&PATH_KEYS).into_iter().any(secret)
         || texts(&COMMAND_KEYS).into_iter().any(|command| {
             command.len() > MAX_COMMAND
+                || shell_words(command).is_none_or(|words| words.iter().any(|word| secret(word)))
                 || command
                     .split(|letter: char| {
                         letter.is_whitespace() || "\"'`;|&<>()=,{}".contains(letter)
                     })
                     .any(secret)
         })
+}
+
+/// The words of `command` as the shell passes them on, with quotes joined and escapes read. None when
+/// a word depends on the files it matches, or is spelled in codes, so Guard cannot name the file.
+fn shell_words(command: &str) -> Option<Vec<String>> {
+    let mut words = vec![String::new()];
+    let mut letters = command.chars().peekable();
+    let mut quote = None;
+    while let Some(letter) = letters.next() {
+        let next = letters.peek().copied();
+        match (quote, letter) {
+            (Some(open), _) if letter == open => quote = None,
+            (Some('\''), _) => words.last_mut()?.push(letter),
+            (None, '$') if next == Some('\'') => return None,
+            (None, '\'' | '"') => quote = Some(letter),
+            (_, '\\') => match letters.next() {
+                None | Some('\n') => {}
+                Some(escaped) => words.last_mut()?.push(escaped),
+            },
+            (None, '*' | '?' | '[') => return None,
+            (None, '{') if next.is_some_and(|next| next != '}' && !next.is_whitespace()) => {
+                return None;
+            }
+            (None, _) if letter.is_whitespace() || "`;|&<>()=,{}".contains(letter) => {
+                words.push(String::new());
+            }
+            _ => words.last_mut()?.push(letter),
+        }
+    }
+    // An open quote goes on in text Guard does not have.
+    quote.is_none().then_some(words)
 }
 
 /// Ends the clean state of `session`, as reading something of the person's does.

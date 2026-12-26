@@ -207,3 +207,79 @@ fn notes_join_the_manifests_own() {
     let joined: Value = serde_json::from_str(&joined).expect("json");
     assert_eq!(joined["notes"], json!(["one", "two"]));
 }
+
+#[test]
+fn what_the_person_changed_since_survives_an_update_and_an_uninstall() {
+    let rig = Rig::new(servers_in_use());
+    route(&rig.ctx());
+    let mut state = rig.state();
+    let entry = &mut state["mcpServers"]["playwright"];
+    entry["timeout"] = json!(20_000);
+    let env = entry["env"].as_object_mut().expect("env");
+    env.remove("KETTLE_MODE");
+    env.insert("LAMP_MODE".into(), json!("dim"));
+    fs::write(rig.path(".claude.json"), state.to_string()).expect("state");
+
+    route(&rig.ctx());
+    let env = rig.state()["mcpServers"]["playwright"]["env"].clone();
+    assert_eq!(env.get("KETTLE_MODE"), None);
+    assert_eq!(env["LAMP_MODE"], "dim");
+
+    assert!(restore(&rig.ctx()).is_empty());
+    let mut original = browser();
+    original["timeout"] = json!(20_000);
+    original["env"] = json!({"LAMP_MODE": "dim"});
+    assert_eq!(rig.state()["mcpServers"]["playwright"], original);
+}
+
+#[test]
+fn a_name_the_commands_refuse_leaves_no_backup() {
+    let rig = Rig::new(json!({"../notes": browser()}));
+    let notes = route(&rig.ctx());
+    assert!(notes[0].contains("do not accept its name"), "{notes:?}");
+    assert!(!rig.path("guard").join("managed").exists());
+    assert_eq!(rig.calls(), 0);
+}
+
+#[test]
+fn two_settings_files_keep_their_own_originals() {
+    let one = Rig::new(servers_in_use());
+    let two = Rig::new(servers_in_use());
+    let mut shared = two.ctx();
+    shared.guard_home = one.ctx().guard_home;
+    assert_ne!(
+        backup_path(&one.ctx(), "playwright"),
+        backup_path(&shared, "playwright")
+    );
+    route(&one.ctx());
+    assert!(saved(&one.ctx(), "playwright").is_some());
+    // A backup that names another settings file is not this one's.
+    fs::copy(
+        backup_path(&one.ctx(), "playwright"),
+        backup_path(&shared, "playwright"),
+    )
+    .unwrap();
+    assert!(saved(&shared, "playwright").is_none());
+}
+
+#[test]
+fn a_removal_that_worked_and_said_it_failed_is_undone() {
+    let rig = Rig::new(servers_in_use());
+    let before = rig.state();
+    fs::write(rig.path("fail-remove"), "").expect("switch");
+    let notes = route(&rig.ctx());
+    assert!(notes[0].contains("remove` did not finish"), "{notes:?}");
+    assert_eq!(rig.state(), before);
+}
+
+#[test]
+fn an_entry_edited_in_the_meantime_is_left_alone() {
+    let rig = Rig::new(servers_in_use());
+    let ctx = rig.ctx();
+    let (name, read) = servers(&ctx).remove(1);
+    let mut state = rig.state();
+    state["mcpServers"]["playwright"]["args"] = json!(["-y", "@playwright/mcp@1.2.4"]);
+    fs::write(rig.path(".claude.json"), state.to_string()).expect("state");
+    assert!(connect(&ctx, &name, &read).is_err());
+    assert_eq!(rig.state(), state);
+}

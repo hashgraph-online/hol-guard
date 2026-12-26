@@ -285,6 +285,11 @@ fn a_quiet_mock_probes_an_unconfirmed_page() {
     typed.summary = crate::browser_fill::BOUND.to_owned();
     mark_confirmed(&confirmed, &mut typed);
     assert!(!granted_on_confirmed(&typed));
+    // Nor does an ordinary step of a clean session: nobody allowed that site.
+    let mut clean = resolved(GuardAction::Allow, GRANT_SOURCE).decision;
+    clean.summary = crate::mcp_tool_policy_flow::CLEAN.to_owned();
+    mark_confirmed(&confirmed, &mut clean);
+    assert!(!granted_on_confirmed(&clean));
     // Any other quiet loopback action names its own address, and a review already asks.
     let mut routine = resolved(GuardAction::Allow, LOOPBACK_SOURCE).decision;
     routine.risk_categories = vec!["browser_navigation".to_owned()];
