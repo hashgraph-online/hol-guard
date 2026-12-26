@@ -22,3 +22,12 @@ for (const change of [
 ]) {
   assert.equal(samePolicyBase(base, { ...base, effective: { ...base.effective, ...change } }), false);
 }
+
+// The same layers with one control changed inside them.
+const control = { target_kind: "permission" as const, target_id: "example.read", state: "enabled" as const };
+const layered = { ...base, effective: { ...base.effective, layers: [{ ...managed, controls: [control] }] } };
+assert.equal(samePolicyBase(layered, structuredClone(layered)), true);
+assert.equal(samePolicyBase(layered, {
+  ...layered,
+  effective: { ...layered.effective, layers: [{ ...managed, controls: [{ ...control, state: "disabled" }] }] },
+}), false);

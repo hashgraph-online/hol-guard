@@ -584,6 +584,7 @@ function useExtensionPolicyDraft(props) {
   const { onRefresh } = props;
   const dirty = reactExports.useMemo(() => extensionPolicyDraftIsDirty(baseEffective, draftLayers), [baseEffective, draftLayers]);
   useReportOpenPolicyWork(dirty || previewBusy || applyBusy || reviewOpen || pendingRebase !== null);
+  const layersKey = reactExports.useMemo(() => JSON.stringify(props.effective.layers), [props.effective.layers]);
   reactExports.useEffect(() => {
     draftGeneration.current += 1;
     setBaseEffective(props.effective);
@@ -595,7 +596,7 @@ function useExtensionPolicyDraft(props) {
     setError(null);
     setStale(false);
     setPendingRebase(null);
-  }, [props.effective.revision, props.effective.catalog_digest, props.effective.health, props.effective.global_lockdown]);
+  }, [props.effective.revision, props.effective.catalog_digest, props.effective.health, props.effective.global_lockdown, layersKey]);
   const changeCountFor = reactExports.useCallback((permissionIds) => {
     return permissionIds.filter(
       (permissionId) => localPermissionDraftState(baseEffective.layers, permissionId) !== localPermissionDraftState(draftLayers, permissionId)
