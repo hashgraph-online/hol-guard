@@ -415,10 +415,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     </div>}
     {!sending && <fieldset disabled={refreshing || step !== "review"} className="space-y-2">
       <legend className="font-semibold">How should {name} work with notes?</legend>
-      <p>These choices apply to this app’s project. Read and reply to messages from other people in Clusters.</p>
+      <p>If you allow {name} to read notes, it could follow instructions in them, like editing files it already has permission to change.</p>
       {([
         ["reply", "Read and reply", "Read approved notes and suggest replies. You review each one before sharing."],
-        ["read", "Read only", "Read approved notes without suggesting replies."],
+        ["read", "Read without replying", "This app can read notes you approve for this project."],
         ["off", "Keep notes off", "This app won’t be able to exchange notes."],
       ] as const).map(([mode, title, description]) => <label key={mode}
         className="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border border-slate-200 p-3 has-[:checked]:border-brand-blue has-[:checked]:bg-blue-50">

@@ -574,10 +574,14 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         name,
         " work with notes?"
       ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "These choices apply to this app’s project. Read and reply to messages from other people in Clusters." }),
+      /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
+        "If you allow ",
+        name,
+        " to read notes, it could follow instructions in them, like editing files it already has permission to change."
+      ] }),
       [
         ["reply", "Read and reply", "Read approved notes and suggest replies. You review each one before sharing."],
-        ["read", "Read only", "Read approved notes without suggesting replies."],
+        ["read", "Read without replying", "This app can read notes you approve for this project."],
         ["off", "Keep notes off", "This app won’t be able to exchange notes."]
       ].map(([mode, title, description]) => /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "label",
