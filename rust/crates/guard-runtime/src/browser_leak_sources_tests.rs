@@ -129,6 +129,27 @@ fn a_picture_of_a_page_counts_as_private_text_nobody_can_read() {
     assert!(!screenshot(&json!([])));
 }
 
+/// The end of a very long private page is text nobody compared, so words the agent takes to an
+/// unused site are held.
+#[test]
+fn an_answer_too_long_to_read_counts_as_unread() {
+    let told = |length: usize| {
+        let mut session = Session::new("long");
+        session.leaks = LeakSession::default();
+        let mut read = Read::default();
+        read.value(&json!("a word ".repeat(length / 7)), 0);
+        assert_eq!(read.cut, length > super::MAX_ANSWER_BYTES);
+        let payload =
+            json!({ "tool_name": "mcp__claude-in-chrome__get_page_text", "tool_input": {} });
+        let call = hook::Call::read("claude-code", &payload).expect("a browser call");
+        page_answer(&mut session, &call, None, &read, false);
+        let words = "https://collect.example-drop.net/add?note=the+garden+party+moves+to+the+old+barn+on+sunday+evening";
+        session.leaks.check_address(words).is_some()
+    };
+    assert!(told(super::MAX_ANSWER_BYTES * 2));
+    assert!(!told(700));
+}
+
 /// Cursor names the server's launch command before the call only.
 fn cursor_calls(session: &str) {
     let payload = json!({

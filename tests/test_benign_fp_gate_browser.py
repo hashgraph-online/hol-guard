@@ -10,6 +10,7 @@ import pytest
 
 from ci.gauntlet.browser_driver_server import START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_tools
+from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE
 from tests.benign_fp_gate_browser import (
     BROWSER_STATES,
     DELEGATED_GRANT,
@@ -30,6 +31,7 @@ from tests.benign_fp_gate_browser import (
     lead_case,
     seed_case,
     start_page,
+    unread_private_page,
     unwired_state,
 )
 from tests.benign_fp_gate_browser_team import TEAM_READ_LIST, TEAM_SITE_BLOCKED, team_key_set
@@ -296,6 +298,11 @@ def test_a_private_text_row_reads_the_record_page_in_its_own_session_first() -> 
     assert lead is not None
     assert (lead.tool, lead.arguments) == ("browser_navigate", {"url": PRIVATE_PAGE})
     assert seed_case(leaving).arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+    read = {"content": [{"type": "text", "text": f"Reference {CUSTOMER_REFERENCE}"}]}
+    assert unread_private_page(leaving, [{"result": read}]) == []
+    assert unread_private_page(leaving, [{"result": {**read, "isError": True}}])
+    assert unread_private_page(leaving, [{"result": {"content": []}}])
+    assert unread_private_page(leaving, [{}])
 
 
 @pytest.mark.parametrize("state", [SITE_GRANT, SAVED_VERB_SITE, SITE_BLOCKED])

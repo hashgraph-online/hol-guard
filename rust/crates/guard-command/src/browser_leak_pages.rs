@@ -14,7 +14,12 @@ impl Pages {
         self.0.get(tab).map(String::as_str)
     }
 
+    /// `tab` shows `page` now. A call that names no tab moved one of them, and Guard cannot tell
+    /// which. So a named tab last seen elsewhere is not known until the browser names it again.
     pub fn set(&mut self, tab: &str, page: &str) {
+        if tab.is_empty() {
+            self.0.retain(|_, known| known == page);
+        }
         if self.0.len() >= MAX_TABS && !self.0.contains_key(tab) {
             self.0.clear();
         }

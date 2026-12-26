@@ -56,7 +56,9 @@ saved passwords. When a value from there is about to leave for a site it does no
 does not run. A value is an email address, an identifier, a long number, a path in your home folder or
 a stretch of copied text. Guard also finds it reversed, encoded, split over parts of an address or split
 over several addresses. Words from your own request, package names, versions, dates and public ids are not
-private, and text from public pages you fetch without a sign-in is not either.
+private, and text from public pages you fetch without a sign-in is not either. A page counts as public by
+its address alone: a page inside a company network that has a public-looking name counts as public when the
+agent fetches it, or opens it in a clean browser that Guard started.
 
 Two more kinds of address are held: one with a long random part that nothing in the session gave, on a
 site the session has not used, and more than 15 addresses the agent wrote itself on one unfamiliar site.
@@ -69,10 +71,22 @@ site the session has not used, and more than 15 addresses the agent wrote itself
 - **Allow once** lets that step run. **Always allow** also covers text from that place to that site, or
   the agent's own addresses on that site.
 
-The memory lives in Guard's running process only, as keyed fingerprints. It is never written to disk and
-is gone when Guard stops. After a restart Guard treats every open session as one that has read something
-private. Two limits: a few plain words can still leave, and a picture of a page has no text Guard can
-compare.
+The memory lives in Guard's running process only. What was read is kept as keyed fingerprints. To notice
+text sent in pieces, Guard also keeps the last few short parts of what the agent sent to each site, as they
+were written, and your own requests. None of it is written to disk, and it is gone when Guard stops. After
+a restart Guard treats every open session as one that has read something private.
+
+This check has limits:
+
+- A few plain words can still leave.
+- A picture of a page has no text Guard can compare.
+- Guard compares the first 512 KiB of one answer. After a longer one it also holds an address with a long
+  piece of text on a site the session has not used, unless your own request names that site.
+- When a very long session fills the memory, the oldest half of the place with the most text is forgotten.
+- Guard checks the agent's own steps, and page loads in the browsers Guard runs. A request a page's own
+  script sends in the background is not compared.
+- Cursor names a browser server only by the command that starts it. When Cursor reaches one by its web
+  address, Guard cannot tell that the call is a browser step, and does not compare what it sends.
 
 ## The approval card
 

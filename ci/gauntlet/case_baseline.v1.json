@@ -10240,7 +10240,11 @@
     "reason": "The judge of the new leaving cases matches driver calls by their arguments, and a quiet case of several opens needs every one"
    },
    {
-    "sha256": "a24d6f8931707b17c6f5fae3a33bc78d0bff6f3306dc67e30bba87ae43ef6128",
+    "sha256": "60035393c989a6ee1c18a24caf5263e83f027961f998d77f598a15ec299d59f3",
+    "reason": "the browser verdict modules join the pin, and a split address counts only when its first part left first"
+   },
+   {
+    "sha256": "713daa0b52f75305bf0045424a816642e199acf86914c55755f5542c8b3558d7",
     "reason": "The browser lane gained a stand-in for the browsers built into Claude Code; no verdict rule changed."
    }
   ]

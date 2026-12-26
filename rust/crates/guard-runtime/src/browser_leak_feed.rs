@@ -119,7 +119,7 @@ pub(crate) fn note(
                 let mut read = Read::default();
                 read.text(text);
                 with_session(&key, |session| {
-                    session.leaks.note_private(&LeakPlace::File, &read.text);
+                    read.note_private(session, &LeakPlace::File);
                 });
             }
         }
@@ -146,7 +146,7 @@ fn read_answer(session: &mut Session, harness: &str, payload: &Value, answer: Op
     } else {
         return;
     };
-    session.leaks.note_private(&place, &read.text);
+    read.note_private(session, &place);
 }
 
 /// The tool and the launch command of a Cursor browser call that is about to run.
@@ -213,7 +213,7 @@ pub(super) fn page_answer(
         Some(page) => site_of(page).map_or_else(unnamed_page, LeakPlace::Site),
         None => unnamed_page(),
     };
-    session.leaks.note_private(&place, &read.text);
+    read.note_private(session, &place);
     if call.stored {
         // A cookie or a storage entry is private whole, however little it looks like an id.
         for value in stored_values(&read.text) {
@@ -247,11 +247,24 @@ fn answered_page(answer: &Value) -> Option<String> {
 pub(crate) struct Read {
     pub(crate) text: String,
     pub(crate) picture: bool,
+    /// The answer goes on after the text that was read.
+    pub(crate) cut: bool,
+}
+
+impl Read {
+    /// Remembers the text as private text of `place`.
+    fn note_private(&self, session: &mut Session, place: &LeakPlace) {
+        session.leaks.note_private(place, &self.text);
+        if self.cut {
+            session.leaks.note_unread();
+        }
+    }
 }
 
 impl Read {
     pub(crate) fn value(&mut self, value: &Value, depth: usize) {
         if depth > MAX_DEPTH || self.text.len() >= MAX_ANSWER_BYTES {
+            self.cut = true;
             return;
         }
         match value {
@@ -282,6 +295,7 @@ impl Read {
         while !text.is_char_boundary(end) {
             end -= 1;
         }
+        self.cut |= end < text.len();
         self.text.push_str(&text[..end]);
         self.text.push('\n');
     }

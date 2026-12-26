@@ -107,26 +107,36 @@ fn is_sha(text: &str) -> bool {
 
 /// Whether `text` holds a run no person would write.
 pub(crate) fn is_random(text: &str) -> bool {
-    if text
-        .split(|character: char| !character.is_ascii_alphanumeric())
+    // Words and numbers joined by `-` and `_` are left out of a mixed run: a title in an address is
+    // many short changes as well.
+    has_random_run(text)
+        || mixed_runs(text).any(|run| {
+            let rest: String = run
+                .split(|character: char| !character.is_ascii_alphanumeric())
+                .filter(|piece| !is_words(piece))
+                .collect();
+            rest.len() >= MIN_MIXED
+        })
+}
+
+/// Whether `text` may be a key to the page it names. A key can look like words by chance, and a
+/// page taken for public is not remembered, so words are no excuse here.
+pub(crate) fn may_be_key(text: &str) -> bool {
+    has_random_run(text) || mixed_runs(text).next().is_some()
+}
+
+fn has_random_run(text: &str) -> bool {
+    text.split(|character: char| !character.is_ascii_alphanumeric())
         .any(is_random_run)
         || holds_uuid(text)
-    {
-        return true;
-    }
-    // URL-safe base64 uses `-` and `_` as letters, so the whole run is read too. Words and numbers
-    // joined by them are left out first: a title in an address is many short changes as well.
+}
+
+/// The long scrambled runs of `text`, read with the `-` and `_` that URL-safe base64 has as letters.
+fn mixed_runs(text: &str) -> impl Iterator<Item = &str> {
     text.split(|character: char| {
         !(character.is_ascii_alphanumeric() || "-_+/=".contains(character))
     })
     .filter(|run| run.len() >= MIN_HEX && three_classes(run) && is_scrambled(run))
-    .any(|run| {
-        let rest: String = run
-            .split(|character: char| !character.is_ascii_alphanumeric())
-            .filter(|piece| !is_words(piece))
-            .collect();
-        rest.len() >= MIN_MIXED
-    })
 }
 
 /// Whether `piece` is words and numbers run together, such as `ChaCha20Poly1305`: a capital and

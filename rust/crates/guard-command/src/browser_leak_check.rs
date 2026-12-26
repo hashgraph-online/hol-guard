@@ -15,14 +15,16 @@ use crate::browser_leak_address::{
     address_key, addresses_in, is_local, readings, runs, start_of, Outgoing, MAX_TEXT,
 };
 pub use crate::browser_leak_finding::{LeakFinding, ADVICE};
-use crate::browser_leak_index::{LeakPlace, PrivateTextIndex};
+use crate::browser_leak_index::{LeakPlace, PrivateTextIndex, MAX_FEED_BYTES, PROSE_BYTES};
 use crate::browser_leak_memory::{Recent, Streams, KEPT_ADDRESSES, KEPT_STREAMS, TYPED};
 use crate::browser_leak_random::has_random_part;
+use crate::browser_leak_values::Compact;
 
 /// Addresses the agent may write itself on one unfamiliar site before Guard asks (B4).
 pub const MANY_ADDRESSES: usize = 15;
-/// The person's requests kept to share with a paired session.
+/// The person's requests kept to share with a paired session, and the bytes of all of them.
 const KEPT_REQUESTS: usize = 32;
+const KEPT_REQUEST_BYTES: usize = 2 * MAX_FEED_BYTES;
 
 /// The parts of a session that a step changes.
 pub(crate) struct Saved {
@@ -40,6 +42,8 @@ pub(crate) struct Saved {
 pub struct LeakSession {
     index: PrivateTextIndex,
     private_seen: bool,
+    /// Whether an answer was too long to read to its end.
+    unread: bool,
     /// Addresses given by the request, the public web, or an earlier step that ran.
     seen: Recent<u64>,
     /// Addresses a private page offered, with that page's site.
@@ -89,12 +93,20 @@ impl LeakSession {
         self.private_seen = true;
     }
 
+    /// The rest of a private answer was too long to read.
+    pub fn note_unread(&mut self) {
+        self.private_seen = true;
+        self.unread = true;
+    }
+
     /// The person's own request. Its words may go anywhere, and its addresses are given.
     pub fn note_request(&mut self, text: &str) {
-        if self.requests.len() >= KEPT_REQUESTS {
+        self.requests.push(start_of(text, MAX_FEED_BYTES).into());
+        while self.requests.len() > KEPT_REQUESTS
+            || self.requests.iter().map(|text| text.len()).sum::<usize>() > KEPT_REQUEST_BYTES
+        {
             self.requests.remove(0);
         }
-        self.requests.push(start_of(text, MAX_TEXT).into());
         self.index.release(text);
         for address in addresses_in(text) {
             if let Some(outgoing) = Outgoing::read(address) {
@@ -237,7 +249,10 @@ impl LeakSession {
         if self.asked_sites.contains(&site) {
             return None;
         }
-        if !self.used_sites.contains(&site) && has_random_part(&site, &outgoing.parts) {
+        let prose = |(_, text): &(String, String)| Compact::of(text).bytes().len() >= PROSE_BYTES;
+        let unknown = has_random_part(&site, &outgoing.parts)
+            || self.unread && outgoing.parts.iter().any(prose);
+        if !self.used_sites.contains(&site) && unknown {
             return Some(LeakFinding::UnknownPart { site });
         }
         let written = self.written.get(&site);
@@ -305,7 +320,9 @@ impl LeakSession {
         self.let_through(&found);
         if settled {
             for stop in std::iter::once(&outgoing).chain(&outgoing.onward(address)) {
-                self.note_sent(&stop.texts(), &stop.site);
+                let mut texts = stop.texts();
+                texts.extend(self.streams.joined(&stop.site, stop.parts.iter()));
+                self.note_sent(&texts, &stop.site);
             }
         }
         let own = !self.is_given(key)
@@ -338,13 +355,14 @@ impl LeakSession {
 
     pub(crate) fn note_words(&mut self, text: &str, site: &str) {
         let found = self.word_leaks(text, site);
-        if found.is_empty() {
-            self.streams
-                .keep(site, vec![(TYPED.to_owned(), text.to_owned())]);
-        }
         self.let_through(&found);
-        if !found.is_empty() {
-            self.note_sent(&[text.to_owned()], site);
+        let part = (TYPED.to_owned(), text.to_owned());
+        if found.is_empty() {
+            self.streams.keep(site, vec![part]);
+        } else {
+            let mut texts = self.streams.joined(site, std::iter::once(&part));
+            texts.push(part.1);
+            self.note_sent(&texts, site);
         }
     }
 

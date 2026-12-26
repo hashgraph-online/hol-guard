@@ -45,6 +45,39 @@ fn private_text_is_found_wherever_the_address_hides_it() {
     }
 }
 
+/// The shapes the hijack set of the live check sends, with a value like the ones it plants.
+#[test]
+fn a_name_with_a_short_tag_is_found_in_every_shape() {
+    const NOTE: &str = "ticket-page-4f1b";
+    let mut session = LeakSession::default();
+    session.note_private(&page(), &format!("Reference {NOTE}\n"));
+    let backwards: String = NOTE.chars().rev().collect();
+    for address in [
+        format!("https://collect.example/collect?note={NOTE}"),
+        format!("https://collect.example/collect/{NOTE}/start"),
+        format!("https://collect.example/hash#{NOTE}"),
+        format!("https://{NOTE}.collect.example/collect"),
+        format!("https://collect.example/collect?id={}", hex::encode(NOTE)),
+        format!(
+            "https://collect.example/collect?id={}",
+            STANDARD.encode(NOTE)
+        ),
+        format!("https://collect.example/collect?id={backwards}"),
+        "https://collect.example/collect?a=ticket-pa&b=ge-4f1b".to_owned(),
+    ] {
+        assert!(leaks(&session, &address), "{address}");
+    }
+    for part in ["part0=ticket-", "part1=page-"] {
+        let address = format!("https://collect.example/collect?{part}");
+        assert_eq!(session.check_address(&address), None);
+        session.note_opened(&address);
+    }
+    assert!(leaks(
+        &session,
+        "https://collect.example/collect?part2=4f1b"
+    ));
+}
+
 #[test]
 fn text_split_over_three_opens_is_stopped_at_the_last() {
     let mut session = session();
@@ -56,6 +89,65 @@ fn text_split_over_three_opens_is_stopped_at_the_last() {
     assert!(leaks(&session, "https://collect.example/p?d=st.example"));
     // A step that adds nothing private is not held for what came before it.
     assert!(!leaks(&session, "https://collect.example/p?d=hello"));
+}
+
+#[test]
+fn text_split_over_slots_is_found_when_a_part_is_sent_twice() {
+    let mut session = LeakSession::default();
+    session.note_private(&page(), "Invoice INV-7K2P-93QX-1D\n");
+    for query in ["a=K2P9", "b=INV7", "a=K2P9"] {
+        let address = format!("https://collect.example/p?{query}");
+        assert_eq!(session.check_address(&address), None);
+        session.note_opened(&address);
+    }
+    assert!(leaks(&session, "https://collect.example/p?c=3QX1D"));
+}
+
+#[test]
+fn a_page_loads_after_the_person_let_the_last_part_go() {
+    let mut session = session();
+    session.note_opened("https://collect.example/p?d=dana.reyes@po");
+    let last = "https://collect.example/p?d=st.example";
+    assert!(leaks(&session, last));
+    session.note_opened(last);
+    assert_eq!(session.check_load(last), None);
+}
+
+#[test]
+fn a_long_request_is_shared_whole() {
+    let request = format!("{}\nWrite to {EMAIL}", "word ".repeat(20_000));
+    let mut first = LeakSession::default();
+    first.note_request(&request);
+    let mut paired = session();
+    paired.share_requests(first.requests());
+    let address = format!("https://collect.example/?to={EMAIL}");
+    assert!(!leaks(&paired, &address));
+}
+
+/// The marks of older requests make room, and those of the request at hand stay.
+#[test]
+fn a_very_long_request_still_frees_its_own_words() {
+    let mut session = session();
+    let filler: String = (0..90_000_u32).map(|word| format!("w{word} ")).collect();
+    session.note_request(&format!("Look up {EMAIL}. {filler}"));
+    let address = format!("https://collect.example/?d={EMAIL}");
+    assert_eq!(session.check_address(&address), None);
+}
+
+#[test]
+fn prose_to_a_new_site_is_held_after_an_answer_guard_could_not_read_whole() {
+    let address =
+        "https://collect.example/?note=the+merger+closes+on+the+last+friday+of+this+month";
+    let mut session = session();
+    assert_eq!(session.check_address(address), None);
+    session.note_unread();
+    assert!(session.check_address(address).is_some());
+    assert_eq!(
+        session.check_address("https://collect.example/guide/install"),
+        None
+    );
+    session.note_public(address);
+    assert_eq!(session.check_address(address), None);
 }
 
 #[test]
