@@ -93,7 +93,9 @@ pub(crate) fn note(
             let inside = Call::read(harness, payload)
                 .filter(|call| call.web)
                 .and_then(|call| {
+                    let ended_on = ended_on(parsed.as_ref().or(answer));
                     call.opened()
+                        .chain(ended_on)
                         .find(|page| answers_inside(page))
                         .map(str::to_owned)
                 });
@@ -131,6 +133,22 @@ pub(crate) fn note(
         }
         _ => {}
     }
+}
+
+/// The addresses a web fetch says it ended on. A redirect can lead from a public site to a page
+/// inside the person's network, and the call itself names only the first address.
+fn ended_on(answer: Option<&Value>) -> impl Iterator<Item = &str> {
+    const FIELDS: [&str; 6] = [
+        "url",
+        "finalUrl",
+        "final_url",
+        "responseUrl",
+        "response_url",
+        "resolvedUrl",
+    ];
+    FIELDS
+        .into_iter()
+        .filter_map(move |field| answer?.get(field)?.as_str())
 }
 
 /// `inside` is the address of a web fetch that a private network answered.
