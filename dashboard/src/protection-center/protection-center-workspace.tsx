@@ -66,6 +66,8 @@ export function currentExtensionRouteState(): RouteState {
 
 export function ProtectionCenterWorkspace(props: {
   runtime?: GuardRuntimeSnapshot | null;
+  /** Changes when Guard is back, and what is on screen is then read again. */
+  guardReturns?: number;
   onRefreshRuntime: () => Promise<GuardRuntimeSnapshot | null>;
   onNavigate: (path: string) => void;
 }) {
@@ -249,6 +251,12 @@ export function ProtectionCenterWorkspace(props: {
     if (workIsOpen && !samePolicyBase(shown, read)) return;
     show(read);
   }, [forgetHungReads, show]);
+  const seenReturnRef = useRef(props.guardReturns);
+  useEffect(() => {
+    if (seenReturnRef.current === props.guardReturns) return;
+    seenReturnRef.current = props.guardReturns;
+    void refreshReducedList();
+  }, [props.guardReturns, refreshReducedList]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     refreshStartedAtRef.current = Date.now();

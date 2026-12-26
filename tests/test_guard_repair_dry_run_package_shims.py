@@ -21,6 +21,28 @@ def _dry_run(tmp_path: Path) -> dict[str, object]:
     return repair_engine._package_shims_result(_context(tmp_path), dry_run=True)  # pyright: ignore[reportPrivateUsage]
 
 
+@pytest.fixture(autouse=True)
+def _kept_guard_home(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pytest's own folder is a temporary one, which these cases are not about."""
+    monkeypatch.setattr(shims, "_is_transient_path", lambda _path: False)
+
+
+def test_a_temporary_guard_home_is_reported_for_the_shim_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[Path] = []
+
+    def transient(path: Path) -> bool:
+        asked.append(path)
+        return True
+
+    monkeypatch.setattr(shims, "_is_transient_path", transient)
+    monkeypatch.setattr(shims, "package_shim_dashboard_status", lambda _context: {"installed_managers": ["npm"]})
+
+    assert _dry_run(tmp_path)["shim_dir_transient"] is True
+    assert asked == [tmp_path / "guard-home" / "package-shims" / "bin"]
+
+
 def test_a_dry_run_forwards_each_shims_integrity_and_path_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -42,6 +64,7 @@ def test_a_dry_run_forwards_each_shims_integrity_and_path_state(
             {"manager": "uv", "integrity": "stale", "path_active": False},
         ],
         "shell_profile_configured": True,
+        "shim_dir_transient": False,
     }
 
 
@@ -53,6 +76,7 @@ def test_a_dry_run_without_details_forwards_no_states(tmp_path: Path, monkeypatc
         "managers": ["npm"],
         "manager_states": [],
         "shell_profile_configured": False,
+        "shim_dir_transient": False,
     }
 
 
@@ -82,6 +106,7 @@ def test_a_repair_forwards_the_state_it_found_and_what_it_changed(
         "managers": ["uv"],
         "manager_states": [found],
         "shell_profile_configured": True,
+        "shim_dir_transient": False,
         "repaired": ["uv"],
         "profile_changed": True,
         "restart_shell_required": True,

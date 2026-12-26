@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { effective } from "./extension-control-fixtures";
 import {
   defaultSettingsPayload,
   emptyInventoryPayload,
@@ -55,6 +56,7 @@ async function routeGuard(page: Page, away: () => boolean): Promise<void> {
       if (cigarReads === 1) return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
       return route.fulfill({ contentType: "application/json", body: JSON.stringify(cigarStatus) });
     }
+    if (pathname.endsWith("/cloud-review")) return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
     const body = answers.find(([ending]) => pathname.endsWith(ending))?.[1] ?? {};
     return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
   });
@@ -135,6 +137,100 @@ for (const [name, path] of [["Protect", "/protect"], ["Rules", "/policy"], ["App
     await expect(page.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
   });
 }
+
+/** Pages that keep their content during an outage, under one notice from the shell. */
+test("Inbox never presents a browser network error as something Guard said", async ({ page }) => {
+  await page.route("**/v1/**", (route) => route.abort());
+  await page.goto(`/inbox?${DAEMON}`);
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByText(/Guard reported|Failed to fetch/)).toHaveCount(0);
+});
+
+const PAGES_UNDER_THE_NOTICE = [
+  ["Settings", "/settings"],
+  ["Evidence", "/evidence"],
+  ["Extensions", "/extensions"],
+  ["Repair protection", "/protection/repair"],
+  ["CIGAR", "/cigar"],
+  ["Vault", "/vault"],
+  ["About", "/about"],
+  ["Releases", "/releases"],
+] as const;
+
+for (const [name, path] of PAGES_UNDER_THE_NOTICE) {
+  test(`${name} opened during an outage says so once and asks for nothing`, async ({ page }) => {
+    await page.route("**/v1/**", (route) => route.abort());
+    await page.goto(`${path}?${DAEMON}`);
+    const notice = page.getByTestId("guard-away-notice");
+    await expect(notice.getByRole("heading", { name: "Reconnecting to Guard" })).toBeVisible();
+    await expect(notice.getByRole("button")).toHaveCount(0);
+    await expect(page.getByTestId("service-recovery-panel")).toHaveCount(1);
+
+    // Later, with the restart steps shown, there is still one card and nothing to press.
+    await expect(notice.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByTestId("service-recovery-panel")).toHaveCount(1);
+    await expect(notice.getByRole("button")).toHaveCount(0);
+    await expect(page.getByText(/Failed to fetch|Settings are unavailable/)).toHaveCount(0);
+  });
+}
+
+test("Settings keeps an unsaved edit through an outage and clears the notice by itself", async ({ page }) => {
+  test.setTimeout(120_000);
+  let away = false;
+  await routeGuard(page, () => away);
+  await page.goto(`/settings?${DAEMON}`);
+  const search = page.getByPlaceholder(/search/i).first();
+  await search.fill("password", { timeout: 20_000 });
+
+  away = true;
+  const notice = page.getByTestId("guard-away-notice");
+  await expect(notice).toBeVisible({ timeout: 45_000 });
+  await expect(notice.getByText("Anything shown below is from before the connection was lost.")).toBeVisible();
+  await expect(search).toHaveValue("password");
+
+  away = false;
+  await expect(notice).toHaveCount(0, { timeout: 35_000 });
+  await expect(search).toHaveValue("password");
+});
+
+test("Settings opened during an outage loads by itself once Guard is back", async ({ page }) => {
+  test.setTimeout(90_000);
+  let away = true;
+  await routeGuard(page, () => away);
+  await page.goto(`/settings?${DAEMON}`);
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+  away = false;
+  await expect(page.getByTestId("guard-away-notice")).toHaveCount(0, { timeout: 35_000 });
+  await expect(page.getByPlaceholder(/search/i).first()).toBeVisible({ timeout: 5_000 });
+});
+
+test("Repair protection makes no claim about protection while Guard is away", async ({ page }) => {
+  test.setTimeout(120_000);
+  let away = false;
+  let health = "protected";
+  await routeGuard(page, () => away);
+  await page.route(/\/v1\/extension-controls\/effective/, async (route) => {
+    if (away) return route.abort();
+    return route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({ ...effective(), health }),
+    });
+  });
+  await page.goto(`/protection/repair?${DAEMON}`);
+  const claim = page.getByRole("heading", { name: "Trusted settings are protected" });
+  await expect(claim).toBeVisible({ timeout: 20_000 });
+
+  away = true;
+  await expect(page.getByTestId("guard-away-notice")).toBeVisible({ timeout: 45_000 });
+  await expect(claim).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back to Home" })).toHaveCount(0);
+
+  // What is shown afterwards is a new answer, not the one from before the outage.
+  health = "tampered";
+  away = false;
+  await expect(page.getByRole("heading", { name: "Trusted protection needs repair" })).toBeVisible({ timeout: 40_000 });
+  await expect(claim).toHaveCount(0);
+});
 
 test("Home clears every load error by itself once Guard is back", async ({ page }) => {
   test.setTimeout(90_000);

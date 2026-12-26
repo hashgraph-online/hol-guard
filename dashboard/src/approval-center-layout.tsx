@@ -8,6 +8,7 @@ import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
+import { GuardAwayNotice } from "./guard-away-notice";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import type { BulkGateCredentials } from "./approval-gate-utils";
@@ -113,6 +114,8 @@ type LayoutProps = {
   onClearEvidence?: () => void;
   onRetryResume?: () => void;
   onGuardReconnected?: () => void;
+  onReconnectSession?: () => Promise<void> | void;
+  onRefreshRuntime?: () => Promise<void> | void;
 };
 
 function InboxWatchBanner(props: {
@@ -404,7 +407,14 @@ export function ApprovalCenterLayout(props: LayoutProps) {
               <NetworkScope view={props.view} onNavigate={props.onNavigate} />
             )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>
-              {renderViewContent(props)}
+              <GuardAwayNotice
+                view={props.view}
+                runtime={props.runtime}
+                onReconnectSession={props.onReconnectSession}
+                onRefreshRuntime={props.onRefreshRuntime}
+              >
+                {renderViewContent(props)}
+              </GuardAwayNotice>
             </ErrorBoundary>
           </div>
         </main>

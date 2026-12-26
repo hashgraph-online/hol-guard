@@ -1195,6 +1195,8 @@ export function App() {
       onRetryDetail={() => setDetailRefreshKey((key) => key + 1)}
       onRepair={handleRepair}
       onGuardReconnected={handleRetry}
+      onReconnectSession={handleReconnectSession}
+      onRefreshRuntime={refreshHubRuntime}
       onClearEvidence={handleClearEvidence}
       fleetContent={
         <RuntimeGate
@@ -1240,7 +1242,7 @@ export function App() {
             {browserConnect ? (
               <BrowserConnectPage key={browserConnectPath(browserConnect)} target={browserConnect} onNavigate={navigate} />
             ) : (
-              <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
+              <ExtensionsWorkspace runtime={runtime.kind === "ready" ? runtime.snapshot : null} guardReturns={guardReturns} onRefreshRuntime={refreshStateAfterAction} onNavigate={navigate} />
             )}
           </Suspense>
         </ErrorBoundary>
@@ -1248,14 +1250,14 @@ export function App() {
       protectionRepairContent={
         <ErrorBoundary onReset={handleGoHome}>
           <Suspense fallback={<LazyFallback />}>
-            <ProtectionRepairPage onNavigate={navigate} />
+            <ProtectionRepairPage guardAway={runtime.kind === "error"} refreshKey={guardReturns} onNavigate={navigate} />
           </Suspense>
         </ErrorBoundary>
       }
       settingsContent={
         <Suspense fallback={<LazyFallback />}>
           <SettingsWorkspace key={view === "cigar" ? "cigar" : "settings"}
-            contextOnly={view === "cigar"} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
+            contextOnly={view === "cigar"} guardReturns={guardReturns} onNavigate={navigate} onApprovalGateChange={setApprovalGate} performSettingsWrite={performSettingsWrite} />
         </Suspense>
       }
       networkContent={

@@ -84,6 +84,10 @@ function repairFailureMessage(error: unknown): string {
 }
 
 export function ProtectionRepairPage(props: {
+  /** Guard does not answer, so nothing read earlier may be shown as its state now. */
+  guardAway?: boolean;
+  /** Changes when Guard is back, and the state is then read again. */
+  refreshKey?: number;
   onNavigate: (pathname: string) => void;
 }) {
   const [page, setPage] = useState<PageState>({ kind: "loading" });
@@ -117,7 +121,7 @@ export function ProtectionRepairPage(props: {
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, props.refreshKey]);
 
   const confirmRepair = useCallback(async (credentials: {
     approval_password?: string;
@@ -147,11 +151,15 @@ export function ProtectionRepairPage(props: {
     }
   }, [page]);
 
-  if (page.kind === "loading") {
+  // A repair somebody is approving keeps its dialog; everything else waits for the notice above.
+  const unknownNow = props.guardAway === true && !proofOpen && !busy;
+  if (page.kind === "loading" || unknownNow) {
     return (
-      <section className="mx-auto w-full max-w-prose pt-6" aria-busy="true" aria-labelledby="protection-repair-heading">
+      <section className="mx-auto w-full max-w-prose pt-6" aria-busy={!unknownNow} aria-labelledby="protection-repair-heading">
         <h1 id="protection-repair-heading" className="text-2xl font-semibold text-brand-dark">Repair protection</h1>
-        <p className="mt-3 text-base leading-7 text-brand-dark/80">Checking protection status.</p>
+        <p className="mt-3 text-base leading-7 text-brand-dark/80">
+          {unknownNow ? "Guard checks your trusted settings as soon as it answers." : "Checking protection status."}
+        </p>
       </section>
     );
   }

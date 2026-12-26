@@ -313,7 +313,7 @@ def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str
     if not (package_shims / "manifest.json").exists() and not (package_shims / "bin").exists():
         return {"step": "package_shims", "managers": []}
     try:
-        from .shims import activate_package_shims, package_shim_dashboard_status
+        from .shims import _is_transient_path, activate_package_shims, package_shim_dashboard_status
 
         status = package_shim_dashboard_status(context)
         installed = status.get("installed_managers")
@@ -325,6 +325,7 @@ def _package_shims_result(context: HarnessContext, *, dry_run: bool) -> dict[str
         found: dict[str, object] = {"step": "package_shims", "managers": list(managers)}
         found["manager_states"] = _states(status)
         found["shell_profile_configured"] = status.get("shell_profile_configured") is True
+        found["shim_dir_transient"] = _is_transient_path(package_shims / "bin")
         if managers and not dry_run:
             payload = activate_package_shims(context, managers=managers, repair=True)
             profile = payload.get("profile")
