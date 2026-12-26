@@ -109,6 +109,10 @@ fn the_uv_fix_follows_the_command_that_named_the_package() {
         ("uv add safe ; uv pip install example", "uv pip install"),
         ("uv pip install safe ; uv add Example>=1", "uv add"),
         ("uv pip install -r requirements.txt", "uv pip install"),
+        (
+            "uv add other ; uv pip install -r requirements.txt",
+            "uv pip install",
+        ),
         ("uv add pip", "uv add"),
         ("uv add example", "uv add"),
     ] {

@@ -99,7 +99,8 @@ pub(super) fn package_display_name(package: &Map<String, Value>) -> String {
 /// Whether `package` was installed by `uv pip install`, which changes an
 /// environment, rather than `uv add`, which changes a project. A request that
 /// chains commands joins them with ` ; `; the ones that name the package
-/// decide, or all of them when none does.
+/// decide. When none does, it most likely came from a requirements file, so
+/// any `uv pip install` decides.
 pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
     let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
     let name = python_name(&optional_string(package.get("name")).unwrap_or_default());
@@ -112,7 +113,7 @@ pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
         .filter(|words| words.iter().any(|word| python_name(word) == name))
         .collect();
     if naming.is_empty() {
-        commands.iter().all(|words| is_uv_pip_install(words))
+        commands.iter().any(|words| is_uv_pip_install(words))
     } else {
         naming.into_iter().all(|words| is_uv_pip_install(words))
     }
