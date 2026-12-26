@@ -316,6 +316,21 @@ pub(super) fn no_standard_module_beside(directory: &std::path::Path) -> bool {
     true
 }
 
+/// Whether `directory` holds a link named like a standard module. A program
+/// that fills the folder behind it would make that name a package.
+pub(super) fn links_a_standard_module(directory: &std::path::Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return true;
+    };
+    entries.take(MAX_ENTRIES + 1).any(|entry| {
+        entry.is_ok_and(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            names::shadows_standard_library(name.split('.').next().unwrap_or(""))
+                && !entry.file_type().is_ok_and(|kind| !kind.is_symlink())
+        })
+    })
+}
+
 /// A Git command that only prints: `git show HEAD:package.json`,
 /// `git log --oneline`. It puts no module beside the interpreter; whether
 /// the read itself may run, with the helpers its configuration names, is

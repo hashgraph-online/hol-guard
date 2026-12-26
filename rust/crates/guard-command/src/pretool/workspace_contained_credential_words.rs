@@ -64,9 +64,10 @@ pub(super) fn only_mentions(command: &str, context: PathContext<'_>, workspace: 
         return false;
     };
     names_plain_files(&model, &folders, &root)
-        && folders
-            .iter()
-            .all(|folder| python_filter::no_standard_module_beside(folder))
+        && folders.iter().all(|folder| {
+            python_filter::no_standard_module_beside(folder)
+                && !python_filter::links_a_standard_module(folder)
+        })
         && programs
             .iter()
             .all(|program| opens_plain_files(program, &folders, &root))
@@ -253,10 +254,12 @@ fn fed_program(arguments: &[String]) -> Option<&str> {
 
 /// Options that open every file a list names, walk a whole folder, start a
 /// helper or write a second file, by the prefixes their long forms may be cut
-/// to: `sort --files0-from=names`, `grep -r`, `sort -o out`.
+/// to: `sort --files0-from=names`, `grep -r`, `sort -o out`. `printf -v PATH`
+/// changes which program a later step runs.
 fn reaches_more_files(segment: &CommandSegmentV1) -> bool {
     let (short, long): (&[char], &[&str]) = match segment.executable.as_deref() {
-        Some("sort") => (&['o', 'T'], &["--f", "--o", "--c", "--t"]),
+        Some("sort") => (&['o', 'T'], &["--f", "--o", "--c", "--t", "--ra"]),
+        Some("printf") => return segment.arguments.iter().any(|word| word.starts_with("-v")),
         Some("wc") => (&[], &["--f"]),
         Some("grep") => (
             &['r', 'R', 'f', 'd', 'D'],
@@ -313,13 +316,21 @@ fn folders(
 }
 
 /// Every word of a plain step that names an entry of the disk names a plain
-/// one, so no step reads a credential through a second name.
+/// one, so no step reads a credential through a second name. The value of a
+/// long option, `--name=value`, can name one too.
 fn names_plain_files(model: &CanonicalCommandV1, folders: &[PathBuf], root: &Path) -> bool {
     model
         .segments
         .iter()
         .filter(|segment| !is_python(segment) && segment.executable.as_deref() != Some("cd"))
         .flat_map(|segment| &segment.arguments)
+        .flat_map(|word| {
+            let value = word
+                .strip_prefix('-')
+                .and_then(|option| option.split_once('='))
+                .map(|(_, value)| value);
+            [Some(word.as_str()), value].into_iter().flatten()
+        })
         .filter(|word| !word.is_empty())
         .all(|word| {
             folders.iter().all(|folder| {
@@ -371,7 +382,9 @@ fn names_a_credential(literal: &str, folders: &[PathBuf]) -> bool {
 /// The real path `spelled` names from `folder`, when it is an entry of the
 /// workspace `root` that neither its spelling nor its real name marks as a
 /// credential, and no second name could carry a credential's bytes. A file
-/// that does not exist yet is judged by the folder that would hold it.
+/// that does not exist yet is judged by the folder that would hold it. A path
+/// that goes through a link keeps the review: a chain of links can pass a
+/// credential name that neither end shows.
 fn plain_file(spelled: &str, folder: &Path, root: &Path) -> Option<PathBuf> {
     let path = folder.join(spelled);
     if spelled.is_empty()
@@ -400,10 +413,24 @@ fn plain_file(spelled: &str, folder: &Path, root: &Path) -> Option<PathBuf> {
     };
     (plain(spelled)
         && plain(inside)
+        && follows_no_link(&path, &real, root)
         && (!real.is_file() || !super::sensitive::hard_linked(&real))
         // A device, socket or pipe is no workspace file.
         && (real.is_file() || real.is_dir() || !real.exists()))
     .then_some(real)
+}
+
+/// Whether `path` reaches `real` without a link below the workspace `root`.
+/// The workspace itself may be named through one, as `/tmp` names
+/// `/private/tmp` on macOS.
+fn follows_no_link(path: &Path, real: &Path, root: &Path) -> bool {
+    let ancestors: Vec<&Path> = path.ancestors().collect();
+    ancestors
+        .into_iter()
+        .rev()
+        .find(|ancestor| ancestor.canonicalize().is_ok_and(|found| found == root))
+        .and_then(|start| path.strip_prefix(start).ok())
+        .is_some_and(|rest| root.join(rest).components().eq(real.components()))
 }
 
 #[cfg(all(test, unix))]

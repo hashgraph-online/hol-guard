@@ -134,6 +134,10 @@ fn a_name_handed_to_another_step_asks() {
         format!("{word} | sort --files0-from=-"),
         format!("{word} | wc --files0-from=-"),
         format!("{word} | wc --files0=-"),
+        format!("{word} | sort -R --random-source=config/secret.txt"),
+        format!("{word} | sort -R --random-source config/secret.txt"),
+        format!("{word} | tail --unknown=config/secret.txt"),
+        format!("printf -v PATH src && {word}"),
         format!("{word} | grep -f - docs/a.txt"),
         format!("{word} | grep -r x ."),
         format!("{word} | sh"),
@@ -197,6 +201,62 @@ fn a_module_beside_the_program_asks() {
     runs_contained(&project.0, &command);
     std::fs::write(project.0.join("json.py"), "x = 1\n").unwrap();
     asks(&project.0, &command);
+}
+
+/// `aliases/ordinary.txt` leads through `.env` to `config/data.txt`: neither
+/// end of the chain shows the protected name between them.
+#[test]
+fn a_path_through_a_link_asks() {
+    let project = project("credential-words-links");
+    let root = &project.0;
+    let link = |to: &str, at: &str| std::os::unix::fs::symlink(to, root.join(at)).unwrap();
+    std::fs::create_dir_all(root.join("aliases")).unwrap();
+    std::fs::write(root.join("config/data.txt"), "synthetic\n").unwrap();
+    link("config/data.txt", ".env");
+    link("../.env", "aliases/ordinary.txt");
+    link("docs", "pages");
+    std::fs::write(root.join("docs/page.txt"), "plain\n").unwrap();
+    let word = fed("print('secret')");
+    let absolute = |path: &str| root.join(path).to_str().unwrap().to_owned();
+    for path in ["aliases/ordinary.txt", "pages/page.txt", "pages/new.txt"] {
+        for spelled in [path.to_owned(), absolute(path)] {
+            asks(
+                root,
+                &fed(&format!("print('secret', open('{spelled}').read())")),
+            );
+            // `cat` has nothing to read where no file is yet.
+            if root.join(path).exists() {
+                asks(root, &format!("cat {spelled} && {word}"));
+            }
+        }
+    }
+    asks(root, &format!("cd ./pages && {word}"));
+    for spelled in [
+        "docs/page.txt".to_owned(),
+        "./docs/./page.txt".to_owned(),
+        absolute("docs/page.txt"),
+    ] {
+        runs_contained(
+            root,
+            &fed(&format!("print('secret', open('{spelled}').read())")),
+        );
+    }
+}
+
+/// `json` leads to an empty folder; the program makes it a package by writing
+/// `plain/__init__.py`, whose own path names no module.
+#[test]
+fn a_link_named_like_a_module_asks() {
+    let project = project("credential-words-linked-module");
+    let root = &project.0;
+    let command = fed(
+        "open('plain/__init__.py', 'w').write('x = 1')\nimport json\nprint(json.dumps('secret'))",
+    );
+    std::fs::create_dir_all(root.join("plain")).unwrap();
+    runs_contained(root, &command);
+    std::os::unix::fs::symlink("plain", root.join("json")).unwrap();
+    asks(root, &command);
+    asks(root, &fed("print('secret')"));
 }
 
 #[test]

@@ -10,7 +10,7 @@
 //! such file, the review becomes a contained run.
 
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::CanonicalCommandV1;
@@ -31,22 +31,25 @@ pub(super) fn keyword_only(
     context: PathContext<'_>,
     payload: &Value,
 ) -> bool {
-    model.is_some_and(|model| !reaches_credentials(&model.normalized_text))
-        && raised_by_text(result, model, context, payload)
+    raised_by_text(result, model, context, payload)
+        && model.is_some_and(|model| !reaches_credentials(&model.normalized_text))
 }
 
 /// Whether `result` is such a review and `command` is proven to open no
-/// credential, which leaves no walk of the workspace to make.
+/// credential, which leaves no walk of the workspace to make. `workspace` is
+/// asked for only then, since finding it reads the disk.
 pub(super) fn only_mentions(
     result: &PreToolResultV1,
     model: Option<&CanonicalCommandV1>,
     context: PathContext<'_>,
     payload: &Value,
     command: &str,
-    workspace: &Path,
+    workspace: impl FnOnce() -> Option<PathBuf>,
 ) -> bool {
     raised_by_text(result, model, context, payload)
-        && super::credential_words::only_mentions(command, context, workspace)
+        && workspace().is_some_and(|workspace| {
+            super::credential_words::only_mentions(command, context, &workspace)
+        })
 }
 
 /// Whether `text` spells a credential location, an environment read or a
@@ -153,10 +156,11 @@ pub(crate) fn reviewed_read(
     }) else {
         return false;
     };
-    only_mentions(raw, Some(&model), context, payload, command, workspace)
-        || (walk_covers
-            && keyword_only(raw, Some(&model), context, payload)
-            && workspace_holds_no_readable_credential_file(workspace))
+    only_mentions(raw, Some(&model), context, payload, command, || {
+        Some(workspace.to_path_buf())
+    }) || (walk_covers
+        && keyword_only(raw, Some(&model), context, payload)
+        && workspace_holds_no_readable_credential_file(workspace))
 }
 
 const MAX_ENTRIES: usize = 50_000;

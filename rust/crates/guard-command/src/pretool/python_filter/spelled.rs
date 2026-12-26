@@ -68,6 +68,11 @@ const MAX_VALUES: usize = 64;
 const MAX_TOKENS: usize = 8_000;
 const MAX_TERMS: usize = 20_000;
 
+/// The longest path followed, and the most bytes all joined paths may hold: a
+/// short program can join a long string to itself many times over.
+const MAX_PATH_BYTES: usize = 4_096;
+const MAX_JOINED_BYTES: usize = 1 << 20;
+
 /// The paths `program` can open and the strings it holds, or `None` when the
 /// source does not settle them.
 pub(in crate::pretool) fn spelled(program: &str) -> Option<Spelled> {
@@ -115,6 +120,8 @@ struct Reader {
     unsettled: HashSet<String>,
     /// Terms followed so far.
     followed: Cell<usize>,
+    /// Bytes of the paths spelled so far.
+    joined: Cell<usize>,
 }
 
 impl Reader {
@@ -138,6 +145,7 @@ impl Reader {
             bindings: HashMap::new(),
             unsettled: HashSet::new(),
             followed: Cell::new(0),
+            joined: Cell::new(0),
         };
         for index in 0..reader.tokens.len() {
             let Some(name) = reader.name(index).map(str::to_owned) else {
@@ -329,26 +337,36 @@ impl Reader {
             }
             let next = self.term_values(at + 1, seen)?;
             at = self.term_end(at + 1)?;
-            values = values
+            let mut joined = Vec::new();
+            for (left, right) in values
                 .iter()
-                .flat_map(|left| {
-                    next.iter().map(move |right| match join {
-                        '/' if right.starts_with('/') => right.clone(),
-                        '/' => format!("{left}/{right}"),
-                        _ => format!("{left}{right}"),
-                    })
-                })
-                .take(MAX_VALUES + 1)
-                .collect();
-            if values.len() > MAX_VALUES {
-                return None;
+                .flat_map(|left| next.iter().map(move |right| (left, right)))
+            {
+                self.counted(left.len() + right.len() + 1)?;
+                joined.push(match join {
+                    '/' if right.starts_with('/') => right.clone(),
+                    '/' => format!("{left}/{right}"),
+                    _ => format!("{left}{right}"),
+                });
+                if joined.len() > MAX_VALUES {
+                    return None;
+                }
             }
+            values = joined;
         }
         Some(values)
     }
 
+    /// Counts a path of `bytes` before it is built, unless it is too long or
+    /// the paths together hold too much.
+    fn counted(&self, bytes: usize) -> Option<()> {
+        self.joined.set(self.joined.get().saturating_add(bytes));
+        (bytes <= MAX_PATH_BYTES && self.joined.get() <= MAX_JOINED_BYTES).then_some(())
+    }
+
     fn term_values(&self, index: usize, seen: &mut Vec<String>) -> Option<Vec<String>> {
         if let Some(Token::Text(literal)) = self.tokens.get(index) {
+            self.counted(literal.source.len())?;
             return literal.exact.then(|| vec![literal.source.clone()]);
         }
         self.followed.set(self.followed.get() + 1);

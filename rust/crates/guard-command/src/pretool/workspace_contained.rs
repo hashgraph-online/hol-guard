@@ -699,9 +699,9 @@ pub(super) fn convert(
     // A program proven to open no credential only mentions the word, whatever
     // the workspace holds beside it.
     let only_mentions = command_text.zip(context.cwd).is_some_and(|(text, cwd)| {
-        workspace_admissible(Path::new(cwd), context.home_dir.map(Path::new)).is_some_and(
-            |workspace| sensitive::only_mentions(result, model, context, payload, text, &workspace),
-        )
+        sensitive::only_mentions(result, model, context, payload, text, || {
+            workspace_admissible(Path::new(cwd), context.home_dir.map(Path::new))
+        })
     });
     let keyword_only = only_mentions || sensitive::keyword_only(result, model, context, payload);
     if !(host_eligible(harness, event, payload) || windows_eligible(harness, event))

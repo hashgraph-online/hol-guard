@@ -200,6 +200,36 @@ fn a_program_read_another_way_than_python_reads_it_is_refused() {
 }
 
 #[test]
+fn a_path_opened_inside_a_format_spec_is_read() {
+    assert_eq!(paths("x = 1\nprint(f'{x:#{open(\"a\")}}')"), ["a"]);
+    for program in [
+        "x = 1\nprint(f\"{x:'{open('a')}'}\")",
+        "print(f'\\{open(\"a\")}')",
+    ] {
+        assert!(spelled(program).is_none(), "{program}");
+    }
+}
+
+/// Few values, but each statement doubles the length of the path.
+#[test]
+fn a_path_that_grows_without_end_is_refused() {
+    let doubled = |times: usize| {
+        let mut program = String::from("a0 = 'xxxxxxxx'\n");
+        for index in 0..times {
+            program.push_str(&format!("a{} = a{index} + a{index}\n", index + 1));
+        }
+        format!("{program}open(a{times})")
+    };
+    assert_eq!(paths(&doubled(3)), ["x".repeat(64)]);
+    assert!(spelled(&doubled(10)).is_none());
+    assert!(spelled(&doubled(40)).is_none());
+    // Each path is short enough, but there are too many to keep.
+    let many = format!("a = '{}'\n{}", "x".repeat(4_000), "open(a)\n".repeat(400));
+    assert!(spelled(&many).is_none());
+    assert!(spelled(&format!("open('{}')", "x".repeat(5_000))).is_none());
+}
+
+#[test]
 fn text_other_than_ascii_may_stand_in_strings_and_comments() {
     assert!(spelled("# caf\u{e9}\nprint('caf\u{e9}')").is_some());
 }

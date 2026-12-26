@@ -1010,7 +1010,6 @@
       "src/pretool/python_filter/names.rs",
       "src/pretool/python_filter/program.rs",
       "src/pretool/python_filter/spelled.rs",
-      "src/pretool/python_filter/spelled_tests.rs",
       "src/pretool/python_filter/spelled_tokens.rs",
       "src/pretool/read_feature_directories.rs",
       "src/pretool/read_feature_directories_tests.rs",

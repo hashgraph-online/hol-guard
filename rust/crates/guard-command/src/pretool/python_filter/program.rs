@@ -148,63 +148,111 @@ pub(super) fn lex(source: &str) -> Option<Vec<Token>> {
 }
 
 /// Skips the string literal that opens at `start`. An f-string's replacement
-/// fields are lexed as code; the expression may not use the delimiter's quote
-/// or a backslash, so the field cannot hide where the literal ends.
+/// fields are lexed as code.
 fn string(chars: &[char], start: usize, prefix: &str, tokens: &mut Vec<Token>) -> Option<usize> {
     let formatted = prefix.contains(['f', 't']);
     let quote = chars[start];
-    let triple = chars.get(start + 1) == Some(&quote) && chars.get(start + 2) == Some(&quote);
+    let triple = tripled(chars, start);
     let opened = start + if triple { 3 } else { 1 };
     let mut index = opened;
-    let mut depth = 0usize;
-    let mut field = String::new();
-    let mut inner: Option<char> = None;
     loop {
         let character = *chars.get(index)?;
-        if character == '\n' && !triple && (depth == 0 || inner.is_some()) {
-            return None;
-        }
-        if depth > 0 {
-            match character {
-                '\\' => return None,
-                c if c == quote => return None,
-                c if inner == Some(c) => inner = None,
-                '\'' | '"' if inner.is_none() => inner = Some(character),
-                '{' if inner.is_none() => depth += 1,
-                '}' if inner.is_none() => depth -= 1,
-                _ => {}
-            }
-            if depth == 0 {
-                tokens.push(Token::Field);
-                tokens.extend(lex(&field)?);
-                tokens.push(Token::Field);
-                field.clear();
-            } else {
-                field.push(character);
-            }
-            index += 1;
-            continue;
-        }
+        let next = chars.get(index + 1);
         match character {
+            '\n' if !triple => return None,
+            // `f"\{name}"` prints a backslash and then opens a field.
+            '\\' if formatted && matches!(next, Some('{' | '}')) => return None,
             '\\' => index += 2,
-            c if c == quote
-                && (!triple
-                    || (chars.get(index + 1) == Some(&quote)
-                        && chars.get(index + 2) == Some(&quote))) =>
-            {
+            c if c == quote && (!triple || tripled(chars, index)) => {
                 let source: String = chars[opened..index].iter().collect();
                 let exact = matches!(prefix, "" | "r" | "u") && !source.contains('\\');
                 tokens.push(Token::Text(Literal { source, exact }));
                 return Some(index + if triple { 3 } else { 1 });
             }
-            '{' | '}' if formatted && chars.get(index + 1) == Some(&character) => index += 2,
+            '{' | '}' if formatted && next == Some(&character) => index += 2,
             '{' if formatted => {
-                depth = 1;
-                index += 1;
+                let (code, after) = field(chars, index + 1, quote, triple)?;
+                tokens.push(Token::Field);
+                tokens.extend(lex(&code)?);
+                tokens.push(Token::Field);
+                index = after;
             }
             '}' if formatted => return None,
             _ => index += 1,
         }
+    }
+}
+
+/// Whether three equal characters stand at `index`.
+fn tripled(chars: &[char], index: usize) -> bool {
+    let first = chars.get(index);
+    first.is_some() && chars.get(index + 1) == first && chars.get(index + 2) == first
+}
+
+/// The code of the replacement field that starts at `index`, and the index
+/// after its closing brace. Python reads the part after a top-level `:` as
+/// text in which only `{` and `}` mean anything, so a `#` there hides nothing
+/// and a quote opens no string: `f"{x:#{open(p)}}"` still opens `p`. Such a
+/// `#` is dropped, and any spelling in which code and text could be mistaken
+/// for each other has no answer.
+fn field(chars: &[char], start: usize, quote: char, triple: bool) -> Option<(String, usize)> {
+    /// What the innermost open brace or bracket holds.
+    enum Inside {
+        Bracket(char),
+        Code,
+        Format,
+    }
+    let mut code = String::new();
+    let mut open = vec![Inside::Code];
+    let mut inner: Option<char> = None;
+    let mut index = start;
+    loop {
+        let character = *chars.get(index)?;
+        if character == '\\' || character == quote {
+            return None;
+        }
+        if let Some(delimiter) = inner {
+            if character == '\n' && !triple {
+                return None;
+            }
+            if character == delimiter {
+                inner = None;
+            }
+            code.push(character);
+            index += 1;
+            continue;
+        }
+        let format = matches!(open.last(), Some(Inside::Format));
+        match character {
+            '\'' | '"' if format || tripled(chars, index) => return None,
+            '\'' | '"' => inner = Some(character),
+            '\n' if format && !triple => return None,
+            '#' if !format => return None,
+            '{' if format => open.push(Inside::Code),
+            '(' if !format => open.push(Inside::Bracket(')')),
+            '[' if !format => open.push(Inside::Bracket(']')),
+            '{' => open.push(Inside::Bracket('}')),
+            ')' | ']' if !format => {
+                let Some(Inside::Bracket(close)) = open.pop() else {
+                    return None;
+                };
+                if close != character {
+                    return None;
+                }
+            }
+            '}' => match open.pop()? {
+                Inside::Bracket(close) if close != '}' => return None,
+                _ if open.is_empty() => return Some((code, index + 1)),
+                _ => {}
+            },
+            ':' if matches!(open.last(), Some(Inside::Code)) => {
+                open.pop();
+                open.push(Inside::Format);
+            }
+            _ => {}
+        }
+        code.push(if character == '#' { ' ' } else { character });
+        index += 1;
     }
 }
 
