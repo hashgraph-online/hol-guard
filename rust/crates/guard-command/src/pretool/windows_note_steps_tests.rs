@@ -1,0 +1,83 @@
+use super::adds_files_only;
+use crate::pretool::windows_workspace::{split_boxed, without_notes};
+
+/// A project with one file in it, below a home folder.
+fn project() -> (tempfile::TempDir, std::path::PathBuf) {
+    let temp = tempfile::Builder::new().prefix("steps").tempdir().unwrap();
+    let app = temp.path().canonicalize().unwrap().join("home/app");
+    std::fs::create_dir_all(app.join("docs")).unwrap();
+    std::fs::write(app.join("docs/kept.md"), "kept").unwrap();
+    (temp, app)
+}
+
+#[test]
+fn only_a_new_or_a_longer_file_is_added() {
+    let (_temp, app) = project();
+    let adds = |command: &str| {
+        let chain = split_boxed(command, &app, app.parent().unwrap().to_str())
+            .unwrap_or_else(|| panic!("not read: {command}"));
+        adds_files_only(&chain)
+    };
+    assert!(adds("cd docs && cat > plan.md <<'EOF'\none\nEOF"));
+    assert!(adds("cd docs && cat >> kept.md <<'EOF'\none\nEOF"));
+    for command in [
+        "cd docs && cat > kept.md <<'EOF'\none\nEOF",
+        "mv docs/kept.md docs/b.md && cat > docs/b.md <<'EOF'\none\nEOF",
+        "cd docs && echo one > kept.md; cat > plan.md <<'EOF'\none\nEOF",
+        "mkdir -p _darcs && cat > _darcs/a.md <<'EOF'\none\nEOF",
+        "mkdir -p _darcs && cat >> _darcs/a.md <<'EOF'\none\nEOF",
+    ] {
+        assert!(!adds(command), "{command}");
+    }
+}
+
+#[test]
+fn a_note_is_judged_as_the_file_it_starts_as() {
+    for (command, bare) in [
+        (
+            "cd docs && cat > plan.md <<'EOF'\nit's\nEOF",
+            "cd docs && touch plan.md",
+        ),
+        (
+            "cat <<'EOF' >> a.md\none\nEOF\ncat > b.md <<'EOF' && ls\ntwo\nEOF\ncat a.md",
+            "touch a.md ; touch b.md && ls ; cat a.md",
+        ),
+    ] {
+        let read = without_notes(command).unwrap();
+        assert_eq!(read.list, bare, "{command}");
+        assert!(read.typed.is_none(), "{command}");
+    }
+    for command in [
+        "ls",
+        "python3 - <<'PY'\nprint(1)\nPY\n",
+        "cat > a.md <<EOF\n$(id)\nEOF",
+        "echo __hol_guard_note_0__; cat > a.md <<'EOF'\none\nEOF",
+    ] {
+        assert!(without_notes(command).is_none(), "{command}");
+    }
+}
+
+/// The steps that make the files are judged on their own, and the program
+/// with a listing where each note stands.
+#[test]
+fn a_program_typed_after_a_note_is_judged_beside_it() {
+    let program = "python3 - <<'PY'\nprint(1)\nPY";
+    for (steps, before, listed) in [
+        ("cat > a.csv <<'EOF'\n1\nEOF\n", "touch a.csv", "ls ; "),
+        (
+            "cd docs && cat >> a.csv <<'EOF' &&\n1\nEOF\n",
+            "cd docs && touch a.csv",
+            "cd docs && ls && ",
+        ),
+        (
+            "cat > a.csv <<'EOF'\n1\nEOF\ncat > b.csv <<'EOF'\n2\nEOF\n",
+            "touch a.csv ; touch b.csv",
+            "ls ; ls ; ",
+        ),
+    ] {
+        let command = format!("{steps}{program}");
+        let typed = without_notes(&command).unwrap().typed.unwrap();
+        assert_eq!(typed.before.trim_end(), before, "{command}");
+        assert_eq!(typed.program, format!("{listed}{program}"), "{command}");
+    }
+}
