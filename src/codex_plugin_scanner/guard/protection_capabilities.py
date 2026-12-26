@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .adapters.contracts import HARNESS_CONTRACTS, display_name_for
+from .setup_contracts import display_name_for, harness_names
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +32,11 @@ class HarnessProtectionCapability:
 
 
 def honesty_sentence(capability: HarnessProtectionCapability, display_name: str) -> str:
+    if capability.harness == "paseo":
+        return (
+            "Paseo uses each provider's native Guard hooks; some providers continue if a hook fails. "
+            "Other Paseo actions are not covered."
+        )
     if capability.can_ask_inline and capability.has_native_remember:
         return f"{display_name} uses this app's prompt when it can."
     if capability.can_ask_inline:
@@ -60,6 +65,10 @@ HARNESS_PROTECTION_CAPABILITIES: tuple[HarnessProtectionCapability, ...] = (
     HarnessProtectionCapability("pi", True, False, False, True),
     HarnessProtectionCapability("omp", True, False, False, True),
     HarnessProtectionCapability("zcode", True, False, False, True),
+    HarnessProtectionCapability("devin", True, False, False, True),
+    HarnessProtectionCapability("muse", True, True, False, False),
+    HarnessProtectionCapability("paseo", True, False, False, True, True),
+    HarnessProtectionCapability("qoder", True, False, False, True),
 )
 
 _CAPABILITY_BY_HARNESS = {item.harness: item for item in HARNESS_PROTECTION_CAPABILITIES}
@@ -70,5 +79,5 @@ def capability_for(harness: str) -> HarnessProtectionCapability | None:
 
 
 def protection_capability_payloads() -> list[dict[str, object]]:
-    known = {contract.harness for contract in HARNESS_CONTRACTS}
+    known = set(harness_names())
     return [item.to_dict() for item in HARNESS_PROTECTION_CAPABILITIES if item.harness in known]

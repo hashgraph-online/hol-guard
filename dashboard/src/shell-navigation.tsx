@@ -24,7 +24,7 @@ import {
   queueAriaLabel,
   queueCountDisplay,
   NAVIGATION_GROUPS,
-  SHELL_NAV_ITEMS,
+  visibleNavigationItems,
 } from "./shell-navigation-model";
 import type { ShellNavigationProps } from "./shell-navigation-model";
 
@@ -155,7 +155,7 @@ function PersistentSidebar(
               <p className="guard-shell-sidebar__group-label guard-shell-sidebar__expanded-only">
                 {group.label}
               </p>
-              {SHELL_NAV_ITEMS.filter((item) => item.group === group.id).map((item) => (
+              {visibleNavigationItems(props.networkAvailable).filter(item => item.group === group.id).map((item) => (
                 <NavigationLink
                   key={item.href}
                   item={item}
@@ -190,7 +190,8 @@ function PersistentSidebar(
                 <CloudUserMenu
                   userProfile={props.cloudUserProfile}
                   workspaceId={props.workspaceId}
-                  planId={props.planId}
+                  planName={props.planName}
+                  planCredits={props.planCredits}
                   collapsed={false}
                 />
               </div>
@@ -198,7 +199,8 @@ function PersistentSidebar(
                 <CloudUserMenu
                   userProfile={props.cloudUserProfile}
                   workspaceId={props.workspaceId}
-                  planId={props.planId}
+                  planName={props.planName}
+                  planCredits={props.planCredits}
                   collapsed
                 />
               </div>
@@ -220,6 +222,7 @@ function PersistentSidebar(
               onUpdateGuard={props.onUpdateGuard}
               onReinstallGuard={props.onReinstallGuard}
               onSetUpdateChannel={props.onSetUpdateChannel}
+              onSetUpdateMode={props.onSetUpdateMode}
               approvalGate={props.approvalGate}
             />
           </div>
@@ -249,7 +252,7 @@ function MobileBottomNavigation(
       data-testid="mobile-bottom-navigation"
       data-navigation-surface="persistent"
     >
-      {mobilePrimaryNavigationItems().map((item) => (
+      {mobilePrimaryNavigationItems(props.networkAvailable).map((item) => (
         <NavigationLink
           key={item.href}
           item={item}
@@ -283,14 +286,17 @@ function MobileBottomNavigation(
   );
 }
 
-export function ShellNavigation(props: ShellNavigationProps) {
+export function ShellNavigation(input: ShellNavigationProps) {
+  const props = input.networkAvailable && input.view === "swarm"
+    ? { ...input, view: "clusters" as const }
+    : input;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const openDrawer = useCallback(() => setDrawerOpen(true), []);
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   useEffect(() => {
     setDrawerOpen(false);
-  }, [props.view]);
+  }, [input.view, input.networkAvailable]);
 
   useEffect(() => {
     const persistentQuery = window.matchMedia("(min-width: 48rem)");

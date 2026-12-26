@@ -13,6 +13,16 @@ export type LoadWorkspaceModuleOptions = {
   wait?: (ms: number) => Promise<void>;
 };
 
+// A tab opened before Guard restarted on a new version still runs the old entry
+// bundle. Its next lazy chunk comes from the new build and fails to link against
+// the old shared modules, so treat those link errors as stale chunks too.
+const MODULE_LINK_ERROR_PATTERNS = [
+  /does not provide an export named/, // Chromium
+  /importing binding name .* is not found/, // WebKit
+  /import not found:/, // Gecko
+  /ambiguous indirect export:/, // Gecko
+];
+
 export function isChunkLoadError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   const normalized = message.toLowerCase();
@@ -20,7 +30,8 @@ export function isChunkLoadError(error: unknown): boolean {
     normalized.includes("failed to fetch dynamically imported module") ||
     normalized.includes("error loading dynamically imported module") ||
     normalized.includes("importing a module script failed") ||
-    normalized.includes("loading chunk")
+    normalized.includes("loading chunk") ||
+    MODULE_LINK_ERROR_PATTERNS.some((pattern) => pattern.test(normalized))
   );
 }
 
@@ -28,6 +39,12 @@ function defaultWait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+// Ask screens before an automatic reload, without opening a native dialog.
+export function hasUnsavedWork(): boolean {
+  return typeof window !== "undefined" && typeof window.dispatchEvent === "function" &&
+    !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 }
 
 function reloadDocument(reload: (() => void) | undefined): boolean {
@@ -73,6 +90,7 @@ export function browserSessionStorage(): Pick<Storage, "getItem" | "setItem" | "
 export async function loadWorkspaceModule<T>(
   loader: WorkspaceModuleLoader<T>,
   options: LoadWorkspaceModuleOptions = {},
+  draftFallback?: () => T,
 ): Promise<T> {
   try {
     return await loader();
@@ -94,6 +112,11 @@ export async function loadWorkspaceModule<T>(
     }
     const wait = options.wait ?? defaultWait;
     await wait(options.delayMs ?? CHUNK_RELOAD_DELAY_MS);
+    if (draftFallback && hasUnsavedWork()) {
+      // React.lazy must settle even when the current form needs to stay open.
+      try { storage.removeItem(CHUNK_RELOAD_STORAGE_KEY); } catch { /* storage became unavailable */ }
+      return draftFallback();
+    }
     if (!reloadDocument(options.reload)) {
       throw error;
     }
@@ -106,9 +129,12 @@ export async function loadWorkspaceModule<T>(
 export function lazyWorkspace<T extends FunctionComponent<never>>(
   moduleId: string,
   loader: WorkspaceModuleLoader<{ default: T }>,
+  draftFallback?: FunctionComponent<Parameters<T>[0]>,
 ): LazyExoticComponent<FunctionComponent<Parameters<T>[0]>> {
   const load = async (): Promise<{ default: FunctionComponent<Parameters<T>[0]> }> => {
-    const module = await loadWorkspaceModule(loader, { moduleId, storage: browserSessionStorage() });
+    const module = await loadWorkspaceModule<{ default: FunctionComponent<Parameters<T>[0]> }>(
+      loader, { moduleId, storage: browserSessionStorage() }, draftFallback && (() => ({ default: draftFallback })),
+    );
     return { default: module.default };
   };
   return lazy(load);

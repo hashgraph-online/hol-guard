@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.specprism",
+  "version": "1.0.0",
+  "name": "specprism",
+  "description": "Checks OpenAPI contracts and repository guidance. Its tools can read local files and require review after local enablement. Use the upstream MCP setup instructions to configure the stdio server.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.yamaceay",
+    "displayName": "Yamac Eren Ay",
+    "url": "https://github.com/yamaceay"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#4C1D95"
+  },
+  "homepage": "https://github.com/yamaceay/specprism",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "uvx",
+    "package": "specprism[mcp]"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "local-source-read",
+    "package-or-source-installation"
+  ],
+  "tools": [
+    {
+      "name": "check",
+      "state": "review"
+    },
+    {
+      "name": "diff",
+      "state": "review"
+    },
+    {
+      "name": "show",
+      "state": "review"
+    },
+    {
+      "name": "list_nodes",
+      "state": "review"
+    },
+    {
+      "name": "validate_knowhow",
+      "state": "review"
+    },
+    {
+      "name": "lint_knowhow",
+      "state": "review"
+    },
+    {
+      "name": "stale_knowhow",
+      "state": "review"
+    },
+    {
+      "name": "test_rules",
+      "state": "review"
+    },
+    {
+      "name": "lint_rules",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/yamaceay/specprism",
+    "https://github.com/yamaceay/specprism/blob/main/docs/mcp.md",
+    "https://pypi.org/project/specprism/"
+  ],
+  "saferAlternatives": [
+    "Run specprism check in CI (or the yamaceay/specprism GitHub Action) when no agent needs it; the CLI reports the same results without an MCP server.",
+    "Use the upstream stdio launch instructions and set --root to the intended working directory. Reads can reach outside that directory, so review every tool call before approving it."
+  ]
+}

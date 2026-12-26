@@ -1,5 +1,5 @@
 use std::ffi::OsStr;
-use std::io;
+use std::io::{self, Read};
 use std::mem::{offset_of, size_of, zeroed};
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, RawHandle};
@@ -192,19 +192,28 @@ pub(super) fn open_raw(
     open_raw_with_access(path, directory, share_mode, desired_access)
 }
 
-fn open_raw_with_access(
+pub(super) fn open_raw_with_access(
     path: &Path,
     directory: bool,
     share_mode: DWORD,
     desired_access: DWORD,
 ) -> io::Result<std::fs::File> {
-    let path_w = super::wide_path(path)?;
     let flags = FILE_FLAG_OPEN_REPARSE_POINT
         | if directory {
             FILE_FLAG_BACKUP_SEMANTICS
         } else {
             0
         };
+    open_raw_with_flags(path, share_mode, desired_access, flags)
+}
+
+pub(super) fn open_raw_with_flags(
+    path: &Path,
+    share_mode: DWORD,
+    desired_access: DWORD,
+    flags: DWORD,
+) -> io::Result<std::fs::File> {
+    let path_w = super::wide_path(path)?;
     // SAFETY: The path is NUL-terminated and all pointers remain valid for
     // the synchronous CreateFileW call.
     let raw = unsafe {
@@ -226,6 +235,10 @@ fn open_raw_with_access(
 }
 
 pub(super) fn validate_handle(handle: &std::fs::File, directory: bool) -> io::Result<()> {
+    validated_link_count(handle, directory).map(|_| ())
+}
+
+pub(super) fn validated_link_count(handle: &std::fs::File, directory: bool) -> io::Result<DWORD> {
     let raw = handle.as_raw_handle() as HANDLE;
     // SAFETY: `raw` is a live handle borrowed for the duration of each query.
     if unsafe { GetFileType(raw) } != FILE_TYPE_DISK {
@@ -262,7 +275,7 @@ pub(super) fn validate_handle(handle: &std::fs::File, directory: bool) -> io::Re
     {
         return Err(invalid_object(directory));
     }
-    Ok(())
+    Ok(information.nNumberOfLinks)
 }
 
 fn invalid_object(directory: bool) -> io::Error {
@@ -276,24 +289,16 @@ fn invalid_object(directory: bool) -> io::Error {
     )
 }
 
-fn trusted_private_owner(applied: &Sid, current: &Sid) -> bool {
-    if applied == current {
-        return true;
-    }
-    let Ok(system) = "S-1-5-18".parse::<LocalBox<Sid>>() else {
-        return false;
-    };
-    if applied == system.as_ref() {
-        return true;
-    }
-    let Ok(administrators) = "S-1-5-32-544".parse::<LocalBox<Sid>>() else {
-        return false;
-    };
-    applied == administrators.as_ref()
-}
-
 /// Verify the exact owner-private file policy on an already-open handle.
 pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
+    verify_private_access(handle, Some(true))
+}
+
+/// Verify effective grants and, when supplied, the exact inheritance state.
+pub(super) fn verify_private_access(
+    handle: &std::fs::File,
+    protected: Option<bool>,
+) -> io::Result<()> {
     let owner = current_process_sid()
         .map_err(|_| io::Error::other("current Windows owner SID unavailable"))?;
     let applied = GetSecurityInfo(
@@ -308,20 +313,22 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
             "private file owner is missing",
         ));
     };
-    if !trusted_private_owner(applied_owner, owner.as_ref()) {
+    if !crate::owner::trusted_owner(applied_owner, owner.as_ref()) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             "private file owner does not match the current SID",
         ));
     }
-    let sddl = applied
-        .as_sddl()
-        .map_err(|_| io::Error::other("private file security descriptor unavailable"))?;
-    if !sddl.to_string_lossy().contains("D:P") {
-        return Err(io::Error::new(
-            io::ErrorKind::PermissionDenied,
-            "private file DACL is inheritable",
-        ));
+    if let Some(protected) = protected {
+        let sddl = applied
+            .as_sddl()
+            .map_err(|_| io::Error::other("private file security descriptor unavailable"))?;
+        if sddl.to_string_lossy().contains("D:P") != protected {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unexpected private file DACL protection",
+            ));
+        }
     }
     let system = "S-1-5-18"
         .parse::<LocalBox<Sid>>()
@@ -337,7 +344,8 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
             .ok_or_else(|| io::Error::other("private file DACL unavailable"))?;
         if ace.ace_type() != AceType::ACCESS_ALLOWED_ACE_TYPE
             || !ace.mask().contains(AccessRights::FileAllAccess)
-            || ace.flags().contains(AceFlags::Inherited)
+            || ace.flags().contains(AceFlags::InheritOnly)
+            || (protected == Some(true) && ace.flags().contains(AceFlags::Inherited))
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -367,6 +375,31 @@ pub(super) fn verify_private_file(handle: &std::fs::File) -> io::Result<()> {
     Ok(())
 }
 
+/// Read and delete the same private file while blocking in-place writers.
+pub(super) fn delete_if_content(path: &Path, expected: &[u8]) -> io::Result<bool> {
+    let file = match open_raw_with_access(
+        path,
+        false,
+        FILE_SHARE_READ | FILE_SHARE_DELETE,
+        GENERIC_READ | DELETE,
+    ) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    validate_handle(&file, false)?;
+    verify_private_file(&file)?;
+    let mut content = Vec::new();
+    (&file)
+        .take(expected.len() as u64 + 1)
+        .read_to_end(&mut content)?;
+    if content != expected {
+        return Ok(false);
+    }
+    delete_private_file_handle(&file)?;
+    Ok(true)
+}
+
 /// Delete a newly-created private file through its already-open handle.
 pub fn delete_private_file_handle(handle: &std::fs::File) -> io::Result<()> {
     validate_handle(handle, false)?;
@@ -379,7 +412,8 @@ pub fn delete_private_file_handle(handle: &std::fs::File) -> io::Result<()> {
     mark_handle_for_delete(handle)
 }
 
-pub(super) fn mark_handle_for_delete(handle: &std::fs::File) -> io::Result<()> {
+/// Delete one open file by its handle; the handle needs DELETE access.
+pub fn mark_handle_for_delete(handle: &std::fs::File) -> io::Result<()> {
     let mut disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     // SAFETY: The handle was opened with DELETE access; the disposition buffer
     // remains valid for this synchronous call.
@@ -397,10 +431,12 @@ pub(super) fn mark_handle_for_delete(handle: &std::fs::File) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn rename_into_directory(
+/// Rename an open file into the directory `parent` is a handle to.
+pub fn rename_into_directory(
     parent: &std::fs::File,
     source: &std::fs::File,
     destination: &OsStr,
+    replace_existing: bool,
 ) -> io::Result<()> {
     let name = destination.encode_wide().collect::<Vec<_>>();
     if name.is_empty() || name.contains(&0) {
@@ -424,8 +460,14 @@ pub(super) fn rename_into_directory(
     // UTF-16 payload expected by FILE_RENAME_INFO.
     unsafe {
         let info = buffer.as_mut_ptr() as *mut FILE_RENAME_INFO;
-        (*info).ReplaceIfExists =
-            (FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS) as BOOL;
+        // A publish that must not overwrite clears the replace bit: the
+        // rename then fails with ERROR_ALREADY_EXISTS instead of destroying
+        // the object already at the destination.
+        (*info).ReplaceIfExists = if replace_existing {
+            (FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS) as BOOL
+        } else {
+            FILE_RENAME_POSIX_SEMANTICS as BOOL
+        };
         (*info).RootDirectory = parent.as_raw_handle() as HANDLE;
         (*info).FileNameLength = byte_count as DWORD;
         std::ptr::copy_nonoverlapping(
@@ -455,46 +497,4 @@ pub(super) fn rename_into_directory(
         ));
     }
     Ok(())
-}
-
-/// Delete the path's currently opened object only when it is the same object
-/// as `expected`. Comparison and deletion both use owned handles, preventing a
-/// same-user pathname replacement from redirecting cleanup to a new file.
-pub fn remove_file_if_same(path: &Path, expected: &std::fs::File) -> io::Result<bool> {
-    let current = match open_raw(
-        path,
-        false,
-        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        true,
-    ) {
-        Ok(current) => current,
-        Err(error) => {
-            if error.kind() == io::ErrorKind::NotFound {
-                return Ok(false);
-            }
-            return Err(error);
-        }
-    };
-    validate_handle(&current, false)?;
-    if file_information(expected.as_raw_handle() as HANDLE)?
-        != file_information(current.as_raw_handle() as HANDLE)?
-    {
-        return Ok(false);
-    }
-    mark_handle_for_delete(&current)?;
-    Ok(true)
-}
-
-pub(super) fn file_information(handle: HANDLE) -> io::Result<(DWORD, DWORD, DWORD)> {
-    // SAFETY: BY_HANDLE_FILE_INFORMATION is a plain output struct; handle
-    // stays owned during this query.
-    let mut information = unsafe { zeroed::<BY_HANDLE_FILE_INFORMATION>() };
-    if unsafe { GetFileInformationByHandle(handle, &mut information) } == FALSE {
-        return Err(io::Error::last_os_error());
-    }
-    Ok((
-        information.dwVolumeSerialNumber,
-        information.nFileIndexHigh,
-        information.nFileIndexLow,
-    ))
 }

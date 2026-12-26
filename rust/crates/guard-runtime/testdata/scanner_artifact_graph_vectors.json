@@ -1,0 +1,453 @@
+{
+  "capabilities": {
+    "graph": [
+      "tools:forecast",
+      "tools:\u00e9chantillon"
+    ],
+    "input": [
+      "tools:forecast",
+      "component:skill:skills/example.md",
+      "Prompts:example",
+      "file_path\u017f:ignored",
+      "tools:<user>",
+      "tools:../notes",
+      "tools:\u00e9chantillon",
+      "component:skill:./"
+    ],
+    "snapshot": [
+      "component:skill:./",
+      "component:skill:skills/example.md",
+      "tools:forecast",
+      "tools:\u00e9chantillon"
+    ]
+  },
+  "node_bound": {
+    "edges": 511,
+    "nodes": 512,
+    "truncated": true
+  },
+  "vectors": [
+    {
+      "expected": {
+        "edges": [],
+        "nodes": [
+          {
+            "artifactKind": "repository",
+            "id": "root",
+            "kind": "artifact"
+          }
+        ],
+        "schemaVersion": "artifact-graph.v1",
+        "truncated": false
+      },
+      "input": {
+        "artifact_kind": "repository",
+        "packages": []
+      },
+      "name": "empty"
+    },
+    {
+      "expected": {
+        "edges": [
+          {
+            "from": "root",
+            "to": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "type": "contains"
+          },
+          {
+            "from": "root",
+            "to": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "type": "contains"
+          },
+          {
+            "from": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "to": "surface-6686feaa259ed9eb974e474f22ab59c26956fad4df5c1c078250078973b02812",
+            "type": "exposes"
+          },
+          {
+            "from": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "to": "surface-004894b3e15a409131094b0bbe075e2aef38b96719bf1a4373beb6f8d0ceaadc",
+            "type": "exposes"
+          },
+          {
+            "from": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "to": "capability-000c9f03464406b95d784ca15c253b6eec84101883a6c553a831c16f7425ffdf",
+            "type": "declares"
+          },
+          {
+            "from": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "to": "surface-e02442edf2765b7c7dab0e17ebbfc7ee86976c393d8bc4a11245589c3c5cabe5",
+            "type": "exposes"
+          },
+          {
+            "from": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "to": "surface-c7eaecc0d28d08b2d9dafea7ccede83922000573ec0daa70947f1c147184f850",
+            "type": "exposes"
+          },
+          {
+            "from": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "to": "capability-d51b1ccec53fee1cfa2bb2eb109cc0f41662fb265632be0dad6dbc688c2181df",
+            "type": "declares"
+          },
+          {
+            "from": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "to": "capability-d8d1bb7edf82bf6b7c43d2487cd7f9bfa7cdaf54d150c658a979d60a544352ad",
+            "type": "declares"
+          },
+          {
+            "from": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "scope": "runtime",
+            "to": "dependency-7f7d5dc80d9fb76361ad119eae15488caf2a39b038d0a0653f9434079ecb44db",
+            "type": "declaresDependency"
+          },
+          {
+            "from": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "scope": "optional",
+            "to": "dependency-7f7d5dc80d9fb76361ad119eae15488caf2a39b038d0a0653f9434079ecb44db",
+            "type": "declaresDependency"
+          },
+          {
+            "from": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "scope": "runtime",
+            "to": "dependency-21b8d8435bb69ba65f83c7d225aa9211b1416b3c531512fa857401c659cc9811",
+            "type": "declaresDependency"
+          },
+          {
+            "from": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "scope": "runtime",
+            "to": "dependency-106eba835ff34fd03466282c96310be2c8cee52396d1e1b5b586d881f56fe38a",
+            "type": "declaresDependency"
+          },
+          {
+            "from": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "scope": "optional",
+            "to": "dependency-106eba835ff34fd03466282c96310be2c8cee52396d1e1b5b586d881f56fe38a",
+            "type": "declaresDependency"
+          },
+          {
+            "from": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "scope": "runtime",
+            "to": "dependency-851a072bc44ea5e874ba36ee4c377e462c33527c116abf57ec8cab6e9a178b1b",
+            "type": "declaresDependency"
+          }
+        ],
+        "nodes": [
+          {
+            "artifactKind": "repository",
+            "id": "root",
+            "kind": "artifact"
+          },
+          {
+            "components": [
+              "commands",
+              "skills"
+            ],
+            "declaredCapabilities": [
+              "tools:forecast"
+            ],
+            "ecosystem": "claude",
+            "id": "package-432c96c52484ed35d336608ef7a8ba8fd7b96cc85ab214bf248e49e5926a2366",
+            "kind": "package",
+            "name": "example-\u00f1",
+            "packageKind": "single-plugin",
+            "version": "1.0"
+          },
+          {
+            "components": [
+              "commands",
+              "skills"
+            ],
+            "declaredCapabilities": [
+              "tools:weather",
+              "tools:\u00e9chantillon"
+            ],
+            "ecosystem": "claude",
+            "id": "package-e9f8d686719b6a15284b433527f9ff69bedb00003eb94ab24cb9824d4e256f23",
+            "kind": "package",
+            "name": "example two",
+            "packageKind": "single-plugin",
+            "version": "1.0"
+          },
+          {
+            "id": "surface-6686feaa259ed9eb974e474f22ab59c26956fad4df5c1c078250078973b02812",
+            "kind": "surface",
+            "surfaceType": "commands"
+          },
+          {
+            "id": "surface-004894b3e15a409131094b0bbe075e2aef38b96719bf1a4373beb6f8d0ceaadc",
+            "kind": "surface",
+            "surfaceType": "skills"
+          },
+          {
+            "id": "capability-000c9f03464406b95d784ca15c253b6eec84101883a6c553a831c16f7425ffdf",
+            "kind": "capability",
+            "value": "tools:forecast"
+          },
+          {
+            "id": "surface-e02442edf2765b7c7dab0e17ebbfc7ee86976c393d8bc4a11245589c3c5cabe5",
+            "kind": "surface",
+            "surfaceType": "commands"
+          },
+          {
+            "id": "surface-c7eaecc0d28d08b2d9dafea7ccede83922000573ec0daa70947f1c147184f850",
+            "kind": "surface",
+            "surfaceType": "skills"
+          },
+          {
+            "id": "capability-d51b1ccec53fee1cfa2bb2eb109cc0f41662fb265632be0dad6dbc688c2181df",
+            "kind": "capability",
+            "value": "tools:weather"
+          },
+          {
+            "id": "capability-d8d1bb7edf82bf6b7c43d2487cd7f9bfa7cdaf54d150c658a979d60a544352ad",
+            "kind": "capability",
+            "value": "tools:\u00e9chantillon"
+          },
+          {
+            "dependencyEcosystem": "npm",
+            "id": "dependency-7f7d5dc80d9fb76361ad119eae15488caf2a39b038d0a0653f9434079ecb44db",
+            "kind": "dependency"
+          },
+          {
+            "dependencyEcosystem": "pypi",
+            "id": "dependency-21b8d8435bb69ba65f83c7d225aa9211b1416b3c531512fa857401c659cc9811",
+            "kind": "dependency"
+          },
+          {
+            "dependencyEcosystem": "npm",
+            "id": "dependency-106eba835ff34fd03466282c96310be2c8cee52396d1e1b5b586d881f56fe38a",
+            "kind": "dependency"
+          },
+          {
+            "dependencyEcosystem": "pypi",
+            "id": "dependency-851a072bc44ea5e874ba36ee4c377e462c33527c116abf57ec8cab6e9a178b1b",
+            "kind": "dependency"
+          }
+        ],
+        "schemaVersion": "artifact-graph.v1",
+        "truncated": false
+      },
+      "input": {
+        "artifact_kind": "repository",
+        "packages": [
+          {
+            "ecosystem": "claude",
+            "package_kind": "single-plugin",
+            "name": "example-\u00f1",
+            "version": "1.0",
+            "marketplace_entry_name": null,
+            "components": [
+              "skills",
+              "commands",
+              "skills"
+            ],
+            "declared_capabilities": [
+              "tools:forecast",
+              "component:skill:skills/example.md",
+              "Prompt:example",
+              "file_paths:records",
+              "tools:forecast"
+            ],
+            "dependencies": [
+              {
+                "ecosystem": "npm",
+                "scopes": [
+                  "runtime",
+                  "optional"
+                ]
+              },
+              {
+                "ecosystem": "pypi",
+                "scopes": [
+                  "runtime"
+                ]
+              }
+            ],
+            "dependencies_incomplete": false,
+            "manifest_relative": "marketplace.json",
+            "root_relative": "example-one",
+            "marketplace_declared": false,
+            "marketplace_relative": null
+          },
+          {
+            "ecosystem": "claude",
+            "package_kind": "single-plugin",
+            "name": "example two",
+            "version": "1.0",
+            "marketplace_entry_name": null,
+            "components": [
+              "skills",
+              "commands",
+              "skills"
+            ],
+            "declared_capabilities": [
+              "tools:weather",
+              "tools:\u00e9chantillon"
+            ],
+            "dependencies": [
+              {
+                "ecosystem": "npm",
+                "scopes": [
+                  "runtime",
+                  "optional"
+                ]
+              },
+              {
+                "ecosystem": "pypi",
+                "scopes": [
+                  "runtime"
+                ]
+              }
+            ],
+            "dependencies_incomplete": false,
+            "manifest_relative": "marketplace.json",
+            "root_relative": "example-two",
+            "marketplace_declared": false,
+            "marketplace_relative": null
+          },
+          {
+            "ecosystem": "claude",
+            "package_kind": "single-plugin",
+            "name": "example-\u00f1",
+            "version": "1.0",
+            "marketplace_entry_name": null,
+            "components": [
+              "skills",
+              "commands",
+              "skills"
+            ],
+            "declared_capabilities": [
+              "tools:forecast",
+              "component:skill:skills/example.md",
+              "Prompt:example",
+              "file_paths:records",
+              "tools:forecast"
+            ],
+            "dependencies": [
+              {
+                "ecosystem": "npm",
+                "scopes": [
+                  "runtime",
+                  "optional"
+                ]
+              },
+              {
+                "ecosystem": "pypi",
+                "scopes": [
+                  "runtime"
+                ]
+              }
+            ],
+            "dependencies_incomplete": false,
+            "manifest_relative": "marketplace.json",
+            "root_relative": "example-one",
+            "marketplace_declared": false,
+            "marketplace_relative": null
+          }
+        ]
+      },
+      "name": "shared-marketplace-and-child-dedupe"
+    },
+    {
+      "expected": {
+        "edges": [
+          {
+            "from": "root",
+            "to": "package-13dbf755bbea07b251ae9fd5d2d3414f19e746fe6b3a0a5fea632ff4450caa63",
+            "type": "contains"
+          },
+          {
+            "from": "package-13dbf755bbea07b251ae9fd5d2d3414f19e746fe6b3a0a5fea632ff4450caa63",
+            "to": "surface-27420d36e2475bf947dbbb65e6393a542df2542e921a0cf7466facecd7e3ecb1",
+            "type": "exposes"
+          }
+        ],
+        "nodes": [
+          {
+            "artifactKind": "repository",
+            "id": "root",
+            "kind": "artifact"
+          },
+          {
+            "components": [
+              "mcp"
+            ],
+            "ecosystem": "mcp",
+            "id": "package-13dbf755bbea07b251ae9fd5d2d3414f19e746fe6b3a0a5fea632ff4450caa63",
+            "kind": "package",
+            "packageKind": "mcp-server"
+          },
+          {
+            "id": "surface-27420d36e2475bf947dbbb65e6393a542df2542e921a0cf7466facecd7e3ecb1",
+            "kind": "surface",
+            "surfaceType": "mcp"
+          }
+        ],
+        "schemaVersion": "artifact-graph.v1",
+        "truncated": true
+      },
+      "input": {
+        "artifact_kind": "repository",
+        "packages": [
+          {
+            "ecosystem": "claude",
+            "package_kind": "single-plugin",
+            "name": "other",
+            "version": "1.0",
+            "marketplace_entry_name": null,
+            "components": [
+              "skills",
+              "commands",
+              "skills"
+            ],
+            "declared_capabilities": [
+              "tools:forecast",
+              "component:skill:skills/example.md",
+              "Prompt:example",
+              "file_paths:records",
+              "tools:forecast"
+            ],
+            "dependencies": [
+              {
+                "ecosystem": "npm",
+                "scopes": [
+                  "runtime",
+                  "optional"
+                ]
+              },
+              {
+                "ecosystem": "pypi",
+                "scopes": [
+                  "runtime"
+                ]
+              }
+            ],
+            "dependencies_incomplete": false,
+            "manifest_relative": null,
+            "root_relative": null,
+            "marketplace_declared": false,
+            "marketplace_relative": null
+          },
+          {
+            "ecosystem": "mcp",
+            "package_kind": "mcp-server",
+            "name": "../sample",
+            "version": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+            "marketplace_entry_name": null,
+            "components": [
+              "mcp"
+            ],
+            "declared_capabilities": [],
+            "dependencies": [],
+            "dependencies_incomplete": true,
+            "manifest_relative": "example-server",
+            "root_relative": "example-server",
+            "marketplace_declared": false,
+            "marketplace_relative": null
+          }
+        ]
+      },
+      "name": "out-of-root-and-incomplete"
+    }
+  ]
+}

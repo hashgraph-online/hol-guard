@@ -1,0 +1,37 @@
+{
+  "schema": "guard-workspace-publication.v1",
+  "probe": [
+    [[false, false, false, false], "register"],
+    [[true, false, false, false], "unchanged"],
+    [[false, true, false, false], "register"],
+    [[true, true, false, false], "register"],
+    [[false, false, true, false], "scan"],
+    [[true, false, true, false], "unchanged"],
+    [[false, true, true, false], "scan"],
+    [[true, true, true, false], "scan"],
+    [[false, false, false, true], "scan"],
+    [[true, false, false, true], "unchanged"],
+    [[false, true, false, true], "scan"],
+    [[true, true, false, true], "scan"],
+    [[false, false, true, true], "scan"],
+    [[true, false, true, true], "unchanged"],
+    [[false, true, true, true], "scan"],
+    [[true, true, true, true], "scan"]
+  ],
+  "register": [
+    [[false, false, false], "defer"],
+    [[true, false, false], "unchanged"],
+    [[false, true, false], "defer"],
+    [[true, true, false], "unchanged"],
+    [[false, false, true], "queue"],
+    [[true, false, true], "unchanged"],
+    [[false, true, true], "queue"],
+    [[true, true, true], "promote"]
+  ],
+  "promote": [
+    [[false, false], "unchanged"],
+    [[true, false], "queue"],
+    [[false, true], "unchanged"],
+    [[true, true], "unchanged"]
+  ]
+}

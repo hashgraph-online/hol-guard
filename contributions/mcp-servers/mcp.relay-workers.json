@@ -1,0 +1,88 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.relay-workers",
+  "version": "2.5.0",
+  "name": "Relay Workers",
+  "description": "Relay Workers lets local or third-party models work on isolated project copies under WSL2 on Windows. Guard reviews tools that copy files, start or steer workers, merge outputs, install components, or save reports. This includes read-only calls to worker_inspect, worker_review, and worker_verify because all three can save reports with op=record. This opt-in rule covers direct relay-workers launches. Launches via node server.mjs keep Guard's usual handling.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.iuhh-sull",
+    "displayName": "iuhh-sull",
+    "url": "https://github.com/iuhh-sull"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#111827"
+  },
+  "homepage": "https://github.com/iuhh-sull/Relay-Workers",
+  "license": "Apache-2.0",
+  "launch": {
+    "kind": "direct-command",
+    "command": "relay-workers"
+  },
+  "riskClasses": [
+    "workspace-file-write",
+    "local-subprocess-exec",
+    "local-sqlite-write",
+    "external-api-egress"
+  ],
+  "tools": [
+    { "name": "worker_discover", "state": "inherit" },
+    { "name": "worker_inspect", "state": "review" },
+    { "name": "worker_wait", "state": "inherit" },
+    { "name": "worker_panel", "state": "inherit" },
+    { "name": "worker_run", "state": "review" },
+    { "name": "worker_spawn", "state": "review" },
+    { "name": "worker_continue", "state": "review" },
+    { "name": "worker_collect", "state": "review" },
+    { "name": "worker_message", "state": "review" },
+    { "name": "worker_control", "state": "review" },
+    { "name": "worker_admin", "state": "review" },
+    { "name": "worker_memory", "state": "review" },
+    { "name": "assistant_list", "state": "inherit" },
+    { "name": "assistant_capabilities", "state": "inherit" },
+    { "name": "worker_list", "state": "inherit" },
+    { "name": "worker_health", "state": "inherit" },
+    { "name": "worker_status", "state": "inherit" },
+    { "name": "worker_wait_any", "state": "inherit" },
+    { "name": "worker_events", "state": "inherit" },
+    { "name": "worker_result", "state": "inherit" },
+    { "name": "worker_usage", "state": "inherit" },
+    { "name": "worker_diagnostics", "state": "inherit" },
+    { "name": "worker_recover", "state": "review" },
+    { "name": "worker_handoff", "state": "review" },
+    { "name": "worker_review", "state": "review" },
+    { "name": "worker_verify", "state": "review" },
+    { "name": "worker_extensions", "state": "inherit" },
+    { "name": "assistant_create", "state": "review" },
+    { "name": "assistant_config", "state": "review" },
+    { "name": "worker_batch", "state": "review" },
+    { "name": "worker_enqueue", "state": "review" },
+    { "name": "worker_queue", "state": "review" },
+    { "name": "worker_pause", "state": "review" },
+    { "name": "worker_resume", "state": "review" },
+    { "name": "worker_retry", "state": "review" },
+    { "name": "worker_checkpoint", "state": "review" },
+    { "name": "worker_compact", "state": "review" },
+    { "name": "worker_permissions", "state": "review" },
+    { "name": "worker_render", "state": "review" },
+    { "name": "worker_images", "state": "review" },
+    { "name": "worker_components", "state": "review" },
+    { "name": "worker_close", "state": "review" },
+    { "name": "worker_cancel", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/iuhh-sull/Relay-Workers",
+    "https://github.com/iuhh-sull/Relay-Workers/blob/main/README.en.md",
+    "https://github.com/iuhh-sull/Relay-Workers/blob/main/release/ARCHITECTURE.md"
+  ],
+  "saferAlternatives": [
+    "Keep worker_run, worker_spawn, worker_batch, worker_continue, worker_collect, and worker_control on review because they copy workspace files into isolated containers, send vetted inputs to configured model endpoints, or merge outputs back.",
+    "Track a task with worker_wait in either profile. The full profile also offers worker_status, worker_list, and worker_events. These tools inherit Guard's usual policy.",
+    "Relay Workers exposes 12 tools in default compact mode and 40 tools when RELAY_MCP_PROFILE=full; this manifest covers all 43 distinct tool names across both modes plus an 'other' review fallback.",
+    "This direct-command binding matches an executable basename of relay-workers; setups launched via node server.mjs keep Guard's standard handling."
+  ]
+}

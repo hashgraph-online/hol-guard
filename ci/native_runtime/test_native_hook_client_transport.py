@@ -31,7 +31,7 @@ def test_native_resident_contains_spoof_partial_frame_and_slow_client(
     tmp_path: Path,
 ) -> None:
     runtime, state_dir = native_runtime
-    request = _request(runtime, tmp_path)
+    request = _request(runtime, state_dir.parent)
     _invoke(runtime, state_dir, request)
     state = json.loads(_state_files(state_dir)[0].read_text(encoding="utf-8"))
 
@@ -67,7 +67,7 @@ def test_native_resident_returns_bounded_overload_signal(
     tmp_path: Path,
 ) -> None:
     runtime, state_dir = native_runtime
-    request = _request(runtime, tmp_path)
+    request = _request(runtime, state_dir.parent)
     _invoke(runtime, state_dir, request)
     with _hold_native_client_lease(runtime, state_dir):
         state = json.loads(_state_files(state_dir)[0].read_text(encoding="utf-8"))
@@ -100,7 +100,7 @@ def test_unauthenticated_saturation_never_starts_parallel_generation(
     tmp_path: Path,
 ) -> None:
     runtime, state_dir = native_runtime
-    request = _request(runtime, tmp_path)
+    request = _request(runtime, state_dir.parent)
     _invoke(runtime, state_dir, request)
     state = json.loads(_state_files(state_dir)[0].read_text(encoding="utf-8"))
     clients = [_connect_state(state) for _index in range(21)]
@@ -112,9 +112,17 @@ def test_unauthenticated_saturation_never_starts_parallel_generation(
             capture_output=True,
             timeout=3,
         )
-        assert blocked.returncode != 0
-        assert b"native_resident_live_request_failed" in blocked.stderr
-        assert len(_state_files(state_dir)) == 1
+        # The service drops an idle connection that has not signed in after a
+        # quarter of a second. A client can wait longer than that for its turn
+        # on Windows, so it is either refused or answered by this same service.
+        if blocked.returncode == 0:
+            assert os.name == "nt"
+            assert json.loads(blocked.stdout)["authority"] == "rust"
+        else:
+            assert b"native_resident_live_request_failed" in blocked.stderr
+        state_files = _state_files(state_dir)
+        assert len(state_files) == 1
+        assert json.loads(state_files[0].read_text(encoding="utf-8")) == state
     finally:
         for client in clients:
             client.close()
@@ -129,6 +137,8 @@ def test_native_hook_client_recovers_only_stale_startup_lock(
 ) -> None:
     runtime, state_dir = native_runtime
     _initialize_protected_scope(runtime, state_dir)
+    # Build the request first: its store read must not meet the stale lock.
+    request = _request(runtime, state_dir.parent)
     lock = state_dir / "startup.lock"
     runtime_digest = hashlib.sha256(runtime.read_bytes()).hexdigest()
     stale_marker = f"999999:stale:{runtime_digest}:{'0' * 64}"
@@ -137,7 +147,7 @@ def test_native_hook_client_recovers_only_stale_startup_lock(
         lock.chmod(0o600)
     old = time.time() - 15
     os.utime(lock, (old, old))
-    response = _invoke(runtime, state_dir, _request(runtime, tmp_path))
+    response = _invoke(runtime, state_dir, request)
     assert response["authority"] == "rust"
     lock_stat = lock.lstat()
     assert stat.S_ISREG(lock_stat.st_mode)
@@ -161,17 +171,19 @@ def test_native_hook_client_rejects_duplicate_edge_keys_without_fallback(
     tmp_path: Path,
 ) -> None:
     runtime, state_dir = native_runtime
-    provision_native_policy_verifier_key(tmp_path, b"\x07" * 32)
+    provision_native_policy_verifier_key(state_dir.parent, b"\x07" * 32)
     malformed = b'{"schema":"guard-hook-envelope.v2","schema":"other"}'
+    paths_before = {path.relative_to(state_dir) for path in state_dir.rglob("*")}
     result = subprocess.run(
         (str(runtime), "hook-client", "--stdin", str(state_dir)),
         input=malformed,
         check=False,
         capture_output=True,
-        timeout=3,
+        timeout=10,
     )
     assert result.returncode == 0
     assert json.loads(result.stdout) == {
-        "error": "native_request_invalid_json",
+        "error": "native_json_duplicate_key",
         "retryable": False,
     }
+    assert {path.relative_to(state_dir) for path in state_dir.rglob("*")} == paths_before

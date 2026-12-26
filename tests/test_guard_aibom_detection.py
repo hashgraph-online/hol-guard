@@ -3,25 +3,25 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
-from codex_plugin_scanner.guard.adapters.claude_code import ClaudeCodeHarnessAdapter
-from codex_plugin_scanner.guard.adapters.cursor import CursorHarnessAdapter
-from codex_plugin_scanner.guard.adapters.hermes import HermesHarnessAdapter
-from codex_plugin_scanner.guard.adapters.openclaw import OpenClawHarnessAdapter
+import pytest
+
+from codex_plugin_scanner.guard import aibom_detection
+from codex_plugin_scanner.guard import native_harness_ops as harness_ops
 from codex_plugin_scanner.guard.aibom_detection import (
     INVENTORY_ITEM_KINDS,
+    NativeAibomError,
     discover_codex_skill_artifacts,
     discover_shared_workspace_aibom_artifacts,
-    extend_detection_with_workspace_aibom,
-    file_content_hash,
-    instruction_role_for_path,
 )
 from codex_plugin_scanner.guard.consumer.service import artifact_hash, diff_artifact
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.inventory_contract import (
     inventory_snapshot_from_detection,
     serialize_inventory_snapshot,
 )
 from codex_plugin_scanner.guard.models import GuardArtifact, HarnessDetection
+from codex_plugin_scanner.guard.native_runner_authority import NativeRunnerAuthorityError
+from tests import harness_ops_support as harness_support
 
 
 def test_inventory_item_kinds_align_with_portal_contract() -> None:
@@ -68,13 +68,6 @@ def test_discover_agents_md_and_cursor_rules(tmp_path: Path) -> None:
     assert "instruction" in kinds
     assert "agents_md" in roles
     assert "cursor_rules" in roles
-
-
-def test_instruction_role_for_path_recognizes_standards_files() -> None:
-    assert instruction_role_for_path(Path("PRODUCT.md")) == "product_md"
-    assert instruction_role_for_path(Path("DESIGN.md")) == "design_md"
-    assert instruction_role_for_path(Path("CLAUDE.md")) == "claude_md"
-    assert instruction_role_for_path(Path("docs/PRODUCT.md")) == "product_md"
 
 
 def test_discover_standards_context_files_in_root_and_fallback_dirs(tmp_path: Path) -> None:
@@ -147,13 +140,19 @@ def test_discover_codex_skills_and_marketplace_plugins(tmp_path: Path) -> None:
     assert "skill" in {artifact.artifact_type for artifact in skill_artifacts}
 
 
+def _agents_md_content_hash(workspace: Path) -> object:
+    artifacts = discover_shared_workspace_aibom_artifacts("codex", home_dir=workspace / "home", workspace_dir=workspace)
+    (agents_md,) = [artifact for artifact in artifacts if artifact.name == "AGENTS.md"]
+    return agents_md.metadata["content_hash"]
+
+
 def test_content_hash_detects_tail_changes_beyond_one_mebibyte(tmp_path: Path) -> None:
     prefix = b"A" * (1024 * 1024)
     path = tmp_path / "AGENTS.md"
     path.write_bytes(prefix + b"tail-version-one\n")
-    first = file_content_hash(path)
+    first = _agents_md_content_hash(tmp_path)
     path.write_bytes(prefix + b"tail-version-two\n")
-    second = file_content_hash(path)
+    second = _agents_md_content_hash(tmp_path)
 
     assert first is not None
     assert second is not None
@@ -205,9 +204,9 @@ def test_diff_artifact_detects_tail_only_instruction_change(tmp_path: Path) -> N
 def test_content_hash_changes_when_instruction_file_changes(tmp_path: Path) -> None:
     path = tmp_path / "AGENTS.md"
     path.write_text("version one\n", encoding="utf-8")
-    first = file_content_hash(path)
+    first = _agents_md_content_hash(tmp_path)
     path.write_text("version two\n", encoding="utf-8")
-    second = file_content_hash(path)
+    second = _agents_md_content_hash(tmp_path)
 
     assert first is not None
     assert second is not None
@@ -302,22 +301,10 @@ def test_hermes_and_openclaw_inventory_snapshots_include_workspace_agents_md(tmp
         guard_home=tmp_path / ".hol-guard",
     )
 
-    for adapter in (HermesHarnessAdapter(), OpenClawHarnessAdapter()):
-        snapshot = adapter.inventory_snapshot(context, generated_at="2026-06-10T00:00:00Z")
+    for harness in ("hermes", "openclaw"):
+        snapshot = harness_support.inventory_snapshot(harness, context, generated_at="2026-06-10T00:00:00Z")
         overlay_items = [item for item in snapshot.items if item.item_kind == "overlay"]
         assert any(item.metadata.get("instructionRole") == "agents_md" for item in overlay_items)
-
-
-def test_instruction_role_ignores_unrelated_rules_paths(tmp_path: Path) -> None:
-    unrelated = tmp_path / "src" / "rules" / "guide.md"
-    unrelated.parent.mkdir(parents=True)
-    unrelated.write_text("not cursor\n", encoding="utf-8")
-    cursor_rule = tmp_path / ".cursor" / "rules" / "typescript.mdc"
-    cursor_rule.parent.mkdir(parents=True)
-    cursor_rule.write_text("cursor rule\n", encoding="utf-8")
-
-    assert instruction_role_for_path(unrelated) is None
-    assert instruction_role_for_path(cursor_rule) == "cursor_rules"
 
 
 def test_discover_named_instruction_docs(tmp_path: Path) -> None:
@@ -379,44 +366,10 @@ def test_marketplace_escape_path_does_not_read_outside_workspace(tmp_path: Path)
     assert "content_hash" not in evil_plugins[0].metadata
 
 
-def test_extend_detection_replaces_legacy_rules_collision_with_workspace_claude_md(tmp_path: Path) -> None:
-    workspace = tmp_path / "repo"
-    workspace.mkdir()
-    root_claude_md = workspace / "CLAUDE.md"
-    root_claude_md.write_text("# root instructions\n", encoding="utf-8")
-    legacy_rule = workspace / ".claude" / "rules" / "claude-md.md"
-    legacy_rule.parent.mkdir(parents=True)
-    legacy_rule.write_text("# legacy rule id\n", encoding="utf-8")
-
-    base = HarnessDetection(
-        harness="claude-code",
-        installed=True,
-        command_available=True,
-        config_paths=(str(legacy_rule),),
-        artifacts=(
-            GuardArtifact(
-                artifact_id="claude-code:project:instruction:claude-md",
-                name="claude-md",
-                harness="claude-code",
-                artifact_type="instruction",
-                source_scope="project",
-                config_path=str(legacy_rule),
-                metadata={"instructionRole": "cursor_rules"},
-            ),
-        ),
-    )
-    extended = extend_detection_with_workspace_aibom(
-        base,
-        home_dir=tmp_path,
-        workspace_dir=workspace,
-    )
-    artifacts = {artifact.artifact_id: artifact for artifact in extended.artifacts}
-
-    assert artifacts["claude-code:project:instruction:claude-md"].config_path == str(root_claude_md)
-    assert artifacts["claude-code:project:instruction:claude-md"].metadata.get("instructionRole") == "claude_md"
-
-
-def test_extend_detection_does_not_replace_colliding_mcp_server_with_claude_md(tmp_path: Path) -> None:
+def test_extend_detection_does_not_replace_colliding_mcp_server_with_claude_md(
+    tmp_path: Path,
+    native_context_digest: Path,
+) -> None:
     workspace = tmp_path / "repo"
     workspace.mkdir()
     (workspace / "CLAUDE.md").write_text("# root instructions\n", encoding="utf-8")
@@ -436,7 +389,7 @@ def test_extend_detection_does_not_replace_colliding_mcp_server_with_claude_md(t
     )
 
     context = HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=tmp_path / ".hol-guard")
-    detection = ClaudeCodeHarnessAdapter().detect(context)
+    detection = harness_ops.detect("claude-code", context)
     artifacts = {artifact.artifact_id: artifact for artifact in detection.artifacts}
 
     assert artifacts["claude-code:project:mcp:instruction:claude-md"].artifact_type == "mcp_server"
@@ -453,32 +406,11 @@ def test_extend_detection_prefers_workspace_root_claude_md_on_legacy_id_collisio
     colliding_rule.write_text("# colliding rule\n", encoding="utf-8")
 
     context = HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=tmp_path / ".hol-guard")
-    detection = ClaudeCodeHarnessAdapter().detect(context)
+    detection = harness_ops.detect("claude-code", context)
     artifacts = {artifact.artifact_id: artifact for artifact in detection.artifacts}
 
     assert artifacts["claude-code:project:instruction:claude-md"].config_path == str(root_claude_md)
     assert artifacts["claude-code:project:instruction:rules-claude-md"].config_path == str(colliding_rule)
-
-
-def test_extend_detection_does_not_mark_harness_installed_from_workspace_files(tmp_path: Path) -> None:
-    workspace = tmp_path / "repo"
-    workspace.mkdir()
-    (workspace / "AGENTS.md").write_text("policy\n", encoding="utf-8")
-
-    extended = extend_detection_with_workspace_aibom(
-        HarnessDetection(
-            harness="codex",
-            installed=False,
-            command_available=False,
-            config_paths=(),
-            artifacts=(),
-        ),
-        home_dir=tmp_path,
-        workspace_dir=workspace,
-    )
-
-    assert extended.installed is False
-    assert any(artifact.artifact_type == "instruction" for artifact in extended.artifacts)
 
 
 def test_cursor_detect_extends_workspace_aibom(tmp_path: Path) -> None:
@@ -487,14 +419,8 @@ def test_cursor_detect_extends_workspace_aibom(tmp_path: Path) -> None:
     (workspace / "AGENTS.md").write_text("policy\n", encoding="utf-8")
     context = HarnessContext(home_dir=tmp_path, workspace_dir=workspace, guard_home=tmp_path / ".hol-guard")
 
-    detection = CursorHarnessAdapter().detect(context)
-    extended = extend_detection_with_workspace_aibom(
-        detection,
-        home_dir=context.home_dir,
-        workspace_dir=context.workspace_dir,
-    )
-
-    assert any(artifact.artifact_type == "instruction" for artifact in extended.artifacts)
+    detection = harness_ops.detect("cursor", context)
+    assert any(artifact.artifact_type == "instruction" for artifact in detection.artifacts)
 
 
 def test_workspace_skills_excluded_for_hermes(tmp_path: Path) -> None:
@@ -559,11 +485,71 @@ def test_workspace_skills_excluded_for_hermes_inventory_snapshot(tmp_path: Path)
         workspace_dir=workspace,
         guard_home=tmp_path / ".guard",
     )
-    snapshot = HermesHarnessAdapter().inventory_snapshot(
-        context,
-        generated_at="2026-01-01T00:00:00Z",
-    )
+    snapshot = harness_support.inventory_snapshot("hermes", context, generated_at="2026-01-01T00:00:00Z")
     skill_names = {
         item.metadata.get("skill_name") or item.display_name for item in snapshot.items if item.item_kind == "skill"
     }
     assert "bare-metal-server" not in skill_names
+
+
+def _unavailable_native(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(kind: str, args: object, guard_home: object = None, **_kwargs: object) -> dict[str, object]:
+        raise NativeRunnerAuthorityError("native_runner_authority_unavailable")
+
+    monkeypatch.setattr(aibom_detection, "native_runner_authority", refuse)
+
+
+def _recording_native(
+    monkeypatch: pytest.MonkeyPatch,
+    answer: dict[str, object],
+) -> list[tuple[str, dict[str, object]]]:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def answer_with(
+        kind: str, args: dict[str, object], guard_home: object = None, **kwargs: object
+    ) -> dict[str, object]:
+        calls.append((kind, {**args, **kwargs}))
+        return answer
+
+    monkeypatch.setattr(aibom_detection, "native_runner_authority", answer_with)
+    return calls
+
+
+def test_discovery_fails_closed_when_native_is_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _unavailable_native(monkeypatch)
+    (tmp_path / "AGENTS.md").write_text("instructions\n", encoding="utf-8")
+
+    with pytest.raises(NativeAibomError, match="native_runner_authority_unavailable"):
+        discover_shared_workspace_aibom_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
+    with pytest.raises(NativeAibomError):
+        discover_codex_skill_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {},
+        {"artifacts": "not-a-list"},
+        {"artifacts": [{"artifact_id": "x"}]},
+        {"artifacts": [{"artifact_id": 1}]},
+    ],
+)
+def test_malformed_native_answers_are_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: dict[str, object]
+) -> None:
+    _recording_native(monkeypatch, answer)
+
+    with pytest.raises(NativeAibomError, match="native_runner_authority_result_invalid"):
+        discover_shared_workspace_aibom_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
+
+
+def test_native_walk_serves_every_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = _recording_native(monkeypatch, {"artifacts": []})
+
+    discover_shared_workspace_aibom_artifacts("codex", home_dir=tmp_path, workspace_dir=tmp_path)
+    discover_codex_skill_artifacts("codex", home_dir=tmp_path, workspace_dir=None)
+
+    assert "skills" not in calls[0][1]
+    assert calls[1][1]["workspace_dir"] is None
+    assert "project_skills" not in calls[1][1]
+    assert "global_skills" not in calls[1][1]

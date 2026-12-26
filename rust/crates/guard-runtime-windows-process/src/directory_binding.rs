@@ -1,21 +1,32 @@
 use std::ffi::OsStr;
 use std::io;
 use std::os::windows::io::AsRawHandle;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix, PrefixComponent};
 
-use winapi::shared::minwindef::{DWORD, FALSE};
-use winapi::um::fileapi::CreateDirectoryW;
-use winapi::um::minwinbase::SECURITY_ATTRIBUTES;
-use winapi::um::winnt::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE};
+use winapi::um::fileapi::GetLongPathNameW;
+use winapi::um::winnt::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ};
 use windows_permissions::SecurityDescriptor;
 
+use super::file_identity::file_information;
 use super::private_files::{
-    create_private_file as create_path_private_file, file_information, mark_handle_for_delete,
-    open_directory_bound, open_inspect_private_file, open_raw, open_raw_directory_bound,
-    open_rename_directory, rename_into_directory, validate_handle, verify_private_file,
+    create_private_file as create_path_private_file, delete_if_content, open_directory_bound,
+    open_inspect_private_file, open_raw, open_raw_with_access, open_rename_directory,
+    rename_into_directory, validate_handle, verify_private_access, verify_private_file,
 };
+use super::MAX_PATH;
 
-const ERROR_ALREADY_EXISTS: i32 = 183;
+#[path = "directory_created.rs"]
+mod created;
+pub use created::create_private_directory;
+use created::{cleanup_created_components, create_private_directory_handle};
+#[path = "directory_inherited.rs"]
+mod inherited;
+#[path = "directory_paths.rs"]
+mod paths;
+pub use paths::path_is_within;
+use paths::{
+    normalize_absolute_path, open_equivalent_directory, path_has_prefix, validate_boundary,
+};
 
 /// Directory handles held from every component of a checked path.
 ///
@@ -70,6 +81,40 @@ impl PrivateDirectoryBinding {
         Ok(file)
     }
 
+    /// Extend a read-only binding from a protected directory into a private child.
+    pub fn into_readonly_private_child(mut self, name: &OsStr) -> io::Result<Self> {
+        verify_private_access(self.handle(), Some(true))?;
+        let path = self.child_path(name)?;
+        let child = open_directory_bound(&path, false, false)?;
+        verify_private_access(&child, None)?;
+        self.path = path;
+        self.handles.push(child);
+        self.created_final = false;
+        Ok(self)
+    }
+
+    /// Open a private child for reading while excluding writes and name replacements.
+    pub fn open_readonly_private_file(&self, name: &OsStr) -> io::Result<std::fs::File> {
+        let file = open_raw_with_access(
+            &self.child_path(name)?,
+            false,
+            FILE_SHARE_READ,
+            GENERIC_READ,
+        )?;
+        validate_handle(&file, false)?;
+        verify_private_access(&file, None)?;
+        Ok(file)
+    }
+
+    /// Delete a private child only if its open handle contains the expected bytes.
+    pub fn delete_private_file_if_content(
+        &self,
+        name: &OsStr,
+        expected: &[u8],
+    ) -> io::Result<bool> {
+        delete_if_content(&self.child_path(name)?, expected)
+    }
+
     /// Atomically replace a child with an already-written private file.
     ///
     /// Windows cannot rename a child while this directory remains open without
@@ -80,11 +125,42 @@ impl PrivateDirectoryBinding {
         source: &std::fs::File,
         destination: &OsStr,
     ) -> io::Result<()> {
+        self.rename_private_file(source, destination, true)
+    }
+
+    /// Publish an already-written private file at a child that must not exist.
+    ///
+    /// The rename clears `ReplaceIfExists`, so a destination created by a
+    /// concurrent writer survives and this call reports `AlreadyExists`. It is
+    /// the publish step for an object whose existing bytes are authority --
+    /// a signing key, say -- where overwriting is never the right recovery.
+    pub fn publish_new_private_file(
+        &mut self,
+        source: &std::fs::File,
+        destination: &OsStr,
+    ) -> io::Result<()> {
+        self.rename_private_file(source, destination, false)
+    }
+
+    fn rename_private_file(
+        &mut self,
+        source: &std::fs::File,
+        destination: &OsStr,
+        replace_existing: bool,
+    ) -> io::Result<()> {
         let destination_path = self.child_path(destination)?;
         validate_handle(source, false)?;
         verify_private_file(source)?;
         match open_inspect_private_file(&destination_path) {
-            Ok(existing) => drop(existing),
+            Ok(existing) => {
+                drop(existing);
+                if !replace_existing {
+                    return Err(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "private destination already exists",
+                    ));
+                }
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
@@ -94,7 +170,8 @@ impl PrivateDirectoryBinding {
                 .expect("a directory binding always contains its final component"),
         );
         let renamed = open_rename_directory(&self.path).and_then(|rename_parent| {
-            let renamed = rename_into_directory(&rename_parent, source, destination);
+            let renamed =
+                rename_into_directory(&rename_parent, source, destination, replace_existing);
             drop(rename_parent);
             renamed
         });
@@ -155,6 +232,37 @@ where
     )
 }
 
+/// Hold an existing read-only directory and its checked ancestry without
+/// requesting file creation, ACL repair, or delete rights.
+pub fn bind_readonly_directory(path: &Path) -> io::Result<PrivateDirectoryBinding> {
+    if !path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "readonly directory path must be absolute",
+        ));
+    }
+    let path = normalize_absolute_path(path)?;
+    let mut current = PathBuf::new();
+    let mut handles = Vec::new();
+    for component in path.components() {
+        current.push(component.as_os_str());
+        if matches!(component, Component::RootDir | Component::Normal(_)) {
+            handles.push(open_directory_bound(&current, false, false)?);
+        }
+    }
+    if handles.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "readonly directory path must identify a directory below its root",
+        ));
+    }
+    Ok(PrivateDirectoryBinding {
+        path,
+        handles,
+        created_final: false,
+    })
+}
+
 /// Bind an existing directory tree without changing its ACL.
 pub fn bind_directory<F>(
     path: &Path,
@@ -192,8 +300,9 @@ where
     let final_component = final_component.expect("the path was checked for a normal component");
     let mut current = PathBuf::new();
     let mut handles = Vec::new();
-    let mut created_indices = Vec::new();
+    let mut created_components = Vec::new();
     let mut created_final = false;
+    let mut bound_path = path.clone();
     for (index, component) in path.components().enumerate() {
         match component {
             Component::Prefix(prefix) => current.push(prefix.as_os_str()),
@@ -204,52 +313,64 @@ where
                 current.push(name);
                 let is_target = index == final_component;
                 let is_private = path_has_prefix(&current, &private_root);
+                let mut reopen_path = current.clone();
                 let (mut handle, created) = match open_directory_bound(&current, false, is_target) {
                     Ok(handle) => (handle, false),
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                        let Some(descriptor) = security_descriptor else {
-                            cleanup_created_components(&handles, &created_indices, None);
-                            return Err(io::Error::new(
-                                io::ErrorKind::NotFound,
-                                if is_private {
-                                    "private directory ancestry is missing"
-                                } else {
-                                    "trusted directory ancestry is missing"
-                                },
-                            ));
-                        };
-                        if !is_private {
-                            cleanup_created_components(&handles, &created_indices, None);
-                            return Err(io::Error::new(
-                                io::ErrorKind::NotFound,
-                                "trusted directory ancestry is missing",
-                            ));
-                        }
-                        let (handle, created) =
-                            match create_private_directory_handle(&current, descriptor) {
-                                Ok(result) => result,
-                                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                                    match open_directory_bound(&current, false, is_target) {
-                                        Ok(handle) => (handle, false),
-                                        Err(error) => {
-                                            cleanup_created_components(
-                                                &handles,
-                                                &created_indices,
-                                                None,
-                                            );
-                                            return Err(error);
+                        if let Some((handle, opened)) =
+                            open_equivalent_directory(&current, is_target)
+                        {
+                            reopen_path = opened;
+                            (handle, false)
+                        } else {
+                            let Some(descriptor) = security_descriptor else {
+                                cleanup_created_components(handles, &created_components, None);
+                                return Err(io::Error::new(
+                                    io::ErrorKind::NotFound,
+                                    if is_private {
+                                        "private directory ancestry is missing"
+                                    } else {
+                                        "trusted directory ancestry is missing"
+                                    },
+                                ));
+                            };
+                            if !is_private {
+                                cleanup_created_components(handles, &created_components, None);
+                                return Err(io::Error::new(
+                                    io::ErrorKind::NotFound,
+                                    "trusted directory ancestry is missing",
+                                ));
+                            }
+                            let (handle, created) =
+                                match create_private_directory_handle(&current, descriptor) {
+                                    Ok(result) => result,
+                                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                                        match open_directory_bound(&current, false, is_target) {
+                                            Ok(handle) => (handle, false),
+                                            Err(error) => {
+                                                cleanup_created_components(
+                                                    handles,
+                                                    &created_components,
+                                                    None,
+                                                );
+                                                return Err(error);
+                                            }
                                         }
                                     }
-                                }
-                                Err(error) => {
-                                    cleanup_created_components(&handles, &created_indices, None);
-                                    return Err(error);
-                                }
-                            };
-                        (handle, created)
+                                    Err(error) => {
+                                        cleanup_created_components(
+                                            handles,
+                                            &created_components,
+                                            None,
+                                        );
+                                        return Err(error);
+                                    }
+                                };
+                            (handle, created)
+                        }
                     }
                     Err(error) => {
-                        cleanup_created_components(&handles, &created_indices, None);
+                        cleanup_created_components(handles, &created_components, None);
                         return Err(error);
                     }
                 };
@@ -260,35 +381,38 @@ where
                     if is_private && !created {
                         drop(handle);
                         match durable_private_directory_handle(
-                            &current,
+                            &reopen_path,
                             is_target,
                             is_private,
                             &mut verify,
                         ) {
                             Ok(durable) => handle = durable,
                             Err(error) => {
-                                cleanup_created_components(&handles, &created_indices, None);
+                                cleanup_created_components(handles, &created_components, None);
                                 return Err(error);
                             }
                         }
                     } else {
                         cleanup_created_components(
-                            &handles,
-                            &created_indices,
-                            created.then_some(&handle),
+                            handles,
+                            &created_components,
+                            created.then_some((current.as_path(), handle)),
                         );
                         return Err(error);
                     }
                 }
                 if created {
-                    created_indices.push(handles.len());
+                    created_components.push((handles.len(), current.clone()));
+                }
+                if is_target {
+                    bound_path = reopen_path;
                 }
                 handles.push(handle);
             }
         }
     }
     Ok(PrivateDirectoryBinding {
-        path,
+        path: bound_path,
         handles,
         created_final,
     })
@@ -325,168 +449,6 @@ where
     verified_directory_handle(path, false, is_target, is_private, verify)
 }
 
-/// Delete only directories created by this binding, in reverse ancestry order.
-/// Cleanup is deliberately best effort: the operation that failed remains the
-/// authoritative error, while pre-existing directories are never touched.
-fn cleanup_created_components(
-    handles: &[std::fs::File],
-    created_indices: &[usize],
-    current: Option<&std::fs::File>,
-) {
-    if let Some(handle) = current {
-        let _ = mark_handle_for_delete(handle);
-    }
-    for index in created_indices.iter().rev() {
-        let _ = mark_handle_for_delete(&handles[*index]);
-    }
-}
-
-fn normalize_absolute_path(path: &Path) -> io::Result<PathBuf> {
-    let absolute = if path.is_absolute() {
-        path.to_owned()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    let mut normalized = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::ParentDir => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "directory path cannot contain parent components",
-                ))
-            }
-            Component::CurDir => {}
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir | Component::Normal(_) => normalized.push(component.as_os_str()),
-        }
-    }
-    // Windows can represent the same path with different prefixes (for
-    // example, `C:\\...` versus the `\\\\?\\C:\\...` form returned by
-    // `canonicalize`). Resolve the existing portion of every input so the
-    // boundary check compares equivalent path representations. The final
-    // private directory may not exist yet, so retain any missing tail.
-    canonicalize_existing_prefix(&normalized)
-}
-
-fn canonicalize_existing_prefix(path: &Path) -> io::Result<PathBuf> {
-    let mut existing = path.to_owned();
-    let mut missing_tail = Vec::new();
-
-    let canonical_existing = loop {
-        match existing.canonicalize() {
-            Ok(canonical) => break canonical,
-            Err(error) => {
-                let Some(name) = existing.file_name() else {
-                    return Err(error);
-                };
-                missing_tail.push(name.to_owned());
-                let Some(parent) = existing.parent() else {
-                    return Err(error);
-                };
-                if parent == existing {
-                    return Err(error);
-                }
-                existing = parent.to_owned();
-            }
-        }
-    };
-
-    let mut canonical = canonical_existing;
-    for component in missing_tail.iter().rev() {
-        canonical.push(component);
-    }
-    Ok(canonical)
-}
-
-fn validate_boundary(path: &Path, trusted_base: &Path, private_root: &Path) -> io::Result<()> {
-    if !path.is_absolute() || !trusted_base.is_absolute() || !private_root.is_absolute() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "directory binding paths must be absolute",
-        ));
-    }
-    if !path_has_prefix(private_root, trusted_base) || !path_has_prefix(path, private_root) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "directory binding path is outside its trusted private boundary",
-        ));
-    }
-    if !path
-        .components()
-        .any(|component| matches!(component, Component::Normal(_)))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "private directory path has no directory component",
-        ));
-    }
-    if !private_root
-        .components()
-        .any(|component| matches!(component, Component::Normal(_)))
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "private directory boundary has no directory component",
-        ));
-    }
-    Ok(())
-}
-
-fn path_has_prefix(path: &Path, prefix: &Path) -> bool {
-    let mut path_components = path.components();
-    for expected in prefix.components() {
-        let Some(actual) = path_components.next() else {
-            return false;
-        };
-        if actual.as_os_str() != expected.as_os_str() {
-            return false;
-        }
-    }
-    true
-}
-
-/// Create one owner-private directory with its security descriptor applied at
-/// creation time. Returns whether this call created the directory.
-pub fn create_private_directory(
-    path: &Path,
-    security_descriptor: &SecurityDescriptor,
-) -> io::Result<bool> {
-    match create_private_directory_handle(path, security_descriptor) {
-        Ok((_directory, created)) => Ok(created),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-fn create_private_directory_handle(
-    path: &Path,
-    security_descriptor: &SecurityDescriptor,
-) -> io::Result<(std::fs::File, bool)> {
-    let path_w = super::wide_path(path)?;
-    let mut security = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as DWORD,
-        lpSecurityDescriptor: security_descriptor as *const _ as *mut _,
-        bInheritHandle: FALSE,
-    };
-    // SAFETY: The path is NUL-terminated; SECURITY_ATTRIBUTES and its
-    // descriptor remain valid through the synchronous CreateDirectoryW call.
-    if unsafe { CreateDirectoryW(path_w.as_ptr(), &mut security) } != FALSE {
-        // A failed reopen has no verified handle to bind cleanup to. Retain
-        // the owner-private directory for recovery; never issue a path-based
-        // delete after creation, even while the parent binding is held.
-        let directory = open_raw_directory_bound(path, true, true, true)?;
-        if let Err(error) = validate_handle(&directory, true) {
-            // Once the handle exists, cleanup is handle-bound and cannot be
-            // redirected by a pathname replacement.
-            let _ = mark_handle_for_delete(&directory);
-            return Err(error);
-        }
-        return Ok((directory, true));
-    }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(ERROR_ALREADY_EXISTS) {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, error));
-    }
-    Err(error)
-}
+#[cfg(test)]
+#[path = "directory_binding_tests.rs"]
+mod tests;

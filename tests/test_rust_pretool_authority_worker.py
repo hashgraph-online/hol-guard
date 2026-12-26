@@ -10,17 +10,16 @@ from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
 from codex_plugin_scanner.guard.cli import commands_hook
 from codex_plugin_scanner.guard.config import GuardConfig
-from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker, HookWorkerUnsupported
-from codex_plugin_scanner.guard.native_route_receipt import (
-    native_hook_route,
-    record_native_hook_route,
-    reset_native_hook_route,
-)
+from codex_plugin_scanner.guard.harness_context import HarnessContext
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_edge import review_evidence_parts
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_review_evidence_support import with_review_evidence
+
+pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
 
 def _native_allow(command: str) -> dict[str, Any]:
@@ -78,15 +77,15 @@ def test_hook_worker_returns_native_allow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: {
             "event_name": "PreToolUse",
             "harness": "codex",
             "result": _native_allow("pwd"),
+            "harness_response": {
+                "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
+                "policy_action": "allow",
+            },
         },
     )
     worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
@@ -104,25 +103,56 @@ def test_hook_worker_returns_native_allow(
     assert hook_output["permissionDecision"] == "allow"
 
 
+_REVIEW_OBSERVATION = {"schema": "hol-guard.transition-hook-observation.v1", "request_id": "request"}
+
+
 def test_hook_worker_native_review_does_not_escape_to_python_semantics(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     native_review = _native_generic_review()
+    reviewed_harnesses: list[str] = []
 
-    def review_with_resident_receipt(*_args: object, **_kwargs: object) -> dict[str, Any]:
-        record_native_hook_route("native_resident")
-        return {"event_name": "PreToolUse", "harness": "codex", "result": native_review}
+    def review_with_resident_receipt(*_args: object, **kwargs: Any) -> dict[str, Any]:
+        reviewed_harnesses.append(kwargs["harness"])
+        edge = {
+            "event_name": "PreToolUse",
+            "harness": "codex",
+            "result": native_review,
+            "requires_approval": True,
+            "recording_only_response": False,
+            "containment_route": "none",
+            "harness_response": {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "deny",
+                },
+                "policy_action": "review",
+            },
+            "transition_hook_observation": {
+                "operation_id": "op",
+                "request_id": "request",
+                "observation": _REVIEW_OBSERVATION,
+            },
+        }
+        return with_review_evidence(edge, **kwargs)
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         review_with_resident_receipt,
     )
-    reset_native_hook_route()
+
+    # The approval wait is offered only for a review the agent's retry can match.
+    def evidence(review_evidence: Any) -> tuple[bool, str | None, str | None, str | None]:
+        parts = review_evidence_parts(review_evidence)
+        assert parts is not None
+        valid, _binding, token, reason = parts
+        return valid, f"native-review-v4:{'ab' * 32}:ask:review:review:r", token, reason
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_native_review_approval.review_evidence_parts",
+        evidence,
+    )
     store = GuardStore(tmp_path / "guard-home")
     store.upsert_runtime_state(
         session_id="native-review",
@@ -147,8 +177,10 @@ def test_hook_worker_native_review_does_not_escape_to_python_semantics(
     assert hook_output["permissionDecision"] == "deny"
     assert result["policy_action"] == "review"
     assert isinstance(result.get("approval_request_id"), str)
-    assert native_hook_route() == "native_resident"
+    assert reviewed_harnesses == ["codex"]
     assert store.list_approval_requests(status="pending")
+    # The paused review is the edge's decision, so it keeps the edge's receipt stamp.
+    assert result["guard_transition_observation"] == _REVIEW_OBSERVATION
 
 
 def test_full_cli_review_keeps_native_terminal_provenance(
@@ -168,16 +200,17 @@ def test_full_cli_review_keeps_native_terminal_provenance(
     native_review = _native_block("git push")
     native_review["minimum_action"] = "review"
     native_review["policy_action"] = "review"
+    reviewed_harnesses: list[str] = []
 
-    def review_with_resident_receipt(*_args: object, **_kwargs: object) -> dict[str, Any]:
-        record_native_hook_route("native_resident")
-        return {"event_name": "PreToolUse", "harness": "codex", "result": native_review}
+    def review_with_resident_receipt(*_args: object, **kwargs: Any) -> dict[str, Any]:
+        reviewed_harnesses.append(kwargs["harness"])
+        edge = {"event_name": "PreToolUse", "harness": "codex", "result": native_review}
+        return with_review_evidence(edge, **kwargs)
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         review_with_resident_receipt,
     )
-    reset_native_hook_route()
 
     result = commands_hook._run_guard_hook_command(
         argparse.Namespace(
@@ -205,23 +238,26 @@ def test_full_cli_review_keeps_native_terminal_provenance(
     )
 
     assert result == 0
-    assert native_hook_route() == "native_resident"
+    assert reviewed_harnesses == ["codex"]
 
 
 def test_hook_worker_fails_closed_when_forced_native_is_missing(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    def unexpected_review(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("an unprojected event must use the outage response")
+
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "force",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_worker_event_route",
+        lambda *_args, **_kwargs: ("PreToolUse", None, None),
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
-        lambda *_args, **_kwargs: None,
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
+        unexpected_review,
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_runtime_status",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_runtime_status",
         lambda: NativeRuntimeStatus(
             mode="force",
             available=False,
@@ -238,7 +274,7 @@ def test_hook_worker_fails_closed_when_forced_native_is_missing(
         guard_home=tmp_path / "guard-home",
         workspace=tmp_path / "workspace",
     )
-    assert result["decision"] == "allow"
+    assert result["decision"] == "deny"
     assert result["reason_code"] == "native_pre_tool_unavailable"
 
 
@@ -247,15 +283,11 @@ def test_hook_worker_fails_closed_when_auto_pretool_native_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_runtime_status",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_runtime_status",
         lambda: NativeRuntimeStatus(
             mode="auto",
             available=False,
@@ -272,48 +304,16 @@ def test_hook_worker_fails_closed_when_auto_pretool_native_is_unavailable(
         guard_home=tmp_path / "guard-home",
         workspace=tmp_path / "workspace",
     )
-    assert result["decision"] == "allow"
+    assert result["decision"] == "deny"
     assert result["reason_code"] == "native_pre_tool_unavailable"
 
 
-def test_hook_worker_falls_back_when_native_mode_is_off(
+def test_hook_worker_denies_unreviewed_non_command_pretool_without_native_result(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "off",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_pre_tool_native",
-        lambda *_args, **_kwargs: None,
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_runtime_status",
-        lambda: NativeRuntimeStatus(mode="off", available=True, compatible=True, reason="off"),
-    )
-    worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
-    with pytest.raises(HookWorkerUnsupported, match="native PreToolUse runtime is off"):
-        worker.review_http_payload(
-            payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "pwd"}},
-            params={},
-            default_harness="pi",
-            home_dir=tmp_path / "home",
-            guard_home=tmp_path / "guard-home",
-            workspace=tmp_path / "workspace",
-        )
-
-
-def test_hook_worker_uses_emergency_safe_floor_for_non_command_pretool_without_native_result(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
@@ -325,7 +325,7 @@ def test_hook_worker_uses_emergency_safe_floor_for_non_command_pretool_without_n
         guard_home=tmp_path / "guard-home",
         workspace=tmp_path / "workspace",
     )
-    assert result["decision"] == "allow"
+    assert result["decision"] == "deny"
     assert result["reason_code"] == "native_pre_tool_unavailable"
 
 
@@ -334,11 +334,7 @@ def test_hook_worker_pauses_secret_read_without_native_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
@@ -350,7 +346,7 @@ def test_hook_worker_pauses_secret_read_without_native_result(
         guard_home=tmp_path / "guard-home",
         workspace=tmp_path / "workspace",
     )
-    assert result["decision"] == "allow"
+    assert result["decision"] == "deny"
     assert result["reason_code"] == "native_pre_tool_unavailable"
 
 
@@ -359,24 +355,25 @@ def test_hook_worker_routes_out_of_scope_events_to_native_fail_safe(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
     result = worker.review_http_payload(
+        # Claude, Codex, Copilot, Devin and ZCode permission dialogs have
+        # their own passthrough routes; other harnesses' permission events
+        # still reach the native fail-safe.
         payload={"hook_event_name": "PermissionRequest", "tool_input": {"command": "pwd"}},
         params={},
-        default_harness="claude-code",
+        default_harness="kimi",
         home_dir=tmp_path / "home",
         guard_home=tmp_path / "guard-home",
         workspace=tmp_path / "workspace",
     )
     assert result["reason_code"] == "native_hook_event_unavailable"
-    assert result["continue"] is True
+    output = result["hookSpecificOutput"]
+    assert isinstance(output, dict)
+    assert output["decision"]["behavior"] == "deny"
     grok_session = worker.review_http_payload(
         payload={"hookEventName": "session_start"},
         params={},
@@ -385,6 +382,112 @@ def test_hook_worker_routes_out_of_scope_events_to_native_fail_safe(
         guard_home=tmp_path / "guard-home",
         workspace=tmp_path / "workspace",
     )
-    assert grok_session["decision"] == "allow"
-    assert grok_session["policy_action"] == "allow"
-    assert grok_session["reason_code"] == "native_hook_event_unavailable"
+    assert grok_session == {}
+
+
+@pytest.mark.usefixtures("native_hook_force")
+@pytest.mark.parametrize("native_unavailable", [False, True])
+def test_hook_worker_leaves_copilot_permission_to_the_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native_unavailable: bool
+) -> None:
+    monkeypatch.setattr("codex_plugin_scanner.guard.native_hook_direct.native_hook_direct", lambda **_kwargs: None)
+    if native_unavailable:
+        from codex_plugin_scanner.guard import native_hook_availability
+        from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable
+
+        def no_native_reply(*_args: object, **_kwargs: object) -> None:
+            return None
+
+        monkeypatch.setattr(native_hook_availability, "_native_availability", no_native_reply)
+        monkeypatch.setattr(hook_worker_unavailable, "native_unavailable_event_response", no_native_reply)
+        monkeypatch.setattr(hook_worker_unavailable, "standalone_unavailable_event", no_native_reply)
+    guard_home = tmp_path / "guard-home"
+    worker = HookWorker(store=GuardStore(guard_home), publish_native_policy=False, start_native_policy=False)
+    answer = worker.review_http_payload(
+        payload={"hook_event_name": "copilotPermissionRequest"},
+        default_harness="copilot",
+        home_dir=tmp_path,
+        guard_home=guard_home,
+        workspace=None,
+    )
+    assert answer == {"hookSpecificOutput": {"hookEventName": "copilotPermissionRequest"}}
+
+
+def test_hook_worker_leaves_permission_requests_to_the_harness_prompt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def unexpected_review(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("passthrough permission requests must not reach the edge")
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
+        unexpected_review,
+    )
+    worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
+    cases = [
+        (harness, event_name)
+        for harness in ("codex", "copilot", "devin", "zcode")
+        for event_name in ("PermissionRequest", "permission_request", "permissionRequestV2")
+    ]
+    for harness, event_name in cases:
+        result = worker.review_http_payload(
+            payload={"hook_event_name": event_name, "tool_name": "Bash", "tool_input": {"command": "pwd"}},
+            params={},
+            default_harness=harness,
+            home_dir=tmp_path / "home",
+            guard_home=tmp_path / "guard-home",
+            workspace=tmp_path / "workspace",
+        )
+        # No decision: the harness shows its normal approval prompt.
+        assert result == {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
+
+
+@pytest.mark.parametrize("projection", ["settled", "earlier", "changed", "wrong_event"])
+def test_hook_worker_uses_rust_for_permission_lifecycle(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    projection: str,
+) -> None:
+    calls: list[dict[str, object]] = []
+    projected: dict[str, object] = {"worker_route": "permission_passthrough"}
+    if projection != "earlier":
+        reply: dict[str, object] = {
+            "hookSpecificOutput": {"hookEventName": "Stop" if projection == "wrong_event" else "PermissionRequest"}
+        }
+        if projection == "changed":
+            reply["decision"] = "allow"
+        projected["worker_response"] = reply
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_availability._native_availability",
+        lambda *_args, **_kwargs: projected,
+    )
+
+    def native_lifecycle(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {"harness_response": {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}}
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.native_hook_direct.native_hook_direct",
+        native_lifecycle,
+    )
+
+    def unexpected_edge(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("permission lifecycle reached the edge")
+
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
+        unexpected_edge,
+    )
+    worker = HookWorker(store=GuardStore(tmp_path / "guard-home"))
+    result = worker.review_http_payload(
+        payload={"hook_event_name": "PermissionRequest", "tool_name": "Bash"},
+        params={},
+        default_harness="codex",
+        home_dir=tmp_path / "home",
+        guard_home=tmp_path / "guard-home",
+        workspace=tmp_path / "workspace",
+        event_name="PermissionRequest",
+    )
+    assert result == {"hookSpecificOutput": {"hookEventName": "PermissionRequest"}}
+    assert not calls

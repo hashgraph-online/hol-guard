@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import csv
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -17,7 +18,7 @@ import pytest
 
 import scripts.build_native_hol_guard_wheel as wheel_builder
 import scripts.native_slo_session as native_slo_session
-from codex_plugin_scanner.guard.daemon.server import GuardDaemonServer
+from ci.guard_daemon_harness import GuardDaemonServer
 from scripts.build_native_hol_guard_wheel import NativeWheelError, build_native_wheel
 from scripts.native_slo_session import AdapterSession
 
@@ -26,6 +27,7 @@ _SOURCE_SHA = "a" * 40
 _RULE_DIGEST = "b" * 64
 _PLATFORM_TAG = "manylinux_2_28_x86_64"
 _TARGET = "x86_64-unknown-linux-gnu"
+_NATIVE_PROGRAM_PATH = "codex_plugin_scanner/guard/contracts/data/extensions/native-command-program.v1.json"
 
 
 class _DaemonStub(GuardDaemonServer):
@@ -39,15 +41,18 @@ class _DaemonStub(GuardDaemonServer):
         if self._on_stop is not None:
             self._on_stop()
 
+    def _finish_service(self) -> bool:
+        return False
+
 
 class _TemporaryDirectoryStub:
-    """Minimal typed cleanup surface used by close-order tests."""
+    """Record detachment when the daemon has no containment evidence."""
 
-    def __init__(self, on_cleanup: Callable[[], None]) -> None:
-        self._on_cleanup = on_cleanup
+    def __init__(self, on_detach: Callable[[], None]) -> None:
+        self._finalizer = SimpleNamespace(detach=on_detach)
 
     def cleanup(self) -> None:
-        self._on_cleanup()
+        raise AssertionError("cleanup requires verified daemon containment")
 
 
 @pytest.fixture(autouse=True)
@@ -102,12 +107,31 @@ def _write_runtime(tmp_path: Path) -> Path:
     return path
 
 
+def _write_packaged_program_wheel(tmp_path: Path) -> Path:
+    return _write_source_wheel(
+        tmp_path,
+        extra_entries={
+            _NATIVE_PROGRAM_PATH: json.dumps({"program_digest": _RULE_DIGEST}, separators=(",", ":")).encode()
+        },
+    )
+
+
 def _record_digest(content: bytes) -> str:
     encoded = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode()
     return f"sha256={encoded}"
 
 
-def _build(tmp_path: Path, *, wheel: Path | None = None, runtime: Path | None = None) -> Path:
+def _build(
+    tmp_path: Path,
+    *,
+    wheel: Path | None = None,
+    runtime: Path | None = None,
+    implementation_digest: str | None = None,
+    base_program_digest: str | None = None,
+    max_runtime_bytes: int | None = None,
+) -> Path:
+    if wheel is None and implementation_digest is not None:
+        wheel = _write_packaged_program_wheel(tmp_path)
     return build_native_wheel(
         source_wheel=wheel or _write_source_wheel(tmp_path),
         runtime=runtime or _write_runtime(tmp_path),
@@ -117,6 +141,9 @@ def _build(tmp_path: Path, *, wheel: Path | None = None, runtime: Path | None = 
         target=_TARGET,
         source_sha=_SOURCE_SHA,
         rule_digest=_RULE_DIGEST,
+        implementation_digest=implementation_digest,
+        base_program_digest=base_program_digest,
+        **({} if max_runtime_bytes is None else {"max_runtime_bytes": max_runtime_bytes}),
     )
 
 
@@ -136,7 +163,7 @@ def test_stop_native_resident_closes_clients_after_verified_stop(
     monkeypatch.setattr(
         native_slo_session,
         "close_native_resident_clients",
-        lambda _guard_home: events.append("close"),
+        lambda _guard_home: events.append("close") or True,
     )
 
     assert native_slo_session.stop_native_resident(tmp_path / "runtime", tmp_path / "home")
@@ -165,7 +192,7 @@ def test_stop_native_resident_retries_one_transient_unavailable_result(
     monkeypatch.setattr(
         native_slo_session,
         "close_native_resident_clients",
-        lambda _guard_home: attempts.append("close"),
+        lambda _guard_home: attempts.append("close") or True,
     )
 
     result = native_slo_session.stop_native_resident(tmp_path / "runtime", tmp_path / "home")
@@ -175,47 +202,7 @@ def test_stop_native_resident_retries_one_transient_unavailable_result(
     assert result.diagnostic["status"] == "contained"
 
 
-def test_adapter_session_stops_before_broadcasting_worker_client_close(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    events: list[str] = []
-    runner = SimpleNamespace(close_native_resident_clients=lambda: events.append("close") or True)
-    daemon = _DaemonStub(SimpleNamespace(hook_process_runner=runner))
-    session = object.__new__(AdapterSession)
-    session.daemon = daemon
-    session.runtime = tmp_path / "runtime"
-    session.guard_home = tmp_path / "home"
-
-    monkeypatch.setattr(
-        native_slo_session,
-        "stop_native_resident",
-        lambda _runtime, _guard_home: events.append("stop") or True,
-    )
-
-    assert session.stop_resident()
-    assert events == ["stop", "close"]
-
-
-def test_adapter_session_keeps_containment_when_worker_client_cleanup_fails(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runner = SimpleNamespace(close_native_resident_clients=lambda: False)
-    daemon = _DaemonStub(SimpleNamespace(hook_process_runner=runner))
-    session = object.__new__(AdapterSession)
-    session.daemon = daemon
-    session.runtime = tmp_path / "runtime"
-    session.guard_home = tmp_path / "home"
-    contained = native_slo_session.NativeStopResult(True, {"status": "contained"})
-
-    monkeypatch.setattr(native_slo_session, "stop_native_resident", lambda *_args: contained)
-
-    assert session.stop_resident()
-    assert session.last_stop_diagnostic["status"] == "contained_client_cleanup_failed"
-
-
-def test_adapter_session_close_stops_resident_before_daemon_shutdown(
+def test_adapter_session_close_quiesces_daemon_before_resident_stop(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -228,7 +215,7 @@ def test_adapter_session_close_stops_resident_before_daemon_shutdown(
     session.daemon = _DaemonStub(daemon, lambda: events.append("daemon-stop"))
     session.runtime = tmp_path / "runtime"
     session.guard_home = tmp_path / "home"
-    session.temporary = _TemporaryDirectoryStub(lambda: events.append("cleanup"))
+    session.temporary = _TemporaryDirectoryStub(lambda: events.append("detach"))
 
     monkeypatch.setattr(AdapterSession, "stop_resident", lambda _session: events.append("resident-stop") or True)
     monkeypatch.setattr(
@@ -240,7 +227,7 @@ def test_adapter_session_close_stops_resident_before_daemon_shutdown(
     )
 
     session.close()
-    assert events == ["resident-stop", "daemon-stop", "stale-stop", "cleanup"]
+    assert events == ["daemon-stop", "resident-stop", "stale-stop", "detach"]
 
 
 def test_adapter_session_close_preserves_failed_stop_diagnostic(
@@ -256,7 +243,7 @@ def test_adapter_session_close_preserves_failed_stop_diagnostic(
     session.daemon = _DaemonStub(daemon, lambda: events.append("daemon-stop"))
     session.runtime = tmp_path / "runtime"
     session.guard_home = tmp_path / "home"
-    session.temporary = _TemporaryDirectoryStub(lambda: events.append("cleanup"))
+    session.temporary = _TemporaryDirectoryStub(lambda: events.append("detach"))
 
     def failed_stop(current: AdapterSession) -> bool:
         current.last_stop_diagnostic = {"status": "failed", "error": "native_resident_owner_busy"}
@@ -272,7 +259,7 @@ def test_adapter_session_close_preserves_failed_stop_diagnostic(
 
     session.close()
     assert session.last_stop_diagnostic["status"] == "failed"
-    assert events == ["resident-stop", "daemon-stop", "cleanup"]
+    assert events == ["daemon-stop", "resident-stop", "detach"]
 
 
 def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
@@ -288,7 +275,7 @@ def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
     )
     session.runtime = tmp_path / "runtime"
     session.guard_home = tmp_path / "home"
-    session.temporary = _TemporaryDirectoryStub(lambda: events.append("cleanup"))
+    session.temporary = _TemporaryDirectoryStub(lambda: events.append("detach"))
 
     def contained_stop(current: AdapterSession) -> bool:
         current.last_stop_diagnostic = {"status": "contained"}
@@ -310,7 +297,7 @@ def test_adapter_session_close_prefers_final_failed_stop_diagnostic(
         "status": "failed",
         "error": "native_resident_marker_busy",
     }
-    assert events == ["resident-stop", "daemon-stop", "cleanup"]
+    assert events == ["daemon-stop", "resident-stop", "detach"]
 
 
 def _set_runtime_capabilities(
@@ -379,6 +366,65 @@ def test_native_wheel_injects_runtime_manifest_and_valid_record(tmp_path: Path) 
         for name in names - {record_path}:
             content = archive.read(name)
             assert by_name[name] == [_record_digest(content), str(len(content))]
+
+
+def test_native_wheel_injects_verified_source_compiler_manifest(tmp_path: Path) -> None:
+    implementation_digest = "c" * 64
+    base_program_digest = _RULE_DIGEST
+    runtime = _write_runtime(tmp_path)
+    output = _build(
+        tmp_path,
+        runtime=runtime,
+        implementation_digest=implementation_digest,
+        base_program_digest=base_program_digest,
+    )
+
+    with zipfile.ZipFile(output) as archive:
+        # The runtime hosts the source compiler, so the wheel ships no second
+        # executable and the manifest binds the compiler to the runtime bytes.
+        assert "codex_plugin_scanner/_native/guard-command-source" not in archive.namelist()
+        manifest_path = "codex_plugin_scanner/_native/source-compiler-manifest.json"
+        assert json.loads(archive.read(manifest_path)) == {
+            "compiler_sha256": hashlib.sha256(runtime.read_bytes()).hexdigest(),
+            "compiler_size": runtime.stat().st_size,
+            "executable": "hol-guard-runtime",
+            "base_program_digest": base_program_digest,
+            "implementation_digest": implementation_digest,
+            "package_version": _VERSION,
+            "platform_tag": _PLATFORM_TAG,
+            "protocol_version": 1,
+            "schema": "hol-guard-native-source-compiler.v2",
+            "source_sha": _SOURCE_SHA,
+            "target": _TARGET,
+        }
+        manifest_mode = stat.S_IMODE(archive.getinfo(manifest_path).external_attr >> 16)
+        assert manifest_mode == 0o644
+
+
+def test_native_wheel_requires_source_compiler_identity_pair(tmp_path: Path) -> None:
+    with pytest.raises(NativeWheelError, match="supplied together"):
+        _build(tmp_path, implementation_digest="c" * 64)
+    with pytest.raises(NativeWheelError, match="supplied together"):
+        _build(tmp_path, base_program_digest=_RULE_DIGEST)
+
+
+def test_native_wheel_rejects_source_compiler_program_identity_mismatch(tmp_path: Path) -> None:
+    with pytest.raises(NativeWheelError, match="match the packaged native command program"):
+        _build(
+            tmp_path,
+            implementation_digest="c" * 64,
+            base_program_digest="d" * 64,
+        )
+
+
+def test_native_wheel_requires_packaged_program_for_source_compiler(tmp_path: Path) -> None:
+    with pytest.raises(NativeWheelError, match="missing the packaged native command program"):
+        _build(
+            tmp_path,
+            wheel=_write_source_wheel(tmp_path),
+            implementation_digest="c" * 64,
+            base_program_digest=_RULE_DIGEST,
+        )
 
 
 def test_builder_does_not_modify_source_wheel(tmp_path: Path) -> None:
@@ -489,3 +535,60 @@ def test_builder_rejects_symlink_runtime(tmp_path: Path) -> None:
     link.symlink_to(target)
     with pytest.raises(NativeWheelError, match="regular non-symlink"):
         _build(tmp_path, runtime=link)
+
+
+def test_builder_keeps_the_shipped_runtime_bound_by_default() -> None:
+    default = inspect.signature(build_native_wheel).parameters["max_runtime_bytes"].default
+    assert default == wheel_builder._MAX_RUNTIME_BYTES == 192 * 1024 * 1024
+
+
+def test_builder_reports_the_runtime_size_it_refused(tmp_path: Path) -> None:
+    runtime = _write_runtime(tmp_path)
+    size = runtime.stat().st_size
+    with pytest.raises(NativeWheelError, match=f"runtime size {size} is outside the accepted bound of 8 bytes"):
+        _build(tmp_path, runtime=runtime, max_runtime_bytes=8)
+
+
+def test_builder_accepts_a_runtime_within_a_raised_bound(tmp_path: Path) -> None:
+    runtime = _write_runtime(tmp_path)
+    output = _build(tmp_path, runtime=runtime, max_runtime_bytes=runtime.stat().st_size)
+    assert output.is_file()
+    with zipfile.ZipFile(output) as archive:
+        assert archive.read(f"{wheel_builder._NATIVE_DIR}/hol-guard-runtime") == runtime.read_bytes()
+
+
+@pytest.mark.parametrize("bound", [0, -1, wheel_builder._MAX_UNPUBLISHED_RUNTIME_BYTES + 1])
+def test_builder_rejects_a_runtime_bound_outside_the_accepted_range(tmp_path: Path, bound: int) -> None:
+    with pytest.raises(NativeWheelError, match="runtime bound must be between"):
+        _build(tmp_path, max_runtime_bytes=bound)
+
+
+def test_builder_cli_carries_the_runtime_bound_through(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = _write_runtime(tmp_path)
+    wheel = _write_source_wheel(tmp_path)
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "build_native_hol_guard_wheel.py",
+            "--wheel",
+            str(wheel),
+            "--runtime",
+            str(runtime),
+            "--output-dir",
+            str(tmp_path / "native"),
+            "--version",
+            _VERSION,
+            "--platform-tag",
+            _PLATFORM_TAG,
+            "--target",
+            _TARGET,
+            "--source-sha",
+            _SOURCE_SHA,
+            "--rule-digest",
+            _RULE_DIGEST,
+            "--max-runtime-bytes",
+            "8",
+        ],
+    )
+    with pytest.raises(NativeWheelError, match="is outside the accepted bound of 8 bytes"):
+        wheel_builder.main()

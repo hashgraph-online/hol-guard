@@ -3,33 +3,38 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard.adapters.base import HarnessContext
+from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner.guard.approvals import _live_hook_verification
-from codex_plugin_scanner.guard.adapters.grok import grok_runtime_hooks_verified
 from codex_plugin_scanner.guard.cli.install_commands import (
     _grok_hook_command_is_guard,
-    _grok_managed_config_is_active,
+    _grok_protection_checks,
     apply_managed_install,
     grok_hooks_protection_ready,
 )
-from codex_plugin_scanner.guard.daemon.server import (
-    _PROTECTION_REPAIR_PROBE_COMMAND,
-    GuardDaemonServer,
+from codex_plugin_scanner.guard.cli.native_install_checks import grok_runtime_hooks_verified
+from codex_plugin_scanner.guard.cloud_control.server_control_connect_flow import (
     _repair_command_activity_persistence_health,
 )
-from codex_plugin_scanner.guard.managed_install_proof import (
-    bind_managed_install_proof,
-    verify_managed_install_proof,
-)
+from codex_plugin_scanner.guard.diagnostics_bridge import shell_command as _shell_command
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.runtime_artifact_reconciliation import (
     repair_failing_managed_harness_hooks,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests import harness_ops_support as harness_support
+from tests.managed_install_proof_support import (
+    bind_managed_install_proof,
+    verify_managed_install_proof,
+)
+
+from .grok_test_support import grok_hook_command_parts, grok_paths
 
 _NOW = datetime(2026, 8, 17, 12, 0, tzinfo=timezone.utc)
 
@@ -40,11 +45,17 @@ def _clear_grok_home(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _ctx(tmp_path: Path) -> HarnessContext:
+    """Match the machine-wide installs registered with workspace=None in these tests."""
     return HarnessContext(
         home_dir=tmp_path / "home",
-        workspace_dir=tmp_path / "workspace",
+        workspace_dir=None,
         guard_home=tmp_path / "guard-home",
     )
+
+
+def _native_grok_command(context: HarnessContext) -> str:
+    """Use the real generated bridge rather than a non-executable marker command."""
+    return _shell_command(grok_hook_command_parts(context))
 
 
 def _stale_pretool_payload() -> dict[str, object]:
@@ -61,14 +72,10 @@ def _stale_pretool_payload() -> dict[str, object]:
     }
 
 
-def test_protection_repair_probe_avoids_force_push() -> None:
-    assert "git push" not in _PROTECTION_REPAIR_PROBE_COMMAND
-    assert "git status --porcelain=v1" in _PROTECTION_REPAIR_PROBE_COMMAND
-
-
-def _write_intercepting_grok_hooks(hooks_dir: Path) -> None:
+def _write_intercepting_grok_hooks(context: HarnessContext) -> None:
+    hooks_dir = context.home_dir / ".grok" / "hooks"
     hooks_dir.mkdir(parents=True, exist_ok=True)
-    command = "hol-guard hook grok"
+    command = _native_grok_command(context)
     (hooks_dir / "hol-guard-pretooluse.json").write_text(
         json.dumps(
             {
@@ -102,7 +109,7 @@ def test_live_grok_hooks_pass_when_managed_config_is_missing(
 ) -> None:
     ctx = _ctx(tmp_path)
     monkeypatch.setattr(Path, "home", lambda: ctx.home_dir)
-    _write_intercepting_grok_hooks(ctx.home_dir / ".grok" / "hooks")
+    _write_intercepting_grok_hooks(ctx)
     store = GuardStore(ctx.guard_home, prime_policy_integrity=False)
     store.set_managed_install("grok", True, None, {"harness": "grok", "active": True}, "2026-08-17T12:00:00+00:00")
 
@@ -117,10 +124,10 @@ def test_repair_restores_missing_grok_managed_config_when_hooks_already_intercep
 ) -> None:
     ctx = _ctx(tmp_path)
     monkeypatch.setattr(Path, "home", lambda: ctx.home_dir)
-    _write_intercepting_grok_hooks(ctx.home_dir / ".grok" / "hooks")
+    _write_intercepting_grok_hooks(ctx)
     store = GuardStore(ctx.guard_home, prime_policy_integrity=False)
     store.set_managed_install("grok", True, None, {"harness": "grok", "active": True}, "2026-08-17T12:00:00+00:00")
-    managed = ctx.home_dir / ".grok" / "managed_config.toml"
+    managed = ctx.home_dir / ".grok" / "config.toml"
     assert managed.is_file() is False
     assert grok_hooks_protection_ready(ctx) is False
     assert grok_runtime_hooks_verified(ctx) is True
@@ -151,7 +158,7 @@ def test_live_grok_hooks_reject_empty_observe_events(
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "hol-guard hook grok",
+                                    "command": _native_grok_command(ctx),
                                     "timeout": 30,
                                 }
                             ]
@@ -175,7 +182,8 @@ def test_live_grok_hooks_reject_empty_observe_events(
         encoding="utf-8",
     )
     (ctx.home_dir / ".grok" / "managed_config.toml").write_text(
-        '# BEGIN HOL GUARD MANAGED GROK\ndeny = ["Read(**/.grok/auth/**)"]\n# END HOL GUARD MANAGED GROK\n',
+        "# BEGIN HOL GUARD MANAGED GROK\n[permission]\n"
+        'deny = ["Read(**/.grok/auth/**)"]\n# END HOL GUARD MANAGED GROK\n',
         encoding="utf-8",
     )
     store = GuardStore(ctx.guard_home, prime_policy_integrity=False)
@@ -191,9 +199,7 @@ def test_live_grok_hooks_reject_managed_rule_outside_block(
     monkeypatch.setattr(Path, "home", lambda: ctx.home_dir)
     hooks_dir = ctx.home_dir / ".grok" / "hooks"
     hooks_dir.mkdir(parents=True)
-    command_hook = {
-        "hooks": [{"type": "command", "command": "hol-guard hook grok", "timeout": 15}]
-    }
+    command_hook = {"hooks": [{"type": "command", "command": _native_grok_command(ctx), "timeout": 15}]}
     (hooks_dir / "hol-guard-pretooluse.json").write_text(
         json.dumps(
             {
@@ -203,7 +209,7 @@ def test_live_grok_hooks_reject_managed_rule_outside_block(
                             "hooks": [
                                 {
                                     "type": "command",
-                                    "command": "hol-guard hook grok",
+                                    "command": _native_grok_command(ctx),
                                     "timeout": 30,
                                 }
                             ]
@@ -238,25 +244,25 @@ def test_live_grok_hooks_reject_managed_rule_outside_block(
     assert grok_hooks_protection_ready(ctx) is False
 
 
-def test_grok_hook_command_rejects_placeholder_invocations() -> None:
-    assert _grok_hook_command_is_guard("hol-guard hook grok") is True
+def test_grok_hook_command_rejects_placeholder_invocations(tmp_path: Path) -> None:
+    assert _grok_hook_command_is_guard(_native_grok_command(_ctx(tmp_path))) is True
+    assert _grok_hook_command_is_guard("hol-guard hook grok") is False
     assert _grok_hook_command_is_guard("echo hol-guard hook") is False
     assert _grok_hook_command_is_guard("true") is False
 
 
-def test_grok_managed_config_rejects_inline_commented_rule() -> None:
-    assert (
-        _grok_managed_config_is_active(
-            '# BEGIN HOL GUARD MANAGED GROK\ndeny = ["Read(**/.grok/auth/**)"]\n# END HOL GUARD MANAGED GROK\n'
-        )
-        is True
+def test_grok_managed_config_is_active_only_for_the_installed_permission_floor(tmp_path: Path) -> None:
+    """The native check accepts the installed config; its rejections are Rust unit tests."""
+    context = _ctx(tmp_path)
+    harness_support.install("grok", context)
+    config = grok_paths(context)["config"]
+    assert _grok_protection_checks(context)["managed_config_installed"] is True
+    config.write_text(
+        "# BEGIN HOL GUARD MANAGED GROK\n[permission]\n"
+        'deny = ["Read(**/.grok/auth/**)"]\n# END HOL GUARD MANAGED GROK\n',
+        encoding="utf-8",
     )
-    assert (
-        _grok_managed_config_is_active(
-            "# BEGIN HOL GUARD MANAGED GROK\ndeny = [] # Read(**/.grok/auth/**)\n# END HOL GUARD MANAGED GROK\n"
-        )
-        is False
-    )
+    assert _grok_protection_checks(context)["managed_config_installed"] is False
 
 
 def test_live_grok_hooks_reject_placeholder_command_and_marker_only_config(
@@ -342,10 +348,11 @@ def test_grok_install_proof_covers_hooks_and_managed_config(
     assert _live_hook_verification(store.list_managed_installs(), store) == {"grok": True}
     artifacts = manifest["protection_artifact_proof"]["artifacts"]
     assert isinstance(artifacts, list)
-    artifact_paths = {item["path"] for item in artifacts if isinstance(item, dict)}
-    assert any(path.endswith("managed_config.toml") for path in artifact_paths)
-    assert any(path.endswith("hol-guard-pretooluse.json") for path in artifact_paths)
-    assert any(path.endswith("hol-guard-prompt.json") for path in artifact_paths)
+    artifact_paths = {Path(item["path"]) for item in artifacts if isinstance(item, dict)}
+    grok_home = (ctx.home_dir / ".grok").resolve()
+    assert grok_home / "config.toml" in artifact_paths
+    assert grok_home / "hooks" / "hol-guard-pretooluse.json" in artifact_paths
+    assert grok_home / "hooks" / "hol-guard-prompt.json" in artifact_paths
 
 
 def test_one_pass_repair_restores_stale_grok_hooks_and_command_evidence(
@@ -358,7 +365,7 @@ def test_one_pass_repair_restores_stale_grok_hooks_and_command_evidence(
     apply_managed_install("install", "grok", False, ctx, store, None, "2026-08-17T12:00:00+00:00")
     pretool = ctx.home_dir / ".grok" / "hooks" / "hol-guard-pretooluse.json"
     pretool.write_text(json.dumps(_stale_pretool_payload()), encoding="utf-8")
-    (ctx.home_dir / ".grok" / "managed_config.toml").unlink()
+    (ctx.home_dir / ".grok" / "config.toml").unlink()
     store.record_command_activity_persistence_failure(error_code="post_record_failed", occurred_at=_NOW)
     store.record_command_activity_persistence_failure(error_code="shadow_evaluation_failed", occurred_at=_NOW)
     store.record_command_activity_persistence_failure(error_code="maintenance_failed", occurred_at=_NOW)
@@ -373,8 +380,91 @@ def test_one_pass_repair_restores_stale_grok_hooks_and_command_evidence(
     assert grok_hooks_protection_ready(ctx) is True
     assert _live_hook_verification(store.list_managed_installs(), store) == {"grok": True}
     assert store.get_command_activity_persistence_health().active_error_count == 0
-    assert (ctx.home_dir / ".grok" / "managed_config.toml").is_file()
+    assert (ctx.home_dir / ".grok" / "config.toml").is_file()
     assert "matcher" not in json.loads(pretool.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]
+
+
+def test_repair_clears_persistence_error_without_a_native_policy_evaluation(tmp_path: Path) -> None:
+    # The probe must not depend on a policy evaluation: the daemon's resident
+    # pre-tool lane cannot produce one bound to command extensions, so a probe
+    # that required it left a degraded flag nobody could clear.
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=_NOW)
+
+    _repair_command_activity_persistence_health(store)
+
+    health = store.get_command_activity_persistence_health()
+    assert health.active_error_count == 0
+    assert health.persistence_error_count == 1
+    assert health.last_error_code == "pre_record_failed"
+    assert store.count_command_activities() == 0
+
+
+@pytest.mark.parametrize("fail_maintenance", [False, True], ids=["probe", "maintenance"])
+def test_native_decision_stream_repair_clears_health_only_after_success(tmp_path: Path, fail_maintenance: bool) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=_NOW)
+    with store._connect() as connection:
+        if fail_maintenance:
+            connection.execute(
+                "create trigger fail_activity before update of maintenance_error_active "
+                "on command_activity_health_active "
+                "when new.maintenance_error_active = 0 begin select raise(abort, 'maintenance failed'); end"
+            )
+        else:
+            connection.execute(
+                "create trigger fail_activity before insert on command_activity "
+                "begin select raise(abort, 'write failed'); end"
+            )
+    daemon = NativeGuardDaemon(store)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"{daemon.base_url}/v1/protection/repair",
+            data=json.dumps({"check_id": "decision_stream"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "X-Guard-Token": daemon.auth_token},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as error:
+            urllib.request.urlopen(request, timeout=5)
+        with error.value as response:
+            assert response.code == 409
+            assert json.load(response)["check_reasons"] == {"decision_stream": "decision_stream_health_unavailable"}
+        health = store.get_command_activity_persistence_health()
+        assert health.active_error_count == 1
+        assert health.last_error_code == ("maintenance_failed" if fail_maintenance else "pre_record_failed")
+
+        with store._connect() as connection:
+            connection.execute("drop trigger fail_activity")
+        with urllib.request.urlopen(request, timeout=5) as response:
+            assert response.status == 200
+            assert json.load(response)["repaired"] is True
+        assert store.get_command_activity_persistence_health().active_error_count == 0
+        assert store.count_command_activities() == 0
+    finally:
+        daemon.stop()
+
+
+@pytest.mark.parametrize(("age_minutes", "expected_errors"), [(0, 1), (11, 0)])
+def test_native_runtime_snapshot_repairs_evidence_after_the_quiet_period(
+    tmp_path: Path, age_minutes: int, expected_errors: int
+) -> None:
+    store = GuardStore(tmp_path / "guard-home", prime_policy_integrity=False)
+    occurred_at = datetime.now(timezone.utc) - timedelta(minutes=age_minutes)
+    store.record_command_activity_persistence_failure(error_code="pre_record_failed", occurred_at=occurred_at)
+    daemon = NativeGuardDaemon(store, home_dir=tmp_path)
+    daemon.start()
+    try:
+        request = urllib.request.Request(
+            f"{daemon.base_url}/v1/runtime?include_receipts=false&include_items=false",
+            headers={"X-Guard-Token": daemon.auth_token},
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            assert response.status == 200
+        assert store.get_command_activity_persistence_health().active_error_count == expected_errors
+        assert store.count_command_activities() == 0
+    finally:
+        daemon.stop()
 
 
 def test_daemon_ownership_change_repairs_stale_managed_grok_hooks(
@@ -387,10 +477,12 @@ def test_daemon_ownership_change_repairs_stale_managed_grok_hooks(
     apply_managed_install("install", "grok", False, ctx, store, None, "2026-08-17T12:00:00+00:00")
     pretool = ctx.home_dir / ".grok" / "hooks" / "hol-guard-pretooluse.json"
     pretool.write_text(json.dumps(_stale_pretool_payload()), encoding="utf-8")
-    (ctx.home_dir / ".grok" / "managed_config.toml").unlink()
+    (ctx.home_dir / ".grok" / "config.toml").unlink()
     assert grok_hooks_protection_ready(ctx) is False
 
-    daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
+    # The production daemon (with its workers) reconciles managed hooks
+    # before it reports ready.
+    daemon = NativeGuardDaemon(store, home_dir=ctx.home_dir, workers=True)
     daemon.start()
     try:
         assert grok_hooks_protection_ready(ctx) is True

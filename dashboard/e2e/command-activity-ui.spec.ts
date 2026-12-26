@@ -32,6 +32,7 @@ const activity = {
   persistence_latency_bucket: "le_1_ms",
   feedback_label: null,
   schema_version: "1.0.0",
+  invocation_preview: "git fetch origin main",
   matches: [{
     ordinal: 0,
     extension_id: "command.git",
@@ -60,14 +61,18 @@ const dimensions = {
 
 async function mountCommandFixture(page: Page): Promise<{
   activityQueries: string[];
+  frictionDays: string[];
   feedbackLabels: string[];
   setActivityDelay: (milliseconds: number) => void;
+  setFrictionDelay: (milliseconds: number) => void;
   setActivityMode: (mode: "normal" | "empty" | "error") => void;
   setActivityCount: (count: number) => void;
 }> {
   const activityQueries: string[] = [];
   const feedbackLabels: string[] = [];
+  const frictionDays: string[] = [];
   let activityDelay = 0;
+  let frictionDelay = 0;
   let activityMode: "normal" | "empty" | "error" = "normal";
   let activityCount = 1;
   await page.route("**/v1/**", async (route) => {
@@ -99,6 +104,28 @@ async function mountCommandFixture(page: Page): Promise<{
         feedback: [],
         health: { status: "healthy", dropped_events: 0, persistence_errors: 0, last_error_class: null, last_error_at: null },
       };
+    } else if (path.endsWith("/metrics/friction")) {
+      frictionDays.push(url.searchParams.get("days") ?? "");
+      if (frictionDelay > 0) await new Promise((resolve) => setTimeout(resolve, frictionDelay));
+      body = {
+        schema: "guard-friction-metrics.v1",
+        status: "ok",
+        window: { since: "2026-07-12T12:00:00+00:00", until: "2026-07-19T12:00:00+00:00", days: Number(url.searchParams.get("days")) },
+        retention: { windowFullyRetained: true },
+        inWindow: {
+          summary: { asks: 3, toolCalls: 1200, asksPerThousandToolCalls: 2.5, reissueRoundTrips: 4, excludedHarnesses: [] },
+          harnesses: [
+            { harness: "codex", toolCalls: 1000, asks: 2, asksPerThousandToolCalls: 2, containmentReceipts: 4, reissueRoundTrips: 4, excludedFromSummary: false },
+            { harness: "claude-code", toolCalls: 200, asks: 1, asksPerThousandToolCalls: 5, containmentReceipts: 0, reissueRoundTrips: 0, excludedFromSummary: false },
+          ],
+          containedRuns: {
+            finished: 10,
+            durationMs: { p50: 340, p95: 1250 },
+            denials: { capturedRuns: 8, boxInducedFailures: 1, boxInducedFailureRate: 0.125 },
+          },
+          askFamilies: [{ family: SECRET_SENTINEL, asks: 3 }],
+        },
+      };
     } else if (path.endsWith("/command-extensions")) {
       body = { schema_version: 2, source: "built-in", items: [], next_cursor: null };
     } else if (path.endsWith("/command-activity/feedback")) {
@@ -128,9 +155,13 @@ async function mountCommandFixture(page: Page): Promise<{
   });
   return {
     activityQueries,
+    frictionDays,
     feedbackLabels,
     setActivityDelay: (milliseconds) => {
       activityDelay = milliseconds;
+    },
+    setFrictionDelay: (milliseconds) => {
+      frictionDelay = milliseconds;
     },
     setActivityMode: (mode) => {
       activityMode = mode;
@@ -146,7 +177,12 @@ test("Commands evidence renders with zero receipts and keeps private fields hidd
   const fixture = await mountCommandFixture(page);
   await page.goto(`/evidence?view=commands&${DAEMON}`);
   await expect(page.getByRole("heading", { name: "Commands" })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "Allowed; execution not confirmed" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Command" })).toBeVisible();
+  await expect(page.getByText("Run results recorded")).toBeVisible();
+  await expect(page.getByText("Allowed; result not recorded")).toBeVisible();
+  await expect(page.getByRole("cell", { name: "git fetch origin main" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Run result" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Result not recorded" })).toBeVisible();
   const trend = page.getByRole("img", { name: /2026-07-18: 0; 2026-07-19: 1$/ });
   await expect(trend).toBeVisible();
   await expect.poll(() => trend.evaluate((element) => {
@@ -160,14 +196,47 @@ test("Commands evidence renders with zero receipts and keeps private fields hidd
   const detailsButton = page.getByRole("button", { name: "Details" });
   await detailsButton.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("complementary", { name: "Command activity detail" })).toBeFocused();
-  await expect(page.getByText("Other recorded reason")).toBeVisible();
+  const detail = page.getByRole("complementary", { name: "Command activity detail" });
+  await expect(detail).toBeFocused();
+  await expect(detail.getByText("git fetch origin main")).toBeVisible();
+  await expect(detail.getByText(/Guard checked this command before the app could run it/)).toBeVisible();
+  const diagnostics = detail.getByText("How Guard checked it");
+  await diagnostics.focus();
+  await expect.poll(() => diagnostics.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
+  await diagnostics.click();
+  await expect(detail.getByText("Other recorded reason")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(detail.getByText(/Guard checked this command before the app could run it/)).toBeVisible();
+  await expect.poll(() => detail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(page.getByText(SECRET_SENTINEL)).toHaveCount(0);
   await page.getByRole("button", { name: "Should not have interrupted" }).click();
   await expect.poll(() => fixture.feedbackLabels).toEqual(["should_not_have_interrupted"]);
   await page.getByRole("button", { name: "Close command activity detail" }).click();
   await expect(detailsButton).toBeFocused();
   await expect.poll(() => new URL(page.url()).searchParams.get("guardDaemon")).toBe("http://127.0.0.1:4175");
+});
+
+test("Commands shows interruption metrics for a chosen window", async ({ page }) => {
+  const fixture = await mountCommandFixture(page);
+  await page.goto(`/evidence?view=commands&${DAEMON}`);
+  const panel = page.getByRole("region", { name: "Interruptions" });
+  await expect(panel.getByText("Asks per 1,000 tool calls")).toBeVisible();
+  await expect(panel.getByText("2.5", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Median 340 ms, p95 1.3 s")).toBeVisible();
+  await expect(panel.getByText("12.5%")).toBeVisible();
+  await expect(panel.getByRole("rowheader", { name: "codex" })).toBeVisible();
+  await expect.poll(() => fixture.frictionDays).toEqual(["7"]);
+  await expect(panel.getByRole("button", { name: "7 days" })).toHaveAttribute("aria-pressed", "true");
+  fixture.setFrictionDelay(1500);
+  await panel.getByRole("button", { name: "30 days" }).click();
+  await expect(panel.getByRole("button", { name: "30 days" })).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("status").filter({ hasText: "Loading the last 30 days. Showing the last 7 days until it arrives." })).toBeVisible();
+  await expect.poll(() => fixture.frictionDays).toEqual(["7", "30"]);
+  await expect(panel.getByText("Loading the last 30 days.", { exact: false })).toHaveCount(0);
+  await expect(page.getByText(SECRET_SENTINEL)).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(panel.getByText("Re-issued calls").first()).toBeVisible();
+  await expect.poll(() => panel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
 test("Commands exposes bounded empty and error states", async ({ page }) => {
@@ -211,7 +280,7 @@ test("Commands deep links keep active filters visible outside aggregate options"
   await expect(page.getByRole("combobox", { name: "App", exact: true })).toHaveValue("cursor");
   await expect(page.getByRole("combobox", { name: "Extension", exact: true })).toHaveValue("command.custom");
   await expect(page.getByRole("combobox", { name: "Rule", exact: true })).toHaveValue("command.custom.read");
-  await expect(page.getByRole("combobox", { name: "Execution proof" })).toHaveValue("attempted");
+  await expect(page.getByRole("combobox", { name: "Run result" })).toHaveValue("attempted");
   await expect.poll(() => fixture.activityQueries.some((query) => {
     const params = new URLSearchParams(query);
     return params.get("harness") === "cursor"
@@ -229,7 +298,7 @@ test("App Commands view enforces exact harness scope", async ({ page }) => {
   await expect.poll(() => fixture.activityQueries.some((query) => new URLSearchParams(query).get("harness") === "codex")).toBe(true);
   await expect(page.getByRole("combobox", { name: "App", exact: true })).toHaveCount(0);
   fixture.setActivityDelay(250);
-  await page.getByRole("combobox", { name: "Execution proof" }).selectOption("confirmed_success");
+  await page.getByRole("combobox", { name: "Run result" }).selectOption("confirmed_success");
   await expect(page.getByLabel("Loading command activity", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Command activity records")).toHaveCount(0);
   await expect(page.getByText("Summary and trend totals do not include every active filter below.")).toBeVisible();
@@ -240,7 +309,7 @@ test("App Commands view enforces exact harness scope", async ({ page }) => {
     window.history.pushState({}, "", "/apps/claude?tab=activity&activity=commands&guardDaemon=http://127.0.0.1:4175");
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  await expect(page.getByRole("heading", { name: "Claude" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Claude", exact: true })).toBeVisible();
   await expect.poll(() => fixture.activityQueries.length > 0).toBe(true);
   await expect.poll(() => fixture.activityQueries.every((query) => new URLSearchParams(query).get("harness") === "claude")).toBe(true);
 });

@@ -1,4 +1,4 @@
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { verifyDatabasePrivacy } from "./database-privacy";
 import {
   composeCommand,
@@ -24,8 +24,8 @@ interface ReadyEvidence {
   version: string;
   workflow_authorization: {
     activity_proof: "drift-rejected-restored-one-shot-reuse";
-    capability_claimed: 1;
-    capability_issued: 1;
+    approval_consumed: 1;
+    approval_issued: 1;
     drift_claimed: 0;
     request_flow: "authenticated-daemon-api";
   };
@@ -81,31 +81,27 @@ function repoRelativeWheel(path: string): string {
   }
   return absolute.slice(root.length);
 }
-async function resolveWheel(runner: CommandRunner, version: string): Promise<string> {
+export function resolveWheel(): string {
   if (Bun.env.HOL_GUARD_WHEEL) return repoRelativeWheel(Bun.env.HOL_GUARD_WHEEL);
-  requireSuccess(
-    await runner(["uv", "build", "--wheel", "--out-dir", "dist"], { cwd: REPO_ROOT }),
-    "wheel build",
+  throw new Error(
+    "HOL_GUARD_WHEEL must name a native-injected wheel inside this worktree; "
+    + "use a verified CI wheel or scripts/build_native_hol_guard_wheel.py with verified runtime provenance",
   );
-  const wheels = Array.fromAsync(
-    new Bun.Glob(`hol_guard-${version.replaceAll("-", "_")}-*.whl`).scan({ cwd: resolve(REPO_ROOT, "dist") }),
-  );
-  const matches = await wheels;
-  if (matches.length !== 1) throw new Error(`expected exactly one built wheel, found ${matches.length}`);
-  return `dist/${basename(matches[0])}`;
 }
 async function waitForReady(origin: string, timeoutMs = 60_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+  let observation = "no response";
   while (Date.now() < deadline) {
     try {
       const response = await fetch(`${origin}/healthz`);
       if (response.ok) return;
-    } catch {
-      // Container health is still converging.
+      observation = `HTTP ${response.status}`;
+    } catch (error) {
+      observation = error instanceof Error ? error.message.slice(0, 160) : "request failed";
     }
     await Bun.sleep(250);
   }
-  throw new Error("installed Guard daemon did not become ready");
+  throw new Error(`installed Guard daemon did not become ready (${observation})`);
 }
 export async function readyFromLogs(
   project: string, environment: Record<string, string>, runner: CommandRunner,
@@ -157,7 +153,7 @@ async function waitForReadyEvidence(
   environment: Record<string, string>,
   runner: CommandRunner,
 ): Promise<ReadyEvidence> {
-  // Authorization deliberately exercises seven installed hooks before the
+  // Authorization deliberately exercises nine installed hooks before the
   // daemon emits its evidence. Hosted runners can take longer than 30 seconds
   // to complete that sequence even though every hook remains within its own
   // subprocess timeout.
@@ -228,14 +224,14 @@ async function approveWorkflowAuthorization(
 ): Promise<void> {
   const path = `/v1/requests/${encodeURIComponent(pending.request_id)}`;
   const request = await apiJson(origin, path, session);
-  const eligibility = request.task_capability_eligibility;
+  const eligibility = request.execution_approval;
   if (typeof eligibility !== "object" || eligibility === null || Array.isArray(eligibility)) {
-    throw new Error("workflow request omitted task-capability eligibility");
+    throw new Error("workflow request omitted execution approval eligibility");
   }
   if (
     request.scope_contract_version !== pending.scope_contract_version
     || request.scope_contract_digest !== pending.scope_contract_digest
-    || (eligibility as Record<string, unknown>).eligible !== true
+    || (eligibility as Record<string, unknown>).can_run_once !== true
   ) {
     throw new Error("workflow request scope contract did not reconcile");
   }
@@ -391,7 +387,7 @@ async function verifyApi(
   const activityIds = new Set(rows.map((row) => String(row.activity_id)));
   const harnesses = [...new Set(rows.map((row) => String(row.harness)))].sort();
   const statuses = [...new Set(rows.map((row) => String(row.execution_status)))].sort();
-  if (rows.length !== 7 || Number(analytics.commands_checked) !== rows.length) {
+  if (rows.length !== 8 || Number(analytics.commands_checked) !== rows.length) {
     throw new Error("authenticated list and analytics totals did not reconcile");
   }
   if (!harnesses.includes("codex") || !harnesses.includes("claude-code") || !harnesses.includes("cursor")) {
@@ -403,7 +399,7 @@ async function verifyApi(
   if (cursorRows.length !== 1 || cursorRows[0]?.harness !== "cursor") throw new Error("cursor filter did not reconcile");
   const workflowAuthorized = rows.some((row) => (
     row.policy_action === "allow" && row.approval_reuse_status === "accepted" && row.prompted === false
-    && row.decision_reason_code === "capability" && row.match_count === 1
+    && row.decision_reason_code === "policy" && row.match_count === 0
     && row.execution_status === "allowed_unconfirmed"
   ));
   const categories = [
@@ -438,6 +434,31 @@ async function verifyApi(
     statuses,
   };
 }
+async function waitForReadyWithDiagnostics(
+  origin: string, project: string, environment: Record<string, string>, runner: CommandRunner,
+): Promise<void> {
+  try {
+    await waitForReady(origin);
+  } catch (error) {
+    const diagnostic = await collectComposeDiagnostics(project, environment, runner, ["guard", "relay", "host_relay"], true);
+    throw new Error(`${String(error)}\n${diagnostic}`);
+  }
+}
+async function collectComposeDiagnostics(
+  project: string, environment: Record<string, string>, runner: CommandRunner,
+  services: string[], includeState = false,
+): Promise<string> {
+  const commands = services.map((service) => composeCommand(project, "logs", "--no-color", "--tail", "20", service));
+  if (includeState) commands.push(composeCommand(project, "ps"));
+  const results = await Promise.allSettled(commands.map((command) => runner(command, {
+    cwd: LAB_DIR, env: environment, timeoutMs: 15_000,
+  })));
+  return results
+    .flatMap((result) => result.status === "fulfilled" && result.value.exitCode === 0
+      ? [result.value.stdout.replaceAll(SENTINEL, "[REDACTED]").slice(-MAX_GUARD_FAILURE_CHARS)]
+      : [])
+    .join("\n");
+}
 export async function runLab(runner: CommandRunner = runCommand): Promise<LabEvidence> {
   const project = safeProjectName(Bun.env.GUARD_TEST_PROJECT ?? `guard-command-analytics-${process.pid}`);
   const port = Number(Bun.env.GUARD_TEST_PORT ?? 48_000 + process.pid % 1_000);
@@ -445,7 +466,7 @@ export async function runLab(runner: CommandRunner = runCommand): Promise<LabEvi
   const origin = `http://127.0.0.1:${port}`;
   const version = Bun.env.HOL_GUARD_LAB_EXPECTED_VERSION
     ?? packageVersion(await Bun.file(resolve(REPO_ROOT, "pyproject.toml")).text());
-  const wheel = await resolveWheel(runner, version);
+  const wheel = resolveWheel();
   const environment = {
     GUARD_TEST_PROJECT: project,
     HOL_GUARD_LAB_EXPECTED_VERSION: version,
@@ -459,19 +480,22 @@ export async function runLab(runner: CommandRunner = runCommand): Promise<LabEvi
       throw new Error(`Dockerlabs project is not clean before start: ${JSON.stringify(existing)}`);
     }
     const containment = await runInstalledContainment(runner, version);
-    requireSuccess(
-      await runner(composeCommand(project, "up", "-d", "--build", "--wait"), { cwd: LAB_DIR, env: environment }),
-      "Dockerlabs startup",
-    );
-    await waitForReady(origin);
+    const startup = await runner(composeCommand(project, "up", "-d", "--build", "--wait"), {
+      cwd: LAB_DIR, env: environment,
+    });
+    if (startup.exitCode !== 0) {
+      const diagnostic = await collectComposeDiagnostics(project, environment, runner, ["guard", "relay", "host_relay"]);
+      throw new Error(`Dockerlabs startup failed (${startup.exitCode})\n${startup.stderr || startup.stdout}\n${diagnostic}`);
+    }
+    await waitForReadyWithDiagnostics(origin, project, environment, runner);
     const pending = await waitForPendingWorkflow(project, environment, runner);
     const session = await readDashboardSession(project, environment, runner);
     await approveWorkflowAuthorization(origin, pending, session);
     const first = await waitForReadyEvidence(project, environment, runner);
     if (JSON.stringify(first.workflow_authorization) !== JSON.stringify({
       activity_proof: "drift-rejected-restored-one-shot-reuse",
-      capability_claimed: 1,
-      capability_issued: 1,
+      approval_consumed: 1,
+      approval_issued: 1,
       drift_claimed: 0,
       request_flow: "authenticated-daemon-api",
     })) throw new Error("workflow authorization evidence did not reconcile");
@@ -481,7 +505,13 @@ export async function runLab(runner: CommandRunner = runCommand): Promise<LabEvi
       await runner(composeCommand(project, "restart", "guard"), { cwd: LAB_DIR, env: environment }),
       "installed daemon restart",
     );
-    await waitForReady(origin);
+    requireSuccess(
+      await runner(composeCommand(project, "up", "-d", "--no-deps", "--force-recreate", "--wait", "relay"), {
+        cwd: LAB_DIR, env: environment,
+      }),
+      "installed relay reattachment",
+    );
+    await waitForReadyWithDiagnostics(origin, project, environment, runner);
     const restarted = await waitForReadyEvidence(project, environment, runner);
     const restartedSession = await readDashboardSession(project, environment, runner);
     const afterRestart = await verifyApi(

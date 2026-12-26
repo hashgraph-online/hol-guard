@@ -1,0 +1,70 @@
+name: False positive
+description: Ask for a review of a Guard decision, scanner finding, or scanner score.
+title: "[false positive] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form to ask for a review of a HOL Guard decision or plugin scanner result.
+        This issue is public. Redact secrets, tokens, private file contents, internal hostnames, and paths that identify you or your organization.
+        Use the [private reporting instructions](https://github.com/hashgraph-online/hol-guard/security/policy) if the details would expose a vulnerability.
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin or artifact
+      description: Plugin name, marketplace listing URL, or source repository. Leave blank if the flag was on a plain command.
+      placeholder: https://github.com/owner/plugin
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where did you see it?
+      options:
+        - HOL Guard on my machine
+        - plugin-scanner CLI
+        - GitHub Action
+        - HOL plugin marketplace page
+    validations:
+      required: true
+  - type: dropdown
+    id: harness
+    attributes:
+      label: Harness
+      options:
+        - Claude Code
+        - Codex
+        - Gemini CLI
+        - Cursor
+        - Other or not applicable
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: What did the report or decision say?
+      description: Include the reason, rule ID, score dimension, or Guard decision. For a local Guard decision, run `hol-guard receipts` to find the latest entries.
+    validations:
+      required: true
+  - type: textarea
+    id: why-safe
+    attributes:
+      label: What did you expect?
+      description: Describe the expected finding, score, or decision. Explain what you checked and how.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Steps, a minimal command, or a public plugin version that reproduces the flag.
+  - type: input
+    id: scan-identity
+    attributes:
+      label: Public report identifiers
+      description: For a scanner result, include the source revision or package digest, score version, and result hash if available.
+  - type: input
+    id: version
+    attributes:
+      label: Guard or scanner version
+      description: Output of `hol-guard --version` (or `plugin-scanner --version`). Leave blank if you only saw the flag on the marketplace page.

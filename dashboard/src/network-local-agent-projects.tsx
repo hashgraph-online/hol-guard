@@ -1,0 +1,231 @@
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { harnessDisplayName, normalizeHarnessSlug } from "./approval-center-utils";
+import { registerAgentNetworkAgent, type AgentNetworkAgent } from "./guard-api";
+import { localName, type LocalApps } from "./network-app-checks";
+import { isConnectableAppHarness } from "./apps/harness-setup-target";
+import { SUPPORTED_APP_SLUGS } from "./apps/app-catalog";
+import { CONNECTABLE_APPS } from "./context-assistance/connectable-apps";
+import { ActionButton, Badge } from "./approval-center-primitives";
+import { ContextAssistanceApiError } from "./context-assistance/api";
+import { listContextAgentSessions, listContextWorkspaces, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
+
+const ProjectSetup = lazy(() => import("./network-project-setup"));
+const ProjectConnection = lazy(() => import("./network-project-setup").then(m => ({ default: m.ProjectConnection })));
+
+export type LocalSelection = {
+  choose: (scope: ContextWorkspaceScope, note?: ApprovedSuggestion) => void; setup: () => void; refresh: () => void;
+  roster?: AgentNetworkAgent[]; apps?: LocalApps; failed?: boolean;
+};
+
+type LocalAppReceipt = { app: string; name: string; id: string };
+function confirmsLocalApp(roster: AgentNetworkAgent[] | undefined, network: string, receipt: LocalAppReceipt) {
+  return !!roster?.some(a => a.network_id === network && a.state === "local"
+    && a.provider === receipt.app && a.agent_id === receipt.id);
+}
+
+export function LocalAgentProjects({ choose, setup, refresh, apps, roster, failed, network, device, detected, nativeSetup }: LocalSelection & {
+  network: string; device: string; detected?: string[]; nativeSetup?: boolean;
+}) {
+  const [connecting, setConnecting] = useState<string>();
+  // Keep only review references while the person connects a second app.
+  const [recent, setRecent] = useState<{ scopeId: string; note: ApprovedSuggestion }>();
+  const [ended, setEnded] = useState<{ app: string; folder: string }>();
+  const [authorized, setAuthorized] = useState<Set<string>>(new Set());
+  const [projects, setProjects] = useState<ContextWorkspaceScope[] | null>();
+  const projectRead = useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const added = useRef("");
+  const [pending, setPending] = useState("");
+  const [receipt, setReceipt] = useState<{ app: string; name: string; id?: string }>();
+  const [confirming, setConfirming] = useState<ReadonlyMap<string, LocalAppReceipt>>(() => new Map());
+  // A focus refresh may happen while the user is approving a project.
+  const lastReady = useRef<AgentNetworkAgent[]>([]);
+  useEffect(() => { if (roster) lastReady.current = roster; }, [roster]);
+  const attached = new Set((roster ?? lastReady.current)
+    .filter(a => a.network_id === network && a.state === "local").map(a => a.provider));
+  const confirmed = receipt?.id ? confirmsLocalApp(roster, network, { ...receipt, id: receipt.id }) : false;
+  const waiting = [...confirming.values()].filter(saved => !confirmsLocalApp(roster, network, saved));
+  useEffect(() => {
+    if (!roster) return;
+    setConfirming(current => {
+      const found = [...current.values()].filter(saved => confirmsLocalApp(roster, network, saved));
+      if (!found.length) return current;
+      const next = new Map(current);
+      found.forEach(saved => next.delete(saved.app));
+      return next;
+    });
+  }, [network, roster]);
+  // Keep the first shortcuts stable while discovery catches up.
+  const shortcuts = new Set([...SUPPORTED_APP_SLUGS.slice(0, 2), ...apps?.map(a => a.harness) ?? [],
+    ...detected ?? [], ...projects?.map(p => p.app) ?? []].map(normalizeHarnessSlug).filter(isConnectableAppHarness));
+  const others = CONNECTABLE_APPS.filter(app => isConnectableAppHarness(app) && !shortcuts.has(app) && !attached.has(app));
+  const choices = new Set([...attached, ...shortcuts, ...(expanded ? others : [])]);
+  async function add(app: string, name: string) {
+    if (pending || !roster || confirming.has(app)) return;
+    added.current = "";
+    setPending(app);
+    setReceipt(undefined);
+    try {
+      const result = await registerAgentNetworkAgent({ network_id: network, device_ref: device, local_app: app });
+      if (result.state !== "local" || result.network_id !== network || !result.agent_id) throw new Error();
+      added.current = app;
+      const saved = { app, name, id: result.agent_id };
+      setConfirming(current => new Map(current).set(app, saved));
+      setReceipt(saved);
+    } catch {
+      setReceipt({ app, name });
+    } finally {
+      refresh();
+      setPending("");
+    }
+  }
+  const loadProjects = useCallback(() => {
+    projectRead.current?.abort();
+    const controller = new AbortController();
+    projectRead.current = controller;
+    setChecking(true);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+    void listContextWorkspaces(signal).then(scopes => {
+      if (controller.signal.aborted) return;
+      const eligible = scopes.filter(scope =>
+        scope.app !== "dashboard" && !scope.revoked && scope.network_context_admission === true);
+      setProjects(eligible);
+      setConnecting(id => eligible.some(scope => scope.scope_id === id) ? id : undefined);
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      // A new installation has no running context service yet. Allow setup
+      // without treating an unknown failure as an empty project list.
+      const off = error instanceof ContextAssistanceApiError && error.code === "native_context_assistance_disabled";
+      setConnecting(undefined);
+      setProjects(off ? [] : null);
+    })
+      .finally(() => { if (!controller.signal.aborted) setChecking(false); });
+  }, []);
+  useEffect(() => {
+    loadProjects();
+    window.addEventListener("focus", loadProjects);
+    return () => {
+      window.removeEventListener("focus", loadProjects);
+      projectRead.current?.abort();
+    };
+  }, [loadProjects]);
+  const foldersInUse = new Set(projects?.filter(p => attached.has(normalizeHarnessSlug(p.app) ?? p.app)).map(p => p.workspace));
+  const hasProjects = foldersInUse.size > 0;
+  useEffect(() => {
+    // While open, the connection panel owns the session refresh.
+    if (!hasProjects || connecting) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    async function check() {
+      const started = Date.now();
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
+      const sessions = await listContextAgentSessions(signal).catch(() => []);
+      if (controller.signal.aborted) return;
+      const ids = new Set<string>();
+      let next = 30_000;
+      for (const session of sessions) {
+        const remaining = session.expires_in_seconds * 1000 - (Date.now() - started);
+        if (session.phase !== "authorized" || !session.scope_id || remaining <= 0 ||
+            !projects?.some(p => p.scope_id === session.scope_id)) continue;
+        ids.add(session.scope_id);
+        next = Math.min(next, remaining);
+      }
+      setAuthorized(ids);
+      if (ids.size) timer = window.setTimeout(() => { if (!document.hidden) void check(); }, next);
+    }
+    void check();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      setAuthorized(new Set());
+    };
+  }, [hasProjects, connecting, projects]);
+  return <section aria-label="Local agent projects" className="mb-4 space-y-3 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm text-brand-dark">
+    <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <h3 data-local-agent-title tabIndex={-1} className="text-lg font-semibold">Use an app on this device</h3>
+      {others.length > 0 && <button type="button" aria-expanded={expanded} className="min-h-11 font-medium text-blue-700 underline"
+        onClick={() => setExpanded(value => !value)}>{expanded ? "Show fewer apps" : "Show all apps"}</button>}
+    </div>
+    <p>Choose an app, even if it’s closed. Adding it here won’t install it, start it or share files.</p>
+    {failed ? <div role="status">
+      Guard couldn’t load your apps. <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>
+    </div> : !roster && <p role="status">Waiting for the app list before you can add an app.</p>}
+    {waiting.length > 0 && <div>
+      <p role="status">Waiting for the app list to confirm {waiting.map(saved => saved.name).join(", ")}.</p>
+      {roster && !failed && <ActionButton type="button" variant="outline" onClick={refresh}>Retry app list</ActionButton>}
+    </div>}
+    <p role="status" className="empty:sr-only">{receipt && roster && (confirmed || !receipt.id) && (confirmed
+      ? receipt.name + " added on this device. No files were shared."
+      : attached.has(receipt.app) ? receipt.name + " is already on your app list."
+      : "Couldn’t confirm the change. Check the app list before trying again.")}</p>
+    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+    {[...choices].map(app => {
+      const name = localName(app, harnessDisplayName(app));
+      if (!attached.has(app)) return <button key={app} type="button" aria-label={"Add " + name}
+        disabled={!roster || !!pending || confirming.has(app)} onClick={() => void add(app, name)}
+        className="flex min-h-12 items-center justify-between gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 text-left font-semibold hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-60">
+        {name}<span className="font-medium text-blue-700">{pending === app ? "Adding…" : confirming.has(app) ? "Confirming…" : "+ Add"}</span>
+      </button>;
+      const folders = projects?.filter(p => normalizeHarnessSlug(p.app) === app);
+      const available = [...foldersInUse].filter(path => !folders?.some(s => s.workspace === path));
+      const selected = projects?.find(s => s.scope_id === connecting)?.workspace;
+      const previousFolder = ended?.app === app && !folders?.some(s => s.workspace === ended.folder) ? ended.folder : undefined;
+      return <div key={app} role="group" aria-label={name} className="col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-semibold" data-local-app={app} tabIndex={-1} ref={node => {
+            if (node && added.current === app) {
+              added.current = "";
+              if (document.activeElement === document.body) node.focus();
+            }
+          }}>{name}</h4>
+          {roster ? <Badge>Saved on this device</Badge> : !failed && <span>Waiting for app list…</span>}
+        </div>
+        {!!folders?.length && <>
+          {folders.map(scope => {
+            const open = connecting === scope.scope_id;
+            return <div key={scope.scope_id} className="mt-3 space-y-2">
+              {!open && <p className="break-all">{scope.workspace}</p>}
+              <ActionButton type="button" variant="outline" disabled={!roster || checking} aria-expanded={open}
+                onClick={() => setConnecting(open ? undefined : scope.scope_id)}>
+                {open ? "Hide connection" : authorized.has(scope.scope_id)
+                  ? <>Manage access for {name}{folders.length > 1 && <span className="sr-only"> in {scope.workspace}</span>}</>
+                  : <>Connect {name}{folders.length === 1 ? " to a project" : <span className="sr-only"> to {scope.workspace}</span>}</>}
+              </ActionButton>
+              {open && <Suspense fallback={<p role="status">Opening connection…</p>}>
+                <ProjectConnection key={scope.policy_revision} scope={scope} name={name} settings={setup} checking={checking || !roster} reload={loadProjects} draft={choose}
+                  nativeSetup={nativeSetup} approved={recent?.scopeId === scope.scope_id ? recent.note : undefined}
+                  onApproved={note => setRecent({ scopeId: scope.scope_id, note })}
+                  network={network} device={device}
+                  removed={() => { setEnded({ app, folder: scope.workspace }); loadProjects(); }} />
+              </Suspense>}
+              <button type="button" disabled={!roster || checking} className="block min-h-11 break-all text-left font-medium text-blue-700 underline"
+                onClick={() => choose(scope)}>Review notes for <bdi>{scope.workspace}</bdi></button>
+            </div>;
+          })}
+        </>}
+        {projects && <Suspense fallback={<p role="status">Loading project setup…</p>}>
+            <ProjectSetup key={network + device + app + folders?.length} app={app} name={name} settings={setup} refreshing={!roster || checking}
+              additional={!!folders?.length && !previousFolder}
+              previousFolder={previousFolder}
+              suggestedFolder={selected && available.includes(selected) ? selected : available.length === 1 ? available[0] : undefined}
+              ready={scope => {
+                setEnded(undefined);
+                projectRead.current?.abort();
+                setChecking(false);
+                setConnecting(scope.scope_id);
+                setProjects(previous => [...(previous ?? []).filter(s => s.scope_id !== scope.scope_id), scope]);
+              }} />
+          </Suspense>}
+      </div>;
+    })}
+    </div>
+    {attached.size > 0 && projects == null && (checking ? <p role="status">Checking projects…</p>
+      : <div className="flex flex-wrap items-center gap-2">
+        <p role="status">Guard couldn’t check your projects.</p>
+        <ActionButton variant="outline" onClick={loadProjects}>Retry project list</ActionButton>
+        <ActionButton variant="quiet" onClick={setup}>Open CIGAR settings</ActionButton>
+      </div>)}
+  </section>;
+}

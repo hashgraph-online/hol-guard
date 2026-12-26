@@ -1,0 +1,155 @@
+@keyframes guard-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes guard-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes guard-fade-scale {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes guard-tab-enter {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes guard-tab-enter-reverse {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.guard-surface-in {
+  animation: guard-enter 320ms var(--ease-out-quint) both;
+}
+
+.guard-skeleton {
+  background: linear-gradient(90deg, var(--surface-1) 25%, var(--surface-2) 50%, var(--surface-1) 75%);
+  background-size: 200% 100%;
+  animation: guard-shimmer 1.5s infinite;
+  border-radius: 8px;
+}
+
+.guard-fade-in {
+  animation: guard-fade-scale 250ms var(--ease-out-quart) both;
+}
+
+.guard-tab-enter {
+  animation: guard-tab-enter 280ms var(--ease-out-quint) both;
+}
+
+.guard-tab-enter-reverse {
+  animation: guard-tab-enter-reverse 280ms var(--ease-out-quint) both;
+}
+
+/* The release archive is read, selected from and scrolled for minutes at a
+   time, so the surfaces the browser draws for itself are themed too: a
+   selection and a scrollbar in the system's own blue rather than the OS
+   default dropped into the middle of the page. Scoped to the screen that
+   earns it. */
+.guard-releases ::selection {
+  background: color-mix(in srgb, var(--brand-blue) 22%, transparent);
+  color: var(--brand-dark);
+}
+
+.guard-releases {
+  caret-color: var(--brand-blue);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--brand-dark) 22%, transparent) transparent;
+}
+
+.guard-story-strip {
+  background: linear-gradient(135deg, #f8fafc 0%, #ffffff 60%, rgba(85,153,254,0.04) 100%);
+}
+
+/* Base layer so Tailwind text and weight utilities on controls still apply. */
+@layer base {
+  a,
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+}
+
+input:focus-visible,
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--brand-blue) 50%, white 50%);
+  outline-offset: 2px;
+}
+
+@keyframes guard-fade-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.guard-fade-out {
+  animation: guard-fade-out 250ms var(--ease-out-quart) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .guard-surface-in,
+  .guard-fade-in,
+  .guard-fade-out,
+  .guard-tab-enter,
+  .guard-tab-enter-reverse {
+    animation: none !important;
+  }
+
+  .guard-skeleton {
+    animation: none !important;
+  }
+
+  * {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .evidence-metric-enter,
+  .evidence-share-bar-fill-animate,
+  .evidence-heatmap-motion,
+  .evidence-trend-chart-bar-motion {
+    animation: none !important;
+    transition: none !important;
+  }
+}

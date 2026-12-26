@@ -1,0 +1,335 @@
+{
+  "schemaVersion": "guard.browser-driver-tools.v1",
+  "driver": "claude_browser",
+  "note": "Tool names and input shapes of the browser tools of the Claude Code desktop app's browser pane, written by hand for Gauntlet fixtures. Descriptions are shortened.",
+  "tools": [
+    {
+      "name": "browser_batch",
+      "description": "Browser batch",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actions": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "name": "browser_repl",
+      "description": "Browser repl",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "computer",
+      "description": "Computer",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "left_click",
+              "right_click",
+              "double_click",
+              "triple_click",
+              "left_click_drag",
+              "hover",
+              "type",
+              "key",
+              "screenshot",
+              "zoom",
+              "scroll",
+              "scroll_to",
+              "wait"
+            ]
+          },
+          "coordinate": {
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "file_upload",
+      "description": "File upload",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "find",
+      "description": "Find",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "form_input",
+      "description": "Form input",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_page_text",
+      "description": "Get page text",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "javascript_tool",
+      "description": "Javascript tool",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "navigate",
+      "description": "Navigate",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "preview_list",
+      "description": "Preview list",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "preview_logs",
+      "description": "Preview logs",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "number"
+          },
+          "level": {
+            "type": "string"
+          },
+          "search": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "preview_start",
+      "description": "Preview start",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "preview_stop",
+      "description": "Preview stop",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "read_console_messages",
+      "description": "Read console messages",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "read_network_requests",
+      "description": "Read network requests",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "read_page",
+      "description": "Read page",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "resize_window",
+      "description": "Resize window",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "save_download",
+      "description": "Save download",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "tabs_close",
+      "description": "Tabs close",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "tabs_context",
+      "description": "Tabs context",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "tabs_create",
+      "description": "Tabs create",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "foreground": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "tabs_select",
+      "description": "Tabs select",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    }
+  ]
+}

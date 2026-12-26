@@ -83,6 +83,8 @@ jobs:
 
 
 def test_job_level_read_permissions_remove_inherited_write_capability(tmp_path: Path) -> None:
+    """A read-only job avoids pin checks but does not excuse an unsafe workflow default."""
+
     _write_workflow(
         tmp_path,
         """
@@ -97,13 +99,18 @@ jobs:
 """,
     )
 
-    assert validate_privileged_workflows(tmp_path) == ()
+    violations = validate_privileged_workflows(tmp_path)
+    assert [violation.code for violation in violations] == ["workflow-write-permission"]
+    assert violations[0].job == "<workflow>"
 
 
 def test_privileged_job_accepts_commit_pins_and_exact_uv_version(tmp_path: Path) -> None:
+    """Job-scoped writes remain usable with immutable action and tool versions."""
+
     _write_workflow(
         tmp_path,
         f"""
+permissions: {{}}
 jobs:
   release:
     permissions:
@@ -113,6 +120,56 @@ jobs:
       - uses: {PINNED_UV}
         with:
           version: "0.9.26"
+""",
+    )
+
+    assert validate_privileged_workflows(tmp_path) == ()
+
+
+def test_pull_request_target_rejects_pull_request_head_checkout(tmp_path: Path) -> None:
+    for ref in (
+        "${{ github.event.pull_request.merge_commit_sha }}",
+        "${{ github.event.pull_request['head']['sha'] }}",
+        "${{ env.PR_SHA }}",
+    ):
+        _write_workflow(
+            tmp_path,
+            f"""
+on:
+  pull_request_target:
+permissions: {{}}
+jobs:
+  inspect:
+    permissions:
+      contents: read
+    steps:
+      - uses: {PINNED_ACTION}
+        with:
+          ref: {ref}
+""",
+        )
+
+        violations = validate_privileged_workflows(tmp_path)
+
+        assert [violation.code for violation in violations] == ["pull-request-target-untrusted-checkout"]
+        assert violations[0].job == "inspect"
+
+
+def test_pull_request_target_accepts_trusted_base_checkout(tmp_path: Path) -> None:
+    _write_workflow(
+        tmp_path,
+        f"""
+on:
+  pull_request_target:
+permissions: {{}}
+jobs:
+  inspect:
+    permissions:
+      contents: read
+    steps:
+      - uses: {PINNED_ACTION}
+        with:
+          ref: ${{{{ github.sha }}}}
 """,
     )
 

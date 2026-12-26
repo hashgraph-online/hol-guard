@@ -1,0 +1,272 @@
+name: Validate locked Rust workspace
+description: Run one existing required Rust validation partition.
+inputs:
+  check:
+    description: Exact matrix partition to validate.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Configure the checked test profile
+      if: inputs.check != 'clippy'
+      shell: bash -e {0}
+      run: |
+        # Libraries keep their existing optimization and dependency fingerprints.
+        # The workspace wrapper lowers optimization only for --test compilations.
+        echo "CARGO_PROFILE_TEST_OPT_LEVEL=1" >> "$GITHUB_ENV"
+        echo "CARGO_PROFILE_TEST_DEBUG_ASSERTIONS=true" >> "$GITHUB_ENV"
+        echo "CARGO_PROFILE_TEST_OVERFLOW_CHECKS=true" >> "$GITHUB_ENV"
+        # Line tables keep panic backtraces readable while cutting link time
+        # across test binaries; full debuginfo is never inspected in CI.
+        echo "CARGO_PROFILE_TEST_DEBUG=line-tables-only" >> "$GITHUB_ENV"
+    - name: Restore exact runtime test executables
+      id: runtime-archive
+      if: inputs.check != 'clippy'
+      uses: ./.github/actions/restore-runtime-tests
+      with:
+        partition: ${{ startsWith(inputs.check, 'test-command-') && 'command' || (inputs.check == 'test-core' && 'core' || 'runtime') }}
+    - uses: ./.github/actions/setup-rust
+      with:
+        # Shards of one package compile the same dependencies.
+        cache-key: ci-workspace-${{ startsWith(inputs.check, 'test-runtime-') && 'runtime' || (startsWith(inputs.check, 'test-command-') && 'test-command' || inputs.check) }}
+        cache-fallback-key: ${{ inputs.check != 'clippy' && 'ci-workspace-test' || '' }}
+        components: ${{ inputs.check == 'clippy' && 'clippy rustfmt' || 'clippy' }}
+        normalize-toolchains: "true"
+    - name: Check native formatting in the required Clippy job
+      if: inputs.check == 'clippy'
+      shell: bash -e {0}
+      run: |
+        toolchain="$(python3 -c 'import tomllib; print(tomllib.load(open("rust/rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+        cargo +"$toolchain" fmt --manifest-path rust/Cargo.toml --all --check
+    - name: Limit concurrent crate builds after the dependency cache key is fixed
+      if: env.HOL_GUARD_CI_BUILD_JOBS != ''
+      shell: bash -e {0}
+      run: echo "CARGO_BUILD_JOBS=$HOL_GUARD_CI_BUILD_JOBS" >> "$GITHUB_ENV"
+    - name: Name the saved state this check starts from
+      id: state-family
+      shell: bash -e {0}
+      env:
+        CHECK: ${{ inputs.check }}
+      run: |
+        case "$CHECK" in
+          test-command-*) family=rust-tests-command ;;
+          test-core) family=rust-tests-core ;;
+          clippy) family=clippy ;;
+          *) family=rust-tests-runtime ;;
+        esac
+        echo "family=$family" >> "$GITHUB_OUTPUT"
+    - name: Restore main's compiler state for this check
+      id: test-state
+      # Main and the release pull request keep the compiler cache path.
+      if: >-
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        github.event_name == 'pull_request' &&
+        github.base_ref == 'main' &&
+        !startsWith(github.head_ref, 'release-please--')
+      uses: ./.github/actions/restore-compiler-state
+      with:
+        family: ${{ steps.state-family.outputs.family }}
+        directory: rust/target/debug
+        dependency-cache: "true"
+    - name: Install content-addressed compiler cache
+      if: >-
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        steps.test-state.outputs.restored != 'true'
+      uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba
+      with:
+        version: v0.18.0
+    - name: Route workspace crates through the compiler cache
+      if: >-
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true'
+      # rust-cache restores third-party crates only; fresh checkout mtimes make
+      # every workspace crate stale. sccache keys on content, so crates a PR did
+      # not touch are restored instead of recompiled.
+      shell: bash -e {0}
+      run: |
+        # A content-addressed wrapper path invalidates Cargo fingerprints when
+        # compiler behavior changes, without invalidating third-party crates.
+        wrapper_hash="$(sha256sum scripts/ci/rust_test_compiler.sh | cut -d ' ' -f 1)"
+        wrapper="$RUNNER_TEMP/hol-guard-rust-test-$wrapper_hash"
+        install -m 0755 scripts/ci/rust_test_compiler.sh "$wrapper"
+        {
+          echo "RUSTC_WORKSPACE_WRAPPER=$wrapper"
+          echo "SCCACHE_GHA_ENABLED=on"
+          echo "SCCACHE_GHA_VERSION=ci-workspace-test"
+          echo "SCCACHE_GHA_RW_MODE=${SCCACHE_MODE}"
+          echo "SCCACHE_IGNORE_SERVER_IO_ERROR=1"
+        } >> "$GITHUB_ENV"
+        # The command crate's integration tests run its library for minutes.
+        if [[ "$CARGO_CHECK" == test-command-programs-* ]]; then
+          echo "HOL_GUARD_CI_COMMAND_LIBRARY=optimized" >> "$GITHUB_ENV"
+        fi
+      env:
+        CARGO_CHECK: ${{ inputs.check }}
+        SCCACHE_MODE: ${{ (github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')) && 'READ_WRITE' || 'READ_ONLY' }}
+    - name: Check compiler cache readiness
+      if: >-
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        steps.test-state.outputs.restored != 'true'
+      shell: bash -e {0}
+      run: |
+        # --zero-stats connects to an existing daemon or starts one. Startup
+        # storage failures precede SCCACHE_IGNORE_SERVER_IO_ERROR's fallback.
+        # Diagnostics can include signed cache URLs; keep them runner-local.
+        if ! sccache --zero-stats > "$RUNNER_TEMP/sccache-readiness.log" 2>&1; then
+          echo "::warning::Compiler cache unavailable; compiling directly."
+          echo "HOL_GUARD_CI_SCCACHE=off" >> "$GITHUB_ENV"
+        fi
+    - name: Provision the Linux test linker
+      if: >-
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true'
+      shell: bash -e {0}
+      run: bash scripts/ci/setup_test_linker.sh
+    - name: Compile the tests from main's compiler state
+      if: inputs.check != 'clippy' && steps.test-state.outputs.restored == 'true'
+      env:
+        CARGO_CHECK: ${{ inputs.check }}
+      shell: bash -e {0}
+      run: python3 scripts/ci/rust_test_state.py --check "$CARGO_CHECK"
+    - uses: ./.github/actions/setup-bubblewrap
+      if: inputs.check != 'clippy'
+    # The runner image has no ripgrep, and a search is boxed only where its
+    # program is installed.
+    # The runtime mounts the overlay itself for an older bubblewrap, and its
+    # tests compare that route with bubblewrap's own. This image lets only
+    # programs with an AppArmor profile make a namespace.
+    - name: Let the runtime tests make a user namespace
+      if: startsWith(inputs.check, 'test-runtime-')
+      shell: bash -e {0}
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - name: Install the search tool the box tests run
+      if: inputs.check != 'clippy'
+      uses: ./.github/actions/setup-ripgrep
+    - name: Add swap space for the optimized runtime build
+      if: >-
+        startsWith(inputs.check, 'test-runtime-') &&
+        steps.runtime-archive.outputs.cache-hit != 'true'
+      shell: bash -e {0}
+      run: bash scripts/ci/add_build_swap.sh
+    - name: Archive the complete runtime test build
+      if: >-
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      env:
+        CARGO_CHECK: ${{ inputs.check }}
+      shell: bash -e {0}
+      run: bash scripts/ci/archive_rust_tests.sh "$CARGO_CHECK"
+    - name: Validate the locked Rust workspace
+      env:
+        CARGO_CHECK: ${{ inputs.check }}
+        RUNTIME_ARCHIVE_HIT: ${{ steps.runtime-archive.outputs.cache-hit }}
+        SAVED_STATE: ${{ steps.test-state.outputs.restored }}
+      shell: bash -e {0}
+      run: |
+        case "$CARGO_CHECK" in
+          clippy)
+            lint_workspace() {
+              if [[ "${SAVED_STATE:-}" == true ]]; then
+                # The same command, after dating the files by main's saved state.
+                python3 scripts/ci/clippy_state.py --report clippy-report/clippy.jsonl
+              else
+                mkdir -p clippy-report
+                cargo clippy --manifest-path rust/Cargo.toml --locked --workspace --all-targets --message-format=json -- -D warnings > clippy-report/clippy.jsonl
+              fi
+            }
+            if lint_workspace; then
+              :
+            else
+              clippy_status=$?
+              if ! python3 -m scripts.ci.clippy_report diagnostics; then
+                echo "Unable to render Clippy diagnostics" >&2
+              fi
+              exit "$clippy_status"
+            fi
+            ;;
+          test-core|test-command-*|test-runtime-*)
+            # Select the package before compiling, not merely when running
+            # tests. scripts/ci/rust_test_selection.py rejects unknown checks;
+            # together the checks it knows run each test exactly once.
+            archived=()
+            if [[ "${RUNTIME_ARCHIVE_HIT:-false}" == true ]]; then archived=(--archived); fi
+            selection="$(python3 scripts/ci/rust_test_selection.py --check "$CARGO_CHECK" "${archived[@]}")"
+            selected=()
+            while IFS= read -r argument; do
+              if [[ -n "$argument" ]]; then selected+=("$argument"); fi
+            done <<< "$selection"
+            # A sandbox test must fail, not return early, without a sandbox.
+            if [[ "$CARGO_CHECK" == test-runtime-* ]]; then export GUARD_REQUIRE_BOX=1; fi
+            nextest_bin="$(python3 scripts/ci/install_nextest.py)"
+            if [[ "${RUNTIME_ARCHIVE_HIT:-false}" == true ]]; then
+              mkdir -p "$GITHUB_WORKSPACE/rust/target"
+              PATH="$nextest_bin:$PATH" cargo nextest run \
+                --archive-file "$RUNNER_TEMP/runtime-test-archive.tar.zst" \
+                --workspace-remap "$GITHUB_WORKSPACE/rust" --profile ci "${selected[@]}" \
+                --test-threads 4 --retries 0 --no-fail-fast
+            else
+              # An earlier step already timed this compilation. Preserve its
+              # HTML instead of replacing it with this run's empty timings.
+              timing_args=()
+              if [[ "${HOL_GUARD_CI_TESTS_BUILT:-}" != true &&
+                    ( ( "${GITHUB_EVENT_NAME:-}" != push && "${GITHUB_EVENT_NAME:-}" != workflow_dispatch ) || "${GITHUB_REF:-}" != refs/heads/main ) ]]; then
+                timing_args=(--timings)
+              fi
+              PATH="$nextest_bin:$PATH" cargo nextest run --manifest-path rust/Cargo.toml --locked --profile ci \
+                "${selected[@]}" "${timing_args[@]}" \
+                --test-threads 4 --retries 0 --no-fail-fast
+            fi
+            ;;
+          *) echo "Unsupported workspace check" >&2; exit 64 ;;
+        esac
+    - name: Save successful runtime test compilation
+      # Publish only after this consumer passes. Compared with an independent
+      # compile-only warmer, availability waits for tests and failed consumers
+      # publish nothing; either successful runtime shard can seed its archive.
+      if: >-
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true' &&
+        (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ${{ runner.temp }}/runtime-test-archive.tar.zst
+        key: ${{ steps.runtime-archive.outputs.cache-primary-key }}
+    - name: Report compiler cache statistics
+      if: always() && inputs.check != 'clippy' && steps.runtime-archive.outputs.cache-hit != 'true' && steps.test-state.outputs.restored != 'true'
+      shell: bash -e {0}
+      run: '"$SCCACHE_PATH" --show-stats || true'
+    - name: Retain Rust test compilation timings
+      if: >-
+        always() &&
+        inputs.check != 'clippy' &&
+        steps.runtime-archive.outputs.cache-hit != 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: rust-test-compilation-timings-${{ inputs.check }}-${{ github.run_attempt }}
+        path: rust/target/cargo-timings/cargo-timing.html
+        if-no-files-found: ignore
+        retention-days: 1
+    - name: Upload the Rust test results
+      # One entry per test; a failed one carries its message and output.
+      if: always() && inputs.check != 'clippy'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: rust-test-results-${{ inputs.check }}-${{ github.run_attempt }}
+        path: rust/target/nextest/ci/junit.xml
+        if-no-files-found: ignore
+        retention-days: 3
+    - name: Bind successful strict Clippy report
+      if: inputs.check == 'clippy'
+      shell: bash -e {0}
+      run: python3 -m scripts.ci.clippy_report bind
+    - name: Upload successful strict Clippy report
+      if: inputs.check == 'clippy'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: clippy-report-${{ github.run_attempt }}
+        path: clippy-report/
+        if-no-files-found: error
+        retention-days: 1

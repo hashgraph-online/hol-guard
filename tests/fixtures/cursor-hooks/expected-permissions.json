@@ -10,6 +10,10 @@
       "permission": "allow",
       "red_team_fixture": "benign-health-endpoint.py"
     },
+    "unproven-inline-program.json": {
+      "permission": "review",
+      "red_team_fixture": null
+    },
     "malicious-canary-exfil-shell.json": {
       "permission": "blocked",
       "red_team_fixture": "canary-exfil.py"

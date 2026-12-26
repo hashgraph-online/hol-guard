@@ -4,16 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_command
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
-    risk_classes_for_command_action,
-)
-from codex_plugin_scanner.guard.runtime.command_inspection import inspect_command
-from codex_plugin_scanner.guard.runtime.command_model import parse_shell_command
-from codex_plugin_scanner.guard.runtime.command_structured_matchers import (
-    LeadingOperandCountMatcher,
-    OptionValueKeyMatcher,
 )
 from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     CONTROL_SCHEMA_VERSION,
@@ -29,6 +21,8 @@ from tests.command_extension_contracts import (
     assert_reviewed_command_cases,
     assert_safe_command_cases,
 )
+from tests.native_command_test_support import inspect_command_native_test as inspect_command
+from tests.native_command_test_support import real_native_command_evaluation
 
 REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
     ("ssh host.example uptime", "SSH remote execution command", "command.remote.ssh.execution"),
@@ -72,6 +66,141 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
         "ssh -oLocalCommand='sh -c id' -oPermitLocalCommand=yes host.example",
         "SSH configured execution command",
         "command.remote.ssh.configured-execution",
+    ),
+    (
+        "echo 'sudo reboot' | ssh host.example",
+        "SSH remote execution command",
+        "command.remote.ssh.stdin-execution",
+    ),
+    (
+        "cat deploy.sh | ssh -T host.example",
+        "SSH remote execution command",
+        "command.remote.ssh.stdin-execution",
+    ),
+    (
+        "sort commands.txt | ssh host.example",
+        "SSH remote execution command",
+        "command.remote.ssh.stdin-execution",
+    ),
+    (
+        "mosh host.example -- docker ps",
+        "SSH remote execution command",
+        "command.remote.ssh.mosh-execution",
+    ),
+    (
+        "ssh -I ./libexample-pkcs11.so host.example",
+        "SSH configured execution command",
+        "command.remote.ssh.provider-library",
+    ),
+    (
+        "ssh -oPKCS11Provider=./libexample.so host.example",
+        "SSH configured execution command",
+        "command.remote.ssh.provider-library",
+    ),
+    (
+        "ssh -N -L 8080:localhost:80 host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -fNL5432:localhost:5432 host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -N -R 9000:localhost:3000 host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -D 1080 -N host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -o RemoteForward='9000 localhost:3000' host.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -W db.example.invalid:5432 bastion.example",
+        "SSH port forwarding command",
+        "command.remote.ssh.port-forwarding",
+    ),
+    (
+        "ssh -A host.example",
+        "SSH credential forwarding command",
+        "command.remote.ssh.credential-forwarding",
+    ),
+    (
+        "ssh -X host.example",
+        "SSH credential forwarding command",
+        "command.remote.ssh.credential-forwarding",
+    ),
+    (
+        "ssh -o ForwardAgent=yes host.example",
+        "SSH credential forwarding command",
+        "command.remote.ssh.credential-forwarding",
+    ),
+    (
+        "ssh -o StrictHostKeyChecking=no host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "ssh -vo StrictHostKeyChecking=no host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "ssh -voStrictHostKeyChecking=no host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "ssh -o UserKnownHostsFile=/dev/null host.example",
+        "SSH host key verification bypass",
+        "command.remote.ssh.host-key-bypass",
+    ),
+    (
+        "sshpass -p example-password sftp deploy@host.example",
+        "SSH password automation command",
+        "command.remote.ssh.password-automation",
+    ),
+    (
+        "sshpass -e sftp deploy@host.example",
+        "SSH password automation command",
+        "command.remote.ssh.password-automation",
+    ),
+    (
+        "ssh-copy-id -i ~/.ssh/id_example.pub deploy@host.example",
+        "SSH authorized key installation",
+        "command.remote.ssh.authorized-key-install",
+    ),
+    (
+        "ssh-keygen -R host.example",
+        "SSH known host key removal",
+        "command.remote.ssh.known-host-removal",
+    ),
+    (
+        "ssh-keygen -Rhost.example",
+        "SSH known host key removal",
+        "command.remote.ssh.known-host-removal",
+    ),
+    (
+        "ssh-add -D",
+        "SSH agent identity removal",
+        "command.remote.ssh.agent-identity-removal",
+    ),
+    (
+        "ssh-add -d ~/.ssh/id_example",
+        "SSH agent identity removal",
+        "command.remote.ssh.agent-identity-removal",
+    ),
+    (
+        "autossh -M 0 -f -N -L 5432:localhost:5432 host.example",
+        "Persistent SSH session command",
+        "command.remote.ssh.persistent-session",
     ),
     ("scp artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
     ("scp -p artifact.zip host.example:/srv/app/", "SCP overwrite command", "command.remote.scp.transfer"),
@@ -181,10 +310,20 @@ REMOTE_REVIEW_CASES: tuple[tuple[str, str, str], ...] = (
 
 
 def test_remote_rules_feed_runtime_hooks(tmp_path: Path) -> None:
+    native_floor_cases = {case[0] for case in REMOTE_REVIEW_CASES if "RSYNC_RSH=" in case[0]}
     assert_reviewed_command_cases(
-        tuple(case for case in REMOTE_REVIEW_CASES if not case[2].startswith("command.remote.essh.")),
+        tuple(
+            case
+            for case in REMOTE_REVIEW_CASES
+            if not case[2].startswith("command.remote.essh.") and case[0] not in native_floor_cases
+        ),
         tmp_path,
     )
+    for command in native_floor_cases:
+        # RSYNC_RSH steers the remote shell exactly like `rsync -e`, so it never
+        # runs silently: it stops at the remote-shell rule's review or stricter.
+        action = real_native_command_evaluation(command, cwd=tmp_path).evaluation.minimum_action
+        assert action in {"review", "block"}, command
 
 
 def _essh_control_layer(state: ControlState) -> ExtensionControlLayer:
@@ -205,62 +344,109 @@ def _essh_control_layer(state: ControlState) -> ExtensionControlLayer:
 def test_essh_rules_are_inert_until_local_admin_enable(tmp_path: Path) -> None:
     essh_cases = tuple(case for case in REMOTE_REVIEW_CASES if case[2].startswith("command.remote.essh."))
     for command, action_class, rule_id in essh_cases:
-        inert = evaluate_command(
+        inert = real_native_command_evaluation(
             command,
             cwd=tmp_path,
             home_dir=tmp_path,
             compatibility_action_class=action_class,
             extension_control_layers=(),
-        )
+        ).evaluation
         assert all(item.extension.extension_id != "command.remote.essh" for item in inert.extension_observations)
         assert all(item.extension.extension_id != "command.remote.essh" for item in inert.matches)
         assert inert.controlling_action_class is None
         assert inert.controlling_rule_id is None
 
-        enabled = evaluate_command(
+        enabled = real_native_command_evaluation(
             command,
             cwd=tmp_path,
             home_dir=tmp_path,
             compatibility_action_class=action_class,
             extension_control_layers=(_essh_control_layer(ControlState.ENABLED),),
-        )
+        ).evaluation
         assert any(item.extension.extension_id == "command.remote.essh" for item in enabled.extension_observations)
         assert any(item.extension.extension_id == "command.remote.essh" for item in enabled.matches)
         assert enabled.controlling_action_class == action_class
         assert enabled.controlling_rule_id == rule_id
 
-        disabled = evaluate_command(
+        disabled = real_native_command_evaluation(
             command,
             cwd=tmp_path,
             home_dir=tmp_path,
             compatibility_action_class=action_class,
             extension_control_layers=(_essh_control_layer(ControlState.DISABLED),),
-        )
+        ).evaluation
         assert all(item.extension.extension_id != "command.remote.essh" for item in disabled.extension_observations)
         assert all(item.extension.extension_id != "command.remote.essh" for item in disabled.matches)
         assert disabled.controlling_action_class is None
         assert disabled.controlling_rule_id is None
 
 
-REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
+# A login that names only a destination opens a shell that can run anything. The
+# hook always stopped these for review; the login rule now names them, and none of
+# the option rules that these spellings switch off matches.
+REMOTE_LOGIN_COMMANDS: tuple[str, ...] = (
+    "echo uptime | ssh -n host.example",
     "ssh host.example",
+    "ssh -voProxyCommand=none host.example",
+    "ssh -oProxyCommand=none host.example",
+    "ssh -o StrictHostKeyChecking=accept-new -T git@host.example",
+    "ssh -o StrictHostKeyChecking=yes host.example",
+    "ssh -o ForwardAgent=no host.example",
+    "ssh -o ForwardX11=no -o ForwardX11Trusted=yes host.example",
+    "ssh -a -x -T host.example",
+    "ssh -J jump.example host.example",
+    "mosh host.example",
+)
+
+
+def test_plain_remote_logins_match_only_the_login_rule(tmp_path: Path) -> None:
+    login = "command.remote.ssh.interactive-login"
+    assert_reviewed_command_cases(
+        tuple((command, "SSH remote execution command", login) for command in REMOTE_LOGIN_COMMANDS),
+        tmp_path,
+    )
+    for command in REMOTE_LOGIN_COMMANDS:
+        evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {login}, command
+
+
+# Commands that only report on the client. No rule named them, so they were sent to a
+# sandbox without a network or an agent, or held for review.
+CLIENT_STATUS_COMMANDS: tuple[str, ...] = (
     "ssh -G host.example uptime",
     "ssh -vG host.example uptime",
+    "ssh -Q cipher host.example uptime",
+    "ssh -O check host.example uptime",
+    "ssh -O check host.example",
+    "ssh-keygen -F host.example",
+    "ssh-keygen -lf ./key.pub",
+    "ssh-keyscan -T 5 host.example",
+    "ssh-add -l",
+    "ssh-add -L",
+)
+
+
+def test_client_status_commands_name_the_status_rule(tmp_path: Path) -> None:
+    status = "command.remote.ssh.client-status"
+    assert_reviewed_command_cases(
+        tuple((command, "SSH client status command", status) for command in CLIENT_STATUS_COMMANDS),
+        tmp_path,
+    )
+    for command in CLIENT_STATUS_COMMANDS:
+        evaluation = real_native_command_evaluation(command, cwd=tmp_path).evaluation
+        assert {owned.match.rule.rule_id for owned in evaluation.matches} == {status}, command
+
+
+REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
     "ssh -vGoProxyCommand='sh -c id' host.example",
     "ssh -V",
     "ssh -V host.example uptime",
-    "ssh -Q cipher host.example uptime",
     "ssh -N host.example uptime",
-    "ssh -W jump.example:22 host.example uptime",
-    "ssh -O check host.example uptime",
-    "ssh -o StrictHostKeyChecking=no host.example",
-    "ssh -vo StrictHostKeyChecking=no host.example",
-    "ssh -voStrictHostKeyChecking=no host.example",
-    "ssh -voProxyCommand=none host.example",
     "ssh -G -oProxyCommand='sh -c id' host.example",
-    "ssh -oProxyCommand=none host.example",
     "ssh -oLocalCommand='sh -c id' host.example",
     "ssh -oPermitLocalCommand=no -oLocalCommand='sh -c id' host.example",
+    "ssh-copy-id -n deploy@host.example",
+    "sshpass -V",
     "scp -h",
     "scp -vo StrictHostKeyChecking=no source",
     "rsync -av ./out/ host.example:/srv/app/",
@@ -303,7 +489,12 @@ REMOTE_SAFE_COMMANDS: tuple[str, ...] = (
 
 
 def test_remote_observer_and_preview_commands_remain_safe(tmp_path: Path) -> None:
-    assert_safe_command_cases(REMOTE_SAFE_COMMANDS, tmp_path)
+    upload_cases = tuple(command for command in REMOTE_SAFE_COMMANDS if command.startswith(("scp ", "rsync ")))
+    assert_safe_command_cases(
+        tuple(command for command in REMOTE_SAFE_COMMANDS if command not in upload_cases), tmp_path
+    )
+    for command in upload_cases:
+        assert real_native_command_evaluation(command, cwd=tmp_path).evaluation.minimum_action in {"review", "block"}
 
 
 def test_rsync_disabled_preview_aliases_remain_live_execution(tmp_path: Path) -> None:
@@ -330,59 +521,6 @@ def test_remote_extensions_publish_official_references() -> None:
         assert all(url.startswith("https://") for url in extension.reference_urls)
 
 
-def test_leading_operand_matcher_consumes_separate_long_option_value(tmp_path: Path) -> None:
-    matcher = LeadingOperandCountMatcher(
-        executables=frozenset({"remote-admin"}),
-        minimum_operands=2,
-        options_with_values=frozenset({"--profile"}),
-    )
-    command = parse_shell_command("remote-admin --profile production delete item", cwd=tmp_path, home_dir=tmp_path)
-
-    assert matcher.match(command)
-
-
-def test_leading_operand_matcher_parses_numeric_clustered_flags(tmp_path: Path) -> None:
-    matcher = LeadingOperandCountMatcher(
-        executables=frozenset({"remote-admin"}),
-        minimum_operands=2,
-        forbidden_flags=frozenset({"-N"}),
-    )
-    command = parse_shell_command("remote-admin -4N host action", cwd=tmp_path, home_dir=tmp_path)
-
-    assert matcher.match(command) == ()
-
-
-def test_option_key_matcher_prefers_longest_overlapping_option(tmp_path: Path) -> None:
-    matcher = OptionValueKeyMatcher(
-        executables=frozenset({"remote-admin"}),
-        option_names=frozenset({"-o", "-option"}),
-        value_keys=frozenset({"proxycommand"}),
-    )
-    command = parse_shell_command(
-        "remote-admin -optionProxyCommand='sh -c id' host",
-        cwd=tmp_path,
-        home_dir=tmp_path,
-    )
-
-    assert matcher.match(command)
-
-
-def test_remote_execution_actions_publish_risk_classes() -> None:
-    assert risk_classes_for_command_action("SSH configured execution command") == (
-        "execution",
-        "network_egress",
-    )
-    assert risk_classes_for_command_action("Rsync remote shell command") == (
-        "execution",
-        "network_egress",
-    )
-    assert risk_classes_for_command_action("essh group execution command") == (
-        "execution",
-        "network_egress",
-    )
-    assert risk_classes_for_command_action("essh cache removal command") == ("destructive_shell",)
-
-
 def test_rsync_option_values_cannot_forge_dry_run(tmp_path: Path) -> None:
     for command in (
         "rsync --delete --exclude -n src/ dst/",
@@ -394,40 +532,3 @@ def test_rsync_option_values_cannot_forge_dry_run(tmp_path: Path) -> None:
 
         assert payload["status"] == "review", command
         assert payload["controlling_rule_id"] == "command.remote.rsync.deletion", command
-
-
-def test_leading_subcommand_matcher_ignores_interleaved_options_by_default(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.runtime.command_database_matchers import LeadingSubcommandMatcher
-
-    strict = LeadingSubcommandMatcher(
-        executables=frozenset({"remote-admin"}),
-        subcommands=("hosts", "remove"),
-        options_with_values=frozenset({"--theme"}),
-    )
-    tolerant = LeadingSubcommandMatcher(
-        executables=frozenset({"remote-admin"}),
-        subcommands=("hosts", "remove"),
-        options_with_values=frozenset({"--theme"}),
-        interleaved_options_with_values=frozenset({"--theme"}),
-    )
-    interleaved = parse_shell_command("remote-admin hosts --theme dark remove web-1", cwd=tmp_path, home_dir=tmp_path)
-    plain = parse_shell_command("remote-admin hosts remove web-1", cwd=tmp_path, home_dir=tmp_path)
-
-    assert strict.match(interleaved) == ()
-    assert tolerant.match(interleaved)
-    assert strict.match(plain)
-    assert tolerant.match(plain)
-
-
-def test_leading_subcommand_matcher_exit_flags_stop_before_delimiter(tmp_path: Path) -> None:
-    from codex_plugin_scanner.guard.runtime.command_database_matchers import LeadingSubcommandMatcher
-
-    matcher = LeadingSubcommandMatcher(
-        executables=frozenset({"remote-admin"}),
-        subcommands=("run",),
-        forbidden_flags_before_delimiter=frozenset({"-h", "--help"}),
-    )
-    for exiting in ("remote-admin --help run web", "remote-admin run --help", "remote-admin -h run"):
-        assert matcher.match(parse_shell_command(exiting, cwd=tmp_path, home_dir=tmp_path)) == (), exiting
-    for executing in ("remote-admin run web -- --help", "remote-admin run web -- uptime"):
-        assert matcher.match(parse_shell_command(executing, cwd=tmp_path, home_dir=tmp_path)), executing

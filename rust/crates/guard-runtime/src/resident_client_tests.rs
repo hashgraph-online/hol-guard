@@ -1,6 +1,9 @@
 use super::*;
 use std::io::{self, Read, Write};
 
+#[path = "resident_client_auth_tests.rs"]
+mod authentication;
+
 #[derive(Default)]
 struct TestStream {
     eof: bool,
@@ -99,7 +102,7 @@ fn rejects_non_loopback_tcp_endpoint() {
         &ExpectedProcessIdentity {
             process_id: 1,
             start_marker: "",
-            digest: None,
+            runtime: ExpectedRuntime::Package,
         },
     ) {
         Ok(_) => panic!("non-loopback endpoint was accepted"),
@@ -126,32 +129,41 @@ fn rejects_response_bound_to_another_request() {
         server.write_all(&header).unwrap();
         server.write_all(response).unwrap();
     });
-    let error = read_response(&mut client, &expected_request_id).unwrap_err();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let error = read_response(&mut client, &expected_request_id, deadline).unwrap_err();
     assert_eq!(error.code, "native_client_response_binding_failed");
     assert!(!error.retryable_teardown);
 }
 #[cfg(unix)]
 #[test]
-fn rejects_response_digest_mismatch() {
-    use std::io::Write as _;
+fn committed_response_drains_and_validates_a_closed_peers_reply() {
     use std::os::unix::net::UnixStream;
-    use std::thread;
 
-    let (mut client, mut server) = UnixStream::pair().unwrap();
     let request_id = [3u8; FRAME_REQUEST_ID_BYTES];
-    thread::spawn(move || {
-        let response = b"{}";
+    let response = b"{}";
+    let digest: [u8; FRAME_DIGEST_BYTES] = Sha256::digest(response).into();
+    for (digest, valid) in [(digest, true), ([0; FRAME_DIGEST_BYTES], false)] {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
         let mut header = Vec::new();
         header.extend_from_slice(RESPONSE_MAGIC);
         header.extend_from_slice(&request_id);
-        header.extend_from_slice(&[0u8; FRAME_DIGEST_BYTES]);
+        header.extend_from_slice(&digest);
         header.extend_from_slice(&(response.len() as u32).to_be_bytes());
         server.write_all(&header).unwrap();
         server.write_all(response).unwrap();
-    });
-    let error = read_response(&mut client, &request_id).unwrap_err();
-    assert_eq!(error.code, "native_client_response_digest_mismatch");
-    assert!(!error.retryable_teardown);
+        drop(server);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let result = read_committed_response(&mut client, &request_id, deadline);
+        if valid {
+            assert_eq!(result.unwrap(), response);
+        } else {
+            let error = result.unwrap_err();
+            assert_eq!(error.code, "native_client_response_digest_mismatch");
+            assert!(!error.retryable_teardown);
+            assert!(error.request_may_have_arrived);
+        }
+    }
 }
 
 #[test]
@@ -212,113 +224,11 @@ fn response_teardown_after_flushed_request_is_never_retryable() {
         b"{}",
     )
     .unwrap();
-    let error = read_committed_response(&mut client, &request_id).unwrap_err();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let error = read_committed_response(&mut client, &request_id, deadline).unwrap_err();
     assert_eq!(error.code, "native_client_frame_read_failed");
     assert!(!error.retryable_teardown);
-}
-
-#[cfg(unix)]
-#[test]
-fn closed_socket_during_auth_nonce_write_carries_teardown_evidence() {
-    use std::io::{self, Read, Write};
-
-    struct ClosedSocket;
-
-    impl Read for ClosedSocket {
-        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
-            unreachable!("the nonce write must fail before reading");
-        }
-    }
-
-    impl Write for ClosedSocket {
-        fn write(&mut self, _buffer: &[u8]) -> io::Result<usize> {
-            Err(io::Error::from(io::ErrorKind::BrokenPipe))
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl crate::ResidentStream for ClosedSocket {
-        fn set_resident_read_timeout(&self, _timeout: Option<Duration>) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn set_resident_write_timeout(&self, _timeout: Option<Duration>) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn set_resident_nonblocking(&self, _nonblocking: bool) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn try_read_available(&mut self, _output: &mut [u8]) -> io::Result<usize> {
-            Ok(0)
-        }
-    }
-
-    let mut client = ClosedSocket;
-    let error = authenticate(
-        &mut client,
-        &[0u8; crate::AUTH_TOKEN_BYTES],
-        Duration::from_millis(100),
-    )
-    .unwrap_err();
-    assert_eq!(error.code, "native_client_auth_nonce_failed");
-    assert!(error.retryable_teardown);
-}
-
-#[cfg(unix)]
-#[test]
-fn truncated_server_proof_is_never_retryable() {
-    use std::io::{self, Read, Write};
-
-    struct TruncatedProofSocket;
-
-    impl Read for TruncatedProofSocket {
-        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
-            Ok(0)
-        }
-    }
-
-    impl Write for TruncatedProofSocket {
-        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
-            Ok(buffer.len())
-        }
-
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    impl crate::ResidentStream for TruncatedProofSocket {
-        fn set_resident_read_timeout(&self, _timeout: Option<Duration>) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn set_resident_write_timeout(&self, _timeout: Option<Duration>) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn set_resident_nonblocking(&self, _nonblocking: bool) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn try_read_available(&mut self, _output: &mut [u8]) -> io::Result<usize> {
-            Ok(0)
-        }
-    }
-
-    let mut client = TruncatedProofSocket;
-    let error = authenticate(
-        &mut client,
-        &[0u8; crate::AUTH_TOKEN_BYTES],
-        Duration::from_millis(100),
-    )
-    .unwrap_err();
-    assert_eq!(error.code, "native_client_frame_read_failed");
-    assert!(!error.retryable_teardown);
+    assert!(error.request_may_have_arrived);
 }
 
 #[test]
@@ -327,10 +237,42 @@ fn response_eof_and_reset_are_never_retryable() {
         TestStream::eof(),
         TestStream::read_error(io::ErrorKind::ConnectionReset),
     ] {
-        let error = read_response(&mut client, &[0u8; FRAME_REQUEST_ID_BYTES]).unwrap_err();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let error =
+            read_response(&mut client, &[0u8; FRAME_REQUEST_ID_BYTES], deadline).unwrap_err();
         assert_eq!(error.code, "native_client_frame_read_failed");
         assert!(!error.retryable_teardown);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn committed_response_header_and_body_share_the_deadline() {
+    use std::os::unix::net::UnixStream;
+    use std::thread;
+
+    let (mut client, mut server) = UnixStream::pair().unwrap();
+    let request_id = [6u8; FRAME_REQUEST_ID_BYTES];
+    let body = b"{}";
+    let mut header = Vec::new();
+    header.extend_from_slice(RESPONSE_MAGIC);
+    header.extend_from_slice(&request_id);
+    header.extend_from_slice(&Sha256::digest(body));
+    header.extend_from_slice(&(body.len() as u32).to_be_bytes());
+
+    let budget = Duration::from_millis(100);
+    client.set_read_timeout(Some(budget)).unwrap();
+    let deadline = Instant::now() + budget;
+    let peer = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(65));
+        server.write_all(&header).unwrap();
+        thread::sleep(Duration::from_millis(65));
+        server.write_all(body).unwrap();
+    });
+    let error = read_committed_response(&mut client, &request_id, deadline).unwrap_err();
+    assert_eq!(error.code, "native_client_frame_read_failed");
+    assert!(!error.retryable_teardown);
+    peer.join().unwrap();
 }
 
 #[test]
@@ -349,4 +291,127 @@ fn partial_or_flush_request_write_is_never_retryable() {
         assert_eq!(error.code, "native_client_frame_write_failed");
         assert!(!error.retryable_teardown);
     }
+}
+
+/// An owner-only directory for one endpoint case.
+///
+/// The name stays short: a unix socket path has to fit `sun_path`, and the
+/// per-user temporary directory already spends most of that budget on macOS.
+#[cfg(unix)]
+fn endpoint_fixture() -> std::path::PathBuf {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    // `sun_path` holds 104 bytes on macOS, and the endpoints built on top of
+    // this directory add a separator and a name. `temp_dir` reads `TMPDIR`,
+    // which a caller may have pointed somewhere long; a directory no socket
+    // can be bound inside would fail these cases at `bind` rather than on what
+    // they are about, so fall back to a short base when it does not fit.
+    const BUDGET: usize = 90;
+
+    let mut nonce = [0u8; 8];
+    getrandom::fill(&mut nonce).unwrap();
+    let name = format!("cl-{}", hex::encode(nonce));
+    let mut base = std::env::temp_dir();
+    if base.as_os_str().len() + 1 + name.len() > BUDGET {
+        base = std::path::PathBuf::from("/tmp");
+    }
+    let path = base.join(name);
+    fs::create_dir(&path).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    path
+}
+
+/// An identity naming this process, which is running the expected runtime.
+#[cfg(unix)]
+fn own_identity(start_marker: &str) -> ExpectedProcessIdentity<'_> {
+    ExpectedProcessIdentity {
+        process_id: std::process::id(),
+        start_marker,
+        runtime: ExpectedRuntime::Package,
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_absent_unix_socket_is_a_connect_failure() {
+    let marker = crate::resident_state::process_start_marker(std::process::id()).unwrap();
+    let directory = endpoint_fixture();
+    let endpoint = directory.join("s");
+    let error = connect_unix_with_digest(
+        endpoint.to_str().unwrap(),
+        Duration::from_millis(250),
+        &own_identity(&marker),
+    )
+    .err();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(error.as_deref(), Some("native_client_connect_failed"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_unix_endpoint_replaced_by_a_regular_file_is_a_connect_failure() {
+    let marker = crate::resident_state::process_start_marker(std::process::id()).unwrap();
+    let directory = endpoint_fixture();
+    let endpoint = directory.join("s");
+    // What a resident leaves behind when its socket is swapped for a file: the
+    // path exists, so only the connect itself can refuse it.
+    std::fs::write(&endpoint, b"not a socket").unwrap();
+    let error = connect_unix_with_digest(
+        endpoint.to_str().unwrap(),
+        Duration::from_millis(250),
+        &own_identity(&marker),
+    )
+    .err();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(error.as_deref(), Some("native_client_connect_failed"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_unix_endpoint_longer_than_the_address_is_invalid() {
+    let marker = crate::resident_state::process_start_marker(std::process::id()).unwrap();
+    let directory = endpoint_fixture();
+    // `sun_path` holds 104 bytes on macOS and 108 on Linux; no state can name
+    // a socket this long, and the address must be refused before any syscall.
+    let endpoint = directory.join("s".repeat(256));
+    let error = connect_unix_with_digest(
+        endpoint.to_str().unwrap(),
+        Duration::from_millis(250),
+        &own_identity(&marker),
+    )
+    .err();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(error.as_deref(), Some("native_client_endpoint_invalid"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_resident_whose_start_marker_moved_is_refused_before_the_socket_is_touched() {
+    use std::os::unix::net::UnixListener;
+
+    let directory = endpoint_fixture();
+    let endpoint = directory.join("s");
+    let listener = UnixListener::bind(&endpoint).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let error = connect_unix_with_digest(
+        endpoint.to_str().unwrap(),
+        Duration::from_millis(250),
+        &ExpectedProcessIdentity {
+            process_id: std::process::id(),
+            start_marker: "stale-process-marker",
+            runtime: ExpectedRuntime::Package,
+        },
+    )
+    .err();
+    // A pid that was reused points at a live socket, so the refusal has to
+    // come before the connect, not from a failure to reach the peer.
+    let accepted = listener.accept().is_ok();
+    drop(listener);
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(
+        error.as_deref(),
+        Some("native_resident_process_identity_mismatch")
+    );
+    assert!(!accepted, "the client connected before owner validation");
 }

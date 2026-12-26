@@ -1,0 +1,188 @@
+{
+  "schemaVersion": "guard.browser-driver.v1",
+  "id": "browser.claude-browser-pane",
+  "name": "Claude desktop Browser pane",
+  "publisher": {
+    "name": "HOL Guard",
+    "url": "https://github.com/hashgraph-online/hol-guard",
+    "verified": true
+  },
+  "referenceUrls": [
+    "https://code.claude.com/docs/en/desktop"
+  ],
+  "match": {
+    "mcpServerNames": [
+      "claude_browser"
+    ],
+    "packages": [],
+    "toolNamespaces": [
+      "mcp__claude_browser__"
+    ],
+    "harnessTools": []
+  },
+  "profileMode": {
+    "default": "dedicated"
+  },
+  "tools": [
+    {
+      "name": "browser_batch",
+      "verb": "Evaluate",
+      "script": [
+        "actions"
+      ]
+    },
+    {
+      "name": "browser_repl",
+      "verb": "Evaluate",
+      "script": [
+        "code"
+      ]
+    },
+    {
+      "name": "computer",
+      "discriminator": "action",
+      "cases": {
+        "double_click": {
+          "verb": "Click"
+        },
+        "hover": {
+          "verb": "Click"
+        },
+        "left_click": {
+          "verb": "Click"
+        },
+        "left_click_drag": {
+          "verb": "Click"
+        },
+        "right_click": {
+          "verb": "Click"
+        },
+        "triple_click": {
+          "verb": "Click"
+        },
+        "key": {
+          "verb": "Key",
+          "text": [
+            "text"
+          ]
+        },
+        "type": {
+          "verb": "Type",
+          "text": [
+            "text"
+          ]
+        },
+        "screenshot": {
+          "verb": "Screenshot"
+        },
+        "zoom": {
+          "verb": "Screenshot"
+        },
+        "scroll": {
+          "verb": "Scroll"
+        },
+        "scroll_to": {
+          "verb": "Scroll"
+        },
+        "wait": {
+          "verb": "Read"
+        }
+      }
+    },
+    {
+      "name": "file_upload",
+      "verb": "Upload",
+      "file": [
+        "paths"
+      ]
+    },
+    {
+      "name": "find",
+      "verb": "Read"
+    },
+    {
+      "name": "form_input",
+      "verb": "Type",
+      "text": [
+        "value"
+      ]
+    },
+    {
+      "name": "get_page_text",
+      "verb": "Read"
+    },
+    {
+      "name": "javascript_tool",
+      "verb": "Evaluate",
+      "script": [
+        "text"
+      ]
+    },
+    {
+      "name": "navigate",
+      "verb": "Navigate",
+      "url": [
+        "url"
+      ]
+    },
+    {
+      "name": "preview_list",
+      "verb": "Other",
+      "otherReason": "Lists the project's development servers. It does not drive a page, and it keeps the review it has today."
+    },
+    {
+      "name": "preview_logs",
+      "verb": "Other",
+      "otherReason": "Reads what a development server printed. It does not read a page, and it keeps the review it has today."
+    },
+    {
+      "name": "preview_start",
+      "verb": "Other",
+      "otherReason": "Opens an address or starts a development server the project names. Starting a server runs a command, and no verb names that."
+    },
+    {
+      "name": "preview_stop",
+      "verb": "Other",
+      "otherReason": "Stops a development server. No verb names that."
+    },
+    {
+      "name": "read_console_messages",
+      "verb": "Read"
+    },
+    {
+      "name": "read_network_requests",
+      "verb": "Read"
+    },
+    {
+      "name": "read_page",
+      "verb": "Read"
+    },
+    {
+      "name": "resize_window",
+      "verb": "Emulate"
+    },
+    {
+      "name": "save_download",
+      "verb": "Download",
+      "file": [
+        "path"
+      ]
+    },
+    {
+      "name": "tabs_close",
+      "verb": "TabControl"
+    },
+    {
+      "name": "tabs_context",
+      "verb": "TabControl"
+    },
+    {
+      "name": "tabs_create",
+      "verb": "TabControl"
+    },
+    {
+      "name": "tabs_select",
+      "verb": "TabControl"
+    }
+  ]
+}

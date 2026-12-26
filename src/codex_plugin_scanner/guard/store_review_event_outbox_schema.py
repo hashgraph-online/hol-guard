@@ -149,6 +149,7 @@ def review_event_payload_json(
     event_type: str,
     occurred_at: str,
     continuation_result: Mapping[str, object] | None = None,
+    native_replay: bool = False,
 ) -> str:
     """Build the canonical immutable event payload from a complete request row."""
 
@@ -170,6 +171,8 @@ def review_event_payload_json(
     }
     if continuation_result is not None:
         payload["continuationResult"] = dict(continuation_result)
+    if event_type == "review.request.snapshot_requeued":
+        payload["nativeReplay"] = native_replay
     return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
@@ -325,10 +328,6 @@ def review_event_outbox_schema_statements() -> tuple[str, ...]:
           oauth_source, oauth_subject_hash, workspace_id, machine_id,
           machine_installation_id, binding_status, next_attempt_at, stream_sequence
         )
-        """,
-        """
-        create index if not exists idx_guard_review_outbox_request
-        on guard_review_outbox_events (local_request_id, request_sequence)
         """,
         """
         create index if not exists idx_guard_review_outbox_quarantine

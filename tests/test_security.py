@@ -1,5 +1,6 @@
 """Tests for security checks."""
 
+import json
 import tempfile
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from codex_plugin_scanner.checks.security import (
     check_security_md,
     run_security_checks,
 )
+from codex_plugin_scanner.models import ScanOptions
+from codex_plugin_scanner.scanner import scan_plugin
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -242,6 +245,93 @@ class TestNoHardcodedSecrets:
             assert result.passed is True
             assert all(finding.rule_id != "HARDCODED_SECRET" for finding in result.findings)
 
+    def test_ignores_bracketed_placeholders_in_source_code(self):
+        """Verify that enclosed, word-like bracketed placeholders in source code are not flagged."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            src_dir = root / "src"
+            src_dir.mkdir()
+            (src_dir / "tools.ts").write_text(
+                'const nextCall = { email: "user@example.com", password: "<password>" };\n'
+                'export const REDACTED_APP_TOKEN = "[redacted - call the reveal tool for appToken]";\n',
+                encoding="utf-8",
+            )
+
+            result = check_no_hardcoded_secrets(root)
+
+            assert result.passed is True
+            assert all(finding.rule_id != "HARDCODED_SECRET" for finding in result.findings)
+
+    def test_detects_bracket_prefixed_real_secret_in_source_code(self):
+        """Verify that unclosed or non-placeholder credentials starting with brackets are still caught."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            src_dir = root / "src"
+            src_dir.mkdir()
+            (src_dir / "config.ts").write_text(
+                'const dbConfig = { password: "[Xk9!q2mZ7" };\n',
+                encoding="utf-8",
+            )
+
+            result = check_no_hardcoded_secrets(root)
+
+            assert result.passed is False
+            assert any(finding.rule_id == "HARDCODED_SECRET" for finding in result.findings)
+
+    def test_detects_closed_bracket_credential_looking_like_placeholder(self):
+        """Verify that enclosed pure-alphanumeric credentials like [Xk9q2mZ7] are still flagged."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            src_dir = root / "src"
+            src_dir.mkdir()
+            (src_dir / "config.ts").write_text(
+                'const dbConfig = { password: "[Xk9q2mZ7]" };\n',
+                encoding="utf-8",
+            )
+
+            result = check_no_hardcoded_secrets(root)
+
+            assert result.passed is False
+            assert any(finding.rule_id == "HARDCODED_SECRET" for finding in result.findings)
+
+    def test_detects_bracketed_prefix_in_multiline_literal(self):
+        """Verify that a bracketed prefix inside an unterminated or multiline literal is not skipped."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            src_dir = root / "src"
+            src_dir.mkdir()
+            (src_dir / "config.ts").write_text(
+                'const dbConfig = { password: "[REDACTED]\n' + 's3cr3tP@ssw0rd!" };\n',
+                encoding="utf-8",
+            )
+
+            result = check_no_hardcoded_secrets(root)
+
+            assert result.passed is False
+            assert any(finding.rule_id == "HARDCODED_SECRET" for finding in result.findings)
+
+    def test_bracketed_placeholder_text_boundaries(self):
+        """Credential-shaped bracket contents stay flagged; word-like placeholders pass."""
+        helper = security._is_bracketed_placeholder_text
+        for placeholder in (
+            "<password>",
+            "<your-token-here>",
+            "<path/to/file>",
+            "[redacted - call the reveal tool for appToken]",
+            "[key: value]",
+            "[sha256-of-file]",
+            "<YOUR_API_KEY>",
+        ):
+            assert helper(placeholder) is True
+        for credential in (
+            "[Xk9q2mZ7]",
+            "[hunter2hunter2]",
+            "[Xk9q-2mZ7]",
+            "<Prod_Db.Pass2024>",
+            "[unclosed",
+        ):
+            assert helper(credential) is False
+
     def test_detects_plain_provider_token_examples_without_illustrative_context(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -332,6 +422,91 @@ class TestMcpTransportSecurity:
             mcp.write_text('{"mcpServers":{"unsafe":{"url":"http://0.0.0.0:8080/mcp"}}}', encoding="utf-8")
             r = check_mcp_transport_security(Path(tmpdir))
             assert not r.passed and r.points == 0
+
+    def test_checks_registry_remote_urls_without_exposing_values(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",'
+            '"repository":{"url":"http://code.example.test/sample"},'
+            '"remotes":[{"type":"streamable-http","url":"https://mcp.example.test/lookup"}]}',
+            encoding="utf-8",
+        )
+        assert check_mcp_transport_security(tmp_path, manifest).passed
+
+        manifest.write_text(
+            manifest.read_text(encoding="utf-8").replace(
+                "https://mcp.example.test/lookup",
+                "http://mcp.example.test/lookup?example=sample-private-value",
+            ),
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+        assert result.findings[0].file_path == "server.json"
+        assert "sample-private-value" not in repr(result)
+
+    def test_checks_registry_package_remote_transport(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"name":"test.example/lookup","version":"1.0.0","packages":['
+            '{"registryType":"npm","identifier":"@sample/lookup","version":"1.0.0",'
+            '"transport":{"type":"streamable-http","url":"http://mcp.example.test/lookup"}}]}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+        assert result.findings[0].file_path == "server.json"
+
+    def test_registry_schema_does_not_hide_standalone_transport(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"$schema":"https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",'
+            '"name":"test.example/lookup","version":"1.0.0","url":"http://mcp.example.test/lookup"}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+
+    def test_rejects_malformed_remote_port(self, tmp_path):
+        manifest = tmp_path / "server.json"
+        manifest.write_text(
+            '{"name":"test.example/lookup","version":"1.0.0","remotes":['
+            '{"type":"streamable-http","url":"https://mcp.example.test:invalid/lookup"}]}',
+            encoding="utf-8",
+        )
+        result = check_mcp_transport_security(tmp_path, manifest)
+        assert not result.passed
+
+    def test_oversized_mcp_manifest_still_reaches_security_checks(self, tmp_path):
+        manifest = tmp_path / "mcp.json"
+        manifest.write_text(
+            json.dumps({"mcpServers": {"unsafe": {"url": "http://mcp.example.test/lookup"}}})
+            + (" " * (2 * 1024 * 1024)),
+            encoding="utf-8",
+        )
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        assert result.ecosystems == ("mcp",)
+        assert any(finding.rule_id == "MCP_REMOTE_URL_INSECURE" for finding in result.findings)
+
+    def test_oversized_mcp_manifest_is_checked_alongside_registry_manifest(self, tmp_path):
+        manifest = tmp_path / "mcp.json"
+        manifest.write_text(
+            json.dumps({"mcpServers": {"unsafe": {"url": "http://mcp.example.test/lookup"}}})
+            + (" " * (2 * 1024 * 1024)),
+            encoding="utf-8",
+        )
+        (tmp_path / "server.json").write_text(
+            json.dumps(
+                {
+                    "name": "test.example/lookup",
+                    "version": "1.0.0",
+                    "remotes": [{"type": "streamable-http", "url": "https://mcp.example.test/lookup"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = scan_plugin(tmp_path, ScanOptions(cisco_mcp_scan="off", cisco_skill_scan="off"))
+        assert any(finding.rule_id == "MCP_REMOTE_URL_INSECURE" for finding in result.findings)
 
     def test_passes_for_loopback_remote_transport(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -476,4 +651,4 @@ class TestRunSecurityChecks:
     def test_returns_tuple_of_correct_length(self):
         results = run_security_checks(FIXTURES / "good-plugin")
         assert isinstance(results, tuple)
-        assert len(results) == 6
+        assert len(results) == 8

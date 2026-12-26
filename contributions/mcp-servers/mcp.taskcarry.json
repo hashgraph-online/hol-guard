@@ -1,0 +1,289 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.taskcarry",
+  "version": "1.0.0",
+  "name": "TaskCarry",
+  "description": "TaskCarry provides local project memory, shared files and task handoffs for AI agents. These defaults cover the tools in TaskCarry v0.3.4 when the taskcarry executable runs directly over stdio. Interpreter and package launcher wrappers are outside this entry. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.bryan123466",
+    "displayName": "TaskCarry contributors",
+    "url": "https://github.com/bryan123466"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#0D1117"
+  },
+  "homepage": "https://github.com/bryan123466/taskcarry",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "taskcarry"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-sqlite-write",
+    "workspace-file-write",
+    "external-shared-state-write",
+    "external-network-read",
+    "external-command-execution"
+  ],
+  "tools": [
+    {
+      "name": "taskcarry_adopt",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_agenda",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_artifact",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_checkpoint",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_codex",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_connect",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_context",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_cycle",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_discovery",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_discussion",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_discussion_update",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_doctor",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_endpoint",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_experience",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_experience_feedback",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_experience_note",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_experience_query",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_facts",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_fix",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_governance",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_identify",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_identity",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_issue",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_member_lookup",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_observe",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_onboarding",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_overview_publish",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_preserve",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_project_history",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_project_overview",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_reconcile",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_recovery",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_restore",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_run",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_schedule_plan",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_source_acquire",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_source_read",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_source_scan",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_source_share",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_source_share_set",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_status",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_submit",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_task",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_transfer",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_turn_read",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_update_assess",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_update_check",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_update_source",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_upgrade",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_workbench",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_binding",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_brief",
+      "state": "inherit"
+    },
+    {
+      "name": "taskcarry_worker_connect",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_disposition",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_exchange",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_handback",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_read",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_report",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_worker_submit_text",
+      "state": "review"
+    },
+    {
+      "name": "taskcarry_workspace",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/bryan123466/taskcarry/releases/tag/v0.3.4",
+    "https://github.com/bryan123466/taskcarry/blob/v0.3.4/taskcarry/mcp.py",
+    "https://github.com/bryan123466/taskcarry/blob/v0.3.4/taskcarry/worker_tools.py"
+  ],
+  "saferAlternatives": [
+    "Use taskcarry_status or taskcarry_worker_brief to check progress before updating a task or submitting work.",
+    "Use taskcarry_source_read to inspect an authorized source. Keep taskcarry_worker_read on review because it records a receipt.",
+    "Check the target workspace, file revision and intended recipients before approving a handoff, share or Git transfer."
+  ]
+}

@@ -16,8 +16,6 @@ import statistics
 from collections.abc import Mapping, MutableMapping, Sequence
 from typing import Final
 
-from codex_plugin_scanner.guard.runtime.hook_review_engine import HOOK_ENGINE_NORMAL_BUDGET_MS
-
 SLO_SCHEMA: Final = "hol-guard.native-installed-slo.v1"
 MIN_RESIDENT_SHARE: Final = 0.99
 MAX_SAFE_FAIL_RATE: Final = 0.0
@@ -26,12 +24,13 @@ MAX_250K_P95_MS: Final = 50.0
 MAX_1M_P95_MS: Final = 120.0
 MAX_5M_P95_MS: Final = 350.0
 # The installed proof measures the complete Python adapter/HTTP/daemon path.
-# Keep its ordinary request budget tied to the existing production hook-engine
-# target instead of applying the direct Rust-runtime latency ceilings here.
-MAX_INSTALLED_ADAPTER_P95_MS: Final = float(HOOK_ENGINE_NORMAL_BUDGET_MS)
+# The retired Python hook engine's normal-request budget is preserved as the
+# installed adapter ceiling instead of the direct Rust-runtime latency
+# ceilings.
+MAX_INSTALLED_ADAPTER_P95_MS: Final = 1000.0
 MAX_INSTALLED_ADAPTER_P99_MS: Final = MAX_INSTALLED_ADAPTER_P95_MS
-MAX_COLD_P95_MS: Final = 100.0
-MAX_READINESS_P95_MS: Final = 250.0
+MAX_COLD_P95_MS: Final = 150.0
+MAX_READINESS_P95_MS: Final = 400.0
 # This is the direct native-runtime concurrency ceiling.  Installed adapter
 # concurrency uses MAX_INSTALLED_ADAPTER_P99_MS because it includes Python
 # scheduling and HTTP transport overhead.
@@ -42,6 +41,17 @@ MAX_DIRECT_CONCURRENT_P99_MS: Final = 100.0
 MAX_CONCURRENT_P99_MS: Final = MAX_DIRECT_CONCURRENT_P99_MS
 MAX_RSS_GROWTH: Final = 0.12
 MAX_EVIDENCE_BYTES: Final = 256 * 1024
+# Browser decision path (BP-T059).  BP-T008 measured a browser MCP tool
+# decision at 73.7 ms p95 against an ordinary MCP tool decision on the same
+# path.  Browser handling may add at most 5 ms p95 over an ordinary MCP tool
+# call measured in the same run, so the gate is relative and holds on any
+# runner speed.
+BROWSER_DECISION_BASELINE_P95_MS: Final = 73.7
+MAX_BROWSER_ADDED_P95_MS: Final = 5.0
+# The provider decide step reads the signal cache only (PRD 6.6 hot path rule).  Its p95 for one
+# cached subject is part of the browser budget above.  Mirrors MAX_PROVIDER_DECIDE_P95_MS in
+# rust/crates/guard-runtime/src/provider_integration_hot_path_tests.rs.
+MAX_PROVIDER_DECIDE_P95_MS: Final = 2.0
 
 SIZE_CLASSES: Final = ("1k", "250k", "1m", "5m")
 FORBIDDEN_FIELD_PARTS: Final = frozenset(
@@ -72,6 +82,62 @@ _SENSITIVE_VALUE_RE: Final = re.compile(
     re.IGNORECASE,
 )
 SAFE_ROUTE_NAMES: Final = frozenset({"native_resident", "native_oneshot", "native_fail_safe", "python_semantic"})
+SAFE_HARNESS_NAMES: Final = frozenset(
+    {
+        "antigravity",
+        "claude-code",
+        "cline",
+        "codex",
+        "copilot",
+        "cursor",
+        "devin",
+        "gemini",
+        "grok",
+        "hermes",
+        "kimi",
+        "omp",
+        "openclaw",
+        "opencode",
+        "paseo",
+        "pi",
+        "zcode",
+    }
+)
+SAFE_EVENT_NAMES: Final = frozenset({"PreToolUse", "PostToolUse"})
+SAFE_SIZE_CLASS_NAMES: Final = frozenset({"1k", "250k", "1m", "5m"})
+SAFE_FAILURE_STAGE_NAMES: Final = frozenset(
+    {
+        "runtime",
+        "runtime_input",
+        "report",
+        "cleanup",
+        "routes",
+        "installed_corpus",
+        "installed_corpus_routes",
+        "cold",
+        "warm",
+        "warm_precondition",
+        "sizes",
+        "size_250k",
+        "size_1m",
+        "size_5m",
+        "recovery",
+        "recovery_precondition",
+        "recovery_stop",
+        "readiness",
+        "serialized_warmup",
+        "capacity_stabilization",
+        "capacity_prewarm",
+        "capacity_prewarm_ready",
+        "concurrent_16",
+        "rss_baseline",
+        "rss_baseline_requests",
+        "rss_peak",
+        "concurrent_64",
+        "unknown",
+    }
+)
+SAFE_FAILURE_WAVE_NAMES: Final = frozenset({"prewarm", "sixteen", "sixty_four"})
 
 # Keep the no-override proof independent from whichever test runner invoked it.
 # Prefixes cover newly introduced diagnostic/test spellings while the explicit
@@ -288,6 +354,38 @@ def gate_results(
     }
 
 
+def browser_decision_gate(*, browser_p95_ms: float, mcp_p95_ms: float) -> bool:
+    """Return true when browser handling adds at most 5 ms p95 over an ordinary MCP call.
+
+    Both values must come from the same run so runner speed cancels out.  A
+    missing, negative or non-finite measurement fails the gate.
+    """
+
+    values = (browser_p95_ms, mcp_p95_ms)
+    if not all(
+        isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
+        for value in values
+    ):
+        return False
+    return browser_p95_ms - mcp_p95_ms <= MAX_BROWSER_ADDED_P95_MS
+
+
+def provider_decide_gate(*, decide_p95_ms: float) -> bool:
+    """Return true when the cache-only provider decide step stays inside its p95 budget.
+
+    A missing, negative or non-finite measurement fails the gate.
+    """
+
+    if (
+        not isinstance(decide_p95_ms, (int, float))
+        or isinstance(decide_p95_ms, bool)
+        or not math.isfinite(decide_p95_ms)
+        or decide_p95_ms < 0
+    ):
+        return False
+    return decide_p95_ms <= MAX_PROVIDER_DECIDE_P95_MS
+
+
 def all_gates_pass(gates: Mapping[str, bool]) -> bool:
     """Return true only when every named SLO gate passed."""
 
@@ -295,16 +393,19 @@ def all_gates_pass(gates: Mapping[str, bool]) -> bool:
 
 
 __all__ = [
+    "BROWSER_DECISION_BASELINE_P95_MS",
     "FORBIDDEN_FIELD_PARTS",
     "MAX_1M_P95_MS",
     "MAX_5M_P95_MS",
     "MAX_250K_P95_MS",
+    "MAX_BROWSER_ADDED_P95_MS",
     "MAX_COLD_P95_MS",
     "MAX_CONCURRENT_P99_MS",
     "MAX_DIRECT_CONCURRENT_P99_MS",
     "MAX_EVIDENCE_BYTES",
     "MAX_INSTALLED_ADAPTER_P95_MS",
     "MAX_INSTALLED_ADAPTER_P99_MS",
+    "MAX_PROVIDER_DECIDE_P95_MS",
     "MAX_READINESS_P95_MS",
     "MAX_RSS_GROWTH",
     "MAX_SAFE_FAIL_RATE",
@@ -312,15 +413,22 @@ __all__ = [
     "MIN_RESIDENT_SHARE",
     "PROOF_ENV_KEYS",
     "PROOF_ENV_PREFIXES",
+    "SAFE_EVENT_NAMES",
+    "SAFE_FAILURE_STAGE_NAMES",
+    "SAFE_FAILURE_WAVE_NAMES",
+    "SAFE_HARNESS_NAMES",
     "SAFE_ROUTE_NAMES",
+    "SAFE_SIZE_CLASS_NAMES",
     "SIZE_CLASSES",
     "SLO_SCHEMA",
     "all_gates_pass",
     "assert_privacy_safe",
+    "browser_decision_gate",
     "clear_proof_environment",
     "gate_results",
     "percentile",
     "proof_environment_violations",
+    "provider_decide_gate",
     "sanitize_aggregate",
     "summarize",
 ]

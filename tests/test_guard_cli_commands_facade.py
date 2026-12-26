@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import importlib
 import subprocess
 import sys
 from pathlib import Path
 
 from codex_plugin_scanner.guard.cli import commands as guard_commands_module
+from tests.guard_cli_facade_isolation import _support_overrides
 
 
 def test_commands_facade_exports_legacy_symbols() -> None:
@@ -16,7 +16,6 @@ def test_commands_facade_exports_legacy_symbols() -> None:
         "_build_guard_device_connect_payload",
         "_finalize_guard_connect_payload",
         "_headless_approval_resolver",
-        "_native_hook_reason",
         "_resolve_guard_workspace",
         "_runtime_detector_perf_payload",
     ):
@@ -55,56 +54,6 @@ def test_commands_facade_wrapped_helpers_report_facade_module() -> None:
     assert guard_commands_module._headless_approval_resolver.__module__ == guard_commands_module.__name__
 
 
-def test_commands_facade_restores_propagated_overrides(monkeypatch) -> None:
-    from codex_plugin_scanner.guard.cli import commands_hook_generic as generic_commands
-
-    original = generic_commands.schedule_guard_daemon_ensure
-
-    def replacement(_guard_home):
-        return "http://127.0.0.1:4455"
-
-    monkeypatch.setattr(guard_commands_module, "schedule_guard_daemon_ensure", replacement)
-
-    with guard_commands_module._support_overrides():
-        assert generic_commands.schedule_guard_daemon_ensure is replacement
-
-    assert generic_commands.schedule_guard_daemon_ensure is original
-
-
-def test_commands_facade_restores_late_loaded_compatibility_overrides(monkeypatch) -> None:
-    from codex_plugin_scanner.guard.cli import commands_support as support
-
-    original = support.queue_blocked_approvals
-
-    def replacement(*_args, **_kwargs):
-        return []
-
-    monkeypatch.setattr(guard_commands_module, "queue_blocked_approvals", replacement)
-    module_name = f"{guard_commands_module.__package__}.commands_hook_generic"
-    package = sys.modules[guard_commands_module.__package__]
-    attribute_name = "commands_hook_generic"
-    previous_module = sys.modules.pop(module_name, None)
-    had_package_attribute = hasattr(package, attribute_name)
-    previous_package_attribute = getattr(package, attribute_name, None)
-    if had_package_attribute:
-        delattr(package, attribute_name)
-
-    try:
-        with guard_commands_module._support_overrides():
-            late_module = importlib.import_module(module_name)
-            assert late_module.queue_blocked_approvals is replacement
-
-        assert late_module.queue_blocked_approvals is original
-    finally:
-        sys.modules.pop(module_name, None)
-        if previous_module is not None:
-            sys.modules[module_name] = previous_module
-        if hasattr(package, attribute_name):
-            delattr(package, attribute_name)
-        if had_package_attribute:
-            setattr(package, attribute_name, previous_package_attribute)
-
-
 def test_commands_facade_restores_overrides_captured_by_modules_imported_inside_window(monkeypatch) -> None:
     import sys
     from types import ModuleType
@@ -123,8 +72,54 @@ def test_commands_facade_restores_overrides_captured_by_modules_imported_inside_
     probe = ModuleType(probe_name)
     monkeypatch.setitem(sys.modules, probe_name, probe)
 
-    with guard_commands_module._support_overrides():
+    with _support_overrides():
         probe.queue_blocked_approvals = shared_commands.queue_blocked_approvals
         assert probe.queue_blocked_approvals is replacement
 
     assert probe.queue_blocked_approvals is real_queue
+
+
+def test_clean_process_dispatch_does_not_rebind_command_modules() -> None:
+    repository_root = Path(__file__).resolve().parents[1]
+    probe = """
+import argparse
+import pathlib
+import sys
+
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "src"))
+from codex_plugin_scanner.guard.cli import commands, commands_support
+
+def unexpected(*_args, **_kwargs):
+    raise AssertionError("dispatch rebuilt the command module exports")
+
+args = argparse.Namespace()
+commands_support._build_export_map = unexpected
+commands_support._sync_namespace = unexpected
+commands_support.run_guard_command = lambda actual, **_kwargs: 47 if actual is args else 48
+assert commands.run_guard_command(args) == 47
+"""
+    result = subprocess.run(
+        [sys.executable, "-I", "-c", probe, str(repository_root)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_lazy_synced_helper_scopes_test_overrides(monkeypatch) -> None:
+    from codex_plugin_scanner.guard.cli import commands_support as support
+    from codex_plugin_scanner.guard.cli import commands_support_runtime_resolution as owner
+
+    marker = object()
+    original = owner.schedule_guard_daemon_ensure
+
+    def probe():
+        return owner.schedule_guard_daemon_ensure
+
+    monkeypatch.setattr(owner, "_run_hermes_mcp_proxy", probe)
+    monkeypatch.setattr(support, "_run_hermes_mcp_proxy", probe)
+    monkeypatch.setattr(guard_commands_module, "schedule_guard_daemon_ensure", marker)
+
+    assert guard_commands_module._run_hermes_mcp_proxy() is marker
+    assert owner.schedule_guard_daemon_ensure is original

@@ -1,0 +1,4 @@
+{
+  "_comment": "Coverage gaps of shipped browser driver profiles that the benign gate cannot close yet: the driver stand-in serves only the recorded tool list, so a tool or verb outside it has no row. test_browser_driver_gate_coverage fails on a gap missing from this file and on an entry that is no longer a gap.",
+  "profiles": {}
+}

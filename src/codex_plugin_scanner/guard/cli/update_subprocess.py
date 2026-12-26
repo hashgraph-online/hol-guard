@@ -26,7 +26,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import BinaryIO
 
-from ..mdm.network import platform_system_proxies
+from ..mdm.network import ManagedNetworkError, available_system_proxies, resolved_network_policy
 from ..redaction import redact_sensitive_text
 from ..shims import _trusted_python_flags
 from ..update_staging import note_update_activity, reject_linked_path_components
@@ -36,6 +36,7 @@ from ..windows_paths import (
     trusted_windows_system_executable,
     trusted_windows_user_profile,
 )
+from .update_uv_layout import custom_uv_tool_layout, uv_user_bin_dir
 
 _DEFAULT_INDEX_URL = "https://pypi.org/simple"
 _PIP_NO_CACHE_ARG = "--no-cache-dir"
@@ -305,6 +306,21 @@ class _FilesystemSnapshot:
     size: int
     sha256: str | None
     prefix: bytes | None
+
+
+class _WindowsByHandleFileInformation(ctypes.Structure):
+    _fields_ = [
+        ("dwFileAttributes", wintypes.DWORD),
+        ("ftCreationTime", wintypes.FILETIME),
+        ("ftLastAccessTime", wintypes.FILETIME),
+        ("ftLastWriteTime", wintypes.FILETIME),
+        ("dwVolumeSerialNumber", wintypes.DWORD),
+        ("nFileSizeHigh", wintypes.DWORD),
+        ("nFileSizeLow", wintypes.DWORD),
+        ("nNumberOfLinks", wintypes.DWORD),
+        ("nFileIndexHigh", wintypes.DWORD),
+        ("nFileIndexLow", wintypes.DWORD),
+    ]
 
 
 class _WindowsJobObjectBasicLimitInformation(ctypes.Structure):
@@ -873,20 +889,6 @@ def _inspect_windows_filesystem_path(path: Path, *, kind: str) -> _FilesystemSna
         raise OSError("windows_handle_api_unavailable")
     kernel32 = win_dll("kernel32", use_last_error=True)
 
-    class _ByHandleFileInformation(ctypes.Structure):
-        _fields_ = [
-            ("dwFileAttributes", wintypes.DWORD),
-            ("ftCreationTime", wintypes.FILETIME),
-            ("ftLastAccessTime", wintypes.FILETIME),
-            ("ftLastWriteTime", wintypes.FILETIME),
-            ("dwVolumeSerialNumber", wintypes.DWORD),
-            ("nFileSizeHigh", wintypes.DWORD),
-            ("nFileSizeLow", wintypes.DWORD),
-            ("nNumberOfLinks", wintypes.DWORD),
-            ("nFileIndexHigh", wintypes.DWORD),
-            ("nFileIndexLow", wintypes.DWORD),
-        ]
-
     class _FileId128(ctypes.Structure):
         _fields_ = [("Identifier", ctypes.c_ubyte * 16)]
 
@@ -908,7 +910,7 @@ def _inspect_windows_filesystem_path(path: Path, *, kind: str) -> _FilesystemSna
     ]
     create_file.restype = wintypes.HANDLE
     get_information = kernel32.GetFileInformationByHandle
-    get_information.argtypes = [wintypes.HANDLE, ctypes.POINTER(_ByHandleFileInformation)]
+    get_information.argtypes = [wintypes.HANDLE, ctypes.POINTER(_WindowsByHandleFileInformation)]
     get_information.restype = wintypes.BOOL
     get_extended_information = kernel32.GetFileInformationByHandleEx
     get_extended_information.argtypes = [
@@ -951,7 +953,7 @@ def _inspect_windows_filesystem_path(path: Path, *, kind: str) -> _FilesystemSna
     if handle in {None, invalid_handle}:
         raise OSError("trusted Windows path could not be opened")
     try:
-        information = _ByHandleFileInformation()
+        information = _WindowsByHandleFileInformation()
         if not get_information(handle, ctypes.byref(information)):
             raise OSError("trusted Windows path identity is unavailable")
         attributes = int(information.dwFileAttributes)
@@ -1189,8 +1191,9 @@ def _trusted_runtime_search_path(*, installer_kind: str) -> str:
 
     allowed: list[Path] = []
     if installer_kind in {"pipx", "uv"}:
-        _manager_home, manager_bin = _manager_home_from_prefix(installer_kind)
-        allowed.append(manager_bin)
+        manager_bin = _manager_executable_dir(installer_kind)
+        if manager_bin is not None:
+            allowed.append(manager_bin)
     if os.name != "nt":
         for raw_entry in os.defpath.split(os.pathsep):
             if raw_entry:
@@ -1299,7 +1302,12 @@ def _trusted_environment(
         environment["HTTP_PROXY"] = proxy_url.strip()
         environment["HTTPS_PROXY"] = proxy_url.strip()
     elif proxy_mode == "system":
-        for scheme, value in platform_system_proxies().items():
+        _network_policy, managed = resolved_network_policy(None)
+        try:
+            system_proxies = available_system_proxies(managed=managed)
+        except ManagedNetworkError as error:
+            raise UpdateSubprocessError("update_source_invalid") from error
+        for scheme, value in system_proxies.items():
             environment[f"{scheme.upper()}_PROXY"] = value
     elif proxy_mode != "none":
         raise UpdateSubprocessError("update_source_invalid")
@@ -1395,6 +1403,27 @@ def _trusted_pipx_shared_import_identity(
 
 
 def _manager_home_from_prefix(installer_kind: str) -> tuple[Path, Path]:
+    try:
+        return _standard_manager_home_from_prefix(installer_kind)
+    except UpdateSubprocessError:
+        if installer_kind == "uv":
+            # A uv tool directory moved with UV_TOOL_DIR has no fixed name to recognize.
+            layout = custom_uv_tool_layout(Path(sys.prefix).expanduser().resolve())
+            if layout is not None:
+                return layout
+        raise
+
+
+def _manager_executable_dir(installer_kind: str) -> Path | None:
+    try:
+        return _standard_manager_home_from_prefix(installer_kind)[1]
+    except UpdateSubprocessError:
+        _manager_home_from_prefix(installer_kind)
+        # A custom launcher directory comes from the environment, so it is never searched for uv itself.
+        return uv_user_bin_dir()
+
+
+def _standard_manager_home_from_prefix(installer_kind: str) -> tuple[Path, Path]:
     prefix = Path(sys.prefix).expanduser().resolve()
     marker = "venvs" if installer_kind == "pipx" else "tools"
     marker_index = next(
@@ -1433,9 +1462,7 @@ def _manager_home_from_prefix(installer_kind: str) -> tuple[Path, Path]:
         return manager_home, user_home / ".local" / "bin"
     if os.name != "nt" and _manager_path_matches(marker_root, Path("/opt/pipx/venvs")):
         return manager_home, Path("/usr/local/bin")
-    manager_root_matches = any(
-        _manager_component_matches(local_root, expected_name) for expected_name in ("pipx", "uv")
-    )
+    manager_root_matches = _manager_component_matches(local_root, installer_kind)
     if manager_root_matches and _manager_component_matches(local_root.parent, "share"):
         bin_dir = local_root.parent.parent / "bin"
     elif manager_root_matches:
@@ -1534,11 +1561,13 @@ def _pipx_execution_command(executable: str, args: list[str], *, python: str, in
             command.extend(["--python", python])
         command.extend(rest)
         return command
-    if len(args) >= 5 and args[:3] == ["runpip", "hol-guard", "install"]:
+    if len(args) >= 4 and args[:3] == ["runpip", "hol-guard", "install"]:
         install_args = args[3:]
         target = install_args[-1]
         flags = install_args[:-1]
         allowed_flags = (
+            [],
+            ["--force-reinstall", "--no-deps"],
             ["--force-reinstall"],
             ["--upgrade", "--force-reinstall"],
             ["--upgrade", "--force-reinstall", "--pre"],

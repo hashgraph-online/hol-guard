@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from .ecosystems.deepseek_harness import bundle_patches
 from .ecosystems.types import NormalizedPackage
 from .path_support import is_safe_relative_path
 
@@ -300,7 +301,16 @@ def _exports_apply(source: str) -> bool:
 
 
 def validate_dsh_package(package: NormalizedPackage) -> DshValidation:
-    """Validate shared DSH metadata, bundle assets, and Cordis runtime surface."""
+    """Validate the complete DSH package through the verified native runtime."""
+
+    from .deepseek_harness_native import native_validation
+
+    projected = native_validation(package)
+    return _validate_dsh_package_compat(package) if projected is None else DshValidation(*projected)
+
+
+def _validate_dsh_package_compat(package: NormalizedPackage) -> DshValidation:
+    """Compatibility oracle for older/no-runtime wheels and oversized inputs."""
 
     manifest = package.raw_manifest
     name = manifest.get("name")
@@ -317,15 +327,16 @@ def validate_dsh_package(package: NormalizedPackage) -> DshValidation:
     mode = _declared_bundle_mode(bundle) if isinstance(bundle, dict) else None
     bundle_ok = isinstance(bundle, dict) and bool(bundle) and mode is not None
     raw_patch = bundle.get("patch") if isinstance(bundle, dict) else None
-    patch = raw_patch.strip() if isinstance(raw_patch, str) else None
-    patch_target = package.root_path / patch if patch else None
-    patch_ok = False
-    if patch is not None and patch_target is not None:
-        patch_ok = (
+    patches = bundle_patches(raw_patch)
+    try:
+        patch_ok = bool(patches) and all(
             is_safe_relative_path(package.root_path, patch, require_exists=True)
-            and patch_target.is_file()
-            and not patch_target.is_symlink()
+            and (package.root_path / patch).is_file()
+            and not (package.root_path / patch).is_symlink()
+            for patch in patches
         )
+    except (OSError, ValueError):
+        patch_ok = False
 
     runtime_path = _runtime_path(manifest)
     runtime_required = mode != "patch" or _declares_runtime_entry(manifest)

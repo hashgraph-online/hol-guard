@@ -1,0 +1,63 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.voxai-mcp",
+  "version": "1.0.0",
+  "name": "VoxAI MCP",
+  "description": "Reviews voxai-mcp, the macOS companion server for the VoxAI meeting app. It reads transcripts the app recorded, pushes live notes, writes summaries and titles back, and speaks through the Mac. Reads and live-session tools keep Guard's usual handling; replacing saved meeting data, changing voice settings and installing the optional voice component pause for review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.ethan-ys",
+    "displayName": "Ethan-YS",
+    "url": "https://github.com/Ethan-YS/voxai-mcp"
+  },
+  "icon": { "kind": "react-icon", "name": "HiMiniCube", "background": "#0F172A" },
+  "homepage": "https://voxai.ethanflow.com",
+  "license": "LicenseRef-Proprietary",
+  "launch": {
+    "kind": "direct-command",
+    "command": "voxai-mcp"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-file-write",
+    "local-content-overwrite",
+    "local-audio-output",
+    "package-or-source-installation",
+    "external-network-read",
+    "external-model-request"
+  ],
+  "tools": [
+    { "name": "list_meetings", "state": "inherit" },
+    { "name": "get_meeting", "state": "inherit" },
+    { "name": "search_meetings", "state": "inherit" },
+    { "name": "get_live_transcript", "state": "inherit" },
+    { "name": "wait_live_transcript", "state": "inherit" },
+    { "name": "start_listening", "state": "inherit" },
+    { "name": "stop_listening", "state": "inherit" },
+    { "name": "push_advice", "state": "inherit" },
+    { "name": "set_meeting_summary", "state": "review" },
+    { "name": "rename_meeting", "state": "review" },
+    { "name": "speak", "state": "inherit" },
+    { "name": "stop_speaking", "state": "inherit" },
+    { "name": "list_voices", "state": "inherit" },
+    { "name": "update_voice_config", "state": "review" },
+    { "name": "install_voice_component", "state": "review" },
+    { "name": "get_dialog_input", "state": "inherit" },
+    { "name": "post_dialog_reply", "state": "inherit" },
+    { "name": "leave_dialog", "state": "inherit" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/Ethan-YS/voxai-mcp",
+    "https://github.com/Ethan-YS/voxai-mcp/blob/main/Sources/voxai-mcp/Tools.swift",
+    "https://github.com/Ethan-YS/voxai-mcp/blob/main/Sources/voxai-mcp/VoiceComponent.swift",
+    "https://apps.apple.com/app/id6766570591"
+  ],
+  "saferAlternatives": [
+    "The server records nothing itself: it reads what the VoxAI app already transcribed from the app's local container, and only works on macOS with the app installed.",
+    "Leave the Chinese voice engine on system or local. The azure engine sends the text to be spoken to Microsoft's TTS service, and works only with a key entered in VoxAI's Settings.",
+    "install_voice_component is optional: it downloads a ~190 MB signed component, refuses it on a SHA-256 mismatch, then fetches a ~2 GB model from Hugging Face. The system voice works without it.",
+    "Keep set_meeting_summary and rename_meeting on Review: each replaces the summary or title the app already stores for that meeting."
+  ]
+}

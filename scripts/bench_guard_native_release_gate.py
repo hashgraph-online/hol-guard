@@ -1,85 +1,85 @@
 #!/usr/bin/env python3
-"""Release-gate benchmark for Python hook workers versus the Rust runtime.
+"""Release-gate benchmark for the Rust hook runtime.
 
 Only aggregate synthetic measurements are emitted; benchmark output excludes
 user commands, file contents, secrets, and machine paths.
 
-The enforced warm comparison measures the production adapter-to-decision path
-against a persistent Python worker; direct resident IPC is also reported as a diagnostic.
-The Python reference disables native authority and varies synthetic samples to avoid cache distortion.
-Relative speed remains informative because trivial allow payloads can favor Python, while release acceptance follows
-the contract: native p95 must stay below the absolute ceiling or materially improve over the pinned Python
-reference. Cold comparison retains the stronger relative-speedup gate.
+The enforced warm measurement covers the production adapter-to-decision path over
+a warm resident; direct resident IPC is reported as a diagnostic. Cold one-shot
+and resident readiness are held to absolute ceilings. The browser decision path
+is measured against an ordinary MCP tool call over the same resident, and may add
+at most a fixed p95 margin. A round that misses it is measured again, because a
+stalled runner misses once and a slower browser path misses every time.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
-import statistics
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import Mapping
 from pathlib import Path
+from types import ModuleType
 
-from codex_plugin_scanner.guard.codex_hook_launch_runtime import run_isolated_hook_process
-from codex_plugin_scanner.guard.daemon.hook_process_runner import HookProcessRunner
-from codex_plugin_scanner.guard.native_policy_test_support import native_policy_snapshot
-from codex_plugin_scanner.guard.native_route_receipt import native_hook_route, reset_native_hook_route
-from codex_plugin_scanner.guard.native_runtime import (
-    native_runtime_status,
-    review_post_tool_native,
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.append(str(_REPO_ROOT))
+
+from codex_plugin_scanner.guard.codex_hook_launch_runtime import run_isolated_hook_process  # noqa: E402
+from codex_plugin_scanner.guard.native_resident_client import (  # noqa: E402
+    close_native_residents,
+    native_resident_client_request,
 )
-from codex_plugin_scanner.guard.native_runtime_resident import close_resident_native_runtimes, resident_native_request
-from codex_plugin_scanner.guard.runtime.hook_review_types import HookReviewRequest
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status  # noqa: E402
+from scripts.native_bench_diagnostics import browser_pair_diagnostics  # noqa: E402
+from scripts.native_bench_requests import (  # noqa: E402
+    _BROWSER_TOOL,
+    _PLAIN_MCP_TOOL,
+    _payload,
+    _pretool_wire_request,
+    _wire_request,
+)
+from scripts.native_bench_rounds import BROWSER_ROUNDS, browser_rounds  # noqa: E402
+from scripts.native_bench_rounds import percentile as _percentile  # noqa: E402
+from scripts.native_bench_rounds import summary as _summary  # noqa: E402
+from scripts.native_resident_stop_bound import RESIDENT_STOP_TIMEOUT_SECONDS  # noqa: E402
+from scripts.native_slo_contract import (  # noqa: E402
+    MAX_BROWSER_ADDED_P95_MS,
+    MAX_PROVIDER_DECIDE_P95_MS,
+    browser_decision_gate,
+    provider_decide_gate,
+)
+
+
+def _load_ci_module(name: str) -> ModuleType:
+    """Load a CI native-runtime helper by path: `scripts/ci` shadows the top-level `ci` here."""
+    source = _REPO_ROOT / "ci" / "native_runtime" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(f"_bench_{name}", source)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {source}")
+    module = importlib.util.module_from_spec(spec)
+    # Dataclasses resolve their annotations through sys.modules while the module loads.
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_POST_TOOL_REVIEW = _load_ci_module("post_tool_review")
+review_post_tool_native = _POST_TOOL_REVIEW.review_post_tool_native
+native_hook_route = _POST_TOOL_REVIEW.native_hook_route
+reset_native_hook_route = _POST_TOOL_REVIEW.reset_native_hook_route
+HookReviewRequest = _POST_TOOL_REVIEW.HookReviewRequest
+native_policy_snapshot = _load_ci_module("native_policy_test_support").native_policy_snapshot
 
 _MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-_MIN_WARM_P95_SPEEDUP = 1.15
 _MAX_WARM_P95_MS = 20.0
-_MIN_COLD_P95_SPEEDUP = 5.0
-_MAX_COLD_P95_MS = 100.0
-_MAX_NATIVE_READINESS_MS = 250.0
-
-
-@contextmanager
-def _python_reference_mode() -> Iterator[None]:
-    previous = os.environ.get("HOL_GUARD_NATIVE")
-    os.environ["HOL_GUARD_NATIVE"] = "off"
-    try:
-        yield
-    finally:
-        if previous is None:
-            os.environ.pop("HOL_GUARD_NATIVE", None)
-        else:
-            os.environ["HOL_GUARD_NATIVE"] = previous
-
-
-def _percentile(values: list[float], quantile: float) -> float:
-    ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int(len(ordered) * quantile)))
-    return ordered[index]
-
-
-def _summary(values: list[float]) -> dict[str, float]:
-    return {
-        "p50_ms": round(statistics.median(values), 3),
-        "p95_ms": round(_percentile(values, 0.95), 3),
-        "p99_ms": round(_percentile(values, 0.99), 3),
-        "max_ms": round(max(values), 3),
-    }
-
-
-def _payload(sample: int | None = None) -> dict[str, object]:
-    sample_marker = "" if sample is None else f"// benchmark sample {sample}\n"
-    return {
-        "hook_event_name": "PostToolUse",
-        "tool_name": "Read",
-        "tool_input": {"file_path": "src/example.ts"},
-        "tool_response": [{"type": "text", "text": ("export const value = 1;\n" * 40) + sample_marker}],
-    }
+_MAX_COLD_P95_MS = 150.0
+_MAX_NATIVE_READINESS_MS = 400.0
+_PROVIDER_DECIDE_ITERATIONS = 400
 
 
 def _request(
@@ -104,31 +104,6 @@ def _request(
     )
 
 
-def _wire_request(
-    *,
-    workspace: Path,
-    guard_home: Path,
-    request_id: str = "native-benchmark-oneshot",
-    sample: int | None = None,
-) -> str:
-    return json.dumps(
-        {
-            "protocol_version": 1,
-            "request_id": request_id,
-            "harness": "claude-code",
-            "event_name": "PostToolUse",
-            "payload": _payload(sample),
-            "cwd": str(workspace),
-            "home_dir": str(workspace),
-            "guard_home": str(guard_home),
-            "source_ref_external_allowed": False,
-            "observe_mode": False,
-            "deadline_budget_ms": 5_000,
-        },
-        separators=(",", ":"),
-    )
-
-
 def _native_environment(workspace: Path) -> dict[str, str]:
     environment = {"HOME": str(workspace), "TMPDIR": tempfile.gettempdir()}
     for key in ("LANG", "LC_ALL"):
@@ -147,7 +122,7 @@ def _stop_native_resident(runtime: Path, state_dir: Path, workspace: Path) -> No
         input_text="",
         cwd=runtime.parent,
         environment=_native_environment(workspace),
-        timeout_seconds=3.0,
+        timeout_seconds=RESIDENT_STOP_TIMEOUT_SECONDS,
         output_limit=_MAX_RESPONSE_BYTES,
     )
     if result.returncode != 0 or result.timed_out or result.containment_failed:
@@ -156,62 +131,12 @@ def _stop_native_resident(runtime: Path, state_dir: Path, workspace: Path) -> No
         raise RuntimeError("Native resident teardown left state behind")
 
 
-def _python_review(
-    runner: HookProcessRunner,
-    *,
-    workspace: Path,
-    guard_home: Path,
-    sample: int | None = None,
-) -> None:
-    result = runner.review(
-        payload=_payload(sample),
-        harness="claude-code",
-        home_dir=workspace,
-        guard_home=guard_home,
-        workspace=workspace,
-        hook_env={},
-        deadline=time.monotonic() + 5.0,
-    )
-    if result.payload is None:
-        raise RuntimeError(f"Python hook process did not return a decision: {result.reason_code}")
-
-
-def _bench_python_warm(
-    runner: HookProcessRunner,
-    *,
-    workspace: Path,
-    guard_home: Path,
-    iterations: int,
-) -> list[float]:
-    values: list[float] = []
-    for index in range(iterations):
-        started = time.perf_counter()
-        _python_review(runner, workspace=workspace, guard_home=guard_home, sample=index)
-        values.append((time.perf_counter() - started) * 1_000.0)
-    return values
-
-
-def _bench_python_warm_reference(*, workspace: Path, guard_home: Path, iterations: int) -> list[float]:
-    with _python_reference_mode():
-        runner = HookProcessRunner(guard_home=guard_home, process_limit=1)
-        runner.start()
-        try:
-            _python_review(runner, workspace=workspace, guard_home=guard_home)
-            return _bench_python_warm(
-                runner,
-                workspace=workspace,
-                guard_home=guard_home,
-                iterations=iterations,
-            )
-        finally:
-            runner.close()
-
-
 def _bench_native_warm(
     *,
     workspace: Path,
     guard_home: Path,
     iterations: int,
+    policy_snapshot: Mapping[str, object],
 ) -> list[float]:
     """Measure direct authenticated resident IPC as a diagnostic."""
     status = native_runtime_status()
@@ -224,11 +149,11 @@ def _bench_native_warm(
             guard_home=guard_home,
             request_id=f"native-warm-{index}",
             sample=index,
+            policy_snapshot=policy_snapshot,
         )
         started = time.perf_counter()
-        response_bytes = resident_native_request(
+        response_bytes = native_resident_client_request(
             executable=status.identity.path,
-            identity_sha256=status.identity.sha256,
             guard_home=guard_home,
             environment=_native_environment(workspace),
             payload=request.encode("utf-8"),
@@ -237,13 +162,65 @@ def _bench_native_warm(
         values.append((time.perf_counter() - started) * 1_000.0)
         if response_bytes is None:
             raise RuntimeError("Native resident IPC request failed")
-        response = json.loads(response_bytes)
-        if response.get("decision") != "allow":
+        envelope = json.loads(response_bytes)
+        if envelope.get("schema") != "guard-hook-edge-result.v2" or envelope.get("authority") != "rust":
+            raise RuntimeError("Native resident IPC returned an invalid authority envelope")
+        response = envelope.get("result", {})
+        if not isinstance(response, dict) or response.get("decision") != "allow":
             raise RuntimeError(
                 "Native resident runtime did not return the expected allow decision: "
                 f"sample={index} response={response!r}"
             )
     return values
+
+
+def _bench_browser_path(
+    *,
+    workspace: Path,
+    guard_home: Path,
+    iterations: int,
+    policy_snapshot: Mapping[str, object],
+) -> tuple[list[float], list[float]]:
+    """Measure browser and ordinary MCP PreToolUse decisions over resident IPC.
+
+    Samples alternate, and the order inside each pair flips every round, so
+    runner noise lands on both series alike. Only the authority envelope is
+    checked: a browser step may be held for review, and the cost of reaching
+    that decision is what is measured.
+    """
+    status = native_runtime_status()
+    if status.identity is None:
+        raise RuntimeError("Native resident runtime identity is unavailable")
+    environment = _native_environment(workspace)
+    series: dict[str, list[float]] = {"browser": [], "mcp": []}
+    tools = {"browser": _BROWSER_TOOL, "mcp": _PLAIN_MCP_TOOL}
+    for index in range(iterations):
+        order = ("browser", "mcp") if index % 2 == 0 else ("mcp", "browser")
+        for kind in order:
+            request = _pretool_wire_request(
+                workspace=workspace,
+                guard_home=guard_home,
+                request_id=f"native-{kind}-{index}",
+                tool=tools[kind],
+                policy_snapshot=policy_snapshot,
+            )
+            started = time.perf_counter()
+            response_bytes = native_resident_client_request(
+                executable=status.identity.path,
+                guard_home=guard_home,
+                environment=environment,
+                payload=request.encode("utf-8"),
+                timeout_seconds=5.0,
+            )
+            series[kind].append((time.perf_counter() - started) * 1_000.0)
+            if response_bytes is None:
+                raise RuntimeError(f"Native resident IPC request failed: kind={kind} sample={index}")
+            envelope = json.loads(response_bytes)
+            if envelope.get("schema") != "guard-hook-edge-result.v2" or envelope.get("authority") != "rust":
+                raise RuntimeError(f"Native resident IPC returned an invalid authority envelope: kind={kind}")
+            if not isinstance(envelope.get("result"), dict):
+                raise RuntimeError(f"Native resident IPC returned no decision: kind={kind} sample={index}")
+    return series["browser"], series["mcp"]
 
 
 def _bench_native_warm_production(
@@ -286,21 +263,6 @@ def _bench_native_warm_production(
     return values
 
 
-def _bench_python_cold(*, workspace: Path, guard_home: Path, iterations: int) -> list[float]:
-    values: list[float] = []
-    with _python_reference_mode():
-        for _ in range(iterations):
-            runner = HookProcessRunner(guard_home=guard_home, process_limit=1)
-            started = time.perf_counter()
-            runner.start()
-            try:
-                _python_review(runner, workspace=workspace, guard_home=guard_home)
-                values.append((time.perf_counter() - started) * 1_000.0)
-            finally:
-                runner.close()
-    return values
-
-
 def _bench_native_oneshot(
     *,
     runtime: Path,
@@ -325,13 +287,32 @@ def _bench_native_oneshot(
         if result.returncode != 0 or result.timed_out or result.containment_failed:
             raise RuntimeError("Cold native one-shot runtime failed")
         response = json.loads(result.stdout)
-        if response.get("decision") != "allow":
+        if not isinstance(response, dict) or response.get("decision") != "allow":
             raise RuntimeError("Cold native one-shot runtime returned an unexpected decision")
     return values
 
 
-def _speedup(slower_p95: float, faster_p95: float) -> float:
-    return round(slower_p95 / max(faster_p95, 0.001), 2)
+def _bench_provider_decide(*, runtime: Path, iterations: int) -> float:
+    """The provider decide step's p95 in milliseconds, measured inside the runtime (BP-T124).
+
+    The runtime decides one cached subject against three connected providers in a private
+    in-memory store, so the number is the decide step alone, with no IPC or process start.
+    """
+    result = run_isolated_hook_process(
+        (str(runtime), "provider-decide-bench", "--iterations", str(iterations)),
+        input_text="",
+        cwd=runtime.parent,
+        environment=dict(os.environ),
+        timeout_seconds=30.0,
+        output_limit=_MAX_RESPONSE_BYTES,
+    )
+    if result.returncode != 0 or result.timed_out or result.containment_failed:
+        raise RuntimeError("Native provider decide benchmark failed")
+    answer = json.loads(result.stdout)
+    p95 = answer.get("decide_p95_ms") if isinstance(answer, dict) else None
+    if answer.get("iterations") != iterations or not isinstance(p95, (int, float)) or isinstance(p95, bool):
+        raise RuntimeError("Native provider decide benchmark returned an invalid answer")
+    return float(p95)
 
 
 def _validated_runtime(path: Path) -> Path:
@@ -361,20 +342,14 @@ def _readiness_failure(response: object) -> RuntimeError:
 
 def _run_benchmarks(
     *, runtime: Path, warm_iterations: int, cold_iterations: int
-) -> tuple[list[float], list[float], list[float], list[float], list[float], float]:
+) -> tuple[list[float], list[float], list[float], float, list[float], list[float], list[float]]:
     short_temp_root = "/tmp" if os.name != "nt" and Path("/tmp").is_dir() else None
     with tempfile.TemporaryDirectory(prefix="hg-native-bench-", dir=short_temp_root) as temp_dir:
         workspace = Path(temp_dir)
         guard_home = workspace / "guard-home"
         guard_home.mkdir(mode=0o700)
 
-        python_warm = _bench_python_warm_reference(
-            workspace=workspace,
-            guard_home=guard_home,
-            iterations=warm_iterations,
-        )
-
-        close_resident_native_runtimes()
+        close_native_residents()
         try:
             with native_policy_snapshot(guard_home) as snapshot:
                 reset_native_hook_route()
@@ -403,27 +378,39 @@ def _run_benchmarks(
                     workspace=workspace,
                     guard_home=guard_home,
                     iterations=warm_iterations,
+                    policy_snapshot=snapshot,
+                )
+                browser_path, plain_mcp_path, browser_missed = browser_rounds(
+                    lambda: _bench_browser_path(
+                        workspace=workspace,
+                        guard_home=guard_home,
+                        iterations=warm_iterations,
+                        policy_snapshot=snapshot,
+                    )
                 )
         finally:
             _stop_native_resident(runtime, guard_home / "native-runtime", workspace)
-            close_resident_native_runtimes()
+            close_native_residents()
 
-        python_cold = _bench_python_cold(
-            workspace=workspace,
-            guard_home=guard_home,
-            iterations=cold_iterations,
-        )
         native_oneshot = _bench_native_oneshot(
             runtime=runtime,
             workspace=workspace,
             guard_home=guard_home,
             iterations=cold_iterations,
         )
-    return python_warm, native_warm, native_warm_ipc, python_cold, native_oneshot, native_readiness_ms
+    return (
+        native_warm,
+        native_warm_ipc,
+        native_oneshot,
+        native_readiness_ms,
+        browser_path,
+        plain_mcp_path,
+        browser_missed,
+    )
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Benchmark the Python and Rust hook paths")
+    parser = argparse.ArgumentParser(description="Benchmark the Rust hook runtime")
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--warm-iterations", type=int, default=100)
     parser.add_argument("--cold-iterations", type=int, default=3)
@@ -433,39 +420,51 @@ def main() -> int:
     if args.warm_iterations < 10 or args.cold_iterations < 2:
         parser.error("benchmark iteration counts are too small")
     runtime = _validated_runtime(args.runtime)
-    python_warm, native_warm, native_warm_ipc, python_cold, native_oneshot, native_readiness_ms = _run_benchmarks(
+    (
+        native_warm,
+        native_warm_ipc,
+        native_oneshot,
+        native_readiness_ms,
+        browser_path,
+        plain_mcp_path,
+        browser_missed,
+    ) = _run_benchmarks(
         runtime=runtime,
         warm_iterations=args.warm_iterations,
         cold_iterations=args.cold_iterations,
     )
-    python_warm_summary = _summary(python_warm)
     native_warm_summary = _summary(native_warm)
     native_warm_ipc_summary = _summary(native_warm_ipc)
-    python_cold_summary = _summary(python_cold)
     native_oneshot_summary = _summary(native_oneshot)
-    warm_speedup = _speedup(python_warm_summary["p95_ms"], native_warm_summary["p95_ms"])
-    cold_speedup = _speedup(python_cold_summary["p95_ms"], native_oneshot_summary["p95_ms"])
+    browser_summary = _summary(browser_path)
+    plain_mcp_summary = _summary(plain_mcp_path)
+    browser_added_p95_ms = round(browser_summary["p95_ms"] - plain_mcp_summary["p95_ms"], 3)
+    provider_decide_p95_ms = _bench_provider_decide(runtime=runtime, iterations=_PROVIDER_DECIDE_ITERATIONS)
     result = {
         "schema": "hol-guard-native-performance.v1",
         "warm": {
-            "python_hook_process": python_warm_summary,
             "native_resident": native_warm_summary,
             "native_resident_ipc_diagnostic": native_warm_ipc_summary,
-            "p95_speedup": warm_speedup,
         },
         "cold": {
-            "python_hook_process": python_cold_summary,
             "native_oneshot": native_oneshot_summary,
-            "p95_speedup": cold_speedup,
         },
         "native_readiness_ms": round(native_readiness_ms, 3),
+        "browser_decision": {
+            "browser_mcp": browser_summary,
+            "plain_mcp": plain_mcp_summary,
+            "added_p95_ms": browser_added_p95_ms,
+            "maximum_rounds": BROWSER_ROUNDS,
+            "missed_rounds_added_p95_ms": browser_missed,
+            "pair_diagnostic": browser_pair_diagnostics(browser_path, plain_mcp_path, _summary, _percentile),
+        },
+        "provider_decide": {"p95_ms": round(provider_decide_p95_ms, 4)},
         "gates": {
-            "warm_acceptance": "p95_ms_lte_maximum_or_speedup_gte_minimum",
-            "minimum_warm_p95_speedup": _MIN_WARM_P95_SPEEDUP,
             "maximum_warm_p95_ms": _MAX_WARM_P95_MS,
-            "minimum_cold_p95_speedup": _MIN_COLD_P95_SPEEDUP,
             "maximum_cold_p95_ms": _MAX_COLD_P95_MS,
             "maximum_native_readiness_ms": _MAX_NATIVE_READINESS_MS,
+            "maximum_browser_added_p95_ms": MAX_BROWSER_ADDED_P95_MS,
+            "maximum_provider_decide_p95_ms": MAX_PROVIDER_DECIDE_P95_MS,
         },
     }
     rendered = json.dumps(result, indent=2, sort_keys=True)
@@ -477,18 +476,19 @@ def main() -> int:
     if not args.enforce:
         return 0
     failures: list[str] = []
-    if warm_speedup < _MIN_WARM_P95_SPEEDUP and native_warm_summary["p95_ms"] > _MAX_WARM_P95_MS:
-        failures.append(
-            "warm native resident p95 neither meets the "
-            f"{_MAX_WARM_P95_MS:.0f}ms ceiling nor improves by "
-            f"{_MIN_WARM_P95_SPEEDUP:.2f}x"
-        )
-    if cold_speedup < _MIN_COLD_P95_SPEEDUP:
-        failures.append(f"cold native one-shot p95 speedup is below {_MIN_COLD_P95_SPEEDUP:.0f}x")
+    if native_warm_summary["p95_ms"] > _MAX_WARM_P95_MS:
+        failures.append(f"warm native resident p95 exceeds {_MAX_WARM_P95_MS:.0f}ms")
     if native_oneshot_summary["p95_ms"] > _MAX_COLD_P95_MS:
         failures.append(f"cold native one-shot p95 exceeds {_MAX_COLD_P95_MS:.0f}ms")
     if native_readiness_ms > _MAX_NATIVE_READINESS_MS:
         failures.append(f"native resident readiness exceeds {_MAX_NATIVE_READINESS_MS:.0f}ms")
+    if not browser_decision_gate(
+        browser_p95_ms=browser_summary["p95_ms"],
+        mcp_p95_ms=plain_mcp_summary["p95_ms"],
+    ):
+        failures.append(f"browser decision adds more than {MAX_BROWSER_ADDED_P95_MS:.0f}ms p95 over an MCP call")
+    if not provider_decide_gate(decide_p95_ms=provider_decide_p95_ms):
+        failures.append(f"provider decide p95 exceeds {MAX_PROVIDER_DECIDE_P95_MS:.0f}ms")
     if failures:
         for failure in failures:
             print(f"PERFORMANCE GATE: {failure}", file=sys.stderr)

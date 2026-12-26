@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import base64
 import json
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -8,12 +10,14 @@ from types import SimpleNamespace
 from typing import cast
 
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from codex_plugin_scanner.cli import main
 from codex_plugin_scanner.guard.mdm import user_health
 from codex_plugin_scanner.guard.mdm.contracts import LocalIntegritySnapshot
 from codex_plugin_scanner.guard.mdm.health_lease_ack import HealthLeaseAck
-from codex_plugin_scanner.guard.mdm.health_lease_contract import HealthLeaseOutbox
+from codex_plugin_scanner.guard.mdm.health_lease_contract import HealthLeaseOutbox, canonical_json_bytes
 from tests.guard_mdm_health_lease_support import snapshot
 
 NOW = user_health.datetime(2026, 7, 19, 14, 0, tzinfo=user_health.timezone.utc)
@@ -124,6 +128,16 @@ def test_user_health_registers_and_delivers_signed_monotonic_leases(guard_home: 
     registration = json.loads(transport.registrations[0])
     assert registration["deviceId"] == "device-a"
     assert registration["workspaceId"] == "workspace-a"
+    proof = registration.pop("proof")
+    assert proof["algorithm"] == "ecdsa-p256-sha256"
+    key = serialization.load_der_public_key(base64.b64decode(registration["publicKeySpki"], validate=True))
+    assert isinstance(key, ec.EllipticCurvePublicKey)
+    assert isinstance(key.curve, ec.SECP256R1)
+    key.verify(
+        base64.b64decode(proof["value"], validate=True),
+        canonical_json_bytes(registration),
+        ec.ECDSA(hashes.SHA256()),
+    )
     first_snapshot = json.loads(transport.outboxes[0].snapshot_bytes)
     assert first_snapshot["assuranceLevel"] == "user-managed"
     assert first_snapshot["installOwner"] == "user"
@@ -213,6 +227,54 @@ def test_user_health_rejects_group_readable_or_symlinked_state(guard_home: Path)
     state_path.chmod(0o644)
     with pytest.raises(PermissionError, match="user_health_state_acl_invalid"):
         user_health.user_health_status(guard_home)
+
+
+def test_user_health_rejects_a_state_whose_key_id_does_not_match(guard_home: Path) -> None:
+    user_health.configure_user_health_leases(guard_home, enabled=True, now=NOW)
+    state_path = guard_home / "user-health-state.json"
+    stored = json.loads(state_path.read_bytes())
+    stored["keyId"] = "A" * 43
+    state_path.write_text(json.dumps(stored), encoding="utf-8")
+    with pytest.raises(ValueError, match="user_health_state_invalid"):
+        user_health.user_health_status(guard_home)
+
+
+def test_user_health_state_fails_closed_without_the_native_runtime(
+    guard_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import native_runtime
+
+    monkeypatch.setattr(
+        native_runtime,
+        "native_runtime_status",
+        lambda **_kwargs: SimpleNamespace(available=False, compatible=False, identity=None, capabilities=None),
+    )
+    with pytest.raises(OSError, match="user_health_state_native_unavailable"):
+        user_health.configure_user_health_leases(guard_home, enabled=True, now=NOW)
+    assert not (guard_home / "user-health-state.json").exists()
+
+
+def test_user_health_status_never_asks_the_native_runtime_without_a_state(
+    guard_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard import native_runtime
+
+    def unreachable(**_kwargs: object) -> object:
+        raise AssertionError("native runtime consulted without a state")
+
+    monkeypatch.setattr(native_runtime, "native_runtime_status", unreachable)
+    assert user_health.user_health_status(guard_home)["enabled"] is False
+
+
+@pytest.mark.skipif(not hasattr(os, "geteuid") or os.geteuid() == 0, reason="needs an unprivileged POSIX user")
+def test_user_health_status_never_reads_an_unreadable_home_as_unconfigured(guard_home: Path) -> None:
+    user_health.configure_user_health_leases(guard_home, enabled=True, now=NOW)
+    guard_home.chmod(0)
+    try:
+        with pytest.raises(OSError):
+            user_health.user_health_status(guard_home)
+    finally:
+        guard_home.chmod(0o700)
 
 
 def test_user_health_cli_exposes_explicit_status_surface(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

@@ -1,3 +1,8 @@
+import type { GuardApprovalExtensionCoverage } from "./approval-extension-coverage-types";
+import type { GuardRuntimeUpgradeAdvice } from "./runtime-upgrade-advice";
+import type { GuardApprovalExtensionRecommendation } from "./approval-extension-recommendation-types";
+import type { NativeDecisionSelector } from "./context-assistance/native-decision-selector";
+
 export type DecisionScope = "artifact" | "workspace" | "publisher" | "harness" | "global";
 export type ApprovalResolutionAction = "allow" | "block";
 
@@ -104,10 +109,18 @@ export type PackageExecutionContextEvidence = {
   changed_components?: string[];
 };
 
+export type GuardWatchOnlyScannerEvidence = {
+  source: "observe_mode_inbox";
+  observed_policy_action: GuardAction;
+  queued_policy_action: GuardAction;
+  authoritative_action: GuardAction;
+};
+
 export type GuardScannerEvidence =
   | RiskSignalV2
   | GuardSupplyChainScannerEvidence
-  | PackageExecutionContextEvidence;
+  | PackageExecutionContextEvidence
+  | GuardWatchOnlyScannerEvidence;
 
 export type GuardDecisionV2 = {
   /** Exact six-valued enforcement action. */
@@ -213,6 +226,8 @@ export type GuardActionEnvelope = {
   policy_action?: GuardAction | null;
   script_name: string | null;
   raw_payload_redacted: Record<string, unknown>;
+  /** Advisory selector only; the native context service checks its own origin. */
+  native_origin_receipt?: NativeDecisionSelector;
 };
 
 export type GuardHeadlineState =
@@ -226,6 +241,8 @@ export type GuardHeadlineState =
   | "connected";
 
 export type GuardApprovalRequest = {
+  /** Local native snapshot projection; never a decision-capable approval row. */
+  native_business_review_display_only?: boolean;
   request_id: string;
   harness: string;
   artifact_id: string;
@@ -243,6 +260,7 @@ export type GuardApprovalRequest = {
   scope_restrictions?: string[];
   task_capability_eligibility?: GuardTaskCapabilityEligibility;
   exact_action_persistence_eligible?: boolean;
+  once_only_reason?: string | null;
   risk_headline?: string;
   risk_summary?: string;
   risk_signals?: string[];
@@ -264,6 +282,8 @@ export type GuardApprovalRequest = {
   created_at: string;
   resolved_at: string | null;
   action_envelope_json?: GuardActionEnvelope | null;
+  /** The start a held package launch would run, with credentials already masked by Core. */
+  package_start?: { targets: string[]; command: string } | null;
   decision_v2_json?: GuardDecisionV2 | null;
   decision_contract_error?: string;
   action_explanation?: GuardActionExplanationV1 | null;
@@ -276,13 +296,35 @@ export type GuardApprovalRequest = {
   dedupe_count?: number;
   last_seen_at?: string | null;
   display_status?: string;
+  superseded_by_request_id?: string;
+  /** Explicit Core classification; absent on older daemons that only emit scanner evidence. */
+  watch_only_observation?: boolean;
   scanner_evidence?: GuardScannerEvidence[];
   temporary_mcp_approval?: GuardTemporaryMcpApproval | null;
+  /** The native "Block on this site" choices, when the browser call names a web origin. */
+  browser_site_deny?: GuardBrowserSiteDeny | null;
+  /** Core's native browser approval card. Present only when a browser driver profile classified the call. */
+  browser_card?: GuardBrowserCardV1 | null;
   local_tool_approval?: GuardLocalToolApproval | null;
+  /** Live daemon advice: a built-in extension permission that would let this command run automatically. */
+  extension_recommendation?: GuardApprovalExtensionRecommendation;
+  extension_coverage?: GuardApprovalExtensionCoverage;
+  /** Upgrade advice when an affected Node.js build is why this is paused. */
+  runtime_upgrade?: GuardRuntimeUpgradeAdvice;
 };
 
-export type GuardTemporaryMcpGrantTarget = "exact" | "category" | "server";
-export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h";
+export type GuardTemporaryMcpGrantTarget =
+  | "exact"
+  | "category"
+  | "server"
+  | "session-site"
+  | "own-browser-session"
+  | "own-browser"
+  | "site-verb"
+  | "site-category"
+  | "site"
+  | "site-group";
+export type GuardTemporaryMcpGrantDuration = "once" | "15m" | "1h" | "5h" | "session" | "always";
 
 export type GuardTemporaryMcpApproval = {
   eligible: boolean;
@@ -290,12 +332,26 @@ export type GuardTemporaryMcpApproval = {
   server_identity_hash: string;
   category: string;
   target_label: string | null;
+  /** The browser verb a durable `site-verb` allow is filed under, when one is offered. */
+  verb?: string | null;
   allowed_targets: GuardTemporaryMcpGrantTarget[];
   allowed_durations: GuardTemporaryMcpGrantDuration[];
   hard_risk_exclusions: string[];
 };
 
-export type GuardLocalToolGrantTarget = "capability" | "version";
+export type GuardBrowserSiteDenyTarget = "deny-site" | "deny-site-group";
+export type GuardBrowserSiteDenyDuration = "session" | "always";
+
+export type GuardBrowserSiteDeny = {
+  /** The canonical origin a `deny-site` block names. */
+  site: string;
+  /** The registrable site group a `deny-site-group` block names. */
+  site_group: string;
+  allowed_targets: GuardBrowserSiteDenyTarget[];
+  allowed_durations: GuardBrowserSiteDenyDuration[];
+};
+
+export type GuardLocalToolGrantTarget ="capability" | "version";
 export type GuardLocalToolGrantDuration = "once" | "15m" | "1h" | "5h" | "version" | "always";
 
 export type GuardLocalToolApproval = {
@@ -323,7 +379,8 @@ export type GuardApprovalResolutionInput = {
   scope_contract_version?: string;
   scope_contract_digest?: string;
   persist_policy?: boolean;
-  mcp_grant_target?: GuardTemporaryMcpGrantTarget;
+  /** A bounded grant on an allow, or a "Block on this site" target on a block. */
+  mcp_grant_target?: GuardTemporaryMcpGrantTarget | GuardBrowserSiteDenyTarget;
   mcp_grant_duration?: GuardTemporaryMcpGrantDuration;
   local_tool_grant_target?: GuardLocalToolGrantTarget;
   local_tool_grant_duration?: Exclude<GuardLocalToolGrantDuration, "once">;
@@ -451,6 +508,8 @@ export type GuardCloudPairingState = {
   cloud_user_profile?: GuardCloudUserProfile | null;
   workspace_id?: string | null;
   plan_id: string | null;
+  plan_name?: string | null;
+  plan_credits?: string | null;
   dashboard_url: string;
   inbox_url: string;
   fleet_url: string;
@@ -631,6 +690,7 @@ export type GuardRuntimeSnapshot = {
   thread_count?: number;
   cloud_user_profile?: GuardCloudUserProfile | null;
   cloud_workspace_id?: string | null;
+  oauth_storage_health?: { configured: boolean; state: "healthy" | "degraded" | "not_configured" };
   sync_configured: boolean;
   cloud_state: "local_only" | "paired_waiting" | "paired_active";
   cloud_state_label: string;
@@ -655,6 +715,8 @@ export type GuardRuntimeSnapshot = {
   operator_health?: GuardOperatorHealth;
   security_level?: "balanced" | "strict" | "custom";
   protection_posture?: "protected" | "extra_careful" | "watch";
+  harness_postures?: Record<string, GuardProtectionPostureValue>;
+  harnesses_in_watch?: string[];
   protection_capabilities?: GuardProtectionCapability[];
   supply_chain?: SupplyChainSnapshot;
 };
@@ -676,6 +738,7 @@ export type GuardReceipt = {
   diff_summary?: string | null;
   scanner_evidence?: GuardScannerEvidence[];
   action_envelope_json?: GuardActionEnvelope | null;
+  raw_command_text?: string | null;
   action_explanation?: GuardActionExplanationV1 | null;
   decision_contract_error?: string;
 };
@@ -949,9 +1012,41 @@ export type GuardApprovalGatePublicConfig = {
   strict_all_decisions: boolean;
   totp_enabled?: boolean;
   totp_pending?: boolean; totp_recent_satisfied?: boolean;
+  pulse_enabled?: boolean;
+  pulse_cooldown_seconds?: number;
+  /** Whether the YID app shows the agent's command. Off unless the user opted in. */
+  pulse_show_command?: boolean;
+};
+
+export type GuardProtectionPostureValue = "protected" | "extra_careful" | "watch";
+
+/** Merge-patch for per-app postures: `null` clears the override (inherit). */
+export type GuardHarnessPosturePatch = Record<string, GuardProtectionPostureValue | null>;
+
+export type GuardContextAssistanceConfig = {
+  schema_version: 1;
+  enabled: boolean;
+  runtime_id: string;
+  resource_profile: "low_memory" | "balanced" | "custom";
+  features: { review_briefs: boolean; agent_context: boolean; shared_agents: boolean; execution_context?: boolean };
+  sources: {
+    native_policy_facts: boolean;
+    sanitized_receipt_facts: boolean;
+    workspace_documents: boolean;
+    source_set_id: string;
+  };
+  storage: { mode: "memory" | "sqlite"; retention_hours: number };
+  limits: {
+    context_tokens: number;
+    reserve_tokens: number;
+    max_active_workspaces: number;
+    idle_shutdown_seconds: number;
+  };
 };
 
 export type GuardSettings = {
+  network_alpha_eligible?: boolean;
+  experimental_agent_networks_enabled?: boolean;
   mode: "observe" | "prompt" | "enforce";
   presentation_mode: GuardPresentationMode;
   presentation_mode_explicit: boolean;
@@ -962,6 +1057,17 @@ export type GuardSettings = {
   protection_posture?: "protected" | "extra_careful" | "watch";
   protection_posture_explicit?: boolean;
   watch_auto_revert_hours?: number;
+  /** Per-app overrides only; an app with no entry inherits `protection_posture`. */
+  harness_postures?: Record<string, GuardProtectionPostureValue>;
+  harness_watch_entered_at?: Record<string, string>;
+  /** Apps whose prompts CIGAR leaves alone; an app with no entry follows CIGAR. */
+  harness_cigar?: Record<string, "off">;
+  /** Read-only: the posture each known app actually runs under. */
+  harness_postures_effective?: Record<string, GuardProtectionPostureValue>;
+  /** Read-only: true when managed policy blocks local Watch/Protected app overrides. */
+  harness_postures_locked?: boolean;
+  /** Draft-only: apps whose Watch timer should restart on the next save. Never sent as-is. */
+  harness_watch_restart?: string[];
   security_level: "relaxed" | "gentle" | "balanced" | "strict" | "custom";
   default_action: string;
   unknown_publisher_action: string;
@@ -973,12 +1079,31 @@ export type GuardSettings = {
   harness_risk_actions: Record<string, Record<string, string>>;
   approval_wait_timeout_seconds: number;
   approval_surface_policy: string;
+  blocked_request_mode?: "safe-alternative" | "ask";
   approval_browser_delay_seconds: number;
   approval_browser_immediate_severity: RiskSignalV2Severity;
+  /** Browser approvals one session may ask for in ten minutes. Absent while the default applies. */
+  browser_ask_cap?: number;
+  /** Stricter browser rules. Absent while the default applies: true for the last one, false for the others. */
+  browser_pinned_drivers_only?: boolean;
+  browser_high_stakes_always_ask?: boolean;
+  browser_relay_required?: boolean;
+  browser_site_bound_passwords?: boolean;
+  browser_own_browser_allowed?: boolean;
   telemetry: boolean;
   sync: boolean;
   receipt_redaction_level: "full" | "partial" | "none";
   billing: boolean;
+  /** Requested preferences only; runtime readiness is a separate capability. */
+  context_assistance?: GuardContextAssistanceConfig | null;
+  /** Read-only local intent; absence means an older native core cannot provide it. */
+  context_assistance_requested?: GuardContextAssistanceConfig | null;
+  /** Read-only, content-free native configuration diagnostic. */
+  context_assistance_diagnostic?: string | null;
+  /** Read-only: whether CIGAR adds context after validation and managed policy. Absent on older cores. */
+  context_assistance_effective_ready?: boolean;
+  /** Apps whose prompts can take CIGAR's context in this Guard home. */
+  cigar_apps?: string[];
   update_channel?: "stable" | "alpha";
   approval_gate?: GuardApprovalGatePublicConfig;
   managed_locked_settings?: string[];
@@ -1194,13 +1319,16 @@ export type GuardUpdateStatus = {
   update_suppressed?: boolean;
   retry_command?: string;
   update_attempt_message?: string;
+  update_attempt_started_at?: string;
   release_channel: "stable" | "alpha";
+  update_mode: "automatic" | "ask" | "off";
 };
 
 export type GuardUpdateReconnectOptions = {
   expectedPreviousVersion?: string | null;
   expectedLatestVersion?: string | null;
   sawUpdateInProgress?: boolean;
+  scheduledStartedAt?: string;
   authorization?: GuardDaemonReconnectAuthorization | null;
 };
 
@@ -1217,8 +1345,204 @@ export type GuardDaemonReconnectAuthorization = {
 
 export type GuardUpdateScheduleResult = {
   scheduled: boolean;
+  started_at?: string;
   message?: string;
   error?: string;
 };
 
 export type GuardUpdatePhase = "idle" | "checking" | "updating" | "reconnecting" | "error";
+
+/** `BrowserCardV1`: Core's approval card for one browser action. It never carries typed text. */
+export type GuardBrowserVerbV1 =
+  | "navigate"
+  | "read"
+  | "click"
+  | "type"
+  | "key"
+  | "select"
+  | "scroll"
+  | "screenshot"
+  | "upload"
+  | "download"
+  | "evaluate"
+  | "cookie_read"
+  | "cookie_write"
+  | "storage_read"
+  | "storage_write"
+  | "intercept"
+  | "permission"
+  | "tab_control"
+  | "attach"
+  | "extension_manage"
+  | "profile_manage"
+  | "authenticator_manage"
+  | "app_install"
+  | "record"
+  | "emulate"
+  | "delegate"
+  | "delegate_read"
+  | "other";
+
+/** `BrowserStepKindV1`: a high-stakes step that gets its own card even on a granted site. */
+export type GuardBrowserStepKindV1 =
+  | "pay"
+  | "delete"
+  | "send"
+  | "sign_in"
+  | "grant_access"
+  | "security_setting"
+  | "install";
+
+/** `BrowserPlaceV1`: where the browser runs. */
+export type GuardBrowserPlaceV1 = "this_computer" | "provider";
+
+export type GuardBrowserSurfaceV1 =
+  | "cookies"
+  | "storage"
+  | "auth_headers"
+  | "cdp"
+  | "script_eval"
+  | "upload"
+  | "download"
+  | "clipboard"
+  | "network_intercept"
+  | "password_field";
+
+export type GuardBrowserProfileLineV1 = "shared" | "dedicated" | "isolated" | "remote-debugging" | "unknown";
+
+/** One provider finding row on a browser card. Every text field comes from Guard's compiled manifest. */
+export type GuardBrowserProviderFindingV1 = {
+  provider_id: string;
+  provider_name: string;
+  capability: string;
+  verdict: "ok" | "caution" | "danger" | "unknown";
+  state: "fresh" | "stale" | "unavailable" | "rate_limited" | "key_invalid" | "disabled";
+  reason_labels: string[];
+  observed_at_ms: number;
+  sponsored: boolean;
+  /** "Stop asking for this reason" offers (BP-T177); Core sends them only on a fresh row. */
+  quiet_offers: GuardBrowserQuietOfferV1[];
+};
+
+/** One reason the person may stop being asked about. The label is manifest text. */
+export type GuardBrowserQuietOfferV1 = {
+  reason_code: string;
+  reason_label: string;
+};
+
+export type GuardBrowserSiteAddressFlagV1 =
+  | "international"
+  | "mixed_script"
+  | "ip_address"
+  | "local_network"
+  | "right_to_left_override"
+  | "sign_in_details";
+
+/** An address that is not an ordinary web page. */
+export type GuardBrowserAddressClassV1 = "local_file" | "inline_data" | "script" | "browser_settings";
+
+export type GuardBrowserCardStepV1 = {
+  kind: GuardBrowserStepKindV1;
+  /** The name the agent gave the element. The agent writes it, so the card quotes it as theirs. */
+  agent_named: string | null;
+};
+
+/** One file an upload sends. `strict` marks a secret-shaped file or one outside the workspace. */
+export type GuardBrowserCardFileV1 = {
+  name: string;
+  size?: number;
+  strict?: "secret_shaped" | "outside_workspace";
+};
+
+export type GuardBrowserScriptTouchV1 = "cookies" | "storage" | "request" | "form_submit" | "file_input" | "clipboard";
+
+export type GuardBrowserPermissionV1 =
+  | "camera"
+  | "microphone"
+  | "screen_capture"
+  | "usb"
+  | "serial"
+  | "hid"
+  | "bluetooth"
+  | "location"
+  | "notifications"
+  | "clipboard_read"
+  | "clipboard_write"
+  | "other";
+
+/** What a script, a permission call or a sign-in file names (BPN-T083 to BPN-T085). */
+export type GuardBrowserCallFactsV1 = {
+  /** Present for every script; empty when Core's scan found no name it knows. */
+  script_touches?: GuardBrowserScriptTouchV1[];
+  /** Core named something this dashboard has no word for. */
+  script_unlisted?: boolean;
+  /** Core stored only part of the script, so its scan did not read the rest. */
+  script_partial?: boolean;
+  permissions?: GuardBrowserPermissionV1[];
+  sign_in_file?: { use: "save" | "load"; file?: GuardBrowserCardFileV1; sites?: number };
+};
+
+export type GuardBrowserSecretKindV1 = "password" | "one_time_code" | "payment" | "sign_in_details";
+
+/** A secret the step types or sends. The card names it and never holds it (BPN-T075). */
+export type GuardBrowserCardSecretV1 = {
+  kind: GuardBrowserSecretKindV1;
+  /** Names of the saved secrets Guard would type. */
+  saved: string[];
+  /** Guard has no earlier approval of this kind of secret on this site. */
+  first_here: boolean;
+};
+
+export type GuardBrowserCardV1 = {
+  headline: string;
+  verb: GuardBrowserVerbV1;
+  site: {
+    origin: string | null;
+    first_visit_in_task: boolean;
+    left_granted_site: boolean;
+    /** The registrable domain when it is shorter than the host; absent otherwise. */
+    registrable_domain?: string | null;
+    address_flags?: GuardBrowserSiteAddressFlagV1[];
+    /** The known site this one imitates; absent when it imitates none. */
+    looks_like?: string | null;
+    /** The kind of address when it is not an ordinary web page; absent for a web page. */
+    address_class?: GuardBrowserAddressClassV1 | null;
+    /** The page address with query values redacted, when it says more than the origin. */
+    address?: string | null;
+  };
+  profile_line: GuardBrowserProfileLineV1;
+  detail: {
+    element_preview: string | null;
+    input_kind: "text" | "key" | "file" | "script" | "instruction" | null;
+    input_length: number | null;
+    input_masked: boolean;
+    /** Files an upload sends, listed by Core (BPN-T064): workspace-relative name, size, strict mark. */
+    files?: GuardBrowserCardFileV1[];
+    more_files?: number;
+    more_strict_files?: number;
+    /** What the call's own arguments name; absent when they name nothing. */
+    facts?: GuardBrowserCallFactsV1;
+  };
+  risk_chips: GuardBrowserSurfaceV1[];
+  provider_findings: GuardBrowserProviderFindingV1[];
+  /** Provider rows Core left off the card (at most three are shown), rendered as "N more". */
+  more_provider_findings?: number;
+  choices: string[];
+  steps: string[];
+  /** The high-stakes step this card asks about, or null for a routine step. */
+  step?: GuardBrowserCardStepV1 | null;
+  /** The secret this step types or sends, or null when it moves none. */
+  secret?: GuardBrowserCardSecretV1 | null;
+  /** What happens if the person allows the step, and what Guard still checks later. */
+  if_you_allow?: string | null;
+  /** The Always allow button, naming what the saved answer covers. */
+  always_allow_label?: string | null;
+  /** The person's last request, masked and shortened by Core. Absent when the agent tool passes none. */
+  user_request?: string | null;
+  /** The setup carries a value that turns off the browser's own permission prompt. */
+  skips_browser_prompt?: boolean;
+  /** Who runs the browser, when it does not run on this computer. */
+  runs_at?: string | null;
+  /** What Guard cannot see about a step that names no page, in Core's words. */
+  site_unseen?: string | null;
+};

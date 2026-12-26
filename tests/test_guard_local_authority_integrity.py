@@ -1,18 +1,25 @@
 from __future__ import annotations
 
+import importlib.util
+import json
 import sqlite3
+import time
 from hashlib import sha256
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from codex_plugin_scanner.guard.local_authority_integrity import (
+from ci.gauntlet.local_authority_fixture import (
+    LOCAL_AUTHORITY_INTEGRITY_UNAVAILABLE,
     sign_local_authority_payload,
     verify_local_authority_payload,
 )
+from codex_plugin_scanner.guard.codex_hook_file_integrity import CodexHookIntegrityError, hook_validation_deadline
+from codex_plugin_scanner.guard.codex_hook_integrity import HOOK_MANIFEST_MAC_ALGORITHM
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_base import PolicyDecisionLookupResult
+from tests.codex_hook_integrity_fixtures import load_authenticated_hook_manifest_path
 
 _HARNESS = "codex"
 _ARTIFACT_ID = "codex:project:tool-action:local-integrity"
@@ -56,6 +63,11 @@ def _lookup(
         now=now,
         consume_one_shot=False,
     )
+
+
+def test_fixture_transport_is_not_part_of_installed_guard() -> None:
+    assert importlib.util.find_spec("codex_plugin_scanner.guard.local_authority_integrity") is None
+    assert HOOK_MANIFEST_MAC_ALGORITHM == "hmac-sha256"
 
 
 def test_local_authority_hmac_is_domain_and_purpose_separated() -> None:
@@ -141,6 +153,71 @@ def test_non_ascii_forged_integrity_metadata_fails_closed_without_raising() -> N
 
     assert result.status == "tampered"
     assert result.message == "local_authority_integrity_payload_hash_mismatch"
+
+
+def test_no_runtime_signs_nothing_and_verifies_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
+    with pytest.raises(RuntimeError, match="requires the native runtime"):
+        _ = sign_local_authority_payload(
+            {"action": "allow"},
+            key=b"k" * 32,
+            key_id="key-1",
+            purpose="guard-local-once-approval",
+            signed_at=_CREATED_AT,
+        )
+    result = verify_local_authority_payload(
+        {"action": "allow"},
+        {"integrity_version": 1},
+        key=b"k" * 32,
+        key_id="key-1",
+        purpose="guard-local-once-approval",
+    )
+    assert result.status != "valid"
+    assert result.message == LOCAL_AUTHORITY_INTEGRITY_UNAVAILABLE
+
+
+def test_runtime_calls_share_the_active_and_explicit_deadlines(monkeypatch: pytest.MonkeyPatch) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    deadlines: list[object] = []
+
+    def answer(*_args: object, **kwargs: object) -> None:
+        deadlines.append(kwargs.get("deadline"))
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", answer)
+    hook_deadline = time.monotonic() + 1.0
+    with hook_validation_deadline(hook_deadline):
+        _ = verify_local_authority_payload(
+            {"action": "allow"}, {"integrity_version": 1}, key=b"k" * 32, key_id="key-1", purpose="p"
+        )
+    signing_deadline = time.monotonic() + 0.5
+    with pytest.raises(RuntimeError):
+        _ = sign_local_authority_payload(
+            {"action": "allow"},
+            key=b"k" * 32,
+            key_id="key-1",
+            purpose="p",
+            signed_at=_CREATED_AT,
+            deadline=signing_deadline,
+        )
+    assert deadlines == [hook_deadline, signing_deadline]
+
+
+def test_an_unverifiable_hook_manifest_is_not_reported_as_foreign(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codex_plugin_scanner.guard.mdm import runtime_request
+
+    monkeypatch.setattr(runtime_request, "runtime_answer", lambda *_args, **_kwargs: None)
+    manifest = tmp_path / "hook-manifest.json"
+    manifest.write_text(json.dumps({"authentication": {"algorithm": HOOK_MANIFEST_MAC_ALGORITHM}}), encoding="utf-8")
+
+    with pytest.raises(CodexHookIntegrityError) as error:
+        _ = load_authenticated_hook_manifest_path(tmp_path, manifest)
+
+    assert error.value.reason == "codex_hook_manifest_verification_unavailable"
 
 
 def test_authentic_local_once_row_resolves_and_claims(tmp_path: Path) -> None:

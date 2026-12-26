@@ -1,0 +1,286 @@
+//! The git subcommands that only print: `check-ignore`,
+//! `count-objects`, `check-attr`, `fsck`, `sparse-checkout list`, `rev-parse`
+//! and `ls-files`.
+//!
+//! `check-ignore` answers which ignore rule a path matches, `count-objects`
+//! reports how much the object store holds, `check-attr` answers which
+//! attributes apply to a path, `fsck` reports which of the objects the
+//! repository already holds are damaged, dangling or unreachable,
+//! `sparse-checkout list` prints the patterns the working tree is already
+//! narrowed to, `rev-parse` prints what a revision the caller named resolves
+//! to, and `ls-files` prints the paths the index already holds. `git shortlog`
+//! prints too, and is read next door in [`super::git_shortlog_reads`]. None
+//! writes a ref, an object or a file, and none reads a file's contents. All
+//! still run under the repository's
+//! configuration, so the configuration probe clears them before the read is
+//! proven, and options outside these lists keep their review.
+
+mod index_listings;
+
+pub(in crate::pretool) use index_listings::compares_working_tree;
+use index_listings::{ls_files_read_form, rev_parse_read_form};
+
+/// `check-ignore` flags. All of them change what is printed and nothing else.
+const CHECK_IGNORE_FLAGS: [&str; 6] = ["-q", "--quiet", "-v", "--verbose", "-z", "--no-index"];
+
+/// `count-objects` flags. Both only change how the counts are printed; the
+/// command takes no operand at all.
+const COUNT_OBJECTS_FLAGS: [&str; 4] = ["-v", "--verbose", "-H", "--human-readable"];
+
+/// `check-attr` flags. `--cached` reads the attributes from the index instead
+/// of the work tree, and the rest change what is printed.
+const CHECK_ATTR_FLAGS: [&str; 4] = ["-a", "--all", "--cached", "-z"];
+
+/// `fsck` flags that only choose how much of the object store is walked and
+/// how much of the walk is printed.
+///
+/// `--lost-found` is not here. It writes every dangling object it finds into
+/// `.git/lost-found`, which is the one `fsck` spelling that leaves files
+/// behind, so it keeps its review. Operands are not admitted either: a named
+/// object is a spelling this grammar has not modelled.
+const FSCK_FLAGS: [&str; 17] = [
+    "-v",
+    "--verbose",
+    "--progress",
+    "--no-progress",
+    "--strict",
+    "--no-strict",
+    "--full",
+    "--no-full",
+    "--connectivity-only",
+    "--dangling",
+    "--no-dangling",
+    "--unreachable",
+    "--cache",
+    "--no-reflogs",
+    "--tags",
+    "--root",
+    "--name-objects",
+];
+
+/// Whether the listing reads the index, which can start `core.fsmonitor`.
+/// `check-ignore` consults the index unless `--no-index` is given; a shortlog
+/// reads commits and never the index.
+pub(crate) fn reads_index(subcommand: &str, rest: &[String]) -> bool {
+    match subcommand {
+        "check-ignore" => !options(rest).any(|argument| argument == "--no-index"),
+        // Attributes come from the index whether or not `--cached` keeps the
+        // work tree out of it.
+        "check-attr" => true,
+        // Every `ls-files` spelling prints what the index holds, and the
+        // working-tree ones compare it against the files on disk.
+        "ls-files" => true,
+        // A revision only reaches the index through an index-stage spelling
+        // such as `:path` or `:0:path`; `HEAD` and the repository questions
+        // are answered out of the object store and the configuration. `show`
+        // and `cat-file` print the blob such a name resolves to.
+        "rev-parse" | "show" | "cat-file" => {
+            options(rest).any(|argument| argument.starts_with(':'))
+        }
+        // A check reads the index as one of the roots it walks from, so it
+        // can start `core.fsmonitor` the way every other index read does.
+        "fsck" => true,
+        // A count walks the object store and never the index.
+        _ => false,
+    }
+}
+
+/// Positions in `arguments` of the index-stage object names a `show`,
+/// `cat-file`, `rev-parse` or `diff` was given: `:path` and `:<stage>:path`
+/// name the blob the index holds for `path`, the staged copy
+/// `git diff --cached` already prints. They share a leading colon with magic
+/// pathspecs, which the read screen refuses, but only before `--` and only in
+/// these subcommands is the word an object name. The path itself still passes the
+/// sensitive-path screen, and the configuration probe treats the read as
+/// one that loads the index.
+pub(crate) fn index_stage_object_positions(
+    arguments: &[String],
+    context: super::PathContext<'_>,
+) -> Vec<usize> {
+    let Some(inspected) =
+        crate::command_compatibility::git_inspection_arguments(arguments, context)
+    else {
+        return Vec::new();
+    };
+    let offset = arguments.len() - inspected.len();
+    let Some((subcommand, rest)) = inspected.split_first() else {
+        return Vec::new();
+    };
+    if !matches!(
+        subcommand.as_str(),
+        "show" | "cat-file" | "rev-parse" | "diff"
+    ) {
+        return Vec::new();
+    }
+    rest.iter()
+        .take_while(|argument| *argument != "--")
+        .enumerate()
+        .filter(|(_, argument)| index_stage_object(argument))
+        .map(|(index, _)| offset + 1 + index)
+        .collect()
+}
+
+/// `:path` or `:0:path` through `:3:path`, where `path` is a plain
+/// repository path with no colon of its own, so `:4:path` is not read as a
+/// stage. `:/text` searches commit messages, and `:(top)`,
+/// `:!path` and `:^path` are pathspec magic, so none of those qualify.
+fn index_stage_object(value: &str) -> bool {
+    let Some(rest) = value.strip_prefix(':') else {
+        return false;
+    };
+    let path = match rest.as_bytes() {
+        [b'0'..=b'3', b':', ..] => &rest[2..],
+        _ => rest,
+    };
+    let path = path.strip_prefix("./").unwrap_or(path);
+    !path.is_empty()
+        && !path.starts_with(['/', '(', '!', '^', ':', '-'])
+        && !path.contains(['*', '?', '[', '\\', ':'])
+        && !path.split('/').any(|part| part.is_empty() || part == "..")
+}
+
+/// Whether the listing prints the rule that matched and the file it came
+/// from, which `check-ignore` does in its verbose form. That file is
+/// `core.excludesFile` as often as it is the repository's own `.gitignore`.
+pub(crate) fn prints_rule_source(subcommand: &str, rest: &[String]) -> bool {
+    subcommand == "check-ignore"
+        && options(rest).any(|argument| {
+            matches!(argument, "-v" | "--verbose")
+                || (short_bundle(argument, "qvz") && argument.contains('v'))
+        })
+}
+
+/// The words before `--`, which are the only ones Git reads as options.
+fn options(rest: &[String]) -> impl Iterator<Item = &str> {
+    rest.iter()
+        .take_while(|argument| *argument != "--")
+        .map(String::as_str)
+}
+
+/// Whether `subcommand rest...` is a proven listing read.
+pub(crate) fn read_form(subcommand: &str, rest: &[String]) -> bool {
+    match subcommand {
+        "shortlog" => super::git_shortlog_reads::read_form(rest),
+        "check-ignore" => check_ignore_read_form(rest),
+        "count-objects" => count_objects_read_form(rest),
+        "fsck" => fsck_read_form(rest),
+        "check-attr" => check_attr_read_form(rest),
+        "sparse-checkout" => sparse_checkout_read_form(rest),
+        "rev-parse" => rev_parse_read_form(rest),
+        "ls-files" => ls_files_read_form(rest),
+        _ => false,
+    }
+}
+
+/// Whether a `sparse-checkout` spelling is the one that only prints.
+///
+/// `list` writes nothing: it prints the patterns `.git/info/sparse-checkout`
+/// already holds. Every other spelling — `init`, `set`, `add`, `reapply`,
+/// `disable`, and `check-rules`, which reads the patterns off its own input —
+/// narrows or widens the working tree, so each keeps its review. `list` takes
+/// no options of its own, so a word beside it is a spelling this grammar has
+/// not read.
+fn sparse_checkout_read_form(rest: &[String]) -> bool {
+    rest.len() == 1 && rest[0] == "list"
+}
+
+/// Whether a one-dash spelling is a bundle of single-letter flags. Git's
+/// option parser reads `-sn` as `-s -n`, so a bundle prints exactly what the
+/// same letters spelled apart print, and the read grammar has to admit both.
+/// `-w` carries an optional inline width, so it is matched before this and
+/// never appears in a bundle here.
+pub(super) fn short_bundle(argument: &str, letters: &str) -> bool {
+    match argument.strip_prefix('-') {
+        Some(rest) if rest.len() > 1 && !rest.starts_with('-') => {
+            rest.chars().all(|letter| letters.contains(letter))
+        }
+        _ => false,
+    }
+}
+
+fn check_ignore_read_form(rest: &[String]) -> bool {
+    let mut names = 0_usize;
+    let mut arguments = rest.iter();
+    let mut stdin = false;
+    while let Some(argument) = arguments.next() {
+        if argument == "--" {
+            let operands = arguments.as_slice();
+            return operands.iter().all(|operand| !operand.is_empty())
+                && (names + operands.len() > 0 || stdin);
+        }
+        if !argument.starts_with('-') {
+            if argument.is_empty() {
+                return false;
+            }
+            names += 1;
+            continue;
+        }
+        if CHECK_IGNORE_FLAGS.contains(&argument.as_str()) || short_bundle(argument, "qvz") {
+            continue;
+        }
+        // `--stdin` takes the paths from the pipe the command already has,
+        // and the command prints which rule matched each of them.
+        if argument == "--stdin" {
+            stdin = true;
+            continue;
+        }
+        return false;
+    }
+    names > 0 || stdin
+}
+
+/// `git count-objects` prints the size of the object store. It reads no path
+/// the caller names, so the grammar is the flag list and nothing else; an
+/// operand would be a spelling this pass has not modelled.
+fn count_objects_read_form(rest: &[String]) -> bool {
+    rest.iter().all(|argument| {
+        COUNT_OBJECTS_FLAGS.contains(&argument.as_str()) || short_bundle(argument, "vH")
+    })
+}
+
+/// `git fsck` walks the objects the repository already holds and reports the
+/// ones that are damaged, dangling or unreachable. It opens no working-tree
+/// file, runs no program the configuration names and writes nothing - with
+/// one exception, `--lost-found`, which writes the dangling objects it finds
+/// into `.git/lost-found` and is left out of [`FSCK_FLAGS`] for that reason.
+/// The grammar is the flag list and nothing else; an operand names an object
+/// to start the walk from, which this pass has not modelled.
+fn fsck_read_form(rest: &[String]) -> bool {
+    rest.iter()
+        .all(|argument| FSCK_FLAGS.contains(&argument.as_str()))
+}
+
+/// `git check-attr` prints which attributes apply to the paths it is given.
+/// The paths are matched against the attribute rules, never opened, so the
+/// operands only have to be names and the command has to have something to
+/// report on: a path, or the pipe `--stdin` already reads.
+fn check_attr_read_form(rest: &[String]) -> bool {
+    let mut operands = 0_usize;
+    let mut stdin = false;
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        if argument == "--" {
+            let rest = arguments.as_slice();
+            return rest.iter().all(|operand| !operand.is_empty())
+                && (operands + rest.len() > 0 || stdin);
+        }
+        if !argument.starts_with('-') {
+            if argument.is_empty() {
+                return false;
+            }
+            operands += 1;
+            continue;
+        }
+        if CHECK_ATTR_FLAGS.contains(&argument.as_str()) || short_bundle(argument, "az") {
+            continue;
+        }
+        if argument == "--stdin" {
+            stdin = true;
+            continue;
+        }
+        // `--source=<tree-ish>` reads the attributes out of a named tree,
+        // which is a form this pass has not modelled.
+        return false;
+    }
+    operands > 0 || stdin
+}

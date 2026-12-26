@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.sqlmigrationguard",
+  "version": "3.0.0",
+  "name": "SqlMigrationGuard",
+  "description": "Statically analyzes EF Core C# migrations (via Roslyn, including embedded migrationBuilder.Sql() strings) and T-SQL / PostgreSQL scripts (via Microsoft ScriptDom) for 20 production hazards (SMG001-SMG020) and generates zero-downtime Expand-Contract plans. Read-only: never connects to a database or writes files; scan_git_diff invokes git diff locally. External, opt-in, off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.pratikcghag",
+    "displayName": "Pratik C. Ghag",
+    "url": "https://github.com/pratikcghag"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://pratikcghag.github.io/SqlMigrationGuard/",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "sqlguard"
+  },
+  "riskClasses": [
+    "local-file-read",
+    "external-command-execution"
+  ],
+  "tools": [
+    {
+      "name": "scan_migration_path",
+      "state": "review"
+    },
+    {
+      "name": "scan_git_diff",
+      "state": "review"
+    },
+    {
+      "name": "analyze_migration_snippet",
+      "state": "inherit"
+    },
+    {
+      "name": "plan_safe_migration",
+      "state": "inherit"
+    },
+    {
+      "name": "explain_rule",
+      "state": "inherit"
+    },
+    {
+      "name": "list_safety_rules",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/pratikcghag/SqlMigrationGuard",
+    "https://www.nuget.org/packages/SqlMigrationGuard",
+    "https://pratikcghag.github.io/SqlMigrationGuard/",
+    "https://github.com/pratikcghag/SqlMigrationGuard/blob/main/src/SqlMigrationGuard.Cli/Mcp/McpStdioServer.cs"
+  ],
+  "saferAlternatives": [
+    "Install via dotnet tool install -g SqlMigrationGuard and launch as sqlguard mcp over stdio; all six tools are read-only and never open a live database connection or modify files.",
+    "scan_migration_path reads .cs and .sql files under the requested path and returns code snippets in findings; enable only on repositories whose migration source is safe to share with the model.",
+    "scan_git_diff invokes local git diff --name-only against the specified base ref (default origin/main) before reading changed migration files.",
+    "For zero filesystem access, use analyze_migration_snippet, plan_safe_migration, explain_rule, and list_safety_rules, which operate purely in memory on provided strings."
+  ]
+}

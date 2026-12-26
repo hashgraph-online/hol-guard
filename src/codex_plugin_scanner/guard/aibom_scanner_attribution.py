@@ -1,0 +1,165 @@
+"""Match previously collected scanner evidence to local inventory paths."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .aibom_trust_metadata import InventoryItemKind
+
+_INSTRUCTION_BASELINE_ITEM_KINDS = frozenset({"agent", "daemon_plugin", "hook", "overlay", "policy", "prompt_pack"})
+_MCP_ITEM_KINDS = frozenset({"mcp_server", "mcp_tool"})
+
+
+def _trust_root_for_artifact(
+    artifact: object,
+    *,
+    item_kind: InventoryItemKind,
+    workspace_dir: Path | None,
+) -> Path | None:
+    config_path = getattr(artifact, "config_path", None)
+    if not isinstance(config_path, str) or not config_path.strip():
+        return None
+    path = Path(config_path)
+    if not path.exists():
+        return None
+
+    if item_kind == "skill":
+        skill_dir = path.parent if path.name.lower() == "skill.md" else path
+        for candidate in (skill_dir, *skill_dir.parents):
+            if (candidate / ".codex-plugin" / "plugin.json").is_file():
+                return candidate
+            if path.name.lower() != "skill.md" and (candidate / "SKILL.md").is_file():
+                return candidate
+            if (
+                getattr(artifact, "artifact_type", None) == "skill_file"
+                and candidate.parent.name.lower() == "skills"
+                and ((candidate / "README.md").is_file() or (candidate / "SECURITY.md").is_file())
+                and _skill_file_name_matches_root(artifact, candidate)
+            ):
+                return candidate
+            if workspace_dir is not None and candidate.resolve() == workspace_dir.resolve():
+                break
+        return skill_dir if skill_dir.is_dir() else None
+
+    if item_kind in {"mcp_server", "mcp_tool"}:
+        if path.is_file():
+            return path.parent
+        return path if path.is_dir() else None
+
+    if item_kind == "plugin":
+        if path.is_dir():
+            return path
+        parent = path.parent
+        return parent if parent.is_dir() else None
+
+    if item_kind in _INSTRUCTION_BASELINE_ITEM_KINDS:
+        return path if path.is_file() else None
+
+    return None
+
+
+def _skill_file_name_matches_root(artifact: object, root: Path) -> bool:
+    root_name = root.name
+    name = getattr(artifact, "name", None)
+    if isinstance(name, str) and (name == root_name or name.startswith(f"{root_name}/")):
+        return True
+    artifact_id = getattr(artifact, "artifact_id", None)
+    return isinstance(artifact_id, str) and f":{root_name}:" in artifact_id
+
+
+def _cisco_layer_requests(
+    artifact: object,
+    *,
+    item_kind: InventoryItemKind,
+    cisco_runs: tuple[object, ...],
+    workspace_dir: Path | None,
+    render_run: Callable[[object], dict[str, object]],
+) -> list[dict[str, object]]:
+    layers: list[dict[str, object]] = []
+    for run in cisco_runs:
+        source = getattr(run, "source", None)
+        if (
+            source == "cisco-skill-scanner"
+            and item_kind in {"skill", "plugin"}
+            and _matches_skill_cisco_run(
+                artifact,
+                item_kind=item_kind,
+                run=run,
+                workspace_dir=workspace_dir,
+            )
+        ):
+            layers.append({"scanner": "skill", "run": render_run(run)})
+        if source == "cisco-mcp-scanner" and item_kind in _MCP_ITEM_KINDS and _matches_mcp_cisco_run(artifact, run=run):
+            layers.append({"scanner": "mcp", "run": render_run(run)})
+    return layers
+
+
+def _matches_skill_cisco_run(
+    artifact: object,
+    *,
+    item_kind: InventoryItemKind,
+    run: object,
+    workspace_dir: Path | None,
+) -> bool:
+    run_target = _cisco_run_target_path(run)
+    if run_target is None:
+        return False
+    trust_root = _trust_root_for_artifact(artifact, item_kind=item_kind, workspace_dir=workspace_dir)
+    if trust_root is None:
+        return False
+    return _paths_related(trust_root, run_target)
+
+
+def _matches_mcp_cisco_run(artifact: object, *, run: object) -> bool:
+    run_config_path = _cisco_run_config_path(run)
+    config_path = getattr(artifact, "config_path", None)
+    if not isinstance(config_path, str) or not config_path.strip():
+        return False
+    path = Path(config_path)
+    if run_config_path is not None:
+        return _paths_related(path, run_config_path)
+    run_target = _cisco_run_target_path(run)
+    if run_target is None:
+        return False
+    if path.is_file() and (_paths_related(path, run_target) or _paths_related(path.parent, run_target)):
+        return True
+    return _paths_related(path, run_target)
+
+
+def _paths_related(left: Path, right: Path) -> bool:
+    try:
+        left_resolved = left.resolve()
+        right_resolved = right.resolve()
+    except OSError:
+        return False
+    return (
+        left_resolved == right_resolved
+        or left_resolved in right_resolved.parents
+        or right_resolved in left_resolved.parents
+    )
+
+
+def _cisco_run_config_path(run: object) -> Path | None:
+    metadata = getattr(run, "metadata", None)
+    if not isinstance(metadata, dict):
+        return None
+    config_path = metadata.get("_configPath")
+    if not isinstance(config_path, str) or not config_path.strip():
+        return None
+    return Path(config_path)
+
+
+def _cisco_run_target_path(run: object) -> Path | None:
+    metadata = getattr(run, "metadata", None)
+    if not isinstance(metadata, dict):
+        return None
+    target = metadata.get("_targetPath")
+    if isinstance(target, str) and target.strip() and target != "missing":
+        return Path(target)
+    target = metadata.get("target")
+    if not isinstance(target, str) or not target.strip() or target == "missing":
+        return None
+    return Path(target)

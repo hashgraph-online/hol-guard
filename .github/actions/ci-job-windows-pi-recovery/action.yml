@@ -1,0 +1,63 @@
+name: CI Windows Pi recovery
+description: Prove Pi recovery with the installed native Windows wheel.
+inputs:
+  python-version:
+    description: Explicit python-version from the calling job.
+    required: true
+runs:
+  using: composite
+  steps:
+  - name: Download this run's current command projections
+    uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+    with:
+      name: pytest-native-command-projections
+      path: .
+  - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+    with:
+      python-version: ${{ inputs.python-version }}
+  - name: Set up uv
+    id: setup-uv-primary
+    continue-on-error: true
+    uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+    with:
+      version: 0.9.26
+      enable-cache: true
+      cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      save-cache: false
+  - name: Wait out a failed uv download
+    if: steps.setup-uv-primary.outcome == 'failure'
+    shell: bash
+    run: sleep $((20 + RANDOM % 20))
+  - name: Retry uv setup after transient download failure
+    if: steps.setup-uv-primary.outcome == 'failure'
+    uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
+    with:
+      version: 0.9.26
+      enable-cache: true
+      cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
+      save-cache: false
+  - run: uv sync --frozen --no-dev --group ci-test --python ${{ inputs.python-version }}
+    shell: pwsh
+  - name: Download the native Windows wheel
+    uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+    with:
+      name: windows-installed-discovery-wheel
+      path: ${{ runner.temp }}/hol-guard-windows-native-wheel
+  - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+    with:
+      node-version: 22.22.2
+  - name: Check Pi recovery with the installed Windows package
+    env:
+      HOL_GUARD_NATIVE: auto
+      HOL_GUARD_TEST_USE_INSTALLED: "1"
+    shell: pwsh
+    run: |
+      $ErrorActionPreference = 'Stop'
+      $PSNativeCommandUseErrorActionPreference = $true
+      $nativeDir = Join-Path $env:RUNNER_TEMP "hol-guard-windows-native-wheel"
+      $wheels = @(Get-ChildItem -LiteralPath $nativeDir -Filter 'hol_guard-*-win_amd64.whl')
+      if ($wheels.Count -ne 1) { throw "Expected exactly one native Windows wheel" }
+      $env:HOL_GUARD_PI_TEST_WHEEL_ROOT = Join-Path $env:RUNNER_TEMP "hol-guard-pi-recovery-install"
+      uv pip install --no-deps --target $env:HOL_GUARD_PI_TEST_WHEEL_ROOT $wheels[0].FullName
+      $env:PYTHONPATH = $env:HOL_GUARD_PI_TEST_WHEEL_ROOT
+      uv run --no-sync python -m pytest tests/test_pi_windows_packaged_recovery.py --tb=short

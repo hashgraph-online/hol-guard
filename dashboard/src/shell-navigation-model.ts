@@ -2,17 +2,21 @@ import type { IconType } from "react-icons";
 import {
   HiMiniAdjustmentsHorizontal,
   HiMiniClipboardDocumentList,
+  HiMiniCircleStack,
   HiMiniDocumentText,
   HiMiniHome,
   HiMiniInbox,
   HiMiniInformationCircle,
+  HiMiniKey,
   HiMiniPuzzlePiece,
+  HiMiniRocketLaunch,
   HiMiniShieldCheck,
   HiMiniSquares2X2,
+  HiMiniGlobeAlt,
 } from "react-icons/hi2";
 
 import type { AppView } from "./approval-center-primitives";
-import type { GuardUpdateChannelProof } from "./guard-api";
+import type { GuardUpdateChannelProof, GuardUpdateMode } from "./guard-api";
 import type {
   GuardApprovalGatePublicConfig,
   GuardCloudUserProfile,
@@ -21,7 +25,7 @@ import type {
 } from "./guard-types";
 
 export type NavigationGroup = "primary" | "manage" | "support";
-export type NavigationView = Exclude<AppView, "app-detail" | "audit" | "feed-health">;
+export type NavigationView = Exclude<AppView, "app-detail" | "audit" | "feed-health" | "workspaces" | "protection-repair">;
 
 export type ShellNavigationItem = {
   href: string;
@@ -31,6 +35,8 @@ export type ShellNavigationItem = {
   view: NavigationView;
   group: NavigationGroup;
   icon: IconType;
+  /** Short status chip rendered beside the label, e.g. a pre-release marker. */
+  badge?: string;
 };
 
 export type ShellNavigationProps = {
@@ -44,12 +50,15 @@ export type ShellNavigationProps = {
   onUpdateGuard?: () => void;
   onReinstallGuard?: () => void;
   onSetUpdateChannel?: (channel: "stable" | "alpha", proof?: GuardUpdateChannelProof) => void | Promise<void>;
+  onSetUpdateMode?: (mode: GuardUpdateMode, proof?: GuardUpdateChannelProof) => void | Promise<void>;
   updatePhase?: GuardUpdatePhase;
   updateError?: string | null;
   approvalGate?: GuardApprovalGatePublicConfig | null;
   cloudUserProfile?: GuardCloudUserProfile | null;
   workspaceId?: string | null;
-  planId?: string | null;
+  networkAvailable?: boolean;
+  planName?: string | null;
+  planCredits?: string | null;
 };
 
 export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
@@ -81,13 +90,34 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     icon: HiMiniShieldCheck,
   },
   {
-    href: "/evidence",
-    label: "Evidence",
-    shortLabel: "Evidence",
-    description: "Receipts, commands, and security insights",
-    view: "evidence",
+    href: "/swarm",
+    label: "Swarm",
+    shortLabel: "Swarm",
+    description: "Launch, follow, and direct local agents across projects",
+    view: "swarm",
     group: "primary",
-    icon: HiMiniDocumentText,
+    icon: HiMiniSquares2X2,
+    badge: "Alpha",
+  },
+  {
+    href: "/clusters",
+    label: "Clusters",
+    shortLabel: "Clusters",
+    description: "Manage local Swarm agents and encrypted Clusters",
+    view: "clusters",
+    group: "primary",
+    icon: HiMiniGlobeAlt,
+    badge: "Alpha",
+  },
+  {
+    href: "/cigar",
+    label: "Context",
+    shortLabel: "Context",
+    description: "Local context, setup, sources, and AI app access",
+    view: "cigar",
+    group: "primary",
+    icon: HiMiniCircleStack,
+    badge: "Beta",
   },
   {
     href: "/extensions",
@@ -95,7 +125,7 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     shortLabel: "Extensions",
     description: "Tools and capabilities protected on this device",
     view: "extensions",
-    group: "manage",
+    group: "primary",
     icon: HiMiniPuzzlePiece,
   },
   {
@@ -126,6 +156,33 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
     icon: HiMiniAdjustmentsHorizontal,
   },
   {
+    href: "/vault",
+    label: "Vault",
+    shortLabel: "Vault",
+    description: "Native secrets and future provider connections",
+    view: "vault",
+    group: "manage",
+    icon: HiMiniKey,
+  },
+  {
+    href: "/evidence",
+    label: "Evidence",
+    shortLabel: "Evidence",
+    description: "Receipts, commands, and security insights",
+    view: "evidence",
+    group: "manage",
+    icon: HiMiniDocumentText,
+  },
+  {
+    href: "/releases",
+    label: "Releases",
+    shortLabel: "Releases",
+    description: "Published versions and what each one changed",
+    view: "releases",
+    group: "support",
+    icon: HiMiniRocketLaunch,
+  },
+  {
     href: "/about",
     label: "About",
     shortLabel: "About",
@@ -136,7 +193,7 @@ export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [
   },
 ] as const;
 
-const MOBILE_PRIMARY_VIEWS = new Set<NavigationView>(["home", "inbox", "fleet", "evidence"]);
+const MOBILE_PRIMARY_VIEWS = new Set<NavigationView>(["home", "inbox", "fleet", "cigar"]);
 
 export const NAVIGATION_GROUPS: ReadonlyArray<{ id: NavigationGroup; label: string }> = [
   { id: "primary", label: "Guard" },
@@ -146,7 +203,8 @@ export const NAVIGATION_GROUPS: ReadonlyArray<{ id: NavigationGroup; label: stri
 
 export function canonicalNavigationView(view: AppView): NavigationView {
   if (view === "app-detail") return "fleet";
-  if (view === "audit" || view === "feed-health") return "supply-chain";
+  if (view === "audit" || view === "feed-health" || view === "workspaces") return "supply-chain";
+  if (view === "protection-repair") return "extensions";
   return view;
 }
 
@@ -159,8 +217,17 @@ export function isNavigationItemActive(item: ShellNavigationItem, view: AppView)
   return item.view === canonicalNavigationView(view);
 }
 
-export function mobilePrimaryNavigationItems(): readonly ShellNavigationItem[] {
-  return SHELL_NAV_ITEMS.filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
+const standaloneItems = SHELL_NAV_ITEMS.filter(item => item.view !== "clusters");
+const nestedItems = SHELL_NAV_ITEMS
+  .filter(item => item.view !== "swarm")
+  .map(item => item.view === "clusters" ? { ...item, href: "/swarm" } : item);
+
+export function visibleNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return networkAvailable ? nestedItems : standaloneItems;
+}
+
+export function mobilePrimaryNavigationItems(networkAvailable = false): readonly ShellNavigationItem[] {
+  return visibleNavigationItems(networkAvailable).filter((item) => MOBILE_PRIMARY_VIEWS.has(item.view));
 }
 
 export function isMobilePrimaryView(view: AppView): boolean {

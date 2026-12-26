@@ -4,12 +4,51 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
-from codex_plugin_scanner.guard.daemon.hook_worker import HookWorker
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.native_runtime import NativeRuntimeStatus
 from codex_plugin_scanner.guard.store import GuardStore
+
+
+def test_workspace_outage_lookup_uses_the_remaining_hook_budget(tmp_path, monkeypatch) -> None:
+    _check_workspace_outage_lookup(tmp_path, monkeypatch, expired=False)
+
+
+def test_expired_workspace_outage_keeps_the_base_fail_safe(tmp_path, monkeypatch) -> None:
+    _check_workspace_outage_lookup(tmp_path, monkeypatch, expired=True)
+
+
+def _check_workspace_outage_lookup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, expired: bool) -> None:
+    from codex_plugin_scanner.guard.hook_review import hook_worker_native_evidence as evidence
+
+    worker = HookWorker(store=GuardStore(tmp_path), activity_writer=Mock())
+    response = {"decision": "block"}
+    renderer = Mock(return_value={"response": response, "activity_recorded": expired})
+    monkeypatch.setattr(evidence, "native_unavailable_event_response", renderer)
+    monkeypatch.setattr(evidence, "monotonic", lambda: 101.0 if expired else 99.0)
+    monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda answer, **_kwargs: answer)
+    workspace = tmp_path / "workspace"
+
+    assert (
+        evidence._record_unavailable_native(
+            worker,
+            {"hook_event_name": "PreToolUse"},
+            harness="codex",
+            event_name="PreToolUse",
+            reason_code="native_pre_tool_unavailable",
+            guard_home=tmp_path,
+            structured_outage=evidence.StructuredOutage(workspace, 100.0),
+        )
+        == response
+    )
+    sent = renderer.call_args.kwargs
+    assert sent["deadline"] == (None if expired else 100.0)
+    assert sent["workspace"] == (None if expired else workspace)
+    assert sent["record_pre_tool_activity"] is False
+    assert worker.activity_writer.submit_hook_edge_evidence.call_count == (0 if expired else 1)
 
 
 def _native_allow(command: str) -> dict[str, Any]:
@@ -76,10 +115,6 @@ def test_hook_worker_watch_native_block_records_without_stopping(
 ) -> None:
     guard_home = tmp_path / "guard-home"
     _write_watch_config(guard_home)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
     captured: dict[str, object] = {}
 
     def native_block_edge(*_args: object, **kwargs: object) -> dict[str, object]:
@@ -88,10 +123,18 @@ def test_hook_worker_watch_native_block_records_without_stopping(
             "event_name": "PreToolUse",
             "harness": "cursor",
             "result": _native_generic_block(),
+            "harness_response": {
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                    "permissionDecisionReason": "HOL Guard recorded this action under Watch.",
+                },
+                "policy_action": "warn",
+            },
         }
 
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         native_block_edge,
     )
     worker = HookWorker(store=GuardStore(guard_home))
@@ -114,22 +157,18 @@ def test_hook_worker_watch_native_block_records_without_stopping(
     assert result["policy_action"] == "warn"
 
 
-def test_hook_worker_watch_native_unavailable_continues_without_cli_escape(
+def test_hook_worker_watch_native_unavailable_denies_without_cli_escape(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     guard_home = tmp_path / "guard-home"
     _write_watch_config(guard_home)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_runtime_status",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.native_runtime_status",
         lambda: NativeRuntimeStatus(
             mode="auto",
             available=False,
@@ -138,6 +177,7 @@ def test_hook_worker_watch_native_unavailable_continues_without_cli_escape(
         ),
     )
     worker = HookWorker(store=GuardStore(guard_home))
+    monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
     result = worker.review_http_payload(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "pwd"}},
         params={},
@@ -147,27 +187,24 @@ def test_hook_worker_watch_native_unavailable_continues_without_cli_escape(
         workspace=tmp_path / "workspace",
     )
     assert result["reason_code"] == "native_pre_tool_unavailable"
-    assert result["policy_action"] == "warn"
+    assert result["policy_action"] == "block"
     hook_output = result["hookSpecificOutput"]
     assert isinstance(hook_output, dict)
-    assert hook_output["permissionDecision"] == "allow"
+    assert hook_output["permissionDecision"] == "deny"
 
 
-def test_hook_worker_watch_native_unavailable_allows_network(
+def test_hook_worker_watch_native_unavailable_denies_network(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     guard_home = tmp_path / "guard-home"
     _write_watch_config(guard_home)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     worker = HookWorker(store=GuardStore(guard_home))
+    monkeypatch.setattr(worker, "_native_policy_snapshot", lambda _workspace, **_kwargs: {"mode": "observe"})
     result = worker.review_http_payload(
         payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "curl https://example.test"}},
         params={},
@@ -176,8 +213,8 @@ def test_hook_worker_watch_native_unavailable_allows_network(
         guard_home=guard_home,
         workspace=tmp_path / "workspace",
     )
-    assert result["decision"] == "allow"
-    assert result["policy_action"] == "warn"
+    assert result["decision"] == "deny"
+    assert result["policy_action"] == "block"
     assert result["reason_code"] == "native_pre_tool_unavailable"
 
 
@@ -192,11 +229,7 @@ def test_hook_worker_enforce_native_unavailable_still_pauses_network(
         encoding="utf-8",
     )
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     worker = HookWorker(store=GuardStore(guard_home))
@@ -208,8 +241,8 @@ def test_hook_worker_enforce_native_unavailable_still_pauses_network(
         guard_home=guard_home,
         workspace=tmp_path / "workspace",
     )
-    assert result["decision"] == "allow"
-    assert result["policy_action"] == "warn"
+    assert result["decision"] == "deny"
+    assert result["policy_action"] == "block"
     assert result["reason_code"] == "native_pre_tool_unavailable"
 
 
@@ -220,15 +253,15 @@ def test_hook_worker_watch_native_allow_still_allows(
     guard_home = tmp_path / "guard-home"
     _write_watch_config(guard_home)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: {
             "event_name": "PreToolUse",
             "harness": "codex",
             "result": _native_allow("pwd"),
+            "harness_response": {
+                "hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"},
+                "policy_action": "allow",
+            },
         },
     )
     worker = HookWorker(store=GuardStore(guard_home))
@@ -253,11 +286,7 @@ def test_hook_worker_watch_posttool_native_unavailable_continues(
     guard_home = tmp_path / "guard-home"
     _write_watch_config(guard_home)
     monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "auto",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.review_raw_hook_native",
+        "codex_plugin_scanner.guard.hook_review.hook_worker.review_raw_hook_native",
         lambda *_args, **_kwargs: None,
     )
     worker = HookWorker(store=GuardStore(guard_home))
@@ -277,30 +306,32 @@ def test_hook_worker_watch_posttool_native_unavailable_continues(
     assert result["reason_code"] == "native_post_tool_unavailable"
 
 
-def test_hook_worker_watch_native_off_pretool_continues(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("pending", [True, False, None])
+def test_unavailable_post_tool_uses_native_evidence_instruction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pending: bool | None
 ) -> None:
-    guard_home = tmp_path / "guard-home"
-    _write_watch_config(guard_home)
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker.native_mode",
-        lambda: "off",
-    )
-    monkeypatch.setattr(
-        "codex_plugin_scanner.guard.daemon.hook_worker_native.python_oracle_surface_enabled",
-        lambda _mode=None: False,
-    )
-    worker = HookWorker(store=GuardStore(guard_home))
-    result = worker.review_http_payload(
-        payload={"hook_event_name": "PreToolUse", "tool_input": {"command": "pwd"}},
-        params={},
-        default_harness="codex",
-        home_dir=tmp_path / "home",
-        guard_home=guard_home,
-        workspace=tmp_path / "workspace",
-    )
-    assert result["continue"] is True
-    assert result["reason_code"] == "native_hook_disabled"
+    from codex_plugin_scanner.guard.hook_review import hook_worker_unavailable as unavailable
 
-    assert result.get("continue") is True
+    worker = HookWorker(store=GuardStore(tmp_path))
+    submissions: list[dict[str, object]] = []
+    monkeypatch.setattr(worker, "_record_post_tool_activity", lambda **fields: submissions.append(fields))
+    monkeypatch.setattr(worker, "_apply_structured_unavailable_overlay", lambda response, **_kwargs: response)
+    probe = Mock(return_value={"event_name": "PostToolUse", "post_tool_activity_pending": True})
+    monkeypatch.setattr(unavailable, "_standalone_outage", probe)
+    response = {"decision": "allow"}
+    reply: dict[str, object] = {"event_name": "PostToolUse", "response": response, "activity_recorded": False}
+    if pending is not None:
+        reply["post_tool_activity_pending"] = pending
+    monkeypatch.setattr(unavailable, "native_unavailable_event_response", lambda *_args, **_kwargs: reply)
+
+    payload: dict[str, object] = {"hook_event_name": "PostToolUse"}
+    assert (
+        unavailable.unavailable_event_response(
+            worker, payload=payload, harness="codex", guard_home=tmp_path, workspace=None, deadline=None
+        )
+        == response
+    )
+    probe.assert_not_called()
+    assert submissions == (
+        [] if pending is False else [{"harness": "codex", "event": "PostToolUse", "payload": payload}]
+    )

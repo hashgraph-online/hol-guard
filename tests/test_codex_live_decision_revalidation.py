@@ -3,40 +3,63 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import cast
+from types import SimpleNamespace
 
-from codex_plugin_scanner.guard.cli.commands_support_hook_payload import (
-    _action_envelope_json,
-    _hook_action_envelope,
-)
-from codex_plugin_scanner.guard.codex_live_decision_revalidation import revalidate_codex_live_allow
-from codex_plugin_scanner.guard.daemon.hook_process_entrypoint import (
-    _run_resident_hook_request,  # pyright: ignore[reportPrivateUsage]
-)
+import pytest
+
+from codex_plugin_scanner.guard import codex_live_decision_revalidation as revalidation_module
+from codex_plugin_scanner.guard import native_hook_artifact_compose as hook_compose
+from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
+from codex_plugin_scanner.guard.native_hook_adapter import NativeHookAdapterError
+from codex_plugin_scanner.guard.runtime.actions import normalize_harness_payload
 from codex_plugin_scanner.guard.store import GuardStore
 
+pytestmark = pytest.mark.usefixtures("approval_questionnaire_mode")
 
-def test_daemon_server_import_is_order_independent() -> None:
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "from codex_plugin_scanner.guard.daemon.server import GuardDaemonServer; "
-                "print(GuardDaemonServer.__name__)"
-            ),
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
+
+def revalidate_codex_live_allow(*args, **kwargs) -> bool:
+    review = revalidation_module.review_codex_live_allow(*args, **kwargs)
+    return review is not None and hook_compose.legacy_live_allow_authorized(review, kwargs.get("guard_home"))
+
+
+def _raw_input_runtime() -> SimpleNamespace:
+    return SimpleNamespace(
+        available=True,
+        compatible=True,
+        identity=SimpleNamespace(sha256="a" * 64),
+        capabilities=SimpleNamespace(features=(revalidation_module._INPUT_FEATURE,)),
     )
 
-    assert completed.returncode == 0, completed.stderr
-    assert completed.stdout.strip() == "GuardDaemonServer"
+
+@pytest.fixture
+def native_live_allow(
+    native_hook_force: Path,
+    _native_context_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Path:
+    """Answer the live-allow queries from the session's keyed resident.
+
+    The precheck and the settle are decided by the native runtime, and these
+    tests build throwaway homes that never had a resident of their own, so the
+    queries are routed to the session home instead.
+    """
+
+    compose = hook_compose.native_hook_compose
+
+    def session_compose(kind, fields, *, guard_home):
+        return compose(kind, fields, guard_home=_native_context_home)
+
+    monkeypatch.setattr(revalidation_module, "native_hook_compose", session_compose)
+    monkeypatch.setattr(hook_compose, "native_hook_compose", session_compose)
+    native_input = revalidation_module._native_input
+
+    def session_input(facts, hook_input, *, workspace, home_dir, guard_home):
+        return native_input(facts, hook_input, workspace=workspace, home_dir=home_dir, guard_home=_native_context_home)
+
+    monkeypatch.setattr(revalidation_module, "_native_input", session_input)
+    return _native_context_home
 
 
 def _fixture(tmp_path: Path) -> tuple[dict[str, object], dict[str, object], Path]:
@@ -47,21 +70,24 @@ def _fixture(tmp_path: Path) -> tuple[dict[str, object], dict[str, object], Path
         "tool_name": "Bash",
         "tool_input": {"command": "npm install is-even@1.0.0"},
     }
-    envelope = _hook_action_envelope(
+    envelope = normalize_harness_payload(
         harness="codex",
+        event_name="PreToolUse",
         payload=hook_payload,
         home_dir=home_dir,
         workspace=workspace,
     )
     request: dict[str, object] = {
         "resolution_action": "allow",
+        "request_id": "request-replay",
+        "artifact_hash": "approval-context-hash",
         "workspace": str(workspace),
-        "action_envelope_json": _action_envelope_json(envelope),
+        "action_envelope_json": envelope.to_dict(),
     }
     return request, hook_payload, home_dir
 
 
-def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path) -> None:
+def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path, native_live_allow: Path) -> None:
     request, hook_payload, home_dir = _fixture(tmp_path)
     changed = {**hook_payload, "tool_input": {"command": "npm install left-pad@1.3.0"}}
 
@@ -69,8 +95,8 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path) -> None:
         request,
         {"hook_input": json.dumps(changed)},
         home_dir=home_dir,
-        claimed_saved_allow_hash="approval-context-hash",
-        claimed_approval_request_id="request-replay",
+        request_id="request-replay",
+        authority_resolved=True,
         reviewer=lambda _payload, _workspace, _claimed_hash, _request_id: {
             "hookSpecificOutput": {"hookEventName": "PreToolUse"}
         },
@@ -79,7 +105,130 @@ def test_fresh_allow_requires_the_exact_original_action(tmp_path: Path) -> None:
     assert authorized is False
 
 
-def test_fresh_allow_rejects_policy_that_became_terminal(tmp_path: Path) -> None:
+@pytest.mark.parametrize("projected", [False, True])
+def test_oversized_combined_precheck_keeps_the_saved_allow(
+    tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch, projected: bool
+) -> None:
+    request, hook_payload, home_dir = _fixture(tmp_path)
+    prepared = {
+        "precheck": {
+            "workspace": request["workspace"],
+            "facts": {
+                "resolution_action": request["resolution_action"],
+                "artifact_hash": request["artifact_hash"],
+                "row_request_id": request["request_id"],
+                "stored_envelope": request["action_envelope_json"],
+                "previous_resolution_action": None,
+                "previous_status": None,
+                "request_id": request["request_id"],
+                "authority_resolved": True,
+                "hook_event_name": None,
+                "fresh_envelope": None,
+            },
+        },
+    }
+    call = revalidation_module._call
+    attempts: list[str] = []
+
+    def oversized(build, **kwargs):
+        query, _tagger = build(False)
+        attempts.append(query["kind"])
+        if query["kind"] == "codex_live_precheck":
+            raise NativeHookAdapterError(revalidation_module._REQUEST_TOO_LARGE)
+        assert kwargs["required_feature"] == revalidation_module._PROJECTION_FEATURE
+        return call(build, **{**kwargs, "guard_home": native_live_allow})
+
+    monkeypatch.setattr(revalidation_module, "_call", oversized)
+    claims: list[tuple[str | None, str | None]] = []
+
+    def reviewer(
+        payload: dict[str, object], workspace: Path | None, claimed_hash: str | None, claimed_id: str | None
+    ) -> dict[str, object]:
+        assert payload == hook_payload
+        assert workspace == tmp_path / "workspace"
+        claims.append((claimed_hash, claimed_id))
+        return {}
+
+    assert revalidate_codex_live_allow(
+        None if projected else request,
+        {"hook_input": json.dumps(hook_payload)},
+        home_dir=home_dir,
+        request_id="request-replay",
+        authority_resolved=True,
+        prepared=prepared if projected else None,
+        reviewer=reviewer,
+    )
+    assert attempts == ["codex_live_precheck", "codex_live_projection", "codex_live_projection"]
+    assert claims == [("approval-context-hash", "request-replay")]
+
+
+@pytest.mark.parametrize(
+    "projection",
+    [None, {}, {"facts": {"request_id": "other", "authority_resolved": True}}],
+)
+def test_malformed_projected_precheck_refuses_without_contacting_the_reviewer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, projection: object
+) -> None:
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("an invalid preparation must stop before the native precheck or fresh review")
+
+    monkeypatch.setattr(revalidation_module, "_native_input", unexpected)
+    assert not revalidate_codex_live_allow(
+        None,
+        {"hook_input": '{"hook_event_name":"PreToolUse"}'},
+        home_dir=tmp_path,
+        reviewer=unexpected,
+        request_id="request-replay",
+        authority_resolved=True,
+        prepared={"precheck": projection},
+    )
+
+
+def test_a_decision_completes_when_the_action_adapter_cannot_build_an_envelope(
+    tmp_path: Path, native_live_allow: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An adapter failure refuses the fresh allow instead of escaping the handler.
+
+    Every live decision runs this path, a deny included. An exception here would
+    leave the daemon handler without a completion, and the harness waiting on it
+    would never be answered.
+    """
+
+    request, hook_payload, home_dir = _fixture(tmp_path)
+    monkeypatch.setattr(revalidation_module, "_native_input", lambda *_args, **_kwargs: None)
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise NativeHookAdapterError("native_hook_adapter_unavailable")
+
+    monkeypatch.setattr(revalidation_module, "_call", unavailable)
+
+    authorized = revalidate_codex_live_allow(
+        {**request, "resolution_action": "block"},
+        {"hook_input": json.dumps(hook_payload)},
+        home_dir=home_dir,
+        reviewer=lambda _payload, _workspace, _claimed_hash, _request_id: None,
+    )
+
+    assert authorized is False
+
+
+def test_fresh_allow_rejects_a_reviewer_that_raises(tmp_path: Path, native_live_allow: Path) -> None:
+    request, hook_payload, home_dir = _fixture(tmp_path)
+
+    def raise_review(*_args: object) -> dict[str, object]:
+        raise RuntimeError("native edge unavailable")
+
+    authorized = revalidate_codex_live_allow(
+        request,
+        {"hook_input": json.dumps(hook_payload)},
+        home_dir=home_dir,
+        reviewer=raise_review,
+    )
+
+    assert authorized is False
+
+
+def test_fresh_allow_rejects_policy_that_became_terminal(tmp_path: Path, native_live_allow: Path) -> None:
     request, hook_payload, home_dir = _fixture(tmp_path)
 
     authorized = revalidate_codex_live_allow(
@@ -97,7 +246,7 @@ def test_fresh_allow_rejects_policy_that_became_terminal(tmp_path: Path) -> None
     assert authorized is False
 
 
-def test_fresh_allow_rejects_nonterminal_ask_output(tmp_path: Path) -> None:
+def test_fresh_allow_rejects_nonterminal_ask_output(tmp_path: Path, native_live_allow: Path) -> None:
     request, hook_payload, home_dir = _fixture(tmp_path)
 
     authorized = revalidate_codex_live_allow(
@@ -115,7 +264,7 @@ def test_fresh_allow_rejects_nonterminal_ask_output(tmp_path: Path) -> None:
     assert authorized is False
 
 
-def test_fresh_allow_accepts_current_policy_for_the_exact_action(tmp_path: Path) -> None:
+def test_fresh_allow_accepts_current_policy_for_the_exact_action(tmp_path: Path, native_live_allow: Path) -> None:
     request, hook_payload, home_dir = _fixture(tmp_path)
 
     authorized = revalidate_codex_live_allow(
@@ -130,7 +279,7 @@ def test_fresh_allow_accepts_current_policy_for_the_exact_action(tmp_path: Path)
     assert authorized is True
 
 
-def test_replay_binds_claimed_context_to_the_exact_input(tmp_path: Path) -> None:
+def test_replay_binds_claimed_context_to_the_exact_input(tmp_path: Path, native_live_allow: Path) -> None:
     request, hook_payload, home_dir = _fixture(tmp_path)
     observed: list[tuple[str | None, str | None]] = []
 
@@ -138,8 +287,7 @@ def test_replay_binds_claimed_context_to_the_exact_input(tmp_path: Path) -> None
         request,
         {"hook_input": json.dumps(hook_payload)},
         home_dir=home_dir,
-        claimed_saved_allow_hash="approval-context-hash",
-        claimed_approval_request_id="request-replay",
+        previous={"resolution_action": "allow", "status": "resumed"},
         reviewer=lambda _payload, _workspace, claimed_hash, request_id: (
             observed.append((claimed_hash, request_id)) or {"hookSpecificOutput": {"hookEventName": "PreToolUse"}}
         ),
@@ -149,7 +297,7 @@ def test_replay_binds_claimed_context_to_the_exact_input(tmp_path: Path) -> None
     assert observed == [("approval-context-hash", "request-replay")]
 
 
-def test_explicit_home_is_part_of_exact_action_binding(tmp_path: Path) -> None:
+def test_explicit_home_is_part_of_exact_action_binding(tmp_path: Path, native_live_allow: Path) -> None:
     custom_home = tmp_path / "custom-home"
     workspace = tmp_path / "workspace"
     hook_payload: dict[str, object] = {
@@ -159,15 +307,12 @@ def test_explicit_home_is_part_of_exact_action_binding(tmp_path: Path) -> None:
     }
     request: dict[str, object] = {
         "resolution_action": "allow",
+        "request_id": "request-replay",
+        "artifact_hash": "approval-context-hash",
         "workspace": str(workspace),
-        "action_envelope_json": _action_envelope_json(
-            _hook_action_envelope(
-                harness="codex",
-                payload=hook_payload,
-                home_dir=custom_home,
-                workspace=workspace,
-            )
-        ),
+        "action_envelope_json": normalize_harness_payload(
+            "codex", "PreToolUse", hook_payload, home_dir=custom_home, workspace=workspace
+        ).to_dict(),
     }
 
     exact = revalidate_codex_live_allow(
@@ -191,34 +336,54 @@ def test_explicit_home_is_part_of_exact_action_binding(tmp_path: Path) -> None:
     assert wrong_home is False
 
 
-def test_first_exact_live_allow_revalidates_through_resident_worker(tmp_path: Path) -> None:
+@pytest.fixture
+def acknowledged_live_policy(tmp_path: Path, native_hook_force):
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+    store = GuardStore(tmp_path / "guard-home")
+    owner = HookWorker(store=store)
+    try:
+        # The daemon publishes and ACKs workspace policy before handing an
+        # action to the non-publishing resident worker under test.
+        snapshot = owner.prepare_workspace_policy(workspace)
+        assert snapshot is not None, owner.policy_snapshot_publisher.last_error
+        yield store
+    finally:
+        assert owner.close()
+
+
+def test_first_exact_live_allow_revalidates_through_resident_worker(
+    tmp_path: Path, acknowledged_live_policy: GuardStore, native_live_allow: Path
+) -> None:
     home_dir = tmp_path / "home"
     guard_home = tmp_path / "guard-home"
     workspace = tmp_path / "workspace"
-    workspace.mkdir()
     payload: dict[str, object] = {
         "hook_event_name": "PreToolUse",
         "tool_name": "Read",
         "tool_input": {"file_path": str(workspace / ".npmrc")},
         "cwd": str(workspace),
     }
-    request: dict[str, object] = {
-        "payload": payload,
-        "harness": "codex",
-        "home_dir": str(home_dir),
-        "guard_home": str(guard_home),
-        "workspace": str(workspace),
-    }
-    stores: dict[str, GuardStore] = {}
-    first = _run_resident_hook_request(
-        request,
-        stores=stores,
-        hook_workers={},
-        configured_guard_home=str(guard_home),
-    )
-    assert first["reason_code"] is None
-    store = stores[str(guard_home)]
-    approval = store.list_approval_requests(limit=1)[0]
+    store = acknowledged_live_policy
+    worker = HookWorker(store=store, wait_for_native_policy=False, publish_native_policy=False)
+
+    def review(**claims: object) -> dict[str, object]:
+        return worker.review_http_payload(
+            payload=dict(payload),
+            params={"runtime-harness": ["codex"]},
+            default_harness="codex",
+            home_dir=home_dir,
+            guard_home=guard_home,
+            workspace=workspace,
+            **claims,  # type: ignore[arg-type]
+        )
+
+    first = review()
+    approvals = store.list_approval_requests(limit=1)
+    assert len(approvals) == 1, first
+    approval = approvals[0]
     request_id = str(approval["request_id"])
     artifact_hash = str(approval["artifact_hash"])
     assert store.resolve_one_request_only(
@@ -246,28 +411,18 @@ def test_first_exact_live_allow_revalidates_through_resident_worker(tmp_path: Pa
         claimed_hash: str | None,
         claimed_request_id: str | None,
     ) -> Mapping[str, object] | None:
-        second = _run_resident_hook_request(
-            {
-                **request,
-                "claim_saved_approval": False,
-                "claimed_saved_allow_hash": claimed_hash,
-                "claimed_trusted_request_override": True,
-                "claimed_approval_request_id": claimed_request_id,
-            },
-            stores=stores,
-            hook_workers={},
-            configured_guard_home=str(guard_home),
+        return review(
+            claim_saved_approval=False,
+            claimed_saved_allow_hash=claimed_hash,
+            claimed_approval_request_id=claimed_request_id,
         )
-        assert second["reason_code"] is None
-        second_payload = second["payload"]
-        return cast(Mapping[str, object], second_payload) if isinstance(second_payload, Mapping) else None
 
     authorized = revalidate_codex_live_allow(
         {**approval, "resolution_action": "allow"},
         {"hook_input": json.dumps(payload)},
         home_dir=home_dir,
-        claimed_saved_allow_hash=artifact_hash,
-        claimed_approval_request_id=request_id,
+        request_id=request_id,
+        authority_resolved=True,
         reviewer=resident_reviewer,
     )
 

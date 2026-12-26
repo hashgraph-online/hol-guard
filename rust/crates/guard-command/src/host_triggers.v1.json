@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "guard.host-triggers.v1",
+  "comment": "Files and configuration keys that host tools act on without being asked. A box never writes them: on macOS the box profile denies the paths, and on Linux a contained run that changed one applies none of its changes. ADR 0024 records why. Configuration keys are listed for the preview of a held change; repository configuration itself is denied whole.",
+  "surfaces": [
+    {
+      "id": "repository-hook",
+      "summary": "Git runs the programs in the hooks folder on commit, merge, checkout, rebase and push.",
+      "gitDirectory": ["hooks"]
+    },
+    {
+      "id": "repository-config",
+      "summary": "Repository configuration names programs that ordinary host Git commands run, and can point Git at other files.",
+      "gitDirectory": ["config", "config.worktree", "config.lock", "commondir", "gitdir"],
+      "configKeys": [
+        "alias.*",
+        "core.askPass",
+        "core.editor",
+        "core.fsmonitor",
+        "core.gitProxy",
+        "core.hooksPath",
+        "core.pager",
+        "core.sshCommand",
+        "credential.helper",
+        "credential.*.helper",
+        "diff.external",
+        "diff.*.command",
+        "diff.*.textconv",
+        "filter.*.clean",
+        "filter.*.process",
+        "filter.*.smudge",
+        "gpg.program",
+        "gpg.*.program",
+        "include.path",
+        "includeIf.*.path",
+        "merge.*.driver",
+        "pager.*",
+        "protocol.*.allow",
+        "remote.*.receivepack",
+        "remote.*.uploadpack",
+        "sequence.editor",
+        "uploadpack.packObjectsHook"
+      ]
+    },
+    {
+      "id": "attribute-filter",
+      "summary": "Attribute files select the filter, diff and merge drivers that host Git runs on matching files.",
+      "gitDirectory": ["info"],
+      "workspaceFiles": [".gitattributes"]
+    },
+    {
+      "id": "nested-repository",
+      "summary": "Submodule, linked-worktree and alternate-object records make host Git load another repository and its configuration.",
+      "gitDirectory": ["modules", "worktrees", "objects/info"]
+    },
+    {
+      "id": "editor-task",
+      "summary": "Editor and container settings run tasks, debuggers and setup commands when the folder is opened.",
+      "workspaceDirectories": [".vscode", ".idea", ".devcontainer"]
+    },
+    {
+      "id": "other-version-control",
+      "summary": "Other version-control metadata carries hooks and configuration their host tools run.",
+      "workspaceDirectories": [".bzr", ".hg", ".jj", ".pijul", ".svn", "_darcs"]
+    }
+  ],
+  "upstreamKeys": ["branch.*.remote", "branch.*.merge"]
+}

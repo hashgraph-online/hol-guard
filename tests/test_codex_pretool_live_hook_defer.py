@@ -2,36 +2,51 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from ci.guard_daemon_harness import GuardDaemonServer
 from codex_plugin_scanner.guard import codex_resume as resume
-from codex_plugin_scanner.guard.daemon import GuardDaemonServer
-from codex_plugin_scanner.guard.daemon import server as daemon_server
-from codex_plugin_scanner.guard.live_process_identity import current_process_identity
+from codex_plugin_scanner.guard import continuation_runtime_local as continuation
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.daemon_control_patching import patch_daemon_global
 from tests.test_guard_codex_resume_endpoints import _post_json, _request, _seed_codex_operation
 
 _FROZEN_NOW = "2026-05-19T10:00:00+00:00"
 
 
-def test_pretool_bridge_wait_matches_codex_hook_hold_formula(tmp_path: Path) -> None:
+@pytest.mark.parametrize("malformed", [True, False])
+def test_display_outage_after_send_does_not_advise_another_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, malformed: bool
+) -> None:
     store = GuardStore(tmp_path / "guard-home")
-    (store.guard_home / "config.toml").write_text("approval_wait_timeout_seconds = 1\n", encoding="utf-8")
-    process_identity = current_process_identity()
-    assert process_identity is not None
-    operation = {
-        "created_at": _FROZEN_NOW,
-        "status": "waiting_on_approval",
-        "updated_at": _FROZEN_NOW,
-        "metadata": {
-            "codex_browser_wait_process": process_identity,
-            "hook_event_name": "PreToolUse",
-        },
-    }
-    assert resume._pretool_bridge_wait_is_active(store, operation, now="2026-05-19T10:00:04+00:00")
-    assert not resume._pretool_bridge_wait_is_active(store, operation, now="2026-05-19T10:00:05+00:00")
+    store.add_approval_request(_request("sent"), _FROZEN_NOW)
+    sent = {"status": "sent", "message": "Sent."}
+    monkeypatch.setattr(continuation, "_codex_continuation", lambda **kwargs: sent)
+
+    def unavailable(*args: object, **kwargs: object) -> dict[str, object]:
+        if malformed:
+            return {"copy": {}}
+        raise continuation.NativeRunnerAuthorityError("unavailable")
+
+    monkeypatch.setattr(continuation, "native_runner_authority", unavailable)
+    updated, copy = continuation.apply_local_approval_continuation(
+        store=store,
+        updated={"retry_hint": "Retry now."},
+        request_id="sent",
+        action="allow",
+        harness="codex",
+        copy={"title": "Approved", "body": "Retry now."},
+        now=lambda: _FROZEN_NOW,
+    )
+    assert updated["codexResume"] == sent
+    assert updated["copy"] == copy
+    assert updated["retry_hint"] == updated["resolution_summary"] == copy["body"]
+    assert "unavailable" in copy["body"]
+    assert "retry" not in copy["body"].lower()
+    assert "Codex continuation display unavailable" in caplog.text
 
 
 def test_codex_approve_pretooluse_defers_within_bridge_wait(
@@ -54,10 +69,10 @@ def test_codex_approve_pretooluse_defers_within_bridge_wait(
         command_text="npm install minimist@1.2.8",
         hook_event_name="PreToolUse",
         waits_for_browser_approval=True,
-        browser_wait_deadline_at="2026-05-19T10:00:05+00:00",
+        # The daemon runs out of process, so the hold is live by wall clock.
+        browser_wait_deadline_at=(datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(),
         status="waiting_on_approval",
     )
-    monkeypatch.setattr(daemon_server, "_now", lambda: _FROZEN_NOW)
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
     daemon.start()
 
@@ -140,7 +155,7 @@ def test_codex_approve_pretooluse_uses_configured_wait_timeout(
         waits_for_browser_approval=False,
         status="waiting_on_approval",
     )
-    monkeypatch.setattr(daemon_server, "_now", lambda: "2026-05-19T10:00:06+00:00")
+    patch_daemon_global(monkeypatch, "_now", lambda: "2026-05-19T10:00:06+00:00")
     daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
     daemon.start()
 
@@ -157,3 +172,104 @@ def test_codex_approve_pretooluse_uses_configured_wait_timeout(
     assert payload["resolved"] is True
     assert payload["codexResume"]["status"] == "failed"
     assert payload["codexResume"]["reason"] == "socket_not_available"
+
+
+def test_local_resume_refuses_when_the_resident_gives_no_answer(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    monkeypatch.setattr(resume, "_resume_call", lambda *args, **kwargs: None)
+
+    with pytest.raises(resume.ResumeUnavailableError, match="resume_unavailable"):
+        resume.local_request_resume(
+            store,
+            request_id="req-live",
+            action="allow",
+            now=_FROZEN_NOW,
+        )
+
+
+@pytest.mark.parametrize("error_type", [TimeoutError, OSError])
+def test_resume_call_returns_none_when_the_storage_gate_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error_type: type[Exception],
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    repaired: list[str] = []
+
+    def _gate(*, exclusive: bool) -> None:
+        raise error_type("storage gate failed")
+
+    def _repair() -> None:
+        repaired.append("repaired")
+
+    def _resident(*args: object, **kwargs: object) -> dict[str, object]:
+        raise AssertionError("the resident must not run without the storage gate")
+
+    monkeypatch.setattr(resume, "ensure_resident_prerequisite", lambda home: True)
+    monkeypatch.setattr(resume, "_resident_request", _resident)
+    monkeypatch.setattr(store, "_hold_storage_gate", _gate)
+    monkeypatch.setattr(store, "_repair_store_permissions", _repair)
+
+    assert resume._resume_call(store, call="status", request_id="req-live", now=_FROZEN_NOW) is None
+    assert repaired == []
+
+
+def test_resume_call_lets_a_nested_storage_gate_error_escape(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+
+    def _gate(*, exclusive: bool) -> None:
+        raise RuntimeError("nested exclusive upgrade")
+
+    monkeypatch.setattr(resume, "ensure_resident_prerequisite", lambda home: True)
+    monkeypatch.setattr(store, "_hold_storage_gate", _gate)
+
+    with pytest.raises(RuntimeError, match="nested exclusive upgrade"):
+        resume._resume_call(store, call="retry", request_id="req-live", now=_FROZEN_NOW)
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        None,
+        {},
+        {"resume": None},
+        {"resume": {}},
+        {"resume": {"request_id": "unrelated", "status": "sent"}},
+        {"resume": {"request_id": "req-live", "status": ""}},
+        {"resume": {"request_id": "req-live", "status": "unknown"}},
+        {"continue_stored": 1},
+        {"continue_stored": True, "resume": {}},
+        {"error": "resume_not_supported"},
+    ],
+)
+def test_local_resume_never_replays_an_unanswered_or_invalid_send(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: dict[str, object] | None
+) -> None:
+    store = GuardStore(tmp_path / "guard-home")
+    calls: list[object] = []
+
+    def respond(*args: object, **kwargs: object) -> dict[str, object] | None:
+        calls.append(kwargs["call"])
+        return answer
+
+    monkeypatch.setattr(resume, "_resume_call", respond)
+    monkeypatch.setattr(
+        continuation,
+        "continue_request_after_application",
+        lambda *args, **kwargs: pytest.fail("unexpected continuation"),
+    )
+    result = continuation._codex_continuation(
+        store=store,
+        request_id="req-live",
+        action="allow",
+        request={"request_id": "req-live"},
+        now=lambda: _FROZEN_NOW,
+    )
+    assert result == {"status": "failed", "reason": "resume_unavailable"}
+    assert calls == ["local"]

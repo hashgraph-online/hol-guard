@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "guard.effect-class.v1",
+  "id": "git.push.routine",
+  "area": "git",
+  "tier": "routine-crossing",
+  "summary": "A fast-forward push of a branch to a remote pinned before the session started.",
+  "conditions": [
+    {
+      "id": "pinned-remote",
+      "summary": "The destination was pinned before the session started."
+    },
+    {
+      "id": "fast-forward",
+      "summary": "The remote ref moves forward or is created."
+    },
+    {
+      "id": "no-known-secret",
+      "summary": "No managed credential value is in the pushed content."
+    }
+  ],
+  "target": "git-remote-ref",
+  "preview": [
+    "remote",
+    "ref",
+    "commitCount"
+  ],
+  "relaxable": false,
+  "source": "built-in"
+}

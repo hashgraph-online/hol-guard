@@ -113,6 +113,15 @@
               "maxLength": 400
             }
           },
+          "icon": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["url", "alt"],
+            "properties": {
+              "url": { "type": "string", "minLength": 10, "maxLength": 1024, "pattern": "^https://", "format": "uri" },
+              "alt": { "type": "string", "minLength": 1, "maxLength": 120 }
+            }
+          },
           "documentationUrl": {
             "type": "string",
             "minLength": 10,
@@ -154,7 +163,7 @@
           "sourcePath": {
             "type": "string",
             "maxLength": 288,
-            "pattern": "^(contributions/(extensions|mcp-servers)/(command|mcp)\\.[a-z0-9.-]+\\.json|src/codex_plugin_scanner/guard/runtime/command_builtin_extension_registry\\.py)$"
+            "pattern": "^(contributions/(command-sources|extensions|mcp-servers)/(command|mcp)\\.[a-z0-9.-]+\\.json|src/codex_plugin_scanner/guard/runtime/command_builtin_extension_registry\\.py)$"
           },
           "contributionDigest": {
             "anyOf": [
@@ -215,6 +224,7 @@
                   "enum": [
                     "inherit",
                     "allow",
+                    "review",
                     "block"
                   ]
                 }

@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import json
 import sys
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Protocol, cast
@@ -59,8 +60,17 @@ class TestSuiteMetrics:
 
 
 class _NodeCollector:
-    def __init__(self) -> None:
+    def __init__(self, ignored: frozenset[Path]) -> None:
+        self.ignored = ignored
         self.items: list[pytest.Item] = []
+        self.failures: list[str] = []
+
+    def pytest_ignore_collect(self, collection_path: Path) -> bool | None:
+        return True if collection_path in self.ignored else None
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        if report.failed and len(self.failures) < 8:
+            self.failures.append(f"{report.nodeid}:\n{str(report.longrepr)[:4000]}")
 
     def pytest_collection_finish(self, session: _CollectionSession) -> None:
         self.items = list(session.items)
@@ -89,16 +99,29 @@ def build_inventory(
     )
 
 
+def collect_test_items(
+    root: Path, *, validate_invariants: bool = False, ignored: Collection[str] = (), allow_empty: bool = False
+) -> list[pytest.Item]:
+    collector = _NodeCollector(frozenset(root / path for path in ignored))
+    # Collection needs assertions, not execution's assertion-message rewriting.
+    arguments = [str(root / "tests"), "--collect-only", "--assert=plain", "--capture=no", "-p", "no:terminal"]
+    if validate_invariants:
+        arguments.append("--validate-test-invariants")
+    # Nothing captures what a module prints while it is imported, and callers
+    # print the collected tests, so keep the two apart.
+    with contextlib.redirect_stdout(sys.stderr):
+        result = pytest.main(arguments, plugins=[collector])
+    empty = allow_empty and result == pytest.ExitCode.NO_TESTS_COLLECTED
+    if result != pytest.ExitCode.OK and not empty:
+        details = "\n".join(collector.failures)
+        raise RuntimeError(f"pytest collection failed with exit code {result}\n{details}")
+    return collector.items
+
+
 def collect_inventory(root: Path) -> TestInventory:
-    collector = _NodeCollector()
-    result = pytest.main(
-        [str(root / "tests"), "--collect-only", "-p", "no:terminal", "--validate-test-invariants"],
-        plugins=[collector],
-    )
-    if result != pytest.ExitCode.OK:
-        raise RuntimeError(f"pytest collection failed with exit code {result}")
-    node_ids = [item.nodeid for item in collector.items]
-    markers = {item.nodeid: tuple(marker.name for marker in item.iter_markers()) for item in collector.items}
+    items = collect_test_items(root, validate_invariants=True)
+    node_ids = [item.nodeid for item in items]
+    markers = {item.nodeid: tuple(marker.name for marker in item.iter_markers()) for item in items}
     return build_inventory(node_ids, markers)
 
 
@@ -156,13 +179,6 @@ def corpus_record_count() -> int:
         PR_MERGE_ADMIN_CAPABILITY_CASES,
         UNRELATED_DYNAMIC_COMMAND_CASES,
     )
-    from tests.test_guard_js_semver_phase11 import (
-        SEMVER_OR_CLAUSE_CASES,
-        SEMVER_ORDINARY_RANGE_CASES,
-        SEMVER_PRERELEASE_BASE_CASES,
-        SEMVER_SUPPORTED_RANGE_CASES,
-        SEMVER_ZERO_MAJOR_CASES,
-    )
     from tests.test_guard_package_shims import PACKAGE_SHIM_GUARD_CASES
     from tests.test_guard_risk import (
         ENCODED_EXEC_PIPELINE_CASES,
@@ -189,11 +205,6 @@ def corpus_record_count() -> int:
         + len(SPECIALIZED_SAFE_VARIANT_CASES)
         + len(PACKAGE_SHIM_GUARD_CASES)
         + len(ENCODED_EXEC_PIPELINE_CASES)
-        + len(SEMVER_ORDINARY_RANGE_CASES)
-        + len(SEMVER_OR_CLAUSE_CASES)
-        + len(SEMVER_PRERELEASE_BASE_CASES)
-        + len(SEMVER_SUPPORTED_RANGE_CASES)
-        + len(SEMVER_ZERO_MAJOR_CASES)
         + len(COPILOT_NATIVE_DENY_COMMANDS)
         + len(BENIGN_DATA_FLOW_CASES)
         + len(MALICIOUS_DATA_FLOW_CASES)

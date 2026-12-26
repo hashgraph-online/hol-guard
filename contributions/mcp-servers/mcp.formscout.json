@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.formscout",
+  "version": "1.0.0",
+  "name": "formscout MCP",
+  "description": "Reviews formscout tools that find contact forms and audit small-business websites for booking, pricing and contact gaps. Read-only public-web fetching; no form submission. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "community.zshahkazmi",
+    "displayName": "Zaigham Abbas",
+    "url": "https://github.com/zshahkazmi/formscout"
+  },
+  "icon": { "kind": "none" },
+  "homepage": "https://github.com/zshahkazmi/formscout",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "uvx",
+    "package": "formscout"
+  },
+  "riskClasses": ["external-network-read", "external-content-ingestion"],
+  "tools": [
+    { "name": "find_contact_form", "state": "review" },
+    { "name": "scan_domains", "state": "review" },
+    { "name": "audit_website", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": ["https://github.com/zshahkazmi/formscout"],
+  "saferAlternatives": [
+    "Use find_contact_form or audit_website to limit the scope to a single site. Review the destination for each request, since the tools fetch user-supplied targets and may follow redirects."
+  ]
+}

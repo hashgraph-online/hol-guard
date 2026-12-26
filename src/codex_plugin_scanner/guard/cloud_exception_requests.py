@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import urllib.error
-import urllib.parse
 
+from .native_runner_authority import NativeRunnerAuthorityError
+from .runtime.runner_native_sync import sync_url as derived_sync_url
 from .store import GuardStore
 
-_VALID_SCOPES = frozenset({"artifact", "publisher", "harness", "workspace"})
+_LOGGER = logging.getLogger(__name__)
 
-_VALID_COMMAND_POLICY_DURATIONS = frozenset({"once", "session", "machine", "workspace", "30d", "90d"})
+_VALID_SCOPES = frozenset({"artifact", "publisher", "harness", "workspace"})
 
 
 class CloudExceptionRequestError(RuntimeError):
@@ -22,21 +24,12 @@ class CloudExceptionRequestError(RuntimeError):
 
 
 def normalized_cloud_exception_requests_url(sync_url: str) -> str:
-    parsed = urllib.parse.urlsplit(sync_url)
-    if parsed.path.rstrip("/") == "/registry/api/v1/guard/receipts/sync":
-        return urllib.parse.urlunsplit(
-            (parsed.scheme, parsed.netloc, "/registry/api/v1/guard/exceptions/requests", parsed.query, "")
-        )
-    if parsed.path.rstrip("/") == "/api/guard/receipts/sync":
-        return urllib.parse.urlunsplit(
-            (parsed.scheme, parsed.netloc, "/api/guard/exceptions/requests", parsed.query, "")
-        )
-    if parsed.path.rstrip("/") == "/guard/receipts/sync":
-        return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "/guard/exceptions/requests", parsed.query, ""))
-    base = sync_url.rstrip("/")
-    if base.endswith("/receipts/sync"):
-        return base[: -len("/receipts/sync")] + "/exceptions/requests"
-    return urllib.parse.urljoin(base + "/", "exceptions/requests")
+    try:
+        return derived_sync_url("exception_requests", sync_url)
+    except NativeRunnerAuthorityError as error:
+        raise CloudExceptionRequestError(
+            "Guard could not reach its local runtime to route the exception request.", status=502
+        ) from error
 
 
 def _as_trimmed_string(value: object | None) -> str | None:
@@ -102,101 +95,21 @@ def validate_cloud_exception_request_payload(payload: dict[str, object]) -> dict
     return normalized
 
 
-def validate_command_policy_exception_payload(payload: dict[str, object]) -> dict[str, object]:
-    """Validate a command-policy exception request payload.
-
-    The payload carries only correlation identifiers — never raw command,
-    regex, graph, or policy action. The Cloud re-fetches the bound
-    pending command server-side.
-
-    Required fields:
-      - kind: must be "command-policy"
-      - sourceLocalRequestId: stable local request id from the queue
-      - sourceMachineInstallationId: machine that observed the command
-      - workspaceId: workspace binding
-      - requestedDuration: once | session | machine | workspace | 30d | 90d
-      - reason: at least 8 characters
-
-    Forbidden keys (rejected if present):
-      - rawCommand, command, commandExpression, graph, proposedGraph
-      - owner, requestedBy (the Cloud resolves these from auth)
-    """
-    kind = _as_trimmed_string(payload.get("kind"))
-    if kind != "command-policy":
-        raise ValueError("Command-policy exception request requires kind='command-policy'.")
-
-    # Reject forbidden keys — no command/graph/policy material crosses
-    # the dashboard-to-Cloud boundary.
-    forbidden_keys = frozenset(
-        {
-            "rawCommand",
-            "command",
-            "commandExpression",
-            "graph",
-            "proposedGraph",
-            "expression",
-            "regex",
-            "pattern",
-        }
-    )
-    for key in forbidden_keys:
-        if key in payload:
-            raise ValueError(f"Command-policy request must not include '{key}'.")
-
-    source_local_request_id = _as_trimmed_string(payload.get("sourceLocalRequestId"))
-    source_machine_installation_id = _as_trimmed_string(payload.get("sourceMachineInstallationId"))
-    workspace_id = _as_trimmed_string(payload.get("workspaceId"))
-    requested_duration = _as_trimmed_string(payload.get("requestedDuration"))
-    reason = _as_trimmed_string(payload.get("reason"))
-
-    if not source_local_request_id:
-        raise ValueError("Command-policy request requires sourceLocalRequestId.")
-    if not source_machine_installation_id:
-        raise ValueError("Command-policy request requires sourceMachineInstallationId.")
-    if not workspace_id:
-        raise ValueError("Command-policy request requires workspaceId.")
-    if not requested_duration or requested_duration not in _VALID_COMMAND_POLICY_DURATIONS:
-        raise ValueError("Command-policy request has an invalid requestedDuration.")
-    if not reason or len(reason) < 8:
-        raise ValueError("Command-policy request requires a reason of at least 8 characters.")
-
-    normalized: dict[str, object] = {
-        "kind": "command-policy",
-        "sourceLocalRequestId": source_local_request_id,
-        "sourceMachineInstallationId": source_machine_installation_id,
-        "workspaceId": workspace_id,
-        "requestedDuration": requested_duration,
-        "reason": reason,
-    }
-    # Optional note (max 500 chars).
-    note = _as_trimmed_string(payload.get("note"))
-    if note:
-        if len(note) > 500:
-            raise ValueError("Command-policy request note must be at most 500 characters.")
-        normalized["note"] = note
-    # Optional signed claim.
-    signed_claim = _as_trimmed_string(payload.get("signedClaim"))
-    if signed_claim:
-        normalized["signedClaim"] = signed_claim
-    return normalized
-
-
 def _guard_cloud_exception_sync_request(
     store: GuardStore,
     *,
     auth_context: dict[str, object] | None,
-    method: str,
     data: bytes | None,
     invalid_response_message: str,
+    route: str = "exception_requests",
 ) -> dict[str, object]:
+    from codex_plugin_scanner.guard.runtime import cloud_bundle_sync
     from codex_plugin_scanner.guard.runtime.runner import (
         GuardSyncAuthorizationExpiredError,
         GuardSyncNotConfiguredError,
-        _guard_sync_request,
         _resolve_guard_sync_auth_context,
         _sync_http_error_message,
         _sync_url_error_message,
-        _urlopen_json_with_timeout_retry,
         prepare_guard_cloud_connect_authorization,
     )
 
@@ -207,16 +120,24 @@ def _guard_cloud_exception_sync_request(
         raise CloudExceptionRequestError(str(error), status=401) from error
     except GuardSyncNotConfiguredError as error:
         raise CloudExceptionRequestError(str(error), status=401) from error
-    request_url = normalized_cloud_exception_requests_url(str(resolved_auth_context["sync_url"]))
-    request = _guard_sync_request(
-        resolved_auth_context,
-        request_url=request_url,
-        method=method,
-        data=data,
-        extra_headers=None,
-    )
+    sync_url = str(resolved_auth_context["sync_url"])
+    if route == "exception_requests":
+        request_url = normalized_cloud_exception_requests_url(sync_url)
+    else:
+        try:
+            request_url = derived_sync_url(route, sync_url)
+        except NativeRunnerAuthorityError as error:
+            raise CloudExceptionRequestError(
+                "Guard could not reach its local runtime to route the exception request.", status=502
+            ) from error
     try:
-        response = _urlopen_json_with_timeout_retry(request=request, timeout_seconds=30, retry_timeout_seconds=45)
+        response = cloud_bundle_sync.cloud_json_request(
+            resolved_auth_context,
+            url=request_url,
+            body=data,
+            timeout_seconds=30,
+            retry_timeout_seconds=45,
+        )
     except urllib.error.HTTPError as error:
         status = error.code if error.code in {400, 401, 403, 409, 422} else 502
         raise CloudExceptionRequestError(_sync_http_error_message(error), status=status) from error
@@ -225,28 +146,6 @@ def _guard_cloud_exception_sync_request(
     if not isinstance(response, dict):
         raise CloudExceptionRequestError(invalid_response_message, status=502)
     return response
-
-
-def submit_command_policy_exception_request(
-    store: GuardStore,
-    payload: dict[str, object],
-    *,
-    auth_context: dict[str, object] | None = None,
-) -> dict[str, object]:
-    """Submit a command-policy exception request to Guard Cloud.
-
-    Uses the same Cloud sync auth as the resource-exception path.
-    The Cloud re-fetches the bound pending command server-side using
-    the correlation identifiers — no raw command is transmitted.
-    """
-    normalized = validate_command_policy_exception_payload(payload)
-    return _guard_cloud_exception_sync_request(
-        store,
-        auth_context=auth_context,
-        method="POST",
-        data=json.dumps(normalized).encode("utf-8"),
-        invalid_response_message="Guard Cloud command-policy request returned an invalid response.",
-    )
 
 
 def submit_cloud_exception_request(
@@ -259,7 +158,6 @@ def submit_cloud_exception_request(
     return _guard_cloud_exception_sync_request(
         store,
         auth_context=auth_context,
-        method="POST",
         data=json.dumps(normalized).encode("utf-8"),
         invalid_response_message="Guard Cloud exception request returned an invalid response.",
     )
@@ -273,7 +171,50 @@ def fetch_cloud_exception_requests(
     return _guard_cloud_exception_sync_request(
         store,
         auth_context=auth_context,
-        method="GET",
         data=None,
         invalid_response_message="Guard Cloud exception request list returned an invalid response.",
     )
+
+
+def file_supply_chain_exception_requests(
+    store: GuardStore,
+    requests: list[dict[str, object]],
+) -> dict[str, object]:
+    """File the package exception requests the native protect plan chose.
+
+    Returns the dashboard page an admin approves them on and one entry per
+    filed request. Guard Cloud returns a still-pending duplicate instead of
+    filing it twice, so a retried install does not pile up requests.
+    """
+    from codex_plugin_scanner.guard.runtime.runner import _resolve_guard_sync_auth_context
+
+    auth_context = _resolve_guard_sync_auth_context(store)
+    filed: list[dict[str, object]] = []
+    for request in requests:
+        # One failed package must not hide the requests Cloud already accepted.
+        try:
+            response = _guard_cloud_exception_sync_request(
+                store,
+                auth_context=auth_context,
+                data=json.dumps(request).encode("utf-8"),
+                invalid_response_message="Guard Cloud package exception request returned an invalid response.",
+                route="supply_chain_exceptions",
+            )
+        except Exception as error:  # best effort per package; the install stays blocked
+            _LOGGER.debug("package exception request not filed: %s", error)
+            continue
+        item = response.get("item")
+        request_id = item.get("requestId") if isinstance(item, dict) else None
+        filed.append(
+            {
+                "request_id": request_id if isinstance(request_id, str) else None,
+                "package": request.get("packageName"),
+                "version": request.get("packageVersion"),
+                "reused": response.get("reused") is True,
+            }
+        )
+    try:
+        review_url = derived_sync_url("supply_chain_exceptions_review", str(auth_context["sync_url"]))
+    except NativeRunnerAuthorityError:
+        review_url = None
+    return {"review_url": review_url, "requests": filed}

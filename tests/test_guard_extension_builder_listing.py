@@ -11,35 +11,72 @@ from typing import Literal
 
 import pytest
 from jsonschema import Draft202012Validator
+from tests.extension_builder_support import REPOSITORY, cli_document, make_kit, metadata
 
 from codex_plugin_scanner.guard.extension_builder.discover import discover
 from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
-from codex_plugin_scanner.guard.extension_builder.io import canonical_json
+from codex_plugin_scanner.guard.extension_builder.io import canonical_json, checked_path, parse_json, read_bytes
 from codex_plugin_scanner.guard.extension_builder.kit import build_kit, load_kit, write_kit
 from codex_plugin_scanner.guard.extension_builder.listing import (
     CATEGORY_LABELS,
+    LISTING_SCHEMA_V1,
+    LISTING_SCHEMA_V3,
+    MAX_LISTING_BYTES,
     MAX_TAGLINE_LENGTH,
     category_for_extension,
     listing_schema,
     listing_template,
-    load_listing,
     validate_listing,
 )
 from codex_plugin_scanner.guard.extension_builder.listing_cli import main
 from codex_plugin_scanner.guard.extension_builder.review import default_review
-from tests.extension_builder_support import REPOSITORY, cli_document, make_kit, metadata
+
+
+def load_listing(path: Path, *, expected_id: str) -> dict[str, object]:
+    path = checked_path(path)
+    if path.name != f"{expected_id}.json":
+        raise BuilderError("listing_identity", "Listing filename must match the native contribution ID.")
+    return validate_listing(parse_json(read_bytes(path, limit=MAX_LISTING_BYTES)), expected_id=expected_id)
 
 
 def listing() -> dict[str, object]:
     return json.loads(listing_template(metadata()))
 
 
-def test_listing_contract_is_packaged_byte_for_byte() -> None:
-    source = REPOSITORY / "contracts/extensions/listing.v1.schema.json"
-    packaged = REPOSITORY / "src/codex_plugin_scanner/guard/extension_builder/listing.v1.schema.json"
-    assert source.read_bytes() == packaged.read_bytes()
+def test_listing_contracts_are_packaged_byte_for_byte() -> None:
+    for version in ("v1", "v2", "v3"):
+        source = REPOSITORY / f"contracts/extensions/listing.{version}.schema.json"
+        packaged = REPOSITORY / f"src/codex_plugin_scanner/guard/extension_builder/listing.{version}.schema.json"
+        native = REPOSITORY / f"rust/crates/guard-command/src/listing_schemas/{version}.json"
+        canonical = source.read_bytes()
+        assert packaged.read_bytes() == canonical  # Older prebuilt compilers and source-checkout callers.
+        assert native.read_bytes() == canonical  # Fingerprinted separately in the native compiler build.
     Draft202012Validator(listing_schema()).validate(listing())
-    assert json.loads(source.read_text())["properties"]["tagline"]["maxLength"] == MAX_TAGLINE_LENGTH
+    source_schema = json.loads((REPOSITORY / "contracts/extensions/listing.v2.schema.json").read_text())
+    assert source_schema["properties"]["tagline"]["maxLength"] == MAX_TAGLINE_LENGTH
+
+
+def test_v1_listing_remains_readable_while_v3_is_the_new_template() -> None:
+    v1 = {
+        "schemaVersion": LISTING_SCHEMA_V1,
+        "extensionId": "command.builder-demo",
+        "tagline": "Reviewed command coverage for Builder Demo.",
+        "category": "other",
+        "limitations": ["Coverage is limited to the reviewed operations and surrounding Guard policy."],
+    }
+    assert validate_listing(v1) == v1
+    assert listing()["schemaVersion"] == LISTING_SCHEMA_V3
+
+
+def test_v3_requires_a_public_icon_with_alt_text() -> None:
+    row = listing()
+    row.pop("icon")
+    with pytest.raises(BuilderError):
+        validate_listing(row)
+    row = listing()
+    row["icon"] = {"url": "https://example.com/icon.svg", "alt": "   "}
+    with pytest.raises(BuilderError):
+        validate_listing(row)
 
 
 @pytest.mark.parametrize("kind", ["cli", "mcp"])
@@ -56,6 +93,7 @@ def test_template_has_no_inferred_claim_or_runtime_authority(kind: Literal["cli"
     "field,value",
     [
         ("activation", "default-on"),
+        ("schemaVersion", ["guard.extension-listing.v2"]),
         ("trustClass", "first-party"),
         ("detector", "evil.py"),
         ("policy", {}),
@@ -122,6 +160,119 @@ def test_numeric_maintainers_and_exact_identity() -> None:
         validate_listing(row, expected_id="command.someone-else")
 
 
+def test_v2_contributor_profile_is_public_presentation_only() -> None:
+    row = listing()
+    profile = {
+        "description": "Writes bounded file-transfer coverage.",
+        "organization": "Example Labs",
+        "website": "https://example.com/tools",
+        "linkedin": "https://www.linkedin.com/in/example-author",
+        "x": "https://x.com/example",
+    }
+    row["contributors"] = [
+        {"githubId": "123", "githubLogin": "example-author", "roles": ["author"], "profile": profile}
+    ]
+    assert validate_listing(row)["contributors"] == row["contributors"]
+    assert "maintainerGithubIds" not in validate_listing(row)
+    row["contributors"] = [{"githubId": "123", "githubLogin": "example-author", "roles": ["author"], "profile": {}}]
+    with pytest.raises(BuilderError):
+        validate_listing(row)
+    row["contributors"] = [
+        {
+            "githubId": "123",
+            "githubLogin": "example-author",
+            "roles": ["author"],
+            "profile": {"website": "https://user:secret@example.com"},
+        }
+    ]
+    with pytest.raises(BuilderError):
+        validate_listing(row)
+    row["contributors"] = [
+        {
+            "githubId": "123",
+            "githubLogin": "example-author",
+            "roles": ["author"],
+            "profile": {"linkedin": "https://evil.example/in/example-author"},
+        }
+    ]
+    with pytest.raises(BuilderError):
+        validate_listing(row)
+    row["contributors"] = [
+        {
+            "githubId": "123",
+            "githubLogin": "example-author",
+            "roles": ["author"],
+            "profile": {"description": "line one\nline two here"},
+        }
+    ]
+    with pytest.raises(BuilderError):
+        validate_listing(row)
+
+
+def test_several_profiles_stay_inside_the_listing_budget(tmp_path: Path) -> None:
+    row = listing()
+    profile = {
+        "description": "Writes bounded file-transfer coverage.",
+        "organization": "Example Labs",
+        "website": "https://example.com/tools",
+        "linkedin": "https://www.linkedin.com/in/example-author",
+        "x": "https://x.com/example",
+    }
+    row["contributors"] = [
+        {
+            "githubId": str(1000 + index),
+            "githubLogin": f"author-{index}",
+            "roles": ["author"],
+            "profile": profile,
+        }
+        for index in range(8)
+    ]
+    assert validate_listing(row)["contributors"] == row["contributors"]
+    extension_id = str(row["extensionId"])
+    path = tmp_path / f"{extension_id}.json"
+    path.write_text(canonical_json(row), encoding="utf-8")
+    assert load_listing(path, expected_id=extension_id)["contributors"] == row["contributors"]
+    long_site = "https://example.com/" + ("a" * (1024 - len("https://example.com/")))
+    row["summary"] = "S" * 2048
+    row["documentationUrl"] = long_site
+    row["originalContributions"] = [{"kind": "pull-request", "url": f"{long_site[:-1]}{index}"} for index in range(8)]
+    row["contributors"] = [
+        {**contributor, "profile": {**profile, "website": long_site}} for contributor in row["contributors"]
+    ]
+    with pytest.raises(BuilderError, match="byte budget"):
+        validate_listing(row)
+
+
+def test_v2_credit_is_not_accepted_claim_authority() -> None:
+    row = listing()
+    row.update(
+        {
+            "contributors": [{"githubId": "123", "githubLogin": "example-author", "roles": ["author"]}],
+            "originalContributions": [
+                {"kind": "pull-request", "url": "https://github.com/hashgraph-online/hol-guard/pull/3020"}
+            ],
+            "upstream": {"name": "Builder Demo", "url": "https://github.com/example/builder-demo"},
+        }
+    )
+    parsed = validate_listing(row)
+    assert parsed["contributors"] == row["contributors"]
+    assert "maintainerGithubIds" not in parsed
+    row["contributors"] = [
+        {"githubId": "123", "githubLogin": "example-author", "roles": ["author"]},
+        {"githubId": "123", "githubLogin": "another-login", "roles": ["co-author"]},
+    ]
+    with pytest.raises(BuilderError):
+        validate_listing(row)
+
+
+@pytest.mark.parametrize("name", [" Builder Demo", "Builder\nDemo"])
+def test_v2_upstream_name_is_plain_text(name: str) -> None:
+    row = listing()
+    row["upstream"] = {"name": name, "url": "https://github.com/example/builder-demo"}
+    with pytest.raises(BuilderError):
+        validate_listing(row)
+
+
 def test_rejects_duplicate_keys_filename_mismatch_and_byte_limit(tmp_path: Path) -> None:
     path = tmp_path / "command.builder-demo.json"
     path.write_text('{"schemaVersion":"guard.extension-listing.v1","schemaVersion":"other"}')
@@ -179,18 +330,44 @@ def test_listing_command_rejects_an_invalid_kit_without_output(tmp_path: Path) -
     assert output.getvalue() == ""
 
 
-def test_category_labels_are_total_for_supported_ids() -> None:
-    for extension_id in [
-        "command.git",
-        "command.cloud.aws",
-        "command.database.postgresql",
-        "command.remote.essh",
-        "command.email",
-        "command.package.node",
-        "mcp.filesystem",
-        "command.unknown",
-    ]:
-        assert category_for_extension(extension_id) in CATEGORY_LABELS
+def test_browser_web_category_is_a_v2_listing_category() -> None:
+    row = {**listing(), "category": "browser-web"}
+    assert validate_listing(row)["category"] == "browser-web"
+    assert CATEGORY_LABELS["browser-web"] == "Browser and web automation"
+    v1 = {
+        "schemaVersion": LISTING_SCHEMA_V1,
+        "extensionId": "command.builder-demo",
+        "tagline": "Reviewed command coverage for Builder Demo.",
+        "category": "browser-web",
+        "limitations": ["Coverage is limited to the reviewed operations and surrounding Guard policy."],
+    }
+    with pytest.raises(BuilderError):
+        validate_listing(v1)
+
+
+@pytest.mark.parametrize(
+    ("extension_id", "expected"),
+    [
+        ("command.git", "core-safety"),
+        ("command.api-gateway", "cloud-infrastructure"),
+        ("command.cloud.aws", "cloud-infrastructure"),
+        ("command.database.postgresql", "data-resilience"),
+        ("command.github", "delivery-remote"),
+        ("command.remote.essh", "delivery-remote"),
+        ("command.email", "managed-services"),
+        ("command.messaging.fixture", "managed-services"),
+        ("command.package.node", "package-supply-chain"),
+        ("command.tui-runner", "specialized-tools"),
+        ("mcp.filesystem", "specialized-tools"),
+        ("command.git.extra", "other"),
+        ("command.cloud", "other"),
+        ("Command.Git", "other"),
+        ("command.unknown", "other"),
+    ],
+)
+def test_shared_listing_categories_preserve_exact_and_prefix_rules(extension_id: str, expected: str) -> None:
+    assert category_for_extension(extension_id) == expected
+    assert CATEGORY_LABELS[expected]
 
 
 def test_validation_does_not_access_network(monkeypatch: pytest.MonkeyPatch) -> None:

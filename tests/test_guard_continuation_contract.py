@@ -1,255 +1,171 @@
-"""Focused Phase 8 continuation-contract tests, independent of Cloud transport."""
+"""Verify the continuation contract through the native admission and worker paths."""
 
 from __future__ import annotations
 
-import multiprocessing
-from datetime import datetime, timedelta, timezone
-from time import monotonic, sleep
+import sys
+from datetime import datetime
+from pathlib import Path
+from time import monotonic
+from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard.continuation_contract import (
-    ContinuationCoordinator,
-    ContinuationOffer,
-    ContinuationResult,
-    capability_offer,
-)
+from codex_plugin_scanner.guard import continuation_runtime
+from codex_plugin_scanner.guard.codex_hook_launch_runtime import hook_processes_contained, run_isolated_hook_process
+from codex_plugin_scanner.guard.codex_resume import StoreContinuationPlan
+from codex_plugin_scanner.guard.continuation_contract import ContinuationOffer, execute_admitted
+from codex_plugin_scanner.guard.native_continuation_authority import application_projection, offer_wire
+from codex_plugin_scanner.guard.store import GuardStore
 from tests.coverage_ci import under_coverage_scale
+from tests.test_guard_continuation_runtime import NOW, _live_codex_wait_metadata, _seed_request
 
 CORRELATION_ID = "gcr_018f0a0a-1234-7abc-8def-0123456789ab"
-NOW = datetime(2026, 8, 24, tzinfo=timezone.utc)
 
 
-class FakeAdapter:
-    def __init__(self) -> None:
-        self.calls: int = 0
-
-    def continue_after_application(
-        self, offer: ContinuationOffer, *, action: str, timeout_seconds: float, cancelled: object
-    ) -> ContinuationResult:
-        self.calls += 1
-        assert action == "allow_once"
-        assert timeout_seconds == 3
-        assert callable(cancelled)
-        return ContinuationResult(
-            correlation_id=offer.correlation_id,
-            capability=offer.capability,
-            status="resumed",
-            reason="live_hook_response_accepted",
-            completed_at=NOW,
-            evidence_id="evidence-codex-hook-0001",
-        )
-
-
-class HangingAdapter:
-    def continue_after_application(
-        self, offer: ContinuationOffer, *, action: str, timeout_seconds: float, cancelled: object
-    ) -> ContinuationResult:
-        assert callable(cancelled)
-        while not cancelled():
-            sleep(0.001)
-        return ContinuationResult(
-            correlation_id=offer.correlation_id,
-            capability=offer.capability,
-            status="failed",
-            reason="worker_cancelled",
-            completed_at=NOW,
-            evidence_id="evidence-hung-worker-0001",
-        )
-
-
-def _run_test_adapter(
-    adapter: FakeAdapter | HangingAdapter,
-    offer: ContinuationOffer,
-    action: str,
-    timeout_seconds: float,
-) -> ContinuationResult:
-    return adapter.continue_after_application(
-        offer,
-        action=action,
-        timeout_seconds=timeout_seconds,
-        cancelled=lambda: False,
-    )
-
-
-def test_codex_live_hook_is_the_only_suspended_response_offer() -> None:
+def test_invalid_correlation_and_target_are_rejected() -> None:
     with pytest.raises(ValueError, match="correlation_id"):
-        _ = capability_offer(
-            correlation_id="command-job-raw-id",
-            harness="codex",
-            original_hook_attached=False,
-            wait_deadline=None,
-        )
-    live = capability_offer(
-        correlation_id=CORRELATION_ID,
-        harness="codex",
-        original_hook_attached=True,
-        wait_deadline=NOW + timedelta(seconds=30),
-        now=lambda: NOW,
-    )
-    assert live.capability == "suspended-response"
-    assert live.original_hook_attached is True
-
-    expired = capability_offer(
-        correlation_id=CORRELATION_ID,
-        harness="codex",
-        original_hook_attached=True,
-        wait_deadline=NOW - timedelta(seconds=1),
-        now=lambda: NOW,
-    )
-    assert expired.capability == "retry-only"
-
-
-def test_headless_codex_never_claims_session_resume() -> None:
-    offer = capability_offer(
-        correlation_id=CORRELATION_ID,
-        harness="codex",
-        original_hook_attached=False,
-        wait_deadline=None,
-        opaque_target_id="codex-thread-opaque-01",
-        session_target_verified=True,
-        headless=True,
-    )
-    assert offer.capability == "retry-only"
-    assert offer.opaque_target_id is None
-
-
-@pytest.mark.parametrize("harness", ["pi", "omp", "oh-my-pi", "grok", "openclaw", "hermes"])
-def test_unproven_harnesses_explicitly_downgrade_to_retry_only(harness: str) -> None:
-    offer = capability_offer(
-        correlation_id=CORRELATION_ID,
-        harness=harness,
-        original_hook_attached=False,
-        wait_deadline=None,
-    )
-    assert offer.capability == "retry-only"
-
-
-def test_coordinator_records_terminal_evidence_once_and_notifies_manual_retry() -> None:
-    offer = capability_offer(
-        correlation_id=CORRELATION_ID,
-        harness="pi",
-        original_hook_attached=False,
-        wait_deadline=None,
-    )
-    attempts: list[ContinuationResult] = []
-    notifications: list[ContinuationResult] = []
-    adapter = FakeAdapter()
-    coordinator = ContinuationCoordinator(
-        record_attempt=lambda _offer, _action, result: attempts.append(result),
-        notify_manual_retry=lambda _offer, result: notifications.append(result),
-        now=lambda: NOW,
-    )
-
-    first = coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=3)
-    second = coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=3)
-
-    assert first is second
-    assert first.status == "manual_retry_required"
-    assert adapter.calls == 0
-    assert attempts == [first]
-    assert notifications == [first]
-
-
-def test_coordinator_proves_live_hook_and_rejects_invalid_opaque_target() -> None:
-    adapter = FakeAdapter()
-    attempts: list[ContinuationResult] = []
-    coordinator = ContinuationCoordinator(
-        record_attempt=lambda _offer, _action, result: attempts.append(result),
-        notify_manual_retry=lambda _offer, _result: None,
-        now=lambda: NOW,
-        isolated_plan=adapter,
-        isolated_runner=_run_test_adapter,
-    )
-    offer = ContinuationOffer(
-        correlation_id=CORRELATION_ID,
-        harness="codex",
-        capability="suspended-response",
-        original_hook_attached=True,
-        wait_deadline=NOW + timedelta(seconds=10),
-    )
-    result = coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=3)
-    assert result.status == "resumed"
-    assert attempts == [result]
-    # The untrusted adapter runs in a child process, so parent-local counters
-    # cannot be used as execution proof; the returned evidence is authoritative.
-
+        ContinuationOffer("command-job-raw-id", "codex", "retry-only", False)
     with pytest.raises(ValueError, match="safe opaque"):
-        _ = ContinuationOffer(
-            correlation_id=CORRELATION_ID,
-            harness="codex",
-            capability="session-resume",
-            original_hook_attached=False,
-            opaque_target_id="raw socket path",
+        ContinuationOffer(CORRELATION_ID, "codex", "session-resume", False, opaque_target_id="raw socket path")
+
+
+def test_native_store_records_terminal_evidence_once_across_reopen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notices: list[object] = []
+    monkeypatch.setattr(continuation_runtime, "notify_pending_approval_once", notices.append)
+    monkeypatch.setattr(
+        "codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan",
+        lambda *_args, **_kwargs: pytest.fail("a retry-only offer cannot resume a session"),
+    )
+    home = tmp_path / "retry"
+    store = GuardStore(home)
+    row = _seed_request(store, harness="pi", request_id="manual", metadata={})
+    first, second = [
+        continuation_runtime.continue_request_after_application(client, request_row=row, action="allow_once", now=NOW)
+        for client in (store, GuardStore(home))
+    ]
+    assert first["continuationStatus"] == second["continuationStatus"] == "manual_retry_required"
+    assert first["continuationEvidenceId"] == second["continuationEvidenceId"]
+    assert len(store.list_events(event_name="review.continuation.attempt")) == 1
+    assert len(notices) == 1
+
+
+@pytest.mark.parametrize(("action", "status"), [("allow", "resumed"), ("block", "blocked_not_resumed")])
+def test_attached_hook_completion_is_the_only_terminal_evidence(tmp_path: Path, action: str, status: str) -> None:
+    store = GuardStore(tmp_path / "live")
+    row = _seed_request(store, harness="codex", request_id="live", metadata=_live_codex_wait_metadata())
+    if action == "allow":
+        waiting = continuation_runtime.continue_request_after_application(
+            store, request_row=row, action=action, now=NOW
         )
-
-
-def test_bounded_adapter_cancels_a_hung_worker_and_records_timeout() -> None:
-    adapter = HangingAdapter()
-    attempts: list[ContinuationResult] = []
-    coordinator = ContinuationCoordinator(
-        record_attempt=lambda _offer, _action, result: attempts.append(result),
-        notify_manual_retry=lambda _offer, _result: None,
-        now=lambda: NOW,
-        isolated_plan=adapter,
-        isolated_runner=_run_test_adapter,
+        assert waiting["continuationStatus"] == "waiting"
+    completed = store._native_store_call(
+        "record_codex_live_completion", {"request_id": "live", "action": action, "now": NOW}
     )
-    offer = capability_offer(
-        correlation_id=CORRELATION_ID,
-        harness="codex",
-        original_hook_attached=False,
-        wait_deadline=None,
-        opaque_target_id="codex-thread-opaque-01",
-        session_target_verified=True,
+    assert completed is not None
+    assert "waitDeadline" not in completed
+    for _ in range(2):
+        replay = continuation_runtime.continue_request_after_application(store, request_row=row, action=action, now=NOW)
+        assert replay["continuationStatus"] == status
+        assert replay["continuationEvidenceId"] == completed["continuationEvidenceId"]
+    assert len(store.list_events(event_name="review.continuation.terminal")) == 1
+
+
+def _worker_offer() -> ContinuationOffer:
+    return ContinuationOffer(CORRELATION_ID, "codex", "session-resume", False, opaque_target_id="target-1")
+
+
+def test_failure_evidence_needs_no_second_runtime_call(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    offer = _worker_offer()
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("no validation call after adapter failure")
+
+    def fail_before_dispatch(*_args: object, **_kwargs: object) -> None:
+        monkeypatch.setattr("codex_plugin_scanner.guard.continuation_contract.application_projection", unavailable)
+        raise RuntimeError("worker unavailable")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan", fail_before_dispatch)
+    result = execute_admitted(
+        offer,
+        store_plan=StoreContinuationPlan(str(tmp_path), "unavailable", NOW),
+        action="allow_once",
+        timeout_seconds=1,
+        cancelled=lambda: False,
+        dispatch=None,
+    )
+    assert result.status == "failed"
+    assert result.reason == "continuation_adapter_failed"
+
+
+def test_bounded_adapter_cancels_a_hung_worker_and_records_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    offer = _worker_offer()
+    dispatch = application_projection(
+        "dispatch", offer=offer_wire(offer), action="allow_once", now=NOW, attached_hook_waits=True
     )
 
+    def hung_preflight(*_args: object, deadline: float, **_kwargs: object) -> None:
+        child = run_isolated_hook_process(
+            (sys.executable, "-I", "-c", "import time; time.sleep(10)"),
+            input_text="",
+            cwd=tmp_path,
+            environment={},
+            deadline_monotonic=deadline,
+            bounded_input=True,
+        )
+        assert child.timed_out and not child.containment_failed
+        raise RuntimeError("preflight timeout")
+
+    monkeypatch.setattr("codex_plugin_scanner.guard.codex_resume.run_store_continuation_plan", hung_preflight)
     started = monotonic()
-    result = coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=0.02)
-
+    result = execute_admitted(
+        offer,
+        store_plan=StoreContinuationPlan(str(tmp_path), "timeout", NOW),
+        action="allow_once",
+        timeout_seconds=0.02,
+        cancelled=lambda: False,
+        dispatch=dispatch,
+    )
     assert monotonic() - started < 0.2 * under_coverage_scale(5.0)
     assert result.status == "failed"
     assert result.reason == "continuation_adapter_timeout"
-    assert attempts == [result]
-    assert all(child.name != "hol-guard-continuation" for child in multiprocessing.active_children())
+    assert result.completed_at == datetime.fromisoformat(NOW)
+    assert result.evidence_id == dispatch["timeout"]["evidence_id"]
+    assert hook_processes_contained()
 
 
-def test_failed_attempt_persistence_never_populates_the_in_memory_cache() -> None:
-    adapter = FakeAdapter()
-    offer = ContinuationOffer(
-        correlation_id=CORRELATION_ID,
-        harness="codex",
-        capability="suspended-response",
-        original_hook_attached=True,
-        wait_deadline=NOW + timedelta(seconds=10),
+def test_failed_attempt_persistence_never_populates_the_in_memory_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = GuardStore(tmp_path / "failed-write")
+    row = _seed_request(store, harness="pi", request_id="write", metadata={})
+    submit = continuation_runtime.continuation_store_call
+    attempts: list[str] = []
+    notices: list[object] = []
+    monkeypatch.setattr(continuation_runtime, "notify_pending_approval_once", notices.append)
+
+    def interrupt(client: GuardStore, call: str, **args: Any) -> dict[str, Any]:
+        if call == "store_finalize_current":
+            attempts.append(args["result"]["evidence_id"])
+            if len(attempts) <= 2:
+                raise RuntimeError("store unavailable")
+        return submit(client, call, **args)
+
+    monkeypatch.setattr(continuation_runtime, "continuation_store_call", interrupt)
+    # Each abandoned claim expires before the next attempt.
+    for now in (NOW, "2026-08-24T12:00:31+00:00"):
+        with pytest.raises(RuntimeError, match="store unavailable"):
+            continuation_runtime.continue_request_after_application(
+                store, request_row=row, action="allow_once", now=now
+            )
+        assert not store.list_events(event_name="review.continuation.attempt")
+        assert not notices
+    saved = continuation_runtime.continue_request_after_application(
+        store, request_row=row, action="allow_once", now="2026-08-24T12:01:02+00:00"
     )
-    coordinator = ContinuationCoordinator(
-        record_attempt=lambda _offer, _action, _result: (_ for _ in ()).throw(RuntimeError("store unavailable")),
-        notify_manual_retry=lambda _offer, _result: None,
-        now=lambda: NOW,
-        isolated_plan=adapter,
-        isolated_runner=_run_test_adapter,
-    )
-
-    with pytest.raises(RuntimeError, match="store unavailable"):
-        coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=3)
-    with pytest.raises(RuntimeError, match="store unavailable"):
-        coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=3)
-
-
-def test_terminal_evidence_identifiers_are_unique() -> None:
-    offer = capability_offer(
-        correlation_id=CORRELATION_ID,
-        harness="pi",
-        original_hook_attached=False,
-        wait_deadline=None,
-    )
-    results: list[ContinuationResult] = []
-    for _ in range(2):
-        coordinator = ContinuationCoordinator(
-            record_attempt=lambda _offer, _action, result: results.append(result),
-            notify_manual_retry=lambda _offer, _result: None,
-            now=lambda: NOW,
-        )
-        coordinator.continue_after_application(offer, action="allow_once", timeout_seconds=3)
-
-    assert results[0].evidence_id != results[1].evidence_id
+    assert len(set(attempts)) == 3
+    assert saved["continuationEvidenceId"] == attempts[-1]
+    assert len(notices) == 1

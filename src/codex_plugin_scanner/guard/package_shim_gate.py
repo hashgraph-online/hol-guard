@@ -37,6 +37,7 @@ def package_shim_command_requires_guard(
     argv: Sequence[str],
     *,
     workspace: Path | None = None,
+    guard_home: Path | None = None,
 ) -> bool:
     """Return whether a shimmed package-manager command should enter Guard protect."""
 
@@ -47,16 +48,23 @@ def package_shim_command_requires_guard(
         return True
     normalized_argv = tuple(str(argument) for argument in argv)
     if normalized_manager == "bun":
+        # Bun runs files and scripts, so the install parser's "no intent" is
+        # not a pass. Help and version still print and exit. Install help is
+        # the same exit: `bun add --help` never installs.
         return normalized_argv not in {
             ("--help",),
             ("--version",),
             ("-v",),
             ("help",),
+            ("add", "--help"),
+            ("add", "-h"),
+            ("install", "--help"),
+            ("install", "-h"),
+            ("i", "--help"),
+            ("i", "-h"),
         }
     command = [normalized_manager, *normalized_argv]
-    from codex_plugin_scanner.guard.runtime.package_intent_parser import parse_package_intent
-
-    intent = parse_package_intent(shlex.join(command), workspace=workspace)
+    intent = _parse_shim_package_intent(shlex.join(command), workspace=workspace, guard_home=guard_home)
     return intent is not None
 
 
@@ -65,6 +73,7 @@ def package_shim_command_requires_external_archive_binding(
     argv: Sequence[str],
     *,
     workspace: Path | None = None,
+    guard_home: Path | None = None,
 ) -> bool:
     """Return whether Guard itself must launch a digest-bound archive command."""
 
@@ -72,10 +81,9 @@ def package_shim_command_requires_external_archive_binding(
     if normalized_manager not in _PACKAGE_SHIM_PARSER_MANAGERS:
         return False
     command = [normalized_manager, *[str(argument) for argument in argv]]
-    from codex_plugin_scanner.guard.runtime.package_intent_parser import parse_package_intent
     from codex_plugin_scanner.guard.runtime.restricted_archive_download import is_external_https_archive_source
 
-    intent = parse_package_intent(shlex.join(command), workspace=workspace)
+    intent = _parse_shim_package_intent(shlex.join(command), workspace=workspace, guard_home=guard_home)
     return bool(
         intent is not None
         and any(
@@ -84,4 +92,22 @@ def package_shim_command_requires_external_archive_binding(
             and is_external_https_archive_source(target.source_url)
             for target in intent.targets
         )
+    )
+
+
+def _parse_shim_package_intent(raw_command: str, *, workspace: Path | None = None, guard_home: Path | None = None):
+    """Route shim package-intent parsing through the resident native authority.
+
+    The shim may bypass Guard only on an explicit authoritative no-intent
+    answer. An unavailable or malformed resident raises into the generated
+    shim's protected fallback rather than becoming a host-launch permission.
+    """
+    from .config import resolve_guard_home
+    from .native_package_authority import package_intent_parse_native
+
+    return package_intent_parse_native(
+        raw_command,
+        workspace=workspace,
+        guard_home=guard_home if guard_home is not None else resolve_guard_home(),
+        require_answer=True,
     )

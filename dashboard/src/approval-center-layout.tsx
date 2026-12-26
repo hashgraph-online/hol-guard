@@ -4,12 +4,15 @@ import type { ReactNode } from "react";
 import type { AppView } from "./approval-center-primitives";
 import { ShellFooter } from "./shell-footer";
 import { ShellNavigation } from "./shell-navigation";
+import { navigateFromAnchor, shellHref } from "./shell-navigation-link";
 import { ReceiptsWorkspace } from "./receipts-workspace";
 import { ReviewWorkspace } from "./review-workspace";
 import { QueueConnectionError } from "./queue-connection-error";
+import { GuardAwayNotice, inboxShowsRecoveryCard } from "./guard-away-notice";
 import { ErrorBoundary } from "./error-boundary";
 import { lazyWorkspace } from "./lazy-workspace";
 import type { BulkGateCredentials } from "./approval-gate-utils";
+import type { QueueGroup } from "./queue-state";
 import type {
   GuardApprovalGatePublicConfig,
   GuardApprovalRequest,
@@ -22,8 +25,11 @@ import type {
   DecisionScope,
 } from "./guard-types";
 import { useGuardUpdate } from "./guard-update-panel";
-import { updateSettings } from "./guard-api";
+import { dashboardEmbedsInDesktop } from "./desktop-embed";
+import { GuardUpdateBanner, readDismissedDesktopUpdateVersion } from "./guard-update-banner";
+import { desktopUpdateBannerModel } from "./guard-update-copy";
 import { WatchProtectionBanner } from "./watch-protection-banner";
+import { watchBannerModel } from "./harness-posture-ui";
 
 const McpPolicyRequestPanel = lazyWorkspace("mcp-policy-request-panel", () =>
   import("./mcp-policy-request-panel").then((m) => ({ default: m.McpPolicyRequestPanel })),
@@ -61,6 +67,7 @@ type RuntimeState =
 export type { BulkGateCredentials } from "./approval-gate-utils";
 
 type LayoutProps = {
+  onRetryDetail?: () => void;
   view: AppView;
   requests: RequestState;
   detail: DetailState;
@@ -72,17 +79,23 @@ type LayoutProps = {
   codexResume: GuardCodexResumeResult | null;
   approvalGate?: GuardApprovalGatePublicConfig | null;
   homeContent: ReactNode;
+  swarmContent?: ReactNode;
+  networkContent?: ReactNode;
+  networkAvailable?: boolean;
   fleetContent: ReactNode;
   settingsContent: ReactNode;
+  vaultContent?: ReactNode;
   extensionsContent: ReactNode;
   appDetailContent: ReactNode;
   supplyChainHubContent?: ReactNode;
   policyContent?: ReactNode;
   aboutContent?: ReactNode;
+  releasesContent?: ReactNode;
+  protectionRepairContent?: ReactNode;
   onGoHome: () => void;
   onNavigate: (pathname: string) => void;
   onOpenRequest: (requestId: string) => void;
-  onRetry?: () => void;
+  onRetry?: () => void | Promise<void>;
   onResolve: (payload: {
     requestId: string;
     action: "allow" | "block";
@@ -96,24 +109,33 @@ type LayoutProps = {
     scope_contract_digest?: string;
   }) => void;
   onBulkApprove?: (ids: string[], gateCredentials?: BulkGateCredentials) => void | Promise<void>;
+  onBulkBlock?: (groups: QueueGroup[]) => Promise<void>;
   onRepair?: () => Promise<void>;
   onClearEvidence?: () => void;
   onRetryResume?: () => void;
   onGuardReconnected?: () => void;
-  enableUpdateStatus?: boolean;
+  /** Changes each time Guard comes back after an outage. */
+  guardReturns?: number;
+  onReconnectSession?: () => Promise<void> | void;
+  onRefreshRuntime?: () => Promise<void> | void;
 };
 
-function InboxWatchBanner(props: { onRestored?: () => void; onOpenSettings: () => void }) {
-  const handleTurnOn = useCallback(() => {
-    void updateSettings({ protection_posture: "protected" })
-      .then(() => {
-        props.onRestored?.();
-      })
-      .catch(() => {
-        props.onOpenSettings();
-      });
-  }, [props.onOpenSettings, props.onRestored]);
-  return <WatchProtectionBanner onTurnProtectionOn={handleTurnOn} />;
+function InboxWatchBanner(props: {
+  snapshot: GuardRuntimeSnapshot;
+  onRestored?: () => void;
+  onOpenSettings: () => void;
+}) {
+  const { snapshot, onRestored } = props;
+  const handleTurnedOn = useCallback(() => {
+    onRestored?.();
+  }, [onRestored]);
+  return (
+    <WatchProtectionBanner
+      model={watchBannerModel(snapshot)}
+      onTurnedOn={handleTurnedOn}
+      onOpenSettings={props.onOpenSettings}
+    />
+  );
 }
 
 function renderInboxContent(props: LayoutProps): ReactNode {
@@ -126,15 +148,17 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       </div>
     );
   }
-  if (props.requests.kind === "error") {
-    return (
-      <QueueConnectionError
-        message={props.requests.message}
-        approvalUrl={props.runtime.kind === "ready" ? props.runtime.snapshot.approval_center_url : null}
-        onRetry={props.onRetry}
-        onRepair={props.onRepair}
-      />
-    );
+  const connectionError = (message: string) => (
+    <QueueConnectionError
+      message={message}
+      requestId={props.activeRequestId}
+      onRetry={props.onRetry}
+      onRepair={props.onRepair}
+    />
+  );
+  if (props.requests.kind === "error") return connectionError(props.requests.message);
+  if (props.runtime.kind === "error" && inboxShowsRecoveryCard(props)) {
+    return connectionError(props.runtime.message);
   }
   if (props.detail.kind === "mcp-policy") {
     return (
@@ -158,6 +182,10 @@ function renderInboxContent(props: LayoutProps): ReactNode {
     <ReviewWorkspace
       requests={props.requests.items}
       activeRequestId={props.activeRequestId}
+      detailError={props.detail.kind === "error" ? props.detail.message : null}
+      detailLoading={props.detail.kind === "loading"}
+      detailGone={props.detail.kind === "stale"}
+      onRetryDetail={props.onRetryDetail}
       detail={
         props.detail.kind === "ready"
           ? {
@@ -177,11 +205,31 @@ function renderInboxContent(props: LayoutProps): ReactNode {
       onGoHome={props.onGoHome}
       onRetryResume={props.onRetryResume}
       onBulkApprove={props.onBulkApprove}
+      onBulkBlock={props.onBulkBlock}
     />
   );
 }
 
+function NetworkScope(props: Pick<LayoutProps, "view" | "onNavigate">) {
+  return (
+    <nav aria-label="Swarm scope" className="mb-5 flex gap-4 border-b border-slate-200">
+      {([["swarm", "This device"], ["clusters", "Browse Clusters"]] as const).map(([view, label]) => (
+        <a
+          key={view}
+          href={shellHref("/" + view)}
+          aria-current={view === props.view ? "location" : undefined}
+          className={`inline-flex min-h-11 items-center border-b-2 px-1 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-brand-blue ${
+            view === props.view ? "border-brand-blue text-brand-blue" : "border-transparent text-slate-600 hover:text-brand-dark"
+          }`}
+          onClick={event => navigateFromAnchor(event, "/" + view, props)}
+        >{label}</a>
+      ))}
+    </nav>
+  );
+}
+
 function renderViewContent(props: LayoutProps): ReactNode {
+  if (props.view === "swarm") return props.swarmContent ?? null;
   if (props.view === "home") {
     return props.homeContent;
   }
@@ -204,11 +252,21 @@ function renderViewContent(props: LayoutProps): ReactNode {
   if (props.view === "extensions") {
     return props.extensionsContent;
   }
-  if (props.view === "settings") {
+  if (props.view === "protection-repair") {
+    return props.protectionRepairContent ?? null;
+  }
+  if (props.view === "settings" || props.view === "cigar") {
     return props.settingsContent;
+  }
+  if (props.view === "clusters") return props.networkContent ?? null;
+  if (props.view === "vault") {
+    return props.vaultContent ?? null;
   }
   if (props.view === "about") {
     return props.aboutContent ?? null;
+  }
+  if (props.view === "releases") {
+    return props.releasesContent ?? null;
   }
   if (props.view === "policy") {
     return props.policyContent ?? null;
@@ -216,7 +274,8 @@ function renderViewContent(props: LayoutProps): ReactNode {
   if (
     props.view === "supply-chain" ||
     props.view === "audit" ||
-    props.view === "feed-health"
+    props.view === "feed-health" ||
+    props.view === "workspaces"
   ) {
     return props.supplyChainHubContent ?? null;
   }
@@ -266,10 +325,23 @@ export function ApprovalCenterLayout(props: LayoutProps) {
     onUpdateGuard,
     onReinstallGuard,
     onSetUpdateChannel,
-  } = useGuardUpdate({ onReconnected: props.onGuardReconnected, enabled: props.enableUpdateStatus });
+    onSetUpdateMode,
+  } = useGuardUpdate({ onReconnected: props.onGuardReconnected });
+
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(
+    () => readDismissedDesktopUpdateVersion(),
+  );
+  const handleDismissUpdateBanner = useCallback((version: string) => {
+    setDismissedUpdateVersion(version);
+  }, []);
+  const updateBannerModel = desktopUpdateBannerModel(
+    updateStatus,
+    dashboardEmbedsInDesktop(),
+    dismissedUpdateVersion,
+  );
 
   return (
-    <div className="min-h-screen bg-white text-brand-dark">
+    <div className="min-h-dvh bg-white text-brand-dark">
       <ShellNavigation
         queuedCount={queuedCount}
         view={props.view}
@@ -283,6 +355,7 @@ export function ApprovalCenterLayout(props: LayoutProps) {
         onUpdateGuard={onUpdateGuard}
         onReinstallGuard={onReinstallGuard}
         onSetUpdateChannel={onSetUpdateChannel}
+        onSetUpdateMode={onSetUpdateMode}
         approvalGate={props.approvalGate ?? null}
         cloudUserProfile={
           props.runtime.kind === "ready"
@@ -294,30 +367,57 @@ export function ApprovalCenterLayout(props: LayoutProps) {
             ? props.runtime.snapshot.cloud_pairing_state.workspace_id ?? null
             : null
         }
-        planId={
+        planName={
           props.runtime.kind === "ready"
-            ? props.runtime.snapshot.cloud_pairing_state.plan_id ?? null
+            ? props.runtime.snapshot.cloud_pairing_state.plan_name ?? null
             : null
         }
+        planCredits={
+          props.runtime.kind === "ready"
+            ? props.runtime.snapshot.cloud_pairing_state.plan_credits ?? null
+            : null
+        }
+        networkAvailable={props.networkAvailable}
       />
       <div
         className="guard-shell-content flex flex-col"
         data-sidebar-collapsed={sidebarCollapsed ? "true" : "false"}
       >
-        <main id="main-content" className="guard-shell-main flex-1" tabIndex={-1}>
+        <main id="main-content" className="guard-shell-main flex-1 focus:outline-none" tabIndex={-1}>
           <div className="guard-shell-workspace" data-view={props.view}>
+            {updateBannerModel ? (
+              <div className="mb-4">
+                <GuardUpdateBanner
+                  model={updateBannerModel}
+                  onDismiss={handleDismissUpdateBanner}
+                />
+              </div>
+            ) : null}
             {props.view === "inbox"
               && props.runtime.kind === "ready"
-              && props.runtime.snapshot.protection_posture === "watch" ? (
+              && watchBannerModel(props.runtime.snapshot) !== null ? (
               <div className="mb-4">
                 <InboxWatchBanner
+                  snapshot={props.runtime.snapshot}
                   onRestored={props.onGuardReconnected}
                   onOpenSettings={handleOpenSettings}
                 />
               </div>
             ) : null}
+            {props.networkAvailable && (props.view === "swarm" || props.view === "clusters") && (
+              <NetworkScope view={props.view} onNavigate={props.onNavigate} />
+            )}
             <ErrorBoundary key={props.view} onReset={props.onGoHome}>
-              {renderViewContent(props)}
+              <GuardAwayNotice
+                view={props.view}
+                runtime={props.runtime}
+                inbox={props}
+                guardReturns={props.guardReturns}
+                onReconnectSession={props.onReconnectSession}
+                onRefreshRuntime={props.onRefreshRuntime}
+              >
+                {renderViewContent(props)}
+              </GuardAwayNotice>
             </ErrorBoundary>
           </div>
         </main>

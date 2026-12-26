@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     )
 
 
+from ..cloud_sync_busy import GUARD_SYNC_IN_PROGRESS_MESSAGE, GuardCloudSyncBusyError
 from ..local_supply_chain import _resolve_guard_sync_auth_context as _local_resolve_guard_sync_auth_context
 from ..mdm.user_health import (
     configure_user_health_leases,
@@ -35,7 +36,6 @@ from ..mdm.user_health import (
     user_health_status,
 )
 from ..runtime.command_capability import (
-    READ_ONLY_COMMAND_OPERATIONS,
     CommandCapabilityError,
     approve_pending_command,
     issue_command_capability,
@@ -43,10 +43,21 @@ from ..runtime.command_capability import (
 )
 from ..runtime.command_executors import SUPPORTED_COMMAND_OPERATIONS
 from ..runtime.command_queue import command_queue_status
+from ..supply_chain_repair import repair_sync_intelligence
+from ..supply_chain_workspace_audit import (
+    build_supply_chain_explain_payload,
+    build_workspace_audit_payload,
+    build_workspace_scan_payload,
+)
 from ._commands_shared import *
 from .commands_dispatch_cloud_review import apply_connect_time_cloud_review_consent
 from .commands_parser_helpers import *
 from .commands_support_service import _dispatch_guard_daemon_command
+
+
+def _sync_has_failed_audits(payload: dict[str, object]) -> bool:
+    audits = payload.get("workspace_audits")
+    return isinstance(audits, dict) and int(audits.get("failed_jobs", 0) or 0) > 0
 
 
 def _cloud_guard_sync_auth_context(store: GuardStore) -> dict[str, object]:
@@ -192,6 +203,8 @@ def _run_guard_connect_command(
         machine_label=machine_label if headless else None,
         home_dir=context.home_dir if context is not None else None,
         workspace_dir=context.workspace_dir if context is not None else workspace,
+        cloud_workspace_id=getattr(args, "cloud_workspace", None),
+        cloud_actions_declined=bool(getattr(args, "no_cloud_actions", False)),
     )
     if payload is None:
         return exit_code
@@ -327,6 +340,14 @@ def _run_guard_sync_command(
         else:
             print(message, file=sys.stderr)
         return 1
+    except GuardCloudSyncBusyError:
+        # The background service holds the sync lock while it syncs, so a busy
+        # lock is a sync already under way rather than a failure.
+        if getattr(args, "json", False):
+            _emit("sync", {"synced": False, "in_progress": True, "error": GUARD_SYNC_IN_PROGRESS_MESSAGE}, True)
+        else:
+            print(GUARD_SYNC_IN_PROGRESS_MESSAGE, file=sys.stderr)
+        return 1
     except RuntimeError as error:
         if getattr(args, "json", False):
             _emit("sync", {"synced": False, "error": str(error)}, True)
@@ -384,21 +405,39 @@ def _run_guard_cloud_command(
     if cloud_command == "sync-intel":
         try:
             payload = _validated_supply_chain_sync_payload(sync_supply_chain_bundle(store))
-        except GuardSyncNotConfiguredError as error:
-            message = _guard_sync_failure_message(error)
+        except (GuardSyncNotConfiguredError, RuntimeError) as error:
+            message = (
+                _guard_sync_failure_message(error) if isinstance(error, GuardSyncNotConfiguredError) else str(error)
+            )
+            # The network bundle has its own endpoint; a supply-chain failure
+            # must not stop it refreshing.
+            network_protection = sync_network_protection_bundle_best_effort(store)
             if getattr(args, "json", False):
-                _emit("cloud-sync-intel", {"synced": False, "error": message}, True)
+                _emit(
+                    "cloud-sync-intel",
+                    {"synced": False, "error": message, "network_protection": network_protection},
+                    True,
+                )
             else:
                 print(message, file=sys.stderr)
             return 1
-        except RuntimeError as error:
-            if getattr(args, "json", False):
-                _emit("cloud-sync-intel", {"synced": False, "error": str(error)}, True)
-            else:
-                print(str(error), file=sys.stderr)
-            return 1
         payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
+        payload["network_protection"] = sync_network_protection_bundle_best_effort(store)
         _emit("cloud-sync-intel", payload, getattr(args, "json", False))
+        return 0
+    if cloud_command == "status":
+        from .cloud_status import build_cloud_status_payload, render_cloud_status_text
+
+        payload = build_cloud_status_payload(
+            store,
+            guard_config=config,
+            now=_now(),
+            fetch_cloud=not bool(getattr(args, "offline", False)),
+        )
+        if getattr(args, "json", False):
+            _emit("cloud-status", payload, True)
+        else:
+            print(render_cloud_status_text(payload))
         return 0
     print("cloud subcommand is required", file=sys.stderr)
     return 2
@@ -468,6 +507,7 @@ def _run_guard_supply_chain_command(
         _emit("supply-chain-audit", payload, getattr(args, "json", False))
         return exit_code
     if supply_chain_command == "sync":
+        auth_context: dict[str, object] | None = None
         try:
             auth_context = _cloud_guard_sync_auth_context(store)
             payload = _validated_supply_chain_sync_payload(
@@ -491,14 +531,98 @@ def _run_guard_supply_chain_command(
                 print(str(error), file=sys.stderr)
             return 1
         except RuntimeError as error:
+            # A stale bundle is recoverable. Retry through the same bounded
+            # repair coordinator before showing an error to the user.
+            try:
+                repaired = repair_sync_intelligence(store, workspace_dir=workspace_dir)
+            except Exception:
+                repaired = None
+            if isinstance(repaired, dict) and repaired:
+                try:
+                    retry_payload = _validated_supply_chain_sync_payload(
+                        sync_supply_chain_cloud_state(
+                            store,
+                            auth_context=auth_context,
+                            workspace_dir=workspace_dir,
+                        )
+                    )
+                except RuntimeError:
+                    retry_payload = None
+                if isinstance(retry_payload, dict) and not _sync_has_failed_audits(retry_payload):
+                    retry_payload["automatic_repair"] = True
+                    retry_payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
+                    _emit("supply-chain-sync", retry_payload, getattr(args, "json", False))
+                    return 0
+            message = (
+                f"{error}\n"
+                "Repair path: run `hol-guard supply-chain repair`. "
+                "If Guard Cloud needs pairing, run `hol-guard connect` first."
+            )
             if getattr(args, "json", False):
-                _emit("supply-chain-sync", {"synced": False, "error": str(error)}, True)
+                _emit(
+                    "supply-chain-sync",
+                    {
+                        "synced": False,
+                        "error": str(error),
+                        "next_steps": [
+                            {"command": "hol-guard supply-chain repair", "title": "Repair and retry"},
+                            {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
+                        ],
+                    },
+                    True,
+                )
             else:
-                print(str(error), file=sys.stderr)
+                print(message, file=sys.stderr)
             return 1
         payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
+        if _sync_has_failed_audits(payload):
+            print("Guard Cloud sync completed with failed workspace audits.", file=sys.stderr)
+            return 1
         _emit("supply-chain-sync", payload, getattr(args, "json", False))
         return 0
+    if supply_chain_command == "repair":
+        try:
+            from ..routes.supply_chain_calls import repair_all
+
+            payload = repair_all(
+                store,
+                {
+                    "home_dir": getattr(args, "home", None),
+                    "payload": {
+                        "workspace_dir": str(workspace_dir) if workspace_dir is not None else None,
+                        "install_missing": False,
+                    },
+                },
+            )
+        except Exception as error:
+            message = (
+                f"Guard could not refresh supply-chain protection: {error}\n"
+                "Retry with `hol-guard supply-chain repair` after reconnecting with `hol-guard connect`."
+            )
+            if getattr(args, "json", False):
+                _emit(
+                    "supply-chain-repair",
+                    {
+                        "repaired": False,
+                        "error": str(error),
+                        "next_steps": [
+                            {"command": "hol-guard connect", "title": "Reconnect Guard Cloud"},
+                            {"command": "hol-guard supply-chain repair", "title": "Retry repair"},
+                        ],
+                    },
+                    True,
+                )
+            else:
+                print(message, file=sys.stderr)
+            return 1
+        payload = dict(payload) if isinstance(payload, dict) else {}
+        result = payload.get("result")
+        if isinstance(result, dict):
+            payload = result
+        payload.setdefault("repaired", False)
+        payload.setdefault("next_steps", [])
+        _emit("supply-chain-repair", payload, getattr(args, "json", False))
+        return 0 if payload.get("repaired") is True else 1
     if supply_chain_command == "explain":
         payload, exit_code = build_supply_chain_explain_payload(
             store=store,
@@ -601,6 +725,7 @@ def _run_guard_daemon_command(
     config: GuardConfig | None = None,
     input_text: str | None = None,
     output_stream: TextIO | None = None,
+    error_stream: TextIO | None = None,
 ) -> int:
     return _dispatch_guard_daemon_command(
         args,
@@ -608,6 +733,8 @@ def _run_guard_daemon_command(
         workspace=workspace,
         context=context,
         store=store,
+        output_stream=output_stream,
+        error_stream=error_stream,
     )
 
 
@@ -628,18 +755,13 @@ def _run_guard_commands_command(
         _emit("commands", command_queue_status(store), getattr(args, "json", False))
         return 0
     if commands_command == "enable":
-        operations: list[str] = []
-        for value in getattr(args, "operations", []):
-            for operation in str(value).split(","):
-                normalized = operation.strip()
-                if normalized == "read-only":
-                    operations.extend(READ_ONLY_COMMAND_OPERATIONS)
-                elif normalized:
-                    operations.append(normalized)
+        # The words as typed, unexpanded: the runtime reads the group name and
+        # the comma-joined lists, so only one side decides what a grant carries.
+        operations = tuple(str(value) for value in getattr(args, "operations", []))
         try:
             capability = issue_command_capability(
                 store,
-                operations=tuple(operations),
+                operations=operations,
                 supported_operations=SUPPORTED_COMMAND_OPERATIONS,
                 ttl_seconds=int(getattr(args, "expires_in_days", 30)) * 24 * 60 * 60,
             )

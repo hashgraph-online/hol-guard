@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .models import CategoryResult
+from .path_support import read_text_file_within_root
 from .trust_models import (
     TrustAdapterScore,
     TrustAdapterSpec,
@@ -28,13 +29,6 @@ class McpPayloadState:
 def round_trust_score(value: float) -> float:
     bounded = min(100.0, max(0.0, value))
     return float(Decimal(str(bounded)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-
-
-def weighted_score(components: dict[str, float], weights: dict[str, float]) -> float:
-    total_weight = sum(weight for weight in weights.values() if weight > 0)
-    if total_weight <= 0:
-        return 0.0
-    return round_trust_score(sum(components[key] * weights[key] for key in weights) / total_weight)
 
 
 def normalize_report_total(scores: tuple[float, ...]) -> float:
@@ -143,10 +137,10 @@ def url_host(value: str | None) -> str:
     return (urlparse(value).hostname or "").lower()
 
 
-def parse_skill_frontmatter(skill_file: Path) -> dict[str, object] | None:
+def parse_skill_frontmatter(plugin_dir: Path, skill_file: Path) -> dict[str, object] | None:
     try:
-        content = skill_file.read_text(encoding="utf-8")
-    except OSError:
+        content = read_text_file_within_root(plugin_dir, skill_file)
+    except (OSError, UnicodeError):
         return None
     if not content.startswith("---"):
         return None

@@ -5,7 +5,7 @@ use std::fs::OpenOptions;
 use std::io::Read;
 use std::path::Path;
 
-pub(super) fn validate_private_directory(path: &Path) -> Result<(), String> {
+pub(crate) fn validate_private_directory(path: &Path) -> Result<(), String> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|_| "native_policy_snapshot_parent_invalid".to_owned())?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -37,7 +37,7 @@ fn map_verifier_read_error(error: String) -> String {
     }
 }
 
-pub(super) fn read_verifier_key(state_base: &Path) -> Result<[u8; VERIFIER_KEY_BYTES], String> {
+pub(crate) fn read_verifier_key(state_base: &Path) -> Result<[u8; VERIFIER_KEY_BYTES], String> {
     let path = state_base.join(VERIFIER_KEY_FILE_NAME);
     let private_root = crate::resident_state::private_root_for_state_base(state_base)?;
     #[cfg(not(windows))]

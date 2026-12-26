@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from codex_plugin_scanner.guard import skill_directory_identity as identity_module
+from codex_plugin_scanner.guard import native_harness_ops as harness_ops
+from codex_plugin_scanner.guard.harness_context import HarnessContext
 from codex_plugin_scanner.guard.skill_directory_identity import (
     SKILL_DIRECTORY_IDENTITY_SCHEMA,
     SkillDirectoryIdentity,
@@ -19,6 +20,27 @@ from codex_plugin_scanner.guard.skill_directory_identity import (
     skill_directory_identity_metadata,
     validated_complete_skill_directory_hash,
 )
+
+
+def test_native_codex_detection_reports_global_skill_once(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+
+    global_skill = home / ".codex" / "skills" / "only-global"
+    global_skill.mkdir(parents=True)
+    (global_skill / "SKILL.md").write_text("# only\n", encoding="utf-8")
+
+    context = HarnessContext(home_dir=home, workspace_dir=workspace, guard_home=tmp_path / "guard-home")
+    detection = harness_ops.detect("codex", context)
+    skills = [
+        artifact
+        for artifact in detection.artifacts
+        if artifact.artifact_type == "skill" and artifact.name == "only-global"
+    ]
+
+    assert [(skill.name, skill.source_scope) for skill in skills] == [("only-global", "global")]
 
 
 def _make_skill(scope: Path, name: str = "example") -> Path:
@@ -328,30 +350,6 @@ def test_mtime_changes_do_not_change_content_identity(tmp_path: Path) -> None:
 
     assert after.directory_hash == before.directory_hash
     assert after.primary_content_hash == before.primary_content_hash
-
-
-def test_directory_enumeration_order_does_not_change_identity(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    scope = tmp_path / "scope"
-    skill = _make_skill(scope)
-    for relative_path in ("z.txt", "a.txt", "nested/y.txt", "nested/b.txt"):
-        path = skill.parent / relative_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(relative_path, encoding="utf-8")
-    baseline = _complete(skill, scope)
-    original_scandir = os.scandir
-
-    def reversed_scandir(path: os.PathLike[str] | str) -> object:
-        with original_scandir(path) as iterator:
-            return iter(reversed(list(iterator)))
-
-    monkeypatch.setattr(identity_module.os, "scandir", reversed_scandir)
-    reversed_identity = _complete(skill, scope)
-
-    assert reversed_identity.directory_hash == baseline.directory_hash
-    assert reversed_identity.primary_content_hash == baseline.primary_content_hash
 
 
 def test_unicode_names_are_normalized_to_nfc(tmp_path: Path) -> None:

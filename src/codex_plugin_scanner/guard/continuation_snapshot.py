@@ -1,16 +1,30 @@
-"""Immutable Cloud Review continuation capability snapshots."""
+"""Bounded wire fields for Rust continuation identity and snapshot validation."""
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
-from typing import Final, cast
+from pathlib import Path
+from typing import cast
 
-from .review_correlation import cloud_review_correlation_id
+from .native_runner_authority import NativeRunnerAuthorityError, native_runner_authority
 
-CONTINUATION_CAPABILITIES: Final = frozenset({"retry-only", "session-resume", "suspended-response", "unsupported"})
-_CORRELATION_PATTERN: Final = re.compile(r"^gcr_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_CORRELATION_KEYS: Final = ("correlationId", "correlation_id")
+
+def correlation_fields(value: Mapping[str, object]) -> dict[str, object]:
+    """Only send potential correlation IDs, never the surrounding action or metadata."""
+    return {
+        key: candidate
+        for key in ("correlationId", "correlation_id")
+        if isinstance(raw := value.get(key), str) and len(candidate := raw.strip()) == 40 and candidate.isascii()
+    }
+
+
+def correlation_request(row: Mapping[str, object]) -> dict[str, object]:
+    request = correlation_fields(row)
+    for field in ("continuation_snapshot", "continuation_snapshot_json", "decision_v2_json", "action_envelope_json"):
+        nested = row.get(field)
+        if isinstance(nested, Mapping):
+            request[field] = correlation_fields(cast(Mapping[str, object], nested))
+    return request
 
 
 def canonical_continuation_correlation_id(
@@ -18,111 +32,37 @@ def canonical_continuation_correlation_id(
     request_id: str,
     request_row: Mapping[str, object],
     operation_metadata: Mapping[str, object],
+    guard_home: Path | None = None,
 ) -> str:
-    """Preserve a canonical upstream correlation or derive one from the request identity."""
-
-    candidates: list[object] = []
-    for source in (
-        _mapping(request_row.get("continuation_snapshot")),
-        _mapping(request_row.get("continuation_snapshot_json")),
-        operation_metadata,
-        _mapping(request_row.get("decision_v2_json")),
-        _mapping(request_row.get("action_envelope_json")),
-        request_row,
-    ):
-        candidates.extend(source.get(key) for key in _CORRELATION_KEYS)
-    for candidate in candidates:
-        value = _text(candidate)
-        if value is not None and _CORRELATION_PATTERN.fullmatch(value) is not None:
-            return value
-    return cloud_review_correlation_id(request_id)
-
-
-def non_resumable_continuation_snapshot(request_row: Mapping[str, object]) -> dict[str, object]:
-    """Freeze an explicit no-transport capability without consulting runtime state."""
-
-    request_id = _text(request_row.get("request_id"))
-    if request_id is None:
-        raise ValueError("continuation_request_id_missing")
-    harness = (_text(request_row.get("harness")) or "unknown").lower()
-    capability = (
-        "retry-only" if harness in {"codex", "grok", "hermes", "oh-my-pi", "omp", "openclaw", "pi"} else "unsupported"
+    answer = native_runner_authority(
+        "continuation_correlation",
+        {
+            "request_id": request_id,
+            "request": correlation_request(request_row),
+            "operation_metadata": correlation_fields(operation_metadata),
+        },
+        guard_home=guard_home,
     )
-    return {
-        "correlationId": canonical_continuation_correlation_id(
-            request_id=request_id,
-            request_row=request_row,
-            operation_metadata={},
-        ),
-        "capability": capability,
-        "hookAttached": False,
-        "opaqueTargetId": None,
-        "waitDeadline": None,
-    }
+    correlation = answer.get("correlation_id")
+    if not isinstance(correlation, str) or not correlation:
+        raise NativeRunnerAuthorityError("continuation_correlation_invalid")
+    return correlation
 
 
-def validated_continuation_snapshot(value: object) -> dict[str, object] | None:
-    """Return a canonical frozen snapshot, rejecting ambiguous or unsafe shapes."""
-
+def validated_continuation_snapshot(value: object, *, guard_home: Path | None = None) -> dict[str, object] | None:
     if not isinstance(value, Mapping):
         return None
-    raw_snapshot = cast(Mapping[object, object], value)
-    if any(not isinstance(key, str) for key in raw_snapshot):
+    row = cast(Mapping[object, object], value)
+    if len(row) != 5 or any(
+        not isinstance(key, str) or not isinstance(item, (str, bool, type(None))) for key, item in row.items()
+    ):
         return None
-    snapshot = {cast(str, key): nested for key, nested in raw_snapshot.items()}
-    if set(snapshot) != {
-        "capability",
-        "correlationId",
-        "hookAttached",
-        "opaqueTargetId",
-        "waitDeadline",
-    }:
+    answer = native_runner_authority("continuation_validate_snapshot", {"snapshot": dict(row)}, guard_home=guard_home)
+    if "snapshot" not in answer:
+        raise NativeRunnerAuthorityError("continuation_snapshot_missing")
+    snapshot = answer["snapshot"]
+    if snapshot is None:
         return None
-    correlation = _text(snapshot.get("correlationId"))
-    capability = _text(snapshot.get("capability"))
-    hook_attached = snapshot.get("hookAttached")
-    target = snapshot.get("opaqueTargetId")
-    deadline = snapshot.get("waitDeadline")
-    if correlation is None or _CORRELATION_PATTERN.fullmatch(correlation) is None:
-        return None
-    if capability not in CONTINUATION_CAPABILITIES or not isinstance(hook_attached, bool):
-        return None
-    if target is not None and (not isinstance(target, str) or not target.strip()):
-        return None
-    if deadline is not None and (not isinstance(deadline, str) or not deadline.strip()):
-        return None
-    if capability == "suspended-response":
-        if hook_attached is not True or deadline is None or target is not None:
-            return None
-    elif hook_attached or deadline is not None:
-        return None
-    if capability == "session-resume":
-        if target is None:
-            return None
-    elif target is not None:
-        return None
-    return {
-        "correlationId": correlation,
-        "capability": capability,
-        "hookAttached": hook_attached,
-        "opaqueTargetId": target,
-        "waitDeadline": deadline,
-    }
-
-
-def _mapping(value: object) -> Mapping[str, object]:
-    if not isinstance(value, Mapping):
-        return {}
-    raw = cast(Mapping[object, object], value)
-    return {key: nested for key, nested in raw.items() if isinstance(key, str)}
-
-
-def _text(value: object) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-__all__ = [
-    "canonical_continuation_correlation_id",
-    "non_resumable_continuation_snapshot",
-    "validated_continuation_snapshot",
-]
+    if not isinstance(snapshot, dict):
+        raise NativeRunnerAuthorityError("continuation_snapshot_invalid")
+    return cast(dict[str, object], snapshot)

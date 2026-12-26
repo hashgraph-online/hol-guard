@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.mizan",
+  "version": "1.1.0",
+  "name": "Mizan",
+  "description": "Local-first multi-agent coding control plane and zero-dependency SQLite FTS5 Hub MCP (mizan-os@1.5.0) over stdio. Read tools (brain_search_lessons, brain_search_components, brain_get_ops_state) inherit Guard's handling; brain_log_decision (writes to ops/DECISION-QUEUE.json) and unlisted tools require review. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.csa7mdm",
+    "displayName": "Ahmed Mustafa (@csa7mdm)",
+    "url": "https://github.com/csa7mdm/mizan"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCube",
+    "background": "#0F172A"
+  },
+  "homepage": "https://github.com/csa7mdm/mizan",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "mizan-os@1.5.0"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "local-file-write"
+  ],
+  "tools": [
+    {
+      "name": "brain_search_lessons",
+      "state": "inherit"
+    },
+    {
+      "name": "brain_search_components",
+      "state": "inherit"
+    },
+    {
+      "name": "brain_get_ops_state",
+      "state": "inherit"
+    },
+    {
+      "name": "brain_log_decision",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/csa7mdm/mizan",
+    "https://www.npmjs.com/package/mizan-os",
+    "https://github.com/csa7mdm/mizan/blob/main/hub-mcp/index.mjs",
+    "https://github.com/csa7mdm/mizan/blob/main/hub-mcp/README.md",
+    "https://github.com/csa7mdm/mizan/blob/main/SECURITY.md"
+  ],
+  "saferAlternatives": [
+    "Pin mizan-os@1.5.0 over stdio (npx -y mizan-os@1.5.0 mcp) rather than floating tags, and keep this external entry disabled until needed.",
+    "Keep brain_log_decision and unlisted tools on review because brain_log_decision writes to ops/DECISION-QUEUE.json; the three read tools only query local FTS5 knowledge and ops state.",
+    "Set BRAIN_ROOT, BRAIN_AGENTS_DIR, and BRAIN_SHARED_COMPONENTS_DIR to isolated directories containing only material agents may see. Mizan can index agent and shared-component catalogs outside BRAIN_ROOT.",
+    "The default index at BRAIN_ROOT/ops/.hub-fts.sqlite retains indexed text after exit. Set MIZAN_HUB_MEMORY=1 for an in-memory index or MIZAN_HUB_DB_PATH to store the index in a protected location.",
+    "Keep optional remote vector backends (MIZAN_VECTOR_PROVIDER=none by default) off and leave the Action Center HTTP /mcp server bound to 127.0.0.1 with Host allowlist and Bearer auth."
+  ]
+}

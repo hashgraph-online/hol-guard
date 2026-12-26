@@ -13,6 +13,7 @@ import {
   resolveBulkSelectionGroupId,
 } from "./use-queue-bulk-approve";
 import { isBulkApproveGateReady } from "./queue-bulk-approve-flow";
+import { shouldShowBulkGatePrompt } from "./queue-bulk-gate-prompt";
 import {
   buildBulkRiskDisclosure,
   resolveBulkRiskTier,
@@ -219,3 +220,15 @@ assert(
 );
 
 console.log("use-queue-bulk-approve.test.ts: all tests passed");
+
+// T-BULK-HOOK-10: one eligible action is not a batch, so the bulk setup prompt stays hidden and the
+// card under review keeps the top of the screen.
+{
+  const base = { hasBulkHandler: true, gateReady: false };
+  assert(!shouldShowBulkGatePrompt({ ...base, eligibleActionCount: 0 }), "T-BULK-HOOK-10a: no prompt with nothing eligible");
+  assert(!shouldShowBulkGatePrompt({ ...base, eligibleActionCount: 1 }), "T-BULK-HOOK-10b: no prompt for a single action");
+  assert(shouldShowBulkGatePrompt({ ...base, eligibleActionCount: 2 }), "T-BULK-HOOK-10c: prompt for two actions");
+  assert(!shouldShowBulkGatePrompt({ ...base, gateReady: true, eligibleActionCount: 5 }), "T-BULK-HOOK-10d: no prompt once the gate is ready");
+  assert(!shouldShowBulkGatePrompt({ ...base, hasBulkHandler: false, eligibleActionCount: 5 }), "T-BULK-HOOK-10e: no prompt without a bulk handler");
+}
+console.log("use-queue-bulk-approve.test.ts: gate prompt tests passed");

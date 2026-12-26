@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.design-guard",
+  "version": "1.0.2",
+  "name": "Design Guard MCP",
+  "description": "Design Guard by Madhav Sharma (madhav669): AST-based design-system linter, deterministic framework-migration codemod, and guarded UI component generator for React, Next.js, React Native, Svelte, Vue, SwiftUI, and Jetpack Compose. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.madhav669",
+    "displayName": "Madhav Sharma (madhav669)",
+    "url": "https://github.com/madhav669/design-guard"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#0B0F14"
+  },
+  "homepage": "https://github.com/madhav669/design-guard",
+  "license": "MIT",
+  "launch": {
+    "kind": "package-launcher",
+    "command": "npx",
+    "package": "@madhavsharmaofficial/design-guard-mcp@0.2.2"
+  },
+  "riskClasses": [
+    "external-filesystem-read",
+    "external-code-egress",
+    "package-or-source-installation"
+  ],
+  "tools": [
+    {
+      "name": "check_code",
+      "state": "inherit"
+    },
+    {
+      "name": "list_design_tokens",
+      "state": "inherit"
+    },
+    {
+      "name": "list_components",
+      "state": "inherit"
+    },
+    {
+      "name": "migrate_code",
+      "state": "review"
+    },
+    {
+      "name": "generate_guarded_component",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/madhav669/design-guard",
+    "https://github.com/madhav669/design-guard#readme",
+    "https://www.npmjs.com/package/@madhavsharmaofficial/design-guard-mcp",
+    "https://glama.ai/mcp/servers/madhav669/design-guard"
+  ],
+  "saferAlternatives": [
+    "check_code, list_design_tokens, and list_components are read-only (readOnlyHint: true) and run locally with no network calls.",
+    "When OPENAI_API_KEY or DESIGN_GUARD_LLM_API_KEY is set, a React migrate_code call with fromVersion and no deterministic patches sends up to 2,000 source characters to an LLM endpoint.",
+    "Unset LLM API keys or restrict migrate_code and generate_guarded_component if source must never leave the machine.",
+    "Pin @madhavsharmaofficial/design-guard-mcp@0.2.2 when launching via npx."
+  ]
+}

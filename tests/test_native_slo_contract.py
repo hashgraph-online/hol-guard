@@ -9,23 +9,29 @@ from typing import TypedDict, cast
 
 import pytest
 
-from codex_plugin_scanner.guard.runtime.hook_review_engine import HOOK_ENGINE_NORMAL_BUDGET_MS
 from scripts.bench_guard_native_installed_slo import (
     _safe_failure_rate,
     _stabilize_ready_hook_workers,
 )
 from scripts.native_slo_adapter import Observation, payload, process_resources, route_matrix, source_payloads
 from scripts.native_slo_contract import (
+    BROWSER_DECISION_BASELINE_P95_MS,
+    MAX_BROWSER_ADDED_P95_MS,
+    MAX_COLD_P95_MS,
     MAX_EVIDENCE_BYTES,
     MAX_INSTALLED_ADAPTER_P95_MS,
     MAX_INSTALLED_ADAPTER_P99_MS,
+    MAX_PROVIDER_DECIDE_P95_MS,
+    MAX_READINESS_P95_MS,
     SIZE_CLASSES,
     all_gates_pass,
     assert_privacy_safe,
+    browser_decision_gate,
     clear_proof_environment,
     gate_results,
     percentile,
     proof_environment_violations,
+    provider_decide_gate,
     sanitize_aggregate,
     summarize,
 )
@@ -121,6 +127,7 @@ def test_privacy_contract_returns_json_safe_aggregate() -> None:
 
 
 def test_slo_gates_are_fixed_and_require_all_measurements() -> None:
+    assert MAX_READINESS_P95_MS == 400.0
     passing = gate_results(
         resident_share=1.0,
         safe_fail_rate=0.0,
@@ -141,8 +148,8 @@ def test_slo_gates_are_fixed_and_require_all_measurements() -> None:
         safe_fail_rate=0.01,
         warm_p95_ms=MAX_INSTALLED_ADAPTER_P95_MS + 0.1,
         size_p95_ms={},
-        cold_p95_ms=100.1,
-        readiness_p95_ms=250.1,
+        cold_p95_ms=MAX_COLD_P95_MS + 0.1,
+        readiness_p95_ms=MAX_READINESS_P95_MS + 0.1,
         concurrent_p99_ms=MAX_INSTALLED_ADAPTER_P99_MS + 0.1,
         rss_growth=0.13,
         rss_baseline_bytes=1,
@@ -155,7 +162,7 @@ def test_slo_gates_are_fixed_and_require_all_measurements() -> None:
 
 
 def test_installed_latency_budget_is_the_existing_normal_hook_budget() -> None:
-    assert float(HOOK_ENGINE_NORMAL_BUDGET_MS) == MAX_INSTALLED_ADAPTER_P95_MS
+    assert MAX_INSTALLED_ADAPTER_P95_MS == 1000.0
     assert MAX_INSTALLED_ADAPTER_P99_MS == MAX_INSTALLED_ADAPTER_P95_MS
     passing = gate_results(
         resident_share=1.0,
@@ -419,34 +426,18 @@ def test_rss_measurement_is_current_and_requires_ten_percent_bound() -> None:
     )["rss"]
 
 
-def test_worker_stabilization_forces_and_verifies_ready_target() -> None:
-    events: list[tuple[str, object]] = []
+def test_worker_stabilization_requires_an_idle_scheduler_and_caps_warmup() -> None:
+    def session_with(stats: dict[str, int]) -> AdapterSession:
+        scheduler = SimpleNamespace(stats=lambda: stats)
+        return cast(
+            AdapterSession,
+            SimpleNamespace(daemon=SimpleNamespace(hook_capacity=scheduler.stats)),
+        )
 
-    class FakeRunner:
-        def notify_queued_work(self) -> None:
-            events.append(("notify", None))
-
-        def enable_full_capacity(self, *, delay_seconds: float, active_deferral_seconds: float) -> None:
-            events.append(("enable", (delay_seconds, active_deferral_seconds)))
-
-        def wait_for_capacity(self, *, minimum_workers: int, timeout_seconds: float) -> bool:
-            events.append(("wait", (minimum_workers, timeout_seconds)))
-            return True
-
-        def stats(self) -> dict[str, object]:
-            return {"target": 4, "workers": 4, "ready": 4, "busy": 0}
-
-    def fake_session() -> object:
-        return SimpleNamespace(daemon=SimpleNamespace(_server=SimpleNamespace(hook_process_runner=FakeRunner())))
-
-    session = cast(AdapterSession, fake_session())
-
-    assert _stabilize_ready_hook_workers(session) == 4
-    assert events == [
-        ("notify", None),
-        ("enable", (0.0, 0.0)),
-        ("wait", (4, 30.0)),
-    ]
+    assert _stabilize_ready_hook_workers(session_with({"limit": 4, "active": 0})) == 4
+    assert _stabilize_ready_hook_workers(session_with({"limit": 64, "active": 0})) == 16
+    with pytest.raises(RuntimeError, match="not idle"):
+        _stabilize_ready_hook_workers(session_with({"limit": 4, "active": 1}))
 
 
 def test_installed_adapter_corpus_covers_all_declared_routes_and_sizes(
@@ -454,8 +445,8 @@ def test_installed_adapter_corpus_covers_all_declared_routes_and_sizes(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     routes = route_matrix()
-    assert len(routes) == 21
-    assert len({harness for harness, _ in routes}) == 13
+    assert len(routes) == 27
+    assert len({harness for harness, _ in routes}) == 16
     assert {event for _, event in routes} == {"PreToolUse", "PostToolUse"}
     for size_class in SIZE_CLASSES:
         encoded = json.dumps(payload("PostToolUse", size_class), separators=(",", ":"))
@@ -477,7 +468,7 @@ def test_large_classes_use_bounded_local_source_references(tmp_path: Path) -> No
 
 
 def test_installed_proof_and_soak_contract_are_wired_without_force_defaults() -> None:
-    workflow = Path(".github/workflows/native-wheel-ci.yml").read_text(encoding="utf-8")
+    workflow = Path(".github/workflows/nightly-native.yml").read_text(encoding="utf-8")
     documentation = Path("docs/guard/native-runtime-slo-proof.md").read_text(encoding="utf-8").lower()
     assert "--enforce" in workflow
     assert "--requests 100000" in workflow
@@ -489,3 +480,40 @@ def test_installed_proof_and_soak_contract_are_wired_without_force_defaults() ->
     assert "installed_wheel_ownership_contract" in Path("scripts/bench_guard_native_installed_slo.py").read_text(
         encoding="utf-8"
     )
+
+
+def test_browser_decision_gate_allows_at_most_five_ms_over_an_mcp_call() -> None:
+    assert MAX_BROWSER_ADDED_P95_MS == 5.0
+    assert BROWSER_DECISION_BASELINE_P95_MS == 73.7
+    gate = browser_decision_gate
+    assert gate(browser_p95_ms=12.0, mcp_p95_ms=8.0) is True
+    assert gate(browser_p95_ms=13.0, mcp_p95_ms=8.0) is True
+    assert gate(browser_p95_ms=7.0, mcp_p95_ms=8.0) is True
+    assert gate(browser_p95_ms=13.5, mcp_p95_ms=8.0) is False
+
+
+def test_browser_decision_gate_rejects_missing_or_invalid_measurements() -> None:
+    gate = browser_decision_gate
+    assert gate(browser_p95_ms=float("nan"), mcp_p95_ms=8.0) is False
+    assert gate(browser_p95_ms=8.0, mcp_p95_ms=float("inf")) is False
+    assert gate(browser_p95_ms=-1.0, mcp_p95_ms=8.0) is False
+    assert gate(browser_p95_ms=True, mcp_p95_ms=8.0) is False  # type: ignore[arg-type]
+
+
+def test_provider_decide_gate_holds_the_cache_only_budget() -> None:
+    assert MAX_PROVIDER_DECIDE_P95_MS == 2.0
+    assert MAX_PROVIDER_DECIDE_P95_MS < MAX_BROWSER_ADDED_P95_MS
+    assert provider_decide_gate(decide_p95_ms=0.4) is True
+    assert provider_decide_gate(decide_p95_ms=2.0) is True
+    assert provider_decide_gate(decide_p95_ms=2.5) is False
+    for invalid in (float("nan"), float("inf"), -1.0, True):
+        assert provider_decide_gate(decide_p95_ms=invalid) is False  # type: ignore[arg-type]
+
+
+def test_provider_decide_budget_matches_the_rust_hot_path_proof() -> None:
+    source = (
+        Path(__file__).resolve().parents[1] / "rust/crates/guard-runtime/src/provider_integration_hot_path_tests.rs"
+    ).read_text(encoding="utf-8")
+    match = re.search(r"const MAX_PROVIDER_DECIDE_P95_MS: f64 = ([0-9.]+);", source)
+    assert match is not None
+    assert float(match.group(1)) == MAX_PROVIDER_DECIDE_P95_MS

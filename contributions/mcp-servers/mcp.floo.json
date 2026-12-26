@@ -1,0 +1,171 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.floo",
+  "version": "1.0.0",
+  "name": "Floo MCP",
+  "description": "Reviews Floo app creation, deployment, file-write, environment-variable, promotion, rollback, and invite tools for the official hosted MCP server, and leaves read-only listing, status, log, and balance tools on Guard's usual handling.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "displayName": "Floo",
+    "id": "getfloo.com",
+    "url": "https://getfloo.com"
+  },
+  "icon": {
+    "background": "#111827",
+    "kind": "react-icon",
+    "name": "HiMiniCloud"
+  },
+  "homepage": "https://getfloo.com/docs/guides/mcp",
+  "launch": {
+    "kind": "remote-http",
+    "serverNames": [
+      "floo",
+      "floo-mcp"
+    ],
+    "url": "https://api.getfloo.com/mcp"
+  },
+  "riskClasses": [
+    "external-shared-state-write",
+    "external-file-write",
+    "external-billing-change",
+    "external-command-execution"
+  ],
+  "tools": [
+    {
+      "name": "create_app",
+      "state": "review"
+    },
+    {
+      "name": "write_files",
+      "state": "review"
+    },
+    {
+      "name": "create_git_token",
+      "state": "review"
+    },
+    {
+      "name": "begin_github_setup",
+      "state": "review"
+    },
+    {
+      "name": "set_app_source",
+      "state": "review"
+    },
+    {
+      "name": "create_deploy",
+      "state": "review"
+    },
+    {
+      "name": "set_env_var",
+      "state": "review"
+    },
+    {
+      "name": "restart_app",
+      "state": "review"
+    },
+    {
+      "name": "invite_to_app",
+      "state": "review"
+    },
+    {
+      "name": "promote_app",
+      "state": "review"
+    },
+    {
+      "name": "rollback_deploy",
+      "state": "review"
+    },
+    {
+      "name": "write_api",
+      "state": "review"
+    },
+    {
+      "name": "write_app_api",
+      "state": "review"
+    },
+    {
+      "name": "list_orgs",
+      "state": "inherit"
+    },
+    {
+      "name": "list_apps",
+      "state": "inherit"
+    },
+    {
+      "name": "plan_deploy",
+      "state": "inherit"
+    },
+    {
+      "name": "get_app_status",
+      "state": "inherit"
+    },
+    {
+      "name": "list_files",
+      "state": "inherit"
+    },
+    {
+      "name": "read_file",
+      "state": "inherit"
+    },
+    {
+      "name": "poll_github_setup",
+      "state": "inherit"
+    },
+    {
+      "name": "list_deploys",
+      "state": "inherit"
+    },
+    {
+      "name": "get_deploy",
+      "state": "inherit"
+    },
+    {
+      "name": "list_deploy_steps",
+      "state": "inherit"
+    },
+    {
+      "name": "get_logs",
+      "state": "inherit"
+    },
+    {
+      "name": "list_releases",
+      "state": "inherit"
+    },
+    {
+      "name": "get_spend_cap",
+      "state": "inherit"
+    },
+    {
+      "name": "get_paygo_balance",
+      "state": "inherit"
+    },
+    {
+      "name": "search_api",
+      "state": "inherit"
+    },
+    {
+      "name": "read_api",
+      "state": "inherit"
+    },
+    {
+      "name": "search_app_api",
+      "state": "inherit"
+    },
+    {
+      "name": "read_app_api",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://getfloo.com/docs/guides/mcp",
+    "https://getfloo.com"
+  ],
+  "saferAlternatives": [
+    "Use list_orgs, list_apps, get_app_status, list_deploys, get_logs, and read_file to inspect apps and deployments without changing anything."
+  ]
+}

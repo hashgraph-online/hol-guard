@@ -472,8 +472,9 @@ def check_declared_paths_safe(plugin_dir: Path) -> CheckResult:
         manifest_finding(
             "PLUGIN_JSON_UNSAFE_PATH",
             "Manifest declares an unsafe path",
-            f'The manifest path "{entry}" resolves outside the plugin directory or is absolute.',
-            "Use only relative paths that stay within the plugin repository.",
+            f'The manifest path "{entry}" is absolute, leaves the plugin directory, or is a form '
+            'Codex ignores (no "./" prefix, "./" alone, or a ".." component).',
+            'Use "./"-prefixed paths that name a file or directory inside the plugin repository.',
         )
         for entry in unsafe
     )

@@ -48,7 +48,7 @@ export function resolveFleetHeroCopy(
       subheadline:
         protectionState === "partial"
           ? "Core protection passes. Finish the remaining proofs below to reach full protection."
-          : "Some protection checks failed or remain unproven. Use the steps below to restore full protection.",
+          : "Some protection checks failed or remain unproven. Guard repairs what it can, and the details are below.",
       primaryCtaLabel: "Restore full protection",
       primaryCtaHref: "#protection-recovery",
       primaryCtaStartsCloudConnect: false,

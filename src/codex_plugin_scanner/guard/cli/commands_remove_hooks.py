@@ -1,0 +1,103 @@
+"""``hol-guard hooks remove``: strip every Guard hook from every known harness."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING, TextIO
+
+from ..approval_gate import ApprovalGateError
+from ..hook_removal import confirm_hook_removal, format_removal_summary, remove_all_guard_hooks
+from ..hook_removal_presence import removal_gate_enabled
+from ..hook_removal_sweep import removal_control
+from .approval_gate_prompt import print_approval_gate_error
+from .commands_lifecycle_gate import LifecycleGateRequirement, lifecycle_authority_home
+from .commands_parser_hooks import configure_guard_hooks_parser as configure_guard_hooks_parser
+
+if TYPE_CHECKING:
+    from ..config import GuardConfig
+    from ..harness_context import HarnessContext
+    from ..store import GuardStore
+
+HOOKS_REMOVE_ACTION = "hooks.remove"
+
+
+def run_hook_removal(
+    args: argparse.Namespace,
+    *,
+    guard_home: Path,
+    context: HarnessContext,
+    store: GuardStore,
+    output_stream: TextIO | None = None,
+) -> int:
+    """Run ``hooks remove``.
+
+    With the approval gate enabled, the router already ran the step-up through
+    ``enforce_lifecycle_gate`` before this is reached. With no gate there is
+    nothing to step up against, so a typed phrase on an interactive terminal
+    stands in; a non-interactive caller is refused.
+    """
+
+    as_json = bool(getattr(args, "json", False))
+    dry_run = bool(getattr(args, "dry_run", False))
+    if not dry_run:
+        authority_home = lifecycle_authority_home(
+            guard_home,
+            requirement=LifecycleGateRequirement(HOOKS_REMOVE_ACTION, "all"),
+        )
+        if not removal_gate_enabled(authority_home):
+            try:
+                confirm_hook_removal(context, store)
+            except ApprovalGateError as error:
+                return print_approval_gate_error(error, as_json=as_json, output_stream=output_stream)
+    report = remove_all_guard_hooks(context=context, store=store, dry_run=dry_run)
+    stop_failure: str | None = None
+    stop_requested = bool(getattr(args, "stop_daemon", False))
+    try:
+        disposition = removal_control(
+            surface="cli", dry_run=dry_run, status=report.get("status"), stop_daemon=stop_requested
+        )
+    except (OSError, RuntimeError, ValueError):
+        # Preserve the original report. Never repeat a write to recover its exit status.
+        disposition = {}
+    success = disposition.get("success") is True and isinstance(disposition.get("stop_daemon"), bool)
+    if success and disposition["stop_daemon"] and stop_requested and not dry_run:
+        from ..daemon_stop import DaemonStopUnconfirmedError, stop_guard_daemon
+
+        try:
+            report["daemon"] = stop_guard_daemon(guard_home)
+        except DaemonStopUnconfirmedError as error:
+            report["daemon"] = error.as_payload()
+            stop_failure = str(error)
+    if as_json:
+        print(json.dumps(report, sort_keys=True), file=output_stream or sys.stdout)
+    else:
+        print(format_removal_summary(report), file=output_stream or sys.stdout)
+        if isinstance(report.get("daemon"), dict):
+            print(stop_failure or "Guard daemon stopped.", file=output_stream or sys.stdout)
+    return int(not success or stop_failure is not None)
+
+
+def _run_guard_hooks_command(
+    args: argparse.Namespace,
+    *,
+    guard_home: Path | None = None,
+    workspace: Path | None = None,
+    context: HarnessContext | None = None,
+    store: GuardStore | None = None,
+    config: GuardConfig | None = None,
+    input_text: str | None = None,
+    output_stream: TextIO | None = None,
+) -> int:
+    del workspace, config, input_text
+    if guard_home is None or context is None or store is None:
+        raise RuntimeError("Guard home, context, and store are required")
+    if getattr(args, "hooks_command", None) != "remove":
+        print("Unknown hooks command.", file=sys.stderr)
+        return 2
+    return run_hook_removal(args, guard_home=guard_home, context=context, store=store, output_stream=output_stream)
+
+
+__all__ = ["_run_guard_hooks_command", "configure_guard_hooks_parser", "run_hook_removal"]

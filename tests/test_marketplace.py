@@ -183,7 +183,8 @@ class TestRunMarketplaceChecks:
             results = run_marketplace_checks(Path(tmpdir))
             source_check = next(check for check in results if check.name == "Marketplace sources are safe")
             assert source_check.passed is False
-            assert "../outside" in source_check.message
+            assert "../outside" not in source_check.message
+            assert 'plugin[0]="source.path" must start with "./"' in source_check.message
 
     def test_invalid_marketplace_entry_is_unsafe(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -205,4 +206,5 @@ class TestRunMarketplaceChecks:
             results = run_marketplace_checks(Path(tmpdir))
             source_check = next(check for check in results if check.name == "Marketplace sources are safe")
             assert source_check.passed is False
-            assert "../outside" in source_check.message
+            assert "../outside" not in source_check.message
+            assert 'plugin[0]="source.path" must start with "./"' in source_check.message

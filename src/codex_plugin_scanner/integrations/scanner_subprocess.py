@@ -2,33 +2,45 @@
 
 from __future__ import annotations
 
-import contextlib
 import ctypes
 import errno
 import json
 import math
 import os
 import platform
-import select
-import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Protocol, cast
+from typing import BinaryIO, cast
+
+from .scanner_process_io import (
+    _MAX_SCANNER_MEMORY_BYTES,
+    _decode_scanner_output,
+    _finish_bounded_drain,
+    _remaining_deadline,
+    _run_stdin_exchange,
+    _run_windows_scanner_through_native,
+    _start_bounded_drain,
+    _terminate_process_group,
+    _wait_for_posix_leader_without_reaping,
+)
+from .scanner_process_io import (
+    MAX_SCANNER_OUTPUT_BYTES as MAX_SCANNER_OUTPUT_BYTES,
+)
+from .scanner_process_io import (
+    ScannerProcessResult as ScannerProcessResult,
+)
 
 if os.name == "posix":
     import resource as _resource
 else:
     _resource = None
 
-MAX_SCANNER_OUTPUT_BYTES = 8 * 1024 * 1024
-_MAX_SCANNER_MEMORY_BYTES = 4 * 1024 * 1024 * 1024
 _MACOS_SCANNER_SANDBOX = "(version 1)(allow default)(deny process-fork)"
+_MACOS_MCP_SANDBOX = "(version 1)(allow default)(deny process-fork)(deny network*)(deny file-write*)"
 _POSIX_LOCKDOWN_BOOTSTRAP = (
     "from codex_plugin_scanner.integrations.scanner_subprocess import "
     "_exec_posix_scanner_with_lockdown; _exec_posix_scanner_with_lockdown()"
@@ -58,26 +70,6 @@ _INHERITED_RUNTIME_ENV = frozenset(
         "WINDIR",
     }
 )
-
-
-@dataclass(frozen=True, slots=True)
-class ScannerProcessResult:
-    returncode: int
-    stdout: str
-    stderr: str
-    timed_out: bool = False
-
-
-class _WindowsJob(Protocol):
-    def terminate(self) -> None: ...
-
-    def close(self) -> None: ...
-
-
-class _Kqueue(Protocol):
-    def control(self, changelist: list[object], max_events: int, timeout: float) -> list[object]: ...
-
-    def close(self) -> None: ...
 
 
 class _SockFilter(ctypes.Structure):
@@ -133,33 +125,70 @@ def run_bounded_scanner_process(
     *,
     env: Mapping[str, str],
     timeout_seconds: float,
+    input_text: str | None = None,
+    deny_network: bool = False,
+    stdin_close_markers: Sequence[str] = (),
+    stdin_exchange: Callable[[bytes], tuple[bytes, bool]] | None = None,
 ) -> ScannerProcessResult:
     command = _validated_scanner_argv(argv)
+    if stdin_exchange is not None and (input_text is None or stdin_close_markers or os.name != "posix"):
+        raise ValueError("Scanner stdin exchange requires initial input and a POSIX launcher")
     with tempfile.TemporaryDirectory(prefix="hol-guard-scanner-") as working_directory:
-        process, windows_job = _spawn_scanner_process(
+        if os.name == "nt":
+            return _run_windows_scanner_through_native(
+                command,
+                env=env,
+                timeout_seconds=timeout_seconds,
+                working_directory=Path(working_directory),
+                input_text=input_text,
+                stdin_close_markers=stdin_close_markers,
+                deny_network=deny_network,
+            )
+        process = _spawn_scanner_process(
             command,
             env=env,
             timeout_seconds=timeout_seconds,
             working_directory=Path(working_directory),
+            input_text=input_text,
+            deny_network=deny_network,
         )
         stdout_buffer = bytearray()
         stderr_buffer = bytearray()
         stdout_thread = _start_bounded_drain(cast(BinaryIO | None, process.stdout), stdout_buffer)
         stderr_thread = _start_bounded_drain(cast(BinaryIO | None, process.stderr), stderr_buffer)
-        if process.stdin is not None:
-            process.stdin.close()
         deadline = time.monotonic() + timeout_seconds
         timed_out = False
         try:
-            if os.name == "posix":
-                timed_out = not _wait_for_posix_leader_without_reaping(process, deadline)
-                _terminate_process_group(process)
-                process.wait(timeout=1)
-            else:
-                process.wait(timeout=_remaining_deadline(deadline))
+            if process.stdin is not None:
+                try:
+                    if input_text is not None and stdin_exchange is not None:
+                        timed_out = _run_stdin_exchange(
+                            process.stdin.fileno(),
+                            input_text.encode("utf-8"),
+                            stdout_buffer,
+                            stdout_thread,
+                            deadline,
+                            stdin_exchange,
+                        )
+                    elif input_text is not None:
+                        process.stdin.write(input_text.encode("utf-8"))
+                        process.stdin.flush()
+                        while stdin_close_markers and time.monotonic() < deadline:
+                            captured = _decode_scanner_output(bytes(stdout_buffer))
+                            normalized = captured.replace(": ", ":")
+                            if all(marker in normalized for marker in stdin_close_markers):
+                                break
+                            time.sleep(0.01)
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    process.stdin.close()
+            timed_out = timed_out or not _wait_for_posix_leader_without_reaping(process, deadline)
+            _terminate_process_group(process)
+            process.wait(timeout=1)
         except subprocess.TimeoutExpired:
             timed_out = True
-            _terminate_process_group(process, windows_job=windows_job)
+            _terminate_process_group(process)
             try:
                 process.wait(timeout=max(_remaining_deadline(deadline), 0.1))
             except subprocess.TimeoutExpired:
@@ -168,79 +197,20 @@ def run_bounded_scanner_process(
         finally:
             # A scanner leader may exit while descendants retain the captured
             # pipes. Close the whole sandbox before waiting for EOF.
-            if windows_job is not None:
-                _close_windows_job(windows_job)
-            elif process.returncode is None:
-                _terminate_process_group(process)
-            _finish_bounded_drain(stdout_thread, cast(BinaryIO | None, process.stdout), deadline)
-            _finish_bounded_drain(stderr_thread, cast(BinaryIO | None, process.stderr), deadline)
-        stdout = bytes(stdout_buffer).decode("utf-8", errors="replace")
-        stderr = bytes(stderr_buffer).decode("utf-8", errors="replace")
+            try:
+                if process.returncode is None:
+                    _terminate_process_group(process)
+                    process.wait(timeout=1)
+            finally:
+                _finish_bounded_drain(stdout_thread, cast(BinaryIO | None, process.stdout), deadline)
+                _finish_bounded_drain(stderr_thread, cast(BinaryIO | None, process.stderr), deadline)
+        stdout_bytes = bytes(stdout_buffer)
+        stderr_bytes = bytes(stderr_buffer)
+        stdout = _decode_scanner_output(stdout_bytes)
+        stderr = _decode_scanner_output(stderr_bytes)
     if process.returncode is None:
         raise RuntimeError("scanner subprocess was not reaped")
-    return ScannerProcessResult(process.returncode, stdout, stderr, timed_out)
-
-
-def _remaining_deadline(deadline: float) -> float:
-    return max(deadline - time.monotonic(), 0.001)
-
-
-def _wait_for_posix_leader_without_reaping(process: subprocess.Popen[bytes], deadline: float) -> bool:
-    waitid = getattr(os, "waitid", None)
-    if callable(waitid) and all(hasattr(os, name) for name in ("P_PID", "WEXITED", "WNOHANG", "WNOWAIT")):
-        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
-        waitid_fn = cast(Callable[[int, int, int], object | None], waitid)
-        return _wait_for_posix_leader_with_waitid(process, deadline, waitid_fn, flags)
-    return _wait_for_posix_leader_with_kqueue(process, deadline)
-
-
-def _wait_for_posix_leader_with_waitid(
-    process: subprocess.Popen[bytes],
-    deadline: float,
-    waitid: Callable[[int, int, int], object | None],
-    flags: int,
-) -> bool:
-    while True:
-        try:
-            if waitid(os.P_PID, process.pid, flags) is not None:
-                return True
-        except ChildProcessError:
-            return False
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        time.sleep(min(remaining, 0.01))
-
-
-def _wait_for_posix_leader_with_kqueue(process: subprocess.Popen[bytes], deadline: float) -> bool:
-    kqueue_factory = getattr(select, "kqueue", None)
-    kevent_factory = getattr(select, "kevent", None)
-    constants = (
-        getattr(select, "KQ_FILTER_PROC", None),
-        getattr(select, "KQ_EV_ADD", None),
-        getattr(select, "KQ_EV_ONESHOT", None),
-        getattr(select, "KQ_NOTE_EXIT", None),
-    )
-    if (
-        not callable(kqueue_factory)
-        or not callable(kevent_factory)
-        or not all(isinstance(value, int) for value in constants)
-    ):
-        return False
-    filter_proc, event_add, event_oneshot, note_exit = cast(tuple[int, int, int, int], constants)
-    event_queue = cast(_Kqueue, kqueue_factory())
-    exit_event = kevent_factory(
-        process.pid,
-        filter=filter_proc,
-        flags=event_add | event_oneshot,
-        fflags=note_exit,
-    )
-    try:
-        return bool(event_queue.control([exit_event], 1, _remaining_deadline(deadline)))
-    except (OSError, ValueError):
-        return False
-    finally:
-        event_queue.close()
+    return ScannerProcessResult(process.returncode, stdout, stderr, timed_out, stdout_bytes, stderr_bytes)
 
 
 def _spawn_scanner_process(
@@ -249,41 +219,42 @@ def _spawn_scanner_process(
     env: Mapping[str, str],
     timeout_seconds: float,
     working_directory: Path,
-) -> tuple[subprocess.Popen[bytes], _WindowsJob | None]:
-    if os.name == "nt":
-        from ..guard.codex_hook_windows_job import spawn_windows_hook_process
-
-        process, job = spawn_windows_hook_process(
-            list(argv),
-            cwd=working_directory,
-            environment=dict(env),
-            memory_limit_bytes=_MAX_SCANNER_MEMORY_BYTES,
-            active_process_limit=64,
-        )
-        return process, job
-    process = subprocess.Popen(
-        _scanner_argv_with_posix_lockdown(argv),
+    input_text: str | None,
+    deny_network: bool,
+) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        _scanner_argv_with_posix_lockdown(argv, deny_network=deny_network),
         cwd=working_directory,
         env=dict(env),
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.PIPE if input_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         close_fds=True,
         start_new_session=True,
-        preexec_fn=(lambda: _apply_resource_limits(timeout_seconds)) if os.name == "posix" else None,
+        preexec_fn=(lambda: _apply_resource_limits(timeout_seconds, required=deny_network))
+        if os.name == "posix"
+        else None,
     )
-    return process, None
 
 
-def _scanner_argv_with_posix_lockdown(argv: Sequence[str]) -> list[str]:
+def _scanner_argv_with_posix_lockdown(argv: Sequence[str], *, deny_network: bool = False) -> list[str]:
     command = list(argv)
     if sys.platform == "darwin":
         sandbox_exec = Path("/usr/bin/sandbox-exec")
         if not sandbox_exec.is_file():
             raise OSError("macOS scanner process sandbox is unavailable")
-        return [str(sandbox_exec), "-p", _MACOS_SCANNER_SANDBOX, *command]
+        profile = _MACOS_MCP_SANDBOX if deny_network else _MACOS_SCANNER_SANDBOX
+        return [str(sandbox_exec), "-p", profile, *command]
     if sys.platform.startswith("linux"):
-        return [sys.executable, "-I", "-c", _POSIX_LOCKDOWN_BOOTSTRAP, json.dumps(command)]
+        return [
+            sys.executable,
+            "-I",
+            "-c",
+            _POSIX_LOCKDOWN_BOOTSTRAP,
+            json.dumps({"argv": command, "deny_network": deny_network}),
+        ]
+    if deny_network:
+        raise OSError("network-denied subprocess containment is unavailable on this platform")
     return command
 
 
@@ -291,19 +262,28 @@ def _exec_posix_scanner_with_lockdown() -> None:
     if len(sys.argv) != 2:
         raise RuntimeError("scanner lockdown bootstrap requires one argv payload")
     payload = json.loads(sys.argv[1])
-    if not isinstance(payload, list) or not payload or not all(isinstance(value, str) for value in payload):
+    if isinstance(payload, list):
+        command = payload
+        deny_network = False
+    elif isinstance(payload, dict):
+        command = payload.get("argv")
+        deny_network = payload.get("deny_network") is True
+    else:
+        command = None
+        deny_network = False
+    if not isinstance(command, list) or not command or not all(isinstance(value, str) for value in command):
         raise RuntimeError("scanner lockdown bootstrap received invalid argv")
     try:
-        command = _validated_scanner_argv(payload)
+        command = _validated_scanner_argv(command)
     except ValueError as exc:
         raise RuntimeError("scanner lockdown bootstrap received unsafe argv") from exc
     if sys.platform.startswith("linux"):
-        _install_linux_process_group_lockdown()
+        _install_linux_process_group_lockdown(deny_network=deny_network)
     os.execve(command[0], command, os.environ)
 
 
-def _install_linux_process_group_lockdown() -> None:
-    instructions = _linux_process_group_lockdown_instructions(platform.machine().lower())
+def _install_linux_process_group_lockdown(*, deny_network: bool = False) -> None:
+    instructions = _linux_process_group_lockdown_instructions(platform.machine().lower(), deny_network=deny_network)
     filter_array = (_SockFilter * len(instructions))(*instructions)
     program = _SockFprog(len(instructions), filter_array)
     libc = ctypes.CDLL(None, use_errno=True)
@@ -315,7 +295,7 @@ def _install_linux_process_group_lockdown() -> None:
         raise OSError(error_number, os.strerror(error_number))
 
 
-def _linux_process_group_lockdown_instructions(machine: str) -> tuple[_SockFilter, ...]:
+def _linux_process_group_lockdown_instructions(machine: str, *, deny_network: bool = False) -> tuple[_SockFilter, ...]:
     architecture_contract = {
         "aarch64": (0xC00000B7, (154, 157), False),
         "arm64": (0xC00000B7, (154, 157), False),
@@ -324,7 +304,7 @@ def _linux_process_group_lockdown_instructions(machine: str) -> tuple[_SockFilte
     if architecture_contract is None:
         raise OSError(f"unsupported Linux scanner containment architecture: {machine}")
     audit_architecture, syscall_numbers, reject_x32 = architecture_contract
-    bpf_load_syscall = 0x20
+    bpf_load_word = 0x20
     bpf_jump_equal = 0x15
     bpf_jump_bits_set = 0x45
     bpf_return = 0x06
@@ -332,10 +312,10 @@ def _linux_process_group_lockdown_instructions(machine: str) -> tuple[_SockFilte
     seccomp_errno = 0x00050000 | errno.EPERM
     seccomp_kill_process = 0x80000000
     instructions = [
-        _SockFilter(bpf_load_syscall, 0, 0, 4),
+        _SockFilter(bpf_load_word, 0, 0, 4),
         _SockFilter(bpf_jump_equal, 1, 0, audit_architecture),
         _SockFilter(bpf_return, 0, 0, seccomp_kill_process),
-        _SockFilter(bpf_load_syscall, 0, 0, 0),
+        _SockFilter(bpf_load_word, 0, 0, 0),
     ]
     if reject_x32:
         instructions.extend(
@@ -344,90 +324,177 @@ def _linux_process_group_lockdown_instructions(machine: str) -> tuple[_SockFilte
                 _SockFilter(bpf_return, 0, 0, seccomp_kill_process),
             )
         )
-    for syscall_number in syscall_numbers:
+    denied_syscalls = list(syscall_numbers)
+    if deny_network and machine == "x86_64":
+        denied_syscalls.extend((57, 58))  # fork, vfork
+        denied_syscalls.extend((41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 288, 299, 307))
+    elif deny_network and machine in {"aarch64", "arm64"}:
+        denied_syscalls.extend((198, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 242, 243, 269))
+    if deny_network:
+        denied_syscalls.extend((425, 426, 427))
+        denied_syscalls.extend(_linux_file_mutation_syscalls(machine))
+    for syscall_number in denied_syscalls:
         instructions.extend(
             (
                 _SockFilter(bpf_jump_equal, 0, 1, syscall_number),
                 _SockFilter(bpf_return, 0, 0, seccomp_errno),
             )
         )
+    if deny_network:
+        # clone3 flags are behind a pointer. ENOSYS lets libc retry with inspectable clone flags.
+        clone = 56 if machine == "x86_64" else 220
+        instructions.extend(
+            (
+                _SockFilter(bpf_jump_equal, 0, 1, 435),
+                _SockFilter(bpf_return, 0, 0, 0x00050000 | errno.ENOSYS),
+                _SockFilter(bpf_jump_equal, 0, 4, clone),
+                _SockFilter(bpf_load_word, 0, 0, 16),  # low word of args[0]
+                _SockFilter(bpf_jump_bits_set, 1, 0, 0x00010000),  # CLONE_THREAD
+                _SockFilter(bpf_return, 0, 0, seccomp_errno),
+                _SockFilter(bpf_return, 0, 0, seccomp_allow),
+            )
+        )
+        instructions.extend(_linux_write_flag_denials(machine, seccomp_errno))
     instructions.append(_SockFilter(bpf_return, 0, 0, seccomp_allow))
     return tuple(instructions)
 
 
-def _start_bounded_drain(stream: BinaryIO | None, output: bytearray) -> threading.Thread:
-    if stream is None:
-        raise RuntimeError("scanner subprocess stream was not captured")
+def _linux_file_mutation_syscalls(machine: str) -> tuple[int, ...]:
+    if machine == "x86_64":
+        return (
+            76,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88,
+            90,
+            91,
+            92,
+            93,
+            94,
+            95,
+            101,
+            132,
+            133,
+            188,
+            189,
+            190,
+            197,
+            198,
+            199,
+            235,
+            258,
+            259,
+            260,
+            261,
+            263,
+            264,
+            265,
+            266,
+            268,
+            280,
+            310,
+            311,
+            316,
+            437,
+            442,
+            452,
+            463,
+            466,
+        )
+    if machine in {"aarch64", "arm64"}:
+        return (
+            5,
+            6,
+            7,
+            14,
+            15,
+            16,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            45,
+            46,
+            47,
+            52,
+            53,
+            54,
+            55,
+            88,
+            117,
+            270,
+            271,
+            276,
+            437,
+            442,
+            452,
+            463,
+            466,
+        )
+    return ()
 
-    def drain() -> None:
-        try:
-            while chunk := stream.read(65_536):
-                remaining = MAX_SCANNER_OUTPUT_BYTES - len(output)
-                if remaining > 0:
-                    output.extend(chunk[:remaining])
-        except (OSError, ValueError):
-            pass
-        finally:
-            stream.close()
 
-    thread = threading.Thread(target=drain, daemon=True)
-    thread.start()
-    return thread
+def _linux_write_flag_denials(machine: str, seccomp_errno: int) -> list[_SockFilter]:
+    if machine == "x86_64":
+        open_syscalls = ((2, 24), (257, 32), (437, 32))
+    elif machine in {"aarch64", "arm64"}:
+        open_syscalls = ((56, 32), (437, 32))
+    else:
+        return []
+    bpf_load_argument = 0x20
+    bpf_jump_equal = 0x15
+    bpf_jump_bits_set = 0x45
+    bpf_return = 0x06
+    write_flags = 0x400643
+    instructions: list[_SockFilter] = []
+    for syscall_number, argument_offset in open_syscalls:
+        instructions.extend(
+            (
+                _SockFilter(bpf_jump_equal, 0, 3, syscall_number),
+                _SockFilter(bpf_load_argument, 0, 0, argument_offset),
+                _SockFilter(bpf_jump_bits_set, 0, 1, write_flags),
+                _SockFilter(bpf_return, 0, 0, seccomp_errno),
+            )
+        )
+    return instructions
 
 
-def _finish_bounded_drain(thread: threading.Thread, stream: BinaryIO | None, deadline: float) -> None:
-    thread.join(timeout=_remaining_deadline(deadline))
-    if thread.is_alive() and stream is not None:
-        with contextlib.suppress(OSError, ValueError):
-            stream.close()
-        thread.join(timeout=0.1)
-
-
-def _apply_resource_limits(timeout_seconds: float) -> None:
+def _apply_resource_limits(timeout_seconds: float, *, required: bool = False) -> None:
     if _resource is None:
+        if required:
+            raise RuntimeError("Resource limits unavailable")
         return
     # Keep the CPU ceiling beyond the wall deadline so the parent consistently
     # classifies deadline exhaustion as a timeout instead of a generic signal exit.
     cpu_seconds = max(1, math.ceil(timeout_seconds) + 1)
-    _set_limit(_resource.RLIMIT_CPU, cpu_seconds)
-    _set_limit(_resource.RLIMIT_FSIZE, MAX_SCANNER_OUTPUT_BYTES)
-    _set_limit(_resource.RLIMIT_NOFILE, 256)
-    if hasattr(_resource, "RLIMIT_AS"):
+    limits = [
+        (_resource.RLIMIT_CPU, cpu_seconds),
+        (_resource.RLIMIT_FSIZE, MAX_SCANNER_OUTPUT_BYTES),
+        (_resource.RLIMIT_NOFILE, 256),
+    ]
+    # Darwin exposes RLIMIT_AS but can reject even a valid address space cap.
+    if sys.platform.startswith("linux"):
+        limits.append((_resource.RLIMIT_AS, _MAX_SCANNER_MEMORY_BYTES))
+    elif hasattr(_resource, "RLIMIT_AS"):
         _set_limit(_resource.RLIMIT_AS, _MAX_SCANNER_MEMORY_BYTES)
+    for resource_name, requested in limits:
+        if not _set_limit(resource_name, requested) and required:
+            raise RuntimeError("Required scanner resource limit unavailable")
 
 
-def _set_limit(resource_name: int, requested: int) -> None:
+def _set_limit(resource_name: int, requested: int) -> bool:
     if _resource is None:
-        return
+        return False
     try:
-        _soft, hard = _resource.getrlimit(resource_name)
-        effective = requested if hard == _resource.RLIM_INFINITY else min(requested, hard)
+        soft, hard = _resource.getrlimit(resource_name)
+        effective = min(value for value in (requested, soft, hard) if value != _resource.RLIM_INFINITY)
         _resource.setrlimit(resource_name, (effective, effective))
+        return _resource.getrlimit(resource_name) == (effective, effective)
     except (OSError, ValueError):
-        # Some kernels expose a limit constant but reject setting it for a child.
-        return
-
-
-def _terminate_process_group(
-    process: subprocess.Popen[bytes],
-    *,
-    windows_job: _WindowsJob | None = None,
-) -> None:
-    if os.name == "posix":
-        with contextlib.suppress(OSError):
-            os.killpg(process.pid, signal.SIGKILL)
-        return
-    if windows_job is not None:
-        with contextlib.suppress(OSError):
-            windows_job.terminate()
-    with contextlib.suppress(OSError):
-        process.kill()
-
-
-def _close_windows_job(job: _WindowsJob) -> None:
-    try:
-        job.close()
-    except OSError:
-        with contextlib.suppress(OSError):
-            job.terminate()
-        job.close()
+        return False

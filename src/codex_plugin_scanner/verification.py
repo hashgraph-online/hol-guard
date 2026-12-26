@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
 import re
 import socket
 import time
 import urllib.parse
-from dataclasses import dataclass, replace
+from collections.abc import Iterator
+from dataclasses import replace
 from pathlib import Path
 
-from .checks.manifest_support import safe_manifest_path
+from .checks.manifest_support import codex_skill_path, safe_manifest_path
+from .deepseek_harness_native import NativeDshValidationError
 from .deepseek_harness_support import dsh_runtime_verify_message, validate_dsh_package
 from .ecosystems.detect import detect_packages
 from .ecosystems.registry import get_default_adapters
@@ -22,12 +25,23 @@ from .marketplace_support import (
     marketplace_label,
     validate_marketplace_path_requirements,
 )
-from .models import ScanSkipTarget
+from .mcp_oauth_fields import https_metadata_url
+from .mcp_oauth_metadata import probe_remote_authorization_metadata
+from .mcp_registry_verification import verify_registry_manifest
+from .mcp_remote_verification import check_mcp_http
+from .mcp_skill_verification import verify_selected_skill
+from .mcp_stdio_verification import probe_mcp_stdio_server
 from .path_support import is_safe_relative_path, path_entry_exists, read_text_file_within_root
-from .pinned_https import probe_pinned_https, resolve_host_addresses
+from .pinned_https import probe_pinned_https_response, resolve_host_addresses
 from .repo_detect import discover_scan_targets
+from .skill_frontmatter import has_unsafe_skill_entries, parse_skill_metadata
+from .trust_helpers import has_required_skill_frontmatter
+from .verification_case import RuntimeTrace as RuntimeTrace
+from .verification_case import VerificationCase
+from .verification_case import VerificationResult as VerificationResult
+from .verification_payload import build_verification_payload as build_verification_payload
 
-MARKDOWN_LINK_RE = re.compile(r"\[[^]]+\]\(([^)]+)\)")
+MARKDOWN_LINK_START = re.compile(r"\[[^\[\]]+\]\(")
 INTERFACE_REQUIRED_FIELDS = (
     "displayName",
     "shortDescription",
@@ -35,79 +49,6 @@ INTERFACE_REQUIRED_FIELDS = (
     "category",
 )
 MAX_VALIDATED_HTTPS_ADDRESSES = 8
-
-
-@dataclass(frozen=True, slots=True)
-class VerificationCase:
-    component: str
-    name: str
-    passed: bool
-    message: str
-    classification: str = "pass"
-
-
-@dataclass(frozen=True, slots=True)
-class RuntimeTrace:
-    component: str
-    name: str
-    command: tuple[str, ...]
-    returncode: int | None
-    stdout: str
-    stderr: str
-    timed_out: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class VerificationResult:
-    verify_pass: bool
-    cases: tuple[VerificationCase, ...]
-    workspace: str
-    traces: tuple[RuntimeTrace, ...] = ()
-    scope: str = "plugin"
-    plugin_name: str | None = None
-    plugin_results: tuple[VerificationResult, ...] = ()
-    skipped_targets: tuple[ScanSkipTarget, ...] = ()
-    marketplace_file: str | None = None
-
-
-def build_verification_payload(result: VerificationResult) -> dict[str, object]:
-    payload: dict[str, object] = {
-        "verify_pass": result.verify_pass,
-        "workspace": result.workspace,
-        "scope": result.scope,
-        "cases": [
-            {
-                "component": case.component,
-                "name": case.name,
-                "passed": case.passed,
-                "message": case.message,
-                "classification": case.classification,
-            }
-            for case in result.cases
-        ],
-    }
-    if result.scope == "repository":
-        payload["repository"] = {
-            "marketplaceFile": result.marketplace_file,
-            "localPluginCount": len(result.plugin_results),
-        }
-        payload["plugins"] = [
-            {
-                "name": plugin.plugin_name,
-                "workspace": plugin.workspace,
-                "verify_pass": plugin.verify_pass,
-            }
-            for plugin in result.plugin_results
-        ]
-        payload["skippedTargets"] = [
-            {
-                "name": skipped.name,
-                "reason": skipped.reason,
-                "sourcePath": skipped.source_path,
-            }
-            for skipped in result.skipped_targets
-        ]
-    return payload
 
 
 def _read_json(plugin_dir: Path, path: Path) -> dict[str, object] | list[object] | None:
@@ -376,20 +317,12 @@ def _check_marketplace(plugin_dir: Path) -> list[VerificationCase]:
     return cases
 
 
-def _display_remote_url(parsed: urllib.parse.ParseResult) -> str:
-    hostname = parsed.hostname or "invalid-host"
-    if ":" in hostname:
-        hostname = f"[{hostname}]"
-    try:
-        port = f":{parsed.port}" if parsed.port is not None else ""
-    except ValueError:
-        port = ""
-    return urllib.parse.urlunparse((parsed.scheme, f"{hostname}{port}", parsed.path, "", "", ""))
-
-
 def _is_public_address(value: str) -> bool:
     try:
-        return ipaddress.ip_address(value).is_global
+        address = ipaddress.ip_address(value)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            address = address.ipv4_mapped
+        return address.is_global and not address.is_multicast
     except ValueError:
         return False
 
@@ -416,6 +349,8 @@ def _validate_remote_url(
     except ValueError:
         return parsed, "Remote MCP URL contains an invalid port", ()
 
+    if https_metadata_url(url.partition("#")[0]) is None:
+        return parsed, "Remote MCP URL is malformed", ()
     normalized_host = hostname.rstrip(".").lower()
     if normalized_host == "localhost" or normalized_host.endswith((".localhost", ".local")):
         return parsed, "Remote MCP URL targets a local hostname", ()
@@ -424,7 +359,7 @@ def _validate_remote_url(
     except ValueError:
         literal_address = None
     if literal_address is not None:
-        if not literal_address.is_global:
+        if not _is_public_address(normalized_host):
             return parsed, "Remote MCP URL targets a non-public address", ()
         return parsed, None, (str(literal_address),)
     if not resolve_dns:
@@ -442,100 +377,75 @@ def _validate_remote_url(
     return parsed, None, tuple(sorted(addresses)[:MAX_VALIDATED_HTTPS_ADDRESSES])
 
 
-def _check_mcp_http(remotes: list[object], *, online: bool) -> list[VerificationCase]:
-    cases: list[VerificationCase] = []
-    for remote in remotes:
-        if not isinstance(remote, dict):
-            continue
-        url = str(remote.get("url", ""))
-        if not url:
-            continue
-        deadline = time.monotonic() + 3.0 if online else None
-        parsed, validation_error, addresses = _validate_remote_url(url, resolve_dns=online, deadline=deadline)
-        display_url = _display_remote_url(parsed)
-        if validation_error is not None:
-            cases.append(VerificationCase("mcp", "remote destination", False, validation_error, "unsafe-destination"))
-            continue
-        if online:
-            try:
-                timeout_seconds = max((deadline or time.monotonic()) - time.monotonic(), 0.001)
-                status = probe_pinned_https(parsed, addresses, timeout_seconds=timeout_seconds)
-                if status in (401, 403):
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote auth",
-                            True,
-                            f"Auth required for {display_url}",
-                            "auth-required",
-                        )
-                    )
-                elif 200 <= status < 300:
-                    cases.append(VerificationCase("mcp", "remote reachability", True, f"Reachable: {display_url}"))
-                elif 300 <= status < 400:
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote reachability",
-                            False,
-                            f"Redirect refused for {display_url}",
-                            "unsafe-redirect",
-                        )
-                    )
-                else:
-                    cases.append(
-                        VerificationCase(
-                            "mcp",
-                            "remote reachability",
-                            False,
-                            f"HTTP {status} for {display_url}",
-                            "transport",
-                        )
-                    )
-            except Exception as exc:
-                cases.append(
-                    VerificationCase(
-                        "mcp",
-                        "remote reachability",
-                        False,
-                        f"Transport failure for {display_url}: {exc}",
-                        "transport",
-                    )
-                )
-        else:
-            cases.append(
-                VerificationCase(
-                    "mcp",
-                    "remote reachability",
-                    True,
-                    f"Offline mode skipped: {display_url}",
-                    "offline-skip",
-                )
-            )
-    return cases
+def _probe_remote_authorization_metadata(
+    endpoint: urllib.parse.ParseResult,
+    addresses: tuple[str, ...],
+    *,
+    deadline: float,
+    headers: tuple[tuple[str, str], ...],
+) -> tuple[list[VerificationCase], dict[str, object]]:
+    return probe_remote_authorization_metadata(
+        endpoint, addresses, probe=probe_pinned_https_response, deadline=deadline, headers=headers
+    )
 
 
-def _check_mcp_stdio(servers: dict[object, object]) -> list[VerificationCase]:
+def _check_mcp_http(
+    remotes: list[object],
+    *,
+    online: bool,
+    rate_limited_origins: set[tuple[str, int]] | None = None,
+) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
+    return check_mcp_http(
+        remotes,
+        online=online,
+        validate_url=_validate_remote_url,
+        probe=probe_pinned_https_response,
+        rate_limited_origins=rate_limited_origins,
+    )
+
+
+def _check_mcp_stdio(
+    plugin_dir: Path,
+    servers: dict[object, object],
+    *,
+    behavior: bool,
+) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     cases: list[VerificationCase] = []
+    traces: list[RuntimeTrace] = []
     for raw_name, server in servers.items():
         if not isinstance(raw_name, str):
             continue
         cmd = server.get("command") if isinstance(server, dict) else None
         if not cmd:
             continue
-        cases.append(
-            VerificationCase(
-                "mcp",
-                f"stdio execution:{raw_name}",
-                False,
-                "Skipped stdio command execution for safety; manual review is required before trusting it.",
-                "safety-skip",
+        if not behavior:
+            cases.append(
+                VerificationCase(
+                    "mcp",
+                    f"stdio execution:{raw_name}",
+                    False,
+                    (
+                        "Skipped stdio command execution for safety; run verify with --behavior "
+                        "to request a bounded probe."
+                    ),
+                    "safety-skip",
+                )
             )
-        )
-    return cases
+            continue
+        probe_cases, trace = probe_mcp_stdio_server(plugin_dir, raw_name, server)
+        cases.extend(probe_cases)
+        if trace is not None:
+            traces.append(trace)
+    return cases, traces
 
 
-def _check_mcp(plugin_dir: Path, *, online: bool) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
+def _check_mcp(
+    plugin_dir: Path,
+    *,
+    online: bool,
+    behavior: bool,
+    rate_limited_origins: set[tuple[str, int]],
+) -> tuple[list[VerificationCase], list[RuntimeTrace]]:
     mcp_config = plugin_dir / ".mcp.json"
     if not path_entry_exists(mcp_config):
         return [VerificationCase("mcp", ".mcp.json optional", True, ".mcp.json not present", "optional")], []
@@ -555,13 +465,13 @@ def _check_mcp(plugin_dir: Path, *, online: bool) -> tuple[list[VerificationCase
     if not isinstance(servers, dict):
         cases.append(VerificationCase("mcp", "server registry", False, "mcpServers must be an object", "schema"))
         servers = {}
-    cases.extend(_check_mcp_http(remotes, online=online))
-    stdio_cases = _check_mcp_stdio(servers)
-    traces: list[RuntimeTrace] = []
+    remote_cases, remote_traces = _check_mcp_http(remotes, online=online, rate_limited_origins=rate_limited_origins)
+    cases.extend(remote_cases)
+    stdio_cases, traces = _check_mcp_stdio(plugin_dir, servers, behavior=behavior)
     cases.extend(stdio_cases)
     if len(cases) == 1:
         cases.append(VerificationCase("mcp", "mcp config", True, "No remote or stdio MCP surfaces declared"))
-    return cases, traces
+    return cases, [*remote_traces, *traces]
 
 
 def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
@@ -577,63 +487,81 @@ def _check_skills(plugin_dir: Path) -> list[VerificationCase]:
                 "optional",
             )
         ]
-    skills_root = manifest.get("skills")
-    if not isinstance(skills_root, str) or not skills_root:
-        return [VerificationCase("skills", "skills optional", True, "No skills field declared", "optional")]
-    if not safe_manifest_path(plugin_dir, skills_root):
-        return [
+    declared = manifest.get("skills")
+    skills_root = codex_skill_path(plugin_dir, declared)
+    cases: list[VerificationCase] = []
+    if "skills" in manifest and (not isinstance(declared, str) or not safe_manifest_path(plugin_dir, declared)):
+        cases.append(
             VerificationCase(
                 "skills",
                 "skills directory",
                 False,
-                f'Skills path "{skills_root}" must stay within the plugin and start with "./"',
+                'Skills path must start with "./", name a directory inside the plugin, and contain no ".."',
                 "schema",
             )
-        ]
+        )
+    if not skills_root:
+        return cases or [VerificationCase("skills", "skills optional", True, "No skills field declared", "optional")]
+    if not safe_manifest_path(plugin_dir, skills_root):
+        return cases or [VerificationCase("skills", "skills directory", False, "Unsafe skills directory", "schema")]
+    return cases + _check_skill_directory(plugin_dir, plugin_dir / skills_root)
 
-    skills_dir = plugin_dir / skills_root
+
+def _skill_link_targets(content: str) -> Iterator[str]:
+    """Consume each target once and stop if the remaining text has no closing delimiter."""
+    offset = 0
+    while match := MARKDOWN_LINK_START.search(content, offset):
+        end = content.find(")", match.end())
+        if end < 0:
+            return
+        if end > match.end():
+            yield content[match.end() : end].strip()
+        offset = end + 1
+
+
+def _check_skill_directory(plugin_dir: Path, skills_dir: Path) -> list[VerificationCase]:
+    if skills_dir.is_symlink():
+        return [VerificationCase("skills", "skills directory", False, "Linked skills directory", "schema")]
     if not skills_dir.exists():
         return [
             VerificationCase(
                 "skills",
                 "skills directory",
                 False,
-                f'Skills directory "{skills_root}" not found',
+                "Declared skills directory not found",
                 "missing-skill",
             )
         ]
 
     skill_files = sorted(skills_dir.rglob("SKILL.md"))
-    if not skill_files:
+    unsafe = has_unsafe_skill_entries(skills_dir)
+    if not skill_files and not unsafe:
         return [VerificationCase("skills", "skill manifests", False, "No SKILL.md found", "missing-skill")]
 
-    frontmatter_issues: list[str] = []
+    frontmatter_issues: list[str] = ["Linked or unreadable skill entry"] if unsafe else []
     reference_issues: list[str] = []
-    for skill_file in skill_files:
+    for index, skill_file in enumerate(skill_files, 1):
+        label = f"manifest {index}"
         try:
             content = read_text_file_within_root(plugin_dir, skill_file)
-        except (OSError, UnicodeError) as exc:
-            frontmatter_issues.append(f"{skill_file.relative_to(plugin_dir)} unreadable: {exc}")
+        except (OSError, UnicodeError):
+            frontmatter_issues.append(f"{label} unreadable")
             continue
-        parts = content.split("---", 2)
-        if len(parts) < 3:
-            frontmatter_issues.append(str(skill_file.relative_to(plugin_dir)))
-        else:
-            frontmatter = parts[1]
-            if "name:" not in frontmatter or "description:" not in frontmatter:
-                frontmatter_issues.append(str(skill_file.relative_to(plugin_dir)))
-        for match in MARKDOWN_LINK_RE.finditer(content):
-            target = match.group(1).strip()
+        fields = parse_skill_metadata(content, verify=True)
+        if fields is None or not has_required_skill_frontmatter(fields):
+            frontmatter_issues.append(f"{label} needs valid YAML with one nonempty name and description")
+        for link, target in enumerate(_skill_link_targets(content), 1):
             if not target or target.startswith(("#", "http://", "https://", "mailto:")):
                 continue
-            candidate = (skill_file.parent / target).resolve()
             try:
+                candidate = (skill_file.parent / target).resolve()
                 candidate.relative_to(plugin_dir.resolve())
-            except ValueError:
-                reference_issues.append(f"{skill_file.relative_to(plugin_dir)} -> {target}")
+                if candidate.exists():
+                    continue
+            except (OSError, RuntimeError, ValueError):
+                reference_issues.append(f"{label}, link {link} is invalid or outside the plugin")
                 continue
-            if not candidate.exists():
-                reference_issues.append(f"{skill_file.relative_to(plugin_dir)} -> {target}")
+            reference_issues.append(f"{label}, link {link} is missing")
 
     return [
         VerificationCase(
@@ -710,9 +638,13 @@ def _check_assets(plugin_dir: Path) -> list[VerificationCase]:
     ]
 
 
-def _verify_single_plugin(plugin_dir: Path, *, online: bool) -> VerificationResult:
+def _verify_single_plugin(
+    plugin_dir: Path, *, online: bool, behavior: bool, rate_limited_origins: set[tuple[str, int]]
+) -> VerificationResult:
     resolved = plugin_dir.resolve()
-    mcp_cases, traces = _check_mcp(resolved, online=online)
+    mcp_cases, traces = _check_mcp(
+        resolved, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+    )
     cases: list[VerificationCase] = [
         *_check_manifest(resolved),
         *_check_marketplace(resolved),
@@ -734,7 +666,30 @@ def _verify_deepseek_harness_candidate(candidate: PackageCandidate) -> Verificat
     plugin_dir = candidate.root_path.resolve()
     adapter = next(item for item in get_default_adapters() if item.ecosystem_id == Ecosystem.DEEPSEEK_HARNESS)
     package = adapter.parse(candidate)
-    validation = validate_dsh_package(package)
+    try:
+        validation = validate_dsh_package(package)
+    except NativeDshValidationError:
+        return VerificationResult(
+            verify_pass=False,
+            cases=tuple(
+                VerificationCase(
+                    component,
+                    name,
+                    False,
+                    "Native DeepSeek Harness validation unavailable; no validation decision was returned.",
+                    "unavailable",
+                )
+                for component, name in (
+                    ("manifest", "package.json metadata"),
+                    ("manifest", "dsh.bundle declaration"),
+                    ("assets", "bundle patch path"),
+                    ("runtime", "Cordis apply(ctx) export"),
+                )
+            ),
+            workspace=str(plugin_dir),
+            scope="plugin",
+            plugin_name=package.name,
+        )
     cases = [
         VerificationCase(
             "manifest",
@@ -811,27 +766,33 @@ def _prefixed_cases(plugin_name: str, cases: tuple[VerificationCase, ...]) -> tu
     )
 
 
-def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...]) -> tuple[RuntimeTrace, ...]:
+def _prefixed_traces(plugin_name: str, traces: tuple[RuntimeTrace, ...], source_path: str) -> tuple[RuntimeTrace, ...]:
+    # Marketplace plugins can share both a display name and a server key.
+    def scoped_digest(digest: str | None) -> str | None:
+        if not digest:
+            return None
+        binding = json.dumps([source_path, plugin_name, digest], separators=(",", ":"))
+        return hashlib.sha256(binding.encode()).hexdigest()
+
     return tuple(
-        RuntimeTrace(
-            component=trace.component,
+        replace(
+            trace,
             name=f"{plugin_name} · {trace.name}",
-            command=trace.command,
-            returncode=trace.returncode,
-            stdout=trace.stdout,
-            stderr=trace.stderr,
-            timed_out=trace.timed_out,
+            tool_inventory_sha256=scoped_digest(trace.tool_inventory_sha256),
         )
         for trace in traces
     )
 
 
-def _verify_repository(repo_root: Path, *, online: bool) -> VerificationResult:
+def _verify_repository(repo_root: Path, *, online: bool, behavior: bool) -> VerificationResult:
     discovery = discover_scan_targets(repo_root)
     marketplace_cases = tuple(_check_marketplace(repo_root))
+    rate_limited_origins: set[tuple[str, int]] = set()
     plugin_results = tuple(
         replace(
-            _verify_single_plugin(target.plugin_dir, online=online),
+            _verify_single_plugin(
+                target.plugin_dir, online=online, behavior=behavior, rate_limited_origins=rate_limited_origins
+            ),
             plugin_name=target.name,
         )
         for target in discovery.local_plugins
@@ -843,8 +804,8 @@ def _verify_repository(repo_root: Path, *, online: bool) -> VerificationResult:
     )
     prefixed_plugin_traces = tuple(
         trace
-        for plugin_result in plugin_results
-        for trace in _prefixed_traces(plugin_result.plugin_name or "plugin", plugin_result.traces)
+        for target, plugin_result in zip(discovery.local_plugins, plugin_results, strict=True)
+        for trace in _prefixed_traces(target.name, plugin_result.traces, Path(target.source_path).as_posix())
     )
     cases = marketplace_cases + prefixed_plugin_cases
     verify_pass = all(case.passed for case in cases) and bool(plugin_results)
@@ -860,15 +821,39 @@ def _verify_repository(repo_root: Path, *, online: bool) -> VerificationResult:
     )
 
 
-def verify_plugin(plugin_dir: str | Path, *, online: bool = False) -> VerificationResult:
+def verify_mcp_endpoint(plugin_dir: Path, url: str, version: str) -> VerificationResult:
+    from .mcp_http_discovery import verify_selected_endpoint
+
+    payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
+    return verify_selected_endpoint(plugin_dir, payload, url, version, _validate_remote_url)
+
+
+def verify_mcp_skill(
+    plugin_dir: Path,
+    server_name: str,
+    skill_uri: str,
+    *,
+    expected_manifest: str | None = None,
+    expected_origin: str | None = None,
+) -> VerificationResult:
+    """Check one explicitly selected skill without contacting other configured servers."""
+    payload = _read_json(plugin_dir, plugin_dir / ".mcp.json")
+    return verify_selected_skill(plugin_dir, payload, server_name, skill_uri, expected_manifest, expected_origin)
+
+
+def verify_plugin(plugin_dir: str | Path, *, online: bool = False, behavior: bool = False) -> VerificationResult:
     resolved = Path(plugin_dir).resolve()
     dsh_candidates = detect_packages(resolved, Ecosystem.DEEPSEEK_HARNESS)
     if dsh_candidates:
         return _verify_deepseek_harness(resolved, dsh_candidates)
     discovery = discover_scan_targets(resolved)
     if discovery.scope == "repository":
-        return _verify_repository(resolved, online=online)
-    return _verify_single_plugin(resolved, online=online)
+        return _verify_repository(resolved, online=online, behavior=behavior)
+    if not path_entry_exists(resolved / ".codex-plugin/plugin.json"):
+        registry_result = verify_registry_manifest(resolved, online=online, behavior=behavior)
+        if registry_result is not None:
+            return registry_result
+    return _verify_single_plugin(resolved, online=online, behavior=behavior, rate_limited_origins=set())
 
 
 def build_doctor_report(plugin_dir: str | Path, component: str) -> dict[str, object]:
@@ -893,6 +878,11 @@ def build_doctor_report(plugin_dir: str | Path, component: str) -> dict[str, obj
             "stdout": trace.stdout,
             "stderr": trace.stderr,
             "timed_out": trace.timed_out,
+            "protocolVersion": trace.protocol_version,
+            "transport": trace.transport,
+            "capabilities": list(trace.capabilities),
+            "evidenceHash": trace.evidence_hash,
+            "redacted": trace.redacted,
         }
         for trace in filtered_traces
     ]

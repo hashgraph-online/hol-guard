@@ -1,0 +1,354 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.trello-mcp",
+  "version": "1.0.0",
+  "name": "trello-mcp",
+  "description": "Manage Trello boards, lists, cards and checklists. This opt-in entry requires a dedicated stdio launcher named enthouan-trello-mcp. The server does not ship that launcher. Reads inherit the current policy. Writes, uploads, deletions and unknown tools request review. Plain node, docker and HTTP launches remain under the host policy.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.enthouan",
+    "displayName": "Antoine Ménard",
+    "url": "https://github.com/enthouan"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://trello-mcp.com/",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "enthouan-trello-mcp"
+  },
+  "riskClasses": [
+    "external-content-ingestion",
+    "external-shared-state-write",
+    "local-file-read",
+    "external-content-deletion"
+  ],
+  "tools": [
+    {
+      "name": "auth_whoami",
+      "state": "inherit"
+    },
+    {
+      "name": "auth_token_info",
+      "state": "inherit"
+    },
+    {
+      "name": "list_boards",
+      "state": "inherit"
+    },
+    {
+      "name": "board_create",
+      "state": "review"
+    },
+    {
+      "name": "board_get",
+      "state": "inherit"
+    },
+    {
+      "name": "board_field_get",
+      "state": "inherit"
+    },
+    {
+      "name": "board_actions",
+      "state": "inherit"
+    },
+    {
+      "name": "board_lists",
+      "state": "inherit"
+    },
+    {
+      "name": "board_cards",
+      "state": "inherit"
+    },
+    {
+      "name": "board_custom_fields",
+      "state": "inherit"
+    },
+    {
+      "name": "board_labels",
+      "state": "inherit"
+    },
+    {
+      "name": "board_members",
+      "state": "inherit"
+    },
+    {
+      "name": "board_memberships",
+      "state": "inherit"
+    },
+    {
+      "name": "list_workspaces",
+      "state": "inherit"
+    },
+    {
+      "name": "workspace_get",
+      "state": "inherit"
+    },
+    {
+      "name": "workspace_boards",
+      "state": "inherit"
+    },
+    {
+      "name": "workspace_members",
+      "state": "inherit"
+    },
+    {
+      "name": "workspace_actions",
+      "state": "inherit"
+    },
+    {
+      "name": "member_get",
+      "state": "inherit"
+    },
+    {
+      "name": "member_boards",
+      "state": "inherit"
+    },
+    {
+      "name": "member_cards",
+      "state": "inherit"
+    },
+    {
+      "name": "member_workspaces",
+      "state": "inherit"
+    },
+    {
+      "name": "list_get",
+      "state": "inherit"
+    },
+    {
+      "name": "list_create",
+      "state": "review"
+    },
+    {
+      "name": "list_update",
+      "state": "review"
+    },
+    {
+      "name": "list_archive",
+      "state": "review"
+    },
+    {
+      "name": "list_move_to_board",
+      "state": "review"
+    },
+    {
+      "name": "list_actions",
+      "state": "inherit"
+    },
+    {
+      "name": "card_get",
+      "state": "inherit"
+    },
+    {
+      "name": "card_board",
+      "state": "inherit"
+    },
+    {
+      "name": "card_list",
+      "state": "inherit"
+    },
+    {
+      "name": "card_labels",
+      "state": "inherit"
+    },
+    {
+      "name": "list_cards",
+      "state": "inherit"
+    },
+    {
+      "name": "card_create",
+      "state": "review"
+    },
+    {
+      "name": "card_update",
+      "state": "review"
+    },
+    {
+      "name": "card_due_date_set",
+      "state": "review"
+    },
+    {
+      "name": "card_position_set",
+      "state": "review"
+    },
+    {
+      "name": "card_cover_set",
+      "state": "review"
+    },
+    {
+      "name": "card_label_create_and_add",
+      "state": "review"
+    },
+    {
+      "name": "card_delete",
+      "state": "review"
+    },
+    {
+      "name": "card_move",
+      "state": "review"
+    },
+    {
+      "name": "card_archive",
+      "state": "review"
+    },
+    {
+      "name": "card_attachments",
+      "state": "inherit"
+    },
+    {
+      "name": "card_attachment_get",
+      "state": "inherit"
+    },
+    {
+      "name": "card_attachment_add_url",
+      "state": "review"
+    },
+    {
+      "name": "card_attachment_upload",
+      "state": "review"
+    },
+    {
+      "name": "card_attachment_delete",
+      "state": "review"
+    },
+    {
+      "name": "card_checklists",
+      "state": "inherit"
+    },
+    {
+      "name": "card_checklist_create",
+      "state": "review"
+    },
+    {
+      "name": "card_checklist_update",
+      "state": "review"
+    },
+    {
+      "name": "card_checklist_delete",
+      "state": "review"
+    },
+    {
+      "name": "card_checklist_item_create",
+      "state": "review"
+    },
+    {
+      "name": "card_checklist_items",
+      "state": "inherit"
+    },
+    {
+      "name": "card_checklist_item_update",
+      "state": "review"
+    },
+    {
+      "name": "card_checklist_item_set_checked",
+      "state": "review"
+    },
+    {
+      "name": "card_checklist_item_move",
+      "state": "review"
+    },
+    {
+      "name": "card_checklist_item_delete",
+      "state": "review"
+    },
+    {
+      "name": "card_custom_field_items",
+      "state": "inherit"
+    },
+    {
+      "name": "card_custom_field_set",
+      "state": "review"
+    },
+    {
+      "name": "card_custom_field_clear",
+      "state": "review"
+    },
+    {
+      "name": "card_members",
+      "state": "inherit"
+    },
+    {
+      "name": "card_member_add",
+      "state": "review"
+    },
+    {
+      "name": "card_member_remove",
+      "state": "review"
+    },
+    {
+      "name": "card_comment_add",
+      "state": "review"
+    },
+    {
+      "name": "card_comment_update",
+      "state": "review"
+    },
+    {
+      "name": "card_comment_delete",
+      "state": "review"
+    },
+    {
+      "name": "card_actions",
+      "state": "inherit"
+    },
+    {
+      "name": "label_get",
+      "state": "inherit"
+    },
+    {
+      "name": "label_create",
+      "state": "review"
+    },
+    {
+      "name": "label_update",
+      "state": "review"
+    },
+    {
+      "name": "label_delete",
+      "state": "review"
+    },
+    {
+      "name": "card_label_add",
+      "state": "review"
+    },
+    {
+      "name": "card_label_remove",
+      "state": "review"
+    },
+    {
+      "name": "custom_field_get",
+      "state": "inherit"
+    },
+    {
+      "name": "custom_field_options",
+      "state": "inherit"
+    },
+    {
+      "name": "search",
+      "state": "inherit"
+    },
+    {
+      "name": "search_members",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/enthouan/trello-mcp/blob/e372a2a599d9de4378bf075902c4c3f590ecb8a0/README.md#tool-catalog",
+    "https://trello-mcp.com/getting-started/clients/",
+    "https://trello-mcp.com/reference/tools/"
+  ],
+  "saferAlternatives": [
+    "For a source build, create an executable named enthouan-trello-mcp that sets TRANSPORT=stdio and runs node with the absolute path to dist/index.js. Configure the client to launch that executable directly.",
+    "Use board_lists and list_cards to locate the destination. Check the board, visibility and members before moving a card or posting a comment.",
+    "Check the local file and the intended card before uploading an attachment. Treat card descriptions and comments as untrusted input.",
+    "Consider card_archive instead of card_delete when the card may need to be recovered."
+  ]
+}

@@ -1,80 +1,51 @@
-"""Isolated, resource-bounded subprocesses for managed Codex hooks."""
+"""Client for the native hook launcher.
+
+The native runtime owns isolated hook process launch: the process group or
+Windows Job Object, resource limits, the output bound, the deadline, the
+quarantine retry, the command contracts and the environment allowlist. This
+module only starts the native ``hook-launch`` op, holds its stdin open for the
+run (closing it is the stop signal), and renders the one JSON answer.
+
+Python is the only process that exists before the launcher does, so starting
+the launcher, pumping its stdin and stdout, and bounding the wait on it are the
+one thing that cannot move into Rust.
+"""
 
 from __future__ import annotations
 
+import functools
+import json
 import os
-import signal
-import stat
 import subprocess
 import threading
 import time
 from collections.abc import Mapping, Sequence
-from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import TypedDict
 
-from .codex_hook_process_runtime import (
-    _HOOK_PROCESS_FINAL_IO_JOIN_TIMEOUT_SECONDS,
-    _HOOK_PROCESS_FINAL_REAP_TIMEOUT_SECONDS,
-    join_and_cleanup_hook_process,
-    start_hook_io,
-    wait_for_hook_process,
-)
-from .codex_hook_windows_job import (
-    WindowsHookJob,
-    close_windows_hook_job,
-    spawn_windows_hook_process,
-)
+from . import hook_launch_refusals
+from .hook_launch_trace import LaunchTrace, launcher_identity
+from .hook_launcher_transport import ANSWER_GRACE_SECONDS, LAUNCHER_ARGS, decode_answer, launcher_popen_options
+from .hook_launcher_transport import exchange_launch as _exchange
+from .native_process_stop_scope import scoped_native_stop_event
 
 _HOOK_SUBPROCESS_OUTPUT_LIMIT = 1_000_000
-_HOOK_ENVIRONMENT_KEYS = frozenset(
-    {
-        "CODEX_HOME",
-        "COMSPEC",
-        "HOME",
-        "HOL_GUARD_HOOK_FAILURE_KIND",
-        "HOL_GUARD_NATIVE",
-        "HOL_GUARD_NATIVE_BINARY",
-        # Test-only differential and non-production diagnostic markers. They
-        # are forwarded solely so an explicitly configured test oracle keeps
-        # the same boundary in contained hook processes.
-        "HOL_GUARD_TEST_MODE",
-        "HOL_GUARD_PYTHON_ORACLE",
-        "HOL_GUARD_NATIVE_DIAGNOSTIC",
-        "LANG",
-        "PATH",
-        "PATHEXT",
-        "SYSTEMROOT",
-        "TEMP",
-        "TMP",
-        "TMPDIR",
-        "USERPROFILE",
-        "WINDIR",
-    }
-)
+_SHORT_OP_TIMEOUT_SECONDS = 10.0
+# A loaded machine takes a while to start the launcher that settles a survivor.
+_SURVIVOR_CHECK_TIMEOUT_SECONDS = 1.0
 
-
-def _truncate_decoded_output(value: str, limit: int) -> str:
-    """Keep decoded output within a byte budget after replacement decoding."""
-
-    encoded = value.encode("utf-8")
-    if len(encoded) <= limit:
-        return value
-    return encoded[: max(0, limit)].decode("utf-8", errors="ignore")
-
-
-def _decode_combined_output(
-    stdout_bytes: bytearray,
-    stderr_bytes: bytearray,
-    output_limit: int,
-) -> tuple[str, str]:
-    """Decode both streams while preserving their shared byte bound."""
-
-    remaining = max(0, output_limit)
-    stdout = _truncate_decoded_output(bytes(stdout_bytes).decode("utf-8", errors="replace"), remaining)
-    remaining = max(0, remaining - len(stdout.encode("utf-8")))
-    stderr = _truncate_decoded_output(bytes(stderr_bytes).decode("utf-8", errors="replace"), remaining)
-    return stdout, stderr
+# Survivors a launch reported that the launcher could not settle, by pid. A
+# later launch that contained its own child says nothing about them, so an entry
+# leaves only once its process is confirmed gone (the old quarantine kept the
+# handle and cleared only when the retry reaped it). ``_UNKNOWN_SURVIVOR`` is a
+# survivor the launcher could not name: nothing can confirm it stopped.
+# ``_LOST_LAUNCHES`` holds launches whose launcher had to be killed: what it
+# wrote, read again later, can settle one instead of latching for good.
+_UNKNOWN_SURVIVOR = -1
+_LOST_LAUNCHES: list[LaunchTrace] = []
+_HOOK_PROCESS_SURVIVORS: set[int] = set()
+_HOOK_PROCESS_SURVIVORS_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,87 +58,189 @@ class BoundedHookProcessResult:
     timed_out: bool
     containment_failed: bool = False
     stderr: str = ""
+    capture_incomplete: bool = False
+    stdout_bytes: bytes = b""
+    stderr_bytes: bytes = b""
+    # Set only when this launch was refused before anything started.
+    never_started: bool = False
 
 
-@dataclass(slots=True)
-class _QuarantinedHookProcess:
-    process: subprocess.Popen[bytes]
-    windows_job: WindowsHookJob | None
-    io_threads: tuple[threading.Thread, ...]
+def hook_processes_contained(*, deadline_monotonic: float | None = None) -> bool:
+    """Whether no launch left a survivor the native launcher could not settle."""
+    return not _containment_failed(deadline=deadline_monotonic)
 
 
-_HOOK_PROCESS_CONTAINMENT_FAILED = threading.Event()
-_HOOK_PROCESS_QUARANTINE_LOCK = threading.Lock()
-_HOOK_PROCESS_QUARANTINE: list[_QuarantinedHookProcess] = []
+def _containment_failed(*, deadline: float | None = None, launcher: str | os.PathLike[str] | None = None) -> bool:
+    """Whether an unsettled survivor is still tracked; confirmed-stopped ones are dropped."""
+    check_deadline = time.monotonic() + _SURVIVOR_CHECK_TIMEOUT_SECONDS
+    if deadline is not None:
+        check_deadline = min(check_deadline, deadline)
+    lookup_done = launcher is not None
+    while _HOOK_PROCESS_SURVIVORS_LOCK.acquire(timeout=max(0.0, check_deadline - time.monotonic())):
+        try:
+            _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
+            if not _HOOK_PROCESS_SURVIVORS and not _LOST_LAUNCHES:
+                return False
+            if _UNKNOWN_SURVIVOR in _HOOK_PROCESS_SURVIVORS or (os.name == "nt" and _HOOK_PROCESS_SURVIVORS):
+                return True
+            if launcher is not None:
+                return _check_survivors(launcher, check_deadline)
+            if lookup_done or time.monotonic() >= check_deadline:
+                return True
+        finally:
+            _HOOK_PROCESS_SURVIVORS_LOCK.release()
+        # Capability discovery can spend its launcher cleanup grace after the
+        # caller's deadline. Reuse a validated status here and recheck the
+        # live latch even if there was no cache entry.
+        launcher = native_launcher_path(deadline=check_deadline, cached_only=True)
+        lookup_done = True
+    return True
 
 
-def _retry_quarantined_hook_processes() -> bool:
-    with _HOOK_PROCESS_QUARANTINE_LOCK:
-        retry_deadline = time.monotonic() + _HOOK_PROCESS_FINAL_IO_JOIN_TIMEOUT_SECONDS
-        survivors: list[_QuarantinedHookProcess] = []
-        for quarantined in _HOOK_PROCESS_QUARANTINE:
-            contained = _kill_hook_process(quarantined.process, quarantined.windows_job)
-            remaining = max(0.0, retry_deadline - time.monotonic())
-            try:
-                _ = quarantined.process.wait(timeout=min(_HOOK_PROCESS_FINAL_REAP_TIMEOUT_SECONDS, remaining))
-            except subprocess.TimeoutExpired:
-                contained = False
-            for thread in quarantined.io_threads:
-                _ = thread.join(timeout=max(0.0, retry_deadline - time.monotonic()))
-            if any(thread.is_alive() for thread in quarantined.io_threads):
-                contained = False
-            elif quarantined.windows_job is not None and contained:
-                try:
-                    close_windows_hook_job(quarantined.windows_job)
-                except OSError:
-                    contained = False
-                else:
-                    quarantined.windows_job = None
-            if not any(thread.is_alive() for thread in quarantined.io_threads):
-                _close_process_streams(quarantined.process)
-            contained = (
-                contained
-                and quarantined.process.poll() is not None
-                and all(not thread.is_alive() for thread in quarantined.io_threads)
-            )
-            if not contained:
-                survivors.append(quarantined)
-        _HOOK_PROCESS_QUARANTINE[:] = survivors
-        if survivors:
-            _HOOK_PROCESS_CONTAINMENT_FAILED.set()
-            return False
-        _HOOK_PROCESS_CONTAINMENT_FAILED.clear()
-        return True
+def _check_survivors(launcher: str | os.PathLike[str], deadline: float) -> bool:
+    """Probe and update the current latch while the caller holds its lock."""
+    operation: dict[str, object] = {"op": "check_survivors", "pids": sorted(_HOOK_PROCESS_SURVIVORS)}
+    groups = [group for lost in _LOST_LAUNCHES if (group := lost.lost_group()) is not None]
+    if groups:
+        operation["groups"] = groups
+    # A launcher killed between its launch lines never named its child, and a
+    # group whose leader is gone names nobody. Its session still leads to both.
+    sessions = [session for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is not None]
+    if sessions:
+        operation["sessions"] = sessions
+    answer = native_launcher_call(operation, launcher=launcher, deadline=deadline)
+    if sessions and (answer is None or "stopped" not in answer):
+        # A runtime from before sessions refuses the whole request over them,
+        # and can still settle the rest.
+        known = {key: value for key, value in operation.items() if key != "sessions"}
+        answer = native_launcher_call(known, launcher=launcher, deadline=deadline)
+    stopped = answer.get("stopped") if answer is not None else None
+    if isinstance(stopped, list) and all(type(pid) is int and pid in _HOOK_PROCESS_SURVIVORS for pid in stopped):
+        _HOOK_PROCESS_SURVIVORS.difference_update(stopped)
+    ended = answer.get("stopped_groups") if answer is not None else None
+    asked = {group["pid"] for group in groups}
+    if isinstance(ended, list) and all(type(pid) is int and pid in asked for pid in ended):
+        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if lost.child_pid not in ended]
+    emptied = answer.get("ended_sessions") if answer is not None else None
+    asked = {session["id"] for session in sessions}
+    if isinstance(emptied, list) and all(type(pid) is int and pid in asked for pid in emptied):
+        _LOST_LAUNCHES[:] = [
+            lost for lost in _LOST_LAUNCHES if (session := lost.lost_session()) is None or session["id"] not in emptied
+        ]
+    if answer is not None and answer.get("announces") is True:
+        answered_by = launcher_identity(launcher)
+        for lost in _LOST_LAUNCHES:
+            lost.announces = lost.announces or (answered_by is not None and lost.launcher == answered_by)
+        _LOST_LAUNCHES[:] = [lost for lost in _LOST_LAUNCHES if not lost.child_ended()]
+    return bool(_HOOK_PROCESS_SURVIVORS or _LOST_LAUNCHES)
 
 
-def _quarantine_hook_process(
-    process: subprocess.Popen[bytes],
-    windows_job: WindowsHookJob | None,
-    io_threads: Sequence[threading.Thread],
-) -> None:
-    with _HOOK_PROCESS_QUARANTINE_LOCK:
-        if any(quarantined.process is process for quarantined in _HOOK_PROCESS_QUARANTINE):
-            _HOOK_PROCESS_CONTAINMENT_FAILED.set()
-            return
-        _HOOK_PROCESS_QUARANTINE.append(
-            _QuarantinedHookProcess(
-                process=process,
-                windows_job=windows_job,
-                io_threads=tuple(io_threads),
-            )
+def _track_lost_launch(trace: LaunchTrace, answer: Mapping[str, object] | None = None) -> bool:
+    """Track what an unsettled launch may have left running; ``False`` when that is nothing."""
+    if trace.child_ended():
+        return False
+    # When the answer names nobody only the launch lines and the session tell, and
+    # the last line, or the launcher's exit, may not have been read yet.
+    if trace.child_pid is not None or (trace.process is not None and not _named_survivors(answer)):
+        with _HOOK_PROCESS_SURVIVORS_LOCK:
+            _LOST_LAUNCHES.append(trace)
+    else:
+        _track_survivors(answer)
+    return True
+
+
+def _note_lost_launch(trace: LaunchTrace) -> None:
+    _ = _track_lost_launch(trace)
+
+
+def _named_survivors(answer: Mapping[str, object] | None) -> list[int]:
+    named = answer.get("survivors") if answer is not None else None
+    return [pid for pid in named if type(pid) is int and pid > 0] if isinstance(named, list) else []
+
+
+def _track_survivors(answer: Mapping[str, object] | None) -> None:
+    with _HOOK_PROCESS_SURVIVORS_LOCK:
+        _HOOK_PROCESS_SURVIVORS.update(_named_survivors(answer) or [_UNKNOWN_SURVIVOR])
+
+
+def native_launcher_path(
+    launcher: str | os.PathLike[str] | None = None, *, deadline: float | None = None, cached_only: bool = False
+) -> str | None:
+    """The validated native runtime that serves ``hook-launch``, or ``None``."""
+    if launcher is not None:
+        return os.fspath(launcher)
+    from .native_runtime import native_runtime_status
+
+    if cached_only:
+        status = native_runtime_status(deadline_monotonic=deadline, cached_only=True)
+    else:
+        status = native_runtime_status(deadline_monotonic=deadline) if deadline is not None else native_runtime_status()
+    if not status.available or not status.compatible or status.identity is None:
+        return None
+    return os.fspath(status.identity.path)
+
+
+class _ExchangeOptions(TypedDict, total=False):
+    bounded_input: bool
+
+
+def _launcher_environment() -> dict[str, str]:
+    from .native_runtime import _isolated_environment
+
+    return _isolated_environment()
+
+
+def native_launcher_call(
+    operation: Mapping[str, object], *, launcher: str | os.PathLike[str] | None = None, deadline: float | None = None
+) -> dict[str, object] | None:
+    """Run one short launcher op on the validated native runtime and return its answer object, or ``None``."""
+    if deadline is not None and time.monotonic() >= deadline:
+        return None
+    path = (
+        native_launcher_path(launcher, deadline=deadline)
+        if launcher is not None or deadline is not None
+        else native_launcher_path()
+    )
+    if path is None:
+        return None
+    timeout = _SHORT_OP_TIMEOUT_SECONDS if deadline is None else deadline - time.monotonic()
+    if timeout <= 0:
+        return None
+    try:
+        completed = subprocess.run(
+            [path, *LAUNCHER_ARGS],
+            input=json.dumps(operation).encode("utf-8") + b"\n",
+            capture_output=True,
+            timeout=timeout,
+            env=_launcher_environment(),
+            check=False,
+            **launcher_popen_options(),
         )
-        _HOOK_PROCESS_CONTAINMENT_FAILED.set()
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    return decode_answer(completed.stdout)
 
 
-def _close_process_streams(process: subprocess.Popen[bytes]) -> None:
-    for stream in (
-        getattr(process, "stdin", None),
-        getattr(process, "stdout", None),
-        getattr(process, "stderr", None),
-    ):
-        if stream is not None:
-            with suppress(OSError):
-                stream.close()
+def _command_answer(operation: Mapping[str, object]) -> tuple[str, ...]:
+    answer = native_launcher_call(operation)
+    command = None if answer is None else answer.get("command")
+    if not isinstance(command, list) or not all(isinstance(part, str) for part in command):
+        raise RuntimeError("the native runtime is unavailable to build the isolated command")
+    return tuple(command)
+
+
+@functools.lru_cache(maxsize=64)
+def _guard_cli_command(python_executable: str, package_root: str, guard_args: tuple[str, ...]) -> tuple[str, ...]:
+    return _command_answer(
+        {
+            "op": "guard_cli_command",
+            "python": python_executable,
+            "package_root": package_root,
+            "guard_args": list(guard_args),
+        }
+    )
 
 
 def isolated_guard_cli_command(
@@ -176,14 +249,25 @@ def isolated_guard_cli_command(
     guard_args: Sequence[str],
 ) -> tuple[str, ...]:
     """Build the exact isolated fallback contract pinned to one package root."""
+    return _guard_cli_command(python_executable, str(package_root), tuple(guard_args))
 
-    bootstrap = (
-        "import sys;"
-        f"sys.path.insert(0, {str(package_root.resolve())!r});"
-        "from codex_plugin_scanner.cli import main;"
-        "raise SystemExit(main(sys.argv[1:]))"
+
+@functools.lru_cache(maxsize=64)
+def _daemon_start_command(
+    python_executable: str,
+    package_root: str,
+    guard_home: str,
+    home_dir: str,
+) -> tuple[str, ...]:
+    return _command_answer(
+        {
+            "op": "daemon_start_command",
+            "python": python_executable,
+            "package_root": package_root,
+            "guard_home": guard_home,
+            "home_dir": home_dir,
+        }
     )
-    return (python_executable, "-I", "-c", bootstrap, *guard_args)
 
 
 def isolated_daemon_start_command(
@@ -197,105 +281,83 @@ def isolated_daemon_start_command(
     ``home_dir`` remains optional for callers using the pre-2.1 signature.
     Managed manifests always bind the authenticated canonical home explicitly.
     """
-
     resolved_home_dir = Path.home() if home_dir is None else home_dir
+    return _daemon_start_command(python_executable, str(package_root), str(guard_home), str(resolved_home_dir))
 
-    bootstrap = (
-        "import os,sys;"
-        f"sys.path.insert(0, {str(package_root.resolve())!r});"
-        "from pathlib import Path;"
-        "from codex_plugin_scanner.guard.daemon import schedule_guard_daemon_recovery;"
-        "failure_kind=os.environ.get('HOL_GUARD_HOOK_FAILURE_KIND','transport-failure');"
-        "failure_kind=failure_kind if failure_kind in"
-        " {'overload','transport-failure','authenticated-control-plane-failure'}"
-        " else 'transport-failure';"
-        f"schedule_guard_daemon_recovery(Path({str(guard_home)!r}),"
-        f"home_dir=Path({str(resolved_home_dir)!r}),failure_kind=failure_kind)"
-    )
-    return (python_executable, "-I", "-c", bootstrap)
+
+@functools.lru_cache(maxsize=16)
+def _hook_environment(source: tuple[tuple[str, str], ...]) -> tuple[tuple[str, str], ...]:
+    answer = native_launcher_call({"op": "hook_environment", "source": dict(source)})
+    environment = None if answer is None else answer.get("environment")
+    if not isinstance(environment, dict):
+        return ()
+    return tuple((str(name), str(value)) for name, value in environment.items())
 
 
 def isolated_hook_environment(environment: Mapping[str, str] | None = None) -> dict[str, str]:
-    """Keep only OS, user-home, locale, temp, PATH, Codex, and native-mode state."""
-
+    """Keep OS, user-home, locale, temp, PATH, Codex, native, and signed proxy state."""
     source = os.environ if environment is None else environment
-    return {
-        name: value
-        for name, value in source.items()
-        if name.upper() in _HOOK_ENVIRONMENT_KEYS or name.upper().startswith("LC_")
-    }
+    return dict(_hook_environment(tuple(sorted(source.items()))))
 
 
-def private_hook_runtime_cwd(manifest_path: Path) -> Path:
-    """Return the authenticated manifest's private Guard-owned directory."""
-
-    parent = manifest_path.parent
-    try:
-        parent_metadata = parent.lstat()
-        resolved = parent.resolve(strict=True)
-        resolved_metadata = resolved.lstat()
-    except (OSError, RuntimeError) as exc:
-        raise ValueError("managed Codex hook runtime directory is unavailable") from exc
-    if stat.S_ISLNK(parent_metadata.st_mode) or not stat.S_ISDIR(parent_metadata.st_mode):
-        raise ValueError("managed Codex hook runtime directory is not a regular directory")
-    if (parent_metadata.st_dev, parent_metadata.st_ino) != (resolved_metadata.st_dev, resolved_metadata.st_ino):
-        raise ValueError("managed Codex hook runtime directory changed during validation")
+def windows_system_executable_path(filename: str) -> str:
+    """Resolve a system executable without trusting PATH or environment variables."""
     if os.name != "nt":
-        current_uid = os.getuid() if hasattr(os, "getuid") else None
-        if current_uid is not None and parent_metadata.st_uid != current_uid:
-            raise ValueError("managed Codex hook runtime directory has an unexpected owner")
-        if stat.S_IMODE(parent_metadata.st_mode) & 0o077:
-            raise ValueError("managed Codex hook runtime directory is not owner-only")
-    return resolved
+        raise OSError("Windows system APIs are unavailable")
+    answer = native_launcher_call({"op": "system_executable", "filename": filename})
+    if answer is None:
+        raise OSError("Windows system APIs are unavailable")
+    message = answer.get("error")
+    if isinstance(message, str):
+        if "filename" in message:
+            raise ValueError(message)
+        raise OSError(message)
+    path = answer.get("path")
+    if not isinstance(path, str):
+        raise OSError("Windows system APIs are unavailable")
+    return path
 
 
-def _spawn_hook_process(
-    command: Sequence[str],
-    *,
-    cwd: Path,
-    environment: Mapping[str, str],
-    allow_windows_breakaway: bool,
-    windows_kill_on_job_close: bool,
-    parent_liveness: bool,
-) -> tuple[subprocess.Popen[bytes], WindowsHookJob | None, int | None]:
-    windows_job: WindowsHookJob | None = None
-    liveness_read_fd: int | None = None
-    liveness_write_fd: int | None = None
+def _raw_bytes(text: object) -> bytes:
+    """The exact bytes of a hex stream a ``raw_output`` launch carries."""
     try:
-        if os.name == "nt":
-            process, windows_job = spawn_windows_hook_process(
-                list(command),
-                cwd=cwd,
-                environment=dict(environment),
-                allow_breakaway=allow_windows_breakaway,
-                kill_on_close=windows_kill_on_job_close,
-            )
-        else:
-            child_environment = dict(environment)
-            pass_fds: tuple[int, ...] = ()
-            if parent_liveness:
-                liveness_read_fd, liveness_write_fd = os.pipe()
-                os.set_inheritable(liveness_read_fd, True)
-                child_environment["HOL_GUARD_PARENT_LIVENESS_FD"] = str(liveness_read_fd)
-                pass_fds = (liveness_read_fd,)
-            process = subprocess.Popen(
-                list(command),
-                cwd=cwd,
-                env=child_environment,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-                pass_fds=pass_fds,
-            )
-    except OSError:
-        for descriptor in (liveness_read_fd, liveness_write_fd):
-            if descriptor is not None:
-                os.close(descriptor)
-        raise
-    if liveness_read_fd is not None:
-        os.close(liveness_read_fd)
-    return process, windows_job, liveness_write_fd
+        return bytes.fromhex(text) if isinstance(text, str) else b""
+    except ValueError:
+        return b""
+
+
+def _result_from_answer(answer: Mapping[str, object] | None) -> tuple[BoundedHookProcessResult, bool]:
+    """The launch result and whether the launcher settled its quarantine."""
+    # An answer the launcher gave but this cannot read: nothing vouches for the child.
+    failed = BoundedHookProcessResult(None, "", False, False, containment_failed=True)
+    if answer is None:
+        return failed, False
+    returncode = answer.get("returncode")
+    stdout = answer.get("stdout")
+    stderr = answer.get("stderr")
+    raw = [_raw_bytes(answer.get(name)) for name in ("stdout_hex", "stderr_hex")]
+    flags = [answer.get(name) for name in ("output_limit_exceeded", "timed_out", "containment_failed")]
+    if (
+        (returncode is not None and (not isinstance(returncode, int) or isinstance(returncode, bool)))
+        or not isinstance(stdout, str)
+        or not isinstance(stderr, str)
+        or not all(isinstance(flag, bool) for flag in flags)
+    ):
+        return failed, False
+    return (
+        BoundedHookProcessResult(
+            returncode=returncode,
+            stdout=stdout,
+            output_limit_exceeded=bool(flags[0]),
+            timed_out=bool(flags[1]),
+            containment_failed=bool(flags[2]),
+            stderr=stderr,
+            capture_incomplete=answer.get("capture_incomplete") is True,
+            stdout_bytes=raw[0],
+            stderr_bytes=raw[1],
+        ),
+        answer.get("quarantine_settled") is not False,
+    )
 
 
 def run_isolated_hook_process(
@@ -306,114 +368,106 @@ def run_isolated_hook_process(
     environment: Mapping[str, str],
     timeout_seconds: float | None = None,
     output_limit: int = _HOOK_SUBPROCESS_OUTPUT_LIMIT,
+    raw_output: bool = False,
     allow_windows_breakaway: bool = False,
     windows_kill_on_job_close: bool = True,
+    windows_job_memory_limit_bytes: int | None = None,
+    windows_active_process_limit: int | None = None,
     stop_event: threading.Event | None = None,
     parent_liveness: bool = False,
     deadline_monotonic: float | None = None,
+    launcher: str | os.PathLike[str] | None = None,
+    bounded_input: bool = False,
 ) -> BoundedHookProcessResult:
-    """Run one child with bounded input lifetime and combined output bytes.
+    """Run one child through the native launcher with bounded input lifetime and output bytes.
 
     ``stop_event`` lets a long-lived reviewed helper terminate through the same
-    process-group / Windows Job containment path used for deadlines. Existing
-    one-shot callers do not need to supply it.
+    process-group / Windows Job containment path used for deadlines. Without
+    one, the stop event bound by ``native_process_stop_scope`` applies, and
+    once it is set no child starts.
 
-    When ``deadline_monotonic`` is supplied it is authoritative. The deadline
-    is captured before process creation so startup and stream cleanup consume
-    the caller's existing budget instead of receiving a new minimum timeout.
+    When ``deadline_monotonic`` is supplied it is authoritative: startup and
+    stream cleanup consume the caller's existing budget instead of receiving a
+    new minimum timeout. ``raw_output`` also returns the exact bytes each stream
+    wrote. ``launcher`` names the native runtime when the caller
+    already holds its validated path; otherwise the current runtime serves.
     """
-    if _HOOK_PROCESS_CONTAINMENT_FAILED.is_set() and not _retry_quarantined_hook_processes():
-        return BoundedHookProcessResult(None, "", False, False, containment_failed=True)
+    if stop_event is None:
+        stop_event = scoped_native_stop_event()
+    if stop_event is not None and stop_event.is_set():
+        return BoundedHookProcessResult(None, "", False, False)
     if deadline_monotonic is None:
         if timeout_seconds is None:
             return BoundedHookProcessResult(None, "", False, False)
         deadline = time.monotonic() + max(0.0, timeout_seconds)
     else:
         deadline = deadline_monotonic
-    try:
-        process, windows_job, liveness_write_fd = _spawn_hook_process(
-            command,
-            cwd=cwd,
-            environment=environment,
-            allow_windows_breakaway=allow_windows_breakaway,
-            windows_kill_on_job_close=windows_kill_on_job_close,
-            parent_liveness=parent_liveness,
+    if time.monotonic() >= deadline:
+        return BoundedHookProcessResult(
+            None, "", False, True, containment_failed=_containment_failed(deadline=deadline)
         )
-    except OSError:
+    path = native_launcher_path(launcher)
+    if _containment_failed(deadline=deadline, launcher=path):
+        # An earlier survivor is not confirmed stopped: refuse the launch, as the in-process quarantine did.
+        hook_launch_refusals.note_refused()
+        return BoundedHookProcessResult(None, "", False, False, containment_failed=True, never_started=True)
+    hook_launch_refusals.note_allowed()
+    if path is None:
         return BoundedHookProcessResult(None, "", False, False)
-    stdout_bytes, stderr_bytes, output_limit_exceeded, output_lock, io_threads = start_hook_io(
-        process,
-        input_text=input_text,
-        output_limit=output_limit,
+    trace = LaunchTrace(
+        # A child allowed to leave the job outlives the launcher that owned it.
+        windows_job=os.name == "nt" and windows_kill_on_job_close and not allow_windows_breakaway,
+        launcher=launcher_identity(path),
     )
-    returncode, timed_out, containment_confirmed, termination_requested = wait_for_hook_process(
-        process,
-        windows_job,
+    exchange_options: _ExchangeOptions = {"bounded_input": True} if bounded_input else {}
+    answer, started = _exchange(
+        path,
+        {
+            "op": "launch",
+            "command": list(command),
+            "input_text": input_text,
+            "cwd": str(cwd),
+            "environment": dict(environment),
+            "output_limit": output_limit,
+            "raw_output": raw_output,
+            "parent_liveness": parent_liveness,
+            "allow_breakaway": allow_windows_breakaway,
+            "kill_on_close": windows_kill_on_job_close,
+            "job_memory_limit_bytes": windows_job_memory_limit_bytes,
+            "active_process_limit": windows_active_process_limit,
+        },
+        cwd=cwd,
+        environment=environment,
         deadline=deadline,
         stop_event=stop_event,
-        output_limit_exceeded=output_limit_exceeded,
-        terminate=_kill_hook_process,
+        popen_options=launcher_popen_options,
+        note_unknown_survivor=lambda: _note_lost_launch(trace),
+        trace=trace,
+        **exchange_options,
     )
-    windows_job, containment_confirmed, job_cleanup_failed = join_and_cleanup_hook_process(
-        process,
-        windows_job,
-        io_threads,
-        containment_confirmed=containment_confirmed,
-        termination_requested=termination_requested,
-        terminate=_kill_hook_process,
-        quarantine=_quarantine_hook_process,
-        close_streams=_close_process_streams,
-        close_job=close_windows_hook_job,
-    )
-    if liveness_write_fd is not None:
-        os.close(liveness_write_fd)
-    with output_lock:
-        stdout_decoded, stderr_decoded = _decode_combined_output(stdout_bytes, stderr_bytes, output_limit)
-    return BoundedHookProcessResult(
-        returncode=None if job_cleanup_failed or not containment_confirmed else returncode,
-        stdout=stdout_decoded,
-        output_limit_exceeded=output_limit_exceeded.is_set(),
-        timed_out=timed_out,
-        containment_failed=not containment_confirmed,
-        stderr=stderr_decoded,
-    )
-
-
-def _kill_hook_process(process: subprocess.Popen[bytes], windows_job: WindowsHookJob | None) -> bool:
-    if windows_job is not None:
-        try:
-            windows_job.terminate()
-            return True
-        except OSError:
-            pass
-    if os.name != "nt":
-        return _kill_hook_process_group(process)
-    if process.poll() is not None:
-        return windows_job is None
-    try:
-        process.kill()
-    except (OSError, ProcessLookupError):
-        return False
-    return windows_job is None
-
-
-def _kill_hook_process_group(process: subprocess.Popen[bytes]) -> bool:
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-        return True
-    except (OSError, ProcessLookupError):
-        if process.poll() is None:
-            with suppress(OSError, ProcessLookupError):
-                process.kill()
-            return False
-        return True
+    if answer is None and not started:
+        # The launcher never ran: the child never started, the same "could not
+        # start" result a failed spawn always was.
+        return BoundedHookProcessResult(None, "", False, bounded_input and time.monotonic() >= deadline)
+    if answer is None and time.monotonic() >= deadline + ANSWER_GRACE_SECONDS:
+        # The launcher itself stopped answering: only its launch lines vouch for its child.
+        return BoundedHookProcessResult(None, "", False, True, containment_failed=_track_lost_launch(trace))
+    result, settled = _result_from_answer(answer)
+    if result.containment_failed and not settled:
+        return replace(result, containment_failed=_track_lost_launch(trace, answer))
+    return result
 
 
 __all__ = [
+    "LAUNCHER_ARGS",
     "BoundedHookProcessResult",
+    "hook_processes_contained",
     "isolated_daemon_start_command",
     "isolated_guard_cli_command",
     "isolated_hook_environment",
-    "private_hook_runtime_cwd",
+    "launcher_popen_options",
+    "native_launcher_call",
+    "native_launcher_path",
     "run_isolated_hook_process",
+    "windows_system_executable_path",
 ]

@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
+publish = false
 
 [lib]
 name = "guard_runtime_windows_process"
@@ -11,18 +12,38 @@ path = "src/lib.rs"
 
 [target.'cfg(windows)'.dependencies]
 winapi = { workspace = true, features = [
+    "combaseapi",
+    "consoleapi",
+    "dpapi",
     "errhandlingapi",
     "fileapi",
     "handleapi",
+    "ioapiset",
+    "jobapi",
     "jobapi2",
+    "knownfolders",
+    "minwinbase",
     "namedpipeapi",
+    "processenv",
     "processthreadsapi",
+    "securitybaseapi",
+    "shellapi",
+    "shlobj",
+    "stringapiset",
     "synchapi",
+    "sysinfoapi",
+    "tlhelp32",
     "winbase",
     "winerror",
+    "wincon",
+    "wincred",
+    "wincrypt",
     "winnt",
+    "winreg",
+    "wow64apiset",
 ] }
 windows-permissions.workspace = true
+getrandom.workspace = true
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

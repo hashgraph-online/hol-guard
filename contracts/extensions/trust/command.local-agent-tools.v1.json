@@ -1,0 +1,5 @@
+{
+  "extension": "command.local-agent-tools",
+  "schemaVersion": "guard.extension-trust-binding.v1",
+  "trustClass": "external"
+}

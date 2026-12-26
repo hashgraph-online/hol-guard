@@ -10,6 +10,7 @@ from typing import TextIO
 from .errors import BuilderError
 from .kit import load_kit
 from .listing import listing_template
+from .listing_native import native_listing_template
 
 
 def main(argv: list[str] | None = None, *, output: TextIO | None = None) -> int:
@@ -19,7 +20,9 @@ def main(argv: list[str] | None = None, *, output: TextIO | None = None) -> int:
     destination = output if output is not None else sys.stdout
     try:
         kit = load_kit(args.kit)
-        rendered = listing_template(kit.discovery.metadata)
+        rendered = native_listing_template(kit.discovery.metadata)
+        if rendered is None:
+            rendered = listing_template(kit.discovery.metadata)
     except BuilderError as error:
         print(f"{error.code}: {error}", file=sys.stderr)
         return error.exit_code

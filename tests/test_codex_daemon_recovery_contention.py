@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -15,7 +17,7 @@ from codex_plugin_scanner.guard.codex_hook_launch_runtime import (
     isolated_hook_environment,
     run_isolated_hook_process,
 )
-from codex_plugin_scanner.guard.daemon import manager as daemon_manager
+from tests.daemon_recovery_lock_support import hold_recovery_lock
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX recovery contention regression")
@@ -26,10 +28,10 @@ def test_concurrent_daemon_start_commands_do_not_wait_behind_active_recovery(tmp
     home_dir.mkdir()
     package_root = Path(launch_runtime.__file__).resolve().parents[2]
     command = isolated_daemon_start_command(sys.executable, package_root, guard_home, home_dir)
-    recovery_token = daemon_manager._claim_guard_daemon_recovery_reservation(  # pyright: ignore[reportPrivateUsage]
-        guard_home
+    # A live recovery reservation, as a scheduled worker leaves it.
+    (guard_home / "daemon-recovery-reservation.json").write_text(
+        json.dumps({"created_at": time.time(), "token": "f" * 32}), encoding="utf-8"
     )
-    assert recovery_token is not None
 
     def run_start_command():
         return run_isolated_hook_process(
@@ -43,17 +45,12 @@ def test_concurrent_daemon_start_commands_do_not_wait_behind_active_recovery(tmp
 
     try:
         with (
-            daemon_manager._guard_daemon_recovery_lock(  # pyright: ignore[reportPrivateUsage]
-                guard_home
-            ),
+            hold_recovery_lock(guard_home),
             ThreadPoolExecutor(max_workers=4) as executor,
         ):
             results = list(executor.map(lambda _index: run_start_command(), range(4)))
     finally:
-        daemon_manager.clear_guard_daemon_recovery_reservation(
-            guard_home,
-            token=recovery_token,
-        )
+        (guard_home / "daemon-recovery-reservation.json").unlink(missing_ok=True)
 
     diagnostics = [
         (result.returncode, result.timed_out, result.containment_failed, result.stdout) for result in results

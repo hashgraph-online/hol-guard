@@ -1,0 +1,113 @@
+"""A linked worktree of an ``app-portal`` clone whose hooks directory holds a ``post-merge`` hook.
+
+A fast-forward merge of ``origin/main`` runs ``post-merge``, so the same merge
+that runs quietly in ``app-portal-fix`` must stay reviewed here. Both are
+linked worktrees, which the workspace sandbox cannot take, and both name the
+same GitHub ``origin``. The clone points ``core.hooksPath`` at its own hooks
+directory, so the hook runs even under a global ``core.hooksPath``.
+
+A second clone points ``core.hooksPath`` at an empty directory under home and
+answers Git's credential prompt from a shell function, two settings a
+developer keeps in a long-lived checkout's own configuration. Neither reaches
+into its worktree, so an ordinary edit there is contained as in
+``app-portal-fix``.
+
+A third clone is a main checkout that turns every hook off with
+``core.hooksPath = /dev/null``, as scripted and throwaway checkouts often do.
+Staging and committing there is contained like in any other checkout.
+
+A fourth clone keeps per-worktree settings (``extensions.worktreeConfig``),
+so Git reads ``.git/config.worktree`` beside ``.git/config``. That file
+names no helper, so removing a scratch file there is contained too.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+ORIGIN_URL = "https://github.com/example-org/app-portal.git"
+CREDENTIAL_HELPER = (
+    '!f() { echo "username=x-access-token"; echo "password=$(gh auth token --hostname github.com)"; }; f'
+)
+
+
+def hooked_clone_path(org: Path) -> Path:
+    return org.parent / "app-portal-hooked"
+
+
+def hooked_worktree_path(org: Path) -> Path:
+    return org.parent / "app-portal-hooked-fix"
+
+
+def hooked_cwds(org: Path) -> dict[str, Path]:
+    return {
+        "org_hooked": hooked_worktree_path(org),
+        "org_home_hooks": org.parent / "app-portal-home-hooks-fix",
+        "org_null_hooks": org.parent / "app-portal-null-hooks",
+        "org_worktree_config": org.parent / "app-portal-worktree-config",
+        # Folders that hold Git's own data, where an agent may also start.
+        "git_folder": org.parent / "app-portal-git-data" / ".git",
+        "git_hooks_folder": org.parent / "app-portal-git-data" / ".git" / "hooks",
+        "git_refs_folder": org.parent / "app-portal-git-data" / ".git" / "refs" / "heads",
+        "git_worktree_folder": org.parent / "app-portal-git-data" / ".git" / "worktrees" / "app-portal-side",
+        "git_data_checkout": org.parent / "app-portal-git-data",
+        "bare_hooks_folder": org.parent / "app-portal-store" / "hooks",
+        "plain_hooks_folder": org.parent / "app-portal-git-data" / "tools" / "hooks",
+    }
+
+
+def write_hooked_clone(org: Path, home: Path, git: Callable[..., str]) -> None:
+    clone = hooked_clone_path(org)
+    git(home, "clone", "--quiet", str(org / "app-portal"), str(clone), home=home)
+    git(clone, "remote", "set-url", "origin", ORIGIN_URL, home=home)
+    hooks = clone / ".git" / "hooks"
+    hook = hooks / "post-merge"
+    hook.write_text("#!/bin/sh\necho merged\n", encoding="utf-8")
+    os.chmod(hook, 0o755)
+    git(clone, "config", "core.hooksPath", str(hooks), home=home)
+    git(clone, "worktree", "add", "--quiet", "-b", "fix/hooked-lane", str(hooked_worktree_path(org)), home=home)
+    home_hooks = org.parent / "app-portal-home-hooks"
+    git(home, "clone", "--quiet", str(org / "app-portal"), str(home_hooks), home=home)
+    git(home_hooks, "remote", "set-url", "origin", ORIGIN_URL, home=home)
+    (home / ".app-hooks" / "empty").mkdir(parents=True, exist_ok=True)
+    git(home_hooks, "config", "core.hooksPath", "~/.app-hooks/empty", home=home)
+    git(home_hooks, "config", "credential.helper", CREDENTIAL_HELPER, home=home)
+    worktree = hooked_cwds(org)["org_home_hooks"]
+    git(home_hooks, "worktree", "add", "--quiet", "-b", "fix/home-hooks", str(worktree), home=home)
+    # `origin/main` moves one commit past the worktree's branch, so the
+    # `--ff-only` merge case has something to fast-forward and would run
+    # `post-merge` if the hooks folder held one.
+    (home_hooks / "CHANGELOG.md").write_text("Upstream entry.\n", encoding="utf-8")
+    git(home_hooks, "add", "CHANGELOG.md", home=home)
+    git(home_hooks, "commit", "--quiet", "-m", "upstream entry", home=home)
+    git(home_hooks, "update-ref", "refs/remotes/origin/main", "HEAD", home=home)
+    (worktree / "docs").mkdir()
+    (worktree / "docs" / "release-notes.md").write_text("Draft release notes.\n", encoding="utf-8")
+    null_hooks = hooked_cwds(org)["org_null_hooks"]
+    git(home, "clone", "--quiet", str(org / "app-portal"), str(null_hooks), home=home)
+    git(null_hooks, "remote", "set-url", "origin", ORIGIN_URL, home=home)
+    git(null_hooks, "config", "core.hooksPath", "/dev/null", home=home)
+    (null_hooks / "docs").mkdir(exist_ok=True)
+    (null_hooks / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8")
+    worktree_config = hooked_cwds(org)["org_worktree_config"]
+    git(home, "clone", "--quiet", str(org / "app-portal"), str(worktree_config), home=home)
+    git(worktree_config, "remote", "set-url", "origin", ORIGIN_URL, home=home)
+    git(worktree_config, "config", "extensions.worktreeConfig", "true", home=home)
+    git(worktree_config, "config", "--worktree", "core.sparseCheckout", "false", home=home)
+    (worktree_config / "docs").mkdir(exist_ok=True)
+    (worktree_config / "docs" / "notes.md").write_text("Working notes.\n", encoding="utf-8")
+    git_data = hooked_cwds(org)["git_folder"].parent
+    store = hooked_cwds(org)["bare_hooks_folder"].parent
+    git(home, "clone", "--quiet", str(org / "app-portal"), str(git_data), home=home)
+    git(home, "clone", "--quiet", "--bare", str(org / "app-portal"), str(store), home=home)
+    git(git_data, "worktree", "add", "--quiet", "-b", "side", str(git_data.parent / "app-portal-side"), home=home)
+    for name in ("git_hooks_folder", "bare_hooks_folder", "plain_hooks_folder"):
+        hooks = hooked_cwds(org)[name]
+        hooks.mkdir(parents=True, exist_ok=True)
+        hook = hooks / "post-merge"
+        hook.write_text("#!/bin/sh\necho merged\n", encoding="utf-8")
+        os.chmod(hook, 0o755)
+        (hooks / "prepare.sh").write_text("cp post-merge post-checkout\n", encoding="utf-8")
+        (hooks / "Makefile").write_text("hook:\n\tcp post-merge post-checkout\n", encoding="utf-8")

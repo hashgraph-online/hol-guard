@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
-from codex_plugin_scanner.guard.policy_bundle_parser import (
-    _policy_bundle_rule_is_valid,
+import hashlib
+
+from tests.policy_bundle_parser_support import (
+    POLICY_BUNDLE_RULE_MATCHER_FAMILIES,
     computed_policy_bundle_hash,
     validated_policy_bundle_payload,
 )
+from tests.policy_bundle_rule_validity_helpers import VALIDATION_NOW
+from tests.policy_bundle_rule_validity_helpers import policy_bundle_rule_is_valid as _policy_bundle_rule_is_valid
 from tests.policy_bundle_signing_helpers import (
     TEST_POLICY_BUNDLE_WORKSPACE_ID,
     policy_bundle_test_keyring,
     policy_bundle_test_verification_key,
     sign_policy_bundle,
 )
+from tests.policy_store_support import replace_remote_policies, resolve_policy
 
 
 def _valid_base_rule() -> dict[str, object]:
@@ -73,6 +78,26 @@ class TestBrowserScopeValidation:
         rule["scope"]["browserProfile"] = ["bogus-profile"]
         assert _policy_bundle_rule_is_valid(rule) is False
 
+    def test_verb_site_group_and_driver_scopes_accepted(self) -> None:
+        """BP-T069: Verb, site group and driver scopes accepted."""
+        rule = _valid_base_rule()
+        rule["scope"]["browserVerb"] = ["click", "type", "cookie_read"]
+        rule["scope"]["siteGroup"] = ["example-org.co.uk"]
+        rule["scope"]["browserDriver"] = ["playwright-mcp"]
+        assert _policy_bundle_rule_is_valid(rule) is True
+
+    def test_unknown_browser_verb_rejected(self) -> None:
+        """BP-T069: A verb outside the browser action contract is rejected."""
+        rule = _valid_base_rule()
+        rule["scope"]["browserVerb"] = ["press"]
+        assert _policy_bundle_rule_is_valid(rule) is False
+
+    def test_site_group_must_be_a_string_list(self) -> None:
+        """BP-T069: A bare string site group is rejected."""
+        rule = _valid_base_rule()
+        rule["scope"]["siteGroup"] = "example-org.com"
+        assert _policy_bundle_rule_is_valid(rule) is False
+
     def test_legacy_bundle_without_browser_fields_still_valid(self) -> None:
         """HGBM074: Backwards compatibility — no browser fields needed."""
         rule = _valid_base_rule()
@@ -113,11 +138,7 @@ class TestBrowserScopeValidation:
 
     def test_mcp_tool_matcher_family_accepted(self) -> None:
         """HGBM053: mcp-tool is in rule matcher families."""
-        from codex_plugin_scanner.guard.policy_bundle_parser import (
-            _POLICY_BUNDLE_RULE_MATCHER_FAMILIES,
-        )
-
-        assert "mcp-tool" in _POLICY_BUNDLE_RULE_MATCHER_FAMILIES
+        assert "mcp-tool" in POLICY_BUNDLE_RULE_MATCHER_FAMILIES
 
     def test_validated_payload_accepts_browser_scope(self) -> None:
         """HGBM072: Full bundle validation accepts browser scope."""
@@ -155,6 +176,7 @@ class TestBrowserScopeValidation:
             trusted_verification_keys=(signing_key,),
             anchored_verification_keys=(signing_key,),
             expected_workspace_id=TEST_POLICY_BUNDLE_WORKSPACE_ID,
+            now=VALIDATION_NOW,
         )
         assert payload is not None
         assert error is None
@@ -208,9 +230,6 @@ class TestBrowserScopeDecisionNarrowing:
 
     def test_exact_command_rule_does_not_create_family_decision(self) -> None:
         """An exact command rule must not broaden into all tool actions."""
-        from codex_plugin_scanner.guard.memory_pattern_fingerprint import (
-            build_exact_shell_command_memory_artifact_id,
-        )
         from codex_plugin_scanner.guard.runtime.runner import (
             _build_policy_bundle_decisions,
         )
@@ -225,7 +244,10 @@ class TestBrowserScopeDecisionNarrowing:
         decisions = _build_policy_bundle_decisions(bundle, device_id="device-1", device_name="dev")
         assert len(decisions) == 1
         assert decisions[0].scope == "artifact"
-        assert decisions[0].artifact_id == build_exact_shell_command_memory_artifact_id(command)
+        assert (
+            decisions[0].artifact_id
+            == "memory:exact-shell-command:" + hashlib.sha256(command.encode("utf-8")).hexdigest()
+        )
 
     def test_exact_artifact_rule_does_not_create_family_decision(self) -> None:
         """An exact artifact grant stays exact even when a family is advertised."""
@@ -301,9 +323,9 @@ class TestBrowserScopeDecisionNarrowing:
             "2026-01-01T00:00:00Z",
         )
         store.set_sync_payload("policy_bundle", bundle, "2026-01-01T00:00:00Z")
-        store.replace_remote_policies(decisions, "2026-01-01T00:00:00Z", remote_write_authorized=True)
+        replace_remote_policies(store, decisions, "2026-01-01T00:00:00Z", remote_write_authorized=True)
 
-        assert store.resolve_policy("codex", "codex:project:package-request:pypi-evil", "sha256:evil") is None
+        assert resolve_policy(store, "codex", "codex:project:package-request:pypi-evil", "sha256:evil") is None
 
     def test_explicit_unconstrained_package_artifact_type_can_create_family_rule(self) -> None:
         """An explicitly package-wide rule remains representable at family scope."""
@@ -398,6 +420,28 @@ class TestBrowserScopeDecisionNarrowing:
         decisions = _build_policy_bundle_decisions(bundle, device_id="device-1", device_name="dev")
         assert decisions == []
 
+    def test_rule_with_only_verb_site_group_or_driver_skipped(self) -> None:
+        """BP-T069: Verb, site group and driver scopes never widen into a broad allow."""
+        from codex_plugin_scanner.guard.runtime.runner import _build_policy_bundle_decisions
+
+        for key, value in (
+            ("browserVerb", ["click"]),
+            ("siteGroup", ["example-org.com"]),
+            ("browserDriver", ["playwright-mcp"]),
+        ):
+            rule = self._local_match_rule()
+            rule["artifactType"] = "package_request"
+            rule["matcherFamilies"] = ["package-request"]
+            rule["scope"]["ecosystems"] = []
+            control = _build_policy_bundle_decisions(
+                _valid_bundle_with_rules([rule]), device_id="device-1", device_name="dev"
+            )
+            assert len(control) == 1 and control[0].scope == "harness", key
+            rule["scope"][key] = value
+            bundle = _valid_bundle_with_rules([rule])
+            decisions = _build_policy_bundle_decisions(bundle, device_id="device-1", device_name="dev")
+            assert decisions == [], key
+
     def test_rule_with_only_origin_skipped(self) -> None:
         """A rule with only origin scope is skipped (no broad allow)."""
         from codex_plugin_scanner.guard.runtime.runner import _build_policy_bundle_decisions
@@ -427,19 +471,6 @@ class TestBrowserScopeDecisionNarrowing:
         assert len(decisions) > 0
         for decision in decisions:
             assert decision.owner == "plain-rule"
-
-    def test_browser_scope_constant_exported(self) -> None:
-        """POLICY_BUNDLE_BROWSER_SCOPE_KEYS is exported and contains the expected keys."""
-        from codex_plugin_scanner.guard.policy_bundle_parser import (
-            POLICY_BUNDLE_BROWSER_SCOPE_KEYS,
-        )
-
-        assert "browserIntent" in POLICY_BUNDLE_BROWSER_SCOPE_KEYS
-        assert "browserOperation" in POLICY_BUNDLE_BROWSER_SCOPE_KEYS
-        assert "browserProfile" in POLICY_BUNDLE_BROWSER_SCOPE_KEYS
-        assert "origin" in POLICY_BUNDLE_BROWSER_SCOPE_KEYS
-        assert "pathPrefix" in POLICY_BUNDLE_BROWSER_SCOPE_KEYS
-        assert "sensitiveSurface" in POLICY_BUNDLE_BROWSER_SCOPE_KEYS
 
     def test_empty_browser_scope_list_does_not_skip_rule(self) -> None:
         """Empty browser scope lists are no-ops, not constraints."""

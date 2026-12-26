@@ -8,26 +8,13 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import cast
 
 import pytest
 
-from codex_plugin_scanner.guard.cli.commands_support_command_activity import (
-    record_pre_hook_command_activity_best_effort,
-)
-from codex_plugin_scanner.guard.daemon.server import GuardDaemonServer
-from codex_plugin_scanner.guard.runtime.command_activity_api_contract import (
-    COMMAND_ACTIVITY_API_SCHEMA_VERSION,
-    CommandActivityFeedbackLabel,
-)
-from codex_plugin_scanner.guard.runtime.command_activity_contract import (
-    COMMAND_ACTIVITY_SCHEMA_VERSION,
-    CommandProofLevel,
-)
-from codex_plugin_scanner.guard.runtime.command_shadow_evaluation import COMMAND_SHADOW_SCHEMA_VERSION
+import tests.guard_command_activity_diagnostics_shim as diagnostics_fixture
 from codex_plugin_scanner.guard.store import GuardStore
 from codex_plugin_scanner.guard.store_command_activity_health_schema import (
     COMMAND_ACTIVITY_HEALTH_SCHEMA_VERSION,
@@ -37,9 +24,18 @@ from codex_plugin_scanner.guard.store_command_activity_maintenance_schema import
 )
 from codex_plugin_scanner.guard.store_command_activity_privacy import (
     COMMAND_ACTIVITY_DIAGNOSTICS_SCHEMA_VERSION,
-    _stable_distinct,
 )
+from scripts.ci.command_activity_api_oracle import (
+    COMMAND_ACTIVITY_API_SCHEMA_VERSION,
+    CommandActivityFeedbackLabel,
+)
+from scripts.ci.command_activity_oracle import (
+    COMMAND_ACTIVITY_SCHEMA_VERSION,
+    CommandProofLevel,
+)
+from scripts.ci.command_shadow_oracle import COMMAND_SHADOW_SCHEMA_VERSION
 from tests.guard_command_activity_api_support import seed
+from tests.support.native_cloud_read_shims import list_events_after
 
 _COMMAND_TABLES = (
     "command_activity",
@@ -52,6 +48,7 @@ _COMMAND_TABLES = (
     "command_activity_rollup_pending",
     "command_activity_feedback",
     "command_activity_invalidations",
+    "command_activity_invocation",
     "command_activity_shadow_evaluations",
     "command_activity_shadow_cohorts",
 )
@@ -146,15 +143,6 @@ def _seed_clear_state(store: GuardStore) -> None:
         )
 
 
-def _raw_get(daemon: GuardDaemonServer, path: str, *, token: str) -> bytes:
-    request = urllib.request.Request(
-        f"http://127.0.0.1:{daemon.port}{path}",
-        headers={"X-Guard-Token": token},
-    )
-    with urllib.request.urlopen(request, timeout=5) as response:
-        return response.read()
-
-
 def test_diagnostics_has_an_exact_bounded_allowlist(tmp_path: Path) -> None:
     store = _store(tmp_path)
     seed(store)
@@ -163,7 +151,7 @@ def test_diagnostics_has_an_exact_bounded_allowlist(tmp_path: Path) -> None:
         occurred_at=datetime(2026, 7, 18, 22, 0, tzinfo=timezone.utc),
     )
 
-    diagnostics = store.command_activity_diagnostics()
+    diagnostics = diagnostics_fixture.command_activity_diagnostics(store)
 
     assert set(diagnostics) == {
         "schema_version",
@@ -211,9 +199,6 @@ def test_diagnostics_has_an_exact_bounded_allowlist(tmp_path: Path) -> None:
     for forbidden in ("activity:01", "receipt:", "occurred_at", "last_error_at", "digest"):
         assert forbidden not in serialized
 
-    with store._connect() as connection:
-        assert _stable_distinct(connection, "command_activity", "harness", allowed=frozenset()) == []
-
 
 def test_diagnostics_omits_corrupt_unbounded_identifiers(tmp_path: Path) -> None:
     store = _store(tmp_path)
@@ -256,7 +241,7 @@ def test_diagnostics_omits_corrupt_unbounded_identifiers(tmp_path: Path) -> None
             (forbidden, forbidden, forbidden),
         )
 
-    diagnostics = store.command_activity_diagnostics()
+    diagnostics = diagnostics_fixture.command_activity_diagnostics(store)
     serialized = json.dumps(diagnostics, sort_keys=True)
     assert forbidden not in serialized
     assert "private-secret-" not in serialized
@@ -267,7 +252,7 @@ def test_diagnostics_omits_corrupt_unbounded_identifiers(tmp_path: Path) -> None
 
     with sqlite3.connect(store.path) as connection:
         connection.execute("delete from command_activity_health where singleton = 1")
-    missing_health = store.command_activity_diagnostics()
+    missing_health = diagnostics_fixture.command_activity_diagnostics(store)
     missing_counts = cast(dict[str, int], missing_health["counts"])
     assert missing_counts["dropped_events"] == missing_counts["persistence_errors"] == 0
     assert missing_health["error_classes"] == []
@@ -278,7 +263,7 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
     seed(store)
     _seed_clear_state(store)
     store.add_event("unrelated.event", {"value": "preserve"}, "2026-07-18T22:00:00+00:00")
-    before = store.command_activity_diagnostics()
+    before = diagnostics_fixture.command_activity_diagnostics(store)
     before_rows = _all_command_rows(store)
     before_maintenance = _maintenance_state(store)
     before_counts = cast(dict[str, int], before["counts"])
@@ -304,7 +289,7 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
         )
     with pytest.raises(sqlite3.IntegrityError, match="injected clear failure"):
         store.clear_command_activity_evidence()
-    assert store.command_activity_diagnostics() == before
+    assert diagnostics_fixture.command_activity_diagnostics(store) == before
     assert _all_command_rows(store) == before_rows
     assert _maintenance_state(store) == before_maintenance
 
@@ -317,9 +302,11 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
         key: value for key, value in before_counts.items() if key not in {"dropped_events", "persistence_errors"}
     }
     assert all(not rows for rows in _all_command_rows(store).values())
-    assert store.command_activity_diagnostics()["counts"] == {key: 0 for key in cast(dict[str, int], before["counts"])}
+    assert diagnostics_fixture.command_activity_diagnostics(store)["counts"] == {
+        key: 0 for key in cast(dict[str, int], before["counts"])
+    }
     assert _maintenance_state(store) == (None, None, None, None, None, 0, 0, 0, 0, 0)
-    assert store.list_events_after(0) == [
+    assert list_events_after(store, 0) == [
         {
             "event_id": 1,
             "event_name": "unrelated.event",
@@ -327,87 +314,3 @@ def test_clear_is_atomic_and_preserves_unrelated_state(tmp_path: Path) -> None:
             "occurred_at": "2026-07-18T22:00:00+00:00",
         }
     ]
-
-
-def test_forbidden_sentinels_never_reach_command_activity_surfaces(
-    tmp_path: Path,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    store = _store(tmp_path)
-    sentinels = (
-        "ghp_0123456789FORBIDDEN",
-        "/private/example/.env",
-        "alice-private@example.invalid",
-        "https://private.example.invalid/callback",
-        "2>/private/example/error.log",
-        "HEREDOC_PRIVATE_SENTINEL",
-        "AWS_SECRET_ACCESS_KEY=ENV_PRIVATE_SENTINEL",
-    )
-    commands = (
-        f"git push origin release/2.2 --force # {sentinels[0]}",
-        f"git push origin release/2.2 --force # {sentinels[1]}",
-        f"git push origin release/2.2 --force # {sentinels[2]}",
-        f"git push {sentinels[3]} release/2.2 --force",
-        f"git push origin release/2.2 --force {sentinels[4]}",
-        f"git push origin release/2.2 --force <<'EOF'\n{sentinels[5]}\nEOF",
-        f"{sentinels[6]} git push origin release/2.2 --force",
-    )
-    assert all(sentinel in json.dumps(commands) for sentinel in sentinels)
-    with caplog.at_level("DEBUG"):
-        for index, command in enumerate(commands):
-            payload: dict[str, object] = {
-                "tool_name": "Shell",
-                "tool_input": {"command": command},
-                "tool_call_id": f"toolcall_privacy_{index}_abcdef1234567890",
-            }
-            assert record_pre_hook_command_activity_best_effort(
-                store=store,
-                guard_home=store.guard_home,
-                harness="codex",
-                event="PreToolUse",
-                payload=payload,
-                policy_action="allow",
-                receipt_id=None,
-                prompted=True,
-            ), command
-
-    daemon = GuardDaemonServer(store, host="127.0.0.1", port=0)
-    daemon.start()
-    token = daemon._server.auth_token
-    response = None
-    try:
-        raw_activity = _raw_get(daemon, "/v1/command-activity", token=token)
-        raw_analytics = _raw_get(daemon, "/v1/command-activity/analytics?days=7", token=token)
-        raw_extensions = _raw_get(daemon, "/v1/command-extensions", token=token)
-        raw_diagnostics = _raw_get(daemon, "/v1/command-activity/diagnostics", token=token)
-        diagnostics = cast(dict[str, object], json.loads(raw_diagnostics))
-        response = urllib.request.urlopen(
-            urllib.request.Request(
-                f"http://127.0.0.1:{daemon.port}/v1/command-activity/events?cursor=0",
-                headers={"X-Guard-Token": token},
-            ),
-            timeout=5,
-        )
-        raw_sse = response.readline() + response.readline() + response.readline()
-    finally:
-        if response is not None:
-            response.close()
-        daemon.stop()
-
-    surfaces = {
-        "database": json.dumps(_all_command_rows(store), sort_keys=True).encode(),
-        "api": raw_activity + raw_analytics,
-        "sse": raw_sse,
-        "export": raw_diagnostics,
-        "logs": caplog.text.encode(),
-        "dashboard": raw_activity + raw_analytics + raw_extensions + raw_diagnostics,
-    }
-    assert store.count_command_activities() == len(commands)
-    stable_ids = cast(dict[str, list[str]], diagnostics["stable_ids"])
-    assert stable_ids["extensions"]
-    assert stable_ids["rules"]
-    for surface, serialized in surfaces.items():
-        for sentinel in sentinels:
-            assert sentinel.encode() not in serialized, f"{surface} leaked {sentinel}"
-        for command in commands:
-            assert command.encode() not in serialized, f"{surface} leaked the raw command"

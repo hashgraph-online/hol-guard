@@ -6,7 +6,7 @@
 [![Source of Truth](https://img.shields.io/badge/source-hol--guard-111827)](https://github.com/hashgraph-online/hol-guard/tree/main/action)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/hashgraph-online/hol-guard/blob/main/LICENSE)
 
-| ![Hashgraph Online Logo](https://hol.org/brand/Logo_Whole_Dark.png) | Marketplace-ready GitHub Action for scanning AI plugin repositories across Codex, Claude, Gemini, and OpenCode ecosystems for security, publishability, runtime readiness, and trust signals. The action emits structured reports, SARIF, policy results, and submission metadata while staying aligned to the main scanner release train.<br><br>[Latest Release](https://github.com/hashgraph-online/ai-plugin-scanner-action/releases/latest)<br>[Marketplace Repository](https://github.com/hashgraph-online/ai-plugin-scanner-action)<br>[Compatibility Alias](https://github.com/hashgraph-online/hol-codex-plugin-scanner-action)<br>[Scanner Source of Truth](https://github.com/hashgraph-online/hol-guard/tree/main/action)<br>[Report an Issue](https://github.com/hashgraph-online/hol-guard/issues) |
+| ![HOL Logo](https://hol.org/brand/Logo_Whole_Dark.png) | Marketplace-ready GitHub Action for scanning AI plugin repositories across Codex, Claude, Gemini, and OpenCode ecosystems for security, publishability, runtime readiness, and trust signals. The action emits structured reports, SARIF, policy results, and submission metadata while staying aligned to the main scanner release train.<br><br>[Latest Release](https://github.com/hashgraph-online/ai-plugin-scanner-action/releases/latest)<br>[Marketplace Repository](https://github.com/hashgraph-online/ai-plugin-scanner-action)<br>[Compatibility Alias](https://github.com/hashgraph-online/hol-codex-plugin-scanner-action)<br>[Scanner Source of Truth](https://github.com/hashgraph-online/hol-guard/tree/main/action)<br>[Report an Issue](https://github.com/hashgraph-online/hol-guard/issues) |
 | :--- | :--- |
 
 This repository is the canonical Marketplace-facing wrapper for the scanner action. The hol-guard repository remains the source of truth, while this published action bundle keeps the required root `action.yml` layout for GitHub Marketplace.
@@ -19,6 +19,10 @@ Advanced distribution paths are available when you need them:
 
 - `install_source: local` is the explicit dogfood path for `uses: ./action` inside the source repo.
 - `ghcr.io/hashgraph-online/hol-guard` is the container distribution for enterprise runners that prefer a reviewed OCI image over runtime package installation.
+
+## Find scanned plugins
+
+Public plugin repositories can be listed in the [HOL Plugins marketplace](https://hol.org/registry/plugins?utm_source=hol_marketplace&utm_medium=plugins_github_action). Each listing shows its latest scan, trust evidence and install steps for every supported runtime. Claiming your own listing is free.
 
 ## Usage
 
@@ -61,6 +65,8 @@ Security-conscious consumers should prefer the commit-SHA form, the same guidanc
 | `upload_sarif` | Upload the generated SARIF report to GitHub code scanning when `mode: scan` | `false` |
 | `sarif_category` | SARIF category used during GitHub code scanning upload | `ai-plugin-scanner` |
 | `write_step_summary` | Write a concise markdown summary to the GitHub Actions job summary | `true` |
+| `publish_hint` | On public github.com repositories, add a link to the repository's HOL Plugins listing (claim it free, add a trust badge) to the concise job summary and the pull request comment. The job summary also links a free pre-flight of the scanned folder against the Claude, Codex and Cursor plugin directory submission rules. Makes no network request. | `true` |
+| `report_to_hol` | Opt in to send the scan summary to HOL Plugins: score, grade, finding counts by severity, scanner version, commit, run ID and the scanned folder. No code, file contents or finding text. Listings built from the repository then show the latest result as checked in CI. Public github.com repositories only; the job needs `permissions: id-token: write`, because HOL checks GitHub's OIDC token for the repository, commit and run. A failed report is logged and never fails the job. | `false` |
 | `registry_payload_output` | Write a machine-readable plugin ecosystem payload JSON file for registry or awesome-list automation | `""` |
 | `min_score` | Fail if score is below this threshold (0-100) | `0` |
 | `fail_on_severity` | Fail on findings at or above this severity: `none`, `critical`, `high`, `medium`, `low`, `info` | `none` |
@@ -106,13 +112,35 @@ Security-conscious consumers should prefer the commit-SHA form, the same guidanc
 
 The action also writes a concise summary to `GITHUB_STEP_SUMMARY` by default. The full report is written to the job log for `text` output, or to the file you pass through `output` for `json`, `markdown`, or `sarif`.
 
+When the scanned package declares a runtime-bearing surface, `scan` text, Markdown, and JSON reports and job summaries for `scan`, `lint`, and `submit` modes add a report-only **Guard coverage context** section. Lint text and JSON reports and all `verify` outputs omit it. The section links the relevant harness claim and local installation guide. This context is derived from the repository's checked-in coverage contract and does not probe a host, install Guard, or make a network request. It is omitted when no mapped runtime surface is detected. The [coverage context contract](https://github.com/hashgraph-online/hol-guard/blob/main/docs/guard/scanner-coverage-bridge.md) documents the JSON shape.
+
 Mode notes:
 
 - `scan` and `lint` respect `profile`, `config`, and `baseline`.
 - `verify` respects `online` and writes a human-readable report for `format: text`.
 - `submit` writes the plugin-quality artifact to `output` when provided, otherwise `plugin-quality.json`. `registry_payload_output` remains dedicated to the separate HOL registry payload.
-- `online`, `submission_enabled`, and `upload_sarif` are the only common paths that intentionally reach beyond the runner after the scanner package itself has been installed. With `online: false` (the default), env-configured external analyzer credentials are removed from the scan environment, so runner- or organization-level `MCP_SCANNER_API_KEY` / `MCP_SCANNER_LLM_API_KEY` secrets cannot send repository content to external analyzers.
+- During installation with `install_source: pypi`, `scan`, `lint`, and `submit` may download the matching native runtime from GitHub Releases if it is missing. The Action verifies the download against the pinned wheel's manifest and continues with the pure wheel if setup is unavailable. This request downloads software; it does not send repository content. It is independent of `online` and `report_to_hol`, and is skipped when `PIP_NO_INDEX` or `UV_OFFLINE` is enabled. The `local` install path and `verify` mode do not use this setup.
+- With `online: false` (the default), env-configured external analyzer credentials are removed from the scan environment, so runner- or organization-level `MCP_SCANNER_API_KEY` / `MCP_SCANNER_LLM_API_KEY` secrets cannot send repository content to external analyzers. Opt-in CI reporting, submission, and SARIF upload are separate from installation and use their own settings.
 - `pr_comment_status` currently defaults to `skipped` in this Marketplace wrapper path.
+- The action does not read a token on its own, so it posts no PR comment by default. To enable the comment, pass the workflow token through the step's `env` and grant `pull-requests: write`:
+
+  ```yaml
+  permissions:
+    contents: read
+    pull-requests: write
+  steps:
+    - uses: hashgraph-online/ai-plugin-scanner-action@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  ```
+
+## Scanner to release evidence
+
+Use the [Scanner to release evidence starter](../docs/guard/scanner-to-release-starter.md)
+to connect a published release to the existing HOL Plugin Release attestation
+contract. The starter keeps registration disabled until the repository owner
+reviews the matching listing, OIDC binding, visibility, retention, and retry
+behavior.
 
 ## Examples
 
@@ -190,6 +218,17 @@ Use this only inside `hashgraph-online/hol-guard`, where the action can install 
 
 The registry payload mirrors the submission metadata used by HOL ecosystem automation, so the same scan can feed trust scoring, registry ingestion, badges, or awesome-list processing without reparsing the terminal output.
 
+Treat submission fields as public. Use a short display name and a single line
+of plain text for the description. The scanner skips structured values, local
+paths and recognizable credential patterns. Check the exported JSON before
+publishing, since free text can still contain private information.
+
+Use a public HTTPS repository link without credentials, query parameters,
+fragments or encoded paths. If the supplied link fails validation, the payload
+keeps the score and leaves `pluginUrl` empty. Set `submission_plugin_url` to
+the public link before opening an issue. The scanner never substitutes a
+different destination for a rejected link.
+
 ### Score 80+ and auto-file an awesome-list submission issue
 
 When the scan reaches `80+` and does not trip the configured severity gate, the action opens or reuses a submission issue in `hashgraph-online/awesome-codex-plugins`. The issue body includes a machine-readable registry payload so downstream registry automation can ingest the same submission event.
@@ -253,7 +292,7 @@ Use a fine-grained token with `issues:write` on `hashgraph-online/awesome-codex-
 - Rewrite the primary `uses:` example in the published README from the floating `@v1` form to the immutable `@v1.x.y` release tag when a bundle change is committed, so published examples never teach consumers to depend on a mutable ref; reruns without source changes are detected in canonical form and publish nothing.
 - Keep the canonical action in its own public repository for GitHub Marketplace publication.
 - Configure `ACTION_REPO_TOKEN` as a secret in the source repository so `publish-action-repo.yml` can automatically sync the canonical action repository, refresh the `awesome-codex-plugins` submission guide, create releases, and publish autogenerated release notes.
-- Configure `AWESOME_CODEX_PLUGINS_TOKEN` as a secret with `contents:write` access to `hashgraph-online/awesome-codex-plugins` so the same publish workflow can update the submission guide after each reviewed scanner release.
+- Configure `AWESOME_CODEX_PLUGINS_TOKEN` as a secret with `contents:write` and `pull-requests:write` access to `hashgraph-online/awesome-codex-plugins` so the same publish workflow can update the submission guide after each reviewed scanner release.
 - Sync the install metadata and hash-locked runtime requirement files with the action bundle so the published action and the `awesome-codex-plugins` submission guide both point at the same reviewed scanner release and dependency closure.
 
 ## Source of Truth
