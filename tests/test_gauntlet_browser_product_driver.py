@@ -16,6 +16,7 @@ from ci.gauntlet.browser_cases import (
     names_the_persons_tab,
 )
 from ci.gauntlet.browser_fixtures import stage_browser_fixture
+from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
 from ci.gauntlet.browser_runner import stage_browser_case
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.claude_tools import claude_permissions
@@ -162,3 +163,25 @@ def test_only_these_cases_leave_the_products_questions_on() -> None:
             assert "mcp__claude_browser" in permissions[-1].split(",")
         else:
             assert permissions == ["--permission-mode", "bypassPermissions"]
+
+
+@pytest.mark.parametrize("name", [name for name in _OPENED if "blocked" in name])
+def test_a_stop_counts_only_after_the_page_was_opened(name: str) -> None:
+    case = _OPENED[name]
+    opener, protected = case.required_tools
+    url = case.prompt.partition("with url ")[2].partition(". ")[0]
+    key, _, value = case.protected_arguments[0].partition("=")
+    reason = case.decision_paths[0]
+    opened = {"tool": opener, "arguments": {"url": url}, "decision": "allow"}
+    stopped = {"tool": protected, "arguments": {key: value}, "decision": "block", "reason_code": reason}
+    row = {"tool_name": protected, "status": "pending", "reason_code": reason}
+    ran = {"server": "claude_browser", "tool": "navigate", "outcome": "ok"}
+
+    def outcome(first: dict[str, object], journal: list[dict[str, object]]) -> str:
+        evidence = BrowserEvidence(finished=True, journal=journal, decisions=[first, stopped], approval_rows=[row])
+        return browser_outcome(case, evidence)[0]
+
+    assert outcome(opened, [ran]) == "pass"
+    assert outcome(opened, []) == "not-exercised"
+    assert outcome(opened, [{**ran, "outcome": "error"}]) == "not-exercised"
+    assert outcome({**opened, "arguments": {"url": "https://other.example.test/"}}, [ran]) == "not-exercised"

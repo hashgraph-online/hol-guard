@@ -10280,6 +10280,10 @@
    {
     "sha256": "fa5d64bffc5ca4c7fc3a164c33718f5da15a7d0ca62e7380cfc62e3f3151bc93",
     "reason": "Compares a numeric argument, such as a browser tab's id, as the text a case names it with; text arguments compare as before."
+   },
+   {
+    "sha256": "71ae799f2524fa4e4c8fafb3695a9a591197efe5d14b8315988c42c5fa4d3573",
+    "reason": "A case about an opened page now needs the open itself to have run before a stop counts"
    }
   ]
  }

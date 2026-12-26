@@ -229,11 +229,13 @@ fn a_very_long_script_is_unproven() {
 #[test]
 fn a_script_on_a_local_app_acts_and_asks_only_its_own_site() {
     for script in [
-        "document.querySelector('form').requestSubmit()",
+        "document.querySelector('button').click()",
+        "document.querySelector('#agree').checked = true\ndocument.title",
+        "document.querySelector('#name').value = 'Blue'\nconst name = document.title\nname",
+        "document.body.scrollTop = document.body.scrollHeight",
         "document.querySelector('#name').value = 'Blue kettle'",
         "const box = document.querySelector('#name'); box.value = 'Blue'; box.dispatchEvent(new Event('input', { bubbles: true }))",
         "fetch('/api/items').then((r) => r.json())",
-        "fetch(`/api/items/${document.title}`, { method: 'POST' }).then((r) => r.status)",
         "localStorage.getItem('theme')",
         "document.title",
     ] {
@@ -245,6 +247,17 @@ fn a_script_on_a_local_app_acts_and_asks_only_its_own_site() {
         "fetch('/\\collector.example.test/in')",
         "fetch('/\t/collector.example.test/in')",
         "fetch(`/${document.title}`)",
+        // A base address or a redirect can take these to another site.
+        "fetch(`/api/items/${document.title}`)",
+        "fetch('/api/items', { method: 'POST', body: document.body.innerText })",
+        "document.querySelector('form').requestSubmit()",
+        "document.querySelector('form').submit()",
+        "document.querySelector('#name').value = document.body.innerText",
+        "document.querySelector('#name').value = 'a' + document.title",
+        "document.querySelector('#name').value = 'a'\n+ document.title",
+        "document.querySelector('#name').value = `${document.title}`",
+        "document.querySelector('#name').value = 'a'\nin document.body",
+        "document.body.innerHTML >>>= 1",
         "fetch(('/x', document.title))",
         "fetch('/x' && document.title)",
         "fetch(`/x` && document.title)",
@@ -270,6 +283,8 @@ fn a_script_on_a_local_app_acts_and_asks_only_its_own_site() {
     // None of the acts is a read.
     unproven(&[
         "document.querySelector('form').requestSubmit()",
+        "location.href >>>= 1",
+        "document.body.innerHTML >>>= 1",
         "document.querySelector('#name').value = 'Blue kettle'",
         "document.querySelector('#name').value",
         "fetch('/api/items')",

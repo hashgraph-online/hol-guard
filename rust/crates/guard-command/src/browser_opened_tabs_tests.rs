@@ -399,3 +399,38 @@ fn a_look_that_empties_a_log_is_no_look() {
         assert!(!quiet(&tabs, tool, json!({"clear": true})));
     }
 }
+
+#[test]
+fn a_batch_moves_the_focus_only_on_the_tab_it_used() {
+    let both = [("7", SHOP), ("8", SHOP)];
+    let ready = || {
+        let mut tabs = opened(SHOP);
+        for (tab, name) in [("7", "Search"), ("8", "Password")] {
+            let tab_id: u64 = tab.parse().unwrap();
+            let find = call(CHROME, "find", json!({"query": "field", "tabId": tab_id}));
+            let mut answer = listed(tab, &both);
+            answer[0]["text"] = json!(format!("- textbox \"{name}\" [ref_1]"));
+            tabs.answered(&find, &answer);
+            let click = json!({"action": "left_click", "ref": "ref_1", "tabId": tab_id});
+            tabs.answered(&call(CHROME, "computer", click), &listed(tab, &both));
+        }
+        tabs
+    };
+    let typed = json!({"action": "type", "text": "blue", "tabId": 8});
+    let name = |tabs: &OpenedTabs| target(tabs, "computer", typed.clone()).and_then(|at| at.1);
+    let after = |click: Value| {
+        let mut tabs = ready();
+        let batch = json!({"actions": [
+            {"name": "computer", "input": click},
+            {"name": "computer", "input": {"action": "screenshot", "tabId": 8}},
+        ]});
+        tabs.answered(&call(CHROME, "browser_batch", batch), &listed("8", &both));
+        name(&tabs)
+    };
+    assert_eq!(name(&ready()).as_deref(), Some("Password"));
+    let click = json!({"action": "left_click", "ref": "ref_1", "tabId": 7});
+    assert_eq!(after(click).as_deref(), Some("Password"));
+    // Nobody can say which tab this one used.
+    let click = json!({"action": "left_click", "ref": "ref_1"});
+    assert_eq!(after(click), None);
+}

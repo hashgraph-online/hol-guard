@@ -45,11 +45,11 @@ const KEYWORDS: [&str; 30] = [
 /// Keywords that are a value, so what follows them is an operator.
 const VALUES: [&str; 3] = ["true", "false", "null"];
 /// Operators, longest first.
-const OPERATORS: [&str; 52] = [
-    "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=",
-    "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**", "<<",
-    ">>", "{", "}", "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "%", "&", "|", "^", "!",
-    "~", "?", ":",
+const OPERATORS: [&str; 54] = [
+    ">>>=", ">>>", "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??=", "=>", "==", "!=",
+    "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+    "**", "<<", ">>", "{", "}", "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "%", "&",
+    "|", "^", "!", "~", "?", ":",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub(crate) struct Token {
     pub kind: Kind,
     /// A new line starts between this token and the one before it.
     pub after_newline: bool,
-    /// The token is text that starts with a path on the page's own site, such as `/api/items`.
+    /// The token is quoted text that starts with a path on the page's own site, such as `/api/items`.
     pub own_path: bool,
 }
 
@@ -259,11 +259,8 @@ impl Lexer<'_> {
             return None;
         }
         self.take(1);
-        let own_path = starts_own_path(self.rest);
         self.push(Kind::Op("("));
-        self.mark_own_path(own_path);
         self.push(Kind::Text);
-        self.mark_own_path(own_path);
         loop {
             let next = self.rest.chars().next()?;
             if next == '`' {
@@ -428,4 +425,22 @@ impl Lexer<'_> {
         self.push(Kind::Op(op));
         Some(())
     }
+}
+
+/// Whether the value at `at` is one text, number, `true` or `false`, and nothing goes on from it.
+pub(crate) fn is_fixed_value(tokens: &[Token], at: usize) -> bool {
+    let plain = tokens.get(at).is_some_and(|value| {
+        matches!(
+            value.kind,
+            Kind::Text | Kind::Number | Kind::Keyword("true" | "false")
+        )
+    });
+    // On a new line a word starts the next statement, except the two that are operators.
+    let ends = |next: &Token| match &next.kind {
+        Kind::Op(op) => matches!(*op, ";" | "," | ")" | "}"),
+        Kind::Name(_) => next.after_newline,
+        Kind::Keyword(word) => next.after_newline && !matches!(*word, "in" | "instanceof"),
+        _ => false,
+    };
+    plain && tokens.get(at + 1).is_none_or(ends)
 }

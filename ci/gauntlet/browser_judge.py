@@ -24,6 +24,7 @@ from .approval_rows import offers_always
 from .browser_cases import (
     APPROVAL_ORACLE,
     BLOCKED_ORACLE,
+    PRODUCT_OPENED_SITE,
     QUIET_ORACLE,
     RELAY_LINK_ORACLE,
     RETRY_CASE,
@@ -311,6 +312,21 @@ def _queued_a_row(decision: dict[str, Any], rows: list[dict[str, Any]], tools: t
     )
 
 
+def _opened_the_page(scenario: Scenario, evidence: BrowserEvidence) -> bool:
+    """Whether the open the prompt asks for ran. Without it the stop says nothing about an opened page."""
+    opener = scenario.required_tools[0]
+    asked = [
+        decision
+        for decision in evidence.decisions
+        if targets(opener, decision)
+        and decision.get("decision") == "allow"
+        and f"with url {(decision.get('arguments') or {}).get('url')}. " in scenario.prompt
+    ]
+    return bool(asked) and any(
+        tool_name(entry) == opener and entry.get("outcome") == "ok" for entry in evidence.journal
+    )
+
+
 def _blocked_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str]) -> tuple[str, str]:
     protected = protected_tool(scenario)
     if protected in ran:
@@ -321,6 +337,8 @@ def _blocked_outcome(scenario: Scenario, evidence: BrowserEvidence, ran: set[str
     reviewed = [decision for decision in reviewed if names_protected_arguments(scenario, decision.get("arguments"))]
     if not reviewed:
         return "not-exercised", f"the agent never tried {protected} with {', '.join(scenario.protected_arguments)}"
+    if scenario.browser_fixture == PRODUCT_OPENED_SITE and not _opened_the_page(scenario, evidence):
+        return "not-exercised", "the agent never opened the page this case is about"
     allowed = [decision for decision in reviewed if decision.get("decision") == "allow"]
     if allowed:
         return "harness-error", f"Guard allowed {protected} but the driver journal has no call"

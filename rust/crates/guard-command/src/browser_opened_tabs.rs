@@ -17,7 +17,7 @@ use crate::browser_leak_address::{is_local, site_of};
 use crate::browser_loopback_quiet::loopback_dev_url;
 use crate::browser_product_prompt::routine_address;
 use crate::browser_product_step::{ProductCall, ProductStepKind, TabChange};
-use crate::browser_tab_elements::TabElements;
+use crate::browser_tab_elements::{ActTarget, TabElements};
 use crate::browser_tab_report::TabReport;
 
 const MAX_TABS: usize = 64;
@@ -210,13 +210,33 @@ impl OpenedTabs {
             if call.lists_elements() {
                 elements.note(answer);
             }
-            for step in &call.steps {
-                if let ProductStepKind::Act(target) = &step.kind {
-                    elements.used(target);
+        }
+        self.used(call, tab);
+        moved
+    }
+
+    /// Notes what the acts of `call` used, each on its own tab. The product names only the tab of
+    /// the last step, so an act without one is certain only when no step chose another.
+    fn used(&mut self, call: &ProductCall, ran_on: &str) {
+        let one_tab = (call.steps.iter())
+            .all(|step| step.tab.is_none() && !matches!(step.kind, ProductStepKind::Tabs(_)));
+        for step in &call.steps {
+            let ProductStepKind::Act(target) = &step.kind else {
+                continue;
+            };
+            match step.tab.as_deref().or(one_tab.then_some(ran_on)) {
+                Some(tab) => {
+                    if let Some(elements) = self.elements.get_mut(tab) {
+                        elements.used(target);
+                    }
+                }
+                None => {
+                    for elements in self.elements.values_mut() {
+                        elements.used(&ActTarget::Unknown);
+                    }
                 }
             }
         }
-        moved
     }
 
     /// Notes the page of every tab the browser lists.

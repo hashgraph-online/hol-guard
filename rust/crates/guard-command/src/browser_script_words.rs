@@ -322,13 +322,11 @@ const ACTS: &[&str] = &[
     "focus",
     "json",
     "ok",
-    "requestSubmit",
     "reset",
     "select",
     "selected",
     "selectedIndex",
     "status",
-    "submit",
     "then",
     "value",
 ];

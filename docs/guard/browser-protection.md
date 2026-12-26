@@ -181,10 +181,13 @@ never reads or keeps the token.
   again to open a named address there, or to look at the page the agent opened: reading,
   screenshots, scrolling, waiting, the console and network lists, and a script that only reads the
   page. On a local development page the agent opened, clicking and typing are quiet too, and so is a
-  script that asks that same local app for data. Guard cannot see where the app itself sends such a
-  request on to, just as it cannot when the agent presses a button there. Emptying the console or
+  script that presses a button there, fills in a fixed text or asks for one fixed path of that same
+  app. A script that sends a form itself, puts text of the page into a field, or adds anything to
+  its request asks first. Guard cannot see where the app itself sends a request on to. Emptying the console or
   network list, a keyboard shortcut of the browser and closing one of your tabs still ask. Guard learns
-  which page a tab shows from the product's own list of tabs, never from the page. It still asks when
+  which page a tab shows from the product's own list of tabs, never from the page. That list comes with each answer, so a page that moves on its own between two
+  steps can be looked at once before Guard learns its new address; the next step there asks. It still
+  asks when
   the tab is one of yours, when the page has moved to another site, when Guard does not know the
   address, if you blocked the site in Guard, if you chose a stricter setting, or if the product runs
   in a mode that skips its own question. On other sites a click or typed text asks once, and the card
