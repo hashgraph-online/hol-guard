@@ -20,11 +20,18 @@ impl Service {
         let permitted = match &request {
             #[cfg(feature = "agent_network_mls")]
             WorkspaceRequest::AdmitNetworkContext { .. }
+            | WorkspaceRequest::StartClusterThread { .. }
+            | WorkspaceRequest::GrantClusterProjects { .. }
+            | WorkspaceRequest::SaveClusterReply { .. }
+            | WorkspaceRequest::SaveClusterBrief { .. }
             | WorkspaceRequest::LaunchNetworkWork { .. }
             | WorkspaceRequest::ApproveNetworkContextSend { .. } => grant_write,
             // Drafting uses a previously authorized project and cannot launch.
             #[cfg(feature = "agent_network_mls")]
-            WorkspaceRequest::PrepareNetworkWork { .. } => access_write,
+            WorkspaceRequest::PrepareNetworkWork { .. }
+            | WorkspaceRequest::StopClusterThread { .. } => access_write,
+            #[cfg(feature = "agent_network_mls")]
+            WorkspaceRequest::ClusterThread { .. } | WorkspaceRequest::ClusterNotes { .. } => true,
             WorkspaceRequest::Grant { .. }
             | WorkspaceRequest::AuthorizeAgent { .. }
             | WorkspaceRequest::AdmitProposal { .. } => grant_write,

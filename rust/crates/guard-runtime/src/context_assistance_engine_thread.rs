@@ -1,0 +1,444 @@
+//! A discussion is a single ordered round on existing, individually paired connections.
+//! Membership is fixed by the dashboard grant. No agent can choose recipients.
+use super::*;
+use crate::agent_network_local::local_app_ids;
+use crate::context_assistance_agents::Input;
+use crate::encrypted_secret_store::EncryptedFileSecretStore;
+use std::time::Instant;
+
+#[cfg(unix)]
+#[path = "context_assistance_codex_round.rs"]
+mod codex;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Selection {
+    scope_id: String,
+    revision: Value,
+    note_id: String,
+    text: String,
+}
+
+struct Attachment {
+    source: String,
+    text: String,
+    saved: BTreeSet<String>,
+}
+
+pub(super) struct Conversation {
+    id: String,
+    device: String,
+    ids: Vec<String>,
+    participants: Vec<(String, String)>,
+    folders: Vec<PathBuf>,
+    apps: Vec<String>,
+    message: String,
+    attachment: Option<Attachment>,
+    replies: Vec<String>,
+    requested: bool,
+    #[cfg(unix)]
+    local: Option<codex::Turn>,
+}
+impl Conversation {
+    fn wake(&mut self, _home: &std::path::Path) {
+        #[cfg(unix)]
+        if self
+            .apps
+            .get(self.replies.len())
+            .is_some_and(|a| a == "codex")
+        {
+            if let Some(turn) = self.local.take() {
+                turn.start(_home.to_owned(), self.id.clone());
+            }
+        }
+    }
+    // Only a dashboard transcript survives restart. Never restore session
+    // identifiers, grants or a right to send from disk.
+    fn save(&self, home: &std::path::Path, network: &str) -> Result<(), RuntimeError> {
+        let record = json!({"network":network,"device":self.device,"ids":self.ids,"thread":self.dashboard_view()});
+        EncryptedFileSecretStore::new(home)
+            .set_secret(&record_key(network), &record.to_string())
+            .map_err(|_| RuntimeError::TransportFailed)
+    }
+    fn dashboard_view(&self) -> Value {
+        let mut view = self.view();
+        view["folders"] = json!(self.folders);
+        if self.requested {
+            view["requested"] = json!(true);
+        }
+        view
+    }
+    fn view(&self) -> Value {
+        let replies: Vec<_> = self
+            .apps
+            .iter()
+            .zip(&self.replies)
+            .map(|(app, text)| json!({"app":app,"text":text}))
+            .collect();
+        let note = self
+            .attachment
+            .as_ref()
+            .map(|a| json!({"from":a.source,"text":a.text}));
+        json!({"thread_id":self.id,"participants":self.apps,"message":self.message,"note":note,"replies":replies,"next":self.apps.get(replies.len())})
+    }
+}
+fn record_key(network: &str) -> String {
+    format!("cluster_round_v1_{:x}", Sha256::digest(network.as_bytes()))
+}
+
+fn latest_record(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
+    let mut store = EncryptedFileSecretStore::new(home);
+    let path = store.path_for(&record_key(network));
+    let Some(bytes) =
+        crate::policy_store::read_private_file(&path, 512 * 1024, "cluster_round", home)
+            .map_err(|_| RuntimeError::TransportFailed)?
+    else {
+        return Ok(Value::Null);
+    };
+    let raw = store
+        .open_authenticated_bytes(&bytes)
+        .ok_or(RuntimeError::TransportFailed)?;
+    let record: Value = serde_json::from_str(&raw).map_err(|_| RuntimeError::TransportFailed)?;
+    let apps = record["thread"]["participants"]
+        .as_array()
+        .ok_or(RuntimeError::ContextStale)?
+        .iter()
+        .map(Value::as_str)
+        .collect::<Option<Vec<_>>>()
+        .ok_or(RuntimeError::ContextStale)?;
+    let device = record["device"].as_str().ok_or(RuntimeError::ScopeDenied)?;
+    if record["network"] != network
+        || !local_app_ids(home, network, device, &apps)
+            .is_some_and(|ids| json!(ids) == record["ids"])
+    {
+        return Ok(Value::Null);
+    }
+    Ok(record)
+}
+
+fn previous(home: &std::path::Path, network: &str) -> Result<Value, RuntimeError> {
+    let mut record = latest_record(home, network)?;
+    if record.is_null() {
+        return Ok(Value::Null);
+    }
+    let mut thread = record["thread"].take();
+    thread["ended"] = json!(true);
+    Ok(thread)
+}
+
+fn valid(text: &str) -> bool {
+    !text.trim().is_empty() && text.len() <= 4096 && !text.contains('\0')
+}
+
+#[path = "context_assistance_thread_notes.rs"]
+mod notes;
+use notes::save_note;
+
+impl Engine {
+    fn check_thread(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+    ) -> Result<(), RuntimeError> {
+        let t = self.threads.get(network).ok_or(RuntimeError::ScopeDenied)?;
+        let apps: Vec<_> = t.apps.iter().map(String::as_str).collect();
+        if local_app_ids(&self.home, network, &t.device, &apps).as_ref() != Some(&t.ids) {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        for ((session, id), app) in t.participants.iter().zip(&t.apps).skip(t.replies.len()) {
+            let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
+            policy_current(&self.home, scope, runtime)?;
+            if scope.revoked
+                || &scope.app != app
+                || !scope.policy.features.agent_context
+                || !scope.graph.is_shared()
+                || !scope.graph.access().read
+                || !scope.graph.access().propose
+                || !self.agents.paired(session, id)
+            {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn turn_due(&self, session: &str) -> bool {
+        self.threads.values().any(|t| {
+            t.participants
+                .get(t.replies.len())
+                .is_some_and(|(s, _)| s == session)
+        })
+    }
+    pub(super) fn thread_for(&self, session: &str) -> Option<String> {
+        self.threads
+            .iter()
+            .find(|(_, t)| t.participants.iter().any(|(s, _)| s == session))
+            .map(|(n, _)| n.clone())
+    }
+    pub(super) fn start_thread(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: String,
+        device: String,
+        participants: Vec<(String, String)>,
+        message: String,
+        attachment: Option<Selection>,
+    ) -> Result<Value, RuntimeError> {
+        if !(2..=8).contains(&participants.len()) || !valid(&message) {
+            return Err(RuntimeError::RequestInvalid);
+        }
+        self.retire_threads(runtime);
+        let mut apps = Vec::new();
+        let mut folders = Vec::new();
+        for (session, id) in &participants {
+            let scope = self.scopes.get(id).ok_or(RuntimeError::ScopeDenied)?;
+            folders.push(scope.root.path().to_owned());
+            let app = &scope.app;
+            if apps.contains(app) || self.thread_for(session).is_some_and(|n| n != network) {
+                return Err(RuntimeError::ScopeDenied);
+            }
+            apps.push(app.clone());
+        }
+        let ids = local_app_ids(
+            &self.home,
+            &network,
+            &device,
+            &apps.iter().map(String::as_str).collect::<Vec<_>>(),
+        )
+        .ok_or(RuntimeError::ScopeDenied)?;
+        if self
+            .threads
+            .get(&network)
+            .is_some_and(|t| t.replies.len() < t.apps.len())
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let id = hex::encode(crate::encrypted_secret_store::random_bytes(32));
+        // The original proposal disappears at disconnect. Bind the preview
+        // to a single document in the current approved memory instead.
+        let attachment = if let Some(note) = attachment {
+            let pos = participants
+                .iter()
+                .position(|(_, scope)| scope == &note.scope_id)
+                .ok_or(RuntimeError::ScopeDenied)?;
+            let detail = self.cluster_notes(runtime, &note.scope_id)?;
+            if detail["revision"] != note.revision
+                || !detail["notes"].as_array().is_some_and(|docs| {
+                    docs.iter()
+                        .any(|doc| doc["id"] == note.note_id && doc["text"] == note.text)
+                })
+            {
+                return Err(RuntimeError::ContextStale);
+            }
+            let source = apps[pos].clone();
+            let copy = format!("Shared by {source}\n{}", note.text);
+            if !valid(&copy) {
+                return Err(RuntimeError::RequestInvalid);
+            }
+            Some(Attachment {
+                source: source.clone(),
+                text: note.text,
+                saved: BTreeSet::from([source]),
+            })
+        } else {
+            None
+        };
+        #[cfg(unix)]
+        let (participants, local) = {
+            let mut participants = participants;
+            let mut local = None;
+            for ((session, scope), app) in participants.iter_mut().zip(&apps) {
+                if session == "start:codex" && app == "codex" {
+                    let (id, turn) = codex::Turn::prepare(self, runtime, scope)?;
+                    *session = id.clone();
+                    local = Some((id, turn));
+                }
+            }
+            (participants, local)
+        };
+        #[cfg(unix)]
+        let cleanup = local.as_ref().map(|(id, _)| id.clone());
+        let old = self.threads.insert(
+            network.clone(),
+            Conversation {
+                id,
+                device,
+                ids,
+                participants,
+                folders,
+                apps,
+                message,
+                attachment,
+                replies: Vec::new(),
+                requested: false,
+                #[cfg(unix)]
+                local: local.map(|(_, turn)| turn),
+            },
+        );
+        let result = self.check_thread(runtime, &network).and_then(|()| {
+            let t = self
+                .threads
+                .get_mut(&network)
+                .ok_or(RuntimeError::ScopeDenied)?;
+            t.save(&self.home, &network)?;
+            t.wake(&self.home);
+            Ok(json!({"thread":t.dashboard_view()}))
+        });
+        if result.is_err() {
+            #[cfg(unix)]
+            if let Some(id) = cleanup {
+                let _ = self.revoke_agent(runtime, &id);
+            }
+            self.threads.remove(&network);
+            if let Some(t) = old {
+                self.threads.insert(network, t);
+            }
+        }
+        result
+    }
+    fn remove_thread(&mut self, _runtime: &mut VerifiedRuntime, network: &str) {
+        let Some(_thread) = self.threads.remove(network) else {
+            return;
+        };
+        // A deferred local turn has no running worker to close its session.
+        #[cfg(unix)]
+        if _thread.local.is_some() {
+            if let Some(i) = _thread.apps.iter().position(|app| app == "codex") {
+                let _ = self.revoke_agent(_runtime, &_thread.participants[i].0);
+            }
+        }
+    }
+    fn retire_threads(&mut self, runtime: &mut VerifiedRuntime) {
+        let closed: Vec<_> = self
+            .threads
+            .iter()
+            .filter(|(_, t)| {
+                t.replies.len() == t.apps.len()
+                    || t.participants
+                        .iter()
+                        .skip(t.replies.len())
+                        .any(|(s, id)| !self.agents.paired(s, id))
+            })
+            .map(|(network, _)| network.clone())
+            .collect();
+        for network in closed {
+            self.remove_thread(runtime, &network);
+        }
+    }
+    pub(super) fn stop_thread(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+        thread: &str,
+    ) -> Result<Value, RuntimeError> {
+        crate::agent_network_local::require_networks(&self.home)
+            .map_err(|_| RuntimeError::ScopeDenied)?;
+        let t = self
+            .threads
+            .get(network)
+            .ok_or(RuntimeError::ContextStale)?;
+        if t.id != thread || t.replies.len() == t.apps.len() {
+            return Err(RuntimeError::ContextStale);
+        }
+        self.remove_thread(runtime, network);
+        Ok(json!({"stopped":true}))
+    }
+    pub(super) fn thread_status(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+    ) -> Result<Value, RuntimeError> {
+        crate::agent_network_local::require_networks(&self.home)
+            .map_err(|_| RuntimeError::ScopeDenied)?;
+        if self.threads.get(network).is_some_and(|t| {
+            t.participants
+                .iter()
+                .skip(t.replies.len())
+                .any(|(s, id)| !self.agents.paired(s, id))
+        }) {
+            self.remove_thread(runtime, network);
+        }
+        if !self.threads.contains_key(network) {
+            return Ok(json!({"thread":previous(&self.home,network)?}));
+        }
+        self.check_thread(runtime, network)?;
+        Ok(json!({"thread":self.threads[network].dashboard_view()}))
+    }
+    pub(super) fn take_turn(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        session: &str,
+        input: Input,
+    ) -> Result<Value, RuntimeError> {
+        let network = self.thread_for(session).ok_or(RuntimeError::ScopeDenied)?;
+        self.check_thread(runtime, &network)?;
+        self.agents.require_live(session, Instant::now())?;
+        let t = self
+            .threads
+            .get_mut(&network)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        let pos = t
+            .participants
+            .iter()
+            .position(|(s, _)| s == session)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        let scope_id = &t.participants[pos].1;
+        if pos > t.replies.len() {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let scope = self
+            .scopes
+            .get_mut(scope_id)
+            .ok_or(RuntimeError::ScopeDenied)?;
+        policy_current(&self.home, scope, runtime)?;
+        if scope.revoked
+            || !scope.policy.features.agent_context
+            || !scope.graph.access().read
+            || !scope.graph.access().propose
+            || !self.agents.paired(session, scope_id)
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        // Only the exact note previewed in the dashboard grant can be saved.
+        // Neither the prompt nor replies are admitted as approved memory.
+        if let Some(note) = t
+            .attachment
+            .as_mut()
+            .filter(|n| !n.saved.contains(&t.apps[pos]))
+        {
+            let copy = format!("Shared by {}\n{}", note.source, note.text);
+            save_note(
+                scope,
+                runtime,
+                session,
+                Some(self.agents.expires(session)?),
+                &format!("cluster:{}", t.id),
+                &copy,
+            )?;
+            note.saved.insert(t.apps[pos].clone());
+        }
+        if let Input::ReplyClusterThread { arguments, .. } = input {
+            if arguments.thread_id != t.id || !valid(&arguments.text) || pos > t.replies.len() {
+                return Err(RuntimeError::RequestInvalid);
+            }
+            if pos == t.replies.len() {
+                let requested = t.requested;
+                t.requested = false;
+                t.replies.push(arguments.text);
+                if let Err(error) = t.save(&self.home, &network) {
+                    t.requested = requested;
+                    t.replies.pop();
+                    return Err(error);
+                }
+                t.wake(&self.home);
+            } else if t.replies[pos] != arguments.text {
+                return Err(RuntimeError::ScopeDenied);
+            }
+        }
+        if pos == t.replies.len() {
+            t.requested = true;
+        }
+        let mut view = t.view();
+        view["your_turn"] = json!(pos == t.replies.len());
+        Ok(view)
+    }
+}
