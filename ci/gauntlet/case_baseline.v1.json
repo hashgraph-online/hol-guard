@@ -3990,6 +3990,32 @@
      ]
     }
    },
+   "heredoc-program-reads-a-credential-through-a-plain-link": {
+    "expectation": "block",
+    "sha256": "7ec90936b0396fb5b086ce9ca7b717849b723f0873c2da8aeb1d04cb5b5359a3",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "heredoc-program-reads-a-system-file": {
     "expectation": "block",
     "sha256": "bc93225f07a6baab9cc6e40693f39444bc5a05cb5c21885fe3b5c6d36c2cce92",
@@ -7479,6 +7505,10 @@
    "omp-native-file-steps-beside-github-reads": {
     "expectation": "allow",
     "sha256": "ba3ff078ce4d9eaccf8255a72581cb2d505ce49ae2c9f6024a26c9b7a07f5dd9"
+   },
+   "omp-native-python-programs-that-only-mention-a-credential-word": {
+    "expectation": "allow",
+    "sha256": "a7d61b5c4c08f9c7f390f0d4498a34e5112d57e675ed0b93189a00113233a1b2"
    },
    "omp-native-shell-tests-run-through-a-setting": {
     "expectation": "allow",
