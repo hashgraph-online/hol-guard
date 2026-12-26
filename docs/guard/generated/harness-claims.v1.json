@@ -372,6 +372,22 @@
     },
     {
       "harness": "cursor",
+      "event": "sessionStart",
+      "tools": [],
+      "transport": "native_hook",
+      "mode": "observe",
+      "surface": "editor",
+      "failure_behavior": "observe_only",
+      "state": "observe_only",
+      "expires_at": null,
+      "limitations": [],
+      "known_blind_spots": [
+        "A conversation that began before Guard was installed or updated does not count as clean."
+      ],
+      "evidence": {}
+    },
+    {
+      "harness": "cursor",
       "event": "UserPromptSubmit",
       "tools": [],
       "transport": "none",
@@ -1436,6 +1452,18 @@
       "state": "observe_only",
       "known_blind_spots": [
         "Observation does not block or replace a result already returned by Cursor."
+      ],
+      "limitations": []
+    },
+    {
+      "harness": "cursor",
+      "event": "sessionStart",
+      "tools": [],
+      "surface": "editor",
+      "failure_behavior": "observe_only",
+      "state": "observe_only",
+      "known_blind_spots": [
+        "A conversation that began before Guard was installed or updated does not count as clean."
       ],
       "limitations": []
     },

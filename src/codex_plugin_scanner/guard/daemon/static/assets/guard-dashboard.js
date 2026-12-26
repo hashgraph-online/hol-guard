@@ -1,4 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-DZJLjVXS.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-D2FCM1KF.js","assets/chunks/connect-guard-cloud-button-hNfKwsxV.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-CO3dmh9K.js","assets/chunks/home-dashboard-DmkmW6Ww.js","assets/chunks/home-protection-module-DrvkYDF5.js","assets/chunks/supply-chain-protection-stats-BCkESwid.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DdqZ2cO1.js","assets/chunks/harness-version-label-CSP3QqfX.js","assets/chunks/settings-workspace-CW6bHF5n.js","assets/chunks/integrations-workspace-BmX95axF.js","assets/chunks/protection-workspace-states-CrTbvLKD.js","assets/chunks/selection-settings-p4UFiN07.js","assets/chunks/vault-workspace-BaqAig5f.js","assets/chunks/extensions-workspace-BflEWFvS.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/pin-driver-link-DjhIrIs5.js","assets/chunks/app-detail-workspace-DJzf4PQI.js","assets/chunks/harness-action-errors-Dv3YOyY_.js","assets/chunks/supply-chain-hub-workspace-D9kKkf8w.js","assets/chunks/policy-workspace-page-XROQaHWg.js","assets/chunks/about-workspace-CX181pQE.js","assets/about-workspace.css","assets/chunks/browser-connect-page-E3cbL6cJ.js","assets/chunks/protection-repair-page-CQ71Ij9n.js"])))=>i.map(i=>d[i]);
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/chunks/swarm-workspace-BXrV5RP4.js","assets/chunks/swarm-Ca_1fpkG.js","assets/chunks/swarm-handoff-BIqKreGh.js","assets/swarm.css","assets/chunks/api-Cg5mW65z.js","assets/chunks/network-workspace-A8p63hZj.js","assets/chunks/connect-guard-cloud-button-PE7wWFit.js","assets/chunks/app-catalog-QSejsdJy.js","assets/chunks/index-CO3dmh9K.js","assets/chunks/home-dashboard--V7C1LQ8.js","assets/chunks/home-protection-module-M0sceH48.js","assets/chunks/supply-chain-protection-stats-Cb3WAN1d.js","assets/chunks/workspace-model-BB4u2Iu2.js","assets/chunks/brand-hero-COty1p6U.js","assets/chunks/about-content-Dr9zFg1V.js","assets/chunks/fleet-workspace-DwYYmILv.js","assets/chunks/harness-version-label-BQd9Wm_X.js","assets/chunks/settings-workspace-B2-710AF.js","assets/chunks/integrations-workspace-DVyvF6QB.js","assets/chunks/protection-workspace-states-ChThfhpH.js","assets/chunks/selection-settings-D4Ol5wxp.js","assets/chunks/vault-workspace-BaqAig5f.js","assets/chunks/extensions-workspace-DjJdbpDU.js","assets/chunks/protection-copy-CHeruyEj.js","assets/chunks/pin-driver-link-DggIGJC1.js","assets/chunks/app-detail-workspace-VRw-iYEb.js","assets/chunks/harness-action-errors-PX1hzrUe.js","assets/chunks/supply-chain-hub-workspace-pxPknatJ.js","assets/chunks/policy-workspace-page-gNZquv1B.js","assets/chunks/about-workspace-lCZjEvdH.js","assets/about-workspace.css","assets/chunks/browser-connect-page-DtX5OTqC.js","assets/chunks/protection-repair-page-xye1ewpN.js"])))=>i.map(i=>d[i]);
 (function polyfill() {
   const relList = document.createElement("link").relList;
   if (relList && relList.supports && relList.supports("modulepreload")) return;
@@ -14800,6 +14800,9 @@ function HiMiniChatBubbleLeftEllipsis(props) {
 function HiMiniChartBar(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M15.5 2A1.5 1.5 0 0 0 14 3.5v13a1.5 1.5 0 0 0 1.5 1.5h1a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 16.5 2h-1ZM9.5 6A1.5 1.5 0 0 0 8 7.5v9A1.5 1.5 0 0 0 9.5 18h1a1.5 1.5 0 0 0 1.5-1.5v-9A1.5 1.5 0 0 0 10.5 6h-1ZM3.5 10A1.5 1.5 0 0 0 2 11.5v5A1.5 1.5 0 0 0 3.5 18h1A1.5 1.5 0 0 0 6 16.5v-5A1.5 1.5 0 0 0 4.5 10h-1Z" }, "child": [] }] })(props);
 }
+function HiMiniCalendarDays(props) {
+  return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "d": "M5.25 12a.75.75 0 0 1 .75-.75h.01a.75.75 0 0 1 .75.75v.01a.75.75 0 0 1-.75.75H6a.75.75 0 0 1-.75-.75V12ZM6 13.25a.75.75 0 0 0-.75.75v.01c0 .414.336.75.75.75h.01a.75.75 0 0 0 .75-.75V14a.75.75 0 0 0-.75-.75H6ZM7.25 12a.75.75 0 0 1 .75-.75h.01a.75.75 0 0 1 .75.75v.01a.75.75 0 0 1-.75.75H8a.75.75 0 0 1-.75-.75V12ZM8 13.25a.75.75 0 0 0-.75.75v.01c0 .414.336.75.75.75h.01a.75.75 0 0 0 .75-.75V14a.75.75 0 0 0-.75-.75H8ZM9.25 10a.75.75 0 0 1 .75-.75h.01a.75.75 0 0 1 .75.75v.01a.75.75 0 0 1-.75.75H10a.75.75 0 0 1-.75-.75V10ZM10 11.25a.75.75 0 0 0-.75.75v.01c0 .414.336.75.75.75h.01a.75.75 0 0 0 .75-.75V12a.75.75 0 0 0-.75-.75H10ZM9.25 14a.75.75 0 0 1 .75-.75h.01a.75.75 0 0 1 .75.75v.01a.75.75 0 0 1-.75.75H10a.75.75 0 0 1-.75-.75V14ZM12 9.25a.75.75 0 0 0-.75.75v.01c0 .414.336.75.75.75h.01a.75.75 0 0 0 .75-.75V10a.75.75 0 0 0-.75-.75H12ZM11.25 12a.75.75 0 0 1 .75-.75h.01a.75.75 0 0 1 .75.75v.01a.75.75 0 0 1-.75.75H12a.75.75 0 0 1-.75-.75V12ZM12 13.25a.75.75 0 0 0-.75.75v.01c0 .414.336.75.75.75h.01a.75.75 0 0 0 .75-.75V14a.75.75 0 0 0-.75-.75H12ZM13.25 10a.75.75 0 0 1 .75-.75h.01a.75.75 0 0 1 .75.75v.01a.75.75 0 0 1-.75.75H14a.75.75 0 0 1-.75-.75V10ZM14 11.25a.75.75 0 0 0-.75.75v.01c0 .414.336.75.75.75h.01a.75.75 0 0 0 .75-.75V12a.75.75 0 0 0-.75-.75H14Z" }, "child": [] }, { "tag": "path", "attr": { "fillRule": "evenodd", "d": "M5.75 2a.75.75 0 0 1 .75.75V4h7V2.75a.75.75 0 0 1 1.5 0V4h.25A2.75 2.75 0 0 1 18 6.75v8.5A2.75 2.75 0 0 1 15.25 18H4.75A2.75 2.75 0 0 1 2 15.25v-8.5A2.75 2.75 0 0 1 4.75 4H5V2.75A.75.75 0 0 1 5.75 2Zm-1 5.5c-.69 0-1.25.56-1.25 1.25v6.5c0 .69.56 1.25 1.25 1.25h10.5c.69 0 1.25-.56 1.25-1.25v-6.5c0-.69-.56-1.25-1.25-1.25H4.75Z", "clipRule": "evenodd" }, "child": [] }] })(props);
+}
 function HiMiniBugAnt(props) {
   return GenIcon({ "attr": { "viewBox": "0 0 20 20", "fill": "currentColor", "aria-hidden": "true" }, "child": [{ "tag": "path", "attr": { "fillRule": "evenodd", "d": "M6.56 1.14a.75.75 0 0 1 .177 1.045 3.989 3.989 0 0 0-.464.86c.185.17.382.329.59.473A3.993 3.993 0 0 1 10 2c1.272 0 2.405.594 3.137 1.518.208-.144.405-.302.59-.473a3.989 3.989 0 0 0-.464-.86.75.75 0 0 1 1.222-.869c.369.519.65 1.105.822 1.736a.75.75 0 0 1-.174.707 7.03 7.03 0 0 1-1.299 1.098A4 4 0 0 1 14 6c0 .52-.301.963-.723 1.187a6.961 6.961 0 0 1-1.158.486c.13.208.231.436.296.679 1.413-.174 2.779-.5 4.081-.96a19.655 19.655 0 0 0-.09-2.319.75.75 0 1 1 1.493-.146 21.239 21.239 0 0 1 .08 3.028.75.75 0 0 1-.482.667 20.873 20.873 0 0 1-5.153 1.249 2.521 2.521 0 0 1-.107.247 20.945 20.945 0 0 1 5.252 1.257.75.75 0 0 1 .482.74 20.945 20.945 0 0 1-.908 5.107.75.75 0 0 1-1.433-.444c.415-1.34.69-2.743.806-4.191-.495-.173-1-.327-1.512-.46.05.284.076.575.076.873 0 1.814-.517 3.312-1.426 4.37A4.639 4.639 0 0 1 10 19a4.639 4.639 0 0 1-3.574-1.63C5.516 16.311 5 14.813 5 13c0-.298.026-.59.076-.873-.513.133-1.017.287-1.512.46.116 1.448.39 2.85.806 4.191a.75.75 0 1 1-1.433.444 20.94 20.94 0 0 1-.908-5.107.75.75 0 0 1 .482-.74 20.838 20.838 0 0 1 5.252-1.257 2.493 2.493 0 0 1-.107-.247 20.874 20.874 0 0 1-5.153-1.249.75.75 0 0 1-.482-.667 21.342 21.342 0 0 1 .08-3.028.75.75 0 1 1 1.493.146 19.745 19.745 0 0 0-.09 2.319c1.302.46 2.668.786 4.08.96.066-.243.166-.471.297-.679a6.962 6.962 0 0 1-1.158-.486A1.348 1.348 0 0 1 6 6a4 4 0 0 1 .166-1.143 7.032 7.032 0 0 1-1.3-1.098.75.75 0 0 1-.173-.707 5.48 5.48 0 0 1 .822-1.736.75.75 0 0 1 1.046-.177Z", "clipRule": "evenodd" }, "child": [] }] })(props);
 }
@@ -16814,6 +16817,7 @@ function browserVerbLabel(verb) {
     upload: "Upload ordinary files",
     tab_control: "Manage tabs"
   };
+  if (verb.startsWith("page-tool-")) return "Use this page's tool";
   return labels[verb] ?? verb.replaceAll("_", " ");
 }
 function temporaryMcpDurationLabel(duration) {
@@ -16920,6 +16924,10 @@ function parseCallFacts(detail) {
       } : {},
       ...typeof sites === "number" && Number.isSafeInteger(sites) && sites >= 0 ? { sites } : {}
     };
+  }
+  const pageTool = recordOf(facts.page_tool);
+  if (pageTool !== null) {
+    parsed.page_tool = typeof pageTool.name === "string" && pageTool.name !== "" ? { name: pageTool.name } : {};
   }
   return Object.keys(parsed).length === 0 ? {} : { facts: parsed };
 }
@@ -23606,7 +23614,7 @@ async function fetchBrowserProtectionApi(input, init) {
     }
     return fetchWithGuardAuth(input, init);
   }
-  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|holds(?:\/wrong)?|weekly-note|secrets(?:\/remove)?|signed-in(?:\/forget)?|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -41012,9 +41020,18 @@ function SignInFileRow({ facts }) {
     saved.file?.strict === "outside_workspace" && /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1.5", children: /* @__PURE__ */ jsxRuntimeExports.jsx(Flag, { tone: "attention", children: "Outside the workspace" }) })
   ] }) });
 }
+function PageToolRow({ facts }) {
+  const tool = facts.page_tool;
+  if (tool === void 0) return null;
+  return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { "data-browser-page-tool": true, children: /* @__PURE__ */ jsxRuntimeExports.jsxs(CardRow, { icon: HiMiniPuzzlePiece, label: "This page's own tool", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "break-all text-brand-dark", children: tool.name === void 0 ? "The call gives no name Guard can show" : escapeBidi(tool.name) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "mt-1 text-brand-dark/80", children: "The page wrote this tool and its name. If the page calls it read only, that is the page's claim. Guard can't check it." })
+  ] }) });
+}
 function BrowserCallFactsRows({ facts }) {
   if (facts === void 0) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsx(PageToolRow, { facts }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(SignInFileRow, { facts }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(PermissionRow, { facts }),
     /* @__PURE__ */ jsxRuntimeExports.jsx(ScriptRow, { facts })
@@ -49029,7 +49046,7 @@ function WatchProtectionBanner(props) {
 }
 const McpPolicyRequestPanel = lazyWorkspace(
   "mcp-policy-request-panel",
-  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-CUjmWJha.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
+  () => __vitePreload(() => import("./chunks/mcp-policy-request-panel-ENOLLLIt.js"), true ? [] : void 0).then((m) => ({ default: m.McpPolicyRequestPanel }))
 );
 function InboxWatchBanner(props) {
   const { snapshot, onRestored } = props;
@@ -50018,41 +50035,41 @@ function NetworkUnavailable({ alphaEligible, joining, onNavigate }) {
   );
 }
 const HOME_QUEUE_PREVIEW_LIMIT = 50;
-const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-DZJLjVXS.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
-const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-D2FCM1KF.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
-const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard-DmkmW6Ww.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
-const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DdqZ2cO1.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
-const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-CW6bHF5n.js"), true ? __vite__mapDeps([17,7,8,18,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
+const SwarmWorkspace = lazyWorkspace("swarm-workspace", () => __vitePreload(() => import("./chunks/swarm-workspace-BXrV5RP4.js"), true ? __vite__mapDeps([0,1,2,3,4]) : void 0).then((m) => ({ default: m.SwarmWorkspace })));
+const NetworkWorkspace = lazyWorkspace("network-workspace", () => __vitePreload(() => import("./chunks/network-workspace-A8p63hZj.js"), true ? __vite__mapDeps([5,6,7,8,4]) : void 0).then((m) => ({ default: m.NetworkWorkspace })));
+const HomeWorkspace = lazyWorkspace("home-dashboard", () => __vitePreload(() => import("./chunks/home-dashboard--V7C1LQ8.js"), true ? __vite__mapDeps([9,10,11,12,13,14,7]) : void 0).then((m) => ({ default: m.HomeWorkspace })));
+const FleetWorkspace = lazyWorkspace("fleet-workspace", () => __vitePreload(() => import("./chunks/fleet-workspace-DwYYmILv.js"), true ? __vite__mapDeps([15,16,6,7]) : void 0).then((m) => ({ default: m.FleetWorkspace })));
+const SettingsWorkspace = lazyWorkspace("settings-workspace", () => __vitePreload(() => import("./chunks/settings-workspace-B2-710AF.js"), true ? __vite__mapDeps([17,7,8,18,19,6,20,12,2]) : void 0).then((m) => ({ default: m.SettingsWorkspace })));
 const VaultWorkspace = lazyWorkspace("vault-workspace", () => __vitePreload(() => import("./chunks/vault-workspace-BaqAig5f.js"), true ? __vite__mapDeps([21,13]) : void 0).then((m) => ({ default: m.VaultWorkspace })));
 const ExtensionsWorkspace = lazyWorkspace(
   "extensions-workspace",
-  () => __vitePreload(() => import("./chunks/extensions-workspace-BflEWFvS.js"), true ? __vite__mapDeps([22,19,23,18,13,24]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
+  () => __vitePreload(() => import("./chunks/extensions-workspace-DjJdbpDU.js"), true ? __vite__mapDeps([22,19,23,18,13,24]) : void 0).then((module) => ({ default: module.ExtensionsWorkspace }))
 );
-const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-DJzf4PQI.js"), true ? __vite__mapDeps([25,26,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
+const AppDetailWorkspace = lazyWorkspace("app-detail-workspace", () => __vitePreload(() => import("./chunks/app-detail-workspace-VRw-iYEb.js"), true ? __vite__mapDeps([25,26,16]) : void 0).then((m) => ({ default: m.AppDetailWorkspace })));
 const HelpModal = lazyWorkspace("help-modal", () => __vitePreload(() => import("./chunks/help-modal-DXDDmSqy.js"), true ? [] : void 0).then((m) => ({ default: m.HelpModal })));
 const SupplyChainHubWorkspace = lazyWorkspace(
   "supply-chain-hub-workspace",
-  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-D9kKkf8w.js").then((n) => n.d), true ? __vite__mapDeps([27,26]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
+  () => __vitePreload(() => import("./chunks/supply-chain-hub-workspace-pxPknatJ.js").then((n) => n.d), true ? __vite__mapDeps([27,26]) : void 0).then((m) => ({ default: m.SupplyChainHubWorkspace }))
 );
 const PolicyWorkspacePage = lazyWorkspace(
   "policy-workspace-page",
-  () => __vitePreload(() => import("./chunks/policy-workspace-page-XROQaHWg.js"), true ? __vite__mapDeps([28,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
+  () => __vitePreload(() => import("./chunks/policy-workspace-page-gNZquv1B.js"), true ? __vite__mapDeps([28,6]) : void 0).then((m) => ({ default: m.PolicyWorkspacePage }))
 );
 const AboutWorkspace = lazyWorkspace(
   "about-workspace",
-  () => __vitePreload(() => import("./chunks/about-workspace-CX181pQE.js"), true ? __vite__mapDeps([29,13,14,30]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
+  () => __vitePreload(() => import("./chunks/about-workspace-lCZjEvdH.js"), true ? __vite__mapDeps([29,13,14,30]) : void 0).then((m) => ({ default: m.AboutWorkspace }))
 );
 const ReleasesWorkspace = lazyWorkspace(
   "releases-workspace",
-  () => __vitePreload(() => import("./chunks/releases-workspace-CyXTTh3B.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
+  () => __vitePreload(() => import("./chunks/releases-workspace-DWu5mB6a.js"), true ? [] : void 0).then((m) => ({ default: m.ReleasesWorkspace }))
 );
 const BrowserConnectPage = lazyWorkspace(
   "browser-connect-page",
-  () => __vitePreload(() => import("./chunks/browser-connect-page-E3cbL6cJ.js"), true ? __vite__mapDeps([31,24]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
+  () => __vitePreload(() => import("./chunks/browser-connect-page-DtX5OTqC.js"), true ? __vite__mapDeps([31,24]) : void 0).then((m) => ({ default: m.BrowserConnectPage }))
 );
 const ProtectionRepairPage = lazyWorkspace(
   "protection-repair-page",
-  () => __vitePreload(() => import("./chunks/protection-repair-page-CQ71Ij9n.js"), true ? __vite__mapDeps([32,23,19]) : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
+  () => __vitePreload(() => import("./chunks/protection-repair-page-xye1ewpN.js"), true ? __vite__mapDeps([32,23,19]) : void 0).then((m) => ({ default: m.ProtectionRepairPage }))
 );
 function LazyFallback() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex min-h-[200px] items-center justify-center", children: /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "guard-skeleton h-8 w-48" }) });
@@ -51462,7 +51479,7 @@ export {
   shelfCells as ey,
   advertiseUrl as ez,
   fetchContextAssistance as f,
-  readString$1 as f$,
+  isSupplyChainAuditEvidence as f$,
   guardIsUnreachable as f0,
   acknowledgeDegradedExtensionControlAuthority as f1,
   recoverExtensionControlAuthority as f2,
@@ -51471,129 +51488,130 @@ export {
   HiMiniCog6Tooth as f5,
   fetchBrowserProtectionApi as f6,
   HiMiniUserCircle as f7,
-  HiMiniShieldExclamation as f8,
-  useCopyFeedbackTimeout as f9,
-  fetchProviderDetail as fA,
-  fetchProviderList as fB,
-  HiMiniCheckBadge as fC,
-  runHarnessAction as fD,
-  GuardHarnessActionError as fE,
-  HiMiniRocketLaunch as fF,
-  fetchGuardApi as fG,
-  formatHarnessCommand as fH,
-  appModes as fI,
-  fetchApprovalPage as fJ,
-  fetchPolicy as fK,
-  appSetupTarget as fL,
-  guardActionPresentation as fM,
-  DEFAULT_FILTER_STATE as fN,
-  filterEvidence as fO,
-  sortEvidence as fP,
-  computeMetrics as fQ,
-  CommandActivityWorkspace as fR,
-  EvidenceFilterBar as fS,
-  EvidenceInsightStrip as fT,
-  EvidenceActionList as fU,
-  EvidenceActionDetail as fV,
-  policyIdentityKey as fW,
-  clearLabelForScope as fX,
-  HiMiniChartBar as fY,
-  isSupplyChainAuditIncomplete as fZ,
-  isSupplyChainAuditEvidence as f_,
-  HiMiniLink as fa,
-  HiMiniSignal as fb,
-  HiMiniStop as fc,
-  runsAtText as fd,
-  HiMiniPause as fe,
-  HiMiniPlay as ff,
-  LoggedActionPanel as fg,
-  fetchBrowserDriverFloats as fh,
-  fetchBrowserDriverRestarts as fi,
-  fetchBrowserDriverUpdates as fj,
-  HiMiniArrowUpCircle as fk,
-  browserConnectPath as fl,
-  CONNECT_HARNESSES as fm,
-  HiMiniWindow as fn,
-  loadCurrentDashboardBuild as fo,
-  isProviderId as fp,
-  DASHBOARD_LOCATION_EVENT as fq,
-  parseDiscoveryProjection as fr,
-  joinDiscoveryPlacements as fs,
-  ProviderIntegrationApiError as ft,
-  safeHttpsUrl as fu,
-  previewProviderConnect as fv,
-  connectProvider as fw,
-  undoProviderQuiet as fx,
-  sponsoredProviderIds as fy,
-  joinProviderPlacements as fz,
+  HiMiniCalendarDays as f8,
+  HiMiniShieldExclamation as f9,
+  joinProviderPlacements as fA,
+  fetchProviderDetail as fB,
+  fetchProviderList as fC,
+  HiMiniCheckBadge as fD,
+  runHarnessAction as fE,
+  GuardHarnessActionError as fF,
+  HiMiniRocketLaunch as fG,
+  fetchGuardApi as fH,
+  formatHarnessCommand as fI,
+  appModes as fJ,
+  fetchApprovalPage as fK,
+  fetchPolicy as fL,
+  appSetupTarget as fM,
+  guardActionPresentation as fN,
+  DEFAULT_FILTER_STATE as fO,
+  filterEvidence as fP,
+  sortEvidence as fQ,
+  computeMetrics as fR,
+  CommandActivityWorkspace as fS,
+  EvidenceFilterBar as fT,
+  EvidenceInsightStrip as fU,
+  EvidenceActionList as fV,
+  EvidenceActionDetail as fW,
+  policyIdentityKey as fX,
+  clearLabelForScope as fY,
+  HiMiniChartBar as fZ,
+  isSupplyChainAuditIncomplete as f_,
+  useCopyFeedbackTimeout as fa,
+  HiMiniLink as fb,
+  HiMiniSignal as fc,
+  HiMiniStop as fd,
+  runsAtText as fe,
+  HiMiniPause as ff,
+  HiMiniPlay as fg,
+  LoggedActionPanel as fh,
+  fetchBrowserDriverFloats as fi,
+  fetchBrowserDriverRestarts as fj,
+  fetchBrowserDriverUpdates as fk,
+  HiMiniArrowUpCircle as fl,
+  browserConnectPath as fm,
+  CONNECT_HARNESSES as fn,
+  HiMiniWindow as fo,
+  loadCurrentDashboardBuild as fp,
+  isProviderId as fq,
+  DASHBOARD_LOCATION_EVENT as fr,
+  parseDiscoveryProjection as fs,
+  joinDiscoveryPlacements as ft,
+  ProviderIntegrationApiError as fu,
+  safeHttpsUrl as fv,
+  previewProviderConnect as fw,
+  connectProvider as fx,
+  undoProviderQuiet as fy,
+  sponsoredProviderIds as fz,
   HiMiniMagnifyingGlass as g,
-  runAuditRemediation as g$,
-  IconActionButton as g0,
-  HiMiniBugAnt as g1,
-  ActivationSummary as g2,
-  ActionResultPanel as g3,
-  fetchSupplyChainBundle as g4,
-  closeOnEscape as g5,
-  ConnectFlowCard as g6,
-  ApprovalProofInline as g7,
-  HiMiniCloudArrowDown as g8,
-  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as g9,
-  HiMiniInbox as gA,
-  HiMiniQueueList as gB,
-  startNetworkConsent as gC,
-  Surface as gD,
-  HiMiniEllipsisHorizontal as gE,
-  HiMiniMinus as gF,
-  HiMiniWrench as gG,
-  HiMiniArrowLongRight as gH,
-  fetchReleaseFeedApi as gI,
-  previewBrowserConnect as gJ,
-  confirmBrowserConnect as gK,
-  BrowserConnectError as gL,
-  dashboardSessionScope as gM,
-  readGuardToken as gN,
-  withDeadline as gO,
-  retryDelaySeconds as gP,
-  retryStatus as gQ,
-  fetchMcpPolicyRequest as gR,
-  resolveMcpPolicyRequest as gS,
-  HiMiniDocumentPlus as gT,
-  HiMiniArrowUpRight as gU,
-  revokeContextAgentSession as gV,
-  authorizeContextAgentSession as gW,
-  HiMiniArrowUturnLeft as gX,
-  parseContextAssistanceStatus as gY,
-  HiMiniChevronLeft as gZ,
-  HiMiniArrowDown as g_,
-  fetchPackageFirewallStatus as ga,
-  runPackageAudit as gb,
-  resolveSupplyChainAuditFailure as gc,
-  runPackageSync as gd,
-  GuardOperationTimeoutError as ge,
-  startPackageFirewallConnect as gf,
-  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as gg,
-  repairSupplyChainProtection as gh,
-  runPackageFirewallAction as gi,
-  parseInterceptProofSnapshot as gj,
-  activatePackageFirewallRuntime as gk,
-  EntitlementNotice as gl,
-  chooseSupplyChainAuditFolder as gm,
-  fetchReceipts as gn,
-  scopeLabel as go,
-  HiMiniCloudArrowUp as gp,
-  HiMiniCodeBracket as gq,
-  HiMiniUsers as gr,
-  HiMiniIdentification as gs,
-  policyActionLabel as gt,
-  createCloudExceptionRequest as gu,
-  HiMiniPuzzlePiece as gv,
-  fetchCloudExceptions as gw,
-  fetchCloudExceptionRequests as gx,
-  PaginationControls as gy,
-  PolicyStatField as gz,
+  HiMiniArrowDown as g$,
+  readString$1 as g0,
+  IconActionButton as g1,
+  HiMiniBugAnt as g2,
+  ActivationSummary as g3,
+  ActionResultPanel as g4,
+  fetchSupplyChainBundle as g5,
+  closeOnEscape as g6,
+  ConnectFlowCard as g7,
+  ApprovalProofInline as g8,
+  HiMiniCloudArrowDown as g9,
+  PolicyStatField as gA,
+  HiMiniInbox as gB,
+  HiMiniQueueList as gC,
+  startNetworkConsent as gD,
+  Surface as gE,
+  HiMiniEllipsisHorizontal as gF,
+  HiMiniMinus as gG,
+  HiMiniWrench as gH,
+  HiMiniArrowLongRight as gI,
+  fetchReleaseFeedApi as gJ,
+  previewBrowserConnect as gK,
+  confirmBrowserConnect as gL,
+  BrowserConnectError as gM,
+  dashboardSessionScope as gN,
+  readGuardToken as gO,
+  withDeadline as gP,
+  retryDelaySeconds as gQ,
+  retryStatus as gR,
+  fetchMcpPolicyRequest as gS,
+  resolveMcpPolicyRequest as gT,
+  HiMiniDocumentPlus as gU,
+  HiMiniArrowUpRight as gV,
+  revokeContextAgentSession as gW,
+  authorizeContextAgentSession as gX,
+  HiMiniArrowUturnLeft as gY,
+  parseContextAssistanceStatus as gZ,
+  HiMiniChevronLeft as g_,
+  SUPPLY_CHAIN_SYNC_TIMEOUT_MS as ga,
+  fetchPackageFirewallStatus as gb,
+  runPackageAudit as gc,
+  resolveSupplyChainAuditFailure as gd,
+  runPackageSync as ge,
+  GuardOperationTimeoutError as gf,
+  startPackageFirewallConnect as gg,
+  PACKAGE_FIREWALL_CONNECT_POPUP_BLOCKED_MESSAGE as gh,
+  repairSupplyChainProtection as gi,
+  runPackageFirewallAction as gj,
+  parseInterceptProofSnapshot as gk,
+  activatePackageFirewallRuntime as gl,
+  EntitlementNotice as gm,
+  chooseSupplyChainAuditFolder as gn,
+  fetchReceipts as go,
+  scopeLabel as gp,
+  HiMiniCloudArrowUp as gq,
+  HiMiniCodeBracket as gr,
+  HiMiniUsers as gs,
+  HiMiniIdentification as gt,
+  policyActionLabel as gu,
+  createCloudExceptionRequest as gv,
+  HiMiniPuzzlePiece as gw,
+  fetchCloudExceptions as gx,
+  fetchCloudExceptionRequests as gy,
+  PaginationControls as gz,
   HiMiniListBullet as h,
-  isBlockedGuardAction as h0,
-  isSupplyChainScannerEvidence as h1,
+  runAuditRemediation as h0,
+  isBlockedGuardAction as h1,
+  isSupplyChainScannerEvidence as h2,
   HiMiniArrowPath as i,
   jsxRuntimeExports as j,
   loadWorkspaceModule as k,

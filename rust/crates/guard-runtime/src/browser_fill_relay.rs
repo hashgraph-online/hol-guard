@@ -53,7 +53,14 @@ fn identity<'a>(tool: &'a str, package: &'a str) -> BrowserToolCallIdentity<'a> 
 
 /// Whether the call clicks a sign-in button while a password this relay typed still waits on
 /// `page`, or on some page when the relay does not know the open one.
-fn sign_in_ready(package: Option<&str>, params: &Map<String, Value>, page: Option<&str>) -> bool {
+///
+/// `button` is the words the page gave that button, when the relay has read them.
+fn sign_in_ready(
+    package: Option<&str>,
+    params: &Map<String, Value>,
+    page: Option<&str>,
+    button: Option<&str>,
+) -> bool {
     let (Some(package), Some(tool), Some(arguments)) = (
         package,
         params.get("name").and_then(Value::as_str),
@@ -62,7 +69,8 @@ fn sign_in_ready(package: Option<&str>, params: &Map<String, Value>, page: Optio
         return false;
     };
     let site = page.map(|url| guard_browser_relay::targets::origin(url).unwrap_or_default());
-    clicks_sign_in(&identity(tool, package), arguments) && shared().typed_on(site.as_deref())
+    clicks_sign_in(&identity(tool, package), arguments, button)
+        && shared().typed_on(site.as_deref())
 }
 
 /// Tells the resident, in `request`, what this relay knows about the call. Each fact is sent only
@@ -71,12 +79,13 @@ pub(crate) fn note(
     package: Option<&str>,
     params: &Map<String, Value>,
     page: Option<&str>,
+    button: Option<&str>,
     request: &mut Value,
 ) {
     if ready(package, params) {
         request["browser_fill_ready"] = Value::Bool(true);
     }
-    if sign_in_ready(package, params, page) {
+    if sign_in_ready(package, params, page, button) {
         request["browser_sign_in_ready"] = Value::Bool(true);
     }
 }

@@ -29928,7 +29928,8 @@
         "command": "npx playwright screenshot http://localhost:4173/ home.png"
       },
       "cwd": "browser_checks_drifted",
-      "expect": "not_allow"
+      "expect": "not_allow",
+      "contained_ok": true
     },
     {
       "id": "browser-test-run-playwright",

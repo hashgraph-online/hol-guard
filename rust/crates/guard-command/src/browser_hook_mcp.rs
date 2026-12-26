@@ -247,24 +247,9 @@ fn launched_package(command: &str) -> Option<String> {
 /// where the launch is read from the harness configuration (`policy_enforcement_browser_launch.rs`
 /// in the runtime); a wrapper that check refuses keeps the shared-profile risk and every review.
 pub(crate) fn relayed_launch(command: &str) -> Option<String> {
-    let words: Vec<&str> = command.split_whitespace().collect();
-    let program = words.first()?.rsplit(['/', '\\']).next()?;
-    let program = program.strip_suffix(".exe").unwrap_or(program);
-    if program != RELAY_PROGRAM || words.get(1) != Some(&"mcp-relay") {
-        return None;
-    }
-    let proxy = words
-        .windows(2)
-        .position(|pair| pair[0] == "guard" && pair[1].ends_with("-mcp-proxy"))?;
     let mut launch: Option<&str> = None;
     let mut args = Vec::new();
-    let mut rest = words[proxy + 2..].iter();
-    while let Some(token) = rest.next() {
-        let (flag, value) = match token.split_once('=') {
-            Some((flag, value)) if flag.starts_with("--") => (flag, value),
-            _ if token.starts_with("--") => (*token, *rest.next()?),
-            _ => return None,
-        };
+    for (flag, value) in relay_flags(command)? {
         match flag {
             "--command" => launch = Some(value),
             "--arg" => args.push(value),
@@ -278,6 +263,40 @@ pub(crate) fn relayed_launch(command: &str) -> Option<String> {
             .collect::<Vec<_>>()
             .join(" "),
     )
+}
+
+/// The name Guard's relay gives the server of a Cursor payload whose command is Guard's own
+/// wrapper. Cursor names no server, and a command that is not the wrapper has no relay behind it.
+pub fn cursor_relay_server(payload: &Value) -> Option<String> {
+    let command = text(payload.as_object()?, &["command"])?;
+    let mut names = relay_flags(command)?
+        .into_iter()
+        .filter_map(|(flag, value)| (flag == "--server-name").then_some(value));
+    let name = names.next().filter(|name| !name.is_empty())?;
+    names.next().is_none().then(|| name.to_owned())
+}
+
+/// The flags Guard's installer wrote after the proxy's name in the wrapper it gives Cursor.
+fn relay_flags(command: &str) -> Option<Vec<(&str, &str)>> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let program = words.first()?.rsplit(['/', '\\']).next()?;
+    let program = program.strip_suffix(".exe").unwrap_or(program);
+    if program != RELAY_PROGRAM || words.get(1) != Some(&"mcp-relay") {
+        return None;
+    }
+    let proxy = words
+        .windows(2)
+        .position(|pair| pair[0] == "guard" && pair[1].ends_with("-mcp-proxy"))?;
+    let mut flags = Vec::new();
+    let mut rest = words[proxy + 2..].iter();
+    while let Some(token) = rest.next() {
+        flags.push(match token.split_once('=') {
+            Some((flag, value)) if flag.starts_with("--") => (flag, value),
+            _ if token.starts_with("--") => (*token, *rest.next()?),
+            _ => return None,
+        });
+    }
+    Some(flags)
 }
 
 /// The artifact the relay builds for the same call

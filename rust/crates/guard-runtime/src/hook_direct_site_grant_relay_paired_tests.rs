@@ -212,3 +212,49 @@ fn a_task_for_the_tools_own_agent_is_left_to_the_paired_relay() {
     let script = json!({"intent": "browser.privileged", "verb": "evaluate"});
     assert!(!pageless_task(&script, &risks(&["browser_privileged"])));
 }
+
+/// SBP-T056: the hook sees the session begin and what the agent reads, the relay sees the click.
+/// Only the stored pair of the two names joins them.
+#[test]
+fn a_session_the_hook_saw_begin_is_clean_for_the_relay_paired_with_it_until_it_ends() {
+    const CHAT: &str = "relay-paired-clean-session";
+    const RELAY: &str = "relay-paired-clean-relay";
+    let lane = Lane::new("relay-paired-clean");
+    let may_click = || {
+        crate::browser_leak::relay::Relayed::new(
+            &lane.home,
+            Some(RELAY),
+            "playwright",
+            "browser_click",
+            &json!({"element": "Menu", "target": "e4"}),
+            Some("https://docs.example.test/guide"),
+        )
+        .expect("a browser call")
+        .in_a_clean_session()
+    };
+    let start = json!({"session_id": CHAT, "source": "startup"});
+    let start = start.as_object().unwrap();
+    crate::browser_leak::clean::on_lifecycle_event(HARNESS, "SessionStart", start);
+    // The relay's session exists and knows nothing of a start: nothing joins the two yet.
+    let relay = crate::browser_grant_scope::session_ref_digest(Some(RELAY)).unwrap();
+    crate::browser_leak::with_session(&relay, |_| ());
+    assert!(!may_click());
+
+    let input = json!({"url": "https://docs.example.test/guide"});
+    let mut navigate = lane.make("browser_navigate", input.clone());
+    let chat = json!(CHAT);
+    navigate.payload.insert("session_id".to_owned(), chat);
+    let payload = &navigate.payload;
+    hand_over_allowed(HARNESS, payload, &lane.home, lane.launch(), ALLOWED);
+    let server = hook_server_identity_hash(HARNESS, "playwright");
+    let arguments = input.as_object().unwrap();
+    let digest = call_digest(HARNESS, &server, "browser_navigate", arguments).unwrap();
+    pair_allowed(Path::new(&lane.home), &digest, RELAY, &server);
+    assert!(may_click());
+
+    // What the hook learns afterwards ends it for the relay as well.
+    let hook = json!({ "session_id": CHAT });
+    let hook = crate::browser_leak::hook::session_key(HARNESS, &hook).unwrap();
+    crate::browser_leak::with_session(&hook, crate::browser_leak::clean::end_of);
+    assert!(!may_click());
+}

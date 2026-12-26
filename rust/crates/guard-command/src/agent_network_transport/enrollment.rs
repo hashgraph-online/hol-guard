@@ -161,7 +161,15 @@ pub fn exchange(subject: &str, key: &DeviceKey<'_>, now: i64) -> BrokerResponse 
                 headers,
                 body,
             }) => {
-                let parsed = serde_json::from_slice(&body).ok();
+                let parsed = serde_json::from_slice::<Value>(&body).ok();
+                // A new sign-in cannot enable a resource the issuer does not offer.
+                if status == 400
+                    && parsed
+                        .as_ref()
+                        .is_some_and(|v| v["error"] == "invalid_target")
+                {
+                    return BrokerResponse::EnrollmentUnavailable;
+                }
                 let Some(next) = dpop_nonce_from_http_error(status, &headers, parsed.as_ref())
                 else {
                     return BrokerResponse::Refused(status);

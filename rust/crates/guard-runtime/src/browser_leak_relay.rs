@@ -34,7 +34,7 @@ pub(crate) struct Relayed<'a> {
 }
 
 impl<'a> Relayed<'a> {
-    fn new(
+    pub(crate) fn new(
         guard_home: &'a str,
         session: Option<&str>,
         server: &str,
@@ -278,6 +278,10 @@ enum Step {
         /// The one site Guard filled a saved secret on.
         #[serde(default)]
         signed_in: Option<String>,
+        /// A page load Guard allowed, not something the agent read. The driver's own answer says
+        /// what the browser is and what it showed.
+        #[serde(default)]
+        load: bool,
     },
 }
 
@@ -318,6 +322,7 @@ impl Step {
                 clean,
                 throwaway,
                 signed_in,
+                load,
             } => {
                 if let Some(call) = Call::relayed(server, tool, arguments) {
                     let read = Read {
@@ -326,6 +331,9 @@ impl Step {
                         cut: *cut,
                     };
                     page_answer(session, &call, page.as_deref(), &read, *clean);
+                    if *load && !call.stored {
+                        return None;
+                    }
                     if !throwaway || call.stored {
                         session.clean.end();
                     } else if let Some(site) = signed_in {

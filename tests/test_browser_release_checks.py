@@ -147,6 +147,9 @@ def test_each_driver_gets_its_own_tool_and_arguments() -> None:
     page = 'uid=1_3 StaticText "Password"\nuid=1_4 textbox "Password"\nuid=1_5 button "Continue"'
     assert drivers.CHROME_DEVTOOLS.type(page, "Password", "x") == ("fill", {"pageId": 1, "uid": "1_4", "value": "x"})
     assert drivers.CHROME_DEVTOOLS.click(page, "Continue") == ("click", {"pageId": 1, "uid": "1_5"})
+    # The driver keeps the space that ends a label.
+    spaced = 'uid=2_4 textbox "Search "'
+    assert drivers.CHROME_DEVTOOLS.type(spaced, "Search", "x") == ("fill", {"pageId": 1, "uid": "2_4", "value": "x"})
     typed = drivers.PLAYWRIGHT.type('- textbox "Password" [ref=e7]', "Password", "x")
     assert typed == ("browser_type", {"element": "Password", "target": "e7", "text": "x"})
 

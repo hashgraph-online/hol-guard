@@ -138,14 +138,14 @@ pub(super) fn answer(
     payload: &Map<String, Value>,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Value, HookDirectDefer> {
-    // The Cursor client renders lifecycle hooks through Guard's Python.
     if let Ok(event) = event_name(payload) {
         crate::browser_leak::clean::on_lifecycle_event(harness, event, payload);
     }
-    if harness == CURSOR {
+    let event = event_name(payload)?;
+    // The Cursor client renders every other lifecycle hook through Guard's Python.
+    if harness == CURSOR && !event.eq_ignore_ascii_case("sessionstart") {
         return Err(HookDirectDefer::EventUnsupported);
     }
-    let event = event_name(payload)?;
     if event.len() > MAX_EVENT_NAME_BYTES
         || !event
             .bytes()
@@ -203,6 +203,10 @@ pub(super) fn answer(
         .map_err(|_| HookDirectDefer::HarnessUnmanaged)?;
     if store.harness_unmanaged {
         return Err(HookDirectDefer::HarnessUnmanaged);
+    }
+    // Watched for the clean state alone: Cursor's client answers it with `{}`.
+    if harness == CURSOR {
+        return Ok(json!({ "harness_response": {} }));
     }
     if claude_permission {
         return claude_permission_answer(guard_home, payload, policy_store);

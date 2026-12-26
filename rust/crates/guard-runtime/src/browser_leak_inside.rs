@@ -10,8 +10,9 @@ use std::time::Duration;
 
 use guard_egress_broker::host::is_internal_address;
 
-/// How long the lookup may take. A page whose name gives no answer in time is not called public.
-const LOOKUP_TIMEOUT: Duration = Duration::from_millis(250);
+/// How long the lookup may take. A page whose name gives no answer in time is not called public, so a
+/// wait that a busy computer runs past would end a clean session for no reason.
+const LOOKUP_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Whether `page` is on this computer or inside a private network, as far as its name tells.
 pub(crate) fn answers_inside(page: &str) -> bool {
@@ -57,12 +58,20 @@ fn look_up(host: &str) -> Vec<IpAddr> {
 }
 
 /// Tests ask no name server. One made-up company site answers inside, one name leads to this computer
-/// and one leads to both.
+/// and one leads to both. One name is answered late and one too late.
 #[cfg(test)]
 fn look_up(host: &str) -> Vec<IpAddr> {
     let company = IpAddr::from([10, 1, 2, 3]);
     let here = IpAddr::from([127, 0, 0, 1]);
     match host {
+        "slow.example-here.com" => {
+            std::thread::sleep(LOOKUP_TIMEOUT / 2);
+            vec![here]
+        }
+        "silent.example-here.com" => {
+            std::thread::sleep(LOOKUP_TIMEOUT * 2);
+            vec![here]
+        }
         "wiki.example-company.com" => vec![company],
         "shop.example-here.com" => vec![here],
         "both.example-here.com" => vec![here, company],

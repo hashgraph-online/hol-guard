@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use guard_command::browser_batch::{browser_batch_parts, BrowserBatchPart};
-use guard_command::browser_hook_mcp::hook_browser_mcp_call;
+use guard_command::browser_hook_mcp::{cursor_relay_server, hook_browser_mcp_call};
 use guard_command::browser_leak_address::site_of;
 use guard_command::browser_leak_pages::Pages;
 use guard_command::browser_leak_step::{
@@ -56,9 +56,15 @@ impl Call {
     pub(crate) fn read(harness: &str, payload: &Value) -> Option<Self> {
         if let Some(call) = hook_browser_mcp_call(harness, payload) {
             let tool = call.artifact.command.as_deref()?;
-            let server = call.artifact.metadata.get("server_name");
+            let server = if harness == "cursor" {
+                // The hook reads only the package Cursor starts, and the relay goes by its own name.
+                cursor_relay_server(payload)
+            } else {
+                let named = call.artifact.metadata.get("server_name");
+                named.and_then(Value::as_str).map(str::to_owned)
+            };
             return Some(Self {
-                server: server.and_then(Value::as_str).map(str::to_lowercase),
+                server: server.map(|server| server.to_lowercase()),
                 ..Self::browser(call.batch_parts(), tool, &call.arguments)
             });
         }

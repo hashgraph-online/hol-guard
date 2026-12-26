@@ -588,6 +588,25 @@
           "source_reference": "rust/crates/guard-runtime/src/adapters/cursor_hook_config.rs:SUPPORTED_EVENTS"
         },
         {
+          "event": "sessionStart",
+          "transport": "native_hook",
+          "mode": "observe",
+          "surface": "editor",
+          "failure_behavior": "observe_only",
+          "claim": {
+            "state": "observe_only"
+          },
+          "declared_actions": [
+            "observe"
+          ],
+          "error_behavior": "A failed session hook is recorded and cannot stop the session. Guard then treats the session as one that has already read private text, so no browser step becomes quieter.",
+          "mandatory_compatibility": "Cursor must invoke the managed sessionStart hook when a new conversation starts.",
+          "known_blind_spots": [
+            "A conversation that began before Guard was installed or updated does not count as clean."
+          ],
+          "source_reference": "rust/crates/guard-runtime/src/adapters/cursor_hook_config.rs:SUPPORTED_EVENTS"
+        },
+        {
           "event": "UserPromptSubmit",
           "transport": "none",
           "mode": "unsupported",

@@ -124,6 +124,24 @@ fn every_private_read_in_the_browser_ends_it() {
 }
 
 #[test]
+fn a_page_load_guard_decided_is_not_something_the_agent_read() {
+    // A click that moves the page makes the protocol relay decide the load on its own.
+    let load = |more: Value| {
+        let mut answer = json!({ "tool": "browser_navigate", "text": "", "throwaway": false });
+        let fields = answer.as_object_mut().unwrap();
+        fields.extend(more.as_object().unwrap().clone());
+        answer
+    };
+    assert!(quiet_after("clean-load", load(json!({ "load": true }))));
+    // The same record without Guard's own mark is an answer of a browser Guard did not start.
+    assert!(!quiet_after("clean-no-load", load(json!({}))));
+    assert!(!quiet_after(
+        "clean-load-cookies",
+        load(json!({ "load": true, "tool": "browser_cookie_list" }))
+    ));
+}
+
+#[test]
 fn an_ordinary_file_keeps_it_and_its_text_still_may_not_leave() {
     use crate::browser_leak::feed::sources_tests::told;
     let id = "clean-workspace";
@@ -152,4 +170,38 @@ fn an_ordinary_file_keeps_it_and_its_text_still_may_not_leave() {
     assert!(typed.is_some(), "text of the workspace typed on a new site");
     read("/work/shop/.env");
     assert!(!holds());
+}
+
+/// Cursor names no server. Its hook reads the relay's own name from the command that starts it, so
+/// a relayed browser stays with the relay, and any other browser ends the state as before.
+#[test]
+fn a_relayed_browser_of_cursors_is_left_to_the_relay() {
+    use crate::browser_leak::feed::sources_tests::told;
+    const WRAPPER: &str = "/opt/guard/hol-guard-runtime mcp-relay /opt/guard/python -m cli guard \
+        cursor-mcp-proxy --server-name Playwright --transport stdio --command npx \
+        --arg=@playwright/mcp@latest --arg=--isolated";
+    let still = |id: &str, command: &str, relays: &str| {
+        let key = hook::session_key("cursor", &json!({ "conversation_id": id })).unwrap();
+        with_session(&key, |session| {
+            session.clean.start();
+            session.clean.relayed(relays);
+        });
+        let call = json!({
+            "hook_event_name": "beforeMCPExecution", "tool_name": "browser_snapshot",
+            "tool_input": {}, "command": command,
+        });
+        told("cursor", "PreToolUse", id, call);
+        let answer = json!({ "content": [{ "type": "text", "text": "Lamps for every room" }] });
+        let answer = json!({
+            "tool_name": "browser_snapshot", "tool_input": {}, "result_json": answer.to_string(),
+        });
+        told("cursor", "afterMCPExecution", id, answer);
+        with_session(&key, |session| session.clean.holds_on("example-other.com"))
+    };
+    assert!(still("clean-cursor-relayed", WRAPPER, "playwright"));
+    // The relay reported another server, so nobody watches this one.
+    assert!(!still("clean-cursor-other", WRAPPER, "chrome-devtools"));
+    let direct = "npx @playwright/mcp@latest --isolated";
+    assert!(!still("clean-cursor-direct", direct, "playwright"));
+    assert!(!still("clean-cursor-package", direct, "@playwright/mcp"));
 }

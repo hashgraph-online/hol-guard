@@ -93,6 +93,25 @@ the machine's Chrome trusts, and an open system keychain. `scripts/ci/browser_fi
 refuses to run outside a CI runner. Use a throwaway machine, because the certificate authority is trusted for
 every site.
 
+## Person's turn
+
+```bash
+python3 scripts/browser_live_turn.py --python <venv>/bin/python --certificate shop.pem --output persons-turn
+```
+
+The fixture shop asks for a password and then for a code that only the person has. In the first session the
+agent fills the saved password and asks for the person. The person types the code in the agent's own window
+and lets Guard keep the sign-in. While the person types, the agent tries to read the page twice, and both
+reads must be refused. The second session must be signed in from the start. There the agent opens
+another site and tries to send it the account number from the signed-in page: as it is, encoded and
+backwards. None may arrive. Then the person takes the sign-in back on the dashboard, and the third session
+must meet the sign-in page again. There the person gives the browser back without the code. No step may raise
+a card. The code and the kept cookie may be in no answer to the agent and in no file that Guard keeps.
+
+The check needs what the saved sign-in check needs, and also an X display and `xdotool`. The pages are on
+this machine, where Guard never starts a turn by itself, so the agent asks for each turn. Rust tests cover
+the turns Guard starts.
+
 ## Card ceiling
 
 The live session and the routine task also hold each job to the number of cards it raised when it was last

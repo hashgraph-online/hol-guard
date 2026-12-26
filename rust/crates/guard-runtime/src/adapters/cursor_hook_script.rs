@@ -36,7 +36,7 @@ GUARD_RECOVERY_COMMAND = __GUARD_RECOVERY_COMMAND__
 GUARD_HOOK_ARGV = __GUARD_HOOK_ARGV__
 GUARD_INHERIT_ENV_KEYS = __GUARD_INHERIT_ENV_KEYS__
 GUARD_HOOK_TIMEOUT_SECONDS = __GUARD_HOOK_TIMEOUT_SECONDS__
-_OBSERVER_EVENTS = frozenset({"aftershellexecution", "aftermcpexecution"})
+_OBSERVER_EVENTS = frozenset({"aftershellexecution", "aftermcpexecution", "sessionstart"})
 _UNAVAILABLE_REASON = "HOL Guard could not complete the native hook decision safely."
 
 
