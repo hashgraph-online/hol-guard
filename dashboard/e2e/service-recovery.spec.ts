@@ -173,7 +173,7 @@ for (const [name, path] of PAGES_UNDER_THE_NOTICE) {
     await expect(notice.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByTestId("service-recovery-panel")).toHaveCount(1);
     await expect(notice.getByRole("button")).toHaveCount(0);
-    await expect(page.getByText(/Failed to fetch|Settings are unavailable|Reconnect$|did not answer|not running/)).toHaveCount(0);
+    await expect(page.getByText(/Failed to fetch|Settings are unavailable|Reconnect$|did not answer|not running|could not reach the release archive/)).toHaveCount(0);
   });
 }
 
@@ -242,6 +242,26 @@ test("Settings keeps what was just saved when an older read answers late", async
   releaseRead?.();
   await page.waitForTimeout(1_000);
   await expect(mode).toHaveValue("technical");
+});
+
+test("Releases reads the archive by itself once Guard is back", async ({ page }) => {
+  test.setTimeout(90_000);
+  let away = true;
+  let readsAfterReturn = 0;
+  await routeGuard(page, () => away);
+  await page.route("**/v1/releases**", async (route) => {
+    if (away) return route.abort();
+    readsAfterReturn += 1;
+    return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+  });
+  await page.goto(`/releases?${DAEMON}`);
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  away = false;
+  await expect(page.getByTestId("guard-away-notice")).toHaveCount(0, { timeout: 35_000 });
+  await expect.poll(() => readsAfterReturn).toBeGreaterThan(0);
+  // Guard is back, so a failure is the archive's own and can be retried by hand.
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("Vault loads by itself once Guard is back", async ({ page }) => {

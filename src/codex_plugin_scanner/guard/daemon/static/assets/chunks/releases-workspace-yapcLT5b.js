@@ -1,4 +1,4 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, ai as HiMiniCheckCircle, ab as HiMiniCheck, bt as HiMiniClipboard, T as Tag, aF as HiMiniShieldCheck, gE as HiMiniEllipsisHorizontal, gF as HiMiniMinus, gG as HiMiniWrench, i as HiMiniArrowPath, H as HiMiniPlus, c4 as HiMiniArrowTopRightOnSquare, gH as HiMiniArrowLongRight, dH as HiMiniInformationCircle, a6 as HiMiniChevronRight, cz as HiMiniArrowDownTray, aM as HiMiniXMark, fj as HiMiniArrowUpCircle, gI as fetchReleaseFeedApi, aN as EmptyState } from "../guard-dashboard.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, ai as HiMiniCheckCircle, ab as HiMiniCheck, bt as HiMiniClipboard, T as Tag, aF as HiMiniShieldCheck, gE as HiMiniEllipsisHorizontal, gF as HiMiniMinus, gG as HiMiniWrench, i as HiMiniArrowPath, H as HiMiniPlus, c4 as HiMiniArrowTopRightOnSquare, gH as HiMiniArrowLongRight, dH as HiMiniInformationCircle, a6 as HiMiniChevronRight, cz as HiMiniArrowDownTray, aM as HiMiniXMark, fj as HiMiniArrowUpCircle, gI as fetchReleaseFeedApi, df as useGuardReturnCount, aN as EmptyState, u as useGuardAwayNoticeShown } from "../guard-dashboard.js";
 const HOL_RELEASES_URL = "https://hol.org/guard/releases";
 function holReleaseUrl(slug) {
   return slug && /^[a-z0-9][a-z0-9.-]{0,127}$/.test(slug) ? `${HOL_RELEASES_URL}/${slug}` : HOL_RELEASES_URL;
@@ -1347,6 +1347,8 @@ function FailureAction(props) {
   );
 }
 function FailureNotice(props) {
+  const guardAway = useGuardAwayNoticeShown();
+  if (guardAway && props.failure === "offline") return null;
   const copy = failureCopy(props.failure);
   const hasAction = Boolean(props.onRetry) || readsOnHol(props.failure);
   const action = hasAction ? /* @__PURE__ */ jsxRuntimeExports.jsx(FailureAction, { ...props }) : void 0;
@@ -1424,6 +1426,16 @@ function ReleasesWorkspace({ installedVersion }) {
     });
     return () => controller.abort();
   }, [selectedSlug, detailToken]);
+  const guardReturns = useGuardReturnCount();
+  const seenReturns = reactExports.useRef(guardReturns);
+  const indexFailed = indexState.kind === "failed" && isRetryable(indexState.failure);
+  const detailFailed = detailState.kind === "failed" && isRetryable(detailState.failure);
+  reactExports.useEffect(() => {
+    if (seenReturns.current === guardReturns) return;
+    seenReturns.current = guardReturns;
+    if (indexFailed) setReloadToken((token) => token + 1);
+    if (detailFailed) setDetailToken((token) => token + 1);
+  }, [guardReturns, indexFailed, detailFailed]);
   const standing = reactExports.useMemo(
     () => indexState.kind === "ready" ? installedStanding(indexState.index, installedVersion) : { kind: "unknown" },
     [indexState, installedVersion]

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HiMiniArrowTopRightOnSquare } from "react-icons/hi2";
 
 import { ActionButton, EmptyState } from "../approval-center-primitives";
+import { useGuardAwayNoticeShown, useGuardReturnCount } from "../guard-away-context";
 import { ReleaseArchiveList } from "./components/release-archive-list";
 import { ReleaseDetailPanel } from "./components/release-detail-panel";
 import { ReleaseStatusBand } from "./components/release-status-band";
@@ -57,6 +58,9 @@ function FailureAction(props: { failure: ReleaseFeedFailure; holUrl: string; onR
 }
 
 function FailureNotice(props: { failure: ReleaseFeedFailure; holUrl: string; onRetry?: () => void }) {
+  const guardAway = useGuardAwayNoticeShown();
+  // The notice above already explains it, and the read runs again once Guard is back.
+  if (guardAway && props.failure === "offline") return null;
   const copy = failureCopy(props.failure);
   const hasAction = Boolean(props.onRetry) || readsOnHol(props.failure);
   const action = hasAction ? <FailureAction {...props} /> : undefined;
@@ -166,6 +170,18 @@ export function ReleasesWorkspace({ installedVersion }: { installedVersion?: str
       });
     return () => controller.abort();
   }, [selectedSlug, detailToken]);
+
+  // Guard is back: read again what failed while it was away, and leave the rest as it is.
+  const guardReturns = useGuardReturnCount();
+  const seenReturns = useRef(guardReturns);
+  const indexFailed = indexState.kind === "failed" && isRetryable(indexState.failure);
+  const detailFailed = detailState.kind === "failed" && isRetryable(detailState.failure);
+  useEffect(() => {
+    if (seenReturns.current === guardReturns) return;
+    seenReturns.current = guardReturns;
+    if (indexFailed) setReloadToken((token) => token + 1);
+    if (detailFailed) setDetailToken((token) => token + 1);
+  }, [guardReturns, indexFailed, detailFailed]);
 
   const standing: InstalledStanding = useMemo(
     () =>
