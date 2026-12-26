@@ -1,4 +1,4 @@
-import { w as fetchWithGuardAuth, cm as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, ah as HiMiniDocumentText, cb as HiMiniFolderOpen, aS as HiMiniExclamationTriangle, db as HiMiniHome, dc as HiMiniArrowUp, g as HiMiniMagnifyingGlass, aj as HiMiniArrowRight, b as HiMiniFolder, B as Badge, aF as HiMiniShieldCheck, ae as HiMiniArrowUpTray, a as HiMiniCommandLine, cn as HiMiniClipboardDocument, ai as HiMiniCheckCircle, ak as HiMiniLockClosed, aM as HiMiniXMark, bY as HiMiniGlobeAlt, H as HiMiniPlus, i as HiMiniArrowPath, dd as HiMiniTrash, de as HiMiniKey, aa as HiMiniChevronDown, Z as WorkspacePageHeader } from "../guard-dashboard.js";
+import { w as fetchWithGuardAuth, cm as isGuardDemoMode, r as reactExports, j as jsxRuntimeExports, ah as HiMiniDocumentText, cb as HiMiniFolderOpen, aS as HiMiniExclamationTriangle, db as HiMiniHome, dc as HiMiniArrowUp, g as HiMiniMagnifyingGlass, aj as HiMiniArrowRight, b as HiMiniFolder, B as Badge, aF as HiMiniShieldCheck, ae as HiMiniArrowUpTray, a as HiMiniCommandLine, cn as HiMiniClipboardDocument, ai as HiMiniCheckCircle, ak as HiMiniLockClosed, aM as HiMiniXMark, bY as HiMiniGlobeAlt, H as HiMiniPlus, i as HiMiniArrowPath, dd as HiMiniTrash, de as HiMiniKey, aa as HiMiniChevronDown, df as useGuardReturnCount, u as useGuardAwayNoticeShown, dg as createAnswerOrder, cJ as keepLoading, Z as WorkspacePageHeader } from "../guard-dashboard.js";
 import { B as BrandHero, b as BrandHeroBadge, a as BrandHeroFacts } from "./brand-hero-COty1p6U.js";
 const MAX_ENV_FILE_BYTES = 512 * 1024;
 const MAX_SECRET_VALUE_BYTES = 16 * 1024;
@@ -3370,7 +3370,11 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
   const [backendAvailable, setBackendAvailable] = reactExports.useState(
     null
   );
-  const [loading, setLoading] = reactExports.useState(false);
+  const guardReturns = useGuardReturnCount();
+  const guardAwayNoticeShown = useGuardAwayNoticeShown();
+  const answerOrderRef = reactExports.useRef(createAnswerOrder());
+  const [reloads, setReloads] = reactExports.useState(0);
+  const [loading, setLoading] = reactExports.useState(true);
   const [loadError, setLoadError] = reactExports.useState(null);
   const [actionError, setActionError] = reactExports.useState(null);
   const [importOpen, setImportOpen] = reactExports.useState(false);
@@ -3380,29 +3384,30 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
   const [savingPolicyId, setSavingPolicyId] = reactExports.useState(null);
   const importTriggerRef = reactExports.useRef(null);
   const openerRef = reactExports.useRef(null);
-  const refresh = reactExports.useCallback(async (signal) => {
+  const applyChange = reactExports.useCallback((next) => {
+    answerOrderRef.current.begin()();
+    setReferences(next);
+  }, []);
+  const refresh = reactExports.useCallback(() => {
     setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await fetchVaultReferences(signal);
+    setReloads((value) => value + 1);
+  }, []);
+  reactExports.useEffect(() => keepLoading({
+    load: fetchVaultReferences,
+    order: answerOrderRef.current,
+    onLoaded: (data) => {
       setReferences(data.references);
       setBackend(data.backend);
       setBackendAvailable(data.backend_available);
-    } catch (error) {
-      if (signal?.aborted) return;
+      setLoading(false);
+    },
+    onFailing: (reason) => {
+      setLoadError(reason);
+      if (reason === null) return;
       setBackendAvailable(null);
-      setLoadError(
-        error instanceof VaultApiError ? error.message : "Vault status is unavailable. Check that your local Guard daemon is running."
-      );
-    } finally {
-      if (!signal?.aborted) setLoading(false);
+      setLoading(false);
     }
-  }, []);
-  reactExports.useEffect(() => {
-    const controller = new AbortController();
-    void refresh(controller.signal);
-    return () => controller.abort();
-  }, [refresh]);
+  }), [guardReturns, reloads]);
   const openImport = () => {
     openerRef.current = document.activeElement;
     setImportOpen(true);
@@ -3437,7 +3442,7 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
     setDeletingId(item.id);
     try {
       const answer = await deleteVaultReference(item.reference);
-      setReferences(answer.references);
+      applyChange(answer.references);
       setVerifyStates((prev) => {
         const next = { ...prev };
         delete next[item.id];
@@ -3460,7 +3465,7 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
         allowedHosts,
         allowDirectEnv
       );
-      setReferences(answer.references);
+      applyChange(answer.references);
       return true;
     } catch (error) {
       setActionError(
@@ -3546,12 +3551,12 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
         references,
         backend,
         loading,
-        loadError,
+        loadError: guardAwayNoticeShown || loadError === null ? null : `${loadError} This page keeps trying on its own.`,
         actionError,
         verifyStates,
         deletingId,
         savingPolicyId,
-        onRefresh: () => void refresh(),
+        onRefresh: refresh,
         onOpenImport: openImport,
         onVerify: (item) => void handleVerify(item),
         onDelete: (item) => void handleDelete(item),
@@ -3569,7 +3574,7 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
           setImportOpen(false);
           restoreFocus();
         },
-        onImported: (next) => setReferences(next)
+        onImported: applyChange
       }
     ),
     /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -3582,7 +3587,7 @@ function VaultWorkspace({ onNavigate: _onNavigate }) {
           setManualOpen(false);
           restoreFocus();
         },
-        onRegistered: (next) => setReferences(next)
+        onRegistered: applyChange
       }
     )
   ] });

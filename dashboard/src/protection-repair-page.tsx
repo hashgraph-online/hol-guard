@@ -127,11 +127,13 @@ export function ProtectionRepairPage(props: {
       ]), PAGE_READ_LIMIT_MS);
       if (!mayShow() || !readsNow()) return false;
       setUnconfirmed(false);
-      if (!REPAIRABLE_HEALTH.has(effective.health)) setProofOpen(false);
+      const gateReady = Boolean(gate?.configured && gate.enabled);
+      // An approval that is no longer on screen must not count as open in the next outage.
+      if (protectionRepairView(effective.health, gateReady).action !== "repair") setProofOpen(false);
       setPage({
         kind: "ready",
         health: effective.health,
-        gateReady: Boolean(gate?.configured && gate.enabled),
+        gateReady,
         approvalGate: gate,
       });
       return true;

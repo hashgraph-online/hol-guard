@@ -1,6 +1,6 @@
-import { r as reactExports, eW as createAnswerOrder, gO as withDeadline, dv as fetchEffectiveExtensionControls, bc as fetchResolvedApprovalGate, f2 as recoverExtensionControlAuthority, j as jsxRuntimeExports, bh as ApprovalProofModal, dg as ExtensionControlApiError } from "../guard-dashboard.js";
+import { r as reactExports, dg as createAnswerOrder, gO as withDeadline, dx as fetchEffectiveExtensionControls, bc as fetchResolvedApprovalGate, f2 as recoverExtensionControlAuthority, j as jsxRuntimeExports, bh as ApprovalProofModal, di as ExtensionControlApiError } from "../guard-dashboard.js";
 import { p as protectionCenterLoadError } from "./protection-copy-CHeruyEj.js";
-import { P as PAGE_READ_LIMIT_MS, r as readUntilAnswered, d as ExtensionsLoadError } from "./protection-workspace-states-DJCqsj4f.js";
+import { P as PAGE_READ_LIMIT_MS, r as readUntilAnswered, d as ExtensionsLoadError } from "./protection-workspace-states-C8OYaBHx.js";
 const PROTECTION_REPAIR_ROUTE = "/protection/repair";
 const REPAIRABLE_HEALTH = /* @__PURE__ */ new Set(["tampered", "recovery-required"]);
 function protectionRepairView(health, gateReady) {
@@ -77,11 +77,12 @@ function ProtectionRepairPage(props) {
       ]), PAGE_READ_LIMIT_MS);
       if (!mayShow() || !readsNow()) return false;
       setUnconfirmed(false);
-      if (!REPAIRABLE_HEALTH.has(effective.health)) setProofOpen(false);
+      const gateReady = Boolean(gate?.configured && gate.enabled);
+      if (protectionRepairView(effective.health, gateReady).action !== "repair") setProofOpen(false);
       setPage({
         kind: "ready",
         health: effective.health,
-        gateReady: Boolean(gate?.configured && gate.enabled),
+        gateReady,
         approvalGate: gate
       });
       return true;

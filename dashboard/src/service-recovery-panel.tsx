@@ -17,15 +17,20 @@ import {
 } from "./service-recovery";
 import { RETRIES_BEFORE_HELP, retryStatus, useAutomaticRetry, type AutomaticRetry } from "./use-automatic-retry";
 
+/** Kept on one line, so the option is never split at its dashes. */
+const HOME_OPTION = "--guard-home <folder>";
+
 /** One restart step, with the command set apart so one click selects all of it. */
 function RestartStep({ text }: { text: string }) {
   const [before, after] = text.split(CLI_RESTART_COMMAND);
   if (after === undefined) return <>{text}</>;
+  const [lead, tail] = after.split(HOME_OPTION);
   return (
     <>
       {before}
       <code className="select-all rounded bg-slate-100 px-1.5 py-0.5 text-slate-900">{CLI_RESTART_COMMAND}</code>
-      {after}
+      {lead}
+      {tail === undefined ? null : <><span className="whitespace-nowrap">{HOME_OPTION}</span>{tail}</>}
     </>
   );
 }

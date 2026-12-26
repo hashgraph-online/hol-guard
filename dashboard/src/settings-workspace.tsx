@@ -606,9 +606,15 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     ));
 
   useEffect(() => {
+    let savedAtStart = savedSettingsRef.current;
     return keepLoading({
-      load: (signal) => fetchSettings({ signal }),
+      load: (signal) => {
+        savedAtStart = savedSettingsRef.current;
+        return fetchSettings({ signal });
+      },
       onLoaded: (payload) => {
+          // Something was saved while this read was on its way, so what is shown is newer.
+          if (savedSettingsRef.current !== savedAtStart) return;
           // A read after an outage must not take away what somebody is editing.
           if (editingRef.current) return;
           const normalizedPayload = normalizeSettingsPayload(payload);

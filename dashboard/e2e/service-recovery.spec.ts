@@ -173,7 +173,7 @@ for (const [name, path] of PAGES_UNDER_THE_NOTICE) {
     await expect(notice.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
     await expect(page.getByTestId("service-recovery-panel")).toHaveCount(1);
     await expect(notice.getByRole("button")).toHaveCount(0);
-    await expect(page.getByText(/Failed to fetch|Settings are unavailable|Reconnect$/)).toHaveCount(0);
+    await expect(page.getByText(/Failed to fetch|Settings are unavailable|Reconnect$|did not answer|not running/)).toHaveCount(0);
   });
 }
 
@@ -205,6 +205,60 @@ test("Settings opened during an outage loads by itself once Guard is back", asyn
   away = false;
   await expect(page.getByTestId("guard-away-notice")).toHaveCount(0, { timeout: 35_000 });
   await expect(page.getByPlaceholder(/search/i).first()).toBeVisible({ timeout: 5_000 });
+});
+
+test("Settings keeps what was just saved when an older read answers late", async ({ page }) => {
+  test.setTimeout(120_000);
+  let away = false;
+  let holdReads = false;
+  let releaseRead: (() => void) | null = null;
+  const stored = { ...defaultSettingsPayload, settings: { ...defaultSettingsPayload.settings, presentation_mode: "everyday" } };
+  await routeGuard(page, () => away);
+  await page.route(/\/v1\/settings(?:\?|$)/, async (route) => {
+    if (away) return route.abort();
+    if (route.request().method() !== "GET") {
+      const change = route.request().postDataJSON() as { settings?: object };
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({ ...stored, settings: { ...stored.settings, ...(change.settings ?? change) } }),
+      });
+    }
+    // The answer is what was stored when the read began, however late it arrives.
+    if (holdReads) await new Promise<void>((resolve) => { releaseRead = resolve; });
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(stored) });
+  });
+  await page.goto(`/settings?${DAEMON}`);
+  const mode = page.getByLabel("Presentation mode");
+  await expect(mode).toHaveValue("everyday", { timeout: 20_000 });
+
+  away = true;
+  await expect(page.getByTestId("guard-away-notice")).toBeVisible({ timeout: 45_000 });
+  holdReads = true;
+  away = false;
+  await expect.poll(() => releaseRead !== null, { timeout: 35_000 }).toBe(true);
+  await mode.selectOption("technical");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.getByText("Settings saved", { exact: true })).toBeVisible();
+  releaseRead?.();
+  await page.waitForTimeout(1_000);
+  await expect(mode).toHaveValue("technical");
+});
+
+test("Vault loads by itself once Guard is back", async ({ page }) => {
+  test.setTimeout(90_000);
+  let away = true;
+  await routeGuard(page, () => away);
+  await page.route("**/v1/vault/references", (route) => (away ? route.abort() : route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify({ references: [], backend: "macos-keychain", backend_available: true }),
+  })));
+  await page.goto(`/vault?${DAEMON}`);
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  away = false;
+  await expect(page.getByTestId("guard-away-notice")).toHaveCount(0, { timeout: 35_000 });
+  await expect(page.getByLabel("Vault setup").getByText(/ready$/)).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
 test("Repair protection makes no claim about protection while Guard is away", async ({ page }) => {
