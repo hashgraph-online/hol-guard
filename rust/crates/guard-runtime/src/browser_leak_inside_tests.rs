@@ -48,3 +48,13 @@ fn a_page_of_this_computer_is_not_one_of_the_network() {
     assert!(!on_this_computer("https://docs.example.com/plan"));
     assert!(!on_this_computer("about:blank"));
 }
+
+#[test]
+fn a_busy_computer_gets_time_to_answer_and_silence_stays_unknown() {
+    let started = std::time::Instant::now();
+    assert!(on_this_computer("https://slow.example-here.com/basket"));
+    // The wait covers a lookup that a loaded computer takes hundreds of milliseconds for.
+    assert!(started.elapsed() >= Duration::from_millis(400));
+    assert!(!on_this_computer("https://silent.example-here.com/basket"));
+    assert!(answers_inside("https://silent.example-here.com/basket"));
+}
