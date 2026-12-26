@@ -87,6 +87,8 @@ This check has limits:
 - For an upload named by its path, Guard compares the file's name, not what is in the file. The upload itself
   still gets its own review, as described above.
 - A page inside a company network that is reached over a proxy or has a public address looks public to Guard.
+- A web fetch tool may follow a redirect to a page inside your network. Guard sees that only when the tool
+  reports the address it ended on.
 - Guard compares the first 512 KiB of one answer. After a longer one it also holds an address with a long
   piece of text on a site the session has not used, unless your own request names that site.
 - Some drivers save a page's text to a file and the agent reads that file. Guard then treats the text as
