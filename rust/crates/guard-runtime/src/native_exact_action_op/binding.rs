@@ -49,11 +49,6 @@ pub(super) fn payload_reuse(command: &str, cwd: Option<&Path>) -> Option<Reuse> 
         return None;
     }
     let tokens = split_with(command, SHELL_PUNCTUATION, "#")?;
-    if reuse_shape::is_simple(&tokens) {
-        if let Some(digest) = explicit_program(tokens.first()?, cwd) {
-            return Some(Reuse::Launcher(digest));
-        }
-    }
     if reuse_shape::is_simple(&tokens) && legacy_command_bound(&tokens) {
         return Some(Reuse::Argv);
     }
@@ -67,7 +62,19 @@ pub(super) fn payload_reuse(command: &str, cwd: Option<&Path>) -> Option<Reuse> 
 /// A direct path can keep the same spelling while the program changes.
 /// Bind its resolved location and bytes to Allow once, leaving PATH lookup
 /// and commands with their own launcher proofs to the existing resolvers.
+pub(super) fn command_fallback(command: Option<&str>, cwd: Option<&str>) -> Reuse {
+    command
+        .and_then(|text| split_with(text, SHELL_PUNCTUATION, "#"))
+        .filter(|tokens| reuse_shape::is_simple(tokens))
+        .and_then(|tokens| explicit_program(tokens.first()?, cwd.map(Path::new)))
+        .map(Reuse::Launcher)
+        .unwrap_or(Reuse::Argv)
+}
+
 fn explicit_program(word: &str, cwd: Option<&Path>) -> Option<String> {
+    if assignment_pattern().is_match(word) {
+        return None;
+    }
     let path = Path::new(word);
     let absolute = if path.is_absolute() {
         path.to_owned()

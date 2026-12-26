@@ -34,7 +34,7 @@ def test_lab_settings_are_initialized_only_for_a_fresh_home(tmp_path, monkeypatc
     def daemon_boundary(*args, **kwargs):
         raise RuntimeError("fixture_daemon_boundary")
 
-    monkeypatch.setattr(fixture, "GuardDaemonServer", daemon_boundary)
+    monkeypatch.setattr(fixture, "NativeGuardDaemon", daemon_boundary)
     with pytest.raises(RuntimeError, match="fixture_daemon_boundary"):
         fixture.main()
     assert config.load_guard_config(home).blocked_request_mode == (existing_mode or "ask")
