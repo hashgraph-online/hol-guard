@@ -29,6 +29,7 @@ use super::{
     project as with_stand_ins, stand_in, substitution_spans, TEMPORARY_ROOT, TEMPORARY_VALUE,
 };
 use crate::shell_structure::{extract_heredocs, mask_heredoc_bodies, ShellHeredoc, ShellScanState};
+use group_output::redirects_a_group;
 
 /// List operators around a `cd` or assignment that runs as a command of its
 /// own. A line break outside quotes and heredoc bodies ends a command as `;`
@@ -408,45 +409,6 @@ fn written_data(chars: &[char], heredoc: &ShellHeredoc) -> bool {
     }
 }
 
-/// Programs that often take the current folder, `.`, as an operand.
-const READS_THE_FOLDER: &str =
-    " cargo cp du echo find git go grep ls node npm npx python3 rg tree ";
-
-/// Whether the command might send a plain `cat`'s output anywhere but its own:
-/// it holds a word that opens a compound command, whose output the shell may
-/// redirect as a whole, or one that can redirect the shell itself, or it runs a
-/// name only the shell can expand. Quotes and backslashes are dropped first and
-/// redirections end a word, so `'exec'>run.sh` reads as `exec`. A `.` is the
-/// folder, not the shell's own command, only behind a program listed above.
-fn redirects_a_group(chars: &[char]) -> bool {
-    const ENDS: [char; 7] = ['\n', ';', '&', '|', '(', ')', '`'];
-    let text: String = chars.iter().collect();
-    let text = text.replace("\\\n", "").replace(['\'', '"', '\\'], "");
-    let opens = |word: &str| {
-        matches!(
-            word,
-            "{" | "do" | "then" | "else" | "case" | "coproc" | "exec" | "eval" | "source"
-        )
-    };
-    // The word after `>&` or `>|` is a file, not the program.
-    let mut names_a_file = false;
-    text.split_inclusive(ENDS).any(|part| {
-        let command = part.trim_end_matches(ENDS);
-        let first = command.split_whitespace().next().unwrap_or_default();
-        let folder = !names_a_file && listed(READS_THE_FOLDER, first);
-        names_a_file = [">&", "<&", ">|"].iter().any(|end| part.ends_with(end));
-        let mut words = command
-            .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
-            .filter(|word| !word.is_empty());
-        words
-            .clone()
-            .any(|word| opens(word) || (word == "." && !folder))
-            || words
-                .find(|word| !word.contains('='))
-                .is_some_and(|word| word.contains('$'))
-    })
-}
-
 /// A path spelled with letters, digits, `.`, `_`, `-` and `/` only, so the
 /// shell neither expands nor splits it, that is no option.
 fn plain_path(path: &str) -> bool {
@@ -489,6 +451,9 @@ fn ends_item(rest: &str) -> bool {
             .iter()
             .any(|&separator| rest.starts_with(separator))
 }
+
+#[path = "chain_literals_group_output.rs"]
+mod group_output;
 
 #[cfg(test)]
 #[path = "chain_literals_temp_cd_tests.rs"]

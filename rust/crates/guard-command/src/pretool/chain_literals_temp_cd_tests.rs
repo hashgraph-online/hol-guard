@@ -282,6 +282,8 @@ fn a_path_named_alias_or_a_quoted_operator_is_still_written_data() {
         "cat   <<'EOF'\nTODO_FILE\nEOF\n",
         // Here `.` is the folder a program reads.
         "rg TODO . 2>&1\nfind . -name x\ncat <<'EOF'\nTODO_FILE\nEOF\n",
+        "# list\necho \"a; b\"; ls .\ncat <<'EOF'\nTODO_FILE\nEOF\n",
+        "find . -name x -exec ls {} \\;\ncat <<'EOF'\nTODO_FILE\nEOF\n",
     ] {
         let command = format!("{prefix}{tail}");
         let expected = format!("{prefix}export TODO_FILE={t}/t.json; node src/cli.js list");
@@ -329,6 +331,14 @@ fn a_body_the_shell_expands_runs_or_redirects_elsewhere_stays_a_use() {
         ">&ls . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "> ls . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "echo a\\>& . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        // The listed name is part of a value, not the program.
+        "TAG=';ls' . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "TAG=\";ls\" . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "TAG=\\;ls . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "TAG=$'\\';ls' . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "TAG='\nls' . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "# don't\nTAG=';ls' . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "ls # don't\n. ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "trap '. ./setup.sh' DEBUG\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "{>&1\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF\n} | sh",
         "cat <<'EOF' && unset TODO_FILE\nTODO_FILE\nEOF",
