@@ -304,6 +304,9 @@ fn a_shim_repair_reports_only_what_it_changed() {
     let mended = run(false, "stale", true, json!({"repaired": []}));
     assert_eq!(mended["status"], "ok");
     assert_eq!(mended["restart_shell_required"], true);
+    // A shim that was only just written was not on PATH when it was read.
+    let written = run(false, "stale", false, json!({"repaired": ["uv"]}));
+    assert_eq!(written["summary"], "Regenerated shims for: uv.");
     let profile = run(false, "ok", true, json!({"profile_changed": true}));
     assert_eq!(profile["status"], "changed");
     assert_eq!(

@@ -402,7 +402,12 @@ fn shims_left_alone(managers: &[String], states: Option<&Value>, check_path: boo
         ));
     }
     let bypassed = shims_where(managers, |manager| {
-        check_path && shim_state(states, manager).is_some_and(|state| !flag(state, "path_active"))
+        // The states predate the repair, so only a shim that was intact then was
+        // measured in the place it has now.
+        check_path
+            && shim_state(states, manager).is_some_and(|state| {
+                text(state.get("integrity")) == "ok" && !flag(state, "path_active")
+            })
     });
     if !bypassed.is_empty() {
         notes.push(format!(
