@@ -89,4 +89,5 @@ Guard pauses it before it finishes.
 
 Dated reports are in [evidence/browser](evidence/browser/). The latest is
 [2026-12-22](evidence/browser/2026-12-22-release-checks.md). The numbers before the silent browser work are in the
-[2026-12-25 baseline](evidence/browser/2026-12-25-baseline.md).
+[2026-12-25 baseline](evidence/browser/2026-12-25-baseline.md), and the check for private text is measured in
+the [2026-12-25 leak check](evidence/browser/2026-12-25-leak-check.md).
