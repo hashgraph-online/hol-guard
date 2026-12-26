@@ -57,6 +57,7 @@ fn save(home: &Path, keychain: &FakeKeychain, name: &str) -> Result<Entry, Strin
         name,
         SITE,
         &Zeroizing::new(VALUE.to_owned()),
+        false,
     )
 }
 
@@ -114,6 +115,7 @@ fn a_saved_name_keeps_its_site_until_it_is_removed() {
         "shop",
         "https://evil.example.test",
         &Zeroizing::new(VALUE.to_owned()),
+        false,
     );
     assert_eq!(again.unwrap_err(), "browser_secret_exists");
 
@@ -204,4 +206,24 @@ fn a_site_is_one_origin_and_a_bare_host_means_https() {
     for named in ["", " ", "file:///etc", "https://a@shop.example.test", "a b"] {
         assert_eq!(site_origin(named), None, "{named}");
     }
+}
+
+#[test]
+fn a_list_from_before_the_sign_in_choice_reads_back_and_keeps_asking() {
+    let home = tempfile::tempdir().unwrap();
+    let keychain = FakeKeychain::default();
+    let saved = save(home.path(), &keychain, "shop-login").unwrap();
+    assert!(!saved.sign_in && saved.typed_at.is_empty());
+    let list = fs::read_to_string(home.path().join(DIR).join(FILE)).unwrap();
+    assert!(!list.contains("sign_in") && !list.contains("typed_at"));
+    // A fill of a secret without the choice changes nothing on disk.
+    note_try(home.path(), "shop-login", 100).unwrap();
+    assert_eq!(
+        fs::read_to_string(home.path().join(DIR).join(FILE)).unwrap(),
+        list
+    );
+    assert!(!entry(home.path(), "shop-login")
+        .unwrap()
+        .unwrap()
+        .may_try(100));
 }

@@ -56,7 +56,7 @@ pub(super) fn silent_review(
             filed.guard_home,
             &arguments,
             plain.harness,
-            (None, None),
+            (None, None, None),
         ),
     }
     let artifact: McpToolCallArtifactV1 =

@@ -69,10 +69,15 @@ PAGE_SITE_GRANT = "page-site-grant"
 # BPN-T041a: an earlier task for the tool's own agent, in the same relay session and on the same
 # site, was answered with "This session on this site" (`benign_fp_gate_delegate`).
 DELEGATED_GRANT = "delegated-session-grant"
+# SBP-T055: an earlier upload of an ordinary file, in the same relay session and on the same site,
+# was answered with "Always allow uploads on this site" (`benign_fp_gate_delegate`).
+ACT_SITE_UPLOAD = "act-site-upload"
 # SBP-T022: a site grant, and a page the same session read whose text belongs to no web site.
 PRIVATE_TEXT_SEEN = "private-text-seen"
 PRIVATE_PAGE = "http://127.0.0.1:4173/records"
-BROWSER_STATES = frozenset({*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT, PRIVATE_TEXT_SEEN})
+BROWSER_STATES = frozenset(
+    {*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT, ACT_SITE_UPLOAD, PRIVATE_TEXT_SEEN}
+)
 # R-QUIET-1: the gate makes the same call once before the measured call and leaves it unanswered.
 PENDING_SAME_CALL = "pending-same-call"
 # BP-T065: an earlier call on the same site was approved with a site grant.
@@ -89,6 +94,7 @@ SITE_ANSWERS = {
     SITE_GRANT: ("allow", "site", "1h"),
     PAGE_SITE_GRANT: ("allow", "site", "1h"),
     DELEGATED_GRANT: ("allow", "site", "1h"),
+    ACT_SITE_UPLOAD: ("allow", "site", "1h"),
     PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
     SAVED_VERB_SITE: ("allow", "site-verb", "always"),
     SITE_BLOCKED: ("block", "deny-site", "always"),

@@ -173,6 +173,11 @@ pub fn has_unknown_part(address: &str) -> bool {
     })
 }
 
+/// Whether `text` that is typed into a page holds a run no person would write.
+pub fn text_has_unknown_part(text: &str) -> bool {
+    crate::browser_leak_random::is_random(text)
+}
+
 /// Whether anyone can open `address`: a named site of the public web, and no part that works as a
 /// key to it, such as the long random part of a shared link.
 pub fn is_public_page(address: &str) -> bool {

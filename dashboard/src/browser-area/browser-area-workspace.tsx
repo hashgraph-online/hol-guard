@@ -14,6 +14,7 @@ import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-ar
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
 import { withRouteStatus } from "./browser-area-routes";
+import { PasswordsSection } from "./browser-area-passwords-section";
 import { RoutesSection } from "./browser-area-routes-section";
 import { ConnectionsSection } from "./browser-area-connections-section";
 import { HoldsSection } from "./browser-area-holds-section";
@@ -102,6 +103,7 @@ export function BrowserAreaWorkspace() {
               onRetry={reload}
             />
             <GrantsSection grants={load.data.grants} density={density} busy={change.busy} onChange={onChange} />
+            <PasswordsSection passwords={load.data.passwords} loadError={load.data.passwordsError} onChanged={reload} />
             <SitesSection
               sections={siteSections(load.data)}
               promptCounts={load.data.promptCounts}

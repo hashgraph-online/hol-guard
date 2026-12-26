@@ -108,8 +108,12 @@ pub(crate) fn note(
             if let Some(text) = envelope.raw_payload.get("content").and_then(Value::as_str) {
                 let mut read = Read::default();
                 read.text(text);
+                let secret = super::clean::reads_a_secret(&envelope.raw_payload);
                 with_session(&key, |session| {
                     read.note_private(session, &LeakPlace::File);
+                    if secret {
+                        session.clean.end();
+                    }
                 });
             }
         }
@@ -126,6 +130,10 @@ fn read_answer(session: &mut Session, harness: &str, payload: &Value, answer: Op
         // The hook does not know how the browser was started, so it never calls it clean.
         let page = answered_page(answer);
         page_answer(session, &call, page.as_deref(), &read, false);
+        // Only the relay knows that a browser is thrown away afterwards.
+        if !call.web && (call.stored || !session.clean.is_relayed(call.server.as_deref())) {
+            session.clean.end();
+        }
         return;
     }
     let tool = tool_name(payload);
@@ -134,8 +142,18 @@ fn read_answer(session: &mut Session, harness: &str, payload: &Value, answer: Op
     } else if COMMAND_TOOLS.contains(&tool.as_str()) {
         LeakPlace::Command
     } else {
+        let named = payload.get("tool_name").and_then(Value::as_str);
+        // Another connector's answer is in no index, so it could go out unseen.
+        if payload.get("result_json").is_some()
+            || named.is_some_and(|name| name.starts_with("mcp__"))
+        {
+            session.clean.end();
+        }
         return;
     };
+    if super::clean::reads_a_secret(payload) {
+        session.clean.end();
+    }
     read.note_private(session, &place);
 }
 
@@ -293,4 +311,4 @@ impl Read {
 
 #[cfg(test)]
 #[path = "browser_leak_sources_tests.rs"]
-mod sources_tests;
+pub(crate) mod sources_tests;

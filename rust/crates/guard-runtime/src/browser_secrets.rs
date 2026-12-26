@@ -65,6 +65,31 @@ pub(crate) struct Entry {
     pub(crate) added_at: String,
     /// Whether a person approved its first use.
     pub(crate) approved: bool,
+    /// The person chose "Agents may sign in here without asking" when they saved it. A secret saved
+    /// before that choice existed has none and still asks once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) sign_in: bool,
+    /// When Guard last typed it on that choice alone, in seconds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) typed_at: Vec<i64>,
+}
+
+/// How often a secret is typed within [`TRY_SECONDS`] on the person's choice alone. The next time
+/// asks: a sign-in that needs a third try is failing, and a site may lock the account.
+pub(crate) const QUIET_TRIES: usize = 2;
+const TRY_SECONDS: i64 = 10 * 60;
+
+impl Entry {
+    /// Whether the person's choice covers one more try at `now`.
+    pub(crate) fn may_try(&self, now: i64) -> bool {
+        self.sign_in && self.tries(now) < QUIET_TRIES
+    }
+
+    fn tries(&self, now: i64) -> usize {
+        // A time ahead of the clock counts as well: a clock set back gives no new tries.
+        let recent = |at: &&i64| now.saturating_sub(**at) < TRY_SECONDS;
+        self.typed_at.iter().filter(recent).count()
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -216,6 +241,7 @@ pub(crate) fn add(
     name: &str,
     site: &str,
     value: &Zeroizing<String>,
+    sign_in: bool,
 ) -> Result<Entry, String> {
     update(guard_home, |secrets| {
         // Named here, where the folder exists and has one spelling.
@@ -236,6 +262,8 @@ pub(crate) fn add(
             site: site.to_owned(),
             added_at: vault_utc_now(),
             approved: false,
+            sign_in,
+            typed_at: Vec::new(),
         };
         secrets.push(entry.clone());
         Ok(entry)
@@ -258,6 +286,23 @@ pub(crate) fn remove(
         }
         secrets.retain(|entry| entry.name != name);
         Ok(listed)
+    })
+}
+
+/// Remembers that Guard is about to type the secret `name` at `now`, when only the person's choice
+/// lets it. A try that cannot be remembered is an error, so it is not typed.
+pub(crate) fn note_try(guard_home: &Path, name: &str, now: i64) -> Result<(), String> {
+    let counts = |entry: &Entry| entry.name == name && entry.sign_in && !entry.approved;
+    if !entries(guard_home)?.iter().any(counts) {
+        return Ok(());
+    }
+    update(guard_home, |secrets| {
+        for entry in secrets.iter_mut().filter(|entry| counts(entry)) {
+            entry.typed_at.push(now);
+            let extra = entry.typed_at.len().saturating_sub(QUIET_TRIES);
+            entry.typed_at.drain(..extra);
+        }
+        Ok(())
     })
 }
 

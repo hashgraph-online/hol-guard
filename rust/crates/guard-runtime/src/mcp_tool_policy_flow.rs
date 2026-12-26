@@ -25,6 +25,8 @@ use crate::mcp_tool_policy_grants::browser_intent;
 use crate::mcp_tool_policy_provider::{with_provider_floor, AfterFloor};
 use crate::mcp_tool_policy_site_deny::{batch, blocked_by_site, site_denied};
 
+#[path = "mcp_tool_policy_clean.rs"]
+mod clean_steer;
 #[path = "mcp_tool_policy_fill.rs"]
 mod fill_steer;
 #[path = "mcp_tool_policy_leaving.rs"]
@@ -300,6 +302,7 @@ fn apply_temporary_grant(
         }
         current = team_steer::keep_quiet(ctx, subject, intent, current);
         current = fill_steer::keep_quiet(ctx, subject, current);
+        current = clean_steer::keep_quiet(ctx, subject, intent, current);
     }
     if composio {
         let action = most_restrictive(current.action, GuardAction::Review);

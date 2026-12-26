@@ -29,6 +29,7 @@ impl Home {
         Environment {
             home: self.path().to_path_buf(),
             variables: HashMap::new(),
+            claude_commands: false,
         }
     }
 
@@ -56,6 +57,7 @@ impl Home {
             running,
             unreadable: facts.unread(),
             routes: routes(&self.environment(), facts),
+            direct: Vec::new(),
         }
     }
 }

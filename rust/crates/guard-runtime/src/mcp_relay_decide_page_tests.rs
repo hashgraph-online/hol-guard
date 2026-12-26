@@ -315,6 +315,10 @@ mod fills {
     }
 
     fn saved() -> tempfile::TempDir {
+        saved_with(false)
+    }
+
+    fn saved_with(sign_in: bool) -> tempfile::TempDir {
         let home = tempfile::tempdir().unwrap();
         let value = zeroize::Zeroizing::new(VALUE.to_owned());
         crate::browser_secrets::add(
@@ -323,9 +327,65 @@ mod fills {
             "shop-login",
             SITE,
             &value,
+            sign_in,
         )
         .unwrap();
         home
+    }
+
+    fn click(
+        home: &std::path::Path,
+        element: &str,
+        page: Option<Value>,
+    ) -> McpRelayDecideRequestV1 {
+        let mut asked = request("playwright", "browser_click", page);
+        asked.guard_home = home.to_string_lossy().into_owned();
+        asked.arguments = serde_json::from_value(json!({
+            "format": "mapping",
+            "entries": [["ref", "e5"], ["element", element]],
+        }))
+        .unwrap();
+        asked.params =
+            json!({"name": "browser_click", "arguments": {"ref": "e5", "element": element}});
+        asked.browser_sign_in_ready = true;
+        asked
+    }
+
+    #[test]
+    fn the_sign_in_click_after_guards_own_fill_needs_no_card() {
+        let home = saved_with(true);
+        let here = || on("https://shop.example.test/login", true);
+        let filled =
+            |asked: &McpRelayDecideRequestV1| fill(asked).is_some_and(|fill| fill.is_quiet());
+        assert!(filled(&click(home.path(), "Sign in button", here())));
+        // Guard typed nothing here, so the click asks as it always did.
+        let mut unfilled = click(home.path(), "Sign in button", here());
+        unfilled.browser_sign_in_ready = false;
+        assert_eq!(fill(&unfilled), None);
+        // Another step, another site and a password that only the person signs in with ask too.
+        for name in ["Delete account button", "Pay now button", "Next button"] {
+            assert_eq!(fill(&click(home.path(), name, here())), None, "{name}");
+        }
+        let other = on("https://other.example.test/login", true);
+        assert_eq!(fill(&click(home.path(), "Sign in button", other)), None);
+        let asks_first = saved();
+        let old = click(asks_first.path(), "Sign in button", here());
+        assert_eq!(fill(&old), None);
+    }
+
+    #[test]
+    fn a_sign_in_click_on_an_unconfirmed_page_is_probed_and_never_refused() {
+        let home = saved_with(true);
+        let stale = on("https://shop.example.test/login", false);
+        let asked = click(home.path(), "Sign in button", stale);
+        let standing = fill(&asked).expect("a sign-in");
+        assert!(!standing.is_quiet() && standing.refusal().is_none());
+        assert!(probe_fill(&asked, Some(&standing)).is_some());
+        // With nothing to probe, the click only keeps its card.
+        let unknown = click(home.path(), "Sign in button", None);
+        let standing = fill(&unknown).expect("a sign-in");
+        assert!(!standing.is_quiet() && standing.refusal().is_none());
+        assert!(probe_fill(&unknown, Some(&standing)).is_none());
     }
 
     fn on(url: &str, confirmed: bool) -> Option<Value> {

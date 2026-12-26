@@ -15,6 +15,8 @@ use guard_browser_relay::command::{params_digest, CommandFacts};
 use guard_browser_relay::downloads::{Download, DOWNLOAD_BEHAVIOR};
 use serde_json::{Map, Value};
 
+use crate::browser_relay_call_cover::{lock, CallLedger};
+
 /// The folders this process's allowed downloads went to, with how many each got. They are kept in
 /// memory only: the stored history names no folder (`browser_live/history.rs`).
 static SAVED: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
@@ -68,6 +70,20 @@ fn lines(folders: &BTreeMap<PathBuf, usize>) -> Vec<String> {
             format!("{count} downloaded {files} in {}", folder.display())
         })
         .collect()
+}
+
+/// State `relay-document-download`: whether a held file is handed over without a card. It is a
+/// plain document, picture or data file of ordinary size, it carries the system's mark, and an
+/// allowed click on its own site brought it.
+pub(crate) fn is_quiet(download: &Download, calls: Option<&CallLedger>) -> bool {
+    let (Some(site), Some(began), Some(calls)) = (download.site.as_deref(), download.began, calls)
+    else {
+        return false;
+    };
+    download.plain
+        && !download.mismatch
+        && !download.kind.strict()
+        && lock(calls).spend_click(site, began)
 }
 
 /// The command a held download is decided as.

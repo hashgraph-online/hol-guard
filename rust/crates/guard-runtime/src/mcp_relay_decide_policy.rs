@@ -30,6 +30,8 @@ pub(super) struct Browser<'a> {
     pub(super) fill: Option<&'a crate::browser_fill::Fill>,
     /// Guard's protocol relay covers the browser.
     pub(super) relayed: bool,
+    /// An ordinary step in a throw-away browser, on a confirmed page.
+    pub(super) clean: bool,
 }
 
 /// Run the tool policy, answering each saved lookup it names from the store:
@@ -65,17 +67,19 @@ pub(super) fn run_policy(
     let _guard_home =
         guard_command::browser_guard_origin::scope_call_guard_home(Some(catalog.guard_home));
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
+    let call =
+        crate::browser_leak::relay::Relayed::of_subject(catalog.guard_home, subject, page_url);
+    let clean = browser.clean && call.as_ref().is_some_and(|call| call.in_a_clean_session());
+    let requested = call
+        .as_ref()
+        .is_some_and(|call| call.is_on_a_requested_site());
     let memo = PassMemo::with_catalog(subject, catalog)
         .with_fill(browser.fill)
         .with_relayed(browser.relayed)
-        .with_leaving(
-            crate::browser_leak::relay::Relayed::of_subject(catalog.guard_home, subject, page_url)
-                .and_then(|call| {
-                    call.reason(|key| {
-                        saved.is_some_and(|saved| saved.lets_leave(&subject.harness, key))
-                    })
-                }),
-        );
+        .with_clean(clean)
+        .with_leaving(call.and_then(|call| {
+            call.reason(|key| saved.is_some_and(|saved| saved.lets_leave(&subject.harness, key)))
+        }));
     for _ in 0..MAX_POLICY_ROUNDS {
         memo.reset_noise();
         let ctx = Ctx {
@@ -89,7 +93,17 @@ pub(super) fn run_policy(
         };
         let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
         match pass {
-            Ok(Pass::Final(decision)) => {
+            Ok(Pass::Final(mut decision)) => {
+                // Said on a card, never a reason to skip one (SBP D6). A leak's own reason stays as
+                // it is: its approval is found by those words.
+                if requested
+                    && decision.action == GuardAction::Review
+                    && decision.source != crate::browser_leak::REASON_CODE
+                {
+                    decision
+                        .summary
+                        .push_str(crate::browser_leak_key::REQUESTED_SITE);
+                }
                 let used = used_grants(catalog.guard_home, &decision, &observations);
                 let home = std::path::Path::new(catalog.guard_home);
                 if matches!(decision.action, GuardAction::Allow | GuardAction::Warn)

@@ -1,10 +1,8 @@
-//! The resident relay authority's trait answers and the decide wire: how a
-//! `tools/call` becomes a decide request and how the resident's reply is read.
+//! The resident relay authority's trait answers and the decide wire.
 
 use super::*;
 /// A package evaluation borrows the same lane a decision travels on: the
-/// resident is already discovered, its direct-lane identity already checked,
-/// and an evaluation's rounds are requests like any other.
+/// resident is already discovered and its direct-lane identity checked.
 impl crate::supply_chain_eval_transport::ResidentLane for ResidentRelayAuthority {
     fn exchange_until(&mut self, payload: &[u8], deadline: Instant) -> Option<Vec<u8>> {
         let guard_home = PathBuf::from(&self.facts.as_ref()?.guard_home);
@@ -50,6 +48,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         let started = self.page.started_package();
         let relayed = self.page.relayed();
         let page = self.page.for_decide();
+        let open_page = page.map(|page| page.url.to_owned());
         // The site to remember as allowed, when the answer says a site grant
         // allowed the call: a mock or a saved secret is probed for as well.
         let confirmed_page = page
@@ -62,8 +61,10 @@ impl RelayAuthority for ResidentRelayAuthority {
             return no_decision();
         };
         // BPN-T074: sent only when set, so every other request reads as it did before.
-        if crate::browser_fill_relay::ready(started, params) {
-            request["browser_fill_ready"] = Value::Bool(true);
+        crate::browser_fill_relay::note(started, params, open_page.as_deref(), &mut request);
+        if started.is_some() {
+            self.first_click
+                .note(params, open_page.as_deref(), &mut request);
         }
         if relayed
             && crate::guard_config_load::browser_team_policy(Path::new(&facts.guard_home))
@@ -95,7 +96,14 @@ impl RelayAuthority for ResidentRelayAuthority {
         }
         let mut granted_page = None;
         let verdict = match output.as_deref().and_then(reply) {
-            Some(Reply::Forward { ticket, site_grant }) => {
+            Some(Reply::Forward {
+                ticket,
+                site_grant,
+                sign_in,
+            }) => {
+                if sign_in {
+                    crate::browser_fill_relay::arm(&message);
+                }
                 granted_page = confirmed_page.filter(|_| site_grant);
                 ToolCallVerdict::Forward(ForwardTicket {
                     message,
@@ -394,6 +402,8 @@ pub(super) enum Reply {
         ticket: String,
         /// A site grant allowed the call on the page Guard confirmed.
         site_grant: bool,
+        /// The call may only press the sign-in button of the form Guard filled.
+        sign_in: bool,
     },
     Claim {
         ticket: String,
@@ -451,6 +461,7 @@ pub(super) fn reply(output: &[u8]) -> Option<Reply> {
         "forward" => Some(Reply::Forward {
             ticket: ticket()?,
             site_grant: result.get("site_grant").and_then(Value::as_bool) == Some(true),
+            sign_in: result.get("browser_sign_in").and_then(Value::as_bool) == Some(true),
         }),
         "claim" => Some(Reply::Claim { ticket: ticket()? }),
         "evaluate" => Some(Reply::Evaluate { ticket: ticket() }),

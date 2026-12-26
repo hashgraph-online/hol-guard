@@ -258,3 +258,50 @@ fn a_delegated_grant_and_a_page_grant_never_answer_for_each_other() {
     assert!(!site_covers(target, (&here, task), (&there, task)));
     assert_eq!(covering_selectors(&here, target, task), [filed]);
 }
+
+#[test]
+fn a_lasting_upload_answer_covers_uploads_on_that_site_and_nothing_else() {
+    let uploading = |origin: &str, profile: &str| {
+        site_scope(&json!({
+            "driver_identity_hash": digest('d'),
+            "target_origin": origin,
+            "site_group": "example.test",
+            "session_ref_digest": digest('5'),
+            "verb": "upload",
+            "upload_files": "ordinary",
+            "profile_mode": profile,
+        }))
+        .expect("scope")
+    };
+    let here = uploading("https://shop.example.test", "isolated");
+    let there = uploading("https://other.example.test", "isolated");
+    let transfer = "browser_transfer";
+    let filed = site_selector(&here, "site-verb", transfer).expect("selector");
+    assert!(site_covers(
+        "site-verb",
+        (&here, transfer),
+        (&here, transfer)
+    ));
+    assert_ne!(site_selector(&there, "site-verb", transfer), Some(filed));
+    assert!(!site_covers(
+        "site-verb",
+        (&here, transfer),
+        (&there, transfer)
+    ));
+    // The person's own browser takes no lasting upload answer.
+    let shared = uploading("https://shop.example.test", "shared");
+    assert_eq!(site_selector(&shared, "site-verb", transfer), None);
+    for target in SITE_TARGETS {
+        for category in [
+            "browser_navigation",
+            "browser_inspection",
+            "browser_interaction",
+        ] {
+            assert!(!site_covers(target, (&here, category), (&here, transfer)));
+            assert!(!site_covers(target, (&here, transfer), (&here, category)));
+        }
+        if target != "site-verb" {
+            assert_eq!(site_selector(&here, target, transfer), None, "{target}");
+        }
+    }
+}

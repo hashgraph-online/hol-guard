@@ -144,7 +144,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 - The hook route sees the agent's tool call. It does not see where a click lands, a timed redirect, a server redirect chain, a popup or a form that posts to another site until the next call, if at all. For a browser Guard starts, the relay now decides each of these loads before it leaves the browser (BPN-T058). The hook route alone still sees them at the next call. (C1, C2, C4)
 - The relay classifies protocol commands the driver sends. It did not gate browser events when this was written, so a navigation was seen as a command, not stopped at the point it commits. It now pauses page loads in a browser Guard starts. A browser attached by address is still checked by command only. (C2)
-- The relay was an experimental opt-in when this was written. It is now the default for the two drivers Guard connects, except in Claude Code, which starts MCP servers directly (BPN-T054a). (C1)
+- The relay was an experimental opt-in when this was written. It is now the default for the two drivers Guard connects. In Claude Code it covers the servers in the user settings; servers from a plugin or a project file still start directly, and the status names them (BPN-T054a). (C1)
 - Reading and acting shared one site list when this was written, so a site the agent may read was a site it may also type into. A reading card now allows reading only. (C3)
 - Downloads have a verb and a card but no quarantine, no file-kind check and no link back when the agent later runs the file from the shell. (C5)
 - Extension install, profile switching, passkey authenticator setup and certificate-error override are not treated as their own strict class. (C9)

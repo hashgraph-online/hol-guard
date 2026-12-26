@@ -62,7 +62,8 @@ fn string_args(server: &HookVal) -> Option<Vec<String>> {
 }
 
 /// `_GUARD_PROXY_COMMANDS`: every proxy subcommand a Guard adapter installs.
-pub(crate) const PROXY_COMMANDS: [&str; 7] = [
+pub(crate) const PROXY_COMMANDS: [&str; 8] = [
+    "claude-code-mcp-proxy",
     "cline-mcp-proxy",
     "codex-mcp-proxy",
     "opencode-mcp-proxy",

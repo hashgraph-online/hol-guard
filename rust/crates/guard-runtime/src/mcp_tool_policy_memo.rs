@@ -40,6 +40,7 @@ pub(crate) struct PassMemo<'s> {
     relayed: bool,
     /// Why the call may not send its text where it goes (`browser_leak_relay.rs`).
     leaving: Option<String>,
+    clean: bool,
 }
 
 impl<'s> PassMemo<'s> {
@@ -54,6 +55,7 @@ impl<'s> PassMemo<'s> {
             team: OnceLock::new(),
             relayed: false,
             leaving: None,
+            clean: false,
         }
     }
 
@@ -61,6 +63,16 @@ impl<'s> PassMemo<'s> {
     pub(crate) fn with_relayed(mut self, relayed: bool) -> Self {
         self.relayed = relayed;
         self
+    }
+
+    /// The call is an ordinary step in a clean session (`mcp_tool_policy_clean.rs`).
+    pub(crate) fn with_clean(mut self, clean: bool) -> Self {
+        self.clean = clean;
+        self
+    }
+
+    pub(crate) fn clean_for(&self, subject: &McpToolPolicySubjectV1) -> bool {
+        self.clean && self.covers(subject)
     }
 
     pub(crate) fn with_leaving(mut self, leaving: Option<String>) -> Self {

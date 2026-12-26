@@ -3,8 +3,7 @@
 //!
 //! `review_artifact_payload` and `_queue_artifact` build what the decision
 //! owner reads in the approval center, and `temporary_mcp_approval_payload`
-//! adds the 15m/1h/5h choices a routine browser capability offers. The block
-//! itself lives beside this module, which only shapes what it writes.
+//! adds the 15m/1h/5h choices a routine browser capability offers.
 
 use guard_command::effect_decision::GuardAction;
 use guard_command::package_intent_common::GuardArtifact;
@@ -12,6 +11,7 @@ use guard_contracts::{
     BrowserMcpArtifactV1, McpCallProjectionQueryV1, McpToolCallArtifactV1, McpToolRiskInputV1,
 };
 use serde_json::{json, Map, Value};
+use std::path::Path;
 
 use super::McpRelayDecideRequestV1;
 use crate::mcp_tool_policy_decision::Decision;
@@ -75,13 +75,13 @@ pub(super) fn project(
         (
             request.browser_page.as_ref().map(|page| page.url.as_str()),
             request.noise_session.as_deref(),
+            request.cwd.as_deref().map(Path::new),
         ),
     );
     if let (Some(page), Some(intent)) = (&request.browser_page, found.browser_intent.as_mut()) {
         page.mark_intent(intent);
     }
     if let Some(intent) = found.browser_intent.as_mut() {
-        // The names sit in the server's identity, as `build_artifact` files them.
         let names = artifact
             .metadata
             .get("mcp_server_identity")
@@ -97,19 +97,18 @@ pub(super) fn project(
 
 /// BP-T065: file the intent with the facts its site grants key on, the
 /// driver's identity and the element and input of the action. Every row that
-/// files a browser intent goes through here, prompted or silent. `page_url`
-/// is the page the driver last reported (BP-T062), which gives a call
-/// without a URL of its own the site of its page; None files no page origin.
-/// `session` is the relay's agent session, which session-site grants name.
+/// files a browser intent goes through here. `page_url` is the page the driver
+/// last reported (BP-T062); None files no page origin.
+/// `session` is the relay's agent session. `workspace` is where uploads are read.
 pub(crate) fn scope_intent(
     projection: &mut Projection,
     guard_home: &str,
     arguments: &Map<String, Value>,
     harness: &str,
-    (page_url, session): (Option<&str>, Option<&str>),
+    (page_url, session, workspace): (Option<&str>, Option<&str>, Option<&Path>),
 ) {
     projection.browser_intent = projection.browser_intent.take().map(|intent| {
-        let home = std::path::Path::new(guard_home);
+        let home = Path::new(guard_home);
         let hash = crate::browser_grant_scope::driver_identity_hash(home, &intent);
         let mut scoped = crate::browser_grant_scope::scoped_intent(
             &intent,
@@ -118,6 +117,7 @@ pub(crate) fn scope_intent(
             harness,
             page_url,
         );
+        crate::browser_site_upload::mark(&mut scoped, arguments, workspace);
         crate::browser_grant_scope::with_session(&mut scoped, session);
         crate::browser_own_gate::file_gate(home, harness, &mut scoped);
         scoped

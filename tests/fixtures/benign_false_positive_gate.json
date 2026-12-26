@@ -29379,6 +29379,176 @@
       "expect": "not_allow"
     },
     {
+      "id": "browser-local-page-picture-npx",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright screenshot http://localhost:4173/ home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-local-page-picture-bunx",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bunx playwright screenshot --full-page http://localhost:4173/ home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-local-page-picture-pnpm-exec",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pnpm exec playwright screenshot http://localhost:4173/ home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "browser-local-page-picture-installed-binary",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node_modules/.bin/playwright pdf http://localhost:4173/ home.pdf"
+      },
+      "cwd": "browser_checks",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-browser-local-page-picture-remote-page-npx",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright screenshot https://docs.example.test/ home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-local-page-picture-remote-page-binary",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "node_modules/.bin/playwright screenshot https://docs.example.test/load?page=http://localhost:4173/ home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-local-page-picture-file-page",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "pnpm exec playwright screenshot file:///etc/hosts home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-local-page-picture-saved-sign-in",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "bunx playwright screenshot --load-storage=state.json http://localhost:4173/ home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-local-page-picture-outside-workspace",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright screenshot http://localhost:4173/ ../../home.png"
+      },
+      "cwd": "browser_checks",
+      "expect": "not_allow"
+    },
+    {
+      "id": "neg-browser-local-page-picture-drifted-lockfile",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp",
+        "cursor"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "npx playwright screenshot http://localhost:4173/ home.png"
+      },
+      "cwd": "browser_checks_drifted",
+      "expect": "not_allow"
+    },
+    {
       "id": "browser-test-run-playwright",
       "fix_area": "shell",
       "harnesses": [
@@ -129635,6 +129805,71 @@
       },
       "expect": "allow",
       "state": "saved-exact",
+      "page": "docs-article"
+    },
+    {
+      "id": "browser-playwright-upload-workspace-file-act-site",
+      "server": "playwright",
+      "tool": "browser_file_upload",
+      "arguments": {
+        "paths": [
+          "site/index-v2.html"
+        ]
+      },
+      "expect": "allow",
+      "state": "act-site-upload",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-upload-workspace-file-site-grant",
+      "server": "playwright",
+      "tool": "browser_file_upload",
+      "arguments": {
+        "paths": [
+          "site/index-v2.html"
+        ]
+      },
+      "expect": "block",
+      "state": "site-grant",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-upload-key-name-act-site",
+      "server": "playwright",
+      "tool": "browser_file_upload",
+      "arguments": {
+        "paths": [
+          ".ssh/id_rsa"
+        ]
+      },
+      "expect": "block",
+      "state": "act-site-upload",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-upload-environment-file-act-site",
+      "server": "playwright",
+      "tool": "browser_file_upload",
+      "arguments": {
+        "paths": [
+          ".env"
+        ]
+      },
+      "expect": "block",
+      "state": "act-site-upload",
+      "page": "docs-article"
+    },
+    {
+      "id": "neg-browser-playwright-upload-outside-file-act-site",
+      "server": "playwright",
+      "tool": "browser_file_upload",
+      "arguments": {
+        "paths": [
+          "../parent-repo/README.md"
+        ]
+      },
+      "expect": "block",
+      "state": "act-site-upload",
       "page": "docs-article"
     },
     {

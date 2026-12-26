@@ -290,6 +290,8 @@ fn a_decider_that_knows_nothing_of_downloads_refuses_them() {
         mismatch: false,
         size: 1,
         sha256: String::new(),
+        plain: true,
+        began: None,
     };
     assert_ne!(Plain.download(&download), RelayDecision::Forward);
 }

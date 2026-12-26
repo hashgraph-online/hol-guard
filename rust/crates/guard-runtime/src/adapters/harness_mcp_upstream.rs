@@ -56,7 +56,8 @@ pub(super) const LAUNCHER_ENV_KEYS: [&str; 9] = [
     "HOL_GUARD_NATIVE_DIAGNOSTIC",
     "HOL_GUARD_TEST_MODE",
 ];
-const PROXY_HARNESSES: [(&str, &str); 6] = [
+const PROXY_HARNESSES: [(&str, &str); 7] = [
+    ("claude-code-mcp-proxy", "claude-code"),
     ("cline-mcp-proxy", "cline"),
     ("codex-mcp-proxy", "codex"),
     ("opencode-mcp-proxy", "opencode"),

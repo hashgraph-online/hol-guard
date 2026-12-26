@@ -29,7 +29,8 @@ const RELAY_COMMAND: &str = "mcp-relay";
 /// The proxy argv every module-form Guard MCP proxy launch starts with.
 const MODULE_PREFIX: [&str; 3] = ["-m", "codex_plugin_scanner.cli", "guard"];
 /// The proxies the native relay parses; other Guard proxies stay on Python.
-const RELAY_PROXIES: [&str; 6] = [
+const RELAY_PROXIES: [&str; 7] = [
+    "claude-code-mcp-proxy",
     "cline-mcp-proxy",
     "codex-mcp-proxy",
     "copilot-mcp-proxy",

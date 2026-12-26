@@ -113,6 +113,10 @@ fn an_entry_guard_does_not_start_is_off_or_not_available() {
     );
     assert_eq!(
         of_entry("claude-code", &plain),
+        Some(Protection::Off(Off::StartsDirectly))
+    );
+    assert_eq!(
+        of_entry("zcode", &plain),
         Some(Protection::NotAvailable(NotAvailable::Tool))
     );
     assert_eq!(

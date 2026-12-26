@@ -21,6 +21,7 @@ use crate::browser_doctor::hooks::{self, Gap};
 use crate::browser_driver_connect::{plan, Environment, DRIVERS, HARNESSES, SETTINGS_VARIABLES};
 use crate::browser_live::routes::Answered;
 use crate::browser_live::words::OTHER_DRIVER;
+use crate::claude_direct_browsers::{self, Direct};
 use crate::runner_authority_op::{KindResult, ERR_INVALID};
 
 #[path = "browser_route_status_facts.rs"]
@@ -97,6 +98,8 @@ pub(crate) struct Status {
     /// Guard's records or settings are there and cannot be read, so the routes may not be all.
     pub(crate) unreadable: Option<&'static str>,
     pub(crate) routes: Vec<Route>,
+    /// Browser servers Claude Code starts outside Guard's connection. Only the hooks see them.
+    pub(crate) direct: Vec<Direct>,
 }
 
 impl Status {
@@ -108,16 +111,28 @@ impl Status {
             running,
             unreadable: facts.unread(),
             routes: routes(environment, &facts),
+            direct: claude_direct_browsers::outside(
+                &environment.home,
+                environment
+                    .variables
+                    .get("CLAUDE_CONFIG_DIR")
+                    .map(Path::new),
+                environment.variables.get("PWD").map(Path::new),
+            ),
         }
     }
 
     pub(crate) fn to_json(&self) -> Value {
-        json!({
+        let mut status = json!({
             "state": self.word(),
             "headline": self.headline(),
             "running": self.running,
             "routes": self.routes.iter().map(Route::to_json).collect::<Vec<_>>(),
-        })
+        });
+        if !self.direct.is_empty() {
+            status["starts_directly"] = json!(claude_direct_browsers::named(&self.direct));
+        }
+        status
     }
 
     fn any(&self, state: State) -> bool {
@@ -347,7 +362,12 @@ pub(crate) fn dispatch(args: &Value, guard_home: &str) -> KindResult {
             Some((name.clone(), value))
         })
         .collect();
+    let mut variables: std::collections::HashMap<String, String> = variables;
+    if let Some(folder) = folder {
+        variables.insert("PWD".to_owned(), folder.to_string_lossy().into_owned());
+    }
     let environment = Environment {
+        claude_commands: false,
         home: named("home")?.into(),
         variables,
     };

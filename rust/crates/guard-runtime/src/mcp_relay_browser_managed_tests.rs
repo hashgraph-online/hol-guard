@@ -218,7 +218,7 @@ fn a_relay_that_cannot_start_refuses_the_launch() {
 fn managed_mode_refuses_what_it_cannot_relay() {
     let secure = server_args(&["--cdp-endpoint=https://localhost:9222"]);
     let mut other = server_args(&["--cdp-endpoint=http://localhost:9222"]);
-    other.harness = "claude-code";
+    other.harness = "zcode";
     for args in [&secure, &other] {
         let mut launch = launch_for(args);
         let before = launch.clone();
@@ -295,7 +295,7 @@ fn a_throwaway_browser_falls_back_to_the_driver_when_the_relay_cannot_start() {
     assert!(!start_for_driver(&DRIVERS[0], &args, &mut launch, failed));
     assert_eq!(launch, before);
     let mut elsewhere = connected(&DRIVERS[0]);
-    elsewhere.harness = "claude-code";
+    elsewhere.harness = "zcode";
     let unused = |_| -> Result<String, String> { panic!("no relay for this agent") };
     assert!(!start_for_driver(
         &DRIVERS[0],

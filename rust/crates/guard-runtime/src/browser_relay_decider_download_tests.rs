@@ -15,6 +15,8 @@ fn download(url: &str, kind: FileKind) -> Download {
         mismatch: false,
         size: 2048,
         sha256: "cd".repeat(32),
+        plain: false,
+        began: None,
     }
 }
 
@@ -98,4 +100,86 @@ fn a_download_handed_to_the_driver_is_recorded_for_the_shell_card() {
     let found = guard_command::browser_download_ledger::find(root.path(), &file).expect("recorded");
     assert_eq!(found.kind, "program");
     assert_eq!(found.site.as_deref(), Some("https://files.example.test"));
+}
+
+const FILES: &str = "https://files.example.test";
+
+/// A click on `site` that was written to the driver at `at`.
+fn clicked(site: &str, at: Instant) -> CallLedger {
+    use crate::browser_relay_call_rules::CallScope;
+    let calls = CallLedger::default();
+    let scope = CallScope {
+        verb: guard_contracts::BrowserVerbV1::Click,
+        destination: None,
+        origin: Some(site.to_owned()),
+        arrived: Vec::new(),
+    };
+    let mut open = call_cover::lock(&calls);
+    open.open("1", scope, at);
+    open.arm("1");
+    drop(open);
+    calls
+}
+
+fn plain(began: Instant) -> Download {
+    let mut held = download("https://files.example.test/report.pdf", FileKind::Document);
+    held.plain = true;
+    held.began = Some(began);
+    held
+}
+
+#[test]
+fn a_plain_document_a_click_brought_is_handed_over_once_without_a_card() {
+    let now = Instant::now();
+    let mut decider = decider(&["elicit"]);
+    decider.calls = Some(clicked(FILES, now));
+    assert_eq!(decider.download(&plain(now)), RelayDecision::Forward);
+    assert!(decider.authority.decided.is_empty());
+    // One click brings one file. The page's second one is asked about.
+    assert_ne!(decider.download(&plain(now)), RelayDecision::Forward);
+    assert_eq!(decider.authority.decided.len(), 1);
+}
+
+#[test]
+fn a_document_that_begins_soon_after_the_click_was_answered_still_belongs_to_it() {
+    let now = Instant::now();
+    let second = std::time::Duration::from_secs(1);
+    for (after, quiet) in [(2, true), (9, false)] {
+        let mut decider = decider(&["elicit"]);
+        let calls = clicked(FILES, now);
+        call_cover::lock(&calls).close("1", now + second);
+        decider.calls = Some(calls);
+        let answer = decider.download(&plain(now + second * after));
+        assert_eq!(answer == RelayDecision::Forward, quiet, "{after}");
+    }
+}
+
+#[test]
+fn any_other_download_is_asked_about_as_before() {
+    let now = Instant::now();
+    let later = now + std::time::Duration::from_secs(1);
+    let mut unproven = plain(now);
+    unproven.plain = false;
+    let mut strict = plain(now);
+    strict.kind = FileKind::Program;
+    let mut undated = plain(now);
+    undated.began = None;
+    for (why, held, calls) in [
+        ("not proven plain", unproven, Some(clicked(FILES, now))),
+        ("a strict kind", strict, Some(clicked(FILES, now))),
+        ("no known start", undated, Some(clicked(FILES, now))),
+        ("before the click", plain(now), Some(clicked(FILES, later))),
+        (
+            "a click on another site",
+            plain(now),
+            Some(clicked("https://shop.example.test", now)),
+        ),
+        ("no click", plain(now), Some(CallLedger::default())),
+        ("a browser Guard did not start", plain(now), None),
+    ] {
+        let mut decider = decider(&["elicit"]);
+        decider.calls = calls;
+        assert_ne!(decider.download(&held), RelayDecision::Forward, "{why}");
+        assert_eq!(decider.authority.decided.len(), 1, "{why}");
+    }
 }

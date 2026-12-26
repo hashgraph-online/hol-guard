@@ -1,5 +1,6 @@
 //! The words of the route status, for the terminal and the dashboard alike.
 
+use crate::claude_direct_browsers;
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 
 use super::{Route, State, Status};
@@ -99,6 +100,12 @@ pub(super) fn lines(status: &Status) -> Vec<String> {
             None if !reason.is_empty() => lines.push(format!("  {reason}")),
             None => {}
         }
+    }
+    if !status.direct.is_empty() {
+        lines.push(format!(
+            "Claude Code starts these browser servers itself: {}. Guard's hooks check them.",
+            claude_direct_browsers::named(&status.direct)
+        ));
     }
     lines
 }

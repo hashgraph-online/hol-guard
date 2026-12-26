@@ -80,6 +80,7 @@ pub mod browser_secret_kind;
 pub mod browser_sign_in_state;
 pub mod browser_step_kind;
 pub mod browser_upload_files;
+pub mod browser_upload_ordinary;
 mod bundle_metadata;
 pub mod business_gmail_plain;
 pub mod business_gmail_wire;

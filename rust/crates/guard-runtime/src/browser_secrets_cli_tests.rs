@@ -166,3 +166,35 @@ fn a_command_line_that_makes_no_sense_shows_the_usage() {
     let (code, out, _) = call(home.path(), &keychain, &["--help"], typed(""));
     assert_eq!((code, out.as_str()), (0, HELP));
 }
+
+#[test]
+fn agents_may_sign_in_unless_the_person_or_a_pipe_says_otherwise() {
+    let typed_in = ["add", "shop", "--site", "shop.example.test"];
+    let asks_first = ["add", "shop", "--site", "shop.example.test", "--ask-first"];
+    let piped = [
+        "add",
+        "shop",
+        "--site",
+        "shop.example.test",
+        "--value-stdin",
+    ];
+    for (words, interactive, sign_in) in [
+        (&typed_in[..], true, true),
+        (&asks_first[..], true, false),
+        (&piped[..], false, false),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let keychain = FakeKeychain::default();
+        let input = Typed {
+            interactive,
+            text: Ok(VALUE.to_owned()),
+        };
+        let (code, out, err) = call(home.path(), &keychain, words, input);
+        assert_eq!(code, 0, "{err}");
+        assert_eq!(out.contains("without asking"), sign_in, "{out}");
+        assert_eq!(out.contains("asks the first time"), !sign_in, "{out}");
+        let (_, out, _) = call(home.path(), &keychain, &["list", "--json"], typed(""));
+        let listed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(listed["secrets"][0]["sign_in"], sign_in);
+    }
+}

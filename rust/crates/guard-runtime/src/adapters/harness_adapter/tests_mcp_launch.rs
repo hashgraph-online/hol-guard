@@ -15,7 +15,8 @@ use crate::pyjson::PyVal;
 
 const RUNTIME: &str = "/opt/guard/hol-guard-runtime";
 const ARGS_SOURCE: &str = include_str!("../../mcp_relay_args.rs");
-const PROXIES: [&str; 6] = [
+const PROXIES: [&str; 7] = [
+    "claude-code-mcp-proxy",
     "cline-mcp-proxy",
     "codex-mcp-proxy",
     "copilot-mcp-proxy",

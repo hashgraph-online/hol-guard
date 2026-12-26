@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 
 use super::describe::Install;
 use super::files::{adapter_result, manifest_answer, render};
-use super::{answer, route, shim_remove, Ctx, Failure, Spec, Step};
+use super::{answer, claude_mcp, route, shim_remove, Ctx, Failure, Spec, Step};
 use crate::pyjson::PyVal;
 use crate::runner_authority_op::KindResult;
 use crate::transition_files::{managed_write, write_no_follow, Fault};
@@ -145,7 +145,15 @@ pub(super) fn apply(spec: &Spec, ctx: &Ctx, fields: &Map<String, Value>) -> Kind
                 plan.get("finish").cloned().unwrap_or(Value::Null),
             );
             finish.insert("removed".into(), json!(removed));
-            route(spec, "finish_uninstall", ctx, &finish)
+            let mut finished = route(spec, "finish_uninstall", ctx, &finish)?;
+            if spec.harness == "claude-code" {
+                let notes = claude_mcp::restore(ctx);
+                if let Some(manifest) = finished.get("manifest").and_then(Value::as_str) {
+                    let manifest = claude_mcp::with_notes(manifest.to_owned(), notes)?;
+                    finished["manifest"] = json!(manifest);
+                }
+            }
+            Ok(finished)
         })
     };
     // Every answer but a question carries `events`, empty when nothing was

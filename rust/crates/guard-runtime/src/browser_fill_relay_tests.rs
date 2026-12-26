@@ -26,6 +26,7 @@ fn saved(keychain: &FakeKeychain) -> tempfile::TempDir {
         "shop-login",
         SITE,
         &Zeroizing::new(VALUE.to_owned()),
+        false,
     )
     .unwrap();
     home

@@ -296,27 +296,38 @@ route that lets a listed site do more than read.
 
 ## 9. A relay lane for Claude Code (BPN-T054a)
 
-**Decision: no relay lane in this program.** Browser drivers connected in Claude Code stay decided at
-the tool call, by the hook. The Browser area shows protocol protection as "Not available" for them.
+**Decision, changed 2026-12-25: Claude Code gets the relay, through its own commands.** The first
+decision was "no relay lane in this program", because an install that edits Claude Code's settings file
+is not safe. Guard still never edits that file. `hol-guard install claude-code` now asks Claude Code to
+do it: `claude mcp remove -s user <name>`, then `claude mcp add-json -s user <name> -`, with the entry
+on standard input.
 
-For the other AI tools, `hol-guard install` rewrites the tool's own list of MCP servers so each entry
-starts through Guard, and keeps a backup that it puts back on uninstall. Three things keep that from
-being safe for Claude Code today:
+What the first decision said, and why it no longer stands in the way:
 
-- **The file is not only a list of servers.** Claude Code keeps its user-level servers in the same file
-  as its own running state, and it rewrites that file while it works. An install that edits the file can
-  lose to a running session, and an uninstall that restores a backup would put old state back.
-- **Servers also come from other places.** Project files and plugins add servers too. Wrapping one list
-  would leave the others direct, and the page would say "on" when only part is covered.
-- **A page memory in the hook is weaker, not equal.** The hook could remember the last page from a tool's
-  result. It would miss timed moves, moves by the page itself and moves made in another tab, so a click
-  could be allowed for a site the browser has already left.
+- **The file is not only a list of servers.** Claude Code keeps its running state in the same file and
+  rewrites it while it works, so a file edit could lose to a running session and a restored file would
+  put old state back. Claude Code's own commands change one entry. Guard keeps a copy of that one entry
+  in its own folder, never of the whole file for this purpose, and gives the entry back the same way.
+- **Servers also come from other places.** This is still true. Guard moves only the browser servers in
+  the user scope. The install, `hol-guard status` and `hol-guard doctor` name every browser server that a
+  single folder, a project's `.mcp.json` or a plugin starts, so nothing says "on" for a part that is not
+  covered. Guard's hooks keep checking those.
+- **A page memory in the hook is weaker, not equal.** Also still true, and the reason the relay is worth
+  having: the relay knows which page a click lands on.
 
-What this costs: the hook does not know which page a click lands on. A click or typing step in Claude
-Code can therefore ask again on a site you already allowed, where the same step in a relayed tool is
-quiet. The [fatigue record](../evidence/browser/2026-12-22-fatigue.md) counts the difference.
+Rules the lane keeps:
 
-What would change the decision: an install that never edits that file by hand. Claude Code has its own
-commands for adding and removing a server, and they are the likely route. They have not been tried for
-this. A lane built on them also has to say plainly which project and plugin servers it leaves direct,
-and its uninstall has to remove only Guard's entry. That is follow-up work.
+- Only a known browser driver in the user scope is moved. Every other entry keeps its value.
+- The new entry needs Guard's native relay. A Guard without it changes nothing and says so.
+- When the new entry is refused, the earlier one goes back at once. When that fails too, the message
+  names the copy.
+- Uninstall takes out only entries that start Guard's relay.
+- A name that Claude Code's commands do not take is left alone and named.
+
+Measured here with Claude Code 2.1.358 in an empty home: `add-json` refuses a name that exists, reads the
+entry from standard input when the last argument is `-`, keeps extra members such as `timeout`, and puts
+the entry last in the list. The other entries were the same in value before and after. Claude Code
+itself adds members to the file and rewrites numbers at its first start.
+
+Not measured: which entry wins when the same name is in more than one scope, and whether a session that
+is already open takes the new entry. Setup asks for a restart for that reason.

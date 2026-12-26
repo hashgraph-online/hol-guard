@@ -15,6 +15,10 @@
 //! The first use of a secret asks, whatever grant covers the page. After a person approved it, a
 //! call that types nothing else is quiet on the bound site. A call that also types other text, or
 //! that sends the form as it types, is decided like any other typing.
+//!
+//! A person who saved the secret with "Agents may sign in here without asking" (SBP-T051) answered
+//! that first question already. The choice covers the secret alone or with one user name, while it
+//! is the only secret for that site and was not typed twice in the last minutes.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,13 +27,16 @@ use guard_command::browser_driver_compile::CompiledBrowserToolV1;
 use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::browser_hook_mcp::HookBrowserMcpCall;
-use guard_contracts::BrowserVerbV1;
+use guard_command::browser_step_kind::{browser_step_kind, name_step_kind};
+use guard_contracts::{BrowserIntentV1, BrowserStepKindV1, BrowserVerbV1};
 use serde_json::{Map, Value};
 
 use crate::browser_secrets::{entries, mentions_placeholder, named_by, Entry};
 
 /// What the decision says when only the secret's own approval allowed the typing.
 pub(crate) const BOUND: &str = "This saved secret was approved for this site.";
+/// The same for the click that sends the sign-in form Guard filled.
+pub(crate) const SIGNS_IN: &str = "Guard typed the saved password for this sign-in form.";
 
 /// A decision reason and the plain line the agent reads.
 pub(crate) type Refusal = (&'static str, &'static str);
@@ -72,6 +79,25 @@ pub(crate) struct Named {
     broken: bool,
     /// The call also types other text, or sends the form as it types.
     more: bool,
+    /// The other text the call types, when it types no more than a few texts.
+    others: Vec<String>,
+    /// Something besides text is set, or a key sends the form.
+    acts: bool,
+}
+
+impl Named {
+    /// Whether the call types nothing but the secrets, or these and one user name.
+    fn only_signs_in(&self) -> bool {
+        !self.acts && self.others.len() <= 1 && self.others.iter().all(|text| is_user_name(text))
+    }
+}
+
+/// Whether `text` has the shape of a user name: one short word or address that no part of looks
+/// like a key. The shape decides, since the field's name is the agent's own word.
+pub(crate) fn is_user_name(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && !text.contains(|character: char| character.is_whitespace() || character.is_control())
+        && !guard_command::browser_leak_address::text_has_unknown_part(text)
 }
 
 /// What `arguments` ask Guard to type, if anything.
@@ -81,7 +107,8 @@ pub(crate) fn named(arguments: &Map<String, Value>) -> Option<Named> {
     if named.uses.is_empty() && !named.broken {
         return None;
     }
-    named.more |= submits(arguments);
+    named.acts |= submits(arguments);
+    named.more |= named.acts;
     Some(named)
 }
 
@@ -105,10 +132,16 @@ fn visit(typed: bool, value: &Value, named: &mut Named) {
             None => {
                 named.broken |= mentions_placeholder(text);
                 named.more = true;
+                if named.others.len() < 2 {
+                    named.others.push(text.clone());
+                }
             }
         },
         Value::Null => {}
-        _ => named.more |= typed,
+        _ => {
+            named.more |= typed;
+            named.acts |= typed;
+        }
     }
 }
 
@@ -126,6 +159,38 @@ pub(crate) fn types_text(
     call: &BrowserToolCallIdentity<'_>,
     arguments: &Map<String, Value>,
 ) -> bool {
+    verb(call, arguments) == Some(BrowserVerbV1::Type)
+}
+
+/// Whether `call` clicks one thing, and the call names that thing as a sign-in button.
+pub(crate) fn clicks_sign_in(
+    call: &BrowserToolCallIdentity<'_>,
+    arguments: &Map<String, Value>,
+) -> bool {
+    verb(call, arguments) == Some(BrowserVerbV1::Click)
+        && names_sign_in(call.harness_tool_name, arguments)
+}
+
+/// Whether the arguments of a click name a sign-in button.
+fn names_sign_in(tool: &str, arguments: &Map<String, Value>) -> bool {
+    browser_step_kind(
+        BrowserIntentV1::Interact,
+        tool,
+        |key| arguments.get(key),
+        None,
+    ) == Some(BrowserStepKindV1::SignIn)
+}
+
+/// Whether the name a page gives a button says that it signs in.
+pub(crate) fn is_sign_in_button(name: &str) -> bool {
+    name_step_kind(name) == Some(BrowserStepKindV1::SignIn)
+}
+
+/// What the first-party profile that claims `call` says its tool does.
+fn verb(
+    call: &BrowserToolCallIdentity<'_>,
+    arguments: &Map<String, Value>,
+) -> Option<BrowserVerbV1> {
     let tool =
         match_browser_driver(first_party_browser_drivers(), call).and_then(|matched| matched.tool);
     let operation = match tool {
@@ -139,7 +204,7 @@ pub(crate) fn types_text(
             .and_then(|case| cases.get(case)),
         _ => None,
     };
-    operation.is_some_and(|operation| operation.verb == BrowserVerbV1::Type)
+    operation.map(|operation| operation.verb)
 }
 
 /// Whether a browser call an AI tool's hook read types a saved secret by its placeholder.
@@ -173,19 +238,27 @@ pub(crate) enum Fill {
     Bound {
         quiet: bool,
     },
+    /// The call clicks the sign-in button after Guard typed the password there. `confirmed` when
+    /// Guard knows the page itself, and it is the site of a password agents may sign in with.
+    SignIn {
+        confirmed: bool,
+    },
 }
 
 impl Fill {
     pub(crate) fn refusal(&self) -> Option<Refusal> {
         match self {
             Self::Refused(refusal) => Some(*refusal),
-            Self::First { .. } | Self::Bound { .. } => None,
+            Self::First { .. } | Self::Bound { .. } | Self::SignIn { .. } => None,
         }
     }
 
     /// Whether only a confirmed page is missing.
     pub(crate) fn needs_page(&self) -> bool {
-        *self == Self::Refused(PAGE_UNKNOWN)
+        matches!(
+            self,
+            Self::Refused(PAGE_UNKNOWN) | Self::SignIn { confirmed: false }
+        )
     }
 
     pub(crate) fn asks_first(&self) -> bool {
@@ -193,7 +266,14 @@ impl Fill {
     }
 
     pub(crate) fn is_quiet(&self) -> bool {
-        matches!(self, Self::Bound { quiet: true })
+        matches!(
+            self,
+            Self::Bound { quiet: true } | Self::SignIn { confirmed: true }
+        )
+    }
+
+    pub(crate) fn signs_in(&self) -> bool {
+        *self == Self::SignIn { confirmed: true }
     }
 
     /// A person let the first use through, so the next one on this site is quiet. A list that
@@ -205,6 +285,34 @@ impl Fill {
             }
         }
     }
+}
+
+/// Where a click on a sign-in button stands on `page`, after the relay typed a saved password.
+/// `None` leaves the click as it is: the page is not the site of a password that agents may sign
+/// in with, or the call names no sign-in button.
+pub(crate) fn signing_in(
+    guard_home: &Path,
+    tool: &str,
+    arguments: &Map<String, Value>,
+    page: Option<Page<'_>>,
+) -> Option<Fill> {
+    if !names_sign_in(tool, arguments) {
+        return None;
+    }
+    let Some(page) = page.filter(|page| page.confirmed) else {
+        return Some(Fill::SignIn { confirmed: false });
+    };
+    let site = guard_browser_relay::targets::origin(page.url)?;
+    entries(guard_home)
+        .ok()?
+        .iter()
+        .any(|entry| entry.sign_in && entry.site == site)
+        .then_some(Fill::SignIn { confirmed: true })
+}
+
+/// Whether the person saved a password that agents may sign in with.
+pub(crate) fn any_signs_in(guard_home: &Path) -> bool {
+    entries(guard_home).is_ok_and(|saved| saved.iter().any(|entry| entry.sign_in))
 }
 
 /// Where a call that names `named` stands on `page`. `ready` says the relay started the browser
@@ -240,13 +348,19 @@ pub(crate) fn standing(
     if wanted.iter().any(|entry| entry.site != site) {
         return Fill::Refused(OTHER_SITE);
     }
+    let now = crate::approval_browser_surface::now_unix();
+    let alone = saved.iter().filter(|entry| entry.site == site).count() == 1;
+    let chosen = |entry: &Entry| alone && entry.may_try(now);
+    let signs_in = named.only_signs_in() && wanted.iter().all(|entry| chosen(entry));
     let secrets: Vec<Entry> = wanted
         .into_iter()
-        .filter(|entry| !entry.approved)
+        .filter(|entry| !entry.approved && !signs_in)
         .cloned()
         .collect();
     if secrets.is_empty() {
-        Fill::Bound { quiet: !named.more }
+        Fill::Bound {
+            quiet: !named.more || signs_in,
+        }
     } else {
         Fill::First { secrets }
     }

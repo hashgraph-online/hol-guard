@@ -428,8 +428,8 @@ fn records_the_daemon_owns_are_not_plain() {
         ),
         record("block", "policy-block", "allow"),
         edited(record("forward", "policy", "allow"), |record| {
-            record["harness"] = json!("claude-code");
-            record["identity"]["artifact"]["harness"] = json!("claude-code");
+            record["harness"] = json!("zcode");
+            record["identity"]["artifact"]["harness"] = json!("zcode");
         }),
         edited(record("forward", "policy", "allow"), |record| {
             record["identity"]["artifact"]["harness"] = json!("cursor");

@@ -930,6 +930,7 @@
       "src/pretool/headless_browser_reads.rs",
       "src/pretool/headless_browser_peers.rs",
       "src/pretool/headless_browser_captures.rs",
+      "src/pretool/local_page_picture.rs",
       "src/pretool/heredoc_page_dump.rs",
       "src/pretool/network_facts.rs",
       "src/pretool/status_facts.rs",

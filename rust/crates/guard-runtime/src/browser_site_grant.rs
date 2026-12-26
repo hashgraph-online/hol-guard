@@ -38,7 +38,7 @@
 use guard_command::browser_provider_switches::{browser_protection_mode, BrowserProtectionMode};
 use serde_json::{Map, Value};
 
-use crate::browser_delegated_task::DELEGATION_CATEGORY;
+use crate::browser_delegated_task::{DELEGATION_CATEGORY, TRANSFER_CATEGORY, UPLOAD_VERB};
 use crate::browser_session_schema::is_digest;
 use crate::context_digest::python_strip;
 
@@ -54,9 +54,9 @@ pub(crate) const SITE_TARGETS: [&str; 5] = [
 /// The durable target and the one duration it takes.
 pub(crate) const DURABLE_TARGET: &str = "site-verb";
 pub(crate) const DURABLE_DURATION: &str = "always";
-/// The verbs a durable allow may name: routine reads and inputs. Uploads,
-/// downloads, script evaluation, cookie and storage access, interception,
-/// permissions and attaching never get one.
+/// The verbs a durable allow may name: routine reads and inputs. Uploads of ordinary workspace
+/// files get one too, in a browser of the agent's own ([`names_ordinary_upload`]). Downloads,
+/// script evaluation, cookie and storage access, interception, permissions and attaching never do.
 pub(crate) const DURABLE_VERBS: [&str; 9] = [
     "navigate",
     "read",
@@ -128,9 +128,18 @@ pub(crate) fn site_scope_in(mode: BrowserProtectionMode, intent: &Value) -> Opti
 /// The verb and profile mode of a filed intent when both may name a durable
 /// allow, as the filed intent spells them.
 fn durable_parts(intent: &Map<String, Value>) -> Option<(String, String)> {
-    let verb = text(intent, "verb").filter(|verb| DURABLE_VERBS.contains(verb))?;
     let profile = text(intent, "profile_mode").filter(|mode| DURABLE_PROFILES.contains(mode))?;
+    let verb = text(intent, "verb").filter(|verb| {
+        DURABLE_VERBS.contains(verb) || names_ordinary_upload(intent, verb, profile)
+    })?;
     Some((verb.to_owned(), profile.to_owned()))
+}
+
+/// Whether `intent` uploads files Guard read and found ordinary, in a browser of the agent's own.
+fn names_ordinary_upload(intent: &Map<String, Value>, verb: &str, profile: &str) -> bool {
+    verb == UPLOAD_VERB
+        && matches!(profile, "isolated" | "dedicated")
+        && crate::browser_site_upload::files_are_ordinary(intent)
 }
 
 /// The site targets a scope can be granted under.
@@ -174,7 +183,9 @@ pub(crate) fn site_selector(scope: &SiteScope, target: &str, category: &str) -> 
         origin_digest: origin,
         ..
     } = scope;
-    if category == DELEGATION_CATEGORY && target != "session-site" {
+    if category == DELEGATION_CATEGORY && target != "session-site"
+        || category == TRANSFER_CATEGORY && target != DURABLE_TARGET
+    {
         return None;
     }
     let suffix = match target {
@@ -217,6 +228,10 @@ pub(crate) fn site_covers(
     if delegated != (candidate_category == DELEGATION_CATEGORY)
         || (delegated && target != "session-site")
     {
+        return false;
+    }
+    let upload = grant_category == TRANSFER_CATEGORY;
+    if upload != (candidate_category == TRANSFER_CATEGORY) || (upload && target != DURABLE_TARGET) {
         return false;
     }
     let same_origin = grant.origin_digest == candidate.origin_digest;

@@ -55,7 +55,7 @@ fn the_relay_needs_the_experimental_flag() {
 #[test]
 fn bad_launches_are_refused() {
     let refused = [
-        "--guard-home /guard relay --harness claude-code --upstream http://localhost:9222 --experimental",
+        "--guard-home /guard relay --harness zcode --upstream http://localhost:9222 --experimental",
         "--guard-home /guard relay --harness codex --upstream ftp://localhost:9222 --experimental",
         "--guard-home /guard relay --harness codex --upstream http://localhost:9222 --listen-port x --experimental",
         "--guard-home /guard relay --harness codex --experimental",

@@ -52,8 +52,11 @@ fn the_prewarm_asks_the_resident_to_warm_cigar_for_its_guard_home() {
         ),
         "the warm goes to the CIGAR control surface: {operation:?}"
     );
-    let restarted = warm_payload(&guard_home.join("native-runtime"), Some("5f0c-11"))
-        .expect("a restarted session rides on the warm");
+    let restarted = warm_payload(
+        &guard_home.join("native-runtime"),
+        Some(("restarted_session", "5f0c-11")),
+    )
+    .expect("a restarted session rides on the warm");
     let restarted = crate::strict_json_value(&restarted).expect("the payload should be a request");
     assert_eq!(
         restarted["request"]["query"]["input"],

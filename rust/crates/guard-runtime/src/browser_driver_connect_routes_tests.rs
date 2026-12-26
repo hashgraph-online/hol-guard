@@ -34,6 +34,7 @@ impl Rig {
     fn new() -> Self {
         let home = tempfile::tempdir().unwrap();
         let environment = Environment {
+            claude_commands: false,
             home: home.path().to_path_buf(),
             variables: HashMap::new(),
         };

@@ -12,6 +12,7 @@ from ci.gauntlet.browser_driver_server import START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_tools
 from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE
 from tests.benign_fp_gate_browser import (
+    ACT_SITE_UPLOAD,
     BROWSER_STATES,
     DELEGATED_GRANT,
     NAVIGATE_TOOLS,
@@ -265,6 +266,7 @@ def test_each_site_preset_answers_its_seed_with_the_card_choice_it_names() -> No
         SITE_GRANT: ("allow", "site", "1h"),
         PAGE_SITE_GRANT: ("allow", "site", "1h"),
         DELEGATED_GRANT: ("allow", "site", "1h"),
+        ACT_SITE_UPLOAD: ("allow", "site", "1h"),
         PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
         SAVED_VERB_SITE: ("allow", "site-verb", "always"),
         SITE_BLOCKED: ("block", "deny-site", "always"),

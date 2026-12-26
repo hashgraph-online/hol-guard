@@ -25,9 +25,16 @@ use crate::mcp_relay_resident::{ProcessFacts, ResidentRelayAuthority};
 /// The word after `browser` that names this command.
 pub(crate) const WORD: &str = "relay";
 
-/// The harnesses whose relay lane may decide relayed commands.
-pub(crate) const HARNESSES: [&str; 6] =
-    ["cline", "codex", "copilot", "cursor", "hermes", "opencode"];
+/// Every agent whose MCP proxy is the relay, and which the protocol relay may name.
+pub(crate) const HARNESSES: [&str; 7] = [
+    "claude-code",
+    "cline",
+    "codex",
+    "copilot",
+    "cursor",
+    "hermes",
+    "opencode",
+];
 
 pub(crate) const USAGE: &str = "usage: hol-guard browser relay --harness HARNESS --upstream URL \
 [--listen-port PORT] [--workspace FOLDER] --experimental";
@@ -40,7 +47,8 @@ decided by Guard. The relay prints one loopback endpoint; give it to the driver 
 browser's own. A held command answers the driver with an error and waits in the Guard inbox.
 
 options:
-  --harness HARNESS    The agent the driver works for: cline, codex, copilot, cursor, hermes or opencode
+  --harness HARNESS    The agent the driver works for: claude-code, cline, codex, copilot,
+                       cursor, hermes or opencode
   --upstream URL       The browser's debugging endpoint, http://HOST:PORT or its browser socket URL
   --listen-port PORT   The loopback port to listen on (default: any free port)
   --workspace FOLDER   The workspace the agent works in (default: the current folder)

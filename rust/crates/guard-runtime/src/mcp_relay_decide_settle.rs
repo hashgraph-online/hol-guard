@@ -277,6 +277,7 @@ pub(super) fn settle(
                 Answer::Forward {
                     ticket,
                     site_grant: page::granted_on_confirmed(decision),
+                    sign_in: page::signs_in(decision),
                 }
             })
             .ok_or(EVIDENCE_FULL),
@@ -443,6 +444,7 @@ pub(super) fn settle_package(
         .map(|ticket| Answer::Forward {
             ticket,
             site_grant: false,
+            sign_in: false,
         })
         .ok_or(EVIDENCE_FULL),
         Some((message, data)) => {

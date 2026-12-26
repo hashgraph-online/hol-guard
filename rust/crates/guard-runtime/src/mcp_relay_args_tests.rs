@@ -60,6 +60,7 @@ fn parses_the_installed_codex_proxy_argv() {
 #[test]
 fn harness_defaults_follow_the_proxy_command() {
     for (proxy, harness, transport, elicitation) in [
+        ("claude-code-mcp-proxy", "claude-code", "stdio", true),
         ("cline-mcp-proxy", "cline", "stdio", true),
         ("codex-mcp-proxy", "codex", "stdio", true),
         ("copilot-mcp-proxy", "copilot", "stdio", true),

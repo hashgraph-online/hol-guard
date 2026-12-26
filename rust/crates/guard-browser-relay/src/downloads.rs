@@ -15,6 +15,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -22,6 +23,7 @@ use sha2::{Digest, Sha256};
 use crate::caps::{DOWNLOADS_AWAITING_DECISION, TRACKED_TARGETS};
 use crate::command::{Command, RelayDecision};
 use crate::file_kind::{classify, FileKind, HEAD_BYTES, TAIL_BYTES};
+use crate::plain_file;
 use crate::serve::DeciderFactory;
 use crate::targets::origin;
 
@@ -46,6 +48,11 @@ pub struct Download {
     pub size: u64,
     /// Lowercase hex SHA-256 of the content.
     pub sha256: String,
+    /// The content was proven to be only a document, picture or data (`plain_file.rs`), and the
+    /// file carries the system's mark for files from the internet where the system has one.
+    pub plain: bool,
+    /// When the browser said the download began.
+    pub began: Option<Instant>,
 }
 
 /// A folder the driver asked downloads to go to.
@@ -61,6 +68,7 @@ struct Begun {
     url: String,
     name: String,
     frame: Option<String>,
+    at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -241,6 +249,7 @@ impl Downloads {
                             url: field("/url").unwrap_or_default().to_owned(),
                             name: field("/suggestedFilename").unwrap_or_default().to_owned(),
                             frame: field("/frameId").map(str::to_owned),
+                            at: Some(Instant::now()),
                         };
                         state.begun.insert(guid.to_owned(), begun);
                     }
@@ -425,6 +434,7 @@ fn read(path: &Path, begun: &Begun) -> io::Result<Download> {
         file.read_exact(&mut tail)?;
     }
     let (kind, mismatch) = classify(&begun.name, &head, &tail);
+    let plain = !mismatch && !kind.strict() && plain_file::held(path, &begun.name, size)?;
     let sha256 = hasher
         .finalize()
         .iter()
@@ -438,6 +448,8 @@ fn read(path: &Path, begun: &Begun) -> io::Result<Download> {
         mismatch,
         size,
         sha256,
+        plain,
+        began: begun.at,
     })
 }
 

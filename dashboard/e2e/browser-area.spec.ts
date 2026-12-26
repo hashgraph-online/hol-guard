@@ -103,6 +103,15 @@ const live = {
 
 type Posted = { path: string; body: Record<string, unknown> };
 
+const passwords = {
+  secrets: [
+    {
+      name: "shop-login", site: SHOP, placeholder: "{{guard:shop-login}}",
+      added_at: 1_765_000_000, approved: false, sign_in: true,
+    },
+  ],
+};
+
 async function mount(page: Page, posted: Posted[]): Promise<void> {
   await page.route("**/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -122,6 +131,7 @@ async function mount(page: Page, posted: Posted[]): Promise<void> {
     else if (path === "/v1/browser/drivers") body = drivers;
     else if (path === "/v1/browser/routes") body = routes;
     else if (path === "/v1/browser/holds") body = holds;
+    else if (path === "/v1/browser/secrets") body = passwords;
     else if (path === "/v1/browser/drivers/connections") body = connections;
     else if (path === "/v1/integrations/providers") body = providers;
     else if (path.endsWith("/initialize")) body = { auth_token: "e2e-token" };
@@ -155,6 +165,9 @@ for (const width of [320, 390, 720, 800, 1024, 1440]) {
     const holdsRegion = page.getByRole("region", { name: "Held by Guard" });
     await expect(holdsRegion.getByText("https://paste.example.test", { exact: false })).toBeVisible();
     await expect(holdsRegion.getByRole("button", { name: "This was wrong" })).toBeVisible();
+
+    const passwordsRegion = page.getByRole("region", { name: "Saved passwords" });
+    await expect(passwordsRegion.getByText("shop-login", { exact: false }).first()).toBeVisible();
 
     // The strip names each agent's browser, sites and steps, and keeps Stop in reach.
     const strip = page.getByRole("region", { name: "Live activity" });

@@ -75,6 +75,7 @@ pub(crate) fn browser_intent(
         harness,
         None,
     );
+    crate::browser_site_upload::mark(&mut intent, arguments, launch.workspace.map(Path::new));
     let mut categories = categories;
     if let Value::Object(fields) = &mut intent {
         if let Some(mode) = launched.filter(|mode| *mode != BrowserProfileModeV1::Unknown) {

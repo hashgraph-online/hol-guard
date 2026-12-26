@@ -128,6 +128,9 @@ fn decide_once(
     if let Some(answer) = page::probe_fill(request, resolved.fill.as_ref()) {
         return Ok(answer);
     }
+    if let Some(answer) = page::probe_first_click(request, &resolved.decision) {
+        return Ok(answer);
+    }
     if let Some(refusal) = resolved.fill.as_ref().and_then(Fill::refusal) {
         return live::refuse(request, &mut resolved, refusal, policy_store);
     }

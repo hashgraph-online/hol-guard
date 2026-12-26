@@ -95,6 +95,25 @@ pub fn upload_files_marking(
     listed
 }
 
+/// Every file one upload call names, as real paths.
+pub(crate) fn upload_paths(
+    arguments: &Map<String, Value>,
+    workspace: Option<&Path>,
+    home: Option<&Path>,
+) -> Vec<PathBuf> {
+    FILE_KEYS
+        .iter()
+        .flat_map(|key| paths_of(arguments.get(*key)))
+        .map(|text| {
+            let path = expand_home(text, home);
+            match workspace {
+                Some(root) if path.is_relative() => root.join(path),
+                _ => path,
+            }
+        })
+        .collect()
+}
+
 fn paths_of(value: Option<&Value>) -> Vec<&str> {
     let texts = match value {
         Some(Value::String(text)) => vec![text.as_str()],

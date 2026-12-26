@@ -208,6 +208,13 @@ export function settledMessage(preview: BrowserChangePreview): string {
 }
 
 const ERROR_COPY: Record<string, string> = {
+  browser_secret_exists: "That name is already saved. Choose another name, or remove the saved one first.",
+  browser_secret_name_invalid: "Use small letters, digits, - and _ in the name.",
+  browser_secret_not_found: "It is no longer saved. Reload the page.",
+  browser_secret_site_invalid: "Enter one site, such as shop.example.com.",
+  browser_secret_value_invalid: "A password needs 8 to 1,024 characters on one line.",
+  browser_secrets_full: "Too many passwords are saved. Remove one first.",
+  browser_secrets_unreadable: "Guard could not read the list of saved passwords.",
   browser_proof_invalid: "That confirmation expired or was already used. Try again.",
   browser_grant_not_found: "That grant has already ended.",
   browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",

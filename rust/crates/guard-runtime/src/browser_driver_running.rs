@@ -233,6 +233,7 @@ pub(crate) fn environment_of(reported: Option<&str>) -> Option<Environment> {
     };
     own.filter(|own| own.home == home).or_else(|| {
         Some(Environment {
+            claude_commands: false,
             home: home.to_path_buf(),
             variables: HashMap::new(),
         })

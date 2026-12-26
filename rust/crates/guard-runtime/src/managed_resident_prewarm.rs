@@ -69,11 +69,11 @@ const WARM_WAIT: Duration = Duration::from_secs(30);
 /// How often the prewarm asks again while the resident is waiting.
 const WARM_RETRY: Duration = Duration::from_millis(500);
 
-pub(super) fn run(state_base: &Path, restarted: Option<&str>) -> Result<(), String> {
+pub(super) fn run(state_base: &Path, named: Option<(&str, &str)>) -> Result<(), String> {
     run_with_hold(
         state_base,
         PREWARM_HOLD,
-        warm_payload(state_base, restarted).as_deref(),
+        warm_payload(state_base, named).as_deref(),
     )
 }
 
@@ -152,10 +152,10 @@ fn warm_until_answered(
 
 /// The CIGAR warm request for the Guard home holding `state_base`, or `None`
 /// when that home is not an absolute path the resident could match.
-fn warm_payload(state_base: &Path, restarted: Option<&str>) -> Option<Vec<u8>> {
+fn warm_payload(state_base: &Path, named: Option<(&str, &str)>) -> Option<Vec<u8>> {
     let guard_home = state_base.parent().filter(|home| home.is_absolute())?;
-    let input = match restarted {
-        Some(session) => json!({"restarted_session": session}),
+    let input = match named {
+        Some((key, session)) => json!({ key: session }),
         None => json!({}),
     };
     let frame = json!({

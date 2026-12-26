@@ -891,9 +891,9 @@ transcript in the pull request (after BP-T052).
     navigates before it reads.
   - Still open:
     - A page that navigates itself after the navigation's answer (a timed redirect) is held before
-      it loads when Guard starts the browser (BPN-T058). Claude Code starts its drivers without the
-      relay, so its hook still sees the move only at the next call that may change the page
-      (BPN-T054a).
+      it loads when Guard starts the browser (BPN-T058). A server that Claude Code starts from a
+      plugin or a project file runs without the relay, so there the hook still sees the move only
+      at the next call that may change the page (BPN-T054a).
     - Hook pass-through trusts the launch the harness declares. A harness that has not reloaded
       its configuration since Guard wrapped the server still runs the unwrapped server until it
       restarts, so a pass-through read there reaches no relay.

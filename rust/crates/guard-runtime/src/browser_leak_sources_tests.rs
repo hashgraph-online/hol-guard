@@ -26,7 +26,7 @@ fn leaves(harness: &str, session: &str, text: &str) -> bool {
     ))
 }
 
-fn told(harness: &str, event: &str, session: &str, fields: Value) {
+pub(crate) fn told(harness: &str, event: &str, session: &str, fields: Value) {
     let mut payload = json!({
         "hook_event_name": event, "session_id": session, "conversation_id": session,
         "tool_use_id": "ran",

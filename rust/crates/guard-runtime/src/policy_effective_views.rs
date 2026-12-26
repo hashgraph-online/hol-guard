@@ -19,12 +19,11 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
+use crate::browser_relay_cli::HARNESSES as MCP_RELAY_HARNESSES;
 use crate::guard_config_harness::{global_effective, posture_views};
 use crate::guard_config_resolve::{watch_deadlines, WatchInput};
 
 /// The harnesses whose MCP proxy the relay replaces.
-const MCP_RELAY_HARNESSES: [&str; 6] =
-    ["cline", "codex", "copilot", "cursor", "hermes", "opencode"];
 const BLOCKED_REQUEST_MODES: [&str; 2] = ["ask", "safe-alternative"];
 const REDACTION_LEVELS: [&str; 3] = ["full", "partial", "none"];
 const REDACTION_LEVEL_KEY: &str = "receipt_redaction_level";

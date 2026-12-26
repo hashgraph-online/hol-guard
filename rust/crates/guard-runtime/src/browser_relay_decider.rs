@@ -378,6 +378,9 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         if let Some(refused) = self.refused(&facts) {
             return refused;
         }
+        if crate::browser_relay_download::is_quiet(download, self.calls.as_ref()) {
+            return RelayDecision::Forward;
+        }
         // The card names the kind of file. Its name and size stay off the call: the approval
         // binds the call, and Always allow covers one kind of file from one site.
         let mut call = call_params(&facts, None);

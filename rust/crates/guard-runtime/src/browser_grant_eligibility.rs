@@ -1,6 +1,6 @@
 //! BP-T061: which grants a filed browser intent may carry.
 //!
-//! Three tiers:
+//! Four tiers:
 //! - `Routine`: the call's risk is its routine category, plus at most the
 //!   informational external-domain flag. Every target may be offered, as
 //!   before; the site targets also need a clean surface (below).
@@ -11,6 +11,9 @@
 //! - `Delegated`: the call hands a task to another agent (BPN-T041a) and carries no risk beyond
 //!   that. Only `session-site` may be offered, and only with a clean surface. In a shared profile
 //!   it has no tier, so it asks on every call.
+//! - `Upload`: the call uploads files and carries no risk beyond that. Only `site-verb` may be
+//!   offered, and only when Guard read every file and found ordinary workspace files
+//!   (`browser_site_upload.rs`). In a shared profile it has no tier.
 //!
 //! A clean surface means the filed intent names no sensitive surface flag, no
 //! password or payment element and no input that looks like a secret or a
@@ -18,13 +21,15 @@
 //! `BrowserActionV2` (`is_password`, `is_payment`, `preview_class`). A field
 //! present in any other shape is read as unclean, never as absent.
 //!
-//! Transfer, privileged, sensitive-surface, Guard-origin and every other
+//! A download, a privileged step, sensitive-surface, Guard-origin and every other
 //! hard-excluded risk fails every tier, because no tier allows a risk
 //! beyond those named above.
 
 use serde_json::{Map, Value};
 
-use crate::browser_delegated_task::DELEGATION_CATEGORY;
+use crate::browser_delegated_task::{uploads, DELEGATION_CATEGORY, TRANSFER_CATEGORY};
+use crate::browser_site_grant::DURABLE_TARGET;
+use crate::browser_site_upload::files_are_ordinary;
 use crate::mcp_tool_policy_grants::risks_allow_grant;
 
 /// The risk a shared or remote-debugging profile adds to a call.
@@ -45,6 +50,7 @@ pub(crate) enum GrantTier {
     Routine,
     SharedSession,
     Delegated,
+    Upload,
 }
 
 impl GrantTier {
@@ -55,6 +61,7 @@ impl GrantTier {
             Self::Routine => LEGACY_TARGETS.contains(&target) || surface_clean,
             Self::SharedSession => SHARED_TARGETS.contains(&target) && surface_clean,
             Self::Delegated => target == "session-site" && surface_clean,
+            Self::Upload => target == DURABLE_TARGET && surface_clean,
         }
     }
 }
@@ -65,6 +72,9 @@ impl GrantTier {
 pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<GrantTier> {
     if category == DELEGATION_CATEGORY {
         return risks_allow_grant(category, risks).then_some(GrantTier::Delegated);
+    }
+    if category == TRANSFER_CATEGORY {
+        return risks_allow_grant(category, risks).then_some(GrantTier::Upload);
     }
     if risks_allow_grant(category, risks) {
         return Some(GrantTier::Routine);
@@ -81,7 +91,7 @@ pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<G
 }
 
 /// Whether the filed intent names no sensitive surface, no password or
-/// payment element, no secret- or payment-looking input and no secret it moves.
+/// payment element, no secret- or payment-looking input, no secret it moves and no file Guard could not clear.
 pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
     let flags_clean = match intent.get("sensitive_surface_flags") {
         None | Some(Value::Null) => true,
@@ -106,7 +116,9 @@ pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
     };
     // Typing a secret always has its own card (PRD B4).
     let moves_no_secret = matches!(intent.get("secret_kind"), None | Some(Value::Null));
-    flags_clean && element_clean && input_clean && moves_no_secret
+    // An upload whose files Guard did not read is never clean.
+    let files_clean = !uploads(intent) || files_are_ordinary(intent);
+    flags_clean && element_clean && input_clean && moves_no_secret && files_clean
 }
 
 #[cfg(test)]

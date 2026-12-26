@@ -210,6 +210,26 @@ function unlistedToolsReport(rows2, includeNames = false, partial = false) {
   const lines = includeNames ? rows2.map((row) => `- ${row.driver}: ${row.tool} (${row.asks} approval ${row.asks === 1 ? "request" : "requests"})`) : [...byProfile].map(([driver, count]) => `- ${driver}: ${count} approval ${count === 1 ? "request" : "requests"}`);
   return ["Unlisted tool identities in recent HOL Guard approvals", "Profile alias matches, not verified driver provenance.", ...partial ? ["Partial sample."] : [], "", ...lines].join("\n");
 }
+function normalizePasswords(payload) {
+  if (!isRecord(payload) || !Array.isArray(payload.secrets)) return null;
+  return payload.secrets.flatMap((row) => {
+    if (!isRecord(row)) return [];
+    const name = text(row.name);
+    const site = text(row.site);
+    const placeholder = text(row.placeholder);
+    if (name === null || site === null || placeholder === null) return [];
+    return [{ name, site, placeholder, signIn: row.sign_in === true, approved: row.approved === true }];
+  });
+}
+function suggestedName(site) {
+  const host = site.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").split(/[/:?#]/)[0] ?? "";
+  const labels = host.split(".").filter((label) => label !== "" && label !== "www");
+  return (labels[0] ?? "").replace(/[^a-z0-9_-]/g, "").replace(/^[-_]+/, "").slice(0, 40);
+}
+function passwordUse(saved) {
+  if (saved.signIn) return "Agents may sign in here without asking";
+  return saved.approved ? "You allowed agents to use it here" : "Guard asks before the first use";
+}
 class BrowserProtectionApiError extends Error {
   code;
   status;
@@ -404,8 +424,13 @@ function recentSessions(answer) {
   const history = normalizeHistory(answer.payload);
   return { history, historyError: history === null ? "browser_answer_invalid" : null };
 }
+function savedPasswords(answer) {
+  if (!answer.present) return { passwords: null, passwordsError: answer.error };
+  const passwords = normalizePasswords(answer.payload);
+  return { passwords, passwordsError: passwords === null ? "browser_answer_invalid" : null };
+}
 async function fetchBrowserArea() {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds, passwords] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
@@ -415,7 +440,8 @@ async function fetchBrowserArea() {
     getOptional("/v1/browser/drivers/unlisted"),
     getOptional("/v1/browser/history"),
     getRoutes(),
-    getOptional("/v1/browser/holds")
+    getOptional("/v1/browser/holds"),
+    getOptional("/v1/browser/secrets")
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
@@ -427,6 +453,7 @@ async function fetchBrowserArea() {
     promptCounts: normalizePromptCounts(sites),
     holds: normalizeHolds(holds.payload),
     holdsError: holds.error,
+    ...savedPasswords(passwords),
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
@@ -437,6 +464,12 @@ async function fetchBrowserArea() {
 }
 async function reportHold(requestId) {
   await post("/v1/browser/holds/wrong", { request_id: requestId });
+}
+async function savePassword(wanted) {
+  await post("/v1/browser/secrets", { name: wanted.name, site: wanted.site, password: wanted.password, sign_in: wanted.signIn });
+}
+async function removePassword(name) {
+  await post("/v1/browser/secrets/remove", { name });
 }
 async function askAgain(requestId) {
   await post("/v1/browser/asks/again", { request_id: requestId });
@@ -657,6 +690,13 @@ function settledMessage(preview) {
   return preview.kind === "block" ? `${preview.subject} is already blocked.` : `Guard remembers nothing for ${preview.subject}.`;
 }
 const ERROR_COPY = {
+  browser_secret_exists: "That name is already saved. Choose another name, or remove the saved one first.",
+  browser_secret_name_invalid: "Use small letters, digits, - and _ in the name.",
+  browser_secret_not_found: "It is no longer saved. Reload the page.",
+  browser_secret_site_invalid: "Enter one site, such as shop.example.com.",
+  browser_secret_value_invalid: "A password needs 8 to 1,024 characters on one line.",
+  browser_secrets_full: "Too many passwords are saved. Remove one first.",
+  browser_secrets_unreadable: "Guard could not read the list of saved passwords.",
   browser_proof_invalid: "That confirmation expired or was already used. Try again.",
   browser_grant_not_found: "That grant has already ended.",
   browser_store_unavailable: "Guard could not read its browser records. Try again in a moment.",
@@ -1542,45 +1582,49 @@ function IntegrationsWorkspace(props) {
   return props.route.kind === "integrations" ? /* @__PURE__ */ jsxRuntimeExports.jsx(MovedToBrowserSettings, {}) : /* @__PURE__ */ jsxRuntimeExports.jsx(ProviderDetailPage, { providerId: props.route.providerId }, props.route.providerId);
 }
 export {
-  promptCountText as $,
+  remainingLabel as $,
   ACTION as A,
   BROWSER_AREA_HREF as B,
   Empty as C,
   Row as D,
   ErrorNote as E,
   Field as F,
-  routeStateLabel as G,
-  Details as H,
+  passwordUse as G,
+  suggestedName as H,
   IconTile as I,
-  lastAnswered as J,
-  connectionDriverName as K,
-  protectionLabel as L,
-  intentLabel as M,
-  reportHold as N,
-  askAgain as O,
+  removePassword as J,
+  savePassword as K,
+  routeStateLabel as L,
+  Details as M,
+  lastAnswered as N,
+  connectionDriverName as O,
   PULSE_INPUT_CLASS as P,
-  Identifier as Q,
+  protectionLabel as Q,
   RowList as R,
   Section as S,
-  sessionHeadline as T,
-  profileModeLabel as U,
-  profileModeDetail as V,
-  targetLabel as W,
-  remainingLabel as X,
-  shortHash as Y,
-  unlistedToolsReport as Z,
-  Group as _,
+  intentLabel as T,
+  reportHold as U,
+  askAgain as V,
+  Identifier as W,
+  sessionHeadline as X,
+  profileModeLabel as Y,
+  profileModeDetail as Z,
+  targetLabel as _,
   PULSE_SITE_URL as a,
-  SITE_GRANT_SUGGESTION as a0,
-  siteRowLabel as a1,
-  hiddenSitesNote as a2,
-  withRouteStatus as a3,
-  browserHeroSummary as a4,
-  siteSections as a5,
-  fetchBrowserArea as a6,
-  isBrowserAreaPath as a7,
-  parseIntegrationsRoute as a8,
-  IntegrationsWorkspace as a9,
+  shortHash as a0,
+  unlistedToolsReport as a1,
+  Group as a2,
+  promptCountText as a3,
+  SITE_GRANT_SUGGESTION as a4,
+  siteRowLabel as a5,
+  hiddenSitesNote as a6,
+  withRouteStatus as a7,
+  browserHeroSummary as a8,
+  siteSections as a9,
+  fetchBrowserArea as aa,
+  isBrowserAreaPath as ab,
+  parseIntegrationsRoute as ac,
+  IntegrationsWorkspace as ad,
   PULSE_LABEL_CLASS as b,
   ProviderListPanel as c,
   fetchBrowserDrivers as d,

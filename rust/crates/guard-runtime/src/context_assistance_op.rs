@@ -163,7 +163,10 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
             Kind::Warm => {
                 // The agent of a compacted or cleared session no longer holds
                 // the code it was shown, so the next prompt sends it again.
-                if let Some(session) = restarted_session(request) {
+                if let Some(session) = named_session(request, SESSION_KEYS[1]) {
+                    crate::browser_leak::clean::started("claude-code", session);
+                }
+                if let Some(session) = named_session(request, SESSION_KEYS[0]) {
                     crate::context_assistance_prompt::seen::restarted("claude-code", session);
                 }
                 warm = Some(if store.admit_direct_binding().is_err() {
@@ -224,21 +227,26 @@ fn validate(request: &Request, store: &PolicySnapshotStore) -> Result<(), String
         .input
         .as_object()
         .is_none_or(|input| !input.is_empty())
-        && restarted_session(request).is_none()
+        && SESSION_KEYS
+            .iter()
+            .all(|key| named_session(request, key).is_none())
     {
         return Err("native_context_assistance_control_input_invalid".into());
     }
     Ok(())
 }
 
-/// The session a SessionStart warm names as compacted or cleared: the warm's
-/// only input, a short printable id.
-fn restarted_session(request: &Request) -> Option<&str> {
+/// What a SessionStart warm may name: a session that was compacted or cleared, or a new one.
+const SESSION_KEYS: [&str; 2] = ["restarted_session", "started_session"];
+
+/// The session a SessionStart warm names as `key`: the warm's only input, a
+/// short printable id.
+fn named_session<'a>(request: &'a Request, key: &str) -> Option<&'a str> {
     if !matches!(request.query.kind, Kind::Warm) {
         return None;
     }
     let input = request.query.input.as_object()?;
-    let id = input.get("restarted_session")?.as_str()?;
+    let id = input.get(key)?.as_str()?;
     (input.len() == 1
         && !id.is_empty()
         && id.len() <= 128

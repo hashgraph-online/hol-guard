@@ -68,11 +68,20 @@ pub(crate) fn name_in(envelope: &mut Map<String, Value>, code: &str, reason: &st
     }
 }
 
+/// Added to a card's reason when the person's own request names the site (SBP-T057).
+pub(crate) const REQUESTED_SITE: &str = " Your request names this site.";
+
 /// The same for a queued relay `item`. One that names no exact call offers no Always allow.
 /// The review says what would leave, which the tool's own description cannot.
 pub(crate) fn name_in_item(item: &mut Map<String, Value>, code: &str, reason: &str) {
     if code == REASON_CODE {
         item.insert("risk_summary".to_owned(), json!(reason));
+    } else if reason.ends_with(REQUESTED_SITE) {
+        if let Some(Value::String(summary)) = item.get_mut("risk_summary") {
+            if !summary.ends_with(REQUESTED_SITE) {
+                summary.push_str(REQUESTED_SITE);
+            }
+        }
     }
     if let Some(Value::Object(envelope)) = item.get_mut("action_envelope_json") {
         mark_held(envelope, code, reason);

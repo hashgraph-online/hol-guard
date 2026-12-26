@@ -20,6 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::command::{hold_reply, Command};
 use crate::scrub::{clean_message, clean_value, keeping_id, Scrub};
+use crate::sign_in::{signs_in, Press, SignInWords, SignIns, NOT_THE_FORM};
 
 pub use crate::scrub::MIN_SECRET_CHARS;
 
@@ -140,6 +141,8 @@ struct State {
     /// The site each of them was typed on, by its place in `scrubs`. A name that is used again
     /// for another value does not bring the first value to the new site.
     sites: Vec<(usize, String)>,
+    /// Typed passwords whose sign-in button may be pressed.
+    sign_ins: SignIns,
 }
 
 /// The orders and typed secrets of one relay.
@@ -176,6 +179,7 @@ impl Fills {
     /// Closes the call's orders; what became of each.
     pub fn close(&self, call: &str) -> Vec<Filled> {
         let mut state = self.lock();
+        state.sign_ins.disarm(call);
         let Some(index) = state.open.iter().position(|open| open.call == call) else {
             return Vec::new();
         };
@@ -191,6 +195,16 @@ impl Fills {
                 times,
             })
             .collect()
+    }
+
+    /// Whether Guard typed a password on `site` whose sign-in button was not pressed yet.
+    pub fn typed_on(&self, site: Option<&str>) -> bool {
+        self.lock().sign_ins.waits_on(site)
+    }
+
+    /// Lets the allowed call `call` press the sign-in button of a form Guard filled, and only that.
+    pub fn arm(&self, call: &str, words: SignInWords) {
+        self.lock().sign_ins.arm(call, words);
     }
 
     /// Replaces every typed secret in `value`, a message on its way to the agent.
@@ -224,6 +238,21 @@ impl Fills {
     pub(crate) fn step(&self, command: &Command, page_site: Option<&str>, ask: &Ask<'_>) -> Step {
         if PICTURES.contains(&command.method.as_str()) {
             return self.picture(command, ask);
+        }
+        let press = self.lock().sign_ins.press(command);
+        match press {
+            Press::Other => {}
+            Press::Check(script, words)
+                if signs_in(
+                    ask(command.session_id.as_deref(), &script).as_deref(),
+                    words,
+                ) =>
+            {
+                return Step::Pass;
+            }
+            Press::Check(..) | Press::Refused => {
+                return Step::Answer(hold_reply(command, NOT_THE_FORM));
+            }
         }
         let order = {
             let mut state = self.lock();
@@ -261,7 +290,12 @@ impl Fills {
             *Zeroizing::new(Value::from(order.value.as_str()).to_string()),
         ));
         let reason = match ask(command.session_id.as_deref(), &script).as_deref() {
-            Some("typed") => return done(command),
+            Some("typed") => {
+                let session = command.session_id.as_deref();
+                let mut state = self.lock();
+                state.sign_ins.typed(session, &order.site, &order.value);
+                return done(command);
+            }
             Some("site") => OTHER_SITE,
             Some("field") => NOT_MASKED,
             Some("not typed") => NOT_CONFIRMED,

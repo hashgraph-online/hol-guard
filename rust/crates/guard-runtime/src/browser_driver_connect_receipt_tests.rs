@@ -35,6 +35,7 @@ fn connect_lists_what_it_wrote_and_where_without_other_entries() {
     let environment = Environment {
         home: home.path().to_path_buf(),
         variables: HashMap::new(),
+        claude_commands: false,
     };
     let guard_home = with_store(home.path());
     // Another server whose settings must not be repeated.
@@ -108,6 +109,7 @@ fn a_new_settings_file_is_reported_as_created() {
     let environment = Environment {
         home: home.path().to_path_buf(),
         variables: HashMap::new(),
+        claude_commands: false,
     };
     let guard_home = home.path().join("guard");
     let answer = connect(

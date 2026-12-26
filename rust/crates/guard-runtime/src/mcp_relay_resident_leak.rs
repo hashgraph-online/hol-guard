@@ -16,9 +16,13 @@ const LEAK_TIMEOUT: Duration = Duration::from_millis(500);
 impl ResidentRelayAuthority {
     /// The allowed call `message` is about to be written.
     pub(super) fn forwarding(&mut self, message: &Value) {
+        let page = self.page.current().map(str::to_owned);
         self.page.cover(message);
         let server = self.facts.as_ref().map(|facts| facts.server_name.as_str());
-        self.clean.forwarding(server.unwrap_or_default(), message);
+        let server = server.unwrap_or_default();
+        self.clean.forwarding(server, message);
+        self.first_click
+            .forwarding(server, message, page.as_deref());
     }
 
     /// The browser answered the forwarded call `message`.
@@ -33,6 +37,8 @@ impl ResidentRelayAuthority {
         }
         let mut read = Read::default();
         read.value(response.get("result").unwrap_or(&Value::Null), 0);
+        self.first_click
+            .answered(tool, self.page.current(), &read.text, read.cut);
         let step = json!({"answer": {
             "server": facts.server_name,
             "tool": tool,
@@ -42,6 +48,8 @@ impl ResidentRelayAuthority {
             "cut": read.cut,
             "picture": read.picture,
             "clean": self.clean.holds() && self.page.started_package().is_some(),
+            "throwaway": self.first_click.throwaway() && self.page.started_package().is_some(),
+            "signed_in": self.first_click.signed_in(),
         }});
         let Some(payload) = leak_payload(&facts.guard_home, step) else {
             return;

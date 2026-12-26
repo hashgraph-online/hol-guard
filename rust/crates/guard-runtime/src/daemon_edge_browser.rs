@@ -29,6 +29,8 @@ use crate::browser_memory_routes as memory;
 use crate::browser_routes::{
     self as routes, BrowserContext, ProofLedger, RouteAnswer, Step, STORE_UNAVAILABLE,
 };
+use crate::browser_secrets::SystemKeychain;
+use crate::browser_secrets_routes as secrets_routes;
 use crate::browser_session_store::ensure_browser_session_schema;
 use crate::browser_site_block_routes as site_block;
 use crate::browser_sites_routes as sites;
@@ -36,7 +38,9 @@ use crate::browser_unlisted_tools as unlisted;
 use crate::hook_evidence_store_gate::hold_storage_gate;
 
 pub(super) fn owns(method: &str, path: &str) -> bool {
-    routes::owns(method, path) || connect_routes::owns(method, path)
+    routes::owns(method, path)
+        || connect_routes::owns(method, path)
+        || secrets_routes::owns(method, path)
 }
 
 /// The driver connect routes read the AI tools' settings, not the store, so
@@ -181,6 +185,12 @@ pub(super) fn serve(
 ) -> RouteAnswer {
     if unlisted::owns(method, path) {
         return read_unlisted(config, now_ms);
+    }
+    // Saved passwords are in the system keychain, not the store, and a keychain may wait for the
+    // person, so they are answered without the storage gate.
+    if secrets_routes::owns(method, path) {
+        let guard_home = Path::new(&config.guard_home);
+        return secrets_routes::answer(guard_home, &SystemKeychain, method, path, body);
     }
     let step = with_store(config, |connection| {
         let context = BrowserContext { connection, now_ms };

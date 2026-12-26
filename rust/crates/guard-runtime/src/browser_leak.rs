@@ -22,6 +22,8 @@ use guard_command::browser_leak_step::Leak;
 use guard_contracts::PreToolResultV1;
 use serde_json::{Map, Value};
 
+#[path = "browser_leak_clean.rs"]
+pub(crate) mod clean;
 #[path = "browser_leak_feed.rs"]
 pub(crate) mod feed;
 #[path = "browser_leak_hook.rs"]
@@ -99,6 +101,8 @@ pub(crate) struct Session {
     scripted: bool,
     /// Cursor's browser tools and the command that launches each, as its before-call event gave them.
     launched: HashMap<String, String>,
+    /// Whether the session has read nothing of the person's (`browser_leak_clean.rs`).
+    clean: clean::CleanState,
 }
 
 impl Session {
@@ -112,6 +116,7 @@ impl Session {
             steering: None,
             scripted: false,
             launched: HashMap::new(),
+            clean: Default::default(),
         }
     }
 

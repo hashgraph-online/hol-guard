@@ -12,6 +12,8 @@
 //! Options that send results to a hosted service (Cypress recording, a
 //! WebdriverIO cloud grid) and words the address check cannot read as
 //! written (control characters, percent escapes, JSON values) also keep it.
+//! `playwright screenshot` and `playwright pdf` of one loopback page count as
+//! well, with the short option list in `pretool/local_page_picture.rs`.
 //! Vitest's browser mode needs nothing here: `vitest --browser` is the
 //! `vitest` runner already on the list.
 //!
@@ -41,6 +43,11 @@ pub(super) fn browser_runner_arguments(package_name: &str, tokens: &[String]) ->
         return false;
     };
     let rest = &tokens[position + 2..];
+    if package_name == "playwright"
+        && crate::pretool::local_page_picture::local_picture_file(rest).is_some()
+    {
+        return true;
+    }
     rest.first().is_some_and(|word| word == subcommand)
         && rest.iter().all(|word| loopback_only(word))
         && option_values_hold(rest)

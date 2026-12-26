@@ -21,6 +21,7 @@ fn a_re_pin_shows_the_change_and_its_link() {
     let environment = Environment {
         home: home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
+        claude_commands: false,
     };
     let first = plan("playwright", "claude-code", &environment).unwrap();
     let path = home.path().join(".claude.json");
@@ -45,6 +46,7 @@ fn recording_a_hand_pinned_version_names_that_version() {
     let environment = Environment {
         home: home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
+        claude_commands: false,
     };
     fs::write(
         home.path().join(".claude.json"),
@@ -63,6 +65,7 @@ fn recording_beside_a_floating_entry_keeps_the_link_and_the_warning() {
     let environment = Environment {
         home: home.path().to_path_buf(),
         variables: std::collections::HashMap::new(),
+        claude_commands: false,
     };
     fs::write(
         home.path().join(".claude.json"),

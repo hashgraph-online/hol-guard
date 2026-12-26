@@ -59,6 +59,8 @@ fn first() -> Fill {
             name: "shop-login".to_owned(),
             site: "https://shop.example.test".to_owned(),
             approved: false,
+            sign_in: false,
+            typed_at: Vec::new(),
             added_at: "2026-12-01T00:00:00Z".to_owned(),
         }],
     }

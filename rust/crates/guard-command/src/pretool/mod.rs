@@ -288,6 +288,7 @@ mod listed_commits;
 mod listing_reads;
 mod listing_temporary;
 mod liveness_probes;
+pub(crate) mod local_page_picture;
 mod lookup_reads;
 mod manager_usage;
 mod media_reads;

@@ -43,11 +43,14 @@ use crate::browser_fill;
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
 use crate::mcp_tool_policy_grants::category_for;
+use guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY;
 
 /// The intent of a call that reads the open page.
 const INSPECT_INTENT: &str = "browser.inspect";
 /// The intent of a call that clicks or types on the open page.
 const INTERACT_INTENT: &str = "browser.interact";
+/// How an intent names a click on a sign-in button (`BrowserStepKindV1::SignIn`).
+const SIGN_IN_STEP: &str = "sign_in";
 /// The prefix every site grant selector of a driver starts with (`browser_site_grant.rs`).
 const SELECTOR_PREFIX: &str = "browser-grant:v2:";
 /// The hook event a payload that names none is read as.
@@ -73,6 +76,9 @@ pub(crate) fn relay_decides(
     if pageless_task(intent, risks) {
         return relay_seen(home, intent) && launch_relayed(harness, payload, guard_home, launch);
     }
+    if sign_in_click(intent, risks) && browser_fill::any_signs_in(home) {
+        return relay_seen(home, intent) && launch_relayed(harness, payload, guard_home, launch);
+    }
     let Some((driver, tier)) = untargeted(intent, risks) else {
         return false;
     };
@@ -86,6 +92,8 @@ pub(crate) fn relay_decides(
         }
         // `pageless_task` answered for these above.
         GrantTier::Delegated => false,
+        // `untargeted` names no upload.
+        GrantTier::Upload => false,
     };
     covered && launch_relayed(harness, payload, guard_home, launch)
 }
@@ -99,6 +107,20 @@ fn pageless_task(intent: &Value, risks: &[String]) -> bool {
         && !named("target_origin")
         && !named("target_url")
         && grant_tier(DELEGATION_CATEGORY, risks) == Some(GrantTier::Delegated)
+}
+
+/// Whether the call clicks a sign-in button, names no page and carries no other risk. Only the relay
+/// knows whether Guard typed the password there; without that it asks as the hook does.
+fn sign_in_click(intent: &Value, risks: &[String]) -> bool {
+    let sign_in = intent.get("step_kind").and_then(Value::as_str) == Some(SIGN_IN_STEP);
+    let (step, rest): (Vec<String>, Vec<String>) = risks
+        .iter()
+        .cloned()
+        .partition(|risk| risk == HIGH_STAKES_STEP_CATEGORY);
+    sign_in
+        && !step.is_empty()
+        && !reads(intent)
+        && untargeted(intent, &rest).is_some_and(|(_, tier)| tier == GrantTier::Routine)
 }
 
 fn non_blank<'a>(intent: &'a Value, key: &str) -> Option<&'a str> {

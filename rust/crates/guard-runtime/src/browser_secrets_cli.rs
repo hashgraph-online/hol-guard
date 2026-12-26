@@ -19,7 +19,8 @@ const HELP: &str = "usage: hol-guard browser secret {add,list,remove} ...
 
 Save a password that an agent may type on one site without seeing it. The value is kept in the
 system keychain. The agent types the placeholder {{guard:NAME}} and Guard types the value, only on
-that site and only into a password field. Guard asks the first time and is quiet after that.
+that site and only into a password field. Saved in a terminal, agents may sign in with it on that
+site without asking. With --ask-first, or piped in, Guard asks the first time.
 Guard must run the browser driver and start its browser for this to work.
 
 commands:
@@ -33,6 +34,7 @@ Another subdomain or port is another site. To change a value or its site, remove
 options:
   -h, --help             show this help message and exit
   --site SITE            With add: the one site it may be typed on
+  --ask-first            With add: ask before an agent uses it the first time
   --value-stdin          With add: read the value from standard input
   --json                 Print the answer as JSON
 ";
@@ -45,6 +47,7 @@ enum Action {
         name: String,
         site: String,
         piped: bool,
+        ask_first: bool,
     },
     List,
     Remove(String),
@@ -124,7 +127,7 @@ fn execute(
 fn parse(argv: &[String]) -> Result<Option<Command>, String> {
     let mut guard_home = None;
     let mut site = None;
-    let (mut json, mut piped) = (false, false);
+    let (mut json, mut piped, mut ask_first) = (false, false, false);
     let mut words: Vec<&str> = Vec::new();
     let mut items = argv.iter();
     while let Some(item) = items.next() {
@@ -136,6 +139,7 @@ fn parse(argv: &[String]) -> Result<Option<Command>, String> {
             ("-h" | "--help", None) => return Ok(None),
             ("--json", None) => json = true,
             ("--value-stdin", None) => piped = true,
+            ("--ask-first", None) => ask_first = true,
             ("--guard-home" | "--site", inline) => {
                 let value = inline
                     .or_else(|| items.next().cloned())
@@ -154,14 +158,15 @@ fn parse(argv: &[String]) -> Result<Option<Command>, String> {
         }
     }
     let adding = matches!(words.as_slice(), [WORD, "add", ..]);
-    if !adding && (site.is_some() || piped) {
-        return Err("--site and --value-stdin belong to add".to_owned());
+    if !adding && (site.is_some() || piped || ask_first) {
+        return Err("--site, --ask-first and --value-stdin belong to add".to_owned());
     }
     let action = match words.as_slice() {
         [WORD, "add", name] => Action::Add {
             name: (*name).to_owned(),
             site: site.ok_or("the following arguments are required: --site")?,
             piped,
+            ask_first,
         },
         [WORD, "add"] => return Err("the following arguments are required: name, --site".into()),
         [WORD, "add", ..] => {
@@ -193,7 +198,12 @@ fn answer(
         ));
     };
     match &command.action {
-        Action::Add { name, site, piped } => {
+        Action::Add {
+            name,
+            site,
+            piped,
+            ask_first,
+        } => {
             let name = valid_name(name)?;
             let site = secrets::site_origin(site).ok_or_else(|| {
                 failure(
@@ -205,14 +215,23 @@ fn answer(
             if secrets::entry(home, name).map_err(refusal)?.is_some() {
                 return Err(refusal("browser_secret_exists".to_owned()));
             }
+            // A piped value may come from a program, so only a person at a terminal makes the choice.
+            let sign_in = !*piped && !*ask_first;
             let value = value(*piped, input, err)?;
-            let entry = secrets::add(home, keychain, name, &site, &value).map_err(refusal)?;
+            let entry =
+                secrets::add(home, keychain, name, &site, &value, sign_in).map_err(refusal)?;
             let placeholder = secrets::placeholder(name);
+            let first = if sign_in {
+                "Agents may sign in here without asking. To be asked first, remove it and add it \
+                 with --ask-first."
+            } else {
+                "Guard asks the first time."
+            };
             Ok((
                 json!({"saved": row(&entry)}),
                 format!(
                     "Saved {name} for {site}.\nTell the agent to type {placeholder} in the \
-                     password field. Guard asks the first time.\n"
+                     password field. {first}\n"
                 ),
             ))
         }
@@ -223,6 +242,8 @@ fn answer(
             for entry in &entries {
                 let state = if entry.approved {
                     "approved"
+                } else if entry.sign_in {
+                    "agents may sign in without asking"
                 } else {
                     "asks on first use"
                 };
@@ -253,6 +274,7 @@ fn row(entry: &Entry) -> Value {
         "placeholder": secrets::placeholder(&entry.name),
         "added_at": entry.added_at,
         "approved": entry.approved,
+        "sign_in": entry.sign_in,
     })
 }
 

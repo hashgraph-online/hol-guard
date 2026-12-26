@@ -1,0 +1,258 @@
+//! Claude Code's own `mcp remove` and `mcp add-json`, for one server of the user scope.
+//!
+//! Claude Code keeps its running state in the file that holds these servers and rewrites it while
+//! it works, so a change goes through its commands.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use crate::hook_env_stamp::dumps;
+use crate::hook_process_spawn::run_isolated_hook_process;
+use crate::pyjson::{self, PyVal};
+use crate::runtime_identity_launch::{which, Environment};
+
+pub(crate) type Entry = Vec<(String, PyVal)>;
+
+/// Claude Code starts a full runtime for each command.
+const TIMEOUT_SECONDS: f64 = 30.0;
+const OUTPUT_LIMIT: usize = 64 * 1024;
+/// The caller's variables a command runs with.
+const VARIABLES: [&str; 15] = [
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "LANG",
+    "LC_ALL",
+    "CLAUDE_CONFIG_DIR",
+];
+
+/// Why an entry is not the wanted one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stopped {
+    /// Nothing was changed: the name is not one the commands take.
+    Name,
+    /// Nothing was changed: the removal did not finish.
+    Remove,
+    /// The entry that was there is there again.
+    PutBack,
+    /// Neither the wanted entry nor the earlier one is there.
+    Gone,
+}
+
+impl Stopped {
+    pub(crate) fn words(self) -> &'static str {
+        match self {
+            Self::Name => "Claude Code's own commands do not accept its name.",
+            Self::Remove => "`claude mcp remove` did not finish.",
+            Self::PutBack => {
+                "`claude mcp add-json` did not finish, so the settings are as they were."
+            }
+            Self::Gone => "`claude mcp add-json` did not finish and the entry is gone.",
+        }
+    }
+}
+
+/// How to start Claude Code's commands for one home.
+pub(crate) struct Commands {
+    claude: String,
+    home: PathBuf,
+    state: PathBuf,
+    env: BTreeMap<String, String>,
+}
+
+impl Commands {
+    pub(crate) fn new(
+        claude: String,
+        home: &Path,
+        state: PathBuf,
+        variable: impl Fn(&str) -> Option<String>,
+    ) -> Self {
+        let mut env: BTreeMap<String, String> = VARIABLES
+            .iter()
+            .filter_map(|key| Some(((*key).to_owned(), variable(key)?)))
+            .collect();
+        // The commands act on the home being set up.
+        for key in ["HOME", "USERPROFILE"] {
+            env.insert(key.to_owned(), home.to_string_lossy().into_owned());
+        }
+        Self {
+            claude,
+            home: home.to_path_buf(),
+            state,
+            env,
+        }
+    }
+
+    /// Swap `current` (or nothing) for `wanted`, with `current` put back when the new entry did
+    /// not arrive.
+    pub(crate) fn replace(
+        &self,
+        name: &str,
+        current: Option<&Entry>,
+        wanted: &Entry,
+    ) -> Result<(), Stopped> {
+        if !plain_name(name) {
+            return Err(Stopped::Name);
+        }
+        if current.is_some() && !self.removed(name) {
+            return Err(Stopped::Remove);
+        }
+        if self.added(name, wanted) {
+            return Ok(());
+        }
+        // A half-written entry may stand in the way of the one that worked.
+        self.removed(name);
+        match current {
+            Some(current) if !self.added(name, current) => Err(Stopped::Gone),
+            _ => Err(Stopped::PutBack),
+        }
+    }
+
+    fn removed(&self, name: &str) -> bool {
+        self.run(&["mcp", "remove", "-s", "user", name], "")
+    }
+
+    /// The command's word is not enough: the entry has to be there.
+    fn added(&self, name: &str, entry: &Entry) -> bool {
+        self.run(&["mcp", "add-json", "-s", "user", name, "-"], &text(entry))
+            && servers(&self.state)
+                .iter()
+                .any(|(found, value)| found == name && same_launch(value, entry))
+    }
+
+    fn run(&self, args: &[&str], input: &str) -> bool {
+        let mut argv = vec![self.claude.clone()];
+        argv.extend(args.iter().map(|arg| (*arg).to_owned()));
+        let result = run_isolated_hook_process(
+            &argv,
+            input,
+            &self.home,
+            &self.env,
+            Some(TIMEOUT_SECONDS),
+            Some(OUTPUT_LIMIT),
+            None,
+            None,
+        );
+        result.returncode == Some(0) && !result.timed_out
+    }
+}
+
+fn same_launch(one: &Entry, other: &Entry) -> bool {
+    let (Some(one), Some(other)) = (plain(one), plain(other)) else {
+        return false;
+    };
+    ["command", "args", "env"]
+        .iter()
+        .all(|key| one.get(*key) == other.get(*key))
+}
+
+/// The `claude` command: first on `PATH`, then where Claude Code's own installers put it, since
+/// a program started from the desktop often has a short `PATH`.
+pub(crate) fn find(home: &Path, variable: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let env = ["PATHEXT"]
+        .iter()
+        .filter_map(|key| Some(((*key).to_owned(), variable(key)?)))
+        .collect::<BTreeMap<String, String>>();
+    let installed = [
+        home.join(".local").join("bin"),
+        home.join(".claude").join("local"),
+    ];
+    variable("PATH")
+        .into_iter()
+        .chain(
+            installed
+                .iter()
+                .map(|folder| folder.to_string_lossy().into_owned()),
+        )
+        .find_map(|folders| which("claude", Some(&folders), &Environment(&env)))
+}
+
+/// The user scope's servers, in the file's order.
+pub(crate) fn servers(state: &Path) -> Vec<(String, Entry)> {
+    std::fs::read_to_string(state).map_or_else(|_| Vec::new(), |text| servers_in(&text))
+}
+
+/// [`servers`] of settings already read.
+pub(crate) fn servers_in(settings: &str) -> Vec<(String, Entry)> {
+    let parsed = pyjson::parse(settings).ok();
+    let Some(PyVal::Dict(servers)) = parsed.as_ref().and_then(|state| state.get("mcpServers"))
+    else {
+        return Vec::new();
+    };
+    servers
+        .iter()
+        .filter_map(|(name, entry)| Some((name.clone(), entry.as_dict()?.to_vec())))
+        .collect()
+}
+
+/// The names Claude Code's `mcp add-json` takes, none of them readable as an option.
+pub(crate) fn plain_name(name: &str) -> bool {
+    !name.starts_with('-')
+        && !name.is_empty()
+        && name.len() <= 128
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+pub(crate) fn plain(entry: &Entry) -> Option<Map<String, Value>> {
+    serde_json::from_str(&text(entry)).ok()
+}
+
+pub(crate) fn text(entry: &Entry) -> String {
+    let mut out = String::new();
+    dumps(&PyVal::Dict(entry.clone()), false, false, &mut out);
+    out
+}
+
+/// `claude mcp remove|add-json` as Claude Code 2.1 answers them: an entry moves to the end, an
+/// existing name is refused, and the JSON comes in on standard input. A file `refuse-relay` in
+/// the home makes it refuse Guard's own entry.
+#[cfg(all(test, unix))]
+pub(crate) fn stand_in(home: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    const CLAUDE: &str = r#"#!/usr/bin/env python3
+import json, os, sys
+home = os.environ["HOME"]
+path = os.path.join(home, ".claude.json")
+with open(os.path.join(home, "calls"), "a") as log:
+    log.write(" ".join(sys.argv[1:]) + "\n")
+state = json.load(open(path)) if os.path.exists(path) else {}
+servers = state.setdefault("mcpServers", {})
+verb, scope, name = sys.argv[2], sys.argv[4], sys.argv[5]
+assert sys.argv[1] == "mcp" and scope == "user"
+if verb == "remove":
+    if servers.pop(name, None) is None:
+        sys.exit(1)
+else:
+    entry = json.loads(sys.stdin.read())
+    refused = os.path.exists(os.path.join(home, "refuse-relay")) and "mcp-relay" in entry["args"]
+    if name in servers or refused:
+        sys.exit(1)
+    servers[name] = entry
+json.dump(state, open(path, "w"), indent=2)
+"#;
+    let folder = home.join(".local").join("bin");
+    std::fs::create_dir_all(&folder).expect("folder");
+    let claude = folder.join("claude");
+    std::fs::write(&claude, CLAUDE).expect("claude");
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).expect("mode");
+}
+
+/// A `PATH` on which the stand-in comes before a `claude` the person really has.
+#[cfg(all(test, unix))]
+pub(crate) fn stand_in_path(home: &Path) -> String {
+    let path = std::env::var("PATH").unwrap_or_default();
+    format!("{}:{path}", home.join(".local").join("bin").display())
+}

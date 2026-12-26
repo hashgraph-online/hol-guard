@@ -48,3 +48,29 @@ fn a_call_that_types_a_saved_secret_is_left_to_the_relay_with_no_grant() {
     declare(Path::new(&home), "npx", &["@playwright/mcp"]);
     assert!(!fill.selectors().relay);
 }
+
+#[test]
+fn a_sign_in_click_is_left_to_the_relay_only_with_a_password_agents_may_sign_in_with() {
+    let click = json!({
+        "intent": "browser.interact",
+        "step_kind": "sign_in",
+        "driver_identity_hash": "ab12",
+    });
+    let routine = "browser_interaction".to_owned();
+    let step = || vec![routine.clone(), HIGH_STAKES_STEP_CATEGORY.to_owned()];
+    assert!(sign_in_click(&click, &step()));
+    // Without the step there is nothing to hand over, and any other risk keeps the hook's review.
+    assert!(!sign_in_click(&click, &[routine.clone()]));
+    let mut worse = step();
+    worse.push("browser_shared_profile".to_owned());
+    assert!(!sign_in_click(&click, &worse));
+    for (key, value) in [
+        ("step_kind", "delete"),
+        ("intent", "browser.inspect"),
+        ("target_origin", "https://shop.example.test"),
+    ] {
+        let mut other = click.clone();
+        other[key] = json!(value);
+        assert!(!sign_in_click(&other, &step()), "{key}");
+    }
+}
