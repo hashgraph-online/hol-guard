@@ -31,6 +31,7 @@ mod facts;
 mod tests;
 #[path = "browser_route_status_text.rs"]
 mod text;
+pub(crate) use text::harness_name;
 
 use facts::Facts;
 pub(crate) use text::render;

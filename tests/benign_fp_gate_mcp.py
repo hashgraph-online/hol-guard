@@ -112,7 +112,7 @@ def mcp_cases(document: dict[str, Any]) -> list[McpCase]:
 
 
 def _identity(case: McpCase, fixture: McpFixture) -> McpServerIdentity:
-    command, *args = server_command(fixture.home, case.server)
+    command, *args = server_command(fixture.home, case.server, case.state)
     return build_mcp_server_identity(
         config_path=_config_path(fixture),
         command=command,
@@ -128,7 +128,7 @@ def _config_path(fixture: McpFixture) -> str:
 
 def installer_relay_command(case: McpCase, fixture: McpFixture) -> list[str]:
     """The relay command an installer writes for ``case.server`` in the Codex config."""
-    command, *args = server_command(fixture.home, case.server)
+    command, *args = server_command(fixture.home, case.server, case.state)
     options = argparse.Namespace(
         home=str(fixture.home),
         workspace=str(fixture.worktree),

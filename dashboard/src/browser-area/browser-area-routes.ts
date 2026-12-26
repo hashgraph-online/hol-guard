@@ -100,6 +100,11 @@ export function withRouteStatus(summary: BrowserHeroSummary, read: BrowserRoutes
       detail: "Guard does not stop browser steps in these AI tools. Browsers your AI tools use shows which ones.",
     };
   }
+  if (read.status.state === "on") {
+    // Green needs a step that Guard answered here. A word in the answer is not enough.
+    const answered = read.status.routes.some((row) => row.state === "protected" && row.lastAnsweredUnix !== null);
+    return answered && summary.tone === "clear" ? { ...summary, title: read.status.headline } : summary;
+  }
   if (read.status.state !== "attention" && read.status.state !== "stopped") return summary;
   return {
     ...summary,

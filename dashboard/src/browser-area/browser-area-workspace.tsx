@@ -16,6 +16,7 @@ import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserArea
 import { withRouteStatus } from "./browser-area-routes";
 import { PasswordsSection } from "./browser-area-passwords-section";
 import { SignedInSection } from "./browser-area-signed-in-section";
+import { WeeklyNoteSection } from "./browser-area-weekly-note-section";
 import { RoutesSection } from "./browser-area-routes-section";
 import { ConnectionsSection } from "./browser-area-connections-section";
 import { HoldsSection } from "./browser-area-holds-section";
@@ -100,6 +101,7 @@ export function BrowserAreaWorkspace() {
             <DensityControl density={density} onSelect={setDensity} />
           </div>
           <div className="space-y-10">
+            <WeeklyNoteSection revision={load.data} />
             <RoutesSection read={load.data.routes} density={density} />
             <SessionsSection sessions={load.data.sessions} density={density} />
             <ConnectionsSection

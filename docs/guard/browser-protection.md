@@ -723,8 +723,13 @@ Use a request id from the approval card instead of `last` to pick one card; `las
 browser review. The answer names the rule's action and the facts Guard used, such as the driver, the
 intent and the site, with the stored field each one came from. For every reason it says, in plain
 words, why that reason applies and the smallest grant or setup change that would have kept it quiet.
-Some reasons, such as a file transfer or a password field, have no quiet path and say so. Add `--json`
-for the same answer as JSON. Nothing is written or sent.
+Some reasons, such as a password field, have no quiet path and say so. Add `--json` for the same
+answer as JSON. Nothing is written or sent.
+
+The command also explains a step Guard held without asking, a web fetch included. It says what would
+have gone where, that nobody was interrupted, and where to allow the step. A step Guard made safe, by
+typing a saved password itself, has no review to explain. The **Browser area** counts those steps in
+the weekly note.
 
 ## Report a prompt that should not have asked
 
@@ -732,6 +737,7 @@ If a card appeared for a routine task that should have been quiet, or asked more
 site in one task:
 
 1. Run `hol-guard browser report-prompt <request-id>` with the request id from the approval card.
+   A held step works too: use its **This was wrong** button, or the request id `browser why` prints.
    It prints an anonymized case for a public issue: every argument value is a placeholder and every
    site is synthetic. Nothing is written or sent.
 2. Run `hol-guard browser explain` with the same driver, tool and arguments, and note the result.

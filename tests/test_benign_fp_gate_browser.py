@@ -12,6 +12,7 @@ from ci.gauntlet.browser_driver_server import START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_tools
 from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE
 from tests.benign_fp_gate_browser import (
+    ACT_PAGE_TOOL,
     ACT_SITE_UPLOAD,
     BROWSER_STATES,
     DELEGATED_GRANT,
@@ -267,6 +268,7 @@ def test_each_site_preset_answers_its_seed_with_the_card_choice_it_names() -> No
         PAGE_SITE_GRANT: ("allow", "site", "1h"),
         DELEGATED_GRANT: ("allow", "site", "1h"),
         ACT_SITE_UPLOAD: ("allow", "site", "1h"),
+        ACT_PAGE_TOOL: ("allow", "site", "1h"),
         PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
         SAVED_VERB_SITE: ("allow", "site-verb", "always"),
         SITE_BLOCKED: ("block", "deny-site", "always"),
@@ -282,6 +284,11 @@ def test_a_site_preset_row_seeds_a_navigation_on_its_start_page(state: str) -> N
         {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"},
     )
     assert lead_case(click) == seeded
+
+
+def test_only_a_page_tool_row_runs_that_driver_in_a_profile_of_its_own(tmp_path: Path) -> None:
+    assert "--isolated" in browser_server_command(tmp_path, "chrome-devtools", ACT_PAGE_TOOL)
+    assert "--isolated" not in browser_server_command(tmp_path, "chrome-devtools")
 
 
 def test_a_page_site_grant_covers_the_start_page_and_not_the_address_the_row_opens() -> None:

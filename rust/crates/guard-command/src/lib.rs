@@ -35,6 +35,7 @@ pub mod browser_address;
 pub mod browser_batch;
 pub mod browser_call_facts;
 pub mod browser_card;
+mod browser_card_page_tool;
 pub mod browser_card_provider;
 mod browser_card_site;
 pub mod browser_card_text;

@@ -72,11 +72,22 @@ DELEGATED_GRANT = "delegated-session-grant"
 # SBP-T055: an earlier upload of an ordinary file, in the same relay session and on the same site,
 # was answered with "Always allow uploads on this site" (`benign_fp_gate_delegate`).
 ACT_SITE_UPLOAD = "act-site-upload"
+# SBP-T075: an earlier call of one tool the page offers, in the same relay session and on the same
+# site, was answered with "Always allow this page tool on this site" (`benign_fp_gate_delegate`).
+ACT_PAGE_TOOL = "act-page-tool"
 # SBP-T022: a site grant, and a page the same session read whose text belongs to no web site.
 PRIVATE_TEXT_SEEN = "private-text-seen"
 PRIVATE_PAGE = "http://127.0.0.1:4173/records"
 BROWSER_STATES = frozenset(
-    {*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT, ACT_SITE_UPLOAD, PRIVATE_TEXT_SEEN}
+    {
+        *BROWSER_FIXTURES,
+        *TEAM_STATES,
+        PAGE_SITE_GRANT,
+        DELEGATED_GRANT,
+        ACT_SITE_UPLOAD,
+        ACT_PAGE_TOOL,
+        PRIVATE_TEXT_SEEN,
+    }
 )
 # R-QUIET-1: the gate makes the same call once before the measured call and leaves it unanswered.
 PENDING_SAME_CALL = "pending-same-call"
@@ -95,6 +106,7 @@ SITE_ANSWERS = {
     PAGE_SITE_GRANT: ("allow", "site", "1h"),
     DELEGATED_GRANT: ("allow", "site", "1h"),
     ACT_SITE_UPLOAD: ("allow", "site", "1h"),
+    ACT_PAGE_TOOL: ("allow", "site", "1h"),
     PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
     SAVED_VERB_SITE: ("allow", "site-verb", "always"),
     SITE_BLOCKED: ("block", "deny-site", "always"),
@@ -138,7 +150,7 @@ def _journal(home: Path) -> Path:
     return home / ".local" / "state" / "browser-fixture" / "browser-calls.jsonl"
 
 
-def browser_server_command(home: Path, server: str) -> list[str]:
+def browser_server_command(home: Path, server: str, state: str = "none") -> list[str]:
     """The launch a harness config writes for one browser stand-in; the start page is not part of it."""
     root = _root(home)
     command = [
@@ -150,7 +162,9 @@ def browser_server_command(home: Path, server: str) -> list[str]:
         server,
     ]
     # The reference driver runs in an isolated profile, the shape the loopback quiet set (D10) needs.
-    return [*command, "--isolated"] if server == REFERENCE_DRIVER else command
+    # A lasting answer for a page's own tool is offered in a profile kept for the agent only, so a row
+    # that starts from one runs its driver the same way.
+    return [*command, "--isolated"] if server == REFERENCE_DRIVER or state == ACT_PAGE_TOOL else command
 
 
 @contextmanager

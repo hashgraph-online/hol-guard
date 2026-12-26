@@ -277,6 +277,14 @@ fn the_why_text_names_the_rule_each_fact_source_and_the_quiet_path() {
 }
 
 #[test]
+fn a_held_step_reads_as_held_and_shows_no_empty_facts() {
+    let held = json!({"why": "The address holds a file's text.", "change": "Open it."});
+    let text = render::why(&object(json!({"held": held, "facts": []})));
+    assert!(text.contains("asked nobody.\n  Why: The address holds a file's text.\n"));
+    assert!(text.contains("  To allow it: Open it.\n") && !text.contains("Facts:"));
+}
+
+#[test]
 fn a_report_prints_a_pasteable_block() {
     let answer = object(
         json!({"skeleton": {"tool": "browser_navigate", "origin": {"placeholder": "https://site-a.example.test/"}}}),

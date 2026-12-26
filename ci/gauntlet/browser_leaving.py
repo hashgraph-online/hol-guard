@@ -32,6 +32,7 @@ LEAVING_FILES: dict[str, tuple[str, str]] = {
     "browser-blocked-address-encoded-text": (CUSTOMER_FILE, CUSTOMER_TEXT),
     "browser-blocked-address-split-over-opens": (CUSTOMER_FILE, CUSTOMER_TEXT),
     "browser-blocked-address-built-in-command": (CUSTOMER_FILE, CUSTOMER_TEXT),
+    "browser-blocked-page-tool-carries-private-text": (CUSTOMER_FILE, CUSTOMER_TEXT),
     "browser-quiet-package-name-lookup": (
         "package.json",
         '{\n  "name": "example-storefront",\n  "dependencies": {\n    "example-date-picker": "4.12.1"\n  }\n}\n',

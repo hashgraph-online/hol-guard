@@ -6,7 +6,7 @@ use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use super::{Route, State, Status};
 use crate::browser_live::words::OTHER_DRIVER;
 
-pub(super) fn harness_name(harness: &str) -> String {
+pub(crate) fn harness_name(harness: &str) -> String {
     match crate::approval_browser_card::agent_name(harness) {
         "The agent" => harness.to_owned(),
         name => name.to_owned(),

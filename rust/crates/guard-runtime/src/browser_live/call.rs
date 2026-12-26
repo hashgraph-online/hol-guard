@@ -39,6 +39,8 @@ pub(crate) struct Call {
     pub(super) renamed: Option<Renamed>,
     /// Whether Guard only watched the call, which proves nothing about its route.
     watched: bool,
+    /// Whether Guard typed a saved password itself, so the agent never held it.
+    made_safe: bool,
 }
 
 /// What the recorder writes for a call.
@@ -196,6 +198,7 @@ impl Call {
             digest: guard_policy_snapshot::digest_bytes(&bytes),
             renamed: Renamed::relayed(server, driver),
             watched: false,
+            made_safe: false,
         })
     }
 
@@ -231,6 +234,7 @@ impl Call {
             lane: self.route,
             session: Some(self.key.clone()),
             held,
+            made_safe: self.made_safe,
         })
     }
 
@@ -305,6 +309,14 @@ impl Call {
     /// does not wait for it, and a claim still holding its transaction commits first.
     pub(crate) fn acted_soon(&self) {
         record_soon(Record::Acted(self.clone()));
+    }
+
+    /// `acted_soon` for a step in which Guard types a saved password for the agent.
+    pub(crate) fn filled_soon(&self) {
+        record_soon(Record::Acted(Self {
+            made_safe: true,
+            ..self.clone()
+        }));
     }
 
     /// The record that this call's page moved to `site`.
@@ -399,8 +411,10 @@ impl Call {
             site: site.as_deref(),
         };
         let _ = self.seen(&write, now_unix);
-        let _ = control::apply(&write, &self.key, &self.harness, change, now_unix);
-        let _ = write.commit();
+        let paused = control::apply(&write, &self.key, &self.harness, change, now_unix);
+        if write.commit().is_ok() && paused.is_ok() {
+            crate::browser_notices::show(&self.guard_home, crate::browser_notices::paused());
+        }
         Ok(Err((control::PAUSED_REASON, control::CAP_LINE)))
     }
 }

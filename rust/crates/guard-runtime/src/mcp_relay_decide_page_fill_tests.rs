@@ -130,3 +130,12 @@ fn a_browser_guard_did_not_start_is_refused_and_a_click_is_no_fill() {
     let plain = request("playwright", "browser_type", None);
     assert!(fill(&plain).is_none());
 }
+
+#[test]
+fn only_a_password_guard_types_itself_counts_as_made_safe() {
+    let home = saved_with(true);
+    let here = || on("https://shop.example.test/login", true);
+    let typed = |asked: &McpRelayDecideRequestV1| fill(asked).is_some_and(|fill| fill.types());
+    assert!(typed(&typing(home.path(), here())));
+    assert!(!typed(&click(home.path(), "Sign in button", here())));
+}

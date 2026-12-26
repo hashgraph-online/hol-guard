@@ -75,6 +75,14 @@ impl HookBrowserMcpCall {
             _ => false,
         }
     }
+
+    /// Whether this call runs a tool the page offers.
+    pub fn runs_page_tool(&self) -> bool {
+        self.artifact
+            .command
+            .as_deref()
+            .is_some_and(crate::browser_page_tool::is_page_tool)
+    }
 }
 
 /// What the relay's rule answers for a hook browser call.

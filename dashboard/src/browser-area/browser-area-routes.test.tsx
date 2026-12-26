@@ -58,6 +58,14 @@ for (const state of ["attention", "stopped"]) {
 const idle = browserHeroSummary({ sites: [], sessions: [], grants: [] });
 assert.equal(withRouteStatus(idle, null), idle);
 assert.equal(withRouteStatus(idle, read("on", [])), idle);
+// The headline says "on" only when Guard answered a step from that browser.
+assert.equal(withRouteStatus(idle, read("on", [{ ...base, state: "protected" }])), idle);
+assert.equal(withRouteStatus(idle, read("on", [{ ...base, state: "ready", last_answered_unix: 1_790_000_000 }])), idle);
+const answeredHere = read("on", [{ ...base, state: "protected", last_answered_unix: 1_790_000_000 }]);
+assert.equal(withRouteStatus(idle, answeredHere).title, "Headline from Guard.");
+assert.equal(withRouteStatus(idle, answeredHere).tone, "clear");
+const waiting = { ...idle, tone: "review" as const };
+assert.equal(withRouteStatus(waiting, answeredHere), waiting);
 assert.equal(withRouteStatus(idle, all).tone, "review");
 assert.equal(withRouteStatus(idle, all).title, "Headline from Guard.");
 assert.equal(withRouteStatus(idle, read("stopped", [])).tone, "review");
@@ -79,6 +87,7 @@ try {
   globalThis.fetch = async () => Response.json({});
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/routes")).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds")).status, 200);
+  assert.equal((await fetchBrowserProtectionApi("/v1/browser/weekly-note")).status, 200);
   assert.equal((await fetchBrowserProtectionApi("/v1/browser/holds/wrong", { method: "POST" })).status, 200);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/holds/x"), /Invalid browser protection API path/);
   await assert.rejects(fetchBrowserProtectionApi("/v1/browser/routes/x"), /Invalid browser protection API path/);

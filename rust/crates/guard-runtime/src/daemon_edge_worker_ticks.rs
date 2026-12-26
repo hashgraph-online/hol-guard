@@ -74,6 +74,7 @@ fn sweep_when_due(guard_home: &std::path::Path) {
         *last = Some(now);
     }
     crate::storage_retention::sweep_after_maintenance(guard_home);
+    crate::browser_notices::tick(guard_home);
 }
 
 /// Sends the weekly plugin install report when counts are on and the week

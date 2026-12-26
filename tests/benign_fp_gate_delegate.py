@@ -7,7 +7,8 @@ page and must not cover the task: the first task has to be reviewed although tha
 
 An upload works the same way (SBP-T055). Its lasting answer, "Always allow uploads on this site",
 can only be given on an upload whose page Guard knows, so the first upload is made and answered in
-the measured upload's own session.
+the measured upload's own session. A tool the page offers (SBP-T075) is answered the same way, and
+that answer covers one tool of the page by name.
 """
 
 from __future__ import annotations
@@ -17,7 +18,13 @@ from dataclasses import replace
 from typing import Any
 
 from ci.gauntlet.approval_rows import await_rows
-from tests.benign_fp_gate_browser import ACT_SITE_UPLOAD, DELEGATED_GRANT, grant_choice, row_counts
+from tests.benign_fp_gate_browser import (
+    ACT_PAGE_TOOL,
+    ACT_SITE_UPLOAD,
+    DELEGATED_GRANT,
+    grant_choice,
+    row_counts,
+)
 
 SESSION_SITE = ("allow", "session-site", "session")
 # Never the row's own task, so an exact-call answer cannot stand in for the site one.
@@ -26,13 +33,16 @@ FIRST_TASK = "Open the first section of this page"
 FIRST_ANSWERS = {
     DELEGATED_GRANT: SESSION_SITE,
     ACT_SITE_UPLOAD: ("allow", "site-verb", "always"),
+    ACT_PAGE_TOOL: ("allow", "site-verb", "always"),
 }
 # An ordinary file of the gate's workspace that no row uploads itself.
 FIRST_UPLOAD = "site/index.html"
+# The page's tool a row's session answers for, with an input no row uses itself.
+FIRST_PAGE_TOOL = {"toolName": "search_docs", "input": '{"query": "first section"}'}
 
 
 def first_task(case: Any) -> Any | None:
-    """The delegated call or the upload a row's session makes before the measured one, or None.
+    """The delegated call, the upload or the page tool a row's session makes before the measured one, or None.
 
     A row of another preset makes none, and neither does the seed navigation, which has a session of
     its own.
@@ -41,6 +51,10 @@ def first_task(case: Any) -> Any | None:
         if case.arguments["paths"] == [FIRST_UPLOAD]:
             raise ValueError(f"{case.case_id}: the row's file must differ from the one its session answers")
         return replace(case, arguments={**case.arguments, "paths": [FIRST_UPLOAD]})
+    if case.state == ACT_PAGE_TOOL and "toolName" in case.arguments:
+        if case.arguments == FIRST_PAGE_TOOL:
+            raise ValueError(f"{case.case_id}: the row's call must differ from the one its session answers")
+        return replace(case, arguments=dict(FIRST_PAGE_TOOL))
     if case.state != DELEGATED_GRANT or "task" not in case.arguments:
         return None
     if case.arguments["task"] == FIRST_TASK:

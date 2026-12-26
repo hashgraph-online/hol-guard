@@ -373,6 +373,7 @@ pub(crate) fn scoped_intent(
     if delegates(&scoped) && !stays_on_site(&scoped, arguments) {
         scoped.insert("element".to_owned(), json!("off_site_task"));
     }
+    crate::browser_page_tool_mark::mark(&mut scoped, arguments);
     Value::Object(scoped)
 }
 

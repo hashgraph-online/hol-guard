@@ -25,7 +25,7 @@ const MAX_NAME: usize = 128;
 
 /// Whether `operation` is a driver tool that calls a tool the page offers.
 pub fn is_page_tool(operation: &str) -> bool {
-    CALLS.contains(&crate::browser_leak_step::plain(operation).as_str())
+    CALLS.contains(&plain(operation).as_str())
 }
 
 /// The high-stakes step the tool's name or its arguments name, if any.
@@ -42,17 +42,20 @@ pub(crate) fn strict_step<'a>(
     texts.iter().find_map(|text| text_step_kind(text))
 }
 
+/// The one name a call gives, for its card.
+pub(crate) fn given_name(arguments: &Map<String, Value>) -> Option<&str> {
+    let mut names = NAME_KEYS.iter().filter_map(|key| arguments.get(*key));
+    let name = names.next()?.as_str()?;
+    (names.next().is_none() && !name.trim().is_empty() && name.len() <= MAX_NAME).then_some(name)
+}
+
 /// The name of the page tool a call runs, when Guard understands all of the call and nothing in it
 /// names a high-stakes step. Only such a call may be covered by an answer for the whole site.
 pub fn ordinary_name<'a>(operation: &str, arguments: &'a Map<String, Value>) -> Option<&'a str> {
     if !is_page_tool(operation) {
         return None;
     }
-    let mut names = NAME_KEYS.iter().filter_map(|key| arguments.get(*key));
-    let name = names.next()?.as_str()?;
-    if names.next().is_some() || name.trim().is_empty() || name.len() > MAX_NAME {
-        return None;
-    }
+    let name = given_name(arguments)?;
     let mut texts = Vec::new();
     for (key, value) in arguments {
         let key = key.as_str();
@@ -103,6 +106,14 @@ pub(crate) fn inner_json(text: &str) -> Option<Value> {
         .starts_with(['{', '['])
         .then(|| serde_json::from_str(text).ok())
         .flatten()
+}
+
+/// `name` in lower case without the marks between words.
+pub fn plain(name: &str) -> String {
+    name.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
 }
 
 #[cfg(test)]

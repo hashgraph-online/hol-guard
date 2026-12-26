@@ -154,6 +154,8 @@ mod browser_leak_key;
 mod browser_live;
 mod browser_live_routes;
 mod browser_memory_routes;
+mod browser_notice_state;
+mod browser_notices;
 mod browser_open;
 #[cfg(test)]
 mod browser_opened_pages_tests;
@@ -162,6 +164,7 @@ mod browser_outbound_tests;
 mod browser_own_gate;
 mod browser_own_last;
 mod browser_page_scope;
+mod browser_page_tool_mark;
 mod browser_prompt_counts;
 mod browser_prompt_stats;
 mod browser_read_sites;
@@ -193,6 +196,7 @@ mod browser_turn;
 mod browser_turn_loads;
 mod browser_unlisted_tools;
 mod browser_user_request;
+mod browser_weekly_note;
 mod browser_why_command;
 mod browser_why_text;
 #[cfg(test)]

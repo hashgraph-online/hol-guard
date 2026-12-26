@@ -112,13 +112,7 @@ const LOOKING_TOOLS: [&str; 10] = [
     "consolemessages",
 ];
 
-/// `name` in lower case without the marks between words.
-pub fn plain(name: &str) -> String {
-    name.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|character| character.to_ascii_lowercase())
-        .collect()
-}
+pub use crate::browser_page_tool::plain;
 
 /// What the browser call `tool` sends with `arguments`. A batch is read part by part by its
 /// caller ([`crate::browser_batch::browser_batch_parts`]).
