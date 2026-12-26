@@ -145,7 +145,7 @@ def test_a_late_allow_of_a_command_that_must_stop_is_asked_again(second: dict[st
         )
     assert answer == second
     assert (len(calls), marked) == (2, [1])
-    assert deadlines[0] is None and deadlines[1] is not None
+    assert deadlines == [None, None], "both attempts have the live hook's own budget"
 
 
 def test_a_prompt_allow_of_a_command_that_must_stop_is_the_answer() -> None:

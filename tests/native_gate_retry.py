@@ -33,9 +33,10 @@ The same missed probe can also end as an allow. Guard settles a Git read whose
 configuration it could not read with the person's own Allow for Git, so a
 command that must be stopped passes when the runner stalls. That is the rule
 for an unanswered question and not an answer about the command, so a case that
-must be stopped (``must_stop``) is asked once more at the daemon's budget when
-its plain allow arrived with the hook budget used up. An allow that came sooner
-is judged as it is, and so is an allow on the second attempt.
+must be stopped (``must_stop``) is asked once more when its plain allow arrived
+with the hook budget used up. The second attempt has the same hook budget, so a
+command the hook gets wrong is still seen: only a passing stall is forgiven. An
+allow that came sooner is judged as it is, and so is one on the second attempt.
 
 ``review`` takes the deadline to review under. ``None`` is the hook budget.
 """
@@ -236,7 +237,7 @@ def review_with_unavailable_retry(
         on_retry()
     # A hold the live hook hands on goes to the daemon's budget; any other
     # missed budget is retried at the same hook budget it missed.
-    deadline = time.monotonic() + daemon_budget(case_id) if late_allow or reason in daemon_reviewed else None
+    deadline = time.monotonic() + daemon_budget(case_id) if reason in daemon_reviewed else None
     retried, _, detail = _timed(review, deadline)
     if retried.get("reason_code") in BUDGET_MISS_REASONS:
         warnings.warn(

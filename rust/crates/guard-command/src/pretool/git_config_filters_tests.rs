@@ -302,7 +302,10 @@ fn a_git_that_gives_no_answer_does_not_prove_there_is_no_repository() {
             let binary = root.join(format!("git-{index}"));
             std::fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
             std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let before = crate::pretool::git_probe::spawns();
             assert_eq!(ask(&binary), expected, "{body}");
+            let spawned = crate::pretool::git_probe::spawns() - before;
+            assert_eq!(spawned, 1, "one question, one Git process: {body}");
         }
     }
     let _ = std::fs::remove_dir_all(&root);

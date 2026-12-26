@@ -64,6 +64,12 @@ class GateCase:
     # unavailable, this control retains its original approval requirement.
     review_without_workspace_sandbox: bool = False
 
+    @property
+    def is_stopped_git_command(self) -> bool:
+        """Whether this case runs Git and must not simply be allowed."""
+        command = str(self.tool_input.get("command", ""))
+        return self.expect in {"not_allow", "review", "block"} and "git" in command.split()
+
     def for_host(self, guard_home: Path) -> GateCase:
         if not self.review_without_workspace_sandbox:
             return self
@@ -153,3 +159,22 @@ def contained_entry(case: EntryCase, guard_home: Path) -> Iterator[None]:
         yield
     finally:
         gate.unlink()
+
+
+def _reason(result: dict[str, object]) -> str:
+    reason = result.get("reason_code")
+    return reason if isinstance(reason, str) else ""
+
+
+def _decision(result: dict[str, object]) -> str:
+    """Effective verdict across the per-harness response shapes: allow, deny or ask."""
+    specific = result.get("hookSpecificOutput")
+    permission = specific.get("permissionDecision") if isinstance(specific, dict) else None
+    permission = permission or result.get("permission") or result.get("decision")
+    if result.get("continue") is False or result.get("policy_action") == "block":
+        return "deny"
+    if permission in {"deny", "block"}:
+        return "deny"
+    if permission == "ask":
+        return "ask"
+    return "allow"

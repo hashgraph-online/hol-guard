@@ -1,6 +1,7 @@
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,16 +180,18 @@ fn inspect_unused(
         )?;
         return filters_unset(&attributes, &batch);
     }
-    let Some(root) = query(&["rev-parse", "--show-toplevel"], None, None) else {
+    let mut command = prepared(&["rev-parse", "--show-toplevel"], None);
+    // A refusal is read as text, so it must not be translated.
+    command.env("LC_ALL", "C").env("LANGUAGE", "C");
+    let (status, root, refusal) = bounded_run(command, None, deadline, true)?;
+    if !status.success() {
         // `git status` outside any repository stops during repository setup,
         // before it reads attributes or starts a filter. Only Git saying so
         // is that case. A Git that did not start, was cut off or failed for
         // another reason proves nothing, and neither does a bare repository
         // or a git directory, which Git refuses in other words.
-        return (scope == Scope::Status
-            && no_repository(prepared(&["rev-parse", "--show-toplevel"], None), deadline))
-        .then_some(true);
-    };
+        return (scope == Scope::Status && no_repository(status, &refusal)).then_some(true);
+    }
     let root = std::str::from_utf8(&root).ok()?.strip_suffix('\n')?;
     if root.len() > 4096 || root.chars().any(char::is_control) {
         return None;
@@ -291,42 +294,46 @@ fn filters_unset(attributes: &[u8], batch: &[u8]) -> Option<bool> {
     Some(true)
 }
 
-/// Whether Git itself answers that it found no repository it may use.
-fn no_repository(mut command: Command, deadline: Instant) -> bool {
-    // The answer is read as text, so it must not be translated.
-    command.env("LC_ALL", "C").env("LANGUAGE", "C");
-    let Some((status, message)) = bounded_run(command, None, deadline, Stream::Errors) else {
-        return false;
-    };
+/// Whether Git itself answered that it found no repository it may use.
+fn no_repository(status: ExitStatus, refusal: &[u8]) -> bool {
     status.code() == Some(128)
         && [
             &b"fatal: not a git repository"[..],
             b"fatal: detected dubious ownership in repository",
         ]
         .iter()
-        .any(|answer| message.starts_with(answer))
+        .any(|answer| refusal.starts_with(answer))
 }
 
 fn bounded_output(command: Command, input: Option<Vec<u8>>, deadline: Instant) -> Option<Vec<u8>> {
-    let (status, output) = bounded_run(command, input, deadline, Stream::Output)?;
+    let (status, output, _) = bounded_run(command, input, deadline, false)?;
     status.success().then_some(output)
 }
 
-/// The one stream of a Git process that is read; the other is discarded.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stream {
-    Output,
-    Errors,
+/// Everything `stream` carries until it closes, if that fits the listing limit.
+fn collected(stream: impl Read + Send + 'static) -> Receiver<Option<Vec<u8>>> {
+    const LIMIT: u64 = super::super::git_probe::LISTING_LIMIT;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut output = Vec::new();
+        let result = stream
+            .take(LIMIT + 1)
+            .read_to_end(&mut output)
+            .ok()
+            .and_then(|_| (output.len() <= LIMIT as usize).then_some(output));
+        let _ = sender.send(result);
+    });
+    receiver
 }
 
-/// How Git ended and what it wrote, if it started, ended in time and fit.
+/// How Git ended, its output and, when asked for, its error text. `None` when
+/// it did not start, did not end in time or wrote too much.
 fn bounded_run(
     mut command: Command,
     input: Option<Vec<u8>>,
     deadline: Instant,
-    stream: Stream,
-) -> Option<(ExitStatus, Vec<u8>)> {
-    const LIMIT: u64 = super::super::git_probe::LISTING_LIMIT;
+    errors: bool,
+) -> Option<(ExitStatus, Vec<u8>, Vec<u8>)> {
     if Instant::now() >= deadline {
         return None;
     }
@@ -338,30 +345,16 @@ fn bounded_run(
         } else {
             Stdio::null()
         })
-        .stdout(match stream {
-            Stream::Output => Stdio::piped(),
-            Stream::Errors => Stdio::null(),
-        })
-        .stderr(match stream {
-            Stream::Output => Stdio::null(),
-            Stream::Errors => Stdio::piped(),
+        .stdout(Stdio::piped())
+        .stderr(if errors {
+            Stdio::piped()
+        } else {
+            Stdio::null()
         })
         .spawn()
         .ok()?;
-    let reader: Box<dyn Read + Send> = match stream {
-        Stream::Output => Box::new(child.stdout.take()?),
-        Stream::Errors => Box::new(child.stderr.take()?),
-    };
-    let (output_sender, output_receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut output = Vec::new();
-        let result = reader
-            .take(LIMIT + 1)
-            .read_to_end(&mut output)
-            .ok()
-            .and_then(|_| (output.len() <= LIMIT as usize).then_some(output));
-        let _ = output_sender.send(result);
-    });
+    let output = collected(child.stdout.take()?);
+    let refusal = child.stderr.take().map(collected);
     let writer = input.map(|input| {
         let mut stdin = child.stdin.take();
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -384,15 +377,21 @@ fn bounded_run(
             }
         }
     };
-    let output = output_receiver
+    let output = output
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         .ok()??;
+    let refusal = match refusal {
+        Some(refusal) => refusal
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .ok()??,
+        None => Vec::new(),
+    };
     if let Some(writer) = writer {
         writer
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .ok()??;
     }
-    Some((status?, output))
+    Some((status?, output, refusal))
 }
 
 /// Whether an index comparison also reads the files on disk.
