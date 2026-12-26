@@ -341,7 +341,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
         runtime_id: "builtin",
         ...extraSlot && canExpand(previous) ? {
           resource_profile: "custom",
-          limits: { ...old.limits, max_active_workspaces: 3 }
+          limits: { ...old.limits, max_active_workspaces: 4 }
         } : {},
         features: { ...old.features, agent_context: true, shared_agents: true },
         storage: { ...old.storage, mode: "sqlite" }
@@ -466,7 +466,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     return !status.preferences.enabled && status.preferences.resource_profile === "balanced" && status.preferences.limits.max_active_workspaces === 2;
   }
   if (prior) {
-    const extra = "Allow three project slots instead of two for two apps and Guard’s sender. This can use more memory.";
+    const extra = "Make room for three apps and Guard to share notes. This increases active projects from two to four and can use more memory.";
     const detail2 = "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " + prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
     return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 py-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("h5", { className: "font-semibold", children: [
