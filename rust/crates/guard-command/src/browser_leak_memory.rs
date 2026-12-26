@@ -18,6 +18,8 @@ pub(crate) const KEPT_STREAMS: usize = 512;
 pub(crate) const KEPT_ADDRESSES: usize = 20_000;
 /// The slots of a step's text as a whole, and of typed text.
 const WHOLE: &str = "*";
+/// The same, with a part the slot had before, unless the step just before had it too.
+const EVERY: &str = "**";
 pub(crate) const TYPED: &str = "t";
 
 /// A set that forgets its oldest half when it is full.
@@ -48,9 +50,12 @@ impl<T: Eq + Hash> Recent<T> {
     }
 }
 
-/// Earlier parts by site and slot, oldest first.
+/// Earlier parts by site and slot, oldest first, and the parts of each site's last step.
 #[derive(Clone, Default)]
-pub(crate) struct Streams(HashMap<(String, String), VecDeque<String>>);
+pub(crate) struct Streams(
+    HashMap<(String, String), VecDeque<String>>,
+    HashMap<String, Vec<(String, String)>>,
+);
 
 impl Streams {
     /// Each part read after the earlier parts that sat in the same slot, and all of them together.
@@ -59,16 +64,28 @@ impl Streams {
         site: &str,
         parts: impl Iterator<Item = &'a (String, String)>,
     ) -> Vec<String> {
-        let mut whole = String::new();
+        let (mut whole, mut every) = (String::new(), String::new());
         let mut texts = Vec::new();
         for (slot, text) in parts {
             if self.is_new(site, slot, text) {
                 whole.push_str(text);
             }
+            if !self.was_just_there(site, slot, text) {
+                every.push_str(text);
+            }
             texts.extend(self.after(site, slot, text));
         }
-        texts.extend(self.after(site, WHOLE, &whole));
+        for (slot, text) in [(WHOLE, whole), (EVERY, every)] {
+            crate::browser_leak_check::add_new(&mut texts, self.after(site, slot, &text));
+        }
         texts
+    }
+
+    /// Whether the site's last step had `text` in the same slot.
+    fn was_just_there(&self, site: &str, slot: &str, text: &str) -> bool {
+        let last = self.1.get(site).into_iter().flatten();
+        last.into_iter()
+            .any(|(known, part)| known == slot && part == tail(text))
     }
 
     /// Whether the site did not just get `text` in the same slot. What stays the same from step to
@@ -115,8 +132,23 @@ impl Streams {
             .iter()
             .filter(|(slot, text)| self.is_new(site, slot, text));
         let whole: String = new.map(|(_, text)| text.as_str()).collect();
-        if !whole.is_empty() {
-            parts.push((WHOLE.to_owned(), whole));
+        let every: String = parts
+            .iter()
+            .filter(|(slot, text)| !self.was_just_there(site, slot, text))
+            .map(|(_, text)| text.as_str())
+            .collect();
+        if self.1.len() >= KEPT_STREAMS && !self.1.contains_key(site) {
+            self.1.clear();
+        }
+        let step = parts
+            .iter()
+            .map(|(slot, text)| (slot.clone(), tail(text).to_owned()))
+            .collect();
+        self.1.insert(site.to_owned(), step);
+        for (slot, text) in [(WHOLE, whole), (EVERY, every)] {
+            if !text.is_empty() {
+                parts.push((slot.to_owned(), text));
+            }
         }
         for (slot, text) in parts {
             let text = tail(&text).to_owned();

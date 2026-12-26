@@ -28,6 +28,7 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -54,6 +55,7 @@ from ci.gauntlet.browser_fixtures import (
     UNPROFILED_DRIVER,
     install_server,
 )
+from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE
 from tests.benign_fp_gate_browser_team import TEAM_STATES
 from tests.benign_fp_gate_provider import PROVIDER_CAUTION
 
@@ -208,6 +210,22 @@ def _site_grant_seed(case: Any) -> Any:
     if tool is None:
         raise ValueError(f"{case.case_id}: {case.server} has no navigation to seed a site grant without a URL")
     return replace(case, tool=tool, arguments={"url": seed_url})
+
+
+def unread_private_page(case: Any, answers: list[dict[str, Any]]) -> list[str]:
+    """Why a ``private-text-seen`` row's lead never showed the private text, or nothing.
+
+    A driver reports a page it could not open inside an ordinary result. The row would then prove
+    nothing about private text, and a quiet row would pass for the wrong reason.
+    """
+    if case.state != PRIVATE_TEXT_SEEN:
+        return []
+    results = [answer.get("result") or {} for answer in answers]
+    if any(result.get("isError") for result in results):
+        return ["the driver could not open the private page"]
+    if any(CUSTOMER_REFERENCE not in json.dumps(result) for result in results):
+        return ["the private page came back without its private text"]
+    return []
 
 
 def lead_case(case: Any) -> Any | None:

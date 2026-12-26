@@ -125,9 +125,10 @@ mod tests {
             &open("https://docs.example/guide/start?page=2"),
         );
         assert!(clean.holds());
+        let grant = ["q7Zx41LmP0v", "Rt92KbWcY8s"].concat();
         clean.forwarding(
             "playwright",
-            &open("https://app.example/enter?key=q7Zx41LmP0vRt92KbWcY8s"),
+            &open(&format!("https://app.example/enter?key={grant}")),
         );
         assert!(!clean.holds());
     }

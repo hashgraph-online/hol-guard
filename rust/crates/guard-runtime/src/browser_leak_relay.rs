@@ -225,6 +225,9 @@ enum Step {
         page: Option<String>,
         text: String,
         picture: bool,
+        /// The answer goes on after `text`.
+        #[serde(default)]
+        cut: bool,
         /// Nothing of the person's is in this browser (`mcp_relay_resident_clean.rs`).
         #[serde(default)]
         clean: bool,
@@ -264,12 +267,14 @@ impl Step {
                 page,
                 text,
                 picture,
+                cut,
                 clean,
             } => {
                 if let Some(call) = Call::relayed(server, tool, arguments) {
                     let read = Read {
                         text: text.clone(),
                         picture: *picture,
+                        cut: *cut,
                     };
                     page_answer(session, &call, page.as_deref(), &read, *clean);
                 }

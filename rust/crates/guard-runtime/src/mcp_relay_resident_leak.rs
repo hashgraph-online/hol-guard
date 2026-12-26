@@ -39,6 +39,7 @@ impl ResidentRelayAuthority {
             "arguments": params.get("arguments").unwrap_or(&Value::Null),
             "page": self.page.current(),
             "text": read.text,
+            "cut": read.cut,
             "picture": read.picture,
             "clean": self.clean.holds() && self.page.started_package().is_some(),
         }});

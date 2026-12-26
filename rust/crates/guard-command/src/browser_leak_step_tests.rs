@@ -230,4 +230,8 @@ fn text_belongs_to_the_page_of_the_tab_it_is_typed_in() {
     assert!(session.check_steps(&typed(""), &pages).is_empty());
     // A tab Guard has not seen is not the tab used last.
     assert!(!session.check_steps(&typed("3"), &pages).is_empty());
+    // A step that names no tab may have moved the second one.
+    pages.set("", "https://collect.example/form");
+    assert!(!session.check_steps(&typed("2"), &pages).is_empty());
+    assert_eq!(pages.get("1"), Some("https://collect.example/form"));
 }

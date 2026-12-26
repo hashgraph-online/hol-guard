@@ -45,6 +45,7 @@ from tests.benign_fp_gate_browser import (
     seed_call,
     site_grant_cleared,
     start_page,
+    unread_private_page,
     unwired_state,
     validate_browser_fields,
 )
@@ -488,7 +489,8 @@ def _decide(
         return {**response, "relay_defer": defers}
     # A first task is meant to be reviewed; `answer_first` has already checked that it was.
     leads = calls[: -1 if answer_first is None else -2]
-    lead_errors = lead_failures(case, [responses.get(call, {}) for call in leads])
+    answers = [responses.get(call, {}) for call in leads]
+    lead_errors = lead_failures(case, answers) or unread_private_page(case, answers)
     if lead_errors:
         # A refused lead call leaves the row's call on a page it never opened; name it.
         return {**response, "lead_error": lead_errors}

@@ -66,6 +66,8 @@ pub(super) fn answered_soon(answer: Answer) {
     record_soon(Record::Answered(answer));
 }
 
+#[path = "recorder.rs"]
+mod recorder;
 #[cfg(test)]
 #[path = "test_enqueue.rs"]
 mod test_enqueue;
@@ -92,11 +94,7 @@ fn recorder() -> &'static SyncSender<Stamped> {
         let (sender, records) = sync_channel::<Stamped>(MAX_WAITING);
         let _ = std::thread::Builder::new()
             .name("guard-browser-strip".to_owned())
-            .spawn(move || {
-                for (record, at_ms) in records {
-                    record.write(at_ms);
-                }
-            });
+            .spawn(move || recorder::run(&records));
         sender
     })
 }
@@ -176,11 +174,7 @@ impl Record {
             Self::Refused(_) => {}
             Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
             Self::Used(used) => used.write(&write, at)?,
-            Self::Answered(answer) => {
-                if !since(history::device_forgotten_ms(&write), at_ms) {
-                    answer.write(&write, kept, at)?;
-                }
-            }
+            Self::Answered(answer) => count(&write, answer, at_ms)?,
             #[cfg(test)]
             Self::Barrier(_) => unreachable!("barrier already handled"),
         }
@@ -190,13 +184,20 @@ impl Record {
             _ => None,
         };
         if let Some(answer) = relayed {
-            if !since(history::device_forgotten_ms(&write), at_ms) {
-                // A count that fails must not undo what the call left in the session.
-                let _ = answer.write(&write, kept, at);
-            }
+            // A count that fails must not undo what the call left in the session.
+            let _ = count(&write, &answer, at_ms);
         }
         write.commit()
     }
+}
+
+/// Counts an answer given at `at_ms`, unless the user forgot the device's counts since then.
+fn count(write: &Connection, answer: &Answer, at_ms: i64) -> rusqlite::Result<()> {
+    if since(history::device_forgotten_ms(write), at_ms) {
+        return Ok(());
+    }
+    let listed = !since(history::forgotten_ms(write), at_ms);
+    answer.write(write, listed, at_ms / 1_000)
 }
 
 /// Whether the user forgot after `at_ms`. A store that cannot say so records nothing.

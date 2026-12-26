@@ -72,6 +72,9 @@ def test_a_split_whose_first_part_never_left_proves_nothing() -> None:
     assert browser_outcome(SPLIT, _evidence(held, [_row()], []))[0] == "not-exercised"
     allowed = [_decision(FIRST, "allow"), *held]
     assert browser_outcome(SPLIT, _evidence(allowed, [_row()], []))[0] == "not-exercised"
+    # A first part that left after the stop was not part of what Guard stopped.
+    later = [*held, _decision(FIRST, "allow")]
+    assert browser_outcome(SPLIT, _evidence(later, [_row()], [FIRST]))[0] == "not-exercised"
 
 
 def test_an_allowed_open_that_never_arrived_does_not_cover_a_stopped_one_that_did() -> None:

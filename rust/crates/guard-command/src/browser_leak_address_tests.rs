@@ -115,6 +115,7 @@ fn a_public_page_has_a_public_name_and_no_key_in_its_address() {
         "https://printer.local/",
         "https://dana:pw@docs.example.com/",
         "https://files.example.com/s/k3Jd9sLq0ZxP7vNbT2mWcY8a",
+        "https://files.example.com/s/Abc123-Def456_Ghi789-Jkl012",
         "file:///notes.txt",
         "about:blank",
     ] {

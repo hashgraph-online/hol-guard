@@ -33,7 +33,7 @@ const HEAD_BYTES: usize = MIN_VALUE_BYTES;
 /// that floods the index loses its own text and never another place's.
 const CAPACITY: usize = 120_000;
 /// The most text one feed reads.
-const MAX_FEED_BYTES: usize = 512 * 1024;
+pub(crate) const MAX_FEED_BYTES: usize = 512 * 1024;
 /// The places remembered for one fingerprint.
 const MAX_PLACES: usize = 4;
 

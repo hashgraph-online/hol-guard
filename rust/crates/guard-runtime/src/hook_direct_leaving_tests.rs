@@ -76,8 +76,10 @@ impl Store {
         };
         let (artifact, exact) = query::exact_action(&input, result, Some(&receipt(result)))
             .unwrap_or_else(|_| panic!("the held call deferred"));
-        let token = crate::native_exact_action_op::exact_action_token(&exact).unwrap();
-        let once = crate::native_exact_action_op::review_binding_for(&exact, None, None).unwrap();
+        let token = crate::native_exact_action_op::approval_token(&exact).unwrap();
+        let receipt = receipt(result);
+        let once = crate::native_exact_action_op::review_binding_for(&exact, Some(&receipt), None)
+            .unwrap();
         (artifact, token, once)
     }
 

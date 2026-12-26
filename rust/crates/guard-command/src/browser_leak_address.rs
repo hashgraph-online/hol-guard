@@ -166,8 +166,6 @@ pub fn is_local(address: &str) -> bool {
     Url::parse(address).is_ok_and(|url| is_this_computer(&url))
 }
 
-/// Whether anyone can open `address`: a named site of the public web, and no part that works as a
-/// key to it, such as the long random part of a shared link.
 /// Whether `address` carries a random-looking part, as a link that signs its reader in does.
 pub fn has_unknown_part(address: &str) -> bool {
     Outgoing::read(address).is_some_and(|outgoing| {
@@ -175,6 +173,8 @@ pub fn has_unknown_part(address: &str) -> bool {
     })
 }
 
+/// Whether anyone can open `address`: a named site of the public web, and no part that works as a
+/// key to it, such as the long random part of a shared link.
 pub fn is_public_page(address: &str) -> bool {
     let named = Url::parse(address).is_ok_and(|url| {
         url.username().is_empty()
@@ -187,7 +187,7 @@ pub fn is_public_page(address: &str) -> bool {
                 && !outgoing
                     .parts
                     .iter()
-                    .any(|(_, text)| crate::browser_leak_random::is_random(text))
+                    .any(|(_, text)| crate::browser_leak_random::may_be_key(text))
         })
 }
 
