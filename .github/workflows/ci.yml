@@ -2277,6 +2277,16 @@ jobs:
           PY
           )"
           echo "$address api.github.com" | sudo tee -a /etc/hosts > /dev/null
+      # Before a Node or Python command starts, the box looks at every file below
+      # the system program folders. A hosted runner keeps several hundred
+      # thousand there on a disk it has not read yet, so the first cases spent
+      # their whole start limit waiting for that disk. Later ones took a second.
+      # One read here puts every case in the state of a machine in use.
+      - name: Read the system program folders once
+        run: |
+          set -euo pipefail
+          find /usr/lib /usr/share /usr/local -xdev -printf '%s\n' | wc -l
+          find /usr/local/bin /usr/local/n -xdev -type f -name node -exec cat {} + | wc -c
       - name: Scripted Gauntlet gate and box compatibility corpus
         env:
           SHARD: ${{ matrix.shard-index }}/12
