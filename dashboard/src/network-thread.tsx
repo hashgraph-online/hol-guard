@@ -37,7 +37,7 @@ export default function OverviewConversation({
   const [noteError, setNoteError] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy);
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
   const [connecting, setConnecting] = useState<Record<string, boolean>>({});
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));

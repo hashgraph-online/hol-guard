@@ -1,6 +1,6 @@
 import { r as reactExports, l as listContextWorkspaces, w as listContextAgentSessions, F as fetchSettings, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
 import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-C9wuVtlE.js";
-import { p as projectSessions, l as localName } from "./network-workspace-B2jAYIAK.js";
+import { p as projectSessions, l as localName } from "./network-workspace-BPUxw6XB.js";
 import "./connect-guard-cloud-button-hNfKwsxV.js";
 import "./app-catalog-QSejsdJy.js";
 import "./index-CJapioCL.js";
@@ -293,7 +293,7 @@ function OverviewConversation({
   const [noteError, setNoteError] = reactExports.useState("");
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
-  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy);
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy || apps.length < 2);
   const [gate, setGate] = reactExports.useState();
   const [connecting, setConnecting] = reactExports.useState({});
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
