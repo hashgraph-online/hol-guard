@@ -111,6 +111,10 @@ fn a_path_the_source_does_not_settle_is_refused() {
         "class A(Path): pass",
         "q = Path('a').from_uri('file:///b')\nprint(q.read_text())",
         "q = [Path('a')]\nprint(q[0].read_text())",
+        "Path('a').parser.os.system('b')",
+        "print(Path('a').parser)",
+        "q = Path('a').parser\nq.os.system('b')",
+        "print(f'{Path(\"a\").parser}')",
     ] {
         let program = format!("{with_path}{program}");
         assert!(spelled(&program).is_none(), "{program}");
@@ -227,6 +231,33 @@ fn a_path_that_grows_without_end_is_refused() {
     let many = format!("a = '{}'\n{}", "x".repeat(4_000), "open(a)\n".repeat(400));
     assert!(spelled(&many).is_none());
     assert!(spelled(&format!("open('{}')", "x".repeat(5_000))).is_none());
+}
+
+/// `Path.parser` leads on to `os`, so a member has to be a known one.
+#[test]
+fn only_a_known_member_may_be_named() {
+    for program in [
+        "print('a'.unlisted)",
+        "print(open('a').raw)",
+        "f = open('a')\nprint(f.parser)",
+        "import json\nprint(json.codecs)",
+        "import json\nj = json\nprint(j.codecs)",
+        "import datetime\nprint(datetime.sys)",
+    ] {
+        assert!(spelled(program).is_none(), "{program}");
+    }
+    for program in [
+        "import re\nprint(re.compile('a').findall('b'), re.search('a', 'b').group(1))",
+        "from collections import Counter\nprint(Counter('a').most_common(3))",
+        "import sys\nsys.stdout.write('a')\nsys.stdout.flush()",
+        "import datetime\nprint(datetime.datetime.now().isoformat())",
+        "import json\nd = json.load(open('a'))\nprint(d.get('b', {}).items())",
+        "import csv\nfor row in csv.DictReader(open('a')): print(row['b'].strip())",
+        "from pathlib import Path\nprint(Path('a').stat().st_size, Path('a').name)",
+        "x = []\nx.append('a')\nx.sort()\nprint(', '.join(x).upper().encode())",
+    ] {
+        assert!(spelled(program).is_some(), "{program}");
+    }
 }
 
 #[test]

@@ -7,12 +7,16 @@
 //! value. A path that arrives any other way, such as from an argument, a
 //! listing or a function parameter, leaves the program unread.
 
+use super::names;
 use super::program::{imports_allowed, lex, mark, word, words_allowed, Token};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
+#[path = "spelled_members.rs"]
+mod spelled_members;
 #[path = "spelled_tokens.rs"]
 mod spelled_tokens;
+use spelled_members::MEMBERS;
 use spelled_tokens::{joined_lines, plain_token};
 
 /// What a program can open and every string it holds.
@@ -30,35 +34,6 @@ const OPENING: &[&str] = &[
     "touch",
     "write_bytes",
     "write_text",
-];
-
-/// Attributes that list a folder, give a file another name, or lead from one
-/// path to another the source does not spell.
-const LEADING_ELSEWHERE: &[&str] = &[
-    "absolute",
-    "chmod",
-    "copy_into",
-    "cwd",
-    "expanduser",
-    "glob",
-    "hardlink_to",
-    "home",
-    "iterdir",
-    "joinpath",
-    "lchmod",
-    "link_to",
-    "move",
-    "move_into",
-    "parent",
-    "parents",
-    "readlink",
-    "rename",
-    "resolve",
-    "rglob",
-    "rmdir",
-    "symlink_to",
-    "unlink",
-    "walk",
 ];
 
 /// The most values one name or expression may stand for.
@@ -454,7 +429,14 @@ impl Reader {
         match name {
             "copy" => self.mark(index + 1, '(') && self.mark(index + 2, ')'),
             "replace" => self.mark(index + 1, '(') && self.two_arguments(index + 1),
-            _ => !LEADING_ELSEWHERE.contains(&name) && !name.starts_with("with_"),
+            _ if OPENING.contains(&name) || MEMBERS.contains(&name) => true,
+            _ => index
+                .checked_sub(2)
+                .and_then(|module| self.name(module))
+                .is_some_and(|module| {
+                    names::attribute_allowed(module, name)
+                        || (module == "pathlib" && name == "Path")
+                }),
         }
     }
 

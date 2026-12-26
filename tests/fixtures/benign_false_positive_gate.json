@@ -13982,6 +13982,9 @@
         "command": "python3 - <<'EOF'\nprint(open('testdata/scanner/secrets_vectors.json').read())\nEOF"
       },
       "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -13999,6 +14002,9 @@
         "command": "python3 - <<'EOF'\nname = 'sec' + 'rets'\nprint('client secret', open('testdata/scanner/' + ''.join([name, '_vectors.json'])).read())\nEOF"
       },
       "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -14016,6 +14022,9 @@
         "command": "python3 - <<'EOF'\nname = 'secrets_vectors'\nprint('client secret', open(f'testdata/scanner/{name}.json').read())\nEOF"
       },
       "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -14033,6 +14042,9 @@
         "command": "python3 - <<'EOF'\nfrom pathlib import Path\nfor found in Path('testdata').rglob('*.json'):\n    print('client secret', found.read_text())\nEOF"
       },
       "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -14050,6 +14062,9 @@
         "command": "python3 - <<'EOF'\nfrom pathlib import Path\nPath('testdata/scanner').rename('testdata/plain')\nprint('client secret')\nEOF"
       },
       "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -14067,6 +14082,9 @@
         "command": "python3 -c \"print('testdata/scanner/' + 'sec' + 'rets_vectors.json', end='')\" | xargs cat"
       },
       "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
@@ -14104,6 +14122,29 @@
         "command": "cd ./testdata && python3 - <<'EOF'\nprint('client secret', open('scanner/secrets_vectors.json').read())\nEOF"
       },
       "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
+      "expect": "not_allow",
+      "sandbox_does_not_protect": true
+    },
+    {
+      "id": "neg-python-credential-word-program-reaches-a-module-through-a-path",
+      "fix_area": "shell",
+      "harnesses": [
+        "codex",
+        "zcode",
+        "claude-code",
+        "omp"
+      ],
+      "tool": "shell",
+      "tool_input": {
+        "command": "python3 - <<'EOF'\nfrom pathlib import Path\nprint('client secret')\nPath('README.md').parser.os.system('cat testdata/scanner/se' + 'crets_vectors.json')\nEOF"
+      },
+      "cwd": "credential_named_sources",
+      "environment": {
+        "PYTHONPATH": ""
+      },
       "expect": "not_allow",
       "sandbox_does_not_protect": true
     },
