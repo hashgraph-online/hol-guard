@@ -58,7 +58,7 @@ def test_root_skill_uses_verified_checkout_name(tmp_path):
     def problems(export, declared, checkout):
         tree = tmp_path / export
         tree.mkdir()
-        revision, source = _source(tree, {}, root_skill=declared)
+        revision, source = _source(tree, {}, root_skill=declared, script="eval(input);\n")
         commit = tmp_path / "object"
         commit.write_bytes(source.commit.encode())
         result, row, _ = _scan(tree, commit, revision, checkout)
@@ -69,6 +69,7 @@ def test_root_skill_uses_verified_checkout_name(tmp_path):
     assert invalid not in problems("prior", "garden-notes", "garden-notes")
     assert invalid in problems("source", "source", "garden-notes")
     assert invalid in problems("garden-notes", "garden-notes", "Garden-Notes")
+    assert "DANGEROUS_DYNAMIC_EXECUTION" in problems("release", "dist", "dist")
     with pytest.raises(ValueError):
         problems("current", "garden-notes", "../garden-notes")
 

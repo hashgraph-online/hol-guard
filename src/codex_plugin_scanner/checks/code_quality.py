@@ -78,7 +78,7 @@ def _find_code_files(plugin_dir: Path, files: tuple[Path, ...] | None = None) ->
     for p in plugin_dir.rglob("*"):
         if not p.is_file() or p.suffix not in CODE_EXTS:
             continue
-        if any(part in EXCLUDED_DIRS for part in p.parts):
+        if any(part in EXCLUDED_DIRS for part in p.relative_to(plugin_dir).parent.parts):
             continue
         if not resolves_within_root(plugin_dir, p, require_exists=True):
             continue
