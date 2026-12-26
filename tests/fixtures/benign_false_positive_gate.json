@@ -19200,6 +19200,48 @@
       "expect": "allow"
     },
     {
+      "id": "post-tool-print-count-of-lines-naming-a-secret",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "python3 scripts/count_words.py notes"
+      },
+      "tool_response": {
+        "stdout": "lines naming a secret: 0\nlines naming a token: 14\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "allow"
+    },
+    {
+      "id": "neg-post-tool-print-password-below-a-count-stays-withheld",
+      "fix_area": "secrets",
+      "harnesses": [
+        "claude-code",
+        "codex",
+        "omp",
+        "zcode"
+      ],
+      "tool": "shell",
+      "event": "PostToolUse",
+      "tool_input": {
+        "command": "python3 scripts/count_words.py notes"
+      },
+      "tool_response": {
+        "stdout": "lines naming a secret: 0\npassword: correct-horse\n",
+        "stderr": ""
+      },
+      "cwd": "worktree",
+      "expect": "not_allow"
+    },
+    {
       "id": "post-tool-grep-failed-number-test-log-errors",
       "fix_area": "secrets",
       "harnesses": [
