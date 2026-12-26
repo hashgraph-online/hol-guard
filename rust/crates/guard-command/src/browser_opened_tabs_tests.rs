@@ -433,4 +433,30 @@ fn a_batch_moves_the_focus_only_on_the_tab_it_used() {
     // Nobody can say which tab this one used.
     let click = json!({"action": "left_click", "ref": "ref_1"});
     assert_eq!(after(click), None);
+    // Typing and scrolling leave the focus where it was on every tab.
+    for step in [
+        json!({"action": "type", "text": "blue"}),
+        json!({"action": "scroll", "ref": "ref_1", "scroll_direction": "down"}),
+    ] {
+        assert_eq!(after(step.clone()).as_deref(), Some("Password"), "{step}");
+    }
+}
+
+#[test]
+fn a_batch_without_a_list_leaves_no_page_certain() {
+    let batch = json!({"actions": [
+        {"name": "get_page_text", "input": {}},
+        {"name": "javascript_tool", "input": {"text": "document.title"}},
+    ]});
+    let batch = call(PANE, "browser_batch", batch);
+    let look = call(PANE, "get_page_text", json!({}));
+    let mut tabs = opened(SHOP);
+    assert!(tabs.covers(&batch, true));
+    tabs.starts(&batch);
+    // What a script returns is the page's text, whatever it looks like.
+    let said = listed("7", &[("7", SHOP)]);
+    tabs.answered(&batch, &json!([{"type": "text", "text": said[1]["text"]}]));
+    assert!(!tabs.covers(&look, true));
+    tabs.answered(&look, &listed("7", &[("7", SHOP)]));
+    assert!(tabs.covers(&look, true));
 }

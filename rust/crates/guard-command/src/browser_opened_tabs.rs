@@ -230,6 +230,8 @@ impl OpenedTabs {
                         elements.used(target);
                     }
                 }
+                // These leave the focus where it was, whichever tab they ran on.
+                None if matches!(target, ActTarget::Focus | ActTarget::Under(_)) => {}
                 None => {
                     for elements in self.elements.values_mut() {
                         elements.used(&ActTarget::Unknown);
@@ -307,11 +309,8 @@ impl OpenedTabs {
                     if let Some(report) = TabReport::list(answer) {
                         return self.shows(&report);
                     }
-                    // The agent saw a list Guard could not read, so no page is certain.
-                    for page in self.tabs.values_mut() {
-                        (page.sure, page.acted) = (false, true);
-                    }
-                    self.doubt(None);
+                    // The agent saw a list Guard could not read.
+                    self.lose_sight();
                     return None;
                 }
                 _ => {}
@@ -325,8 +324,19 @@ impl OpenedTabs {
                 }
                 self.doubt(step.tab.as_deref());
             }
+        } else if call.steps.len() > 1 {
+            // A page may have moved between the steps, and nothing said where to.
+            self.lose_sight();
         }
         None
+    }
+
+    /// No page is certain until the product lists the tabs again.
+    fn lose_sight(&mut self) {
+        for page in self.tabs.values_mut() {
+            (page.sure, page.acted) = (false, true);
+        }
+        self.doubt(None);
     }
 
     /// The known page `tab` shows. A step without a tab id counts only while every page the browser

@@ -428,7 +428,8 @@ impl<'a> Proof<'a> {
         self.member(at)
             && self.name(at).is_some_and(|name| {
                 words::is_field(name)
-                    && (name.starts_with("scroll") || is_fixed_value(self.tokens, at + 2))
+                    && (name.starts_with("scroll")
+                        || (self.any(at + 1, &["="]) && is_fixed_value(self.tokens, at + 2)))
             })
     }
 

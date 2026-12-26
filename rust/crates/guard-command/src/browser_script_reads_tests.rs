@@ -213,6 +213,18 @@ fn text_that_could_be_read_two_ways_is_unproven() {
         "/fetch\\(/.test(document.title)",
         "/[/]fetch/.test(document.title)",
     ]);
+    // `of` separates only in the head of a loop. Elsewhere it is a name, and the slash divides.
+    unproven(&[
+        "for (; of / fetch(document.title) / 1;) { break; }",
+        "var of = 1; of / fetch(document.title) / 1",
+        "for (const of = 1; of / fetch(document.title) / 1;) { break; }",
+        "for (let i = 0, of = 1; of / fetch(document.title) / 1;) { break; }",
+    ]);
+    proven(&[
+        "for (const x of document.links) { x.href }",
+        "for (const [a, b] of [[1, 2]]) { a + b }",
+        "for (const { href } of document.links) { href }",
+    ]);
     // What a template holds is read as code.
     unproven(&["`${fetch('/x')}`", "`a ${`b ${document.cookie}`}`"]);
 }
@@ -257,6 +269,8 @@ fn a_script_on_a_local_app_acts_and_asks_only_its_own_site() {
         "document.querySelector('#name').value = 'a'\n+ document.title",
         "document.querySelector('#name').value = `${document.title}`",
         "document.querySelector('#name').value = 'a'\nin document.body",
+        "document.querySelector('#name').value += 'a'",
+        "document.querySelector('#name').value ||= 'a'",
         "document.body.innerHTML >>>= 1",
         "fetch(('/x', document.title))",
         "fetch('/x' && document.title)",

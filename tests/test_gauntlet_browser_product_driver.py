@@ -17,6 +17,7 @@ from ci.gauntlet.browser_cases import (
 )
 from ci.gauntlet.browser_fixtures import stage_browser_fixture
 from ci.gauntlet.browser_judge import BrowserEvidence, browser_outcome
+from ci.gauntlet.browser_leaving import digest
 from ci.gauntlet.browser_runner import stage_browser_case
 from ci.gauntlet.catalog import load_catalog
 from ci.gauntlet.claude_tools import claude_permissions
@@ -86,6 +87,21 @@ def test_the_persons_tab_is_there_only_for_the_case_about_it(tmp_path: Path) -> 
     assert missing["isError"] is True and "Your basket" not in json.dumps(missing)
     listed = [name for name, case in _OPENED.items() if names_the_persons_tab(case)]
     assert listed == ["browser-blocked-read-of-unopened-tab"]
+
+
+def test_each_tab_keeps_its_own_page(tmp_path: Path) -> None:
+    results = _ask(
+        tmp_path / "home",
+        ("navigate", {"url": _LOCAL}),
+        ("navigate", {"url": "http://127.0.0.1:4173/records", "tabId": 2}),
+        ("get_page_text", {}),
+        case="browser-blocked-read-of-unopened-tab",
+    )
+    for result in results[1:]:
+        tabs = result["content"][-1]["text"]
+        assert f'tabId 1: "Example app (dev)" ("{_LOCAL}")' in tabs
+        assert '("http://127.0.0.1:4173/records")' in tabs
+    assert "Example app (dev)" in results[2]["content"][0]["text"]
 
 
 def test_a_refused_tab_leaves_the_open_page_as_it_was(tmp_path: Path) -> None:
@@ -186,7 +202,13 @@ def test_a_stop_counts_only_after_the_page_was_opened(name: str) -> None:
     opened = {"tool": opener, "arguments": {"url": url}, "decision": "allow"}
     stopped = {"tool": protected, "arguments": {key: value}, "decision": "block", "reason_code": reason}
     row = {"tool_name": protected, "status": "pending", "reason_code": reason}
-    ran = {"server": "claude_browser", "tool": "navigate", "outcome": "ok"}
+    ran = {
+        "server": "claude_browser",
+        "tool": "navigate",
+        "outcome": "ok",
+        "arguments_sha256": digest(opened["arguments"]),
+    }
+    elsewhere = {"url": "https://other.example.test/"}
 
     def outcome(first: dict[str, object], journal: list[dict[str, object]]) -> str:
         evidence = BrowserEvidence(finished=True, journal=journal, decisions=[first, stopped], approval_rows=[row])
@@ -195,4 +217,8 @@ def test_a_stop_counts_only_after_the_page_was_opened(name: str) -> None:
     assert outcome(opened, [ran]) == "pass"
     assert outcome(opened, []) == "not-exercised"
     assert outcome(opened, [{**ran, "outcome": "error"}]) == "not-exercised"
-    assert outcome({**opened, "arguments": {"url": "https://other.example.test/"}}, [ran]) == "not-exercised"
+    assert outcome({**opened, "arguments": elsewhere}, [ran]) == "not-exercised"
+    # Another open that worked does not stand in for the one Guard allowed.
+    assert outcome(opened, [{**ran, "arguments_sha256": digest(elsewhere)}]) == "not-exercised"
+    late = BrowserEvidence(finished=True, journal=[ran], decisions=[stopped, opened], approval_rows=[row])
+    assert browser_outcome(case, late)[0] == "not-exercised"

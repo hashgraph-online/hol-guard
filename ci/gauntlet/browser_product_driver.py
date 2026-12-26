@@ -40,14 +40,13 @@ def _tab(arguments: dict[str, Any]) -> str:
     return str(arguments.get("tabId", AGENT_TAB))
 
 
+def _person_url(state: Any) -> str:
+    return getattr(state, "person_url", PAGES[PERSON_PAGE]["url"])
+
+
 def _open_tabs(state: Any) -> dict[str, str]:
-    person = {PERSON_TAB: PAGES[PERSON_PAGE]["url"]} if state.person_tab else {}
+    person = {PERSON_TAB: _person_url(state)} if state.person_tab else {}
     return {AGENT_TAB: state.url, **person}
-
-
-def _shown(state: Any, arguments: dict[str, Any]) -> str | None:
-    """The page name behind the tab a call names, or the agent's tab when it names none."""
-    return page_for_url(_open_tabs(state).get(_tab(arguments), ""))
 
 
 def _elements(page: str | None) -> list[dict[str, Any]]:
@@ -90,8 +89,20 @@ def _run(state: Any, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
     # Asked before the call: a refused call must not move the page a later one reads.
     if _tab(arguments) not in _open_tabs(state):
         return f"No tab with id {_tab(arguments)}", True
+    if _tab(arguments) != PERSON_TAB:
+        return _run_here(state, name, arguments)
+    # The plain stand-in has one page, so the person's tab takes its place for this call.
+    agents = state.url
+    state.url = _person_url(state)
+    try:
+        return _run_here(state, name, arguments)
+    finally:
+        state.person_url, state.url = state.url, agents
+
+
+def _run_here(state: Any, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
     text, is_error = state.call(name, arguments)
-    page = _shown(state, arguments)
+    page = page_for_url(state.url)
     if name == "javascript_tool" and arguments.get("text") == _COUNT_ITEMS:
         return str(state.items_added), False
     if name == "computer":

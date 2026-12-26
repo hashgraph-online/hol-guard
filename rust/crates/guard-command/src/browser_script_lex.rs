@@ -198,7 +198,9 @@ impl Lexer<'_> {
         let word = self.take(end).to_owned();
         // After a dot, a word with a meaning of its own is an ordinary name.
         let member = self.tokens.last().is_some_and(|t| t.is(".") || t.is("?."));
-        let keyword = KEYWORDS.iter().find(|known| !member && **known == word);
+        // Outside the head of a loop `of` is a name, and a slash after it divides.
+        let plain = member || (word == "of" && !self.follows_loop_binding());
+        let keyword = KEYWORDS.iter().find(|known| !plain && **known == word);
         self.push(keyword.map_or(Kind::Name(word), |known| Kind::Keyword(known)));
         // An escaped or non-ASCII letter would go on with the name.
         self.rest
@@ -206,6 +208,26 @@ impl Lexer<'_> {
             .next()
             .is_none_or(|next| next.is_ascii() && next != '\\')
             .then_some(())
+    }
+
+    /// Whether the tokens end with `for (const x`, or with a pattern in the place of `x`.
+    fn follows_loop_binding(&self) -> bool {
+        let Some(last) = self.tokens.len().checked_sub(1) else {
+            return false;
+        };
+        let binding = match &self.tokens[last].kind {
+            Kind::Name(_) => Some(last),
+            Kind::Op("]" | "}") => self.group_start(last),
+            _ => None,
+        };
+        binding.and_then(|at| at.checked_sub(3)).is_some_and(|at| {
+            let declares = &self.tokens[at + 2];
+            self.tokens[at].is_word("for")
+                && self.tokens[at + 1].is("(")
+                && ["const", "let", "var"]
+                    .iter()
+                    .any(|word| declares.is_word(word))
+        })
     }
 
     fn number(&mut self) -> Option<()> {

@@ -10284,6 +10284,10 @@
    {
     "sha256": "71ae799f2524fa4e4c8fafb3695a9a591197efe5d14b8315988c42c5fa4d3573",
     "reason": "A case about an opened page now needs the open itself to have run before a stop counts"
+   },
+   {
+    "sha256": "1374d380fda0a771a1a316a31fe436f5f11e2e133041f7466bb516e04776623a",
+    "reason": "a stop on an opened page counts only after the same open that Guard allowed ran"
    }
   ]
  }
