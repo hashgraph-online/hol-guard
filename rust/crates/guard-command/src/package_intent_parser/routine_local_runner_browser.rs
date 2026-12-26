@@ -44,7 +44,7 @@ pub(super) fn browser_runner_arguments(package_name: &str, tokens: &[String]) ->
     };
     let rest = &tokens[position + 2..];
     if package_name == "playwright"
-        && crate::pretool::local_page_picture::local_picture_file(rest).is_some()
+        && crate::pretool::local_page_picture::local_picture_file(rest, "").is_some()
     {
         return true;
     }

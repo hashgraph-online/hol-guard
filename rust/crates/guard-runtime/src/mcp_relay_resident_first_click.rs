@@ -114,10 +114,10 @@ pub(super) struct FirstClick {
     controls: HashMap<String, Control>,
     /// The page `controls` were read on.
     shown_on: Option<String>,
-    /// The agent typed on the open page.
-    typed: bool,
-    /// The address without its query that `typed` is about, once the page is known.
-    typed_on: Option<String>,
+    /// Where the agent typed: the page's scheme, host and port, or nothing for a page Guard did not
+    /// know. It is kept until the browser is over. A page can give itself another path and keep its
+    /// fields, an opened address may only start a download, and going back brings the fields back.
+    typed: HashSet<String>,
 }
 
 impl FirstClick {
@@ -131,8 +131,7 @@ impl FirstClick {
             },
             controls: HashMap::new(),
             shown_on: None,
-            typed: false,
-            typed_on: None,
+            typed: HashSet::new(),
         }
     }
 
@@ -191,7 +190,7 @@ impl FirstClick {
             if signed_in && !matches!(control.role.as_str(), "link" | "tab") {
                 return None;
             }
-            let presses = control.role == "button" && self.typed;
+            let presses = control.role == "button" && self.holds_typed_text(page);
             return (!presses || has_word(&control.name, &LOOKUPS)).then_some(());
         }
         if !TYPES.contains(&tool) || !typing || is_secret_field(&control.name) {
@@ -243,12 +242,6 @@ impl FirstClick {
             BrowserIntentV1::Inspect => {}
             BrowserIntentV1::Navigation => {
                 self.leave_page();
-                // A new load empties the page's fields. Going back, changing the tab or moving to
-                // a part of the same page does not.
-                let to = arguments.get("url").and_then(Value::as_str);
-                if to.is_some_and(|to| !to.contains('#')) {
-                    self.typed = false;
-                }
                 // A link with a random part may sign the browser in.
                 if arguments
                     .values()
@@ -295,8 +288,10 @@ impl FirstClick {
     }
 
     fn typing(&mut self, field: &Map<String, Value>, page: Option<&str>) {
-        self.typed = true;
-        self.typed_on = page.or(self.shown_on.as_deref()).map(document);
+        let on = page
+            .or(self.shown_on.as_deref())
+            .map_or_else(String::new, origin);
+        self.typed.insert(on);
         if typed_text(field).is_some_and(mentions_placeholder) {
             let site = page.and_then(site_of);
             self.state = match (&self.state, site) {
@@ -319,6 +314,10 @@ impl FirstClick {
         }
     }
 
+    fn holds_typed_text(&self, page: &str) -> bool {
+        self.typed.contains("") || self.typed.contains(&origin(page))
+    }
+
     fn end(&mut self) {
         self.state = Throwaway::Over;
         self.controls.clear();
@@ -333,13 +332,6 @@ impl FirstClick {
     pub(super) fn answered(&mut self, tool: &str, page: Option<&str>, text: &str, cut: bool) {
         // The DevTools driver names a snapshot's page in the snapshot itself, not in a page list.
         let page = page.or_else(|| SNAPSHOTS.contains(&tool).then(|| devtools_page(text))?);
-        // A step may change only what the page shows, so what was typed counts until another page
-        // is open.
-        if let (Some(page), Some(typed_on)) = (page, &self.typed_on) {
-            if document(page) != *typed_on {
-                self.typed = false;
-            }
-        }
         // Playwright names no page after typing. What the page showed then still counts, but
         // only for a step on that same page once the browser has confirmed it.
         let only_typed = page.is_none() && TYPES.contains(&tool);
@@ -359,10 +351,13 @@ impl FirstClick {
     }
 }
 
-/// The page an address opens, whatever its query and its place in the page.
-fn document(address: &str) -> String {
-    let end = address.find(['?', '#']).unwrap_or(address.len());
-    address[..end].to_owned()
+/// The scheme, host and port of an address. An address without them stands for itself.
+fn origin(address: &str) -> String {
+    let host = address.find("://").map_or(0, |at| at + "://".len());
+    let end = address[host..]
+        .find(['/', '?', '#', '\\'])
+        .map_or(address.len(), |at| host + at);
+    address[..end].to_ascii_lowercase()
 }
 
 /// The controls a snapshot names, by their reference. A reference the text holds twice is left

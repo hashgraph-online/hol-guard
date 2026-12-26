@@ -59,7 +59,7 @@ pub(crate) fn exact_local_page_picture(
         .executable
         .as_deref()
         .and_then(|executable| playwright_words(executable, &segment.arguments, context))
-        .is_some_and(|words| one_local_picture(words, context))
+        .is_some_and(|words| one_local_picture(words, &segment.text, context))
 }
 
 /// The words after `playwright`, when the launch runs the project's own
@@ -86,14 +86,15 @@ fn playwright_words<'a>(
         .then_some(words)
 }
 
-fn one_local_picture(words: &[String], context: super::PathContext<'_>) -> bool {
-    local_picture_file(words)
+fn one_local_picture(words: &[String], text: &str, context: super::PathContext<'_>) -> bool {
+    local_picture_file(words, text)
         .is_some_and(|file| super::headless_browser_captures::output_target(file, context))
 }
 
 /// The file `playwright` writes, when `words` ask for one picture or PDF of
 /// one page on this machine. Where the file lands is the caller's question.
-pub(crate) fn local_picture_file(words: &[String]) -> Option<&str> {
+/// `text` is the command as written, or empty when the caller does not have it.
+pub(crate) fn local_picture_file<'a>(words: &'a [String], text: &str) -> Option<&'a str> {
     let [verb, rest @ ..] = words else {
         return None;
     };
@@ -118,7 +119,9 @@ pub(crate) fn local_picture_file(words: &[String]) -> Option<&str> {
             _ => return None,
         };
         if value.is_none_or(|value| {
-            value.is_empty() || value.starts_with('-') || value.contains(['*', '?', '[', '{'])
+            value.is_empty()
+                || value.starts_with('-')
+                || (value.contains(['*', '?', '[', '{']) && !is_quoted(value, text))
         }) {
             return None;
         }
@@ -129,6 +132,24 @@ pub(crate) fn local_picture_file(words: &[String]) -> Option<&str> {
     (super::headless_browser_reads::loopback_address(address)
         && super::headless_browser_captures::named_like(file, extensions))
     .then_some(*file)
+}
+
+/// Whether each place `text` holds `value` is a whole word, or a whole value after `=`, in one pair
+/// of quotes. The shell then passes it on as it is, and does not fill in file names.
+fn is_quoted(value: &str, text: &str) -> bool {
+    let mut places = text.match_indices(value).peekable();
+    places.peek().is_some()
+        && places.all(|(at, _)| {
+            let mut before = text[..at].chars().rev();
+            let mut after = text[at + value.len()..].chars();
+            let quote = before.next();
+            matches!(quote, Some('\'' | '"'))
+                && after.next() == quote
+                && before
+                    .next()
+                    .is_some_and(|mark| mark == '=' || mark.is_whitespace())
+                && after.next().is_none_or(char::is_whitespace)
+        })
 }
 
 #[cfg(test)]
