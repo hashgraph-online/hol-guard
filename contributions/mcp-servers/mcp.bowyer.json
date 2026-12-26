@@ -20,7 +20,8 @@
   "license": "GPL-3.0-or-later",
   "launch": {
     "kind": "direct-command",
-    "command": "bowyer"
+    "command": "bowyer",
+    "args": ["mcp"]
   },
   "riskClasses": [
     "local-data-access",
