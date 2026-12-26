@@ -368,8 +368,11 @@ async function post(path, body) {
 }
 async function getOptional(path, signal) {
   try {
-    return { present: true, payload: await get(path, signal), error: null };
+    const payload = await get(path, signal);
+    signal?.throwIfAborted();
+    return { present: true, payload, error: null };
   } catch (failure) {
+    signal?.throwIfAborted();
     if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
       return { present: false, payload: null, error: null };
     }

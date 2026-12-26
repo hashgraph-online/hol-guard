@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-import { loadReceiptAnalyticsCached } from "./use-receipt-analytics";
+import { dropAnalyticsFromBefore, loadReceiptAnalyticsCached } from "./use-receipt-analytics";
 
 type Answer = (body: unknown) => void;
 
@@ -41,5 +41,13 @@ assert.equal(dayOf(await newer), "2026-01-02");
 answers[0](analytics("2026-01-01"));
 await older;
 assert.equal(dayOf(await loadReceiptAnalyticsCached()), "2026-01-02", "an older answer that arrives last does not replace the newer one");
+
+dropAnalyticsFromBefore(0);
+assert.equal(dayOf(await loadReceiptAnalyticsCached()), "2026-01-02", "without an outage the answer is reused");
+dropAnalyticsFromBefore(1);
+const afterOutage = loadReceiptAnalyticsCached();
+await untilRead(3);
+answers[2](analytics("2026-01-03"));
+assert.equal(dayOf(await afterOutage), "2026-01-03", "an answer from before an outage is not reused after it");
 
 console.log("use-receipt-analytics.test.ts: all assertions passed");

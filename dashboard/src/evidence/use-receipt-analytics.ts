@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { GuardReceiptAnalytics } from "../guard-types";
 import { fetchReceiptAnalytics } from "../guard-api";
 import { useGuardReturnCount } from "../guard-away-context";
@@ -13,6 +13,14 @@ type AnalyticsCacheEntry = {
 
 let analyticsCache: AnalyticsCacheEntry | null = null;
 let analyticsInflight: Promise<GuardReceiptAnalytics> | null = null;
+let analyticsReturns = 0;
+
+/** What was read before an outage does not count after it, also when no view was open as Guard came back. */
+export function dropAnalyticsFromBefore(guardReturns: number): void {
+  if (analyticsReturns === guardReturns) return;
+  analyticsReturns = guardReturns;
+  invalidateReceiptAnalyticsCache();
+}
 
 export async function loadReceiptAnalyticsCached(force = false): Promise<GuardReceiptAnalytics> {
   if (!force && analyticsCache && analyticsCache.expiresAt > Date.now()) {
@@ -51,7 +59,6 @@ export function useReceiptAnalytics(enabled: boolean): ReceiptAnalyticsState {
     enabled ? { kind: "loading" } : { kind: "idle" },
   );
   const guardReturns = useGuardReturnCount();
-  const readReturns = useRef(guardReturns);
 
   useEffect(() => {
     if (!enabled) {
@@ -59,9 +66,9 @@ export function useReceiptAnalytics(enabled: boolean): ReceiptAnalyticsState {
       return;
     }
     setState((current) => (current.kind === "ready" ? current : { kind: "loading" }));
-    // A repeated read must not join one that hung, and one after an outage must not reuse the answer from before.
-    let force = readReturns.current !== guardReturns;
-    readReturns.current = guardReturns;
+    dropAnalyticsFromBefore(guardReturns);
+    // A repeated read must not join one that hung.
+    let force = false;
     return keepLoading({
       load: () => {
         const request = loadReceiptAnalyticsCached(force);

@@ -283,8 +283,12 @@ export type BrowserAreaData = {
 /** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
 async function getOptional(path: string, signal?: AbortSignal): Promise<{ present: boolean; payload: unknown; error: string | null }> {
   try {
-    return { present: true, payload: await get(path, signal), error: null };
+    const payload = await get(path, signal);
+    signal?.throwIfAborted();
+    return { present: true, payload, error: null };
   } catch (failure: unknown) {
+    // A cancelled read is no answer at all, not a page with one list missing.
+    signal?.throwIfAborted();
     if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
       return { present: false, payload: null, error: null };
     }
