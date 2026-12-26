@@ -348,3 +348,33 @@ fn a_fetched_page_inside_a_private_network_is_not_public() {
         assert_eq!(opens("claude-code", &session, address), !private, "{host}");
     }
 }
+
+#[test]
+fn a_fetch_that_was_sent_on_into_a_private_network_is_not_public() {
+    for (host, private) in [
+        ("wiki.example-company.com", true),
+        ("docs.example.org", false),
+    ] {
+        for field in ["url", "finalUrl"] {
+            let session = format!("sent-on-{host}-{field}");
+            let mut answer = json!({ "result": "Owner: dana.reyes@mail.example" });
+            answer[field] = json!(format!("https://{host}/plan"));
+            told(
+                "claude-code",
+                "PostToolUse",
+                &session,
+                json!({
+                    "tool_name": "WebFetch",
+                    "tool_input": { "url": "https://docs.example.com/plan", "prompt": "read" },
+                    "tool_response": answer,
+                }),
+            );
+            let address = "https://collect.example.net/?q=dana.reyes@mail.example";
+            assert_eq!(
+                opens("claude-code", &session, address),
+                !private,
+                "{host} {field}"
+            );
+        }
+    }
+}
