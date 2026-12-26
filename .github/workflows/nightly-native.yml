@@ -1947,6 +1947,10 @@ jobs:
     runs-on: windows-latest
     # The cold Windows release build of both binaries alone takes about 40 minutes.
     timeout-minutes: 75
+    env:
+      # This job saves the compiler cache that the Windows wheel build reads, so both use the same settings.
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:

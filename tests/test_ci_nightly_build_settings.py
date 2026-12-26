@@ -29,7 +29,7 @@ def test_nightly_wheels_are_built_like_the_published_wheels() -> None:
     }
     assert len(published) == 1
     jobs = _workflow("nightly-native.yml")["jobs"]
-    for name in ("macos-build", "linux-build", "windows-build"):
+    for name in ("macos-build", "linux-build", "windows-build", "native-windows-evaluators"):
         assert _settings(jobs[name]["env"]) in published, name
 
 
