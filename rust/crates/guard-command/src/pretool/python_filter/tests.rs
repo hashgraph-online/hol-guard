@@ -154,6 +154,8 @@ fn only_variables_that_steer_the_interpreter_count() {
         "pythonpath",
         "PYTHONWARNINGS",
         "PYTHONUSERBASE",
+        "PYTHON_ROOT",
+        "PYTHONLOCATIONS",
     ] {
         assert!(names::steering_variable(name), "{name}");
     }
@@ -161,6 +163,10 @@ fn only_variables_that_steer_the_interpreter_count() {
         "PYTHONUNBUFFERED",
         "PYTHONIOENCODING",
         "PYTHONDONTWRITEBYTECODE",
+        "pythonLocation",
+        "Python_ROOT_DIR",
+        "Python2_ROOT_DIR",
+        "Python3_ROOT_DIR",
         "PATH",
         "PY",
         "\u{e9}PYTHON",

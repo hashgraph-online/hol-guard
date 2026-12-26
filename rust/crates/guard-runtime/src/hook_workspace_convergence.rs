@@ -8,6 +8,9 @@ use serde_json::{json, Value};
 
 const NUDGE_INTERVAL: Duration = Duration::from_millis(500);
 pub(crate) const MAX_PUBLICATION_WAIT: Duration = Duration::from_secs(25);
+/// The shortest wait a step can ask for. With less than this left, `select`
+/// refuses because the time is used up, not because the publisher failed.
+pub(crate) const MIN_PUBLICATION_WAIT: Duration = Duration::from_millis(1);
 pub(crate) const DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v3";
 pub(crate) const LEGACY_DRIVER_FEATURE: &str = "native-hook-workspace-convergence-driver-v2";
 pub(crate) const DRIVER_COMMAND: &str = "hook-workspace-convergence";
@@ -306,6 +309,32 @@ impl DirectWorkspaceStep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wait_is_refused_only_below_the_shortest_wait() {
+        let facts = Preparation {
+            acknowledged: false,
+            covered_by_ack: false,
+            overlay_pending: true,
+        };
+        let progress = Convergence {
+            closed: false,
+            can_wait: true,
+            can_nudge: true,
+            last_error: None,
+            resident_failure_streak: 0,
+            remaining_ms: 0,
+        };
+        let step = |remaining| select(&facts, &progress, remaining, false, true);
+        assert!(matches!(
+            step(MIN_PUBLICATION_WAIT),
+            Step::Retry { wait_ms: 1 }
+        ));
+        assert!(matches!(
+            step(MIN_PUBLICATION_WAIT - Duration::from_nanos(1)),
+            Step::Refuse
+        ));
+    }
 
     #[test]
     fn publisher_calls_match_the_packaged_step_contract() {

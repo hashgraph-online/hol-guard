@@ -1,7 +1,35 @@
 use super::*;
-use crate::context_assistance_agents::Input;
+use crate::context_assistance_agents::{Credential, Input};
 
 impl Service {
+    /// Observe existing connection metadata without waking the worker or extending its lease.
+    pub(crate) fn watch_agent_tools(&self, credential: Credential) -> Result<Value, String> {
+        let (actor, generation) = {
+            let state = lock(&self.state)?;
+            let actor = state
+                .runtime
+                .as_ref()
+                .filter(|actor| actor.is_active())
+                .ok_or("native_context_assistance_context_scope_denied")?;
+            (actor.clone(), state.generation)
+        };
+        let tools = actor.call(move |_, engine| engine.agent_tool_names(&credential));
+        let state = lock(&self.state)?;
+        if state.generation != generation
+            || state
+                .runtime
+                .as_ref()
+                .is_none_or(|current| !Arc::ptr_eq(current, &actor))
+        {
+            return Err("native_context_assistance_context_stale".into());
+        }
+        let tools = tools.map_err(|error| format!("native_context_assistance_{}", error.code()))?;
+        Ok(
+            json!({"schema":"guard-cigar-agent-data.v1","data_role":true,
+            "result":{"tools":tools}}),
+        )
+    }
+
     pub(crate) fn agent(
         &self,
         home: &std::path::Path,

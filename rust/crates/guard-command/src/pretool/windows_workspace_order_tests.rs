@@ -49,6 +49,7 @@ fn a_folder_an_earlier_step_moved_or_removed_is_not_entered() {
         "mv docs guides && cd docs/deep && ls",
         "rm -r docs && cd docs && ls",
         "mv docs src/ && cd docs && ls",
+        "cd docs/deep && rm -r ../deep; head -1 guide.md",
     ] {
         assert!(!fixture.runs(command), "{command}");
     }

@@ -1,4 +1,6 @@
 **
+!ci/
+!ci/native_daemon_harness.py
 !dist/
 !dist/*.whl
 !tests/

@@ -24,8 +24,8 @@ interface ReadyEvidence {
   version: string;
   workflow_authorization: {
     activity_proof: "drift-rejected-restored-one-shot-reuse";
-    capability_claimed: 1;
-    capability_issued: 1;
+    approval_consumed: 1;
+    approval_issued: 1;
     drift_claimed: 0;
     request_flow: "authenticated-daemon-api";
   };
@@ -153,7 +153,7 @@ async function waitForReadyEvidence(
   environment: Record<string, string>,
   runner: CommandRunner,
 ): Promise<ReadyEvidence> {
-  // Authorization deliberately exercises seven installed hooks before the
+  // Authorization deliberately exercises nine installed hooks before the
   // daemon emits its evidence. Hosted runners can take longer than 30 seconds
   // to complete that sequence even though every hook remains within its own
   // subprocess timeout.
@@ -224,14 +224,14 @@ async function approveWorkflowAuthorization(
 ): Promise<void> {
   const path = `/v1/requests/${encodeURIComponent(pending.request_id)}`;
   const request = await apiJson(origin, path, session);
-  const eligibility = request.task_capability_eligibility;
+  const eligibility = request.execution_approval;
   if (typeof eligibility !== "object" || eligibility === null || Array.isArray(eligibility)) {
-    throw new Error("workflow request omitted task-capability eligibility");
+    throw new Error("workflow request omitted execution approval eligibility");
   }
   if (
     request.scope_contract_version !== pending.scope_contract_version
     || request.scope_contract_digest !== pending.scope_contract_digest
-    || (eligibility as Record<string, unknown>).eligible !== true
+    || (eligibility as Record<string, unknown>).can_run_once !== true
   ) {
     throw new Error("workflow request scope contract did not reconcile");
   }
@@ -387,7 +387,7 @@ async function verifyApi(
   const activityIds = new Set(rows.map((row) => String(row.activity_id)));
   const harnesses = [...new Set(rows.map((row) => String(row.harness)))].sort();
   const statuses = [...new Set(rows.map((row) => String(row.execution_status)))].sort();
-  if (rows.length !== 7 || Number(analytics.commands_checked) !== rows.length) {
+  if (rows.length !== 8 || Number(analytics.commands_checked) !== rows.length) {
     throw new Error("authenticated list and analytics totals did not reconcile");
   }
   if (!harnesses.includes("codex") || !harnesses.includes("claude-code") || !harnesses.includes("cursor")) {
@@ -399,7 +399,7 @@ async function verifyApi(
   if (cursorRows.length !== 1 || cursorRows[0]?.harness !== "cursor") throw new Error("cursor filter did not reconcile");
   const workflowAuthorized = rows.some((row) => (
     row.policy_action === "allow" && row.approval_reuse_status === "accepted" && row.prompted === false
-    && row.decision_reason_code === "capability" && row.match_count === 0
+    && row.decision_reason_code === "policy" && row.match_count === 0
     && row.execution_status === "allowed_unconfirmed"
   ));
   const categories = [
@@ -494,8 +494,8 @@ export async function runLab(runner: CommandRunner = runCommand): Promise<LabEvi
     const first = await waitForReadyEvidence(project, environment, runner);
     if (JSON.stringify(first.workflow_authorization) !== JSON.stringify({
       activity_proof: "drift-rejected-restored-one-shot-reuse",
-      capability_claimed: 1,
-      capability_issued: 1,
+      approval_consumed: 1,
+      approval_issued: 1,
       drift_claimed: 0,
       request_flow: "authenticated-daemon-api",
     })) throw new Error("workflow authorization evidence did not reconcile");

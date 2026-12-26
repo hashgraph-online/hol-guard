@@ -28,14 +28,6 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
         validate(request, store)?;
         let home = Path::new(&request.query.guard_home);
         let service = store.context_assistance();
-        let generation = service.configuration_generation()?;
-        let settings =
-            crate::guard_config_load::context_assistance_config(home).unwrap_or_else(|_| {
-                crate::guard_config_load::AssistanceSettings::unavailable(
-                    "configuration_unavailable",
-                )
-            });
-        service.configure_at(settings, generation)?;
         // Re-decode inside the private operation so credentials remain owned
         // by this call and their string storage is zeroed on drop.
         let input = crate::strict_json::from_value(
@@ -43,7 +35,19 @@ pub(crate) fn evaluate(request: &Request, store: &PolicySnapshotStore) -> Result
                 .map_err(|_| "native_context_assistance_agent_request_invalid")?,
         )
         .map_err(|_| "native_context_assistance_agent_request_invalid")?;
-        let data = service.agent(home, store, input)?;
+        let data = if let Input::Watch { credential } = input {
+            service.watch_agent_tools(credential)?
+        } else {
+            let generation = service.configuration_generation()?;
+            let settings = crate::guard_config_load::context_assistance_config(home)
+                .unwrap_or_else(|_| {
+                    crate::guard_config_load::AssistanceSettings::unavailable(
+                        "configuration_unavailable",
+                    )
+                });
+            service.configure_at(settings, generation)?;
+            service.agent(home, store, input)?
+        };
         Ok(json!({"kind":"agent", "data":data}))
     })();
     response(request, &digest, answer)
