@@ -17,6 +17,7 @@ fn status(routes: Vec<Route>) -> Status {
         unreadable: None,
         routes,
         direct: Vec::new(),
+        direct_checked: true,
     }
 }
 
