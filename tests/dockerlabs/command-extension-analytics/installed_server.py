@@ -15,11 +15,11 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from ci.guard_daemon_harness import GuardDaemonServer
+from ci.native_daemon_harness import NativeGuardDaemon
 from codex_plugin_scanner import __version__
 from codex_plugin_scanner.guard.approval_scope_support import request_scope_contract
+from codex_plugin_scanner.guard.config import update_guard_settings
 from codex_plugin_scanner.guard.local_dashboard_session import build_local_dashboard_session_token
-from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
 from codex_plugin_scanner.guard.store import GuardStore
 
 GUARD_HOME = Path("/guard-home")
@@ -68,20 +68,6 @@ def _safe_hook_response_summary(value: str) -> str:
     reuse = payload.get("approval_reuse")
     composition = payload.get("policy_composition")
     scanner_evidence = payload.get("scanner_evidence")
-    post_claim = (
-        next(
-            (
-                item
-                for item in scanner_evidence
-                if isinstance(item, dict)
-                and item.get("source") == "approval_reuse"
-                and item.get("input_source") == "claimed_github_workflow_capability"
-            ),
-            None,
-        )
-        if isinstance(scanner_evidence, list)
-        else None
-    )
     hook_output = payload.get("hookSpecificOutput")
     return json.dumps(
         {
@@ -97,12 +83,6 @@ def _safe_hook_response_summary(value: str) -> str:
             else None,
             "approval_reuse_source": composition.get("approval_reuse_source")
             if isinstance(composition, dict)
-            else None,
-            "post_claim_validation": {
-                "context_change_reason": post_claim.get("post_claim_context_change_reason"),
-                "refresh_failed": post_claim.get("post_claim_refresh_failed"),
-            }
-            if isinstance(post_claim, dict)
             else None,
             # What decided the hook, so a failed canary names its cause.
             "decision_details": _scrub_hook_detail(
@@ -163,7 +143,6 @@ def _run_installed_hook(
     expected_status: int = 0,
     expect_denial: bool = False,
     expect_approval: bool = False,
-    policy_action: str | None = None,
 ) -> str:
     if expect_denial and expect_approval:
         raise ValueError("hook cannot expect both denial and approval")
@@ -180,8 +159,6 @@ def _run_installed_hook(
         harness,
         "--json",
     ]
-    if policy_action is not None:
-        command.extend(("--policy-action", policy_action))
     completed = subprocess.run(
         command,
         input=json.dumps(payload),
@@ -260,25 +237,40 @@ def _invoke_real_harnesses() -> int:
     _run_installed_hook("codex", codex_pre)
     _run_installed_hook("codex", codex_post)
     _run_installed_hook("claude-code", claude_no_post)
+    # The native policy allows removing a missing directory.
+    target = WORKSPACE / "stale-lab-dir"
+    target.mkdir(exist_ok=True)
+    _ = (target / "untracked.txt").write_text("review", encoding="utf-8")
     _run_installed_hook("claude-code", claude_review, expect_approval=True)
-    _run_installed_hook("cursor", cursor_block, expected_status=2, expect_denial=True, policy_action="block")
+    update_guard_settings(GUARD_HOME, {"subprocess_action": "block"})
+    _run_installed_hook("cursor", cursor_block, expected_status=2, expect_denial=True)
     return 2
 
 
+def _workflow_attempt(attempt: str, *, deny: bool) -> str:
+    return _run_installed_hook(
+        "codex",
+        {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Shell",
+            "tool_input": {"command": _WORKFLOW_COMMAND},
+            "cwd": str(WORKSPACE),
+            "session_id": "analytics-session",
+            "tool_use_id": f"codex_lab_workflow_{attempt}",
+        },
+        expect_denial=deny,
+    )
+
+
 def _pending_workflow_request(store: GuardStore) -> dict[str, object]:
-    payload = {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Shell",
-        "tool_input": {"command": _WORKFLOW_COMMAND},
-        "tool_call_id": "codex_lab_workflow_initial_0001",
-    }
-    hook_summary = _run_installed_hook("codex", payload, expect_denial=True)
+    hook_summary = _workflow_attempt("initial", deny=True)
     all_pending = store.list_approval_requests(status="pending")
     pending = [
         request
         for request in all_pending
         if request.get("harness") == "codex"
-        and request.get("artifact_name") == "Shell GitHub bounded maintenance command"
+        and request.get("artifact_name") == "Shell"
+        and str(request.get("artifact_hash", "")).startswith("native-review-v4:")
     ]
     if len(pending) != 1:
         summary = [
@@ -290,9 +282,9 @@ def _pending_workflow_request(store: GuardStore) -> dict[str, object]:
             for request in all_pending
         ]
         raise RuntimeError(f"workflow approval request mismatch: {summary!r}; hook={hook_summary}")
-    contract = request_scope_contract(pending[0])
-    if not contract.task_capability_eligible or "artifact" not in contract.allow_scopes:
-        raise RuntimeError("workflow request did not expose the exact task-capability contract")
+    contract = request_scope_contract(pending[0], guard_home=GUARD_HOME)
+    if not contract.can_run_once or contract.task_capability_eligible or contract.allow_scopes != ("artifact",):
+        raise RuntimeError("workflow request did not expose the exact Allow once contract")
     request_id = pending[0].get("request_id")
     if not isinstance(request_id, str) or not request_id:
         raise RuntimeError("workflow request omitted its identifier")
@@ -310,64 +302,40 @@ def _await_exact_allow(store: GuardStore, request_id: str) -> None:
         if request is not None and request.get("status") == "resolved":
             if request.get("resolution_action") != "allow" or request.get("resolution_scope") != "artifact":
                 raise RuntimeError("workflow request resolved outside its exact contract")
-            issued = store.list_events(event_name="workflow_capability.issued")
-            claimed = store.list_events(event_name="workflow_capability.claimed")
-            if len(issued) == 1 and not claimed:
+            if len(store.list_events(event_name="approval.once")) == 1:
                 return
         time.sleep(0.05)
-    raise RuntimeError("workflow request and capability issuance did not complete")
+    raise RuntimeError("one-time workflow approval did not complete")
 
 
-def _assert_capability_event_privacy(store: GuardStore) -> None:
-    events = store.list_events(event_name="workflow_capability.issued") + store.list_events(
-        event_name="workflow_capability.claimed"
-    )
-    encoded = json.dumps(events, sort_keys=True, separators=(",", ":"))
-    forbidden = (_WORKFLOW_COMMAND, _REPOSITORY, _VIEWER, str(_GH_EXECUTABLE), SENTINEL)
-    if any(value in encoded for value in forbidden):
-        raise RuntimeError("workflow capability events exposed private execution context")
+def _consumed(store: GuardStore) -> list[tuple[str, str]]:
+    with sqlite3.connect(store.path) as connection:
+        return connection.execute(
+            "select request_id, evidence_id from guard_continuation_effects "
+            "where event_name='native-review.once-consumed'"
+        ).fetchall()
 
 
 def _complete_workflow_authorization(store: GuardStore, request_id: str) -> dict[str, object]:
     _await_exact_allow(store, request_id)
-    issued = store.list_events(event_name="workflow_capability.issued")
-    if len(issued) != 1 or store.list_events(event_name="workflow_capability.claimed"):
-        raise RuntimeError("workflow capability issuance did not remain unclaimed")
+    if _consumed(store):
+        raise RuntimeError("approval spent before retry")
     original = _GH_EXECUTABLE.read_bytes()
-    _ = _GH_EXECUTABLE.write_bytes(original + b"\n# executable-drift\n")
-    _GH_EXECUTABLE.chmod(0o700)
-    drift = {
-        "hook_event_name": "PreToolUse",
-        "tool_name": "Shell",
-        "tool_input": {"command": _WORKFLOW_COMMAND},
-        "tool_call_id": "codex_lab_workflow_drift_0002",
-    }
-    _run_installed_hook("codex", drift, expect_denial=True)
-    if len(store.list_events(event_name="workflow_capability.issued")) != 1:
-        raise RuntimeError("executable drift changed capability issuance")
-    if store.list_events(event_name="workflow_capability.claimed"):
-        raise RuntimeError("executable drift depleted the one-shot capability")
-    _ = _GH_EXECUTABLE.write_bytes(original)
-    _GH_EXECUTABLE.chmod(0o700)
-    retry = {**drift, "tool_call_id": "codex_lab_workflow_retry_0003"}
-    retry_response = _run_installed_hook("codex", retry)
-    claimed = store.list_events(event_name="workflow_capability.claimed")
-    if len(claimed) != 1:
-        authority = store.read_extension_control_authority(
-            catalog_digest=BUILT_IN_COMMAND_EXTENSION_REGISTRY.catalog_digest
-        )
-        raise RuntimeError(
-            "restored workflow retry did not claim exactly once; "
-            + f"claimed={len(claimed)} authority={authority.health.value} response={retry_response}"
-        )
-    _assert_capability_event_privacy(store)
-    return {
-        "activity_proof": "drift-rejected-restored-one-shot-reuse",
-        "capability_claimed": 1,
-        "capability_issued": 1,
-        "drift_claimed": 0,
-        "request_flow": "authenticated-daemon-api",
-    }
+    try:
+        _ = _GH_EXECUTABLE.write_bytes(original + b"\n# executable-drift\n")
+        _workflow_attempt("drift", deny=True)
+        if _consumed(store):
+            raise RuntimeError("executable drift depleted the one-shot approval")
+    finally:
+        _ = _GH_EXECUTABLE.write_bytes(original)
+    _workflow_attempt("restored", deny=False)
+    if _completed_workflow_evidence(store) is None:
+        raise RuntimeError("restored workflow retry did not spend the approval")
+    _workflow_attempt("spent", deny=True)
+    evidence = _completed_workflow_evidence(store)
+    if evidence is None:
+        raise RuntimeError("missing workflow evidence after replay")
+    return evidence
 
 
 def _prepare_workspace() -> None:
@@ -415,15 +383,26 @@ def _prepare_workspace() -> None:
 
 
 def _completed_workflow_evidence(store: GuardStore) -> dict[str, object] | None:
-    if len(store.list_events(event_name="workflow_capability.issued")) != 1:
+    approvals = store.list_events(event_name="approval.once")
+    consumed = _consumed(store)
+    if not approvals and not consumed:
         return None
-    if len(store.list_events(event_name="workflow_capability.claimed")) != 1:
-        return None
-    _assert_capability_event_privacy(store)
+    if len(approvals) != 1 or len(consumed) != 1:
+        raise RuntimeError("expected one approval and one spend")
+    request_id, identity = consumed[0]
+    request = store.get_approval_request(request_id)
+    payload = approvals[0].get("payload")
+    if not isinstance(payload, dict) or payload.get("request_id") != request_id:
+        raise RuntimeError("approval event did not match the consumed request")
+    if not request or request.get("artifact_hash") != identity:
+        raise RuntimeError("approval spend did not match the reviewed request")
+    encoded = json.dumps([approvals, consumed], sort_keys=True)
+    if any(value in encoded for value in (_WORKFLOW_COMMAND, _REPOSITORY, _VIEWER, str(_GH_EXECUTABLE), SENTINEL)):
+        raise RuntimeError("approval events exposed private execution context")
     return {
         "activity_proof": "drift-rejected-restored-one-shot-reuse",
-        "capability_claimed": 1,
-        "capability_issued": 1,
+        "approval_consumed": len(consumed),
+        "approval_issued": len(approvals),
         "drift_claimed": 0,
         "request_flow": "authenticated-daemon-api",
     }
@@ -440,46 +419,15 @@ def _assert_seeded_activity(store: GuardStore) -> None:
             order by harness, execution_status, activity_id
             """
         ).fetchall()
-    # The daemon enrolls the extension-control authority at startup, so each
-    # hook records the built-in extension matches that shaped its decision.
+    # The installed native hook records one activity per attempt. The
+    # successful post hook completes the matching pre-hook row in place.
     expected = [
-        (
-            "claude-code",
-            "pre",
-            "allowed_unconfirmed",
-            "pre_hook",
-            "warn",
-            "policy",
-            0,
-            0,
-            "not-applicable",
-        ),
-        (
-            "claude-code",
-            "pre",
-            "prevented",
-            "pre_hook",
-            "require-reapproval",
-            "extension_match",
-            2,
-            1,
-            "not-applicable",
-        ),
-        ("codex", "pre", "allowed_unconfirmed", "pre_hook", "allow", "capability", 1, 0, "accepted"),
-        (
-            "codex",
-            "post_success",
-            "confirmed_success",
-            "post_hook",
-            "warn",
-            "extension_match",
-            1,
-            0,
-            "not-applicable",
-        ),
-        ("codex", "pre", "prevented", "pre_hook", "require-reapproval", "extension_match", 1, 1, "not-applicable"),
-        ("codex", "pre", "prevented", "pre_hook", "require-reapproval", "extension_match", 1, 1, "rejected"),
-        ("cursor", "pre", "prevented", "pre_hook", "block", "extension_match", 2, 1, "not-applicable"),
+        ("claude-code", "pre", "allowed_unconfirmed", "pre_hook", "warn", "policy", 0, 0, "not-applicable"),
+        ("claude-code", "pre", "prevented", "pre_hook", "review", "policy", 0, 1, "not-applicable"),
+        ("codex", "pre", "allowed_unconfirmed", "pre_hook", "allow", "policy", 0, 0, "accepted"),
+        ("codex", "post_success", "confirmed_success", "post_hook", "warn", "policy", 0, 0, "not-applicable"),
+        *[("codex", "pre", "prevented", "pre_hook", "review", "policy", 0, 1, "not-applicable")] * 3,
+        ("cursor", "pre", "prevented", "pre_hook", "block", "policy", 0, 0, "not-applicable"),
     ]
     if sorted(rows) != sorted(expected):
         raise RuntimeError(f"installed hook activity mismatch: {rows!r}")
@@ -499,24 +447,20 @@ def main() -> None:
     GUARD_HOME.mkdir(parents=True, exist_ok=True)
     _prepare_workspace()
     store = GuardStore(GUARD_HOME, prime_policy_integrity=False)
-    from codex_plugin_scanner.guard.config import update_guard_settings
 
     if not (GUARD_HOME / "config.toml").exists():
         update_guard_settings(GUARD_HOME, {"blocked_request_mode": "ask"})
-    daemon = GuardDaemonServer(
+    daemon = NativeGuardDaemon(
         store,
         host="127.0.0.1",
         port=4781,
-        bundle_refresh_interval_seconds=None,
-        aibom_refresh_interval_seconds=None,
         home_dir=GUARD_HOME,
-        workspace_dir=WORKSPACE,
     )
     daemon.start()
     try:
         workflow_authorization = _completed_workflow_evidence(store)
         prompt_free_hook_count = 2
-        auth_token = daemon._server.auth_token  # pyright: ignore[reportPrivateUsage]
+        auth_token = daemon.auth_token
         session = build_local_dashboard_session_token(auth_token=auth_token, surface="dashboard")
         _write_dashboard_session_handoff(session)
         if workflow_authorization is None:

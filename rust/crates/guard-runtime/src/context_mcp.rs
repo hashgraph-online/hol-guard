@@ -6,6 +6,7 @@
 //!
 //! - `{"op":"catalog"}`: every context tool's definition.
 //! - `{"op":"tools"}`: the tools this connection may use now.
+//! - `{"op":"watch_tools"}`: inspect the existing tool grant without starting a pairing.
 //! - `{"op":"call","name":…,"arguments":{…}}`: one tool call's text result.
 //! - `{"op":"close"}`: end the connection's pairing and exit.
 //!
@@ -51,7 +52,7 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     };
     let mut held: Option<HeldLease> = None;
     let mut ask = |message: Value| {
-        if held.is_none() {
+        if held.is_none() && message.get("action").and_then(Value::as_str) != Some("watch") {
             held = crate::context_assistance_client::state_dir(&home)
                 .and_then(|dir| HeldLease::acquire(&dir).ok());
         }
@@ -63,12 +64,26 @@ pub(crate) fn run(argv: &[String]) -> i32 {
     let mut out = stdout.lock();
     // `held` outlives `serve`, so the lease is released only after the
     // pairing is closed.
-    serve(&mut input, &mut out, &mut ask)
+    let clusters_enabled = || crate::guard_config_load::agent_networks_enabled(home.as_ref());
+    serve_with_tool_updates(&mut input, &mut out, &mut ask, &clusters_enabled)
 }
 
 /// Answer each line of `input` on `out` with one session.
+#[cfg(test)]
 pub(crate) fn serve(input: &mut dyn BufRead, out: &mut dyn Write, ask: &mut Ask<'_>) -> i32 {
-    let mut session = Session::default();
+    serve_with_tool_updates(input, out, ask, &|| false)
+}
+
+fn serve_with_tool_updates(
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    ask: &mut Ask<'_>,
+    clusters_enabled: &dyn Fn() -> bool,
+) -> i32 {
+    let mut session = Session {
+        clusters_enabled: Some(clusters_enabled),
+        ..Session::default()
+    };
     loop {
         let mut line = Vec::new();
         let read = Read::take(&mut *input, MAX_LINE_BYTES + 1).read_until(b'\n', &mut line);
@@ -78,7 +93,11 @@ pub(crate) fn serve(input: &mut dyn BufRead, out: &mut dyn Write, ask: &mut Ask<
             Ok(_) if line.iter().all(u8::is_ascii_whitespace) => continue,
             Ok(_) => serde_json::from_slice::<Value>(&line).unwrap_or(Value::Null),
         };
-        let reply = answer(&request, &mut session, ask);
+        let reply = if request.get("op").and_then(Value::as_str) == Some("watch_tools") {
+            ready_tool_names(&session, ask)
+        } else {
+            answer(&request, &mut session, ask)
+        };
         if writeln!(out, "{reply}").and_then(|()| out.flush()).is_err() {
             break;
         }
@@ -92,16 +111,25 @@ pub(crate) fn serve(input: &mut dyn BufRead, out: &mut dyn Write, ask: &mut Ask<
 
 /// The private pairing state of one MCP process.
 #[derive(Default)]
-struct Session {
+struct Session<'a> {
     credential: Option<String>,
     started: bool,
+    clusters_enabled: Option<&'a dyn Fn() -> bool>,
 }
 
-impl Session {
+impl Session<'_> {
+    fn clusters_enabled(&self) -> bool {
+        self.clusters_enabled.is_some_and(|enabled| enabled())
+    }
+
+    fn available(ask: &mut Ask<'_>) -> Result<bool, String> {
+        let discovery = ask(json!({"action": "discover"}))?;
+        Ok(discovery.get("available") == Some(&Value::Bool(true)))
+    }
+
     /// Pair once when context is available: discover, then begin at most once.
     fn ensure(&mut self, ask: &mut Ask<'_>) -> Result<(), String> {
-        let discovery = ask(json!({"action": "discover"}))?;
-        if discovery.get("available") != Some(&Value::Bool(true)) {
+        if !Self::available(ask)? {
             self.credential = None;
             return Ok(());
         }
@@ -118,9 +146,21 @@ impl Session {
         Ok(())
     }
 
-    /// The tool names this connection may use now; none when unpaired.
+    /// The tool names this connection may use now.
     fn allowed(&mut self, ask: &mut Ask<'_>) -> Result<Vec<String>, String> {
+        if self.credential.is_none() && self.clusters_enabled() {
+            // An app can list the check tool without starting a pairing.
+            return if !self.started && Self::available(ask)? {
+                Ok(vec![catalog::STATUS_TOOL.to_owned()])
+            } else {
+                Ok(Vec::new())
+            };
+        }
         self.ensure(ask)?;
+        self.current_tools(ask)
+    }
+
+    fn current_tools(&self, ask: &mut Ask<'_>) -> Result<Vec<String>, String> {
         let Some(credential) = self.credential.clone() else {
             return Ok(Vec::new());
         };
@@ -147,8 +187,26 @@ impl Session {
     }
 }
 
+fn ready_tool_names(session: &Session<'_>, ask: &mut Ask<'_>) -> Value {
+    let Some(credential) = &session.credential else {
+        return json!({"tool_names": null});
+    };
+    if !crate::guard_config_load::network_alpha_eligible() {
+        return json!({"tool_names": null});
+    }
+    // An existing context grant can outlive the Clusters setting.
+    match ask(json!({"action": "watch", "credential": credential})) {
+        Ok(state) => json!({"tool_names": state["tools"]}),
+        Err(code) if code == "native_context_assistance_context_scope_denied" => {
+            json!({"tool_names": []})
+        }
+        Err(code) if code == UNAVAILABLE => json!({"tool_names": [], "retry": true}),
+        Err(_) => json!({"retry": true}),
+    }
+}
+
 /// The answer to one request.
-fn answer(request: &Value, session: &mut Session, ask: &mut Ask<'_>) -> Value {
+fn answer(request: &Value, session: &mut Session<'_>, ask: &mut Ask<'_>) -> Value {
     match request.get("op").and_then(Value::as_str) {
         Some("catalog") => json!({"tools": catalog::definitions()}),
         Some("tools") => {
@@ -168,6 +226,13 @@ fn answer(request: &Value, session: &mut Session, ask: &mut Ask<'_>) -> Value {
             let Some(action) = catalog::action(name) else {
                 return json!({"known": false});
             };
+            if name != catalog::STATUS_TOOL
+                && session.credential.is_none()
+                && session.clusters_enabled()
+            {
+                let refusal = Err("native_context_assistance_context_scope_denied".to_owned());
+                return json!({"known": true, "text": envelope(refusal)});
+            }
             let arguments = request
                 .get("arguments")
                 .cloned()

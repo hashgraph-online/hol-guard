@@ -30,6 +30,30 @@ def validate_distributions(directory: Path, *, version: str, source: str) -> Non
         local_guard_hashes(Path(scratch), version=version, source_sha=source)
 
 
+def verify_provenance(directory: Path, repo: str, bundle: str, source: str) -> None:
+    for path in directory.glob("hol_guard-*"):
+        command = [
+            "gh",
+            "attestation",
+            "verify",
+            str(path),
+            "--repo",
+            repo,
+            "--bundle",
+            str(directory / bundle),
+            "--signer-workflow",
+            f"{repo}/.github/workflows/publish.yml",
+            "--deny-self-hosted-runners",
+            "--source-digest",
+        ]
+        try:
+            run(*command, source)
+        except subprocess.CalledProcessError:
+            if source == os.environ.get("GITHUB_SHA"):
+                raise
+            run(*command, os.environ["GITHUB_SHA"])
+
+
 def publish(directory: Path) -> None:
     version = os.environ["VERSION"]
     source = os.environ["SOURCE_SHA"]
@@ -43,6 +67,12 @@ def publish(directory: Path) -> None:
     ):
         raise ValueError("release channel does not match the package version")
     validate_distributions(directory, version=version, source=source)
+    bundle = f"hol-guard-v{version}.intoto.jsonl"
+    if channel == "canary" and os.environ.get("CANARY_ARTIFACTS_ONLY") == "true":
+        # The attestation identifies the workflow merge commit. The wheel
+        # manifests above independently identify the exact PR head.
+        verify_provenance(directory, repo, bundle, os.environ["GITHUB_SHA"])
+        return
     tag = f"v{version}" if channel == "stable" else f"{channel}/v{version}"
     if channel == "canary" and not run("git", "ls-remote", "origin", f"refs/tags/{tag}").strip():
         # Canary versions are source-specific and have no separate reservation job.
@@ -105,29 +135,9 @@ def publish(directory: Path) -> None:
                 run("gh", "release", "download", tag, "--repo", repo, "--pattern", path.name, "--dir", scratch)
                 if path.read_bytes() != (Path(scratch) / path.name).read_bytes():
                     raise ValueError(f"uploaded release asset differs: {path.name}")
-        bundle = f"hol-guard-v{version}.intoto.jsonl"
         if not (Path(scratch) / bundle).exists():
             run("gh", "release", "download", tag, "--repo", repo, "--pattern", bundle, "--dir", scratch)
-        for path in files:
-            if path.name.startswith("hol_guard-"):
-                command = [
-                    "gh",
-                    "attestation",
-                    "verify",
-                    str(Path(scratch) / path.name),
-                    "--repo",
-                    repo,
-                    "--bundle",
-                    str(Path(scratch) / bundle),
-                    "--signer-workflow",
-                    f"{repo}/.github/workflows/publish.yml",
-                    "--deny-self-hosted-runners",
-                    "--source-digest",
-                ]
-                try:
-                    run(*command, source)
-                except subprocess.CalledProcessError:
-                    run(*command, os.environ["GITHUB_SHA"])
+        verify_provenance(Path(scratch), repo, bundle, source)
         # Revalidate the downloaded complete platform set and its embedded source identities.
         validate_distributions(Path(scratch), version=version, source=source)
     if releases["isDraft"]:
