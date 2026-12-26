@@ -431,3 +431,18 @@ fn update_retirement_refuses_a_redirected_lease_directory() {
     fs::remove_dir_all(root).expect("test directory should be removable");
     fs::remove_dir_all(unrelated).expect("test directory should be removable");
 }
+
+/// A main thread that ended alone leaves its process listed as ended while the
+/// other threads still run, so that process keeps its lease.
+#[test]
+fn a_process_counts_as_ended_only_when_no_other_thread_runs() {
+    use crate::resident_process_identity::stat_shows_ended_process;
+    let line = |state: &str, threads: &str| {
+        format!("41 (a) Z b) {state} 1 41 41 0 -1 4 0 0 0 0 0 0 0 0 20 0 {threads} 0 900 0 0")
+    };
+    assert!(stat_shows_ended_process(&line("Z", "1")));
+    assert!(!stat_shows_ended_process(&line("Z", "2")));
+    assert!(!stat_shows_ended_process(&line("S", "1")));
+    assert!(!stat_shows_ended_process(&line("Z", "?")));
+    assert!(!stat_shows_ended_process("41 (a) Z 1 41"));
+}
