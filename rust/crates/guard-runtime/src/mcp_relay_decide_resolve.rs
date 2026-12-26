@@ -212,6 +212,9 @@ pub(super) fn identity(
     control_digest: String,
     connection: Option<&Connection>,
 ) -> Result<McpToolCallIdentityPayloadV1, &'static str> {
+    // The risks below name Guard's own approval center, which is the call's home's.
+    let _guard_home =
+        guard_command::browser_guard_origin::scope_call_guard_home(Some(&request.guard_home));
     let mut build = request.build.clone();
     build.provider_catalog_hash = provider_catalog_hash(request, connection)?;
     let (artifact, private) =

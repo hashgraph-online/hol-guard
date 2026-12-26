@@ -524,6 +524,7 @@
       "src/pretool/chain_literals_git_listing.rs",
       "src/pretool/chain_literals_git_value.rs",
       "src/pretool/chain_literals_home.rs",
+      "src/pretool/chain_literals_group_output.rs",
       "src/pretool/chain_literals_inert.rs",
       "src/pretool/chain_literals_inert_rounds.rs",
       "src/pretool/chain_literals_launch.rs",
