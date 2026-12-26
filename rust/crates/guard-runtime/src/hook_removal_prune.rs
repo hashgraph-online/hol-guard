@@ -15,7 +15,7 @@ const GUARD_EXECUTABLES: [&str; 5] = [
     "plugin-guard",
     "plugin-guard.exe",
 ];
-const GUARD_MARKERS: [&str; 14] = [
+const GUARD_MARKERS: [&str; 15] = [
     "hol_guard_managed",
     "hol guard managed",
     "hol_guard_claude_daemon_hook",
@@ -23,6 +23,7 @@ const GUARD_MARKERS: [&str; 14] = [
     "hol-guard-codex-hook",
     "codex-hook-bridge",
     "hol-guard-cursor-hook",
+    "cursor-hook-bridge",
     "hol_guard_hook_argv",
     "__guard-bounded-hook",
     "bounded-hook-bridge",

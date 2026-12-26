@@ -59,6 +59,8 @@ impl Compact {
 
 /// The shortest identifier counted as a value, in letters and digits.
 const MIN_IDENTIFIER: usize = 10;
+/// How long a random tag at the end of a name is. A longer one is an identifier by itself.
+const TAG_LENGTH: std::ops::RangeInclusive<usize> = 4..=6;
 /// The shortest and longest number counted as a value, in digits.
 const NUMBER_DIGITS: std::ops::RangeInclusive<usize> = 9..=24;
 /// Words that mark a line as a tool's own message. An agent searches for these (section 13).
@@ -149,7 +151,13 @@ fn is_email(part: &str) -> bool {
 pub(crate) fn is_identifier(part: &str) -> bool {
     let letters = part.bytes().filter(u8::is_ascii_alphabetic).count();
     let digits = part.bytes().filter(u8::is_ascii_digit).count();
-    if letters + digits < MIN_IDENTIFIER || letters == 0 || digits < 3 {
+    if letters + digits < MIN_IDENTIFIER || letters == 0 {
+        return false;
+    }
+    if ends_in_a_tag(part) {
+        return true;
+    }
+    if digits < 3 {
         return false;
     }
     if is_commit(part) {
@@ -160,6 +168,20 @@ pub(crate) fn is_identifier(part: &str) -> bool {
         .split(['-', '_', '.', ':', '+'])
         .any(|piece| switches(piece) >= if piece.len() >= 8 { 2 } else { 3 });
     mixed || (digits >= 6 && !dated && part.split(['-', '_']).count() <= 5)
+}
+
+/// A name made unique by a short random tag, such as `ticket-page-4f1b`. Words that carry digits
+/// (`a11y`, `utf8`, `16gb`) are not tags: a tag mixes more, or is written in hexadecimal.
+fn ends_in_a_tag(part: &str) -> bool {
+    let Some((name, tag)) = part.rsplit_once(['-', '_']) else {
+        return false;
+    };
+    name.bytes().any(|byte| byte.is_ascii_alphabetic())
+        && TAG_LENGTH.contains(&tag.len())
+        && tag.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && tag.bytes().filter(u8::is_ascii_digit).count() >= 2
+        && (switches(tag) >= 3
+            || (switches(tag) == 2 && tag.bytes().all(|byte| byte.is_ascii_hexdigit())))
 }
 
 /// A version-control commit name, long or short. It is published with the code it names (B7).

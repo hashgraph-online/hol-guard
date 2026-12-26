@@ -14,6 +14,8 @@ fn a_person_an_account_and_a_key_are_values() {
         ("card 4111 1111 1111 1234", "4111111111111234"),
         ("call +1 (555) 010-4477", "15550104477"),
         ("ref INV-7K2P-93QX-1D", "inv7k2p93qx1d"),
+        ("note: ticket-page-4f1b", "ticketpage4f1b"),
+        ("folder ledger_file_b85c", "ledgerfileb85c"),
         ("opened /Users/dana/Payroll/may.csv", "usersdanapayroll"),
         ("C:\\Users\\dana\\Payroll\\may.csv", "usersdanapayroll"),
     ] {
@@ -35,6 +37,8 @@ fn packages_versions_dates_commits_and_words_are_not_values() {
         "issue #48213 in the tracker, HTTP 404, port 8080",
         "internationalization of the settings page",
         "ISO20022 es2022 utf8mb4_unicode_ci",
+        "react-table-a11y web-guide-i18n top-ten-3d plan-for-16gb page-one-utf8",
+        "widget-panel-h264 storefront-portal-v12 release-notes-2026 feature-branch-42",
     ] {
         assert_eq!(found(text), Vec::<String>::new(), "{text}");
     }

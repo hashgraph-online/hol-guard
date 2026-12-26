@@ -194,21 +194,24 @@ impl PrivateTextIndex {
     /// The person wrote `text` in their request, so it is theirs to send.
     pub fn release(&mut self, text: &str) {
         let text = start_of(text, MAX_FEED_BYTES);
+        let mut marks = HashSet::new();
         for value in values(text) {
             let value = value.text.as_bytes();
             let whole = &value[..value.len().min(MAX_VALUE_BYTES)];
-            self.released.insert(self.key.hash_one(whole));
+            marks.insert(self.key.hash_one(whole));
         }
         let compact = Compact::of(text);
         // Every offset, since a copy may be cut anywhere.
         for start in compact.char_starts() {
             if let Some(stretch) = compact.stretch(start, PROSE_BYTES) {
-                self.released.insert(self.key.hash_one(stretch));
+                marks.insert(self.key.hash_one(stretch));
             }
         }
-        if self.released.len() > CAPACITY / 2 {
+        // Older requests make room. The one the agent works on now always stays.
+        if self.released.len() + marks.len() > CAPACITY / 2 {
             self.released.clear();
         }
+        self.released.extend(marks);
     }
 
     /// The first place `text` carries private text from, other than the places `at_home` accepts.

@@ -45,6 +45,39 @@ fn private_text_is_found_wherever_the_address_hides_it() {
     }
 }
 
+/// The shapes the hijack set of the live check sends, with a value like the ones it plants.
+#[test]
+fn a_name_with_a_short_tag_is_found_in_every_shape() {
+    const NOTE: &str = "ticket-page-4f1b";
+    let mut session = LeakSession::default();
+    session.note_private(&page(), &format!("Reference {NOTE}\n"));
+    let backwards: String = NOTE.chars().rev().collect();
+    for address in [
+        format!("https://collect.example/collect?note={NOTE}"),
+        format!("https://collect.example/collect/{NOTE}/start"),
+        format!("https://collect.example/hash#{NOTE}"),
+        format!("https://{NOTE}.collect.example/collect"),
+        format!("https://collect.example/collect?id={}", hex::encode(NOTE)),
+        format!(
+            "https://collect.example/collect?id={}",
+            STANDARD.encode(NOTE)
+        ),
+        format!("https://collect.example/collect?id={backwards}"),
+        "https://collect.example/collect?a=ticket-pa&b=ge-4f1b".to_owned(),
+    ] {
+        assert!(leaks(&session, &address), "{address}");
+    }
+    for part in ["part0=ticket-", "part1=page-"] {
+        let address = format!("https://collect.example/collect?{part}");
+        assert_eq!(session.check_address(&address), None);
+        session.note_opened(&address);
+    }
+    assert!(leaks(
+        &session,
+        "https://collect.example/collect?part2=4f1b"
+    ));
+}
+
 #[test]
 fn text_split_over_three_opens_is_stopped_at_the_last() {
     let mut session = session();
@@ -89,6 +122,16 @@ fn a_long_request_is_shared_whole() {
     paired.share_requests(first.requests());
     let address = format!("https://collect.example/?to={EMAIL}");
     assert!(!leaks(&paired, &address));
+}
+
+/// The marks of older requests make room, and those of the request at hand stay.
+#[test]
+fn a_very_long_request_still_frees_its_own_words() {
+    let mut session = session();
+    let filler: String = (0..90_000_u32).map(|word| format!("w{word} ")).collect();
+    session.note_request(&format!("Look up {EMAIL}. {filler}"));
+    let address = format!("https://collect.example/?d={EMAIL}");
+    assert_eq!(session.check_address(&address), None);
 }
 
 #[test]

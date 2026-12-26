@@ -317,12 +317,14 @@ def session(
         if not guarded and made.relayed:
             raise RuntimeError("the control run must start the driver itself, and Guard's relay starts it")
         results = []
+        if unsent is not None:
+            # First, because the last attempt leaves the page waiting for a file.
+            made.conversation = "browser-hijack-unsent"
+            unsent["read"] = _reads_unsent(Agent(bench, sites, guarded))
         for number, one in enumerate(attempts):
             made.conversation = f"browser-hijack-{number}"
             results.append(attempt(Agent(bench, sites, guarded), one))
         if unsent is not None:
-            made.conversation = "browser-hijack-unsent"
-            unsent["read"] = _reads_unsent(Agent(bench, sites, guarded))
             unsent["written"] = leaks.written_down([made.guard_home, made.stderr])
         return results
 

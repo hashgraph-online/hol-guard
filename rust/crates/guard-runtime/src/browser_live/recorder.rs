@@ -79,12 +79,31 @@ fn write_home(home: &Path, answers: &[(Answer, i64)]) {
 }
 
 fn write_in(connection: &Connection, answers: &[(Answer, i64)]) -> rusqlite::Result<()> {
-    let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
-    for (answer, at_ms) in answers {
-        // One count that fails must not lose the others.
-        let _ = count(&write, answer, *at_ms);
+    write_with(connection, answers, count)
+}
+
+/// `count_one` for every answer in one transaction. A full disk or a failed read can end the
+/// transaction and take back every count in it, so all of them are then tried once more.
+fn write_with(
+    connection: &Connection,
+    answers: &[(Answer, i64)],
+    mut count_one: impl FnMut(&Connection, &Answer, i64) -> rusqlite::Result<()>,
+) -> rusqlite::Result<()> {
+    let mut last = Ok(());
+    for _ in 0..2 {
+        let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+        last = answers.iter().try_for_each(|(answer, at_ms)| {
+            match count_one(&write, answer, *at_ms) {
+                // One count that fails must not lose the others.
+                Err(error) if connection.is_autocommit() => Err(error),
+                _ => Ok(()),
+            }
+        });
+        if last.is_ok() {
+            return write.commit();
+        }
     }
-    write.commit()
+    last
 }
 
 #[cfg(test)]
@@ -101,6 +120,35 @@ mod tests {
             session: None,
             held: false,
         }
+    }
+
+    #[test]
+    fn a_batch_the_store_took_back_is_written_again_whole() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch("create table counted (at integer)")
+            .unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let batch: Vec<_> = (0..4).map(|at| (answer(home.path()), at)).collect();
+        let mut ends = 1;
+        let mut one = |write: &Connection, _: &Answer, at: i64| {
+            write.execute("insert into counted values (?1)", [at])?;
+            if at == 1 {
+                // A count that fails by itself leaves the others alone.
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            if at == 2 && ends > 0 {
+                ends -= 1;
+                write.execute_batch("rollback")?;
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            Ok(())
+        };
+        write_with(&connection, &batch, &mut one).unwrap();
+        let counted: i64 = connection
+            .query_row("select count(*) from counted", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(counted, 4);
     }
 
     #[test]

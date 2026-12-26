@@ -81,10 +81,12 @@ This check has limits:
 - A few plain words can still leave.
 - A picture of a page has no text Guard can compare.
 - Guard compares the first 512 KiB of one answer. After a longer one it also holds an address with a long
-  piece of text on a site the session has not used.
+  piece of text on a site the session has not used, unless your own request names that site.
 - When a very long session fills the memory, the oldest half of the place with the most text is forgotten.
 - Guard checks the agent's own steps, and page loads in the browsers Guard runs. A request a page's own
   script sends in the background is not compared.
+- Cursor names a browser server only by the command that starts it. When Cursor reaches one by its web
+  address, Guard cannot tell that the call is a browser step, and does not compare what it sends.
 
 ## The approval card
 
