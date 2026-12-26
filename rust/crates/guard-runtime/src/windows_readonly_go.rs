@@ -172,6 +172,7 @@ pub(super) fn launch(
         environment_interpreter: None,
         workspace_writes: true,
         python_path: None,
+        settings: Vec::new(),
         cargo: None,
         go: Some(GoLaunch {
             root,

@@ -351,6 +351,7 @@ pub(super) fn launch(
         environment_interpreter: None,
         workspace_writes: true,
         python_path: None,
+        settings: Vec::new(),
         go: None,
         python: None,
         cargo: Some(CargoLaunch {

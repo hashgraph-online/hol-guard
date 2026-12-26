@@ -93,6 +93,9 @@ fn a_heredoc_behind_a_workspace_pythonpath_is_read_with_its_setting() {
         "PYTHONPATH=src python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF"
     ));
     assert!(admitted("PYTHONPATH=src python3 -c 'print(1)'"));
+    assert!(admitted(
+        "TZ=UTC PYTHONPATH=src python3 - <<'EOF'\nimport json\nprint(json.dumps(1))\nEOF"
+    ));
     for command in [
         "PYTHONPATH=src python3 -c 'print(open(\"/etc/passwd\").read())'",
         "PYTHONPATH=/tmp python3 -c 'print(1)'",
@@ -100,6 +103,11 @@ fn a_heredoc_behind_a_workspace_pythonpath_is_read_with_its_setting() {
         // A startup module in the folder reaches past the workspace.
         "PYTHONPATH=lib python3 -c 'print(1)'",
         "PYTHONPATH=lib python3 - <<'EOF'\nimport json\nEOF",
+        // Also when another setting stands in front of the folder.
+        "TZ=UTC PYTHONPATH=lib python3 - <<'EOF'\nimport json\nEOF",
+        "PYTHONHASHSEED=0 PYTHONPATH=lib python3 - <<'EOF'\nimport json\nEOF",
+        "PYTHONPATH=src PYTHONPATH=lib python3 - <<'EOF'\nimport json\nEOF",
+        "PYTHONPATH=\"lib\" python3 - <<'EOF'\nimport json\nEOF",
         "PYTHONPATH=src python3 - <<'EOF'\nprint(open('/etc/passwd').read())\nEOF",
         "PYTHONPATH=/tmp python3 - <<'EOF'\nimport json\nEOF",
         "PYTHONPATH=../x python3 - <<'EOF'\nimport json\nEOF",

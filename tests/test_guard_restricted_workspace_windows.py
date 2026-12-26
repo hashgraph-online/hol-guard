@@ -713,9 +713,11 @@ def test_a_python_run_gets_its_settings_and_its_own_timeout(windows_sink):
     state["codes"] = [0]
     assert call() == 0
     (launch,) = launches
-    assert launch["env"]["TZ"] == "UTC"
-    assert launch["env"]["PYTHONUNBUFFERED"] == "1"
     argv = launch["argv"]
+    # Each setting is an option of the run, not part of the launcher's own
+    # environment, which the run does not inherit.
+    given = [argv[at + 1] for at, word in enumerate(argv[: argv.index("--")]) if word == "--setting"]
+    assert given == ["TZ=UTC", "PYTHONUNBUFFERED=1"]
     assert argv[argv.index("--timeout-seconds") + 1] == "30"
     # The import path goes to the runner as its own option, before the command.
     assert argv[argv.index("--python-path") + 1] == "src"
