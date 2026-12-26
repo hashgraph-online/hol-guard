@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::Path;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::{
     acquire_directory_lock_until, lease_directory, lease_file_is_recent,
@@ -8,6 +8,10 @@ use super::{
     remove_stale_lease, LeaseReadError, LEASE_MAX_DIRECTORY_ENTRIES, LEASE_MAX_FILES, LEASE_PREFIX,
     LEASE_SUFFIX,
 };
+
+/// How long a client that is just ending may take to finish.
+const CLIENT_EXIT_WAIT: Duration = Duration::from_secs(1);
+const CLIENT_EXIT_POLL: Duration = Duration::from_millis(5);
 
 fn retirement_failed(stage: &str) -> String {
     // Test output identifies the failing boundary without exposing process or
@@ -90,23 +94,32 @@ pub(super) fn retire_clients_for_update(
             let _ = record.identity.remove_if_same(&path);
             continue;
         }
-        // On Windows an exited process keeps its start time while any handle
-        // to it stays open, but its image can no longer be queried. The
-        // marker already proved this is the lease owner, so it needs no
-        // termination and its lease is stale.
-        if process_is_definitively_gone(record.process_id).unwrap_or(false) {
+        // An exited process can keep its start time after its image can no
+        // longer be read: on Windows while any handle to it stays open, on
+        // Linux until its parent collects it. The marker already proved this
+        // is the lease owner, so it needs no termination and its lease is
+        // stale.
+        if client_has_exited(record.process_id) {
             let _ = record.identity.remove_if_same(&path);
             continue;
         }
-        if record.process_id == std::process::id()
-            || crate::resident_process_identity::validate_runtime_process_identity(
-                record.process_id,
-                &record.start_marker,
-                &record.digest,
-            )
-            .is_err()
-        {
+        if record.process_id == std::process::id() {
             return Err(retirement_failed("runtime_process_identity"));
+        }
+        if crate::resident_process_identity::validate_runtime_process_identity(
+            record.process_id,
+            &record.start_marker,
+            &record.digest,
+        )
+        .is_err()
+        {
+            // A client that is ending loses its image shortly before it counts
+            // as exited. Only a proven exit releases the lease.
+            if !client_exits_by(record.process_id, deadline) {
+                return Err(retirement_failed("runtime_process_identity"));
+            }
+            let _ = record.identity.remove_if_same(&path);
+            continue;
         }
         let timeout = deadline.saturating_duration_since(Instant::now());
         if timeout.is_zero() {
@@ -121,6 +134,30 @@ pub(super) fn retire_clients_for_update(
         let _ = record.identity.remove_if_same(&path);
     }
     Ok(())
+}
+
+/// Whether the process has ended, collected by its parent or not.
+fn client_has_exited(process_id: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    if crate::resident_process_identity::process_awaits_collection(process_id) {
+        return true;
+    }
+    process_is_definitively_gone(process_id).unwrap_or(false)
+}
+
+/// Wait briefly for a process that may be ending. This never ends it.
+fn client_exits_by(process_id: u32, deadline: Instant) -> bool {
+    let until = deadline.min(Instant::now() + CLIENT_EXIT_WAIT);
+    loop {
+        if client_has_exited(process_id) {
+            return true;
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        std::thread::sleep(CLIENT_EXIT_POLL.min(left));
+    }
 }
 
 /// The caller holds the lease directory lock and has already proved death.

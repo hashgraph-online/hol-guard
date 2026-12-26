@@ -42,8 +42,8 @@ mod readiness;
 #[path = "daemon_edge_hook_watch.rs"]
 mod watch;
 use envelopes::{
-    capacity_reason, envelope, fail_safe, policy_wait_outlived_deadline, prepare_refusal, refusal,
-    startup_reason,
+    capacity_reason, envelope, fail_safe, has_recovery_answer, policy_wait_outlived_deadline,
+    prepare_refusal, refusal, startup_reason,
 };
 #[cfg(test)]
 use envelopes::{event_kind, fill, ENVELOPES, STARTING_REASON};
@@ -500,7 +500,9 @@ impl Hook<'_> {
             return unanswered();
         };
         if let Some(refused) = prepared.reply.get("fail_safe") {
-            if policy_wait_outlived_deadline(refused, remaining()) {
+            if policy_wait_outlived_deadline(refused, remaining())
+                && !has_recovery_answer(&reply_harness, &reply_event, refused, &payload)
+            {
                 return over_capacity(hook_scheduler::DEADLINE_EXHAUSTED);
             }
             let reply = prepare_refusal(&reply_harness, &reply_event, refused, &payload, starting);
