@@ -87,7 +87,13 @@ pub(super) fn after<'a>(
         raw = write.rest;
         shown = projected_write.strip_prefix("cat\n")?;
     }
-    (!RUNS_A_FILE.is_match(raw)).then_some((raw, shown))
+    (!may_run_a_file(raw)).then_some((raw, shown))
+}
+
+/// Whether `after`, what a command runs once it wrote a file, could run that
+/// file whatever its name.
+pub(in crate::pretool) fn may_run_a_file(after: &str) -> bool {
+    RUNS_A_FILE.is_match(after)
 }
 
 /// `text` without a leading `mkdir -p DIR &&`, and that directory.

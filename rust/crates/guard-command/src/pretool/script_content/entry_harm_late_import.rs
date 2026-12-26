@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use super::{opens_to_write, PYTHON_WRITES};
+use super::{opens_to_write, PYTHON_CHANGES, PYTHON_WRITES};
 use crate::pretool::script_content::python_path_entries::prose::{
     other_encoding, plain_end, prefix_before,
 };
@@ -27,8 +27,36 @@ static OTHER_WRITERS: LazyLock<Regex> = LazyLock::new(|| {
     .expect("static pattern")
 });
 
+/// Text run as code, or a module loaded without an `import` statement.
+static RUNS_TEXT: LazyLock<Regex> = LazyLock::new(|| {
+    // `re.compile` and other methods of that name run nothing.
+    // The library runs text too: what it times, traces or debugs, the examples
+    // in a document, the arguments in a logging file, a `.pth` line.
+    Regex::new(concat!(
+        r"__import__|__builtins__|__self__|\b(exec|eval|builtins)\b|(^|[^.\w])compile\b",
+        r"|\b(timeit|cProfile|pdb|bdb|doctest|codeop|fileConfig|dictConfig|addsitedir",
+        r"|addpackage|importfile|get_type_hints|ForwardRef|load_extension)\b",
+        r"|\b(import|from)\b[^\n;]*\b(code|profile|trace)\b",
+    ))
+    .expect("static pattern")
+});
+
 /// Whether `source` may import a module after it wrote a file.
 pub(super) fn imports_after_writing(source: &str) -> bool {
+    imports_after(source, may_write)
+}
+
+/// Whether `source` may run as code a file that no check read as code: one it
+/// wrote, copied, moved or linked to a module's name, or one whose text it
+/// hands to the interpreter.
+pub(in crate::pretool) fn runs_what_it_changed(source: &str) -> bool {
+    RUNS_TEXT.is_match(source)
+        || imports_after(source, |code| {
+            may_write(code) || PYTHON_CHANGES.is_match(code)
+        })
+}
+
+fn imports_after(source: &str, changes: impl Fn(&str) -> bool) -> bool {
     let code = code_only(source);
     IMPORT.find_iter(&code).any(|import| {
         // Text keeps its length, so the offset holds in both.
@@ -37,7 +65,7 @@ pub(super) fn imports_after_writing(source: &str) -> bool {
         } else {
             source
         };
-        may_write(before)
+        changes(before)
     })
 }
 
