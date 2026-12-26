@@ -54,16 +54,22 @@ fn a_cd_in_another_projects_list_is_read_from_the_session_folder() {
     let other = spelled(&fixture.other);
     fs::create_dir_all(fixture.other.join("tools")).unwrap();
     let jest = "node node_modules/jest/bin/jest.js";
-    assert!(chain(&fixture, &format!("cd {other} && {jest}")).is_some());
+    assert!(chain(&fixture, &format!("cd '{other}' && {jest}")).is_some());
     assert!(chain(
         &fixture,
-        &format!("cd {other} && cd tools && cd - && {jest}")
+        &format!("cd '{other}' && cd tools && cd - && {jest}")
     )
     .is_some());
+    let printed = format!("echo start; cd '{other}' && {jest}");
+    assert!(chain(&fixture, &printed).is_some());
     for command in [
-        format!("cd {other} && cd - && {jest}"),
-        format!("cd {other} && {jest}; cd -"),
-        format!("cd tools && cd {other} && {jest}"),
+        // The first program starts in the session's folder, and the plan of
+        // the other project would start it there instead.
+        format!("{jest}; cd '{other}' && {jest}"),
+        format!("ls; cd '{other}' && {jest}"),
+        format!("cd '{other}' && cd - && {jest}"),
+        format!("cd '{other}' && {jest}; cd -"),
+        format!("cd tools && cd '{other}' && {jest}"),
     ] {
         assert!(chain(&fixture, &command).is_none(), "{command}");
     }

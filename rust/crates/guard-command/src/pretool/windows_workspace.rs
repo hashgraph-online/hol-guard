@@ -955,7 +955,16 @@ fn rooted(
             Action::SaveStatus
         } else if first == "cd" {
             // The plan starts at its root, the shell in the session's folder:
-            // the first `cd` leaves that one, and `cd -` goes back to it.
+            // the first `cd` leaves that one, and `cd -` goes back to it. A step
+            // before it ran in the session's folder, not where it was planned.
+            if previous.is_none()
+                && root != session
+                && !steps
+                    .iter()
+                    .all(|step: &Step| matches!(step.action, Action::Print { .. }))
+            {
+                return None;
+            }
             let left = match &previous {
                 None => session.to_path_buf(),
                 Some(_) => current.clone(),

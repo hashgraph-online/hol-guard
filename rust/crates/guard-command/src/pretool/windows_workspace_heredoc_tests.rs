@@ -71,9 +71,15 @@ fn a_program_after_a_cd_starts_in_the_folder_it_enters() {
         (format!("cd src; {CHECK}"), 2, 1, Link::Then, "src"),
         (format!("cd src\n{CHECK}"), 2, 1, Link::Then, "src"),
         (format!("cd '{app}' && {CHECK}"), 2, 1, Link::And, ""),
-        (format!("cd {app}/src && {CHECK}"), 2, 1, Link::And, "src"),
-        (format!("cd {other} && {CHECK}"), 2, 1, Link::And, ""),
-        (format!("cd {other}/src && {CHECK}"), 2, 1, Link::And, "src"),
+        (format!("cd '{app}/src' && {CHECK}"), 2, 1, Link::And, "src"),
+        (format!("cd '{other}' && {CHECK}"), 2, 1, Link::And, ""),
+        (
+            format!("cd '{other}/src' && {CHECK}"),
+            2,
+            1,
+            Link::And,
+            "src",
+        ),
         (
             format!("cd src && cd inner && {CHECK}"),
             3,
@@ -90,7 +96,7 @@ fn a_program_after_a_cd_starts_in_the_folder_it_enters() {
             "src",
         ),
         (
-            format!("cd {app}\nhead -3 README.md\n{CHECK}\nhead -2 src/a.py"),
+            format!("cd '{app}'\nhead -3 README.md\n{CHECK}\nhead -2 src/a.py"),
             4,
             2,
             Link::Then,
@@ -98,7 +104,7 @@ fn a_program_after_a_cd_starts_in_the_folder_it_enters() {
         ),
         (
             format!(
-                "cd {app} && PYTHONPATH=src timeout 20 python3 -u - <<'PY'\nprint(1)\nPY\necho ok"
+                "cd '{app}' && PYTHONPATH=src timeout 20 python3 -u - <<'PY'\nprint(1)\nPY\necho ok"
             ),
             3,
             1,
@@ -176,8 +182,8 @@ fn a_program_whose_folder_or_neighbours_are_uncertain_is_not_read() {
         format!("cd - && {CHECK}"),
         // The shell goes back to the session's folder, which the other
         // project's copy does not hold.
-        format!("cd {other} && cd - && {CHECK}"),
-        format!("cd {other} && head -1 README.md; cd - && {CHECK}"),
+        format!("cd '{other}' && cd - && {CHECK}"),
+        format!("cd '{other}' && head -1 README.md; cd - && {CHECK}"),
         // The shell refuses an empty command between two separators.
         format!("cd src; ; {CHECK}"),
         format!("cd src;; {CHECK}"),
@@ -272,15 +278,15 @@ fn a_relative_first_cd_is_read_from_the_session_folder() {
     let session = f.app.join("src");
     let read = |command: &str| split(command, &session, f.home.to_str());
     let other = spelled(&f.other);
-    let direct = read(&format!("cd {other} && {CHECK}")).expect("another project by its path");
+    let direct = read(&format!("cd '{other}' && {CHECK}")).expect("another project by its path");
     assert_eq!(program(&direct).2, "");
     for command in [
         // From the session this is `app/other-project`, from the other
         // project it is that project.
-        format!("cd ../other-project && head -1 {other}/README.md && {CHECK}"),
-        format!("cd ../other-project && {CHECK}\nhead -1 {other}/README.md"),
+        format!("cd ../other-project && head -1 '{other}/README.md' && {CHECK}"),
+        format!("cd ../other-project && {CHECK}\nhead -1 '{other}/README.md'"),
         // Only the folder the plan starts in holds this one.
-        format!("cd inner/.. && head -1 {other}/README.md && {CHECK}"),
+        format!("cd inner/.. && head -1 '{other}/README.md' && {CHECK}"),
     ] {
         if let Some(plan) = read(&command) {
             let (_, _, folder) = program(&plan);

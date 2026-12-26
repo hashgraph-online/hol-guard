@@ -117,7 +117,13 @@ mod tests {
         let (drive, below) = app.split_once(':').unwrap();
         let below = below.replace('\\', "/");
         let spelled = format!("/{}{below}/web", drive.to_ascii_lowercase());
-        assert!(directory_targets::verified_cwd_target(&spelled, context).is_some());
+        let entry = format!(r"{drive}:\{}", drive.to_ascii_lowercase());
+        let unambiguous = std::fs::symlink_metadata(entry)
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+        assert_eq!(
+            directory_targets::verified_cwd_target(&spelled, context).is_some(),
+            unambiguous
+        );
         assert_eq!(
             directory_targets::verified_option_target(&spelled, context),
             None
