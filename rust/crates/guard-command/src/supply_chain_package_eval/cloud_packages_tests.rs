@@ -99,3 +99,24 @@ fn a_package_that_names_its_own_manager_keeps_it() {
         Some("yarn add example@2.0.0")
     );
 }
+
+#[test]
+fn the_uv_fix_follows_the_command_that_named_the_package() {
+    let package = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    for (command, expected) in [
+        ("uv --quiet pip install example", "uv pip install"),
+        ("uv --directory app pip install example", "uv pip install"),
+        ("uv add safe ; uv pip install example", "uv pip install"),
+        ("uv pip install safe ; uv add Example>=1", "uv add"),
+        ("uv pip install -r requirements.txt", "uv pip install"),
+        ("uv add pip", "uv add"),
+        ("uv add example", "uv add"),
+    ] {
+        let request = json!({"packageManager": "uv", "redactedCommand": command});
+        assert_eq!(
+            fix(request, package.clone()),
+            Some(format!("{expected} example==2.0")),
+            "{command}"
+        );
+    }
+}

@@ -96,12 +96,48 @@ pub(super) fn package_display_name(package: &Map<String, Value>) -> String {
     }
 }
 
-/// `_uses_uv_pip_install` (:4975-4977).
-// supply_chain_package_eval.py:4975-4977
+/// Whether `package` was installed by `uv pip install`, which changes an
+/// environment, rather than `uv add`, which changes a project. A request that
+/// chains commands joins them with ` ; `; the ones that name the package
+/// decide, or all of them when none does.
 pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
     let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
-    let parts: Vec<&str> = command.split_whitespace().collect();
-    parts.len() >= 3 && parts[..3] == ["uv", "pip", "install"]
+    let name = python_name(&optional_string(package.get("name")).unwrap_or_default());
+    let commands: Vec<Vec<&str>> = command
+        .split(" ; ")
+        .map(|part| part.split_whitespace().collect())
+        .collect();
+    let naming: Vec<&Vec<&str>> = commands
+        .iter()
+        .filter(|words| words.iter().any(|word| python_name(word) == name))
+        .collect();
+    if naming.is_empty() {
+        commands.iter().all(|words| is_uv_pip_install(words))
+    } else {
+        naming.into_iter().all(|words| is_uv_pip_install(words))
+    }
+}
+
+/// `uv pip install`, with any of uv's own options before `pip`.
+fn is_uv_pip_install(words: &[&str]) -> bool {
+    let subcommand = words
+        .iter()
+        .position(|word| matches!(*word, "pip" | "add" | "sync" | "run" | "tool"));
+    words.first() == Some(&"uv")
+        && subcommand.is_some_and(|at| words[at..].starts_with(&["pip", "install"]))
+}
+
+/// The normalized project name a Python requirement starts with.
+fn python_name(requirement: &str) -> String {
+    requirement
+        .trim_matches(['\'', '"'])
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .map(|c| match c {
+            '_' | '.' => '-',
+            other => other.to_ascii_lowercase(),
+        })
+        .collect()
 }
 
 /// `_package_install_target` (:4980-4986).
