@@ -329,6 +329,7 @@ const ACTS: &[&str] = &[
     "selectedIndex",
     "status",
     "submit",
+    "then",
     "value",
 ];
 const FIELDS: &[&str] = &[
