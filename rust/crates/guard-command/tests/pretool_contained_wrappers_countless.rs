@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use crate::pretool_contained_wrappers::{classify, fixture};
+use crate::pretool_contained_wrappers::{classify, fixture, python_project};
 
 /// A `head` or `tail` that names no count is the glance an agent takes at a
 /// runner's output, and both programs bound it at ten lines on their own.
@@ -10,6 +10,7 @@ use crate::pretool_contained_wrappers::{classify, fixture};
 #[test]
 fn a_countless_head_or_tail_bounds_the_chain_like_its_counted_spelling() {
     let root = fixture();
+    python_project(&root);
     let project = root.join("project");
     let project = project.to_str().unwrap();
     for harness in ["omp", "zcode", "claude-code", "codex"] {

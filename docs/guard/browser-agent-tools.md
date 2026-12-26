@@ -87,10 +87,30 @@ address on the same line. So a reader may trust the address only when all of thi
 - every line reads in full: a quoted title, then the address in brackets, then the end of the line;
 - the tab id appears once, and it is the tab the call ran on.
 
-Anything else means the address is not known, and Guard asks as it does today.
+Anything else means the address is not known, and Guard asks as it did before.
+
+### What Guard does with the address
+
+Guard keeps, per session and in memory only, which tab the agent opened and which address the product last
+listed for it. Looking at such a tab needs no question: reading, finding, a screenshot, zooming, scrolling,
+waiting, resizing the window, the console and the list of network requests, and a script that Guard can
+prove only reads the page. The answer goes back to a question when:
+
+- the agent did not open the tab, or the product never listed its address;
+- the tab now shows another site than the one that was opened;
+- Claude Code runs in a mode that skips its own question about a site;
+- the user's own settings declare a server under the same name, because that is another program;
+- a person or a team blocked the site.
+
+On a loopback page that the agent opened, clicks, typing and scripts that stay on that page need no question
+either. Guard's own pages are left out, and so is a script that sends anything to another address.
 
 Two gaps remain. How a quote inside a title is written was not seen. Whether the hook after a call carries
-the same blocks as the recorded result is unverified. Nothing in Guard uses this address yet.
+the same blocks as the recorded result is unverified. If it does not, Guard never learns the address and
+keeps asking.
+
+A page can hold a frame from another site. The product's block names only the tab, so Guard judges a click in
+such a frame by the tab's address.
 
 ## Starting a connected driver
 

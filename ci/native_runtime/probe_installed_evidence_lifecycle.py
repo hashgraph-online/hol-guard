@@ -119,7 +119,9 @@ def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[Act
         connection.row_factory = sqlite3.Row
         connection.execute("begin")
         activity = connection.execute("select * from command_activity order by occurred_at,activity_id").fetchall()
-        require(len(activity) == len(expected), "activity_count")
+        # Fixed vocabulary only: how each stored row ended, never what it ran.
+        found = ",".join(f"{row['hook_phase']}:{row['execution_status']}" for row in activity)
+        require(len(activity) == len(expected), f"activity_count expected={len(expected)} found={found}")
         activity_ids = [row["activity_id"] for row in activity]
         require(len(set(activity_ids)) == len(expected), "duplicate_activity_id")
         require(all(isinstance(value, str) and bool(value) for value in activity_ids), "invalid_activity_id")
@@ -129,9 +131,9 @@ def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[Act
                 for name, query in _RELATED_READS
             )
             requests = [dict(entry) for entry in related[0][1] if dict(entry).get("kind") == "request"]
-            require(len(requests) == 1, "request_order_or_identity")
+            require(len(requests) == 1, f"request_order_or_identity found={found}")
             request = requests[0]
-            require(request.get("harness") == row["harness"], "request_order_or_identity")
+            require(request.get("harness") == row["harness"], f"request_order_or_identity found={found}")
             receipt_id = row["receipt_id"]
             if receipt_id is not None:
                 related += tuple(
@@ -154,9 +156,9 @@ def ordered_activity(db: Path, expected: tuple[RequestHandle, ...]) -> tuple[Act
             )
     require(
         all(row[2:6] == ("claude-code", "post_success", "confirmed_success", "post_hook") for row in rows),
-        "unconfirmed_or_wrong_activity",
+        f"unconfirmed_or_wrong_activity found={found}",
     )
-    require(tuple((row.key_id, row.digest) for row in rows) == expected, "request_order_or_identity")
+    require(tuple((row.key_id, row.digest) for row in rows) == expected, f"request_order_or_identity found={found}")
     times = [datetime.fromisoformat(row.occurred_at.replace("Z", "+00:00")) for row in rows]
     require(all(value.utcoffset() == timezone.utc.utcoffset(None) for value in times), "non_utc_timestamp")
     require(all(left < right for left, right in pairwise(times)), "timestamp_order")

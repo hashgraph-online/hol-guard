@@ -1,24 +1,18 @@
-//! `hol-guard plugin check --spec agent-plugins-1.0`: whether a plugin root
-//! conforms to the Agent Plugins Specification 1.0.0, and what a conforming
-//! client would do with each part that does not.
+//! Static package checks for the Agent Plugins Specification.
 //!
-//! The rules follow the specification text and its two schemas
-//! (`schemas/1.0.0/plugin.schema.json` and `mcp.schema.json` at tag `v1.0.0`
-//! of github.com/agentplugins/agent-plugins-spec). They are written out here
-//! because the specification forbids fetching a schema while loading a
-//! plugin, and the Kit makes no network calls. Where the text and the schemas
-//! differ, the text wins, as the specification says.
+//! The rules follow the specification text and the versioned schemas at
+//! agent-plugins.org. The Kit validates local configuration without fetching
+//! schemas, starting a subprocess, or connecting to an MCP server.
 //!
 //! Every finding names the section it comes from and its effect on a client:
-//! reject the plugin, ignore a field, skip a skill or server, disable MCP, or
-//! treat a component type as invalid. A package passes only when a client
-//! would load all of it.
+//! reject the plugin, ignore a field, or skip an invalid component or entry.
 
 use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+mod hooks;
 mod mcp;
 mod paths;
 mod skills;
@@ -31,10 +25,46 @@ pub(crate) use skills::portable_skill;
 pub(crate) use url::url_problem;
 
 pub const SPEC: &str = "agent-plugins-1.0";
-pub const VERSION: &str = "1.0.0";
+pub const SPEC_1_1: &str = "agent-plugins-1.1";
 pub const PLUGIN_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json";
 pub const MCP_SCHEMA: &str = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json";
 const SCHEMA_PREFIX: &str = "https://agent-plugins.org/schemas/";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SpecVersion {
+    V1_0,
+    V1_1,
+}
+
+impl SpecVersion {
+    fn name(self) -> &'static str {
+        match self {
+            Self::V1_0 => SPEC,
+            Self::V1_1 => SPEC_1_1,
+        }
+    }
+
+    fn version(self) -> &'static str {
+        match self {
+            Self::V1_0 => "1.0.0",
+            Self::V1_1 => "1.1.0",
+        }
+    }
+
+    fn plugin_schema(self) -> &'static str {
+        match self {
+            Self::V1_0 => PLUGIN_SCHEMA,
+            Self::V1_1 => "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        }
+    }
+
+    fn mcp_schema(self) -> &'static str {
+        match self {
+            Self::V1_0 => MCP_SCHEMA,
+            Self::V1_1 => "https://agent-plugins.org/schemas/1.1.0/mcp.schema.json",
+        }
+    }
+}
 
 const MANIFEST_FIELDS: [&str; 10] = [
     "$schema",
@@ -51,6 +81,7 @@ const MANIFEST_FIELDS: [&str; 10] = [
 const MAX_NAME: usize = 64;
 const MAX_SKILL_DESCRIPTION: usize = 1024;
 const MAX_SKILLS: usize = 1_000;
+const METADATA_1_1: [&str; 3] = ["displayName", "privacyPolicyUrl", "termsOfServiceUrl"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -63,8 +94,11 @@ pub enum Effect {
     InvalidComponent,
     /// The client disables MCP for the plugin.
     DisableMcp,
+    DisableHooks,
     SkipSkill,
     SkipServer,
+    SkipHookEvent,
+    SkipHookHandler,
     /// Advice only; the client loads the part.
     None,
 }
@@ -130,14 +164,28 @@ impl Report {
 }
 
 /// Checks `root` (already resolved) and returns the conformance report.
-pub fn check(root: &Path, strict: bool) -> Value {
+pub fn check(root: &Path, strict: bool, spec: SpecVersion) -> Value {
     let mut report = Report::default();
-    let manifest = manifest(root, &mut report);
+    let manifest = manifest(root, &mut report, spec);
     let mut skills = Vec::new();
     let mut servers = Vec::new();
     if manifest.is_some() {
         skills = discover_skills(root, &mut report);
-        servers = mcp_servers(root, &mut report);
+        servers = mcp_servers(root, &mut report, spec);
+    }
+    let mut components = json!({"skills": skills, "mcp_servers": servers});
+    if spec == SpecVersion::V1_1 {
+        let execution = manifest
+            .as_ref()
+            .map(|_| hooks::hook_execution(root, &mut report))
+            .unwrap_or_default();
+        components["hooks"] = Value::Object(
+            execution
+                .iter()
+                .map(|(event, count)| (event.clone(), json!(count.bundled + count.host)))
+                .collect(),
+        );
+        components["hook_execution"] = json!(execution);
     }
     let errors = report
         .findings
@@ -152,19 +200,20 @@ pub fn check(root: &Path, strict: bool) -> Value {
             .and_then(Value::as_str)
     };
     json!({
-        "spec": SPEC,
-        "version": VERSION,
+        "spec": spec.name(),
+        "version": spec.version(),
         "passed": errors == 0 && (!strict || warnings == 0),
         "plugin": {"name": field("name"), "version": field("version")},
-        "components": {"skills": skills, "mcp_servers": servers},
+        "components": components,
         "diagnostics": report.findings,
         "summary": {"errors": errors, "warnings": warnings},
     })
 }
 
 /// The manifest when a client would load the plugin, else `None`.
-fn manifest(root: &Path, report: &mut Report) -> Option<Map<String, Value>> {
+fn manifest(root: &Path, report: &mut Report, spec: SpecVersion) -> Option<Map<String, Value>> {
     const PATH: &str = "plugin.json";
+    let plugin_schema = spec.plugin_schema();
     let reject = |report: &mut Report, code, section, message: &str| {
         report.error(code, PATH, section, Effect::RejectPlugin, message);
     };
@@ -209,7 +258,9 @@ fn manifest(root: &Path, report: &mut Report) -> Option<Map<String, Value>> {
     };
     let mut fatal = false;
     for key in document.keys() {
-        if !MANIFEST_FIELDS.contains(&key.as_str()) {
+        if !(MANIFEST_FIELDS.contains(&key.as_str())
+            || spec == SpecVersion::V1_1 && METADATA_1_1.contains(&key.as_str()))
+        {
             report.error(
                 "manifest_unknown_field",
                 PATH,
@@ -220,7 +271,7 @@ fn manifest(root: &Path, report: &mut Report) -> Option<Map<String, Value>> {
         }
     }
     match document.get("$schema") {
-        Some(Value::String(schema)) if schema == PLUGIN_SCHEMA => {}
+        Some(Value::String(schema)) if schema == plugin_schema => {}
         Some(Value::String(schema)) => {
             fatal = true;
             match declared_version(schema, "plugin.schema.json") {
@@ -229,14 +280,15 @@ fn manifest(root: &Path, report: &mut Report) -> Option<Map<String, Value>> {
                     "spec_version_unsupported",
                     "5.2",
                     &format!(
-                        "plugin.json targets Agent Plugins {version}; this check covers {VERSION}."
+                        "plugin.json targets Agent Plugins {version}; this check covers {}.",
+                        spec.version()
                     ),
                 ),
                 None => reject(
                     report,
                     "schema_unrecognized",
                     "5.2",
-                    &format!("`$schema` must be {PLUGIN_SCHEMA}."),
+                    &format!("`$schema` must be {plugin_schema}."),
                 ),
             }
         }
@@ -246,7 +298,7 @@ fn manifest(root: &Path, report: &mut Report) -> Option<Map<String, Value>> {
                 report,
                 "schema_missing",
                 "5.3",
-                &format!("plugin.json needs `\"$schema\": \"{PLUGIN_SCHEMA}\"`."),
+                &format!("plugin.json needs `\"$schema\": \"{plugin_schema}\"`."),
             );
         }
     }
@@ -271,13 +323,22 @@ fn manifest(root: &Path, report: &mut Report) -> Option<Map<String, Value>> {
             );
         }
     }
-    for key in [
+    let metadata = [
         "version",
         "description",
         "homepage",
         "repository",
         "license",
-    ] {
+    ];
+    let additional_metadata = if spec == SpecVersion::V1_1 {
+        METADATA_1_1.as_slice()
+    } else {
+        &[]
+    };
+    for key in metadata
+        .into_iter()
+        .chain(additional_metadata.iter().copied())
+    {
         if document.get(key).is_some_and(|value| !value.is_string()) {
             fatal = true;
             reject(

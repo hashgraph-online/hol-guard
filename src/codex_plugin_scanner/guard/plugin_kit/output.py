@@ -50,8 +50,11 @@ _EFFECTS = {
     "ignore_field": "Clients ignore this field.",
     "invalid_component": "Clients treat this component type as invalid.",
     "disable_mcp": "Clients disable MCP for this plugin.",
+    "disable_hooks": "Clients disable portable hooks for this plugin.",
     "skip_skill": "Clients skip this skill.",
     "skip_server": "Clients skip this server.",
+    "skip_hook_event": "Clients skip this hook event.",
+    "skip_hook_handler": "Clients skip this hook handler.",
 }
 
 
@@ -63,7 +66,12 @@ def write_conformance(result: Mapping[str, Any]) -> None:
     components = result.get("components") or {}
     skills = len(components.get("skills") or [])
     servers = len(components.get("mcp_servers") or [])
-    print(f"  Agent Plugins {result.get('version')}: {skills} skills, {servers} MCP servers")
+    hooks = components.get("hooks")
+    hook_summary = ""
+    if isinstance(hooks, dict):
+        handlers = sum(hooks.values())
+        hook_summary = f", {handlers} hook handler{'s' if handlers != 1 else ''}"
+    print(f"  Agent Plugins {result.get('version')}: {skills} skills, {servers} MCP servers{hook_summary}")
     diagnostics = result.get("diagnostics") or []
     if diagnostics:
         print()

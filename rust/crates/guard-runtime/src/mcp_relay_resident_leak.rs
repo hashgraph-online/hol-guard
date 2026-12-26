@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use super::*;
 use crate::browser_leak::feed::Read;
+use crate::browser_leak::inside::{answers_inside, on_this_computer};
 use crate::browser_leak::relay::RESULT_SCHEMA;
 
 /// How long one answer, or the wait for it, may take.
@@ -39,16 +40,24 @@ impl ResidentRelayAuthority {
         read.value(response.get("result").unwrap_or(&Value::Null), 0);
         self.first_click
             .answered(tool, self.page.current(), &read.text, read.cut);
+        let started = self.page.started_package().is_some();
+        let page = self.page.current();
+        let inside = page.is_some_and(answers_inside);
+        let clean = started && self.clean.holds() && !inside;
+        // Text from the company's own network is the person's, whatever browser showed it.
+        let throwaway = started
+            && self.first_click.throwaway()
+            && (!inside || page.is_some_and(on_this_computer));
         let step = json!({"answer": {
             "server": facts.server_name,
             "tool": tool,
             "arguments": params.get("arguments").unwrap_or(&Value::Null),
-            "page": self.page.current(),
+            "page": page,
             "text": read.text,
             "cut": read.cut,
             "picture": read.picture,
-            "clean": self.clean.holds() && self.page.started_package().is_some(),
-            "throwaway": self.first_click.throwaway() && self.page.started_package().is_some(),
+            "clean": clean,
+            "throwaway": throwaway,
             "signed_in": self.first_click.signed_in(),
         }});
         let Some(payload) = leak_payload(&facts.guard_home, step) else {

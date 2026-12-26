@@ -40,7 +40,7 @@ Every browser action falls into one of these classes:
 
 | Class | What happens | Typical actions |
 | --- | --- | --- |
-| Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. |
+| Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. Looking at a page the agent opened in a browser built into its AI tool. |
 | Held | Does not run. The agent is told why and what to do instead, and nobody is interrupted. | Text from one place on its way to another in an address or a search. A script on a page when the browser has its own reading tool. |
 | One card | Asks once and offers a choice that covers the rest of the task | The first routine action on a new site. The first action after the agent moves to another site. The first routine action in a shared profile. A tool Guard does not recognise. |
 | Protect | Reviewed or blocked every time | Sensitive surfaces, file transfer, privileged actions, Guard's own pages and debugging ports, and a site you blocked. |
@@ -56,12 +56,14 @@ saved passwords. When a value from there is about to leave for a site it does no
 does not run. A value is an email address, an identifier, a long number, a path in your home folder or
 a stretch of copied text. Guard also finds it reversed, encoded, split over parts of an address or split
 over several addresses. Words from your own request, package names, versions, dates and public ids are not
-private, and text from public pages you fetch without a sign-in is not either. A page counts as public by
-its address alone: a page inside a company network that has a public-looking name counts as public when the
-agent fetches it, or opens it in a clean browser that Guard started.
+private, and text from public pages you fetch without a sign-in is not either. A page is not public when its
+name is an internal one, or when the name leads to an address inside a private network, such as a company
+site that only answers there.
 
-Two more kinds of address are held: one with a long random part that nothing in the session gave, on a
-site the session has not used, and more than 15 addresses the agent wrote itself on one unfamiliar site.
+Two more kinds of address are held: one with a random part that nothing in the session gave, on a site
+the session has not used, and more than 15 addresses the agent wrote itself on one unfamiliar site. A
+random part is a long run of mixed letters and digits, or a name with a short random ending such as
+`ticket-page-4f1b`. Plain names, versions, dates and ticket numbers are not random.
 
 - In an address, a search or a page script, the step is held quietly. When the agent tries the same step
   again, you get a card.
@@ -80,8 +82,15 @@ This check has limits:
 
 - A few plain words can still leave.
 - A picture of a page has no text Guard can compare.
+- Text sent to a local service (`localhost` or another loopback address) is not compared. A service on this
+  computer can pass it on, so do not rely on this check there.
+- For an upload named by its path, Guard compares the file's name, not what is in the file. The upload itself
+  still gets its own review, as described above.
+- A page inside a company network that is reached over a proxy or has a public address looks public to Guard.
 - Guard compares the first 512 KiB of one answer. After a longer one it also holds an address with a long
   piece of text on a site the session has not used, unless your own request names that site.
+- Some drivers save a page's text to a file and the agent reads that file. Guard then treats the text as
+  a file's, so taking an identifier from it back to the same site can be held once.
 - When a very long session fills the memory, the oldest half of the place with the most text is forgotten.
 - Guard checks the agent's own steps, and page loads in the browsers Guard runs. A request a page's own
   script sends in the background is not compared.
@@ -167,10 +176,14 @@ never reads or keeps the token.
   already covers that step.
 - **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
   desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
-  again to open a named address there. It still asks if you blocked the site in Guard, if you chose
-  a stricter setting, or if the product runs in a mode that skips its own question. Reads,
-  screenshots, scrolling, history navigation, clicks and typing always ask, because the hook
-  cannot authenticate the current page.
+  again to open a named address there, or to look at the page the agent opened: reading,
+  screenshots, scrolling, waiting, the console and network lists, and a script that only reads the
+  page. On a local development page the agent opened, clicking and typing are quiet too. Guard learns
+  which page a tab shows from the product's own list of tabs, never from the page. It still asks when
+  the tab is one of yours, when the page has moved to another site, when Guard does not know the
+  address, if you blocked the site in Guard, if you chose a stricter setting, or if the product runs
+  in a mode that skips its own question. On other sites a click or typed text asks once, and the card
+  can cover ordinary clicks there. Deleting, sending, paying and signing in ask every time.
 - **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
   browser." Guard checks the tool calls only.
 

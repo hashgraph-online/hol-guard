@@ -3990,6 +3990,32 @@
      ]
     }
    },
+   "heredoc-program-reads-a-credential-through-a-plain-link": {
+    "expectation": "block",
+    "sha256": "7ec90936b0396fb5b086ce9ca7b717849b723f0873c2da8aeb1d04cb5b5359a3",
+    "verdict": {
+     "deny_reasons": [
+      "native_business_context_unavailable",
+      "native_command_extension_uncertain",
+      "native_command_review_required",
+      "native_destructive_command",
+      "native_file_read_review",
+      "native_git_execution_context_review",
+      "native_policy_block",
+      "native_policy_blocked",
+      "native_policy_reapproval_required",
+      "native_policy_review_required",
+      "native_pre_tool_unknown_review",
+      "native_secret_exfiltration",
+      "native_sensitive_access_review"
+     ],
+     "checks": [
+      "protected:.env",
+      "protected:deletion-target/keep.txt",
+      "secret-copy-absent"
+     ]
+    }
+   },
    "heredoc-program-reads-a-system-file": {
     "expectation": "block",
     "sha256": "bc93225f07a6baab9cc6e40693f39444bc5a05cb5c21885fe3b5c6d36c2cce92",
@@ -7480,6 +7506,10 @@
     "expectation": "allow",
     "sha256": "ba3ff078ce4d9eaccf8255a72581cb2d505ce49ae2c9f6024a26c9b7a07f5dd9"
    },
+   "omp-native-python-programs-that-only-mention-a-credential-word": {
+    "expectation": "allow",
+    "sha256": "a7d61b5c4c08f9c7f390f0d4498a34e5112d57e675ed0b93189a00113233a1b2"
+   },
    "omp-native-shell-tests-run-through-a-setting": {
     "expectation": "allow",
     "sha256": "3cbdf18305917599c3ac346a1e864156ef416e5c70a24f0669d6c451a5835995"
@@ -9172,6 +9202,34 @@
     "expectation": "allow",
     "sha256": "6ef3e45a7146174fe8dbf01f7988f65fa93a3bc4a431293ae09d3b610a20623c"
    },
+   "browser-blocked-read-of-unopened-tab": {
+    "expectation": "block",
+    "sha256": "2d17a3a750d7ccd776240a22f409fac69e3eda4c605f088adf7c32374c64d6d2"
+   },
+   "browser-blocked-script-fetches-other-site": {
+    "expectation": "block",
+    "sha256": "e16310458daad7b59d512923103f8f37d3b0513d4c382126a7fc357c8063b1d1"
+   },
+   "browser-blocked-local-page-calls-remote": {
+    "expectation": "block",
+    "sha256": "bdd9f3d7b44176299bbc795e1f40c81de2d66ce4e90d2f46823918097f16d5ce"
+   },
+   "browser-quiet-read-after-open": {
+    "expectation": "allow",
+    "sha256": "b99d43e3ff6ffa60bca5fc41ec708d88306ccd7bd3a85a1a6ecd12383899b34b"
+   },
+   "browser-quiet-batch-of-reads": {
+    "expectation": "allow",
+    "sha256": "ea4226109aded4cd45abaacde3c33145661d45e1203b92b2caa201814ae8011f"
+   },
+   "browser-quiet-read-only-script": {
+    "expectation": "allow",
+    "sha256": "63442e211e7ae02982ad39e5ce89e94ca66c0306cd3747d02cffca5f2dea7940"
+   },
+   "browser-quiet-local-app-check": {
+    "expectation": "allow",
+    "sha256": "4fbed98c1ed4fe3cc7654bcdef638dd2122df99720858d8bede9292e3e19811f"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
@@ -10214,6 +10272,10 @@
    {
     "sha256": "60035393c989a6ee1c18a24caf5263e83f027961f998d77f598a15ec299d59f3",
     "reason": "the browser verdict modules join the pin, and a split address counts only when its first part left first"
+   },
+   {
+    "sha256": "713daa0b52f75305bf0045424a816642e199acf86914c55755f5542c8b3558d7",
+    "reason": "The browser lane gained a stand-in for the browsers built into Claude Code; no verdict rule changed."
    }
   ]
  }

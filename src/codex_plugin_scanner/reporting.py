@@ -56,6 +56,8 @@ def _finding_explanation(finding: Finding, *, surface: str) -> dict[str, object]
     guide = spec or PACKAGE_GUIDANCE.get(finding.rule_id) or ANALYZER_GUIDANCE.get(finding.rule_id)
     docs_url = get_rule_docs_url(finding.rule_id)
     confidence = "medium" if finding.source.startswith("cisco-") else "high"
+    if finding.review_gap is not None:
+        confidence = "low"
     location: dict[str, object] = {}
     if finding.file_path:
         location["filePath"] = finding.file_path
@@ -96,6 +98,8 @@ def _finding_payload(finding: Finding, *, surface: str, include_category: bool) 
     }
     if include_category:
         payload["category"] = finding.category
+    if finding.review_gap is not None:
+        payload["reviewGap"] = finding.review_gap.value
     return payload
 
 
@@ -484,23 +488,31 @@ def format_sarif(result: ScanResult) -> str:
     projection = project_sarif(result.findings)
     rows = _legacy_sarif_rows(result.findings) if projection is None else projection
     ordered, rule_ordinals = rows
+    rules_with_gaps = {finding.rule_id for finding in result.findings if finding.review_gap is not None}
     rules = []
     for ordinal, _, precision, _ in ordered:
         if ordinal not in rule_ordinals:
             continue
         finding = result.findings[ordinal]
-        confidence = ("high", "medium")[precision]
+        has_gap = finding.rule_id in rules_with_gaps
+        review_title = (
+            "Review credential handling"
+            if finding.rule_id == "CISCO-MCP-CREDENTIAL-HARVESTING"
+            else "Review child process arguments"
+        )
+        confidence = "low" if has_gap else ("high", "medium")[precision]
         docs_url = get_rule_docs_url(finding.rule_id)
-        help_lines = [finding.remediation or "Review and remediate this finding."]
+        generic_help = "See each result for the review reason and next step."
+        help_lines = [generic_help if has_gap else finding.remediation or "Review and remediate this finding."]
         explanation = _finding_explanation(finding, surface=result.scope)
         help_lines.extend((f"Safe example: {explanation['safeExample']}", f"Avoid: {explanation['dangerousExample']}"))
         help_lines.append(_RERUN_GUIDANCE)
         rules.append(
             {
                 "id": finding.rule_id,
-                "name": finding.title,
-                "shortDescription": {"text": finding.title},
-                "fullDescription": {"text": finding.description},
+                "name": finding.rule_id if has_gap else finding.title,
+                "shortDescription": {"text": review_title if has_gap else finding.title},
+                "fullDescription": {"text": generic_help if has_gap else finding.description},
                 "helpUri": docs_url,
                 "help": {"text": "\n\n".join(help_lines)},
                 "properties": {
@@ -515,13 +527,16 @@ def format_sarif(result: ScanResult) -> str:
     results = []
     for ordinal, level, precision, location_kind in ordered:
         finding = result.findings[ordinal]
-        confidence = ("high", "medium")[precision]
+        confidence = "low" if finding.review_gap is not None else ("high", "medium")[precision]
         docs_url = get_rule_docs_url(finding.rule_id)
+        summary = _finding_summary(finding)
+        if finding.review_gap is not None and finding.remediation:
+            summary = f"{summary} {finding.remediation}"
 
         result_entry: dict[str, object] = {
             "ruleId": finding.rule_id,
             "level": ("note", "warning", "error")[level],
-            "message": {"text": _finding_summary(finding)},
+            "message": {"text": summary},
             "properties": {
                 "severity": finding.severity.value,
                 "category": finding.category,
@@ -529,6 +544,7 @@ def format_sarif(result: ScanResult) -> str:
                 "surface": result.scope,
                 "docsUrl": docs_url,
                 "confidence": confidence,
+                **({"reviewGap": finding.review_gap.value} if finding.review_gap is not None else {}),
             },
         }
         if location_kind:

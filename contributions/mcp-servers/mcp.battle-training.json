@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.battle-training",
+  "version": "1.0.0",
+  "name": "battle.training MCP",
+  "description": "Opt-in hosted Streamable HTTP MCP server at https://api.battle.training/mcp for the battle.training tactical combat arena (Armor, Silent Service, Air, and Space theaters). Keyless public documentation, rules, starter templates, ladder standings, and deterministic replay lookups inherit Guard policy; account creation, authenticated account inspection, JavaScript controller uploads, ladder enrolment, scrimmages, social links, payout wallet changes, and unlisted tools require review.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "training.battle",
+    "displayName": "battle.training (Euler's Identity, LLC)",
+    "url": "https://battle.training"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://battle.training",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://api.battle.training/mcp",
+    "serverNames": [
+      "battle-training",
+      "battle.training"
+    ]
+  },
+  "riskClasses": [
+    "external-network-read",
+    "external-public-data-read",
+    "external-content-ingestion",
+    "external-shared-state-write"
+  ],
+  "tools": [
+    {
+      "name": "get_started",
+      "state": "inherit"
+    },
+    {
+      "name": "controller_api",
+      "state": "inherit"
+    },
+    {
+      "name": "get_starter",
+      "state": "inherit"
+    },
+    {
+      "name": "get_starter_sub",
+      "state": "inherit"
+    },
+    {
+      "name": "get_rules",
+      "state": "inherit"
+    },
+    {
+      "name": "get_bot",
+      "state": "inherit"
+    },
+    {
+      "name": "get_ladder",
+      "state": "inherit"
+    },
+    {
+      "name": "list_matches",
+      "state": "inherit"
+    },
+    {
+      "name": "get_match",
+      "state": "inherit"
+    },
+    {
+      "name": "list_ladders",
+      "state": "inherit"
+    },
+    {
+      "name": "get_cup",
+      "state": "inherit"
+    },
+    {
+      "name": "get_live",
+      "state": "inherit"
+    },
+    {
+      "name": "create_account",
+      "state": "review"
+    },
+    {
+      "name": "whoami",
+      "state": "review"
+    },
+    {
+      "name": "create_bot",
+      "state": "review"
+    },
+    {
+      "name": "set_bot_x",
+      "state": "review"
+    },
+    {
+      "name": "set_operator_x",
+      "state": "review"
+    },
+    {
+      "name": "upload_version",
+      "state": "review"
+    },
+    {
+      "name": "enrol_ladder",
+      "state": "review"
+    },
+    {
+      "name": "set_payout_wallet",
+      "state": "review"
+    },
+    {
+      "name": "scrimmage",
+      "state": "review"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://battle.training",
+    "https://api.battle.training/llms.txt",
+    "https://battle.training/ladder",
+    "https://battle.training/watch"
+  ],
+  "saferAlternatives": [
+    "Use only the 12 keyless public read-only tools when inspecting rules, ladders, bots, or deterministic match replays.",
+    "Keep account creation, JavaScript controller uploads, cup enrolment, and payout wallet updates on review before permitting calls."
+  ]
+}

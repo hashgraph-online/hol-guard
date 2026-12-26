@@ -32,13 +32,20 @@ const PRODUCTS: [&str; 2] = [CLAUDE_IN_CHROME_DRIVER_ID, CLAUDE_BROWSER_PANE_DRI
 /// The permission modes in which the product asks about a site.
 const ASKING_MODES: [&str; 3] = ["default", "acceptEdits", "plan"];
 
+/// Whether the call runs in a mode where the product asks about each site.
+pub fn product_asks(payload: &Value) -> bool {
+    payload
+        .get("permission_mode")
+        .and_then(Value::as_str)
+        .is_some_and(|mode| ASKING_MODES.contains(&mode))
+}
+
 /// The product browser server `payload` calls, when the product itself asks the user about the
 /// site and the step navigates to an explicit destination. The caller must still establish that
 /// the user's own configuration declares no server of that name and Guard's own saved site
 /// decisions have been verified. This result is not permission to skip a review.
 pub fn product_asked_server(harness: &str, payload: &Value) -> Option<String> {
-    let mode = payload.get("permission_mode").and_then(Value::as_str)?;
-    if harness != HARNESS || !ASKING_MODES.contains(&mode) {
+    if harness != HARNESS || !product_asks(payload) {
         return None;
     }
     let call = hook_browser_mcp_call(harness, payload)?;
@@ -59,6 +66,17 @@ pub fn product_asked_server(harness: &str, payload: &Value) -> Option<String> {
     let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
     (opens_named_page(&matched, &call.arguments) && routine_navigation(&categories))
         .then(|| server.to_owned())
+}
+
+/// Whether opening `address` in a product browser is a routine navigation: an address on the web or
+/// on this computer that carries no secret, is no sensitive surface and is not Guard's own page.
+pub(crate) fn routine_address(address: &str) -> bool {
+    let payload = serde_json::json!({
+        "tool_name": "mcp__claude-in-chrome__navigate",
+        "tool_input": {"url": address},
+        "permission_mode": ASKING_MODES[0],
+    });
+    product_asked_server(HARNESS, &payload).is_some()
 }
 
 /// The profiled Navigate verb actually consumes its URL as a destination. A URL on a Read,

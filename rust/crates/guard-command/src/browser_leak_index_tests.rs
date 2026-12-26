@@ -71,6 +71,24 @@ fn the_index_stays_small_and_says_when_it_forgot() {
 }
 
 #[test]
+fn a_repeated_request_does_not_push_an_older_one_out() {
+    let mut index = PrivateTextIndex::default();
+    index.feed(&LeakPlace::File, "dana.reyes@mail.example");
+    index.release("write to dana.reyes@mail.example");
+    let long: String = (0..CAPACITY / 40)
+        .map(|number| format!("k{number:06}x{number:06} "))
+        .collect();
+    let before = index.released.len();
+    index.release(&long);
+    let grown = index.released.len();
+    // The case only shows something when the second copy would not fit next to the first.
+    assert!(grown > before && 2 * grown > CAPACITY / 2, "{grown}");
+    index.release(&long);
+    assert_eq!(index.released.len(), grown);
+    assert_eq!(index.find("dana.reyes@mail.example", |_| false), None);
+}
+
+#[test]
 fn two_sessions_share_no_fingerprint_and_debug_shows_no_text() {
     let (one, two) = (PrivateTextIndex::default(), PrivateTextIndex::default());
     assert_ne!(one.fingerprint(PROSE), two.fingerprint(PROSE));

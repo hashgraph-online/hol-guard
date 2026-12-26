@@ -48,6 +48,11 @@ pub enum LeakPlace {
 }
 
 impl LeakPlace {
+    /// Whether the place is known. A page Guard could not name holds a phrase in place of a site.
+    pub(crate) fn is_named(&self) -> bool {
+        !matches!(self, Self::Site(site) if site.contains(' '))
+    }
+
     /// The place in plain words. It names a site and never the text.
     pub fn phrase(&self) -> String {
         match self {
@@ -151,9 +156,10 @@ impl PrivateTextIndex {
 
     /// Adds what an address a command or a file named carries. An identifier in it belongs to the
     /// address's own site; a person's text in it still came from `place`. An agent can have a
-    /// command print any address, so there an identifier already read elsewhere stays where it was.
+    /// command, a file or a local page show any address, so an identifier already read elsewhere
+    /// stays where it was.
     pub(crate) fn feed_address(&mut self, place: &LeakPlace, site: &str, text: &str) {
-        let printed = *place == LeakPlace::Command;
+        let printed = matches!(place, LeakPlace::Command | LeakPlace::File);
         let (own, place) = (
             self.place(&LeakPlace::Site(site.to_owned())),
             self.place(place),
@@ -208,7 +214,8 @@ impl PrivateTextIndex {
             }
         }
         // Older requests make room. The one the agent works on now always stays.
-        if self.released.len() + marks.len() > CAPACITY / 2 {
+        let new = marks.difference(&self.released).count();
+        if self.released.len() + new > CAPACITY / 2 {
             self.released.clear();
         }
         self.released.extend(marks);

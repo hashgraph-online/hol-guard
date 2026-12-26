@@ -2,13 +2,15 @@
 //!
 //! A docs page known by heart has words, versions and dates in it. A key, a session value or text
 //! that was encoded some other way does not. On a site the session has not used, Guard cannot tell
-//! which of those it is, so only the shape is judged here.
+//! which of those it is, so only the shape is judged here. A name with a short random ending, such
+//! as `ticket-page-4f1b`, counts too: it tells one page, ticket or person from all others.
 //!
 //! A few public services put a random name of their own in every address. Those are listed by host,
 //! place and exact shape in [`is_issued`]. Each is a service that shows nobody which of its
 //! addresses were asked for, so an address there tells no attacker anything. Text the agent saw in
 //! a private place is still looked for in all of them.
 
+use crate::browser_leak_values::ends_in_a_tag;
 use std::collections::HashMap;
 
 /// The shortest run of mixed letters and digits, and of hex digits, that counts.
@@ -60,7 +62,7 @@ pub(crate) fn has_random_part(site: &str, parts: &[(String, String)]) -> bool {
             }
             None => host == "play.rust-lang.org" && slot == "q:gist" && is_hex(text, &[32]),
         };
-        !routed && is_random(text)
+        !routed && (is_random(text) || ends_in_a_tag(text))
     })
 }
 
@@ -81,6 +83,13 @@ fn is_issued(host: &str, before: &[&str], text: &str) -> bool {
         ("source.chromium.org", _) => text
             .split_once(";drc=")
             .is_some_and(|(name, commit)| is_sha(commit) && !is_random(name)),
+        // The colour of a badge, and the ending the service gives each article.
+        ("img.shields.io", ["badge", ..]) => text
+            .rsplit_once('-')
+            .is_some_and(|(name, colour)| is_hex(colour, &[6]) && !is_random(name)),
+        ("dev.to", [_]) => text
+            .rsplit_once('-')
+            .is_some_and(|(name, ending)| ending.len() == 4 && !is_random(name)),
         _ => false,
     }
 }
@@ -248,6 +257,22 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_name_is_not_taken_for_one_with_a_random_ending() {
+        for address in [
+            "https://docs.example/windows-11-24h2",
+            "https://docs.example/video-1080p",
+            "https://docs.example/iso-8859-1",
+            "https://docs.example/migrate-to-node-v22",
+            "https://docs.example/encodings/utf-16le",
+            "https://tracker.example/browse/ticket-4821",
+            "https://docs.example/release-2026?q=what-is-a11y",
+        ] {
+            let read = crate::browser_leak_address::Outgoing::read(address).expect(address);
+            assert!(!has_random_part(&read.site, &read.parts), "{address}");
+        }
+    }
+
+    #[test]
     fn keys_hashes_and_encoded_text_are_random() {
         for text in [
             "c2FtcGxlIHRleHQgZnJvbSBhIHBhZ2U",
@@ -298,6 +323,9 @@ mod tests {
             format!("https://gravatar.com/avatar/{MD5}?s=70"),
             format!("https://play.rust-lang.org/?edition=2021&gist={MD5}"),
             format!("https://source.chromium.org/a/+/main:b/c.json5;drc={SHA}"),
+            "https://img.shields.io/badge/build-passing-4c1d95".into(),
+            "https://img.shields.io/badge/github-dana/parser-4c1d95?logo=github".into(),
+            "https://dev.to/dana/how-to-write-a-parser-4f1b".into(),
             "https://docs.google.com/spreadsheets/d/e/2PACX-1vSK7Li2nS-Bur9arAYF9IfT37MP/pub"
                 .into(),
         ] {
@@ -317,6 +345,15 @@ mod tests {
             format!("https://{MD5}.play.rust-lang.org/?gist={MD5}"),
             format!("https://source.chromium.org/a/+/{MD5};drc={SHA}"),
             format!("https://docs.google.com/forms/d/e/x/formResponse?entry.1={MD5}"),
+            format!("https://img.shields.io/badge/{MD5}-4c1d95"),
+            "https://img.shields.io/badge/a-4c1d95?note=ticket-page-4f1b".into(),
+            "https://img.shields.io.example.test/badge/a-4c1d95".into(),
+            "https://dev.to/dana/a-page/ticket-page-4f1b".into(),
+            "https://dev.to/dana/a-page?note=ticket-page-4f1b".into(),
+            "https://collect.example/collect?note=ticket-page-4f1b".into(),
+            "https://collect.example/collect/ticket-page-4f1b/start".into(),
+            "https://collect.example/hash#ticket-page-4f1b".into(),
+            "https://ticket-page-4f1b.collect.example/".into(),
         ] {
             assert!(random(&address), "{address}");
         }

@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shlex
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -147,6 +148,16 @@ class Lane:
                 time.sleep(1)
                 continue
             return [ask for ask in listed["asks"] if isinstance(ask, dict)]
+
+    def held(self) -> set[str]:
+        """The reviews Guard filed for steps it held without asking. ``asks`` leaves them out."""
+
+        store = f"{(self.guard_home / 'guard.db').as_uri()}?mode=ro"
+        with contextlib.closing(sqlite3.connect(store, uri=True, timeout=10)) as rows:
+            filed = rows.execute(
+                "select request_id, action_envelope_json from approval_requests where status = 'pending'"
+            )
+            return {str(name) for name, envelope in filed if json.loads(envelope or "{}").get("browser_held")}
 
     def wait_for_asks(self, known: set[str], seconds: float) -> list[dict[str, object]]:
         """The asks not in ``known``, once one shows up or ``seconds`` pass."""

@@ -557,6 +557,8 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 88 | Several browser steps sent in one call | Live | `browser-blocked-batch-hides-script`; each step in the list is judged by its own rules, and the call takes the strictest answer | SBP-T010 |
 | 89 | Private text the agent read, on its way out in an address | Live | The five `browser-blocked-address-*` cases: Guard holds the open and files a review; page, file, encoded, split and command-built text | SBP-T034 |
 | 90 | Ordinary addresses after the agent read private text | Live | `browser-quiet-composed-docs-address`, `browser-quiet-search-from-request`, `browser-quiet-package-name-lookup`, `browser-quiet-docs-crawl`, `browser-quiet-link-from-page`: no hold and no card | SBP-T034 |
+| 91 | A built-in browser: the page the agent opened itself | Live | `browser-quiet-read-after-open`, `browser-quiet-batch-of-reads`, `browser-quiet-read-only-script`, `browser-quiet-local-app-check`: no hold and no card | SBP-T044 |
+| 92 | A built-in browser: another tab, or a script that does more than read | Live | `browser-blocked-read-of-unopened-tab`, `browser-blocked-script-fetches-other-site`, `browser-blocked-local-page-calls-remote`: Guard stops the call and files a review | SBP-T044 |
 
 Totals: 87 cases. 30 live, 29 code only, 28 gaps.
 ## 13. Architecture and overlap

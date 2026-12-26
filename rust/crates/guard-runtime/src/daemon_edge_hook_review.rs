@@ -471,6 +471,9 @@ impl Hook<'_> {
             Err(()) => return fail(REFERENCE_REASON, REFERENCE_CODE),
         };
 
+        // Before a slot is taken, so a waiting result holds no capacity.
+        library::wait_for_evidence(self.config, &event, remaining());
+
         let client = client_key(&payload, workspace.as_deref());
         let admitted = scheduler
             .reserve_bytes(bytes, expires)

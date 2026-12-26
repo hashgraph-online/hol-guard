@@ -418,3 +418,22 @@ fn state_cannot_redirect_startup_to_another_home() {
     std::os::unix::fs::symlink(&other_state, home.path().join("native-runtime")).unwrap();
     assert!(state_directory(home.path(), Instant::now() + WRITER_TIMEOUT).is_none());
 }
+
+#[test]
+fn a_submission_waits_for_an_early_start_to_leave_the_state_directory() {
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join("native-runtime")).unwrap();
+    let starting = STATE_ACCESS.write().unwrap_or_else(PoisonError::into_inner);
+    let lease = StateAccessLease::acquire(home.path(), &INSPECTING_HOMES).unwrap();
+    std::thread::scope(|scope| {
+        let (sender, receiver) = mpsc::channel();
+        let path = home.path();
+        scope.spawn(move || sender.send(submission_state(path).1));
+        let early = receiver.recv_timeout(Duration::from_millis(50));
+        drop(lease);
+        drop(starting);
+        assert!(early.is_err(), "the submission gave up instead of waiting");
+        let state = receiver.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(state.is_some());
+    });
+}

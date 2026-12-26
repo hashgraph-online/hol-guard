@@ -1174,3 +1174,164 @@ def test_mdpublish_list_inherits_and_publish_requires_review_after_local_enable(
         assert decision[:2] == ("review", "catalog-mcp-extension")
     for artifact in (list_items, publish_item, sync_content):
         assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+
+
+def test_dockside_contribution_covers_the_pinned_release() -> None:
+    """Keep the Dockside catalog entry external, opt-in and bound to the reviewed npm release."""
+    manifest = _FILESYSTEM.with_name("mcp.dockside.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.dockside"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "package-launcher",
+        "command": "npx",
+        "package": "dockside-mcp@0.5.0",
+    }
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    # 56 shipped inventory tools, the bridge status tool, 12 documented hidden
+    # tools and the unknown-tool fallback.
+    assert len(declared) == len(payload["tools"]) == 70
+    assert {name for name, state in declared.items() if state == "inherit"} == {
+        "dockside_status",
+        "rn_more_tools",
+    }
+    assert set(declared.values()) == {"inherit", "review"}
+    for tool in (
+        "rn_screen",
+        "rn_screenshot",
+        "rn_logs",
+        "rn_network_request_details",
+        "rn_device_clipboard",
+        "rn_type_text",
+        "rn_storage",
+        "rn_sqlite",
+        "rn_evaluate_js",
+        "rn_app_command",
+        "rn_app_files",
+        "rn_clear_app_data",
+        "rn_network_resend",
+        "rn_sequence",
+        "rn_flow_record",
+        "rn_flow_run",
+        "other",
+    ):
+        assert declared[tool] == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_dockside_defaults_are_inert_until_local_enablement() -> None:
+    """Review sensitive operations only once the local admin enables the external entry."""
+    catalog_id = "command.mcp-dockside"
+    disabled = _AuthorityStore()
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    for package in ("dockside-mcp@0.5.0", "dockside-mcp"):
+        identity = build_mcp_server_identity(
+            config_path=".mcp.json",
+            command="npx",
+            args=("-y", package),
+            transport="stdio",
+        )
+        for name in ("dockside_status", "rn_type_text", "rn_storage", "rn_sequence", "unlisted_future_tool"):
+            artifact = build_tool_call_artifact(
+                harness="codex",
+                server_name="dockside",
+                tool_name=name,
+                source_scope="project",
+                config_path=".mcp.json",
+                transport="stdio",
+                server_identity=identity,
+            )
+            assert apply_contributed_mcp_decision(disabled, artifact, "allow") is None
+            assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+            assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+            decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+            if name == "dockside_status":
+                assert decision is None
+                assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
+            else:
+                assert decision is not None
+                assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
+def test_dockside_device_local_grant_takes_precedence(tmp_path: Path) -> None:
+    """A local block remains authoritative instead of falling back to the catalog review."""
+    from codex_plugin_scanner.guard.config import GuardConfig
+    from codex_plugin_scanner.guard.local_cli_trust import utc_now
+    from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
+    from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
+    from codex_plugin_scanner.guard.store import GuardStore
+    from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_hash, evaluate_tool_call
+
+    from .mcp_policy_catalog_fixture import admit_mcp_layers
+
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="npx",
+        args=("-y", "dockside-mcp@0.5.0"),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="dockside",
+        tool_name="rn_type_text",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    store = GuardStore(tmp_path / "guard-home")
+    layers = (_layer(ControlLayerKind.LOCAL_ADMIN, "command.mcp-dockside", ControlState.ENABLED),)
+    admit_mcp_layers(store, layers)
+    config = GuardConfig(guard_home=store.guard_home, workspace=tmp_path)
+    arguments = {"text": "synthetic input"}
+
+    def decide():
+        return evaluate_tool_call(
+            store=store,
+            config=config,
+            artifact=artifact,
+            artifact_hash=build_tool_call_hash(artifact, arguments, workspace=tmp_path, config=config),
+            arguments=arguments,
+            claim_saved_approval=False,
+        )
+
+    initial = decide()
+    assert initial.action == "review"
+    assert initial.source == "catalog-mcp-extension"
+    cli_identity = UnlistedCliIdentity(
+        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+        name=identity.package_name or "dockside-mcp",
+        kind="executable",
+        identity_hash=identity.identity_hash,
+        example_label="npx -y dockside-mcp@0.5.0",
+    )
+    store.record_local_cli_observation(
+        cli_identity,
+        seen_at=utc_now(),
+        surface="mcp",
+        server_identity_hash=identity.identity_hash,
+        server_command=identity.command,
+        server_args_hash=identity.args_hash,
+        help_status="ok",
+    )
+    store.replace_local_cli_commands(
+        cli_identity.cli_id,
+        (
+            LocalCliCommand(
+                command_id="rn_type_text", name="rn_type_text", usage="rn_type_text", description="Type text"
+            ),
+        ),
+    )
+    store.upsert_local_cli_grant(
+        identity=cli_identity,
+        state="allowed",
+        expected_revision=0,
+        updated_at=utc_now(),
+        command_states={"rn_type_text": "block"},
+    )
+    blocked = decide()
+    assert blocked.action == "block"
+    assert blocked.source == "local-mcp-extension"

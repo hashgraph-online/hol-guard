@@ -19,6 +19,8 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use guard_command::browser_leak_check::{LeakSession, ADVICE};
 use guard_command::browser_leak_pages::Pages;
 use guard_command::browser_leak_step::Leak;
+use guard_command::browser_opened_tabs::OpenedTabs;
+use guard_command::browser_product_step::ProductCall;
 use guard_contracts::PreToolResultV1;
 use serde_json::{Map, Value};
 
@@ -28,6 +30,8 @@ pub(crate) mod clean;
 pub(crate) mod feed;
 #[path = "browser_leak_hook.rs"]
 pub(crate) mod hook;
+#[path = "browser_leak_inside.rs"]
+pub(crate) mod inside;
 #[path = "browser_leak_relay.rs"]
 pub(crate) mod relay;
 #[path = "browser_leak_route.rs"]
@@ -91,6 +95,8 @@ pub(crate) struct Session {
     key: String,
     pub(crate) leaks: LeakSession,
     pub(crate) pages: Pages,
+    /// The tabs in which the agent opened a page, by the product browser's server.
+    tabs: HashMap<String, OpenedTabs>,
     /// Held calls and what they were held for, oldest first. One call can be judged several times.
     held: VecDeque<(String, String)>,
     /// What the hook found in its last stopped calls, and its answer to each without the leaks.
@@ -111,6 +117,7 @@ impl Session {
             key: key.to_owned(),
             leaks: LeakSession::resumed(),
             pages: Pages::default(),
+            tabs: HashMap::new(),
             held: VecDeque::new(),
             stopped: VecDeque::new(),
             steering: None,
@@ -118,6 +125,11 @@ impl Session {
             launched: HashMap::new(),
             clean: Default::default(),
         }
+    }
+
+    /// The tabs of the browser `call` goes to.
+    pub(crate) fn tabs_of(&mut self, call: &ProductCall) -> &mut OpenedTabs {
+        self.tabs.entry(call.server.to_lowercase()).or_default()
     }
 
     /// What to say to `leaks`, found in the call `call`, or in a call not remembered yet. A hold

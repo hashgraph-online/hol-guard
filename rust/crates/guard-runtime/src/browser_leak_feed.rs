@@ -4,6 +4,7 @@
 //! | ---------------------------------------- | ------------------------------------------ |
 //! | the person's request                     | given by the person, never private         |
 //! | a web fetch or a web search              | public, and its addresses count as given   |
+//! | a web fetch inside a private network     | private to that site                       |
 //! | a page in a browser                      | private to that page's site                |
 //! | a public page in a clean browser         | public, as a web fetch is                  |
 //! | cookies and storage                      | private to that page's site, value by value |
@@ -17,10 +18,12 @@
 use guard_command::browser_leak_address::{is_local, is_public_page, site_of};
 use guard_command::browser_leak_index::LeakPlace;
 use guard_command::browser_leak_step::{plain, stored_values};
+use guard_command::browser_product_step::ProductCall;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{json, Value};
 
 use super::hook::{call_name, session_key, Call};
+use super::inside::{answers_inside, on_this_computer};
 use super::{with_session, Session};
 
 /// Most text one answer adds, and how deep it is read.
@@ -87,11 +90,34 @@ pub(crate) fn note(
                 .and_then(Value::as_str)
                 .filter(|_| payload.get("result_json") == answer)
                 .and_then(|text| serde_json::from_str::<Value>(text).ok());
-            with_session(&key, |session| {
+            // Looks a name up, so not while the sessions are locked.
+            let inside = Call::read(harness, payload)
+                .filter(|call| call.web)
+                .and_then(|call| {
+                    call.opened()
+                        .find(|page| answers_inside(page))
+                        .map(str::to_owned)
+                });
+            let moved = with_session(&key, |session| {
                 // A saved approval let the call run, so it was no hold.
                 session.unhold(&call_name(payload));
-                read_answer(session, harness, payload, parsed.as_ref().or(answer));
+                let moved = ProductCall::read(harness, payload).and_then(|product| {
+                    let shown = parsed.as_ref().or(answer).unwrap_or(&Value::Null);
+                    session.tabs_of(&product).answered(&product, shown)
+                });
+                read_answer(
+                    session,
+                    harness,
+                    payload,
+                    parsed.as_ref().or(answer),
+                    inside,
+                );
+                moved
             });
+            // The step ran on another site than the one Guard judged, so the activity names it.
+            if let Some(address) = moved {
+                crate::browser_live::hook::moved(envelope, harness, &address);
+            }
         }
         "PreToolUse" if cursor_launch(harness, &envelope.raw_payload).is_some() => {
             if let Some((tool, command)) = cursor_launch(harness, &envelope.raw_payload) {
@@ -121,17 +147,31 @@ pub(crate) fn note(
     }
 }
 
-fn read_answer(session: &mut Session, harness: &str, payload: &Value, answer: Option<&Value>) {
+/// `inside` is the address of a web fetch that a private network answered.
+fn read_answer(
+    session: &mut Session,
+    harness: &str,
+    payload: &Value,
+    answer: Option<&Value>,
+    inside: Option<String>,
+) {
     let answer = answer.unwrap_or(&Value::Null);
     let mut read = Read::default();
     read.value(answer, 0);
     if let Some(call) = Call::read(harness, payload).or_else(|| answered(session, harness, payload))
     {
         // The hook does not know how the browser was started, so it never calls it clean.
-        let page = answered_page(answer);
+        let page = if call.web {
+            inside
+        } else {
+            answered_page(answer)
+        };
         page_answer(session, &call, page.as_deref(), &read, false);
         // Only the relay knows that a browser is thrown away afterwards.
-        if !call.web && (call.stored || !session.clean.is_relayed(call.server.as_deref())) {
+        let network = call.web && page.as_deref().is_some_and(|page| !on_this_computer(page));
+        let browser =
+            !call.web && (call.stored || !session.clean.is_relayed(call.server.as_deref()));
+        if network || browser {
             session.clean.end();
         }
         return;
@@ -192,7 +232,8 @@ fn tool_name(payload: &Value) -> String {
 }
 
 /// Reads the answer of a browser or web call, which left the browser on `page`. A `clean` browser
-/// has nothing of the person's in it, so a public page it shows is not private.
+/// has nothing of the person's in it, so a public page it shows is not private. A web fetch has a
+/// `page` only when a private network answered it.
 pub(super) fn page_answer(
     session: &mut Session,
     call: &Call,
@@ -204,7 +245,10 @@ pub(super) fn page_answer(
     // The step ran, after an approval if Guard had held it.
     call.note(session);
     if call.web {
-        session.leaks.note_public(&read.text);
+        match page {
+            Some(page) => read.note_private(session, &place_of(page)),
+            None => session.leaks.note_public(&read.text),
+        }
         return;
     }
     let tab = call.tab.as_str();
@@ -215,12 +259,8 @@ pub(super) fn page_answer(
         session.leaks.note_public(&read.text);
         return;
     }
-    // A page this computer serves is a local file, not a site.
-    let place = match session.pages.get(tab).filter(|_| !mixed) {
-        Some(page) if is_local(page) => LeakPlace::File,
-        Some(page) => site_of(page).map_or_else(unnamed_page, LeakPlace::Site),
-        None => unnamed_page(),
-    };
+    let page = session.pages.get(tab).filter(|_| !mixed);
+    let place = page.map_or_else(unnamed_page, place_of);
     read.note_private(session, &place);
     if call.stored {
         // A cookie or a storage entry is private whole, however little it looks like an id.
@@ -231,6 +271,14 @@ pub(super) fn page_answer(
     if read.picture {
         session.leaks.note_private_view();
     }
+}
+
+/// A page this computer serves is a local file, not a site.
+fn place_of(page: &str) -> LeakPlace {
+    if is_local(page) {
+        return LeakPlace::File;
+    }
+    site_of(page).map_or_else(unnamed_page, LeakPlace::Site)
 }
 
 fn unnamed_page() -> LeakPlace {

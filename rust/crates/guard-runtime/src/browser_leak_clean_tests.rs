@@ -59,3 +59,27 @@ fn a_file_with_secrets_ends_it_and_an_ordinary_one_does_not() {
     assert!(!read(json!({"file_path": "/work/shop/README.md"})));
     assert!(!read(json!({"command": "cargo test --lib"})));
 }
+
+#[test]
+fn a_fetched_page_of_the_network_ends_it_and_other_pages_do_not() {
+    for (number, page, holds) in [
+        (0, "https://docs.example.com/plan", true),
+        (1, "http://localhost:5173/items", true),
+        (2, "https://wiki.example-company.com/plan", false),
+    ] {
+        let id = format!("clean-fetch-{number}");
+        started("claude-code", &id);
+        crate::browser_leak::feed::sources_tests::told(
+            "claude-code",
+            "PostToolUse",
+            &id,
+            json!({
+                "tool_name": "WebFetch", "tool_input": { "url": page, "prompt": "read" },
+                "tool_response": { "result": "The plan for the spring" },
+            }),
+        );
+        let key = hook::session_key("claude-code", &json!({ "session_id": id })).unwrap();
+        let still = with_session(&key, |session| session.clean.holds_on("other.test"));
+        assert_eq!(still, holds, "{page}");
+    }
+}
