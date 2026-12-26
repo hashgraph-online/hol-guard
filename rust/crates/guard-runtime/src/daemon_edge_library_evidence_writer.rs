@@ -296,10 +296,10 @@ fn owner_before_deadline<T>(
     (now() < deadline).then(request)
 }
 
-/// Waits for an early start to leave the state directory; that is bounded too.
+/// Waits for an early start to leave the state directory, on the same deadline.
 fn submission_state(home: &Path) -> (Instant, Option<PathBuf>) {
-    let _shared = STATE_ACCESS.read().unwrap_or_else(PoisonError::into_inner);
     let deadline = Instant::now() + WRITER_TIMEOUT;
+    let _shared = STATE_ACCESS.read().unwrap_or_else(PoisonError::into_inner);
     (deadline, state_directory(home, deadline))
 }
 
