@@ -90,7 +90,8 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/src" "$CANDIDATE_SHA"
           bash scripts/ci/build_installed_wheel_at_sha.sh "$RUNNER_TEMP/src" "$CANDIDATE_SHA"
           # The hosted interpreter is world-writable, and Guard refuses to install a hook for one.
-          chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
+          # On macOS it belongs to the system.
+          sudo chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
           python3 scripts/browser_live_session.py --hosts | sudo tee -a /etc/hosts > /dev/null
           python3 scripts/check_browser_hijack.py --hosts | sudo tee -a /etc/hosts > /dev/null
       - name: Install Claude Code
