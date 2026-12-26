@@ -12,6 +12,7 @@ use super::launcher_sets::{
     is_code_launcher, is_direct_reusable, rg_runs_preprocessor, uses_file_backed_program,
 };
 use super::reuse_shape::{self, Reuse};
+use crate::codex_hook_file_identity_op::{open_regular, sha256_file};
 use crate::mcp_proxy_shlex::split_with;
 
 const RECEIPT_SCHEMA: &str = "guard-native-hook-decision-receipt.v1";
@@ -48,6 +49,11 @@ pub(super) fn payload_reuse(command: &str, cwd: Option<&Path>) -> Option<Reuse> 
         return None;
     }
     let tokens = split_with(command, SHELL_PUNCTUATION, "#")?;
+    if reuse_shape::is_simple(&tokens) {
+        if let Some(digest) = explicit_program(tokens.first()?, cwd) {
+            return Some(Reuse::Launcher(digest));
+        }
+    }
     if reuse_shape::is_simple(&tokens) && legacy_command_bound(&tokens) {
         return Some(Reuse::Argv);
     }
@@ -56,6 +62,31 @@ pub(super) fn payload_reuse(command: &str, cwd: Option<&Path>) -> Option<Reuse> 
         return None;
     }
     reuse_shape::shaped(&tokens, cwd)
+}
+
+/// A direct path can keep the same spelling while the program changes.
+/// Bind its resolved location and bytes to Allow once, leaving PATH lookup
+/// and commands with their own launcher proofs to the existing resolvers.
+fn explicit_program(word: &str, cwd: Option<&Path>) -> Option<String> {
+    let path = Path::new(word);
+    let absolute = if path.is_absolute() {
+        path.to_owned()
+    } else if path.components().count() > 1 {
+        cwd.filter(|dir| dir.is_absolute())?.join(path)
+    } else {
+        return None;
+    };
+    let resolved = absolute.canonicalize().ok()?;
+    let metadata = resolved.metadata().ok()?;
+    if !metadata.is_file() || metadata.len() > 128 * 1024 * 1024 {
+        return None;
+    }
+    let (facts, file) = open_regular(&resolved)?;
+    if facts.size != metadata.len() || facts.mode & 0o111 == 0 {
+        return None;
+    }
+    let digest = sha256_file(file, facts.size)?;
+    Some(format!("direct\0{}\0{digest}", resolved.to_str()?))
 }
 
 fn legacy_command_bound(tokens: &[String]) -> bool {
