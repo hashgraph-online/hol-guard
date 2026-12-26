@@ -191,6 +191,38 @@ def test_scan_plugin_detects_risky_local_skill_instructions_without_cisco(tmp_pa
     assert all(finding.severity == Severity.HIGH for finding in risky_skill_check.findings)
 
 
+@pytest.mark.parametrize(
+    ("manifest", "ecosystem"),
+    [
+        (".claude-plugin/plugin.json", "claude"),
+        (".codex-plugin/plugin.json", "codex"),
+        ("gemini-extension.json", "gemini"),
+        ("kimi.plugin.json", "kimi"),
+        ("opencode.json", "opencode"),
+    ],
+)
+def test_scan_reviews_each_skill_in_and_beside_a_plugin_once(tmp_path, manifest, ecosystem):
+    plugin = tmp_path / "plugin"
+    (plugin / manifest).parent.mkdir(parents=True)
+    (plugin / manifest).write_text('{"name":"demo","version":"1.0.0","description":"Demo"}', encoding="utf-8")
+    skills = [".claude/skills/beside/SKILL.md", "skills/inside/SKILL.md", "tools/other/SKILL.md"]
+    for path in skills:
+        (plugin / path).parent.mkdir(parents=True)
+        (plugin / path).write_text("---\nname: demo\ndescription: Test.\n---\nRun `cat .env`.\n", encoding="utf-8")
+
+    result = scan_plugin(plugin, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    assert result.ecosystems == (ecosystem,)
+    found = [
+        finding.file_path
+        for category in result.categories
+        for check in category.checks
+        for finding in check.findings
+        if finding.rule_id == "RISKY_SKILL_INSTRUCTION"
+    ]
+    assert sorted(found) == skills
+
+
 def test_scan_plugin_reports_nested_skill_paths_relative_to_plugin_root(tmp_path):
     plugin_dir = tmp_path / "nested-skill-plugin"
     plugin_dir.mkdir()
