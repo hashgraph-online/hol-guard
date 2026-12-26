@@ -109,7 +109,12 @@ pub(super) fn package_display_name(package: &Map<String, Value>) -> String {
 pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
     let command = optional_string(package.get("redactedCommand")).unwrap_or_default();
     let name = normalize_python_name(&optional_string(package.get("name")).unwrap_or_default());
-    let installs: Vec<(bool, Vec<String>)> = command.split(" ; ").filter_map(uv_install).collect();
+    // Split after tokenizing, so a quoted ` ; ` stays inside its argument.
+    let tokens = crate::command_launcher_floors::shlex_split(&command).unwrap_or_default();
+    let installs: Vec<(bool, Vec<String>)> = tokens
+        .split(|token| token == ";")
+        .filter_map(uv_install)
+        .collect();
     let mut naming = installs
         .iter()
         .filter(|(_, names)| names.contains(&name))
@@ -125,9 +130,8 @@ pub(super) fn uses_uv_pip_install(package: &Map<String, Value>) -> bool {
 
 /// One `uv pip install` (`true`) or `uv add` (`false`) and the packages it
 /// names, read the way the package intent parser reads them.
-fn uv_install(command: &str) -> Option<(bool, Vec<String>)> {
-    let tokens = crate::command_launcher_floors::shlex_split(command).ok()?;
-    let words = strip_package_manager_global_options(&tokens);
+fn uv_install(tokens: &[String]) -> Option<(bool, Vec<String>)> {
+    let words = strip_package_manager_global_options(tokens);
     let (into_environment, specs) = match words.get(1).map(String::as_str)? {
         "add" => (
             false,

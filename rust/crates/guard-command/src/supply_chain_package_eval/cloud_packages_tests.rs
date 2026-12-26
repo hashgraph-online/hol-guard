@@ -113,6 +113,10 @@ fn the_uv_fix_follows_the_command_that_named_the_package() {
             "uv add other ; uv pip install -r requirements.txt",
             "uv pip install",
         ),
+        (
+            "uv pip install example --config-setting 'key=a ; b'",
+            "uv pip install",
+        ),
         ("uv add pip", "uv add"),
         ("uv --cache-dir run pip install example", "uv pip install"),
         ("uv add example", "uv add"),
