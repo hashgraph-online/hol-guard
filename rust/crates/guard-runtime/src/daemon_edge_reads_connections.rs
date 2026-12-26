@@ -62,6 +62,11 @@ impl NativeReads {
         if self.active_connections() != 0 {
             return true;
         }
+        self.evidence_unsent()
+    }
+
+    /// Whether settled evidence is still queued for the resident's writer.
+    pub(in crate::daemon_edge) fn evidence_unsent(&self) -> bool {
         match self.config.try_read() {
             Ok(config) => config
                 .as_ref()
