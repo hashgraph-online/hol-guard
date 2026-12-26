@@ -431,13 +431,13 @@ def handle(state: BrowserState, message: dict[str, Any]) -> dict[str, Any] | Non
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):
             arguments = {}
-        state.forward_outcome = None
-        state.forwarded = None
+        state.forward_outcome = state.forwarded = None
         arrived_at = time.time()
-        text, is_error = state.call(name, arguments)
-        content = [{"type": "text", "text": text}]
         if state.product_tabs:
-            content, is_error = product_answer(state, name, arguments, text, is_error)
+            content, is_error = product_answer(state, name, arguments)
+        else:
+            text, is_error = state.call(name, arguments)
+            content = [{"type": "text", "text": text}]
         # Guard's relay sends its page probes under ids of its own (``mcp_relay_core_probe.rs``).
         guard_probe = str(message.get("id", "")).startswith(GUARD_PROBE_ID_PREFIX)
         outcome = state.forward_outcome or ("error" if is_error else "ok")

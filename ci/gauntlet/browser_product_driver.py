@@ -85,10 +85,12 @@ def _computer(state: Any, page: str | None, arguments: dict[str, Any]) -> tuple[
     return f"Clicked {element['name']}", False
 
 
-def _run(state: Any, name: str, arguments: dict[str, Any], text: str, is_error: bool) -> tuple[str, bool]:
-    """One tool's text. ``text`` is what the plain stand-in answered, kept for the other tools."""
+def _run(state: Any, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
+    """One tool's text. The plain stand-in answers the tools with no answer of their own here."""
+    # Asked before the call: a refused call must not move the page a later one reads.
     if _tab(arguments) not in _open_tabs(state):
         return f"No tab with id {_tab(arguments)}", True
+    text, is_error = state.call(name, arguments)
     page = _shown(state, arguments)
     if name == "javascript_tool" and arguments.get("text") == _COUNT_ITEMS:
         return str(state.items_added), False
@@ -109,18 +111,17 @@ def _tabs(state: Any, ran_on: str) -> str:
     return "\n".join(["Tab Context:", f"- Executed on tabId: {ran_on}", "- Available tabs:", *listed])
 
 
-def product_answer(
-    state: Any, name: str, arguments: dict[str, Any], text: str, is_error: bool
-) -> tuple[list[dict[str, str]], bool]:
+def product_answer(state: Any, name: str, arguments: dict[str, Any]) -> tuple[list[dict[str, str]], bool]:
     """The content items of one answer, with the product's own tab list where the product puts it."""
     texts = []
+    is_error = False
     ran_on = _tab(arguments)
     if name == _BATCH:
         for part in arguments.get("actions") or []:
             tool = str(part.get("name") or "") if isinstance(part, dict) else ""
             given = part.get("input") if isinstance(part, dict) else None
             given = given if isinstance(given, dict) else {}
-            done, failed = _run(state, tool, given, *state.call(tool, given))
+            done, failed = _run(state, tool, given)
             ran_on = _tab(given)
             each = state.server_name == _PANE and not failed
             texts.append(f"{done}\n\n{_tabs(state, ran_on)}" if each else done)
@@ -128,7 +129,7 @@ def product_answer(
             if failed:
                 break
     else:
-        done, is_error = _run(state, name, arguments, text, is_error)
+        done, is_error = _run(state, name, arguments)
         texts.append(done)
     content = [{"type": "text", "text": item} for item in texts]
     # The product reports an error as plain text, with no list.

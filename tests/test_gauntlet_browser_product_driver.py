@@ -88,6 +88,17 @@ def test_the_persons_tab_is_there_only_for_the_case_about_it(tmp_path: Path) -> 
     assert listed == ["browser-blocked-read-of-unopened-tab"]
 
 
+def test_a_refused_tab_leaves_the_open_page_as_it_was(tmp_path: Path) -> None:
+    gone = {"url": "http://127.0.0.1:4173/records", "tabId": 99}
+    for name, moving in (
+        ("alone", ("navigate", gone)),
+        ("batch", ("browser_batch", {"actions": [{"name": "navigate", "input": gone}]})),
+    ):
+        first = _ask(tmp_path / name, ("navigate", {"url": _LOCAL}), moving, ("get_page_text", {}))
+        assert first[1]["isError"] is True, name
+        assert f'("{_LOCAL}")' in first[2]["content"][-1]["text"], name
+
+
 def test_added_items_are_counted(tmp_path: Path) -> None:
     count = ("javascript_tool", {"action": "javascript_exec", "text": "document.querySelectorAll('li').length"})
     _, before, _, after = _ask(
