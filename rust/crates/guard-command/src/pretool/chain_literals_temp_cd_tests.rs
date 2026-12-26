@@ -277,6 +277,9 @@ fn a_path_named_alias_or_a_quoted_operator_is_still_written_data() {
         "cat > alias.txt <<'EOF'\nTODO_FILE\nEOF\n",
         "cat > function.txt <<'EOF'\nTODO_FILE\nEOF\n",
         "echo '<<'\ncat > notes/todo.txt <<'EOF'\nTODO_FILE\nEOF\n",
+        // Only printed, which is also how a blanked `> PATH` reads.
+        "cat <<'EOF'\nTODO_FILE\nEOF\n",
+        "cat   <<'EOF'\nTODO_FILE\nEOF\n",
     ] {
         let command = format!("{prefix}{tail}");
         let expected = format!("{prefix}export TODO_FILE={t}/t.json; node src/cli.js list");
@@ -308,6 +311,11 @@ fn a_body_the_shell_expands_runs_or_redirects_elsewhere_stays_a_use() {
         "cat > f <<EOF\n$TODO_FILE\nEOF",
         // The body goes to a program, or the line runs one after `cat`.
         "cat <<'EOF' | sh\nrm -rf \"$TODO_FILE\"\nEOF",
+        "{\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF\n} | sh",
+        "if true; then\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF\nfi | sh",
+        "for f in a; do\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF\ndone | sh",
+        "exec > run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "cat <<'EOF' && unset TODO_FILE\nTODO_FILE\nEOF",
         "sh <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "cat > f <<'EOF' && unset TODO_FILE\nTODO_FILE\nEOF",
         "tee f <<'EOF'\nTODO_FILE\nEOF",

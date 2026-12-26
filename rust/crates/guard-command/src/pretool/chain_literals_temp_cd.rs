@@ -365,8 +365,10 @@ fn written_data_masked(text: &str) -> String {
 /// Whether `heredoc` has a quoted delimiter, closes, and is the first heredoc
 /// on a top-level line that is exactly `cat > PATH`, `cat >> PATH` or the
 /// same with the path joined to the operator, so its body is data written to
-/// a plain relative or absolute path. `chars` is the command with every
-/// heredoc body blanked.
+/// a plain relative or absolute path. A bare `cat`, which is also what is left
+/// once an accepted `> PATH` is blanked, only prints its body, as long as no
+/// compound command or `exec` can carry that output to a program. `chars` is
+/// the command with every heredoc body blanked.
 fn written_data(chars: &[char], heredoc: &ShellHeredoc) -> bool {
     if !heredoc.quoted || heredoc.body_end >= chars.len() {
         return false;
@@ -396,6 +398,7 @@ fn written_data(chars: &[char], heredoc: &ShellHeredoc) -> bool {
         .collect();
     let words: Vec<&str> = declaration.split_whitespace().collect();
     match words.as_slice() {
+        ["cat"] => !redirects_a_group(chars),
         ["cat", ">" | ">>", path] => plain_path(path),
         ["cat", redirect] => redirect
             .strip_prefix(">>")
@@ -403,6 +406,14 @@ fn written_data(chars: &[char], heredoc: &ShellHeredoc) -> bool {
             .is_some_and(plain_path),
         _ => false,
     }
+}
+
+/// Whether the command holds a word that opens a compound command, whose
+/// output the shell may pipe as a whole, or an `exec` that redirects the shell.
+fn redirects_a_group(chars: &[char]) -> bool {
+    let text: String = chars.iter().collect();
+    text.split(|c: char| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(' | ')'))
+        .any(|word| matches!(word, "{" | "do" | "then" | "else" | "case" | "exec"))
 }
 
 /// A path spelled with letters, digits, `.`, `_`, `-` and `/` only, so the

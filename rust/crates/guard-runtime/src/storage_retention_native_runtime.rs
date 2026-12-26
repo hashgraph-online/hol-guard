@@ -180,7 +180,9 @@ mod tests {
     #[test]
     fn prunes_only_old_surplus_sha256_runtime_dirs() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let root = dir.path().join(NATIVE_RUNTIME_DIR);
+        // Pruning takes no path through a link, and a Mac's temporary folder is one.
+        let home = &dir.path().canonicalize().expect("canonical");
+        let root = home.join(NATIVE_RUNTIME_DIR);
         fs::create_dir_all(&root).expect("native-runtime");
         let mut newest_mtime = 0.0_f64;
         for index in 0..8 {
@@ -198,11 +200,11 @@ mod tests {
         fs::create_dir_all(&direct_lane).expect("direct-lane");
 
         // Within 24h: nothing is pruned even when >3 exist.
-        assert_eq!(prune_stale_runtime_dirs(dir.path(), newest_mtime + 60.0), 0);
+        assert_eq!(prune_stale_runtime_dirs(home, newest_mtime + 60.0), 0);
 
         // Past 24h: keeps newest 3 and prunes the 3 oldest surplus dirs.
         let deleted =
-            prune_stale_runtime_dirs(dir.path(), newest_mtime + MIN_RUNTIME_AGE_SECONDS + 1_000.0);
+            prune_stale_runtime_dirs(home, newest_mtime + MIN_RUNTIME_AGE_SECONDS + 1_000.0);
         assert_eq!(deleted, 3);
         assert!(direct_lane.is_dir());
         let remaining_hex = fs::read_dir(&root)
@@ -216,7 +218,9 @@ mod tests {
     #[test]
     fn prunes_aged_daemon_lifecycle_files_while_keeping_newest_64() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let root = dir.path().join(DAEMON_LIFECYCLE_DIR);
+        // Pruning takes no path through a link, and a Mac's temporary folder is one.
+        let home = &dir.path().canonicalize().expect("canonical");
+        let root = home.join(DAEMON_LIFECYCLE_DIR);
         fs::create_dir_all(&root).expect("daemon-lifecycle");
         let mut newest_mtime = 0.0_f64;
         for index in 0..70 {
@@ -227,14 +231,9 @@ mod tests {
                 newest_mtime = mtime;
             }
         }
-        assert_eq!(
-            prune_stale_daemon_lifecycle(dir.path(), newest_mtime + 60.0),
-            0
-        );
-        let deleted = prune_stale_daemon_lifecycle(
-            dir.path(),
-            newest_mtime + MAX_LIFECYCLE_AGE_SECONDS + 1_000.0,
-        );
+        assert_eq!(prune_stale_daemon_lifecycle(home, newest_mtime + 60.0), 0);
+        let deleted =
+            prune_stale_daemon_lifecycle(home, newest_mtime + MAX_LIFECYCLE_AGE_SECONDS + 1_000.0);
         assert_eq!(deleted, 6);
         let remaining = fs::read_dir(&root).expect("dir").count();
         assert_eq!(remaining, MIN_KEEP_LIFECYCLE_FILES);
