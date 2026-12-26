@@ -334,6 +334,14 @@ async function loadCatalogReadModel() {
     throw error;
   }
 }
+const OpenPolicyWorkContext = reactExports.createContext(null);
+function useReportOpenPolicyWork(open) {
+  const report = reactExports.useContext(OpenPolicyWorkContext);
+  reactExports.useEffect(() => open && report ? report() : void 0, [open, report]);
+}
+function samePolicyBase(shown, next) {
+  return shown.catalog.catalog_digest === next.catalog.catalog_digest && shown.effective.revision === next.effective.revision && shown.effective.catalog_digest === next.effective.catalog_digest && shown.effective.health === next.effective.health && shown.effective.global_lockdown === next.effective.global_lockdown;
+}
 function permissionSuffix(permissionId) {
   const marker = ".permission.";
   const index = permissionId.indexOf(marker);
@@ -575,6 +583,7 @@ function useExtensionPolicyDraft(props) {
   const draftGeneration = reactExports.useRef(0);
   const { onRefresh } = props;
   const dirty = reactExports.useMemo(() => extensionPolicyDraftIsDirty(baseEffective, draftLayers), [baseEffective, draftLayers]);
+  useReportOpenPolicyWork(dirty || previewBusy || applyBusy || reviewOpen || pendingRebase !== null);
   reactExports.useEffect(() => {
     draftGeneration.current += 1;
     setBaseEffective(props.effective);
@@ -6455,7 +6464,8 @@ function CatalogExtensionDetail(props) {
     }
     const { error } = answer2;
     const stale2 = error instanceof ExtensionControlApiError && error.code === CATALOG_SNAPSHOT_EXPIRED;
-    setState({ kind: "error", key, stale: stale2, message: error instanceof Error ? error.message : "Extension details are unavailable" });
+    const message = error instanceof Error ? error.message : "Extension details are unavailable";
+    setState((current2) => current2.kind === "ready" && current2.page === page ? current2 : { kind: "error", key, stale: stale2, message });
   });
   const { onRefresh } = detailProps;
   const stale = state.kind === "error" && state.stale;
@@ -6470,8 +6480,8 @@ function CatalogExtensionDetail(props) {
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsx(ProtectionModuleDetail, { ...detailProps, extension: state.extension });
 }
-const PROTECTION_DATA_UNSETTLED_MESSAGE = "Guard is still settling a protection update, so a few extensions may read as out of date and changes cannot be saved yet. This page updates on its own in a few seconds.";
-const CATALOG_PREPARATION_DEGRADED_MESSAGE = "Guard could not rebuild its extension list, so this page is showing the list Guard already had. It may not have every extension, and a policy change can still be refused until Guard rebuilds. This page keeps checking and updates on its own. If this message stays, update HOL Guard.";
+const PROTECTION_DATA_UNSETTLED_MESSAGE = "Guard is still settling a protection update, so a few extensions may read as out of date and changes cannot be saved yet. This page updates on its own in a few seconds. If you have a change open here, it stays until you save or discard it.";
+const CATALOG_PREPARATION_DEGRADED_MESSAGE = "Guard could not rebuild its extension list, so this page is showing the list Guard already had. It may not have every extension, and a policy change can still be refused until Guard rebuilds. This page keeps checking and updates on its own. If you have a change open here, it stays until you save or discard it. If this message stays, update HOL Guard.";
 const PROTECTION_SAVE_UNSETTLED_MESSAGE = "Guard could not save this protection change, so your current protection is unchanged. Guard is still settling a protection update; reload this page in a few seconds, then make the change again.";
 function reusableCatalogModel(previous, fresh) {
   if (previous && previous.catalog_digest === fresh.catalog_digest && previous.protocol === fresh.protocol && previous.degraded === fresh.degraded) {
@@ -9927,20 +9937,32 @@ function ProtectionCenterWorkspace(props) {
   const refreshInFlightRef = reactExports.useRef(null);
   const refreshStartedAtRef = reactExports.useRef(0);
   const localClis = useLocalCliCatalog();
+  const shownRef = reactExports.useRef(state);
+  shownRef.current = state;
+  const reviewingRef = reactExports.useRef(false);
+  reviewingRef.current = pending !== null || busy || recoveryBusy;
+  const openWorkRef = reactExports.useRef(0);
+  const reportOpenWork = reactExports.useCallback(() => {
+    openWorkRef.current += 1;
+    return () => {
+      openWorkRef.current -= 1;
+    };
+  }, []);
+  const show = reactExports.useCallback((read) => {
+    const catalog = reusableCatalogModel(catalogRef.current, read.catalog);
+    catalogRef.current = catalog;
+    unsettledRef.current = !read.consistent;
+    setState({ kind: "ready", catalog, effective: read.effective, unsettled: !read.consistent });
+  }, []);
   const startLoad = reactExports.useCallback(() => {
     const mayShow = answerOrderRef.current.begin();
     const startedAt = Date.now();
     loadStartedAtRef.current = startedAt;
     const request2 = (async () => {
       try {
-        const { catalog: fresh, effective, consistent } = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
-        if (!mayShow()) return effective;
-        const previous = catalogRef.current;
-        const catalog = reusableCatalogModel(previous, fresh);
-        catalogRef.current = catalog;
-        unsettledRef.current = !consistent;
-        setState({ kind: "ready", catalog, effective, unsettled: !consistent });
-        return effective;
+        const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
+        if (mayShow()) show(read);
+        return read.effective;
       } catch (error) {
         if (loadStartedAtRef.current !== startedAt) return null;
         setState((current) => current.kind === "ready" ? current : { kind: "error", message: error instanceof Error ? error.message : "Extensions are unavailable" });
@@ -9957,7 +9979,7 @@ function ProtectionCenterWorkspace(props) {
       }
     );
     return request2;
-  }, []);
+  }, [show]);
   const load = reactExports.useCallback(async (options = {}) => {
     const inFlight = loadInFlightRef.current;
     if (inFlight === null) return startLoad();
@@ -10038,10 +10060,17 @@ function ProtectionCenterWorkspace(props) {
     forgetHungReads();
     return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
   }, [forgetHungReads, load, localClisMissing, retryLocalClis]);
-  const refreshReducedList = reactExports.useCallback(() => {
+  const refreshReducedList = reactExports.useCallback(async () => {
     forgetHungReads();
-    return load();
-  }, [forgetHungReads, load]);
+    if (loadInFlightRef.current !== null) return;
+    const mayShow = answerOrderRef.current.begin();
+    const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls).catch(() => null);
+    const shown = shownRef.current;
+    if (read === null || shown.kind !== "ready") return;
+    const workIsOpen = reviewingRef.current || openWorkRef.current > 0;
+    if (workIsOpen && !samePolicyBase(shown, read)) return;
+    if (mayShow()) show(read);
+  }, [forgetHungReads, show]);
   const refreshProtection = reactExports.useCallback(() => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     refreshStartedAtRef.current = Date.now();
@@ -10196,7 +10225,7 @@ function ProtectionCenterWorkspace(props) {
   const healthBroken = state.kind === "ready" && state.effective.health !== "protected";
   const dataUnsettled = state.kind === "ready" && state.unsettled;
   const catalogDegraded = state.kind === "ready" && state.catalog.degraded === CATALOG_PREPARATION_FAILED;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full", "data-testid": "extensions-workspace", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsx(OpenPolicyWorkContext.Provider, { value: reportOpenWork, children: /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "w-full", "data-testid": "extensions-workspace", children: [
     state.kind === "loading" ? /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Loading Extensions" }) : null,
     state.kind === "error" && loadError ? /* @__PURE__ */ jsxRuntimeExports.jsx(
       ExtensionsLoadError,
@@ -10333,7 +10362,7 @@ function ProtectionCenterWorkspace(props) {
         onConfirm: confirm
       }
     ) : null
-  ] });
+  ] }) });
 }
 function BrowserHero(props) {
   const { summary } = props;

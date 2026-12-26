@@ -42,7 +42,8 @@ export function CatalogExtensionDetail(props: Omit<ComponentProps<typeof Protect
     }
     const { error } = answer;
     const stale = error instanceof ExtensionControlApiError && error.code === CATALOG_SNAPSHOT_EXPIRED;
-    setState({ kind: "error", key, stale, message: error instanceof Error ? error.message : "Extension details are unavailable" });
+    const message = error instanceof Error ? error.message : "Extension details are unavailable";
+    setState((current) => (current.kind === "ready" && current.page === page ? current : { kind: "error", key, stale, message }));
   });
   const { onRefresh } = detailProps;
   const stale = state.kind === "error" && state.stale;

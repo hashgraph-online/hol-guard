@@ -11,6 +11,7 @@ import {
   type ExtensionMutationPreview,
 } from "./extension-controls-api";
 import { loadCatalogReadModel } from "./extension-catalog-v2";
+import { useReportOpenPolicyWork } from "./protection-center/open-policy-work";
 import {
   buildExtensionPolicyDraftMutation,
   extensionPolicyDraftIsDirty,
@@ -89,6 +90,7 @@ export function useExtensionPolicyDraft(props: {
   const draftGeneration = useRef(0);
   const { onRefresh } = props;
   const dirty = useMemo(() => extensionPolicyDraftIsDirty(baseEffective, draftLayers), [baseEffective, draftLayers]);
+  useReportOpenPolicyWork(dirty || previewBusy || applyBusy || reviewOpen || pendingRebase !== null);
 
   // Integrity health and lockdown transitions can change the effective layers
   // without advancing the revision or digest; both must re-seed the draft so
