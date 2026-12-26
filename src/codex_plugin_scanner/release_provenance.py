@@ -247,7 +247,7 @@ def _same_repository(identity: dict[str, object], expected: _ReleaseArguments) -
 
 def _compare(
     gh: str, prior: _ReleaseArguments, current: _ReleaseArguments
-) -> tuple[str, str, dict[str, object] | None]:
+) -> tuple[str, str, tuple[dict[str, object], str] | None]:
     try:
         old_status, reason, old_digest = _build(gh, prior)
         if old_status != "verified":
@@ -272,7 +272,8 @@ def _compare(
             "current": _publication(gh, current, new_digest),
             "comparison": _get(gh, f"{repo}/compare/{before}...{after}?per_page=1", _LINK),
         }
-        if not _same_repository(_get(gh, repo, "{id,full_name}"), current):
+        latest = _get(gh, repo, "{id,full_name}")
+        if not _same_repository(latest, current) or latest["full_name"] != identity["full_name"]:
             return "unverified", "repository_changed", None
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return "unavailable", "release_metadata_unavailable", None
@@ -304,7 +305,8 @@ def _compare(
         or result.get("currentArtifactSha256") != new_digest
     ):
         return "unavailable", "comparison_unavailable", None
-    return "verified", "ordered_builds_verified", result
+    # Keep the case-sensitive checkout name separate from public evidence.
+    return "verified", "ordered_builds_verified", (result, str(identity["full_name"]).split("/")[1])
 
 
 def _run_history(
@@ -320,12 +322,14 @@ def _run_history(
     if current.repository.split("/")[1] in {".", ".."}:
         parser.error("comparison requires a repository name")
     gh = shutil.which("gh")
-    status, reason, evidence = _compare(gh, prior, current) if gh else ("unavailable", "github_cli_missing", None)
+    status, reason, verified = _compare(gh, prior, current) if gh else ("unavailable", "github_cli_missing", None)
+    evidence = verified[0] if verified else None
     summary = None
-    if paths and evidence is not None and status == "verified":
+    if paths and verified is not None and status == "verified":
         from .release_scans import compare_sources
 
-        summary = compare_sources(evidence, paths)
+        evidence, checkout_name = verified
+        summary = compare_sources(evidence, paths, checkout_name)
         if summary.get("status") != "compared":
             status, reason = "unavailable", str(summary["reason"])
             evidence = None

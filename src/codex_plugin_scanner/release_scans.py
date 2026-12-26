@@ -27,9 +27,9 @@ from .version import __version__
 _SCHEMA = "guard.scanner-release-scans.v1"
 
 
-def _scan(tree: Path, commit: Path, revision: str) -> tuple[ScanResult, dict[str, object], int]:
+def _scan(tree: Path, commit: Path, revision: str, checkout_name: str) -> tuple[ScanResult, dict[str, object], int]:
     options = ScanOptions()
-    result, measurement, root = measured_scan(tree, revision, commit, options, stable_name=True)
+    result, measurement, root = measured_scan(tree, revision, commit, options, checkout_name=checkout_name)
     coverage = _coverage(result, "static")
 
     def relative(value: str | None) -> str:
@@ -157,10 +157,10 @@ def _assessment(
     return {**payload, "resultHash": json_hash(payload)}
 
 
-def compare_sources(history: dict[str, object], paths: list[Path]) -> dict[str, object]:
+def compare_sources(history: dict[str, object], paths: list[Path], checkout_name: str) -> dict[str, object]:
     try:
-        prior, previous, prior_points = _scan(paths[0], paths[1], str(history["previousRevision"]))
-        result, current, current_points = _scan(paths[2], paths[3], str(history["currentRevision"]))
+        prior, previous, prior_points = _scan(paths[0], paths[1], str(history["previousRevision"]), checkout_name)
+        result, current, current_points = _scan(paths[2], paths[3], str(history["currentRevision"]), checkout_name)
         request = {
             "schema": _SCHEMA,
             "checked": history["checkedAt"],
