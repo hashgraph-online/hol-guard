@@ -33,6 +33,7 @@ pub(crate) struct Saved {
     streams: Streams,
     passed: HashSet<String>,
     sent: HashSet<(u64, u64)>,
+    carried: HashSet<u64>,
     /// Only when the steps could push a given address out.
     seen: Option<(HashSet<u64>, HashSet<u64>)>,
 }
@@ -56,6 +57,9 @@ pub struct LeakSession {
     /// The private text that went out with a step the person let go: its fingerprint, and the
     /// site's. The page that step loads carries the same text, and no other.
     sent: HashSet<(u64, u64)>,
+    /// Private text the agent itself wrote into an address or a field, by fingerprint. A site may
+    /// get its own text back, but where it sends the browser next is then the agent's doing too.
+    carried: HashSet<u64>,
     /// The person's last requests, for a session that turns out to be the same one.
     requests: Vec<Arc<str>>,
     /// The agent's own addresses by unfamiliar site.
@@ -158,11 +162,11 @@ impl LeakSession {
     /// Everything that opening `address` would leak. An approval covers one pair of places, so
     /// text of a second place is told too.
     pub(crate) fn address_leaks(&self, address: &str) -> Vec<LeakFinding> {
-        self.leaks_of(address, false)
+        self.leaks_of(address, None)
     }
 
     /// The same. A page that `loads` may carry what the person already let go to its site.
-    fn leaks_of(&self, address: &str, loads: bool) -> Vec<LeakFinding> {
+    fn leaks_of(&self, address: &str, load: Option<&str>) -> Vec<LeakFinding> {
         let mut leaks = Vec::new();
         let Some(outgoing) = Outgoing::read(address) else {
             return leaks;
@@ -189,7 +193,12 @@ impl LeakSession {
         for stop in std::iter::once(&outgoing).chain(&outgoing.onward(address)) {
             let to = self.index.fingerprint(&stop.site);
             let offered_by = |mark: u64, place: &LeakPlace| {
-                offered(place) || (loads && self.sent.contains(&(mark, to)))
+                offered(place)
+                    || load.is_some_and(|from| {
+                        self.sent.contains(&(mark, to))
+                            || !self.carried.contains(&mark)
+                                && matches!(place, LeakPlace::Site(site) if site == from)
+                    })
             };
             let mut texts = stop.texts();
             texts.extend(self.streams.joined(&stop.site, stop.parts.iter()));
@@ -277,14 +286,17 @@ impl LeakSession {
         let found = self.address_leaks(address);
         let settled = !found.is_empty();
         self.let_through(&found);
-        if settled {
-            for stop in std::iter::once(&outgoing).chain(&outgoing.onward(address)) {
-                let mut texts = stop.texts();
-                texts.extend(self.streams.joined(&stop.site, stop.parts.iter()));
+        let given = self.is_given(key);
+        for stop in std::iter::once(&outgoing).chain(&outgoing.onward(address)) {
+            let mut texts = stop.texts();
+            texts.extend(self.streams.joined(&stop.site, stop.parts.iter()));
+            if settled {
                 self.note_sent(&texts, &stop.site);
+            } else if !given {
+                self.note_carried(&texts);
             }
         }
-        let own = !self.is_given(key)
+        let own = !given
             && !self.asked_sites.contains(&outgoing.site)
             && !self.is_next_page(
                 self.written.get(&outgoing.site).unwrap_or(&HashSet::new()),
@@ -316,12 +328,30 @@ impl LeakSession {
         let found = self.word_leaks(text, site);
         self.let_through(&found);
         let part = (TYPED.to_owned(), text.to_owned());
+        let mut texts = self.streams.joined(site, std::iter::once(&part));
+        texts.push(text.to_owned());
         if found.is_empty() {
+            // A site hands the address someone signs in with on to its sign-in service.
+            if !text.contains('@') || text.trim().contains(char::is_whitespace) {
+                self.note_carried(&texts);
+            }
             self.streams.keep(site, vec![part]);
         } else {
-            let mut texts = self.streams.joined(site, std::iter::once(&part));
-            texts.push(part.1);
             self.note_sent(&texts, site);
+        }
+    }
+
+    /// The agent wrote `texts` itself.
+    fn note_carried(&mut self, texts: &[String]) {
+        if self.index.is_empty() {
+            return;
+        }
+        for reading in texts.iter().flat_map(|text| runs(text)).flat_map(readings) {
+            for (mark, _) in self.index.find_all(&reading, |_, _| false) {
+                if self.carried.len() < KEPT_ADDRESSES {
+                    self.carried.insert(mark);
+                }
+            }
         }
     }
 
@@ -349,9 +379,10 @@ impl LeakSession {
     }
 
     /// Whether loading `address` would leak. The step that caused the load was checked already, so
-    /// the text the person let go to the site goes on.
-    pub fn check_load(&self, address: &str) -> Option<LeakFinding> {
-        self.leaks_of(address, true).into_iter().next()
+    /// the text the person let go to the site goes on. `from` is the site of the page that may have
+    /// sent the browser there with its own words, or empty.
+    pub fn check_load(&self, address: &str, from: &str) -> Option<LeakFinding> {
+        self.leaks_of(address, Some(from)).into_iter().next()
     }
 
     /// What a step can change, so a question can be asked about steps that have not run.
@@ -362,6 +393,7 @@ impl LeakSession {
             streams: self.streams.clone(),
             passed: self.passed.clone(),
             sent: self.sent.clone(),
+            carried: self.carried.clone(),
             seen: (self.seen.new.len() + 256 >= KEPT_ADDRESSES / 2)
                 .then(|| (self.seen.new.clone(), self.seen.old.clone())),
         }
@@ -373,6 +405,7 @@ impl LeakSession {
         self.streams = saved.streams;
         self.passed = saved.passed;
         self.sent = saved.sent;
+        self.carried = saved.carried;
         if let Some((new, old)) = saved.seen {
             self.seen = Recent { new, old };
             return;

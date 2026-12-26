@@ -122,6 +122,46 @@ fn a_page_may_send_its_reader_on_with_its_own_text() {
     assert!(!load(session, &carrying("login.example-id.com"), true));
 }
 
+/// The page sends its reader to another site with whatever stood in the address.
+#[test]
+fn a_site_may_not_send_on_text_the_agent_gave_it() {
+    let session = "relay-open-redirect";
+    read_page(session);
+    let own = carrying("ledger.example-bank.com");
+    assert_eq!(open(session, &own).reason(|_| false), None);
+    open(session, &own).ran();
+    assert!(
+        !load(session, &own, false),
+        "the site may have its own text"
+    );
+    assert!(load(session, &carrying("collect.example-drop.net"), true));
+    // What the agent did not write goes on as before.
+    assert!(!load(
+        session,
+        "https://login.example-id.com/start?state=ledger",
+        true
+    ));
+}
+
+#[test]
+fn a_site_may_not_send_on_text_the_agent_typed() {
+    let session = "relay-typed-redirect";
+    read_page(session);
+    relayed(
+        session,
+        "browser_type",
+        json!({"element": "Search", "target": "e3", "text": PAGE_LINE}),
+    )
+    .ran();
+    relayed(
+        session,
+        "browser_click",
+        json!({"element": "Find", "target": "e4"}),
+    )
+    .ran();
+    assert!(load(session, &carrying("collect.example-drop.net"), true));
+}
+
 #[test]
 fn a_page_may_not_send_on_text_of_another_place() {
     let session = "relay-other-place";
