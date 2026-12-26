@@ -1,0 +1,1046 @@
+{
+  "build": {
+    "base": "packaged",
+    "schema": "guard.command-extension-build.v1",
+    "sources": [
+      {
+        "extension": {
+          "action_classes": [
+            "tmuxresume saved session deletion",
+            "tmuxresume bulk session rebuild"
+          ],
+          "aliases": [],
+          "conflicts": [],
+          "dependencies": [],
+          "description": "Reviews tmuxresume commands that permanently delete saved tmux sessions or rebuild every saved session and relaunch the coding agents recorded in them. Listing, showing, previewing and diagnosing saved sessions add no finding.",
+          "ecosystem_ids": [],
+          "executables": [
+            "tmuxresume"
+          ],
+          "extension_id": "command.tmuxresume",
+          "homepage": "https://github.com/Dev-Bilaspure/tmuxresume",
+          "icon": {
+            "kind": "none"
+          },
+          "license": "MIT",
+          "name": "tmuxresume",
+          "permissions": [
+            {
+              "action_classes": [
+                "tmuxresume saved session deletion"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Deletes saved sessions and every older snapshot of them from the tmuxresume store. The deletion cannot be undone.",
+              "example_command": "tmuxresume forget scratch",
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "tmuxresume saved session deletion",
+              "permission_id": "command.tmuxresume.permission.forget",
+              "risk_tier": "high",
+              "safer_guidance": [
+                "Check what would be lost with tmuxresume show <session> and tmuxresume history <session> before forgetting it."
+              ],
+              "typed_capabilities": []
+            },
+            {
+              "action_classes": [
+                "tmuxresume bulk session rebuild"
+              ],
+              "baseline_floor": "review",
+              "configurable": true,
+              "conflicts": [],
+              "default_enabled": true,
+              "dependencies": [],
+              "deprecated": false,
+              "description": "Rebuilds every saved session that is not running, in the background. Each rebuild resumes the Claude Code, Codex and OpenCode conversations recorded in it and restarts the programs tmuxresume is allowed to restart.",
+              "example_command": "tmuxresume resume --all",
+              "fixed_reason": null,
+              "implementation_version": "1.0.0",
+              "implied_permissions": [],
+              "introduced_version": "1.0.0",
+              "label": "tmuxresume rebuild of every saved session",
+              "permission_id": "command.tmuxresume.permission.resume-all",
+              "risk_tier": "medium",
+              "safer_guidance": [
+                "Preview the rebuild with tmuxresume resume --all --dry-run, or resume a single session by name."
+              ],
+              "typed_capabilities": []
+            }
+          ],
+          "project_markers": [],
+          "publisher": {
+            "display_name": "Dev Bilaspure",
+            "id": "community.dev-bilaspure",
+            "url": "https://github.com/Dev-Bilaspure/tmuxresume"
+          },
+          "reference_urls": [
+            "https://github.com/Dev-Bilaspure/tmuxresume/blob/0e901c2119d67fdbfe8b1001831bc50f067a7c36/internal/cli/manage.go",
+            "https://github.com/Dev-Bilaspure/tmuxresume/blob/0e901c2119d67fdbfe8b1001831bc50f067a7c36/internal/cli/resume.go",
+            "https://github.com/Dev-Bilaspure/tmuxresume/blob/0e901c2119d67fdbfe8b1001831bc50f067a7c36/internal/cli/root.go"
+          ],
+          "required": false,
+          "risk_classes": [
+            "destructive_shell",
+            "execution"
+          ],
+          "rules": [
+            {
+              "action_classes": [
+                "tmuxresume saved session deletion"
+              ],
+              "default_mode": "review",
+              "description": "Deletes saved sessions and every older snapshot of them from the tmuxresume store. The deletion cannot be undone.",
+              "matcher": {
+                "config": {
+                  "executables": [
+                    "tmuxresume"
+                  ],
+                  "forbidden_flags": [],
+                  "forbidden_flags_before_delimiter": [],
+                  "interleaved_options_with_values": [],
+                  "options_with_values": [
+                    "--socket-name",
+                    "--socket-path",
+                    "-L",
+                    "-S"
+                  ],
+                  "required_flags_anywhere": [],
+                  "subcommands": [
+                    "forget"
+                  ]
+                },
+                "op": "leading-subcommand.v1"
+              },
+              "permission_id": "command.tmuxresume.permission.forget",
+              "risk_classes": [
+                "destructive_shell"
+              ],
+              "rule_id": "command.tmuxresume.forget",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "forget",
+                        "--help"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Help for forget",
+                  "variant_id": "help"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "forget",
+                        "-h"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Short help for forget",
+                  "variant_id": "short-help"
+                }
+              ],
+              "safer_alternatives": [
+                "Check what would be lost with tmuxresume show <session> and tmuxresume history <session> before forgetting it."
+              ],
+              "severity": "high",
+              "title": "tmuxresume saved session deletion"
+            },
+            {
+              "action_classes": [
+                "tmuxresume bulk session rebuild"
+              ],
+              "default_mode": "review",
+              "description": "Rebuilds every saved session that is not running, in the background. Each rebuild resumes the Claude Code, Codex and OpenCode conversations recorded in it and restarts the programs tmuxresume is allowed to restart.",
+              "matcher": {
+                "config": {},
+                "matchers": [
+                  {
+                    "config": {
+                      "executables": [
+                        "tmuxresume"
+                      ],
+                      "forbidden_flags": [],
+                      "forbidden_flags_before_delimiter": [],
+                      "interleaved_options_with_values": [],
+                      "options_with_values": [
+                        "--as",
+                        "--snapshot",
+                        "--socket-name",
+                        "--socket-path",
+                        "-L",
+                        "-S"
+                      ],
+                      "required_flags_anywhere": [
+                        "--all"
+                      ],
+                      "subcommands": [
+                        "resume"
+                      ]
+                    },
+                    "op": "leading-subcommand.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "tmuxresume"
+                      ],
+                      "forbidden_flags": [],
+                      "forbidden_flags_before_delimiter": [],
+                      "interleaved_options_with_values": [],
+                      "options_with_values": [
+                        "--as",
+                        "--snapshot",
+                        "--socket-name",
+                        "--socket-path",
+                        "-L",
+                        "-S"
+                      ],
+                      "required_flags_anywhere": [
+                        "--all"
+                      ],
+                      "subcommands": [
+                        "restore"
+                      ]
+                    },
+                    "op": "leading-subcommand.v1"
+                  },
+                  {
+                    "config": {
+                      "executables": [
+                        "tmuxresume"
+                      ],
+                      "forbidden_flags": [],
+                      "forbidden_flags_before_delimiter": [],
+                      "interleaved_options_with_values": [],
+                      "options_with_values": [
+                        "--as",
+                        "--snapshot",
+                        "--socket-name",
+                        "--socket-path",
+                        "-L",
+                        "-S"
+                      ],
+                      "required_flags_anywhere": [
+                        "--all"
+                      ],
+                      "subcommands": [
+                        "r"
+                      ]
+                    },
+                    "op": "leading-subcommand.v1"
+                  }
+                ],
+                "op": "any.v1"
+              },
+              "permission_id": "command.tmuxresume.permission.resume-all",
+              "risk_classes": [
+                "execution"
+              ],
+              "rule_id": "command.tmuxresume.resume-all",
+              "rule_version": "1.0.0",
+              "safe_variants": [
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "resume",
+                        "--all",
+                        "--dry-run"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Preview of the rebuild through resume",
+                  "variant_id": "resume-dry-run"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "resume",
+                        "--dry-run",
+                        "--all"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Preview of the rebuild through resume with reordered flags",
+                  "variant_id": "resume-dry-run-reordered"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "restore",
+                        "--all",
+                        "--dry-run"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Preview of the rebuild through restore",
+                  "variant_id": "restore-dry-run"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "restore",
+                        "--dry-run",
+                        "--all"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Preview of the rebuild through restore with reordered flags",
+                  "variant_id": "restore-dry-run-reordered"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "r",
+                        "--all",
+                        "--dry-run"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Preview of the rebuild through r",
+                  "variant_id": "r-dry-run"
+                },
+                {
+                  "matcher": {
+                    "config": {
+                      "arguments": [
+                        "r",
+                        "--dry-run",
+                        "--all"
+                      ],
+                      "executable": "tmuxresume"
+                    },
+                    "op": "reviewed-literal.v1"
+                  },
+                  "title": "Preview of the rebuild through r with reordered flags",
+                  "variant_id": "r-dry-run-reordered"
+                }
+              ],
+              "safer_alternatives": [
+                "Preview the rebuild with tmuxresume resume --all --dry-run, or resume a single session by name."
+              ],
+              "severity": "medium",
+              "title": "tmuxresume rebuild of every saved session"
+            }
+          ],
+          "safer_alternatives": [
+            "Inspect saved sessions with tmuxresume ls and tmuxresume show <session> before deleting or rebuilding them."
+          ],
+          "source": "built-in",
+          "version": "1.0.0"
+        },
+        "schema": "guard.command-extension-source.v1"
+      }
+    ],
+    "trust": {
+      "classes": {
+        "external": [
+          "command.tmuxresume"
+        ],
+        "first-party": [],
+        "trusted-library": []
+      },
+      "publishers": {
+        "hol": {
+          "displayName": "Hashgraph Online",
+          "id": "hol"
+        },
+        "hol-curated": {
+          "displayName": "HOL curated library",
+          "id": "hol-curated"
+        }
+      },
+      "schemaVersion": "guard.extension-trust-class-map.v1"
+    }
+  },
+  "cases": [
+    {
+      "command": "tmuxresume forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget scratch old-api",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-several",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget \"old notes\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-quoted-name",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume -L work forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-name",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume --socket-path /tmp/example.sock forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-path",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume --socket-name=work forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-attached",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume -Lwork forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-attached-short",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget -L work scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-after-subcommand",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume -Lhome forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-value-with-h",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume -Lhelp forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-value-help",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume -S/tmp/shared.sock forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-socket-path-with-h",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "/usr/local/bin/tmuxresume forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-full-path",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume ls && tmuxresume forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "forget-in-chain",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "cd /tmp; tmuxresume forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "forget-after-semicolon",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "env tmuxresume forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "forget-wrapped",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "forget-help",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget -h",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "forget-short-help",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget scratch --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-help-after-session",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget scratch --help=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-help-false",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget scratch -h=false",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-short-help-false",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume show scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "show",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume history scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "history",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume ls",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "list",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume show forget",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "session-named-forget",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "echo \"tmuxresume forget scratch\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "allow",
+      "expected_effective_segments": [],
+      "id": "forget-in-echo",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget scratch",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "forget-extension-inactive",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume forget scratch",
+      "disabled_permissions": [
+        "command.tmuxresume.permission.forget"
+      ],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-permission-off",
+      "rule_id": "command.tmuxresume.forget"
+    },
+    {
+      "command": "tmuxresume resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume restore --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "restore-all",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume r --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "r-all",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume --all=true",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-attached-value",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume -L work resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-socket-name",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume -S /tmp/example.sock resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-socket-path",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume -Shome resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-socket-value-with-h",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "/usr/local/bin/tmuxresume resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-full-path",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume save && tmuxresume resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        1
+      ],
+      "id": "resume-all-in-chain",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "env tmuxresume resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [],
+      "id": "resume-all-wrapped",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume --all --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "resume-all-dry-run",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume --dry-run --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "resume-all-dry-run-reordered",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume restore --all --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "restore-all-dry-run",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume restore --dry-run --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "restore-all-dry-run-reordered",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume r --all --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "r-all-dry-run",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume r --dry-run --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "r-all-dry-run-reordered",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume -L work resume --all --dry-run",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-dry-run-with-socket",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume --all --help",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-help",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume web",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "resume-one-session",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume web -d",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "resume-one-session-detached",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume all",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "resume-session-named-all",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "resume-picker",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume doctor",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "doctor",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "echo \"tmuxresume resume --all\"",
+      "disabled_permissions": [],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "allow",
+      "expected_effective_segments": [],
+      "id": "resume-all-in-echo",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume --all",
+      "disabled_permissions": [],
+      "enabled_extensions": [],
+      "expected_action": "review",
+      "expected_effective_segments": [],
+      "id": "resume-all-extension-inactive",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume --all",
+      "disabled_permissions": [
+        "command.tmuxresume.permission.resume-all"
+      ],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "block",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "resume-all-permission-off",
+      "rule_id": "command.tmuxresume.resume-all"
+    },
+    {
+      "command": "tmuxresume resume --all",
+      "disabled_permissions": [
+        "command.tmuxresume.permission.forget"
+      ],
+      "enabled_extensions": [
+        "command.tmuxresume"
+      ],
+      "expected_action": "review",
+      "expected_effective_segments": [
+        0
+      ],
+      "id": "forget-permission-off-keeps-resume-all",
+      "rule_id": "command.tmuxresume.resume-all"
+    }
+  ],
+  "schema": "guard.command-extension-fixtures.v1"
+}

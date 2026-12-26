@@ -1,0 +1,357 @@
+{
+  "extension": {
+    "action_classes": [
+      "tmuxresume saved session deletion",
+      "tmuxresume bulk session rebuild"
+    ],
+    "aliases": [],
+    "conflicts": [],
+    "dependencies": [],
+    "description": "Reviews tmuxresume commands that permanently delete saved tmux sessions or rebuild every saved session and relaunch the coding agents recorded in them. Listing, showing, previewing and diagnosing saved sessions add no finding.",
+    "ecosystem_ids": [],
+    "executables": [
+      "tmuxresume"
+    ],
+    "extension_id": "command.tmuxresume",
+    "homepage": "https://github.com/Dev-Bilaspure/tmuxresume",
+    "icon": {
+      "kind": "none"
+    },
+    "license": "MIT",
+    "name": "tmuxresume",
+    "permissions": [
+      {
+        "action_classes": [
+          "tmuxresume saved session deletion"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Deletes saved sessions and every older snapshot of them from the tmuxresume store. The deletion cannot be undone.",
+        "example_command": "tmuxresume forget scratch",
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "tmuxresume saved session deletion",
+        "permission_id": "command.tmuxresume.permission.forget",
+        "risk_tier": "high",
+        "safer_guidance": [
+          "Check what would be lost with tmuxresume show <session> and tmuxresume history <session> before forgetting it."
+        ],
+        "typed_capabilities": []
+      },
+      {
+        "action_classes": [
+          "tmuxresume bulk session rebuild"
+        ],
+        "baseline_floor": "review",
+        "configurable": true,
+        "conflicts": [],
+        "default_enabled": true,
+        "dependencies": [],
+        "deprecated": false,
+        "description": "Rebuilds every saved session that is not running, in the background. Each rebuild resumes the Claude Code, Codex and OpenCode conversations recorded in it and restarts the programs tmuxresume is allowed to restart.",
+        "example_command": "tmuxresume resume --all",
+        "fixed_reason": null,
+        "implementation_version": "1.0.0",
+        "implied_permissions": [],
+        "introduced_version": "1.0.0",
+        "label": "tmuxresume rebuild of every saved session",
+        "permission_id": "command.tmuxresume.permission.resume-all",
+        "risk_tier": "medium",
+        "safer_guidance": [
+          "Preview the rebuild with tmuxresume resume --all --dry-run, or resume a single session by name."
+        ],
+        "typed_capabilities": []
+      }
+    ],
+    "project_markers": [],
+    "publisher": {
+      "display_name": "Dev Bilaspure",
+      "id": "community.dev-bilaspure",
+      "url": "https://github.com/Dev-Bilaspure/tmuxresume"
+    },
+    "reference_urls": [
+      "https://github.com/Dev-Bilaspure/tmuxresume/blob/0e901c2119d67fdbfe8b1001831bc50f067a7c36/internal/cli/manage.go",
+      "https://github.com/Dev-Bilaspure/tmuxresume/blob/0e901c2119d67fdbfe8b1001831bc50f067a7c36/internal/cli/resume.go",
+      "https://github.com/Dev-Bilaspure/tmuxresume/blob/0e901c2119d67fdbfe8b1001831bc50f067a7c36/internal/cli/root.go"
+    ],
+    "required": false,
+    "risk_classes": [
+      "destructive_shell",
+      "execution"
+    ],
+    "rules": [
+      {
+        "action_classes": [
+          "tmuxresume saved session deletion"
+        ],
+        "default_mode": "review",
+        "description": "Deletes saved sessions and every older snapshot of them from the tmuxresume store. The deletion cannot be undone.",
+        "matcher": {
+          "config": {
+            "executables": [
+              "tmuxresume"
+            ],
+            "forbidden_flags": [],
+            "forbidden_flags_before_delimiter": [],
+            "interleaved_options_with_values": [],
+            "options_with_values": [
+              "--socket-name",
+              "--socket-path",
+              "-L",
+              "-S"
+            ],
+            "required_flags_anywhere": [],
+            "subcommands": [
+              "forget"
+            ]
+          },
+          "op": "leading-subcommand.v1"
+        },
+        "permission_id": "command.tmuxresume.permission.forget",
+        "risk_classes": [
+          "destructive_shell"
+        ],
+        "rule_id": "command.tmuxresume.forget",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "forget",
+                  "--help"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Help for forget",
+            "variant_id": "help"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "forget",
+                  "-h"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Short help for forget",
+            "variant_id": "short-help"
+          }
+        ],
+        "safer_alternatives": [
+          "Check what would be lost with tmuxresume show <session> and tmuxresume history <session> before forgetting it."
+        ],
+        "severity": "high",
+        "title": "tmuxresume saved session deletion"
+      },
+      {
+        "action_classes": [
+          "tmuxresume bulk session rebuild"
+        ],
+        "default_mode": "review",
+        "description": "Rebuilds every saved session that is not running, in the background. Each rebuild resumes the Claude Code, Codex and OpenCode conversations recorded in it and restarts the programs tmuxresume is allowed to restart.",
+        "matcher": {
+          "config": {},
+          "matchers": [
+            {
+              "config": {
+                "executables": [
+                  "tmuxresume"
+                ],
+                "forbidden_flags": [],
+                "forbidden_flags_before_delimiter": [],
+                "interleaved_options_with_values": [],
+                "options_with_values": [
+                  "--as",
+                  "--snapshot",
+                  "--socket-name",
+                  "--socket-path",
+                  "-L",
+                  "-S"
+                ],
+                "required_flags_anywhere": [
+                  "--all"
+                ],
+                "subcommands": [
+                  "resume"
+                ]
+              },
+              "op": "leading-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "tmuxresume"
+                ],
+                "forbidden_flags": [],
+                "forbidden_flags_before_delimiter": [],
+                "interleaved_options_with_values": [],
+                "options_with_values": [
+                  "--as",
+                  "--snapshot",
+                  "--socket-name",
+                  "--socket-path",
+                  "-L",
+                  "-S"
+                ],
+                "required_flags_anywhere": [
+                  "--all"
+                ],
+                "subcommands": [
+                  "restore"
+                ]
+              },
+              "op": "leading-subcommand.v1"
+            },
+            {
+              "config": {
+                "executables": [
+                  "tmuxresume"
+                ],
+                "forbidden_flags": [],
+                "forbidden_flags_before_delimiter": [],
+                "interleaved_options_with_values": [],
+                "options_with_values": [
+                  "--as",
+                  "--snapshot",
+                  "--socket-name",
+                  "--socket-path",
+                  "-L",
+                  "-S"
+                ],
+                "required_flags_anywhere": [
+                  "--all"
+                ],
+                "subcommands": [
+                  "r"
+                ]
+              },
+              "op": "leading-subcommand.v1"
+            }
+          ],
+          "op": "any.v1"
+        },
+        "permission_id": "command.tmuxresume.permission.resume-all",
+        "risk_classes": [
+          "execution"
+        ],
+        "rule_id": "command.tmuxresume.resume-all",
+        "rule_version": "1.0.0",
+        "safe_variants": [
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "resume",
+                  "--all",
+                  "--dry-run"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through resume",
+            "variant_id": "resume-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "resume",
+                  "--dry-run",
+                  "--all"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through resume with reordered flags",
+            "variant_id": "resume-dry-run-reordered"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "restore",
+                  "--all",
+                  "--dry-run"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through restore",
+            "variant_id": "restore-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "restore",
+                  "--dry-run",
+                  "--all"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through restore with reordered flags",
+            "variant_id": "restore-dry-run-reordered"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "r",
+                  "--all",
+                  "--dry-run"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through r",
+            "variant_id": "r-dry-run"
+          },
+          {
+            "matcher": {
+              "config": {
+                "arguments": [
+                  "r",
+                  "--dry-run",
+                  "--all"
+                ],
+                "executable": "tmuxresume"
+              },
+              "op": "reviewed-literal.v1"
+            },
+            "title": "Preview of the rebuild through r with reordered flags",
+            "variant_id": "r-dry-run-reordered"
+          }
+        ],
+        "safer_alternatives": [
+          "Preview the rebuild with tmuxresume resume --all --dry-run, or resume a single session by name."
+        ],
+        "severity": "medium",
+        "title": "tmuxresume rebuild of every saved session"
+      }
+    ],
+    "safer_alternatives": [
+      "Inspect saved sessions with tmuxresume ls and tmuxresume show <session> before deleting or rebuilding them."
+    ],
+    "source": "built-in",
+    "version": "1.0.0"
+  },
+  "schema": "guard.command-extension-source.v1"
+}
