@@ -122,6 +122,27 @@ fn after_typing_only_a_button_that_looks_something_up_is_ordinary() {
 }
 
 #[test]
+fn a_typing_answer_that_names_no_page_keeps_the_controls_for_that_page_only() {
+    let mut relay = shown();
+    let message = call("browser_type", json!({"ref": "e8", "text": "Lisbon"}));
+    relay.forwarding("playwright", &message, Some(SHOP));
+    relay.answered("browser_type", None, "typed", false);
+    let find = json!({"ref": "e2"});
+    let elsewhere = "https://shop.example.test/account";
+    assert!(marked(&relay, "browser_click", find.clone(), SHOP));
+    assert!(!marked(&relay, "browser_click", find.clone(), elsewhere));
+    // With no page known the mark is only the reason to ask the browser for it.
+    let mut request = json!({});
+    let click = call("browser_click", find.clone());
+    let params = click["params"].as_object().unwrap();
+    relay.note(Some("@playwright/mcp"), params, None, &mut request);
+    assert_eq!(request.get(FIELD), Some(&Value::Bool(true)));
+    // Any other answer without a page still forgets them.
+    relay.answered("browser_tabs", None, "", false);
+    assert!(!marked(&relay, "browser_click", find, SHOP));
+}
+
+#[test]
 fn a_password_the_agent_typed_and_a_shared_browser_end_it() {
     let mut relay = shown();
     let message = call("browser_type", json!({"ref": "e6", "text": "hunter"}));

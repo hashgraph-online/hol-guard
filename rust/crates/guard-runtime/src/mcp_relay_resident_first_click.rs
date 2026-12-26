@@ -152,6 +152,9 @@ impl FirstClick {
         page: Option<&str>,
         request: &mut Value,
     ) {
+        // Without a known page the mark only has the browser asked for it: the resident counts it
+        // with a page, and the step is then judged here again on the page the browser named.
+        let page = page.or(self.shown_on.as_deref());
         if started.is_some() && self.is_ordinary(params, page).is_some() {
             request[FIELD] = Value::Bool(true);
         }
@@ -308,7 +311,10 @@ impl FirstClick {
 
     /// The browser answered `tool` with `text` while `page` was open.
     pub(super) fn answered(&mut self, tool: &str, page: Option<&str>, text: &str, cut: bool) {
-        if page.is_none() || self.shown_on.as_deref() != page {
+        // Playwright names no page after typing. What the page showed then still counts, but
+        // only for a step on that same page once the browser has confirmed it.
+        let only_typed = page.is_none() && TYPES.contains(&tool);
+        if !only_typed && (page.is_none() || self.shown_on.as_deref() != page) {
             self.controls.clear();
             self.shown_on = None;
         }
