@@ -58,11 +58,12 @@ fn recorder() -> &'static SyncSender<Stamped> {
 /// Writes the records until every sender is gone.
 fn run(records: &Receiver<Stamped>) {
     let mut counts = Vec::new();
-    let mut oldest: Option<Instant> = None;
+    // When the waiting counts are written at the latest.
+    let mut write_by: Option<Instant> = None;
     loop {
-        let next = match oldest {
+        let next = match write_by {
             None => records.recv().map_err(|_| RecvTimeoutError::Disconnected),
-            Some(since) => records.recv_timeout(next_wait(since.elapsed())),
+            Some(end) => records.recv_timeout(next_wait(end)),
         };
         match next {
             Ok((Record::Answered(answer), at_ms)) => {
@@ -73,12 +74,18 @@ fn run(records: &Receiver<Stamped>) {
                     at_ms,
                     retried: false,
                 });
-                oldest.get_or_insert_with(|| called(at_ms));
-                // Once the oldest waited long enough, only what is already in the queue is added.
-                if counts.len() < MAX_WAITING {
+                let call = called(at_ms);
+                let end = *write_by.get_or_insert(call + LONGEST_WAIT);
+                // After that time, calls made before it are still added, so a queue that built up
+                // goes into one write. A later call ends the wait, so new ones cannot extend it.
+                if counts.len() < MAX_WAITING && call < end {
                     continue;
                 }
                 write_counts(&mut counts);
+            }
+            Ok((barrier @ Record::Barrier(_), at_ms)) => {
+                write_all(&mut counts);
+                barrier.write(at_ms);
             }
             Ok((record, at_ms)) => {
                 write_counts(&mut counts);
@@ -86,12 +93,12 @@ fn run(records: &Receiver<Stamped>) {
             }
             Err(RecvTimeoutError::Timeout) => write_counts(&mut counts),
             Err(RecvTimeoutError::Disconnected) => {
-                write_counts(&mut counts);
+                write_all(&mut counts);
                 return;
             }
         }
-        // What the store did not take is tried once more.
-        oldest = (!counts.is_empty()).then(Instant::now);
+        // What the store did not take is tried once more, after a pause at the latest.
+        write_by = (!counts.is_empty()).then(|| Instant::now() + PAUSE);
     }
 }
 
@@ -104,9 +111,16 @@ fn called(at_ms: i64) -> Instant {
         .unwrap_or(now)
 }
 
-/// How long to wait for another record when the oldest count has waited for `age`.
-fn next_wait(age: Duration) -> Duration {
-    PAUSE.min(LONGEST_WAIT.saturating_sub(age))
+/// How long to wait for another record when the waiting counts are written by `end`.
+fn next_wait(end: Instant) -> Duration {
+    PAUSE.min(end.saturating_duration_since(Instant::now()))
+}
+
+/// Writes the waiting counts and at once retries those the store did not take, so none is left
+/// when someone waits for them.
+fn write_all(counts: &mut Vec<Waiting>) {
+    write_counts(counts);
+    write_counts(counts);
 }
 
 /// Writes the waiting counts, those of one Guard home in one transaction. Keeps those the store did

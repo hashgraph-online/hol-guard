@@ -1,13 +1,13 @@
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 
 use super::super::call::{Record, HOOK_ROUTE};
 use super::super::routes::{answered, Answer};
 use super::super::{history, now_ms, open};
-use super::{called, next_wait, run, write_counts, Waiting, LONGEST_WAIT, PAUSE};
+use super::{called, next_wait, run, write_all, write_counts, Waiting, LONGEST_WAIT, PAUSE};
 use crate::local_store_read::STORE_FILE_NAME;
 
 fn home() -> tempfile::TempDir {
@@ -106,10 +106,22 @@ fn waiting_counts_are_written_before_the_wait_ends() {
 
 #[test]
 fn a_count_never_waits_past_the_longest_wait() {
-    assert_eq!(next_wait(Duration::ZERO), PAUSE);
-    let left = Duration::from_millis(10);
-    assert_eq!(next_wait(LONGEST_WAIT - left), left);
-    assert_eq!(next_wait(LONGEST_WAIT + left), Duration::ZERO);
+    let now = Instant::now();
+    assert_eq!(next_wait(now + LONGEST_WAIT), PAUSE);
+    assert!(next_wait(now + Duration::from_millis(10)) <= Duration::from_millis(10));
+    assert_eq!(next_wait(now), Duration::ZERO);
+}
+
+/// Calls that keep coming cannot hold back a count that waited long enough.
+#[test]
+fn a_call_after_the_longest_wait_ends_it() {
+    let home = home();
+    let before = changes(home.path());
+    let (late, new) = (now_ms() - 60_000, now_ms() + 60_000);
+    let calls = [late, late, new, new].map(|at_ms| (count(home.path(), "task"), at_ms));
+    record(calls.into());
+    assert_eq!(changes(home.path()) - before, 2);
+    assert_eq!(total(home.path()), 4);
 }
 
 /// A recorder that was busy does not start the wait anew.
@@ -161,5 +173,10 @@ fn counts_the_store_did_not_take_are_tried_once_more() {
     std::fs::rename(&store, &away).unwrap();
     write_counts(&mut counts);
     write_counts(&mut counts);
+    assert!(counts.is_empty());
+
+    // Nor is one left waiting when someone waits for the recorder.
+    counts.push(waiting());
+    write_all(&mut counts);
     assert!(counts.is_empty());
 }
