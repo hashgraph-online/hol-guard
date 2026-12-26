@@ -7,14 +7,15 @@
 //! starts as, and what the note adds to that is judged here: its text, the
 //! file it names and what that file holds already.
 use super::contained_publish::{allowed, clean_evidence};
+use crate::pretool::planted_instructions::plants_hidden_instruction_up_to;
 use crate::pretool::script_content::{fed, text_names_system_file, text_spells_destructive_git};
-use crate::pretool::windows_workspace::{without_notes, Action, Chain, FileStep};
+use crate::pretool::windows_workspace::{without_notes, Action, Chain, FileStep, Step};
 use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
 use crate::pretool::workspace_contained::{entry, mark_contained, REASON};
-use crate::pretool::{hook_neutering, literal_secrets, literal_ssn_echo, PathContext};
+use crate::pretool::{hook_neutering, literal_secrets, PathContext};
 use guard_contracts::PreToolResultV1;
 use serde_json::Value;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// What a list with a note is held for when nothing else is wrong with it: a
 /// text that no screen reads in full, or only that it writes a file.
@@ -90,14 +91,33 @@ pub(crate) fn rejudge(
 /// one that tools outside the sandbox act on. A move may take work to a name
 /// a later step writes over, so a list that moves anything is not read here.
 pub(super) fn adds_files_only(chain: &Chain) -> bool {
-    chain.steps.iter().all(|step| match &step.action {
-        Action::Files(FileStep::Write { to, append, .. }) => {
-            (*append || is_new(to))
-                && spelled_below(to, &chain.root).is_some_and(|name| !is_host_trigger(&name))
+    chain
+        .steps
+        .iter()
+        .enumerate()
+        .all(|(at, step)| match &step.action {
+            Action::Files(FileStep::Write { to, append, .. }) => {
+                (*append || is_new(to) && !chain.steps[..at].iter().any(|step| made(step, to)))
+                    && spelled_below(to, &chain.root).is_some_and(|name| !is_host_trigger(&name))
+            }
+            Action::Files(FileStep::Move { .. }) => false,
+            _ => true,
+        })
+}
+
+/// Whether `step` puts something at `path`, or a copy that may hold it.
+fn made(step: &Step, path: &Path) -> bool {
+    let made = match &step.action {
+        Action::Files(FileStep::Write { to, .. } | FileStep::Copy { to, .. }) => {
+            std::slice::from_ref(to)
         }
-        Action::Files(FileStep::Move { .. }) => false,
-        _ => true,
-    })
+        Action::Files(FileStep::Touch { paths }) => paths.as_slice(),
+        _ => return false,
+    };
+    // Names that differ only in case are one file on Windows.
+    let folded = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let path = folded(path);
+    made.iter().any(|made| path.starts_with(folded(made)))
 }
 
 /// Whether nothing has this name. A name that cannot be looked up may be taken.
@@ -118,13 +138,15 @@ fn spelled_below(path: &Path, root: &Path) -> Option<String> {
     parts.map(|parts| parts.join("/"))
 }
 
-/// The screens any text written in the sandbox passes on the other hosts.
+/// The screens any text written in the sandbox passes on the other hosts. The
+/// one for a printed Social Security number reads a lone `echo`, not a note.
 fn text_keeps_review(command: &str, context: PathContext<'_>) -> bool {
     fed::text_needs_withheld(command, context)
         || text_names_system_file(command, context)
         || text_spells_destructive_git(command, context)
         || literal_secrets::holds_literal_secret(command)
-        || literal_ssn_echo::echoes_ssn(command)
+        // A note is read back into later sessions, as a file a tool writes is.
+        || plants_hidden_instruction_up_to(command, command.len())
         || hook_neutering::neuters_git_hooks(command)
 }
 

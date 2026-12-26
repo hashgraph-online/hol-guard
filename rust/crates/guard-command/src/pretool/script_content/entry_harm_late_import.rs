@@ -30,8 +30,15 @@ static OTHER_WRITERS: LazyLock<Regex> = LazyLock::new(|| {
 /// Text run as code, or a module loaded without an `import` statement.
 static RUNS_TEXT: LazyLock<Regex> = LazyLock::new(|| {
     // `re.compile` and other methods of that name run nothing.
-    Regex::new(r"__import__|__builtins__|__self__|\b(exec|eval|builtins)\b|(^|[^.\w])compile\b")
-        .expect("static pattern")
+    // The library runs text too: what it times, traces or debugs, the examples
+    // in a document, the arguments in a logging file, a `.pth` line.
+    Regex::new(concat!(
+        r"__import__|__builtins__|__self__|\b(exec|eval|builtins)\b|(^|[^.\w])compile\b",
+        r"|\b(timeit|cProfile|pdb|bdb|doctest|codeop|fileConfig|dictConfig|addsitedir",
+        r"|addpackage|importfile|get_type_hints|ForwardRef|load_extension)\b",
+        r"|\b(import|from)\b[^\n;]*\b(code|profile|trace)\b",
+    ))
+    .expect("static pattern")
 });
 
 /// Whether `source` may import a module after it wrote a file.

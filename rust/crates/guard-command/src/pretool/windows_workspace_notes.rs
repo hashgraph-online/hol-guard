@@ -127,7 +127,7 @@ fn marker(index: usize) -> String {
 fn is_data(path: &Path) -> bool {
     path.extension()
         .and_then(|name| name.to_str())
-        .is_some_and(|name| DATA.contains(&name))
+        .is_some_and(|name| DATA.iter().any(|data| name.eq_ignore_ascii_case(data)))
 }
 
 /// Whether nothing after step `at` can start what it wrote: plain readers
@@ -172,6 +172,11 @@ impl Read {
         let mut rest = command;
         while !rest.is_empty() {
             let (line, following) = rest.split_once('\n').unwrap_or((rest, ""));
+            // The shell separates words at a space or a tab. Any other blank
+            // belongs to the word, or to the tag, it touches.
+            if line.contains(|c: char| c.is_whitespace() && !matches!(c, ' ' | '\t')) {
+                return None;
+            }
             if line.trim().is_empty() {
                 rest = following;
                 continue;

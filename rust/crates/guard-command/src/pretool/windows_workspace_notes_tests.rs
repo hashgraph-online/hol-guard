@@ -193,6 +193,14 @@ fn a_program_that_could_run_the_note_is_not_read() {
         "compile(open('rows.csv').read(), 'rows', 'single')",
         "import builtins\nbuiltins.compile(open('rows.csv').read(), 'rows', 'single')",
         "print.__self__.compile(open('rows.csv').read(), 'rows', 'single')",
+        "import timeit\ntimeit.timeit(open('rows.csv').read(), number=1)",
+        "from cProfile import run\nrun(open('rows.csv').read())",
+        "import profile\nprofile.run(open('rows.csv').read())",
+        "import trace\ntrace.Trace().run(open('rows.csv').read())",
+        "import pdb\npdb.run(open('rows.csv').read())",
+        "import json, code\ncode.InteractiveInterpreter().runsource(open('rows.csv').read())",
+        "import doctest\ndoctest.testfile('rows.csv')",
+        "import logging.config\nlogging.config.fileConfig('rows.csv')",
     ] {
         assert!(after(program).is_none(), "{program}");
     }
@@ -201,8 +209,14 @@ fn a_program_that_could_run_the_note_is_not_read() {
         "import csv\nprint(list(csv.reader(open('rows.csv'))))",
         "import re\nprint(re.compile('x').findall(open('rows.csv').read()))",
         "import json\nopen('out.json', 'w').write(json.dumps({}))",
+        "code = open('rows.csv').read()\nprint('profile', len(code))",
     ] {
         assert!(after(program).is_some(), "{program}");
+    }
+    // Windows reads the ending of a name in any case.
+    for (name, read) in [("rows.CSV", true), ("PLAN.Md", true), ("rows.PY", false)] {
+        let command = format!("cat > {name} <<'EOF'\nx = 1\nEOF\npython3 - <<'PY'\nprint(1)\nPY");
+        assert_eq!(f.read(&command).is_some(), read, "{command}");
     }
 }
 
@@ -254,6 +268,11 @@ fn a_text_the_shell_reads_another_way_is_not_a_note() {
         "echo __hol_guard_note_0__; cat > n.md <<'EOF'\nx\nEOF",
         "cat > n.md <<'EOF'\n__hol_guard_note_1__\nEOF",
         "cat > n.md <<'EOF'\r\nx\r\nEOF",
+        // The shell takes a blank that is no space or tab into the word.
+        "cat > n.md <<'EOF'\u{a0}\nx\nEOF\nrm -rf docs\nEOF\u{a0}",
+        "cat > n.md\u{a0}<<'EOF'\nx\nEOF",
+        "cat\u{2003}> n.md <<'EOF'\nx\nEOF",
+        "cat > n.md <<'EOF'\nx\nEOF\nls\u{a0}docs",
     ] {
         assert!(f.read(command).is_none(), "{command}");
     }

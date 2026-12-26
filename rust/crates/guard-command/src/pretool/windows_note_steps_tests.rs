@@ -20,10 +20,24 @@ fn only_a_new_or_a_longer_file_is_added() {
     };
     assert!(adds("cd docs && cat > plan.md <<'EOF'\none\nEOF"));
     assert!(adds("cd docs && cat >> kept.md <<'EOF'\none\nEOF"));
+    assert!(adds(
+        "cat > a.md <<'EOF'\none\nEOF\ncat > b.md <<'EOF'\ntwo\nEOF"
+    ));
+    assert!(adds(
+        "cat > a.md <<'EOF'\none\nEOF\ncat >> a.md <<'EOF'\ntwo\nEOF"
+    ));
+    assert!(adds("mkdir -p new && cat > new/a.md <<'EOF'\none\nEOF"));
     for command in [
         "cd docs && cat > kept.md <<'EOF'\none\nEOF",
         "mv docs/kept.md docs/b.md && cat > docs/b.md <<'EOF'\none\nEOF",
         "cd docs && echo one > kept.md; cat > plan.md <<'EOF'\none\nEOF",
+        // An earlier step of the list made the file.
+        "cat > a.md <<'EOF'\none\nEOF\ncat > a.md <<'EOF'\ntwo\nEOF",
+        "cat > a.md <<'EOF'\none\nEOF\ncat > A.md <<'EOF'\ntwo\nEOF",
+        "echo one > a.md; cat > a.md <<'EOF'\ntwo\nEOF",
+        "touch a.md; cat > a.md <<'EOF'\ntwo\nEOF",
+        "cp docs/kept.md a.md && cat > a.md <<'EOF'\ntwo\nEOF",
+        "cp -r docs more && cat > more/kept.md <<'EOF'\ntwo\nEOF",
         "mkdir -p _darcs && cat > _darcs/a.md <<'EOF'\none\nEOF",
         "mkdir -p _darcs && cat >> _darcs/a.md <<'EOF'\none\nEOF",
     ] {
