@@ -224,11 +224,19 @@ never reads or keeps the token.
   desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
   again to open a named address there, or to look at the page the agent opened: reading,
   screenshots, scrolling, waiting, the console and network lists, and a script that only reads the
-  page. On a local development page the agent opened, clicking and typing are quiet too. Guard learns
-  which page a tab shows from the product's own list of tabs, never from the page. It still asks when
-  the tab is one of yours, when the page has moved to another site, when Guard does not know the
-  address, if you blocked the site in Guard, if you chose a stricter setting, or if the product runs
-  in a mode that skips its own question. On other sites a click or typed text asks once, and the card
+  page. On a local development page the agent opened, clicking and typing are quiet too, and so is a
+  script that presses a button there, fills in a fixed text or asks for one fixed path of that same
+  app. A script that sends a form itself, puts text of the page into a field, or adds anything to
+  its request asks first. Such a path normally stays in the app, but a base address set by the page or
+  a redirect can take the request to another site, so Guard lets it carry nothing the script read.
+  Emptying the console or network list, a keyboard shortcut of the browser and closing one of your tabs
+  still ask. Guard learns which page a tab shows from the product's own list of tabs, never from the
+  page. A page that moves on its own can be looked at under its old address until the product lists its
+  tabs again. That list comes with most answers. After a batch without one, the next look at another
+  site than a local page asks. It still asks when the tab is one of yours, when Guard knows that the
+  page has moved to another site, when Guard does not know the address, if you blocked the site in
+  Guard, or if you chose a stricter setting. If the product runs in a mode that skips its own question,
+  Guard asks too, except on a local development page the agent opened. On other sites a click or typed text asks once, and the card
   can cover ordinary clicks there. Deleting, sending, paying and signing in ask every time.
 - **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
   browser." Guard checks the tool calls only.

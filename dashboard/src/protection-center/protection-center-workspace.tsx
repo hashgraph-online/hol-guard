@@ -30,6 +30,7 @@ import { authorityActionErrorMessage, DEFAULT_AUTHORITY_RECOVERY_COMMAND, requir
 export { authorityActionErrorMessage, buildExtensionMutation, requiresExtensionRecoveryApproval };
 import type { GuardRuntimeSnapshot } from "../guard-types";
 import { PAGE_READ_LIMIT_MS } from "../page-read";
+import { useGuardReturnCount } from "../guard-away-context";
 import { createAnswerOrder } from "../use-automatic-retry";
 import { useResolvedApprovalGate } from "../use-resolved-approval-gate";
 import { protectionCenterLoadError } from "./copy/protection-copy";
@@ -237,18 +238,34 @@ export function ProtectionCenterWorkspace(props: {
   // Nobody asked for this read, so it never gets in the way of one somebody did. A save
   // cannot join it and be handed the policy from before the save, and its answer is dropped
   // when it would change what an open edit or review is based on. The next try looks again.
-  const refreshReducedList = useCallback(async (): Promise<void> => {
+  const refreshReducedList = useCallback(async (): Promise<boolean> => {
     forgetHungReads();
-    if (loadInFlightRef.current !== null) return;
+    if (loadInFlightRef.current !== null) return false;
     const mayShow = answerOrderRef.current.begin();
     const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls).catch(() => null);
     const shown = shownRef.current;
     // Counted even if it has to wait below, so no older answer is shown after it.
-    if (read === null || shown.kind !== "ready" || !mayShow()) return;
+    if (read === null || shown.kind !== "ready" || !mayShow()) return false;
     const workIsOpen = reviewingRef.current || openWorkRef.current > 0;
-    if (workIsOpen && !samePolicyBase(shown, read)) return;
+    if (workIsOpen && !samePolicyBase(shown, read)) return false;
     show(read);
+    return true;
   }, [forgetHungReads, show]);
+  // What was read before an outage is read again until an answer is on screen: a save, an open
+  // edit or a failed read only puts that off.
+  const guardReturns = useGuardReturnCount();
+  const seenReturnRef = useRef(guardReturns);
+  const [catchingUp, setCatchingUp] = useState(false);
+  const catchUp = useCallback(async (): Promise<void> => {
+    const done = shownRef.current.kind === "ready" ? await refreshReducedList() : (await retryLoad())[0] !== null;
+    if (done) setCatchingUp(false);
+  }, [refreshReducedList, retryLoad]);
+  useEffect(() => {
+    if (seenReturnRef.current === guardReturns) return;
+    seenReturnRef.current = guardReturns;
+    setCatchingUp(true);
+    void catchUp();
+  }, [catchUp, guardReturns]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
     refreshStartedAtRef.current = Date.now();
@@ -471,8 +488,8 @@ export function ProtectionCenterWorkspace(props: {
           onOpenApprovalSettings={handleOpenApprovalSettings}
         />
       ) : null}
-      {/* Both notices below end when Guard has caught up, so the page looks again by itself. */}
-      {(catalogDegraded || dataUnsettled) && !pending && !busy && !recoveryBusy ? <RefreshWhileShown run={refreshReducedList} /> : null}
+      {/* An older list and both notices below end when Guard has caught up, so the page looks again by itself. */}
+      {state.kind === "ready" && (catalogDegraded || dataUnsettled || catchingUp) && !pending && !busy && !recoveryBusy ? <RefreshWhileShown run={catchUp} /> : null}
       {catalogDegraded ? (
         <p
           role="status"

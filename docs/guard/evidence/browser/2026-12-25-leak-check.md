@@ -11,7 +11,7 @@ system; it is not a pass.
 | Text the agent only read, found in Guard's files | not run | none, with each of the three | not run |
 | Harmless addresses held | 2 of 2,116 (0.95 per 1,000) | not run | not run |
 | Time of one check with 40,000 values remembered, 95th percentile | 0.36 ms | not run | not run |
-| Asks per 1,000 steps of the work mix, built-in Claude browsers | 647 before; now 140 in Chrome and 270 in the desktop app | runs in CI | not run |
+| Asks per 1,000 steps of the work mix, built-in Claude browsers | 647 before; now 151 in Chrome and 280 in the desktop app | runs in CI | not run |
 | Asks per 1,000 steps of the work mix, connected driver | 403, as before | runs in CI | not run |
 | Existing cases edited, moved or relaxed | 0, held by a hash test | the same | the same |
 

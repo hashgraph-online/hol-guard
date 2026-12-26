@@ -15,7 +15,7 @@ use crate::browser_leak::with_session;
 /// where the product asks the user about the site itself, or stays on pages the agent opened there.
 /// A server of that name in the user's or a project's configuration is some other program, so the
 /// call keeps its review. [`super::lift_unless_held`] then reads Guard's own saved blocks.
-pub(super) fn product_asked(
+pub(crate) fn product_asked(
     payload: &Value,
     harness: &str,
     session_cwd: Option<&str>,
@@ -26,12 +26,23 @@ pub(super) fn product_asked(
     else {
         return false;
     };
+    ships_with_product(&server, payload, session_cwd, home_dir)
+}
+
+/// Whether `server` is the browser the product ships, and not a program of that name in the
+/// user's or a project's configuration. A configuration Guard cannot read says no.
+pub(crate) fn ships_with_product(
+    server: &str,
+    payload: &Value,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
     let cwd = payload
         .get("cwd")
         .and_then(Value::as_str)
         .filter(|cwd| !cwd.trim().is_empty())
         .or(session_cwd);
-    claude_code_declares(&server, cwd, home_dir) == Some(false)
+    claude_code_declares(server, cwd, home_dir) == Some(false)
 }
 
 /// The server of a call that only looks at pages the agent opened, or works on its own local app.

@@ -363,6 +363,32 @@ fn a_dry_run_plans_a_missing_profile_entry_as_a_profile_change() {
 }
 
 #[test]
+fn a_dry_run_never_promises_a_profile_change_for_a_temporary_guard_home() {
+    let run = |on_path: bool| {
+        only_step(
+            true,
+            json!({"step": "package_shims", "managers": ["npm"],
+                "shell_profile_configured": false, "shim_dir_transient": true,
+                "manager_states": [{"manager": "npm", "integrity": "ok", "path_active": on_path}]}),
+        )
+    };
+    let on_path = run(true);
+    assert_eq!(on_path["status"], "ok");
+    assert_eq!(
+        on_path["summary"],
+        "Package-manager shims are intact and on PATH."
+    );
+    let off_path = run(false);
+    assert_eq!(off_path["status"], "skipped");
+    let summary = off_path["summary"].as_str().unwrap();
+    assert!(!summary.contains("Would put"), "{summary}");
+    assert!(
+        summary.contains("put Guard's shim folder first on your PATH"),
+        "{summary}"
+    );
+}
+
+#[test]
 fn an_unknown_step_or_op_is_refused() {
     let bytes = serde_json::to_vec(&json!({"schema": SCHEMA, "op": "report", "dry_run": false,
         "results": [{"step": "other"}]}))
