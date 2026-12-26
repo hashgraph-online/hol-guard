@@ -60,8 +60,10 @@ private, and text from public pages you fetch without a sign-in is not either. A
 its address alone: a page inside a company network that has a public-looking name counts as public when the
 agent fetches it, or opens it in a clean browser that Guard started.
 
-Two more kinds of address are held: one with a long random part that nothing in the session gave, on a
-site the session has not used, and more than 15 addresses the agent wrote itself on one unfamiliar site.
+Two more kinds of address are held: one with a random part that nothing in the session gave, on a site
+the session has not used, and more than 15 addresses the agent wrote itself on one unfamiliar site. A
+random part is a long run of mixed letters and digits, or a name with a short random ending such as
+`ticket-page-4f1b`. Plain names, versions, dates and ticket numbers are not random.
 
 - In an address, a search or a page script, the step is held quietly. When the agent tries the same step
   again, you get a card.
@@ -82,6 +84,8 @@ This check has limits:
 - A picture of a page has no text Guard can compare.
 - Guard compares the first 512 KiB of one answer. After a longer one it also holds an address with a long
   piece of text on a site the session has not used, unless your own request names that site.
+- Some drivers save a page's text to a file and the agent reads that file. Guard then treats the text as
+  a file's, so taking an identifier from it back to the same site can be held once.
 - When a very long session fills the memory, the oldest half of the place with the most text is forgotten.
 - Guard checks the agent's own steps, and page loads in the browsers Guard runs. A request a page's own
   script sends in the background is not compared.
