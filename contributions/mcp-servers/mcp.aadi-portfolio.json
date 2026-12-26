@@ -1,0 +1,37 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.aadi-portfolio",
+  "version": "1.0.0",
+  "name": "aadi-portfolio",
+  "description": "Read-only MCP server for Aaditya Sharma's public portfolio. Agents can read the profile, look up a project, check a list of skills against real projects and jobs, and see what the server has learned. No login and no write tools. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.aadisharma49",
+    "displayName": "Aaditya Sharma",
+    "url": "https://github.com/AadiSharma49"
+  },
+  "icon": { "kind": "react-icon", "name": "HiMiniGlobeAlt", "background": "#0F172A" },
+  "homepage": "https://aadi-dev-aadisharma49s-projects.vercel.app",
+  "license": "MIT",
+  "launch": {
+    "kind": "remote-http",
+    "url": "https://aadi-dev-aadisharma49s-projects.vercel.app/api/mcp",
+    "serverNames": ["aadi-portfolio", "aaditya-sharma", "aaditya"]
+  },
+  "riskClasses": ["external-network-read", "external-public-data-read"],
+  "tools": [
+    { "name": "get_profile", "state": "review" },
+    { "name": "get_project", "state": "review" },
+    { "name": "match_skills", "state": "review" },
+    { "name": "get_improvements", "state": "review" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/AadiSharma49/Aadi_Portfolio",
+    "https://aadi-dev-aadisharma49s-projects.vercel.app"
+  ],
+  "saferAlternatives": [
+    "Read the public portfolio website in a browser instead of connecting the MCP server."
+  ]
+}
