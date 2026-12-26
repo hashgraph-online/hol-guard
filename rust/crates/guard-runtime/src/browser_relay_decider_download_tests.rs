@@ -131,7 +131,8 @@ fn plain(began: Instant) -> Download {
 #[test]
 fn a_plain_document_a_click_brought_is_handed_over_once_without_a_card() {
     let now = Instant::now();
-    let mut decider = decider(&["elicit"]);
+    let home = tempfile::tempdir().unwrap();
+    let mut decider = decider(&["elicit"]).recording_downloads(home.path().to_path_buf());
     decider.calls = Some(clicked(FILES, now));
     assert_eq!(decider.download(&plain(now)), RelayDecision::Forward);
     assert!(decider.authority.decided.is_empty());
@@ -145,7 +146,8 @@ fn a_document_that_begins_soon_after_the_click_was_answered_still_belongs_to_it(
     let now = Instant::now();
     let second = std::time::Duration::from_secs(1);
     for (after, quiet) in [(2, true), (9, false)] {
-        let mut decider = decider(&["elicit"]);
+        let home = tempfile::tempdir().unwrap();
+        let mut decider = decider(&["elicit"]).recording_downloads(home.path().to_path_buf());
         let calls = clicked(FILES, now);
         call_cover::lock(&calls).close("1", now + second);
         decider.calls = Some(calls);
@@ -177,7 +179,8 @@ fn any_other_download_is_asked_about_as_before() {
         ("no click", plain(now), Some(CallLedger::default())),
         ("a browser Guard did not start", plain(now), None),
     ] {
-        let mut decider = decider(&["elicit"]);
+        let home = tempfile::tempdir().unwrap();
+        let mut decider = decider(&["elicit"]).recording_downloads(home.path().to_path_buf());
         decider.calls = calls;
         assert_ne!(decider.download(&held), RelayDecision::Forward, "{why}");
         assert_eq!(decider.authority.decided.len(), 1, "{why}");
@@ -195,4 +198,59 @@ fn a_file_during_the_persons_turn_is_not_saved_and_not_asked_about() {
         hold(browser_turn_loads::NO_FILES)
     );
     assert!(decider.authority.decided.is_empty());
+}
+
+#[test]
+fn a_document_from_a_blocked_site_goes_to_the_decision_that_knows_the_block() {
+    use crate::browser_site_deny::call_deny_selectors;
+    let now = Instant::now();
+    let quiet = |row: Option<(&str, &str, &str)>| {
+        let home = tempfile::tempdir().unwrap();
+        let store = home.path().join(crate::local_store_read::STORE_FILE_NAME);
+        let connection = rusqlite::Connection::open(store).unwrap();
+        connection
+            .execute_batch(
+                "create table policy_decisions (harness text, scope text, artifact_id text, \
+                 artifact_hash text, action text, expires_at text)",
+            )
+            .unwrap();
+        if let Some((site, action, expires)) = row {
+            let selector = call_deny_selectors(Some(site), None).remove(0);
+            connection
+                .execute(
+                    "insert into policy_decisions values ('codex', 'artifact', ?1, null, ?2, ?3)",
+                    [selector.as_str(), action, expires],
+                )
+                .unwrap();
+        }
+        let mut decider = decider(&["elicit"]).recording_downloads(home.path().to_path_buf());
+        decider.calls = Some(clicked(FILES, now));
+        let answer = decider.download(&plain(now));
+        assert_eq!(
+            decider.authority.decided.is_empty(),
+            answer == RelayDecision::Forward
+        );
+        answer == RelayDecision::Forward
+    };
+    assert!(quiet(None));
+    assert!(!quiet(Some((FILES, "block", "2999-01-01T00:00:00+00:00"))));
+    // An ended block, an allow and a block of another site change nothing.
+    assert!(quiet(Some((FILES, "block", "2001-01-01T00:00:00+00:00"))));
+    assert!(quiet(Some((FILES, "allow", "2999-01-01T00:00:00+00:00"))));
+    let other = "https://shop.another.test";
+    assert!(quiet(Some((other, "block", "2999-01-01T00:00:00+00:00"))));
+}
+
+#[test]
+fn a_document_without_a_readable_store_is_asked_about() {
+    let now = Instant::now();
+    let home = tempfile::tempdir().unwrap();
+    let store = home.path().join(crate::local_store_read::STORE_FILE_NAME);
+    std::fs::write(store, b"not a database").unwrap();
+    for ledger in [None, Some(home.path().to_path_buf())] {
+        let mut decider = decider(&["elicit"]);
+        decider.download_ledger = ledger;
+        decider.calls = Some(clicked(FILES, now));
+        assert_ne!(decider.download(&plain(now)), RelayDecision::Forward);
+    }
 }

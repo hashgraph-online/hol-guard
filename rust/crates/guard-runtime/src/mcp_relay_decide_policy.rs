@@ -93,6 +93,14 @@ pub(super) fn run_policy(
         };
         let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
         match pass {
+            // Another call of the session may have read something private since the first look.
+            Ok(Pass::Final(decision))
+                if memo.clean_for(subject)
+                    && decision.summary == crate::mcp_tool_policy_flow::CLEAN
+                    && !still_clean(catalog.guard_home, subject, page_url) =>
+            {
+                memo.end_clean();
+            }
             Ok(Pass::Final(mut decision)) => {
                 // Said on a card, never a reason to skip one (SBP D6). A leak's own reason stays as
                 // it is: its approval is found by those words.
@@ -138,6 +146,15 @@ pub(super) fn run_policy(
         }
     }
     Err(POLICY_NEED)
+}
+
+fn still_clean(
+    guard_home: &str,
+    subject: &guard_contracts::McpToolPolicySubjectV1,
+    page_url: Option<&str>,
+) -> bool {
+    crate::browser_leak::relay::Relayed::of_subject(guard_home, subject, page_url)
+        .is_some_and(|call| call.in_a_clean_session())
 }
 
 /// The saved grants that allowed the call, which `settle` records once it is let through, so the

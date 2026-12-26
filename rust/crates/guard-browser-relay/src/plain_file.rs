@@ -11,6 +11,7 @@ use std::path::Path;
 
 use crate::plain_office;
 use crate::plain_pdf;
+use crate::plain_picture;
 
 /// The largest file read for this proof.
 pub(crate) const MAX_BYTES: u64 = 20 * 1024 * 1024;
@@ -68,10 +69,7 @@ pub(crate) fn is_plain(name: &str, content: &[u8]) -> bool {
         "docx" => plain_office::is_plain(content, "word/"),
         "xlsx" => plain_office::is_plain(content, "xl/"),
         "pptx" => plain_office::is_plain(content, "ppt/"),
-        "png" => content.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "jpg" | "jpeg" => content.starts_with(b"\xff\xd8\xff"),
-        "gif" => content.starts_with(b"GIF87a") || content.starts_with(b"GIF89a"),
-        "webp" => content.starts_with(b"RIFF") && content.get(8..12) == Some(b"WEBP"),
+        "png" | "jpg" | "jpeg" | "gif" | "webp" => plain_picture::is_whole(&extension, content),
         "txt" | "md" => text(content).is_some(),
         "csv" => text(content).is_some_and(|text| !has_formula(text)),
         "json" => text(content)
@@ -110,10 +108,18 @@ fn has_formula(text: &str) -> bool {
         let cell = cell.trim_start_matches([' ', '"', '\'']);
         match cell.chars().next() {
             Some('=' | '@') => true,
-            Some('+' | '-') => cell[1..]
-                .chars()
-                .any(|letter| letter.is_alphabetic() || matches!(letter, '=' | '|' | '!')),
+            Some('+' | '-') => !is_number(&cell[1..]),
             _ => false,
         }
     })
+}
+
+/// Whether what follows a sign is one amount or a phone number.
+fn is_number(rest: &str) -> bool {
+    let rest = rest.trim_end_matches([' ', '"', '\'']);
+    let amount = rest.strip_prefix(['$', '€', '£', '¥']).unwrap_or(rest);
+    let phone = |letter: char| letter.is_ascii_digit() || " .-()%".contains(letter);
+    amount.chars().all(phone)
+        || (amount.starts_with(|letter: char| letter.is_ascii_digit() || letter == '.')
+            && amount.parse::<f64>().is_ok())
 }

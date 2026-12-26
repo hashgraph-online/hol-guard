@@ -1,9 +1,10 @@
 use std::io::Write;
 
 use flate2::write::{DeflateEncoder, ZlibEncoder};
-use flate2::Compression;
+use flate2::{Compression, Crc};
 
 use crate::plain_file::{is_plain, MAX_BYTES};
+use crate::plain_picture_tests::{jpeg, png};
 
 fn deflated(text: &str) -> Vec<u8> {
     let mut packer = DeflateEncoder::new(Vec::new(), Compression::default());
@@ -16,16 +17,21 @@ fn zip(parts: &[(&str, &str)]) -> Vec<u8> {
     let (mut file, mut list) = (Vec::new(), Vec::new());
     for (name, text) in parts {
         let packed = deflated(text);
+        let mut crc = Crc::new();
+        crc.update(text.as_bytes());
+        let sum = crc.sum().to_le_bytes();
         let start = file.len() as u32;
         let (name_size, size) = (name.len() as u16, packed.len() as u32);
-        file.extend(b"PK\x03\x04\x14\0\0\0\x08\0\0\0\0\0\0\0\0\0");
+        file.extend(b"PK\x03\x04\x14\0\0\0\x08\0\0\0\0\0");
+        file.extend(sum);
         file.extend(size.to_le_bytes());
         file.extend((text.len() as u32).to_le_bytes());
         file.extend(name_size.to_le_bytes());
         file.extend([0, 0]);
         file.extend(name.as_bytes());
         file.extend(&packed);
-        list.extend(b"PK\x01\x02\x14\0\x14\0\0\0\x08\0\0\0\0\0\0\0\0\0");
+        list.extend(b"PK\x01\x02\x14\0\x14\0\0\0\x08\0\0\0\0\0");
+        list.extend(sum);
         list.extend(size.to_le_bytes());
         list.extend((text.len() as u32).to_le_bytes());
         list.extend(name_size.to_le_bytes());
@@ -84,8 +90,8 @@ fn ordinary_files_of_each_kind_are_plain() {
         ("Read me.md", b"# Title\n".to_vec()),
         ("sales.csv", b"month,total\nMay,-12.5\n".to_vec()),
         ("orders.json", b"{\"orders\": [1, 2]}".to_vec()),
-        ("chart.PNG", b"\x89PNG\r\n\x1a\nrest".to_vec()),
-        ("photo.jpeg", b"\xff\xd8\xff\xe0rest".to_vec()),
+        ("chart.PNG", png()),
+        ("photo.jpeg", jpeg()),
         ("report.pdf", pdf(b"")),
         ("packed.pdf", pdf(&packed_objects("3 0 << /Type /Page >>"))),
         ("letter.docx", document(&[])),
@@ -140,7 +146,7 @@ fn a_document_that_runs_or_carries_something_is_not_plain() {
 
 #[test]
 fn an_ordinary_link_in_a_document_is_plain() {
-    let link = "<Relationship Type=\"http://schemas.example.test/relationships/hyperlink\" TargetMode=\"External\" Target=\"https://docs.example.test/\"/>";
+    let link = "<Relationship Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" TargetMode=\"External\" Target=\"https://docs.example.test/\"/>";
     let file = document(&[("word/_rels/document.xml.rels", link)]);
     assert!(is_plain("letter.docx", &file));
 }
@@ -236,6 +242,9 @@ fn a_table_with_a_formula_is_not_plain() {
         "\"@SUM(1)\"",
         "x\n+cmd|' /C calc'!A0",
         "-1+cmd|x",
+        "+1+2",
+        "-2*3",
+        "-inf",
     ] {
         assert!(!is_plain("table.csv", content.as_bytes()), "{content}");
     }
@@ -246,4 +255,80 @@ fn a_file_over_the_size_cap_is_not_plain() {
     let cap = usize::try_from(MAX_BYTES).unwrap();
     assert!(is_plain("notes.txt", &vec![b'a'; cap]));
     assert!(!is_plain("notes.txt", &vec![b'a'; cap + 1]));
+}
+
+#[test]
+fn a_table_with_signed_amounts_and_phone_numbers_is_plain() {
+    let table = "-12.5,+3,\"-1\",-4%,-$20.50,+1 (555) 010-0199,-1e5,-\n";
+    assert!(is_plain("table.csv", table.as_bytes()));
+}
+
+#[test]
+fn a_document_with_a_word_hidden_in_numbered_letters_is_not_plain() {
+    for formula in [
+        "WEBSERVICE(\"https://docs.example.test\")",
+        "WEBSERVICE (\"x\")",
+        "WEBSERVICE&#40;\"x\")",
+        "&#87;EBSERVICE&#x28;\"x\")",
+        "WEBSER<!-- -->VICE(\"x\")",
+        "<![CDATA[WEB]]>SERVICE(\"x\")",
+        "&#xZZ;",
+    ] {
+        let sheet = format!("<c><f>{formula}</f></c>");
+        let file = zip(&[TYPES, ("xl/worksheets/sheet1.xml", &sheet)]);
+        assert!(!is_plain("table.xlsx", &file), "{formula}");
+    }
+    let quiet = "<si><t>Our webservice list&#10;(two)&#233;</t></si>";
+    let file = zip(&[TYPES, ("xl/sharedStrings.xml", quiet)]);
+    assert!(is_plain("table.xlsx", &file));
+}
+
+#[test]
+fn an_outside_part_that_only_mentions_a_link_is_not_plain() {
+    let kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    for link in [
+        format!("<Relationship Type=\"{kind}/attachedTemplate\" TargetMode=\"External\" Target='https://docs.example.test/relationships/hyperlink\"'/>"),
+        format!("<Relationship Type=\"{kind}/image\" Type=\"{kind}/hyperlink\" TargetMode=\"External\" Target=\"x\"/>"),
+        format!("<Relationship Type=\"{kind}/image\" TargetMode = 'External' Target=\"x\"/>"),
+        format!("<Relationship Type=\"{kind}/hyperlink\" TargetMode=\"Elsewhere\" Target=\"x\"/>"),
+        format!("<Relationship Type={kind}/hyperlink TargetMode=\"External\"/>"),
+    ] {
+        let file = document(&[("word/_rels/settings.xml.rels", &link)]);
+        assert!(!is_plain("letter.docx", &file), "{link}");
+    }
+}
+
+#[test]
+fn a_document_with_a_damaged_or_renamed_part_is_not_plain() {
+    let whole = document(&[]);
+    assert!(is_plain("letter.docx", &whole));
+    // The name in front of the part differs from the one on the list.
+    let mut renamed = whole.clone();
+    renamed[30] = b'X';
+    assert!(!is_plain("letter.docx", &renamed));
+    let list = whole
+        .windows(4)
+        .position(|four| four == b"PK\x01\x02")
+        .unwrap();
+    for (why, at) in [("sum", list + 16), ("size", list + 24)] {
+        let mut changed = whole.clone();
+        changed[at] ^= 1;
+        assert!(!is_plain("letter.docx", &changed), "{why}");
+    }
+    let picture = document(&[("word/media/image1.png", "not a picture")]);
+    assert!(!is_plain("letter.docx", &picture));
+}
+
+#[test]
+fn a_pdf_made_to_be_slow_ends_quickly() {
+    let began = std::time::Instant::now();
+    let mut far = pdf(b"1 0 obj << >>");
+    far.extend(vec![b' '; 12 * 1024 * 1024]);
+    far.extend(b"stream ".repeat(19_000));
+    assert!(!is_plain("report.pdf", &far));
+    let mut none = b"%PDF-1.7\n".to_vec();
+    none.extend(vec![b' '; 12 * 1024 * 1024]);
+    none.extend(b"stream ".repeat(19_000));
+    is_plain("report.pdf", &none);
+    assert!(began.elapsed().as_secs() < 30);
 }

@@ -27,6 +27,7 @@ use crate::mcp_tool_policy_site_deny::{batch, blocked_by_site, site_denied};
 
 #[path = "mcp_tool_policy_clean.rs"]
 mod clean_steer;
+pub(crate) use clean_steer::CLEAN;
 #[path = "mcp_tool_policy_fill.rs"]
 mod fill_steer;
 #[path = "mcp_tool_policy_leaving.rs"]

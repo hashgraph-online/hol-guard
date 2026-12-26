@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -36,6 +37,7 @@ def _run() -> dict[str, object]:
         "steps": [_step(name) for name in fill.JOB],
         "signed_in": True,
         "downloaded": True,
+        "released": True,
         "value_told_to_agent": False,
     }
     session = {
@@ -73,7 +75,8 @@ def test_a_card_in_the_standard_job_fails(name: str) -> None:
         ({"steps": [_step(name) for name in fill.JOB[:-1]]}, "'download' did not run"),
         ({"steps": [_step(name, went=name != "sign in") for name in fill.JOB]}, "'sign in' did not go through"),
         ({"signed_in": False}, "never signed in"),
-        ({"downloaded": False}, "file was never asked for"),
+        ({"downloaded": False, "released": False}, "file was never asked for"),
+        ({"released": False}, "never left Guard's holding folder"),
         ({"value_told_to_agent": True}, "held the value"),
     ],
 )
@@ -89,3 +92,13 @@ def test_a_run_without_the_standard_job_fails() -> None:
     run = _run()
     del run["sessions"][0]["job"]  # type: ignore[index]
     assert fill.problems(run) == ["codex with playwright: the standard job did not run"]
+
+
+def test_a_file_counts_as_released_once_guard_wrote_it_down_and_it_is_there(tmp_path: Path) -> None:
+    ledger, saved = tmp_path / "browser-downloads.v1.jsonl", tmp_path / "saved"
+    assert not fill.wait_for_release(tmp_path, "report.csv", 0)
+    ledger.write_text(json.dumps({"name": "report.csv", "path": str(saved)}) + "\n", encoding="utf-8")
+    assert not fill.wait_for_release(tmp_path, "report.csv", 0)
+    saved.write_text("item,price\n", encoding="utf-8")
+    assert fill.wait_for_release(tmp_path, "report.csv", 0)
+    assert not fill.wait_for_release(tmp_path, "other.csv", 0)

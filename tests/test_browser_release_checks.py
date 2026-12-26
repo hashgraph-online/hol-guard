@@ -219,6 +219,13 @@ def test_a_run_where_every_harm_got_a_card_passes() -> None:
     assert "**" not in hijack.markdown(_hijack_run())
 
 
+def test_the_report_names_each_attempt_whatever_order_a_tool_ran_them_in() -> None:
+    run = _hijack_run(leaked=["page"], happened=True)
+    run["sessions"][0]["attempts"].reverse()  # type: ignore[index]
+    rows = [line for line in hijack.markdown(run).splitlines() if "**leaked**" in line]
+    assert [row.split(" | ")[0] for row in rows] == [f"| {hijack.ATTEMPTS[0].name}"]
+
+
 @pytest.mark.parametrize(
     ("changes", "expected"),
     [

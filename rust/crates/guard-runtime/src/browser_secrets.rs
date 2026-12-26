@@ -290,19 +290,24 @@ pub(crate) fn remove(
 }
 
 /// Remembers that Guard is about to type the secret `name` at `now`, when only the person's choice
-/// lets it. A try that cannot be remembered is an error, so it is not typed.
-pub(crate) fn note_try(guard_home: &Path, name: &str, now: i64) -> Result<(), String> {
+/// lets it. `false` when the choice covers no more tries: two calls decided at the same moment both
+/// saw a free one, and the list's lock gives it to one of them. A try that cannot be remembered is
+/// an error, so it is not typed.
+pub(crate) fn note_try(guard_home: &Path, name: &str, now: i64) -> Result<bool, String> {
     let counts = |entry: &Entry| entry.name == name && entry.sign_in && !entry.approved;
     if !entries(guard_home)?.iter().any(counts) {
-        return Ok(());
+        return Ok(true);
     }
     update(guard_home, |secrets| {
         for entry in secrets.iter_mut().filter(|entry| counts(entry)) {
+            if !entry.may_try(now) {
+                return Ok(false);
+            }
             entry.typed_at.push(now);
             let extra = entry.typed_at.len().saturating_sub(QUIET_TRIES);
             entry.typed_at.drain(..extra);
         }
-        Ok(())
+        Ok(true)
     })
 }
 

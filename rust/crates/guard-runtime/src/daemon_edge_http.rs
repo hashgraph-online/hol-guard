@@ -313,7 +313,14 @@ fn decimal_value(c: char) -> Option<u32> {
 /// socket only once a peek shows it has fully arrived with nothing after it.
 /// `None` leaves every byte unread.
 pub(super) fn take_request(client: &TcpStream) -> Option<(Vec<u8>, usize)> {
-    let peeked = peek_request(client);
+    take_request_with_window(client, HEAD_PEEK_WINDOW)
+}
+
+pub(super) fn take_request_with_window(
+    client: &TcpStream,
+    window: Duration,
+) -> Option<(Vec<u8>, usize)> {
+    let peeked = peek_request(client, window);
     let _ = client.set_read_timeout(None);
     let (mut bytes, head_len) = peeked?;
     let mut reader = client;
@@ -353,8 +360,8 @@ pub(super) fn declares_large_body(head: &[u8]) -> bool {
 
 /// A zeroed buffer as long as the complete request waiting on `client`, and
 /// the length of its head.
-fn peek_request(client: &TcpStream) -> Option<(Vec<u8>, usize)> {
-    let deadline = Instant::now() + HEAD_PEEK_WINDOW;
+fn peek_request(client: &TcpStream, window: Duration) -> Option<(Vec<u8>, usize)> {
+    let deadline = Instant::now() + window;
     let mut buffer = vec![0u8; MAX_HEAD_BYTES + MAX_BODY_BYTES];
     let mut seen = 0;
     loop {

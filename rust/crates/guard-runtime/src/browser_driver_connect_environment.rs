@@ -30,4 +30,15 @@ impl Environment {
             claude_commands: true,
         })
     }
+
+    /// [`Self::current`] for a command the person runs in a project folder, whose own servers
+    /// count too. The daemon runs in no project.
+    pub(crate) fn here() -> Option<Self> {
+        let mut environment = Self::current()?;
+        if let Ok(folder) = std::env::current_dir() {
+            let folder = folder.to_string_lossy().into_owned();
+            environment.variables.insert("PWD".to_owned(), folder);
+        }
+        Some(environment)
+    }
 }

@@ -30,6 +30,8 @@ mod pipe_writer;
 mod plain_file;
 mod plain_office;
 mod plain_pdf;
+mod plain_picture;
+pub use plain_picture::is_whole as is_whole_picture;
 mod pump;
 mod scrub;
 mod scrub_escape;
@@ -98,6 +100,8 @@ mod peer_tests;
 mod pipe_tests;
 #[cfg(test)]
 mod plain_file_tests;
+#[cfg(test)]
+mod plain_picture_tests;
 #[cfg(test)]
 mod scripts_tests;
 #[cfg(test)]

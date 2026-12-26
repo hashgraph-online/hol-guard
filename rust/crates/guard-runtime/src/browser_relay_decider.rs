@@ -42,6 +42,7 @@ use crate::browser_fill_relay::shared as fills;
 use crate::browser_live::relay::SessionHold;
 use crate::browser_read_sites::same_site;
 use crate::browser_relay_call_cover::{self as call_cover, CallAnswer, CallLedger, Coverage};
+use crate::browser_relay_download;
 use crate::browser_turn::desk;
 use crate::browser_turn_loads;
 use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
@@ -387,29 +388,27 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         if (self.persons_turn)() {
             return hold(browser_turn_loads::NO_FILES);
         }
-        let facts = crate::browser_relay_download::download_facts(download);
+        let facts = browser_relay_download::download_facts(download);
         if let Some(refused) = self.refused(&facts) {
             return refused;
         }
-        if crate::browser_relay_download::is_quiet(download, self.calls.as_ref()) {
+        let home = self.download_ledger.as_deref();
+        if browser_relay_download::is_quiet(download, self.calls.as_ref(), home) {
             return RelayDecision::Forward;
         }
         // The card names the kind of file. Its name and size stay off the call: the approval
         // binds the call, and Always allow covers one kind of file from one site.
         let mut call = call_params(&facts, None);
-        let params = call
-            .get_mut("arguments")
-            .and_then(|arguments| arguments.get_mut("params"))
-            .and_then(Value::as_object_mut);
-        if let Some(params) = params {
-            let kind = download.kind.label().to_owned();
-            params.insert("kind".to_owned(), Value::String(kind));
+        let arguments = call.get_mut("arguments");
+        let params = arguments.and_then(|arguments| arguments.get_mut("params"));
+        if let Some(Value::Object(params)) = params {
+            params.insert("kind".to_owned(), download.kind.label().into());
         }
         self.ask_call(&facts, call)
     }
 
     fn downloaded(&mut self, download: &Download, path: &Path) {
-        crate::browser_relay_download::saved(self.download_ledger.as_deref(), download, path);
+        browser_relay_download::saved(self.download_ledger.as_deref(), download, path);
     }
 }
 

@@ -102,7 +102,7 @@ def test_observer_must_be_ready_before_launch():
         ),
         (
             "import subprocess;"
-            "subprocess.run(['/usr/local/bin/python3','-ISc','import time;time.sleep(0.3)'],check=True)",
+            "subprocess.run([sys.executable,'-ISc','import time;time.sleep(0.3)'],check=True)",
             1,
             "child",
         ),

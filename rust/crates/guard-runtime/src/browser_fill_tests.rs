@@ -277,7 +277,7 @@ fn a_third_try_asks_until_the_time_has_passed() {
     let now = crate::approval_browser_surface::now_unix();
     for _ in 0..2 {
         assert!(standing(home.path(), &fill, true, Some(LOGIN)).is_quiet());
-        crate::browser_secrets::note_try(home.path(), "shop-login", now).unwrap();
+        assert!(crate::browser_secrets::note_try(home.path(), "shop-login", now).unwrap());
     }
     assert!(standing(home.path(), &fill, true, Some(LOGIN)).asks_first());
     let kept = secret(home.path(), "shop-login");
@@ -291,6 +291,93 @@ fn two_passwords_for_one_site_ask() {
     let home = signs_in(&["shop-login", "shop-admin"]);
     let stands = standing(home.path(), &fill_of("shop-login"), true, Some(LOGIN));
     assert!(stands.asks_first());
+}
+
+/// Where the press of a sign-in button stands after Guard typed a password on `page`.
+fn press(home: &tempfile::TempDir, page: Page<'_>) -> Option<Fill> {
+    let arguments = json!({"ref": "e4", "element": "Sign in"});
+    signing_in(
+        home.path(),
+        "browser_click",
+        arguments.as_object().unwrap(),
+        Some(page),
+    )
+}
+
+#[test]
+fn the_choice_for_one_password_does_not_send_another_one_of_the_same_site() {
+    let home = signs_in(&["shop-login"]);
+    assert_eq!(press(&home, LOGIN), Some(Fill::SignIn { confirmed: true }));
+    let value = Zeroizing::new(VALUE.to_owned());
+    let keychain = FakeKeychain::default();
+    add(home.path(), &keychain, "shop-admin", SITE, &value, false).unwrap();
+    assert_eq!(press(&home, LOGIN), None);
+}
+
+#[test]
+fn the_choice_is_quiet_only_where_the_network_cannot_read_the_password() {
+    for (site, quiet) in [
+        ("http://shop.example.test", false),
+        ("https://shop.example.test", true),
+        ("http://localhost:4173", true),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let value = Zeroizing::new(VALUE.to_owned());
+        add(
+            home.path(),
+            &FakeKeychain::default(),
+            "shop-login",
+            site,
+            &value,
+            true,
+        )
+        .unwrap();
+        let url = format!("{site}/login");
+        let page = Page {
+            url: &url,
+            confirmed: true,
+        };
+        let stands = standing(home.path(), &fill_of("shop-login"), true, Some(page));
+        assert_eq!(stands.is_quiet(), quiet, "{site}");
+        assert_eq!(stands.asks_first(), !quiet, "{site}");
+        assert_eq!(press(&home, page).is_some(), quiet, "{site}");
+    }
+}
+
+#[test]
+fn calls_decided_at_the_same_moment_share_the_tries() {
+    let home = signs_in(&["shop-login"]);
+    let now = crate::approval_browser_surface::now_unix();
+    let given = std::thread::scope(|scope| {
+        let calls: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| crate::browser_secrets::note_try(home.path(), "shop-login", now))
+            })
+            .collect();
+        calls
+            .into_iter()
+            .map(|call| call.join().unwrap())
+            .filter(|given| given == &Ok(true))
+            .count()
+    });
+    assert_eq!(given, 2);
+}
+
+#[test]
+fn a_hidden_field_that_names_another_step_is_told_apart() {
+    for text in ["transfer", "delete_account", "confirmDelete", "send money"] {
+        assert!(is_other_step(text), "{text}");
+    }
+    for text in [
+        "csrf_token",
+        "return_to",
+        "login",
+        "sign_in",
+        "utf8",
+        "remember_me",
+    ] {
+        assert!(!is_other_step(text), "{text}");
+    }
 }
 
 #[test]

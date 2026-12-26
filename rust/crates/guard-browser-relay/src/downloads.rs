@@ -434,7 +434,8 @@ fn read(path: &Path, begun: &Begun) -> io::Result<Download> {
         file.read_exact(&mut tail)?;
     }
     let (kind, mismatch) = classify(&begun.name, &head, &tail);
-    let plain = !mismatch && !kind.strict() && plain_file::held(path, &begun.name, size)?;
+    let plain =
+        !mismatch && !kind.strict() && plain_file::held(path, &begun.name, size).unwrap_or(false);
     let sha256 = hasher
         .finalize()
         .iter()

@@ -19,6 +19,9 @@ struct Review {
 // One open review per local daemon. Neither settings nor credentials are cached.
 static REVIEW: Mutex<Option<Review>> = Mutex::new(None);
 
+#[path = "daemon_edge_cluster_connector.rs"]
+mod connector;
+
 pub(super) fn respond(config: &ReadConfig, payload: &Map<String, Value>) -> (u16, Value) {
     setup(config, payload).unwrap_or_else(|| (409, json!({"error":"app_setup_unavailable"})))
 }
@@ -30,6 +33,9 @@ fn setup(config: &ReadConfig, input: &Map<String, Value>) -> Option<(u16, Value)
     let network = field("network_id")?;
     let device = field("device_ref")?;
     let action = field("action")?;
+    if matches!(app, "grok-bot" | "muse-cloud") {
+        return connector::setup(config, input, app, network, device, action);
+    }
     let removing = matches!(action, "preview_remove" | "remove");
     let apply = match action {
         "preview" | "preview_remove" if input.len() == 4 => false,

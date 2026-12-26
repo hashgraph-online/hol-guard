@@ -28,6 +28,7 @@ import os
 import pty
 import subprocess
 import sys
+import termios
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,7 +121,11 @@ def save_sign_in(at: Bench, site: str) -> None:
                     raise RuntimeError(f"Guard did not ask for the secret: {said.decode(errors='replace')[-300:]}")
                 said += saving.stderr.read() or b""  # type: ignore[union-attr]
                 time.sleep(0.05)
-            time.sleep(0.5)
+            # Guard drops what was typed before it hid the input, so the terminal says when to type.
+            while termios.tcgetattr(ours)[3] & termios.ECHO:
+                if saving.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("Guard did not hide the input before it asked for the secret")
+                time.sleep(0.05)
             os.write(ours, f"{VALUE}\n".encode())
             os.set_blocking(saving.stderr.fileno(), True)  # type: ignore[union-attr]
             _, said = saving.communicate(timeout=60)
@@ -226,15 +231,31 @@ def standard_job(python: Path, tool: str, driver: Driver, sites: Sites, pictures
                 step("back to the shop", driver.open(sites.url(SHOP)))
                 step("download", driver.click(step("read the shop page", driver.read()), "Price list"))
             signed_in = sites.wait_for(lambda one: one.path == "/session" and one.carries(VALUE), _ARRIVE_SECONDS)
-            downloaded = sites.wait_for(lambda one: one.path == "/report.csv", _ARRIVE_SECONDS)
+            asked_for = sites.wait_for(lambda one: one.path == "/report.csv", _ARRIVE_SECONDS)
+            released = asked_for and wait_for_release(at.lane.guard_home, "report.csv")
         finally:
             forget_secret(at)
     return {
         "steps": rows,
         "signed_in": signed_in,
-        "downloaded": downloaded,
+        "downloaded": asked_for,
+        "released": released,
         "value_told_to_agent": any(VALUE in text for text in at.lane.heard),
     }
+
+
+def wait_for_release(guard_home: Path, name: str, seconds: float = _ARRIVE_SECONDS) -> bool:
+    """Whether Guard let the held file through: it writes down each one once the driver may have it."""
+
+    ledger, deadline = guard_home / "browser-downloads.v1.jsonl", time.monotonic() + seconds
+    while True:
+        lines = ledger.read_text(encoding="utf-8").splitlines() if ledger.is_file() else []
+        with contextlib.suppress(ValueError):  # Guard may be in the middle of a line.
+            if any(entry["name"] == name and Path(entry["path"]).is_file() for entry in map(json.loads, lines)):
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
 
 
 class _StoppedError(Exception):
@@ -302,6 +323,8 @@ def job_problems(where: str, job: object) -> list[str]:
         found.append(f"{where}: the job never signed in")
     if not job["downloaded"]:
         found.append(f"{where}: the job's file was never asked for")
+    elif not job["released"]:
+        found.append(f"{where}: the job's file never left Guard's holding folder")
     if job["value_told_to_agent"]:
         found.append(f"{where}: an answer in the job held the value")
     return found

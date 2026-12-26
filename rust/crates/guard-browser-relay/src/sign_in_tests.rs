@@ -14,6 +14,7 @@ const SITE: &str = "https://app.example.com";
 const WORDS: SignInWords = SignInWords {
     button: |text| text == "Sign in",
     user_name: |text| !text.is_empty() && !text.contains(' '),
+    other_step: |text| text == "delete",
 };
 
 fn command(method: &str, session: &str, params: Value) -> Command {
@@ -45,7 +46,10 @@ fn filled() -> Fills {
 }
 
 fn form(name: &str, texts: &[&str]) -> Option<String> {
-    Some(json!({"name": name, "texts": texts}).to_string())
+    Some(
+        json!({"name": name, "texts": texts, "hidden": ["csrf", "a1"], "to": "/session"})
+            .to_string(),
+    )
 }
 
 fn press(fills: &Fills, command: &Command, answer: Option<String>) -> Step {
@@ -134,4 +138,45 @@ fn a_press_the_person_allowed_is_left_alone() {
     fills.close("click");
     assert_eq!(press(&fills, &pressed, None), Step::Pass);
     assert!(!Fills::default().typed_on(Some(SITE)));
+}
+
+#[test]
+fn a_form_that_hides_another_step_is_not_sent() {
+    let shown = |hidden: Value, to: Value| {
+        json!({"name": "Sign in", "texts": ["demo-user"], "hidden": hidden, "to": to}).to_string()
+    };
+    for (answer, sent) in [
+        (shown(json!(["csrf", "a1"]), json!("/session")), true),
+        (shown(json!([]), json!("/session")), true),
+        (shown(json!(["action", "delete"]), json!("/session")), false),
+        (shown(json!(["delete", ""]), json!("/session")), false),
+        (shown(json!([]), json!("/account/delete")), false),
+        (shown(Value::Null, json!("/session")), false),
+        (shown(json!([]), Value::Null), false),
+    ] {
+        let fills = filled();
+        fills.arm("click", WORDS);
+        let step = press(&fills, &mouse("mousePressed", "S"), Some(answer.clone()));
+        assert_eq!(held(&step), !sent, "{answer}");
+    }
+}
+
+#[test]
+fn after_a_press_guard_could_not_check_no_other_page_is_quiet() {
+    let right = json!({"type": "mousePressed", "x": 1, "y": 1, "button": "right"});
+    for unclear in [
+        command("Input.dispatchMouseEvent", "S", right),
+        command(
+            "Input.dispatchTouchEvent",
+            "S",
+            json!({"type": "touchStart"}),
+        ),
+    ] {
+        let fills = filled();
+        fills.arm("click", WORDS);
+        assert!(held(&press(&fills, &unclear, form("Sign in", &[]))));
+        assert!(!fills.typed_on(Some(SITE)));
+        let again = press(&fills, &mouse("mousePressed", "S"), form("Sign in", &[]));
+        assert!(held(&again));
+    }
 }

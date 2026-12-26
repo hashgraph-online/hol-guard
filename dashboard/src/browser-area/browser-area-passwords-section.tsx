@@ -124,6 +124,7 @@ function PasswordRow(props: { saved: SavedPassword; onRemoved: () => void }) {
       props.onRemoved();
     } catch (failure: unknown) {
       setError(codeOf(failure));
+    } finally {
       setState("idle");
     }
   };
@@ -168,6 +169,7 @@ export function PasswordsSection(props: { passwords: SavedPassword[] | null; loa
   const [adding, setAdding] = useState(false);
   const [saved, setSaved] = useState<string | null>(null);
   if (passwords === null && loadError === null) return null;
+  const showsEmpty = passwords?.length === 0 && !adding;
   return (
     <Section
       id="browser-passwords"
@@ -189,9 +191,8 @@ export function PasswordsSection(props: { passwords: SavedPassword[] | null; loa
         </div>
       ) : (
         <>
-          {passwords.length === 0 ? (
-            adding ? null : <Empty icon={HiMiniKey}>Save a password, and an agent can sign in without seeing it.</Empty>
-          ) : (
+          {showsEmpty ? <Empty icon={HiMiniKey}>Save a password, and an agent can sign in without seeing it.</Empty> : null}
+          {passwords.length === 0 ? null : (
             <RowList>
               {passwords.map((row) => (
                 <PasswordRow key={row.name} saved={row} onRemoved={props.onChanged} />
