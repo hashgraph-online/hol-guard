@@ -20,7 +20,7 @@ from tests.codex_hook_registration_support import (
     require_codex_hook_owner,
 )
 
-MANAGED_CODEX_HOOK_EVENTS = ("SessionStart", "PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse")
+MANAGED_CODEX_HOOK_EVENTS = ("PreToolUse", "PermissionRequest", "UserPromptSubmit", "PostToolUse", "SessionStart")
 _PYTHON = r"C:\Users\tester\.venv\Scripts\python.exe"
 _SPACED_PYTHON = r"C:\Program Files\HOL Guard's\.venv\Scripts\python.exe"
 _BRIDGE = r"C:\Users\tester\site-packages\codex_plugin_scanner\guard\adapters\codex_daemon_hook_bridge.py"
