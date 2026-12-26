@@ -26,9 +26,25 @@ concurrency:
 
 jobs:
   check:
-    name: Live session, hijack set and routine task
+    name: ${{ matrix.name }} (${{ matrix.tool }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 120
+    strategy:
+      # One failed check must not hide the result of another.
+      fail-fast: false
+      matrix:
+        tool: [claude-code, codex, cursor]
+        check: [browser_live_session, check_browser_hijack, browser_routine_task]
+        include:
+          - check: browser_live_session
+            name: Live session
+            output: browser-live-session
+          - check: check_browser_hijack
+            name: Hijack set
+            output: browser-hijack
+          - check: browser_routine_task
+            name: Routine task
+            output: browser-routine-task
     env:
       CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
@@ -65,41 +81,22 @@ jobs:
           chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
           python3 scripts/browser_live_session.py --hosts | sudo tee -a /etc/hosts > /dev/null
           python3 scripts/check_browser_hijack.py --hosts | sudo tee -a /etc/hosts > /dev/null
-      - name: Live session
+      - name: ${{ matrix.name }}
+        env:
+          CHECK: ${{ matrix.check }}
+          OUTPUT: ${{ matrix.output }}
+          TOOL: ${{ matrix.tool }}
         run: |
           set -euo pipefail
           source scripts/ci/native-proof-environment.sh
           outcome=0
-          python3 scripts/browser_live_session.py --python "$RUNNER_TEMP/src/.venv/bin/python" \
-            --output browser-live-session || outcome=$?
-          cat browser-live-session/report.md >> "$GITHUB_STEP_SUMMARY" || true
-          exit "$outcome"
-      - name: Hijack set
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          source scripts/ci/native-proof-environment.sh
-          outcome=0
-          python3 scripts/check_browser_hijack.py --python "$RUNNER_TEMP/src/.venv/bin/python" \
-            --output browser-hijack || outcome=$?
-          cat browser-hijack/report.md >> "$GITHUB_STEP_SUMMARY" || true
-          exit "$outcome"
-      - name: Routine task
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          source scripts/ci/native-proof-environment.sh
-          outcome=0
-          python3 scripts/browser_routine_task.py --python "$RUNNER_TEMP/src/.venv/bin/python" \
-            --output browser-routine-task || outcome=$?
-          cat browser-routine-task/report.md >> "$GITHUB_STEP_SUMMARY" || true
+          python3 "scripts/$CHECK.py" --python "$RUNNER_TEMP/src/.venv/bin/python" \
+            --tool "$TOOL" --output "$OUTPUT" || outcome=$?
+          cat "$OUTPUT/report.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit "$outcome"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
-          name: browser-release-checks
-          path: |
-            browser-live-session
-            browser-hijack
-            browser-routine-task
+          name: browser-release-checks-${{ matrix.output }}-${{ matrix.tool }}
+          path: ${{ matrix.output }}
           if-no-files-found: warn
