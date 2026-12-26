@@ -127,14 +127,34 @@ def download_asset(asset, destination, maximum):
             process.stdout.close()
 
 
-def verify_tag(tag, source, *, missing=False):
-    try:
-        commit = json.loads(github("api", f"repos/{REPOSITORY}/commits/{tag}"))
-    except RuntimeError as error:
-        if missing and ("HTTP 404" in str(error) or "HTTP 422" in str(error)):
-            return
-        raise
-    if commit.get("sha") != source:
+def verify_tag(tag, source, *, missing=False, published_now=False):
+    endpoint = f"repos/{REPOSITORY}/git/ref/tags/{tag}"
+    delays = iter((1, 2, 4, 8, 16) if published_now else ())
+    while True:
+        try:
+            ref = json.loads(github("api", endpoint))
+            break
+        except RuntimeError as error:
+            if "HTTP 404" not in str(error):
+                raise
+            if missing:
+                return
+            delay = next(delays, None)
+            if delay is None:
+                raise
+            # Publishing a draft can return before its Git tag is visible.
+            time.sleep(delay)
+    if ref.get("ref") != f"refs/tags/{tag}":
+        raise ValueError("delivery release tag identity differs")
+    target = ref.get("object", {})
+    if target.get("type") == "commit":
+        resolved_sha = target.get("sha")
+    elif target.get("type") == "tag":
+        # Resolve existing annotated tags to their underlying commit.
+        resolved_sha = json.loads(github("api", f"repos/{REPOSITORY}/commits/{tag}")).get("sha")
+    else:
+        raise ValueError("delivery release tag points to an unexpected object")
+    if resolved_sha != source:
         raise ValueError("delivery release tag differs from reviewed source")
 
 
@@ -245,4 +265,4 @@ def publish_assets(tag, source, paths, expected, *, verify_existing_provenance=N
         )
         if result.get("draft") is not False or result.get("tag_name") != tag:
             raise ValueError("delivery release publication was not confirmed")
-    verify_tag(tag, source)
+    verify_tag(tag, source, published_now=current["draft"])
