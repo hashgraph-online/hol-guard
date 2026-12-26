@@ -67,6 +67,9 @@ from .scanner_support import (
     collect_repository_findings as _collect_repository_findings,
 )
 from .scanner_support import (
+    review_remaining_skills,
+)
+from .scanner_support import (
     scan_generic_target as _scan_generic_target,
 )
 from .scanner_support import (
@@ -454,7 +457,24 @@ def _scan_mixed_packages(scan_root: Path, packages: list[NormalizedPackage], opt
                 integrations.extend(codex_integrations)
                 if codex_repo_result.trust_report is not None:
                     codex_trust_reports.append(codex_repo_result.trust_report)
-                plugin_results.extend(codex_repo_result.plugin_results)
+                plugin_results.extend(
+                    replace(
+                        plugin,
+                        categories=tuple(
+                            replace(
+                                category,
+                                checks=_maybe_rebase_checks(
+                                    category.checks, package_root, scan_root_resolved, needs_rebase
+                                ),
+                            )
+                            for category in plugin.categories
+                        ),
+                        findings=tuple(
+                            _rebase_finding(finding, package_root, scan_root_resolved) for finding in plugin.findings
+                        ),
+                    )
+                    for plugin in codex_repo_result.plugin_results
+                )
                 skipped_targets.extend(codex_repo_result.skipped_targets)
                 processed_packages.append(package)
                 continue
@@ -903,7 +923,10 @@ def scan_plugin(plugin_dir: str | Path, options: ScanOptions | None = None) -> S
     """Scan a plugin directory or repository root."""
 
     resolved = Path(plugin_dir).resolve()
-    scan_options = options or ScanOptions()
+    return review_remaining_skills(resolved, _scan_target(resolved, options or ScanOptions()))
+
+
+def _scan_target(resolved: Path, scan_options: ScanOptions) -> ScanResult:
     requested_ecosystem = resolve_ecosystem(scan_options.ecosystem)
     discovery = discover_scan_targets(resolved)
     if discovery.scope == "repository":
