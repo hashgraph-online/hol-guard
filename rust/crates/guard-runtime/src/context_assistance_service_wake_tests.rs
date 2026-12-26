@@ -229,9 +229,10 @@ fn a_new_session_wakes_project_context_only_when_it_is_on() {
     let before = lock(&service.state).unwrap().generation;
     service.warm_prompt_lane(home.path());
     let state = lock(&service.state).unwrap();
-    // Only a started check can change the generation here: it does so when this
-    // computer's own policy differs, and clears the wake mark with it.
-    assert!(state.woke.is_some() || state.generation != before);
+    // A start adds one to the generation. The wake mark may be gone only when
+    // the check already ended and this computer's own policy changed the
+    // settings, which adds one more.
+    assert!(state.woke.is_some() || state.generation == before + 2);
     drop(state);
     assert_eq!(
         service.status().unwrap()["requested_enabled"],
