@@ -8,7 +8,6 @@ from bisect import bisect_right
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..ecosystems.base import iter_safe_recursive_files
 from ..integrations.cisco_skill_scanner import (
     CiscoIntegrationStatus,
     CiscoSkillScanSummary,
@@ -273,13 +272,13 @@ def _normalize_skill_instruction_content(content: str) -> str:
     return "".join(normalized)
 
 
-def _local_skill_instruction_findings(
-    plugin_dir: Path, skills_dir: Path, skill_files: tuple[Path, ...] | None = None
-) -> tuple[tuple[Finding, ...], bool]:
+def _local_skill_instruction_findings(plugin_dir: Path, skills_dir: Path) -> tuple[tuple[Finding, ...], bool]:
+    return review_skill_files(plugin_dir, iter_safe_matching_files(plugin_dir, skills_dir, "**/SKILL.md"))
+
+
+def review_skill_files(plugin_dir: Path, skill_files: tuple[Path, ...]) -> tuple[tuple[Finding, ...], bool]:
     findings: list[Finding] = []
     completed = True
-    if skill_files is None:
-        skill_files = iter_safe_matching_files(plugin_dir, skills_dir, "**/SKILL.md")
     for skill_path in skill_files:
         try:
             content = read_text_file_within_root(plugin_dir, skill_path)
@@ -338,19 +337,7 @@ def _local_skill_instruction_findings(
     return tuple(findings), completed
 
 
-def check_other_skills(plugin_dir: Path, reviewed_dir: Path | None = None) -> tuple[CheckResult, ...]:
-    """Review the skills under a plugin that no other check reads, such as those in ``.claude/skills``."""
-    skill_files = tuple(
-        path
-        for path in iter_safe_recursive_files(plugin_dir, plugin_dir, "SKILL.md")
-        if reviewed_dir is None or not path.resolve().is_relative_to(reviewed_dir.resolve())
-    )
-    return (_local_skill_instruction_check(plugin_dir, plugin_dir, skill_files),) if skill_files else ()
-
-
-def _local_skill_instruction_check(
-    plugin_dir: Path, skills_dir: Path | None, skill_files: tuple[Path, ...] | None = None
-) -> CheckResult:
+def _local_skill_instruction_check(plugin_dir: Path, skills_dir: Path | None) -> CheckResult:
     if skills_dir is None:
         return CheckResult(
             name="No risky local skill instructions",
@@ -361,7 +348,7 @@ def _local_skill_instruction_check(
             applicable=False,
         )
 
-    findings, completed = _local_skill_instruction_findings(plugin_dir, skills_dir, skill_files)
+    findings, completed = _local_skill_instruction_findings(plugin_dir, skills_dir)
     if not completed:
         return CheckResult(
             name="No risky local skill instructions",

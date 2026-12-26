@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterable
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +18,7 @@ from .checks.code_quality import run_code_quality_checks
 from .checks.mcp_security import resolve_mcp_security_context, run_mcp_security_checks
 from .checks.operational_security import run_operational_security_checks
 from .checks.security import run_security_checks
+from .checks.skill_security import review_skill_files
 from .dependency_declarations import dependency_evidence
 from .models import (
     CategoryResult,
@@ -27,6 +30,7 @@ from .models import (
     build_severity_counts,
     get_grade,
 )
+from .path_support import SECURITY_SCAN_EXCLUDED_DIRS
 from .scanner_integration_projection import (
     build_integration_results as build_integration_results,
 )
@@ -57,6 +61,48 @@ def score_categories(categories: tuple[CategoryResult, ...]) -> int:
     earned_points = sum(check.points for category in categories for check in category.checks)
     max_points = sum(check.max_points for category in categories for check in category.checks)
     return 100 if max_points == 0 else round((earned_points / max_points) * 100)
+
+
+def review_remaining_skills(scan_root: Path, result: ScanResult) -> ScanResult:
+    """Add findings for skills in a plugin or marketplace folder that no package check reported."""
+    unreadable: list[OSError] = []
+    skill_files: set[Path] = set()
+    roots = {
+        package.root_path for package in result.packages if package.ecosystem not in {"agent-plugins", "mcp", "skill"}
+    }
+    if result.marketplace_file:
+        roots.add(str(scan_root))
+    for root in roots:
+        for current, dirs, names in os.walk(root, onerror=unreadable.append):
+            dirs[:] = [name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS]
+            path = Path(current, "SKILL.md")
+            if "SKILL.md" in names and not path.is_symlink():
+                skill_files.add(path)
+    findings, completed = review_skill_files(scan_root, tuple(sorted(skill_files)))
+    findings = tuple(finding for finding in findings if finding not in result.findings)
+    completed = completed and not unreadable
+    if not findings and (completed or any(not check.completed for item in result.categories for check in item.checks)):
+        return result
+    check = CheckResult(
+        name="No risky instructions in other skills",
+        passed=False,
+        points=0,
+        max_points=5 if findings else 0,
+        message="Review the flagged skill instructions." if completed else "Some skills could not be read safely.",
+        findings=findings,
+        completed=completed,
+    )
+    categories = (*result.categories, CategoryResult(name="Other Skills", checks=(check,)))
+    score = min(result.score, score_categories(categories))
+    findings = (*result.findings, *findings)
+    return replace(
+        result,
+        score=score,
+        grade=get_grade(score),
+        categories=categories,
+        findings=findings,
+        severity_counts=build_severity_counts(findings),
+    )
 
 
 def _run_generic_best_practice_checks(target_dir: Path) -> tuple[CheckResult, ...]:

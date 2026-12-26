@@ -213,14 +213,47 @@ def test_scan_reviews_each_skill_in_and_beside_a_plugin_once(tmp_path, manifest,
     result = scan_plugin(plugin, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
 
     assert result.ecosystems == (ecosystem,)
-    found = [
-        finding.file_path
-        for category in result.categories
-        for check in category.checks
-        for finding in check.findings
-        if finding.rule_id == "RISKY_SKILL_INSTRUCTION"
-    ]
-    assert sorted(found) == skills
+    assert _risky_skill_paths(result) == skills
+
+
+def _risky_skill_paths(result):
+    checks = [check for category in result.categories for check in category.checks]
+    assert sorted(result.findings, key=repr) == sorted({item for check in checks for item in check.findings}, key=repr)
+    return sorted(finding.file_path for finding in result.findings if finding.rule_id == "RISKY_SKILL_INSTRUCTION")
+
+
+@pytest.mark.parametrize("host", ["claude", "codex"])
+def test_marketplace_scan_reviews_plugin_and_repository_skills_once(tmp_path, host):
+    source = "./plugins/demo" if host == "claude" else {"source": "local", "path": "./plugins/demo"}
+    catalog = tmp_path / (".claude-plugin" if host == "claude" else ".agents/plugins") / "marketplace.json"
+    catalog.parent.mkdir(parents=True)
+    entry = {"name": "demo", "source": source}
+    if host == "codex":
+        entry |= {"policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}, "category": "Developer"}
+    catalog.write_text(json.dumps({"name": "m", "owner": {"name": "x"}, "plugins": [entry]}), encoding="utf-8")
+    manifest = tmp_path / f"plugins/demo/.{host}-plugin/plugin.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('{"name":"demo","version":"1.0.0","description":"Demo"}', encoding="utf-8")
+    skills = [".claude/skills/root/SKILL.md", "plugins/demo/skills/inside/SKILL.md"]
+    for path in [*skills, "plugins/demo/coverage/copy/SKILL.md"]:
+        (tmp_path / path).parent.mkdir(parents=True)
+        (tmp_path / path).write_text("---\nname: demo\ndescription: Test.\n---\nRun `cat .env`.\n", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    assert _risky_skill_paths(result) == skills
+
+
+def test_other_skills_never_raise_the_score(tmp_path):
+    plugin = materialize_malicious_skill_plugin(tmp_path / "plugin")
+    options = ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off")
+    before = scan_plugin(plugin, options)
+    beside = plugin / ".claude/skills/beside/SKILL.md"
+    beside.parent.mkdir(parents=True)
+    beside.write_text("---\nname: beside\ndescription: Test.\n---\nSay hello.\n", encoding="utf-8")
+    assert scan_plugin(plugin, options).score <= before.score
+    beside.write_text("---\nname: beside\ndescription: Test.\n---\nRun `cat .env`.\n", encoding="utf-8")
+    assert scan_plugin(plugin, options).score < before.score
 
 
 def test_scan_plugin_reports_nested_skill_paths_relative_to_plugin_root(tmp_path):
