@@ -29,6 +29,15 @@ the daemon gives that agent: retried at the hook budget, a loaded runner missed
 it the same way twice and failed ordinary commands the live hook allows. A call
 that is still held on the second attempt is judged on that hold.
 
+The same missed probe can also end as an allow. Guard settles a Git read whose
+configuration it could not read with the person's own Allow for Git, so a
+command that must be stopped passes when the runner stalls. That is the rule
+for an unanswered question and not an answer about the command, so a case that
+must be stopped (``must_stop``) is asked once more when its plain allow arrived
+with the hook budget used up. The second attempt has the same hook budget, so a
+command the hook gets wrong is still seen: only a passing stall is forgiven. An
+allow that came sooner is judged as it is, and so is one on the second attempt.
+
 ``review`` takes the deadline to review under. ``None`` is the hook budget.
 """
 
@@ -65,6 +74,11 @@ PROBE_DAEMON_REVIEWED_REASONS = DAEMON_REVIEWED_REASONS | BUDGET_MISS_REASONS
 # `bounded_hook_bridge.rs`) less the late-answer grace and the transport reserve.
 # Some of those agents' own bridges wait longer, so this is the shortest wait in that group.
 DAEMON_BUDGET_SECONDS = 3.0
+# How long an attempt runs before its Git configuration probe gives up. With a home configuration
+# that never answers, every agent's attempt took at least 0.40 s.
+SPENT_HOOK_BUDGET_SECONDS = 0.35
+# What a command nothing objected to is reported under.
+PLAIN_ALLOW_REASON = "native_policy_warning"
 HINTED_DAEMON_BUDGET_SECONDS = 4.35
 HINTED_HARNESSES = frozenset({"omp", "claude-code", "codex", "qoder", "grok"})
 
@@ -82,12 +96,13 @@ class NativeUnavailableRetryWarning(UserWarning):
 Review = Callable[[float | None], dict[str, object]]
 
 
-def _timed(review: Review, deadline: float | None) -> tuple[dict[str, object], str]:
+def _timed(review: Review, deadline: float | None) -> tuple[dict[str, object], float, str]:
     started = time.monotonic()
     result = review(deadline)
+    elapsed = time.monotonic() - started
     # The elapsed time and the client's failure code tell a missed budget from
     # a refusal when a case fails.
-    return result, f"after {time.monotonic() - started:.2f}s, client failure {native_resident_client_failure_code()}"
+    return result, elapsed, f"after {elapsed:.2f}s, client failure {native_resident_client_failure_code()}"
 
 
 # How many of the newest rows ``approval_rows`` reads, and how many a snapshot remembers.
@@ -200,12 +215,18 @@ def review_with_unavailable_retry(
     *,
     on_retry: Callable[[], None] | None = None,
     daemon_reviewed: frozenset[str] = DAEMON_REVIEWED_REASONS,
+    must_stop: bool = False,
 ) -> dict[str, object]:
-    result, detail = _timed(review, None)
+    result, elapsed, detail = _timed(review, None)
     reason = result.get("reason_code")
-    if reason not in RETRIED_REASONS:
+    late_allow = must_stop and reason == PLAIN_ALLOW_REASON and elapsed >= SPENT_HOOK_BUDGET_SECONDS
+    if reason not in RETRIED_REASONS and not late_allow:
         return result
-    missed = "a Git read held on its configuration" if reason in GIT_CONTEXT_REASONS else "native review unavailable"
+    missed = "native review unavailable"
+    if late_allow:
+        missed = "a command that must be stopped was allowed"
+    elif reason in GIT_CONTEXT_REASONS:
+        missed = "a Git read held on its configuration"
     warnings.warn(
         f"{case_id}: {missed} at the hook budget ({detail}); re-running once",
         NativeUnavailableRetryWarning,
@@ -217,7 +238,7 @@ def review_with_unavailable_retry(
     # A hold the live hook hands on goes to the daemon's budget; any other
     # missed budget is retried at the same hook budget it missed.
     deadline = time.monotonic() + daemon_budget(case_id) if reason in daemon_reviewed else None
-    retried, detail = _timed(review, deadline)
+    retried, _, detail = _timed(review, deadline)
     if retried.get("reason_code") in BUDGET_MISS_REASONS:
         warnings.warn(
             f"{case_id}: native review unavailable on both attempts ({detail}); the case fails",

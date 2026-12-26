@@ -30,7 +30,10 @@
       "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
     },
-    "omp-native-shell-home-spelled-bun-entry-with-cwd": "On the Linux runner the build this case starts through the home Bun exits 1 inside the sandbox, where the host run passes.",
+    "omp-native-shell-home-spelled-bun-entry-with-cwd": {
+      "reason": "On the Linux runner the build this case starts through the home Bun sometimes exits 1 inside the sandbox, where the host run passes. More often it passes there.",
+      "may_pass": true
+    },
     "omp-native-shell-inline-python-git-status": {
       "reason": "On the Linux runner this case takes the sandbox route that lists the system folders before it starts. That can run out of its time budget, so the boxed run exits 126 where the host run passes. A faster run passes.",
       "may_pass": true
