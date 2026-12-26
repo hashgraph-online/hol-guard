@@ -54,7 +54,13 @@ fn an_unread_upload_is_never_clean() {
 
 #[test]
 fn an_upload_takes_only_the_durable_answer_for_its_site() {
-    let tier = grant_tier("browser_transfer", &["browser_transfer"]).expect("tier");
+    // The risks a driver's upload call is filed with.
+    let filed = [
+        "filesystem_access",
+        "browser_transfer",
+        "browser_sensitive_surface",
+    ];
+    let tier = grant_tier("browser_transfer", &filed).expect("tier");
     assert_eq!(tier, GrantTier::Upload);
     assert!(tier.allows("site-verb", true));
     assert!(!tier.allows("site-verb", false));
@@ -70,4 +76,26 @@ fn an_upload_takes_only_the_durable_answer_for_its_site() {
     }
     let shared = ["browser_transfer", "browser_shared_profile"];
     assert_eq!(grant_tier("browser_transfer", &shared), None);
+}
+
+#[test]
+fn an_upload_may_touch_no_other_sensitive_surface() {
+    let mut intent = upload();
+    intent[UPLOAD_FILES] = json!("ordinary");
+    intent["sensitive_surface_flags"] = json!(["upload"]);
+    assert!(surface_clean(intent.as_object().expect("intent")));
+    intent["sensitive_surface_flags"] = json!(["upload", "password"]);
+    assert!(!surface_clean(intent.as_object().expect("intent")));
+    // Files Guard did not read are not ordinary, whatever the flags say.
+    let mut unread = upload();
+    unread["sensitive_surface_flags"] = json!(["upload"]);
+    assert!(!surface_clean(unread.as_object().expect("intent")));
+    for risk in [
+        "secret_access",
+        "browser_high_stakes_step",
+        "command_execution",
+    ] {
+        let risks = ["browser_transfer", "browser_sensitive_surface", risk];
+        assert_eq!(grant_tier("browser_transfer", &risks), None, "{risk}");
+    }
 }
