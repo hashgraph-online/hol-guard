@@ -3,7 +3,7 @@ import { ActionButton } from "./approval-center-primitives";
 import { field, label } from "./network-agent-picker";
 import { profileLabels } from "./network-choice-labels";
 import { ConnectGuardCloudButton } from "./connect-guard-cloud-button";
-import { deviceProfiles, NetworkConsentRequired, type DeviceProfilePage } from "./network-enrollment-api";
+import { deviceProfiles, NetworkAccessError, NetworkConsentRequired, type DeviceProfilePage } from "./network-enrollment-api";
 
 // The session recheck temporarily unmounts the form when Guard regains focus.
 export function useNameSelection(checking: boolean) {
@@ -81,6 +81,7 @@ export function useRegistrationName(suggestion = "") {
     } catch (error) {
       if (current !== generation.current) return;
       if (error instanceof NetworkConsentRequired) setConsent(true);
+      else if (error instanceof NetworkAccessError) setMessage(error.message);
       else setMessage("Couldn’t load your profiles. Try again or type an agent name.");
     } finally {
       if (current === generation.current) setLoading(false);

@@ -137,6 +137,12 @@ pub(super) fn reads_a_secret(payload: &Value) -> bool {
         })
 }
 
+/// Ends the clean state of `session`, as reading something of the person's does.
+#[cfg(test)]
+pub(crate) fn end_of(session: &mut super::Session) {
+    session.clean.end();
+}
+
 #[cfg(test)]
 #[path = "browser_leak_clean_tests.rs"]
 mod tests;

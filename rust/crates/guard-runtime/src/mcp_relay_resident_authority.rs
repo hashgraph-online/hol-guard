@@ -61,11 +61,11 @@ impl RelayAuthority for ResidentRelayAuthority {
             return no_decision();
         };
         // BPN-T074: sent only when set, so every other request reads as it did before.
-        crate::browser_fill_relay::note(started, params, open_page.as_deref(), &mut request);
-        if started.is_some() {
-            self.first_click
-                .note(params, open_page.as_deref(), &mut request);
-        }
+        let open_page = open_page.as_deref();
+        let button = self.first_click.button(params, open_page);
+        crate::browser_fill_relay::note(started, params, open_page, button, &mut request);
+        self.first_click
+            .note(started, params, open_page, &mut request);
         if relayed
             && crate::guard_config_load::browser_team_policy(Path::new(&facts.guard_home))
                 .relay_required

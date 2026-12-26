@@ -124,6 +124,24 @@ fn every_private_read_in_the_browser_ends_it() {
 }
 
 #[test]
+fn a_page_load_guard_decided_is_not_something_the_agent_read() {
+    // A click that moves the page makes the protocol relay decide the load on its own.
+    let load = |more: Value| {
+        let mut answer = json!({ "tool": "browser_navigate", "text": "", "throwaway": false });
+        let fields = answer.as_object_mut().unwrap();
+        fields.extend(more.as_object().unwrap().clone());
+        answer
+    };
+    assert!(quiet_after("clean-load", load(json!({ "load": true }))));
+    // The same record without Guard's own mark is an answer of a browser Guard did not start.
+    assert!(!quiet_after("clean-no-load", load(json!({}))));
+    assert!(!quiet_after(
+        "clean-load-cookies",
+        load(json!({ "load": true, "tool": "browser_cookie_list" }))
+    ));
+}
+
+#[test]
 fn an_ordinary_file_keeps_it_and_its_text_still_may_not_leave() {
     use crate::browser_leak::feed::sources_tests::told;
     let id = "clean-workspace";

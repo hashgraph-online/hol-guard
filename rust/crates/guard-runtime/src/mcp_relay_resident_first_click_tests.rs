@@ -19,6 +19,7 @@ fn marked(relay: &FirstClick, tool: &str, arguments: Value, page: &str) -> bool 
     let mut request = json!({});
     let message = call(tool, arguments);
     relay.note(
+        Some("@playwright/mcp"),
         message["params"].as_object().unwrap(),
         Some(page),
         &mut request,
@@ -29,6 +30,30 @@ fn marked(relay: &FirstClick, tool: &str, arguments: Value, page: &str) -> bool 
 fn click(relay: &FirstClick, reference: &str) -> bool {
     let arguments = json!({"element": "a control", "ref": reference});
     marked(relay, "browser_click", arguments, SHOP)
+}
+
+#[test]
+fn a_browser_guard_did_not_start_has_no_ordinary_step() {
+    let mut request = json!({});
+    let message = call("browser_click", json!({"ref": "e1"}));
+    let params = message["params"].as_object().unwrap();
+    shown().note(None, params, Some(SHOP), &mut request);
+    assert_eq!(request, json!({}));
+}
+
+#[test]
+fn a_button_has_the_words_the_open_page_gave_it() {
+    let relay = shown();
+    let message = call("click", json!({"uid": "e2", "element": "Sign in"}));
+    let params = message["params"].as_object().unwrap();
+    assert_eq!(relay.button(params, Some(SHOP)), Some("Find"));
+    assert_eq!(
+        relay.button(params, Some("https://other.example.org/")),
+        None
+    );
+    let unseen = call("click", json!({"uid": "e99"}));
+    let params = unseen["params"].as_object().unwrap();
+    assert_eq!(relay.button(params, Some(SHOP)), None);
 }
 
 #[test]
@@ -94,6 +119,27 @@ fn after_typing_only_a_button_that_looks_something_up_is_ordinary() {
     relay.forwarding("playwright", &message, Some(SHOP));
     assert!(click(&relay, "e2"));
     assert!(!click(&relay, "e9"));
+}
+
+#[test]
+fn a_typing_answer_that_names_no_page_keeps_the_controls_for_that_page_only() {
+    let mut relay = shown();
+    let message = call("browser_type", json!({"ref": "e8", "text": "Lisbon"}));
+    relay.forwarding("playwright", &message, Some(SHOP));
+    relay.answered("browser_type", None, "typed", false);
+    let find = json!({"ref": "e2"});
+    let elsewhere = "https://shop.example.test/account";
+    assert!(marked(&relay, "browser_click", find.clone(), SHOP));
+    assert!(!marked(&relay, "browser_click", find.clone(), elsewhere));
+    // With no page known the mark is only the reason to ask the browser for it.
+    let mut request = json!({});
+    let click = call("browser_click", find.clone());
+    let params = click["params"].as_object().unwrap();
+    relay.note(Some("@playwright/mcp"), params, None, &mut request);
+    assert_eq!(request.get(FIELD), Some(&Value::Bool(true)));
+    // Any other answer without a page still forgets them.
+    relay.answered("browser_tabs", None, "", false);
+    assert!(!marked(&relay, "browser_click", find, SHOP));
 }
 
 #[test]

@@ -120,6 +120,56 @@ fn a_refused_entry_puts_the_original_back() {
     assert_eq!(rig.state(), before);
 }
 
+fn servers_without_variables() -> Value {
+    let mut servers = servers_in_use();
+    for server in servers.as_object_mut().expect("servers").values_mut() {
+        server["env"] = json!({});
+    }
+    servers
+}
+
+#[test]
+fn an_older_claude_code_takes_the_entry_as_an_argument() {
+    let rig = Rig::new(servers_without_variables());
+    let before = rig.state();
+    fs::write(rig.path("old-claude"), "").expect("switch");
+    route(&rig.ctx());
+    assert_ne!(rig.state(), before);
+    assert!(restore(&rig.ctx()).is_empty());
+    assert_eq!(rig.state(), before);
+}
+
+#[test]
+fn an_older_claude_code_that_refuses_the_entry_keeps_the_original() {
+    let rig = Rig::new(servers_without_variables());
+    let before = rig.state();
+    for switch in ["old-claude", "refuse-relay"] {
+        fs::write(rig.path(switch), "").expect("switch");
+    }
+    let notes = route(&rig.ctx());
+    assert!(notes[0].contains("settings are as they were"), "{notes:?}");
+    assert_eq!(rig.state(), before);
+}
+
+#[test]
+fn an_older_claude_code_never_gets_variables_on_its_command_line() {
+    let mut servers = servers_in_use();
+    for server in servers.as_object_mut().expect("servers").values_mut() {
+        server["env"] = json!({ "SHOP_REGION": "north" });
+    }
+    let rig = Rig::new(servers);
+    let before = rig.state();
+    fs::write(rig.path("old-claude"), "").expect("switch");
+    let notes = route(&rig.ctx());
+    assert!(notes[0].contains("Update Claude Code"), "{notes:?}");
+    assert_eq!(rig.state(), before);
+    let calls = fs::read_to_string(rig.path("calls")).expect("calls");
+    assert!(
+        calls.lines().all(|call| call.ends_with("--help")),
+        "{calls}"
+    );
+}
+
 #[test]
 fn a_guard_without_the_native_relay_changes_nothing() {
     let mut rig = Rig::new(servers_in_use());

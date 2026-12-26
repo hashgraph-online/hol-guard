@@ -162,28 +162,44 @@ pub(crate) fn types_text(
     verb(call, arguments) == Some(BrowserVerbV1::Type)
 }
 
-/// Whether `call` clicks one thing, and the call names that thing as a sign-in button.
+/// Whether `call` clicks one thing that may be the button of a sign-in form. `button` is the words
+/// the page gave it. Without them the agent's own words count: a wrong name gains nothing, since
+/// the protocol relay reads the button and its form once more before the press.
 pub(crate) fn clicks_sign_in(
     call: &BrowserToolCallIdentity<'_>,
     arguments: &Map<String, Value>,
+    button: Option<&str>,
 ) -> bool {
-    verb(call, arguments) == Some(BrowserVerbV1::Click)
-        && names_sign_in(call.harness_tool_name, arguments)
+    if verb(call, arguments) != Some(BrowserVerbV1::Click) {
+        return false;
+    }
+    let step = step(call.harness_tool_name, arguments);
+    let words = button.or_else(|| arguments.get("element").and_then(Value::as_str));
+    may_sign_in(step) && words.map_or(step == Some(BrowserStepKindV1::SignIn), is_sign_in_button)
 }
 
-/// Whether the arguments of a click name a sign-in button.
-fn names_sign_in(tool: &str, arguments: &Map<String, Value>) -> bool {
+/// The high-stakes step the words of a click name.
+fn step(tool: &str, arguments: &Map<String, Value>) -> Option<BrowserStepKindV1> {
     browser_step_kind(
         BrowserIntentV1::Interact,
         tool,
         |key| arguments.get(key),
         None,
-    ) == Some(BrowserStepKindV1::SignIn)
+    )
 }
 
-/// Whether the name a page gives a button says that it signs in.
+/// Whether a click with this step may still be a sign-in: it names no other high-stakes step.
+fn may_sign_in(step: Option<BrowserStepKindV1>) -> bool {
+    matches!(step, None | Some(BrowserStepKindV1::SignIn))
+}
+
+/// The whole words of a button that sends many sign-in forms and names no step.
+const GOES_ON: [&str; 2] = ["continue", "next"];
+
+/// Whether the name a page gives a button fits a button that signs in.
 pub(crate) fn is_sign_in_button(name: &str) -> bool {
-    name_step_kind(name) == Some(BrowserStepKindV1::SignIn)
+    let whole = |known: &&str| name.trim().eq_ignore_ascii_case(known);
+    name_step_kind(name) == Some(BrowserStepKindV1::SignIn) || GOES_ON.iter().any(whole)
 }
 
 /// What the first-party profile that claims `call` says its tool does.
@@ -296,7 +312,7 @@ pub(crate) fn signing_in(
     arguments: &Map<String, Value>,
     page: Option<Page<'_>>,
 ) -> Option<Fill> {
-    if !names_sign_in(tool, arguments) {
+    if !may_sign_in(step(tool, arguments)) {
         return None;
     }
     let Some(page) = page.filter(|page| page.confirmed) else {

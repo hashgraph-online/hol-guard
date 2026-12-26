@@ -59,6 +59,7 @@ The machine-readable copy is [`generated/harness-claims.v1.json`](generated/harn
 | `preToolUse` | editor | `native_hook` | `blocking` | Stops the action | `configured` | n/a |
 | `afterShellExecution` | editor | `native_hook` | `observe` | Records only | `observe_only` | n/a |
 | `afterMCPExecution` | editor | `native_hook` | `observe` | Records only | `observe_only` | n/a |
+| `sessionStart` | editor | `native_hook` | `observe` | Records only | `observe_only` | n/a |
 | `UserPromptSubmit` | editor | `none` | `unsupported` | No enforcement | `unsupported` | n/a |
 | `*` | cli | `none` | `unsupported` | No enforcement | `unsupported` | n/a |
 | `*` | cloud-agent | `none` | `unsupported` | No enforcement | `unsupported` | n/a |
@@ -207,6 +208,7 @@ Rows that do not stop the action when Guard fails, and the blind spots each row 
 | cursor | `preToolUse` | editor | Stops the action | Inline edits that bypass the declared Cursor hook are not covered. |
 | cursor | `afterShellExecution` | editor | Records only | Observation does not block or undo the completed shell command. |
 | cursor | `afterMCPExecution` | editor | Records only | Observation does not block or replace a result already returned by Cursor. |
+| cursor | `sessionStart` | editor | Records only | A conversation that began before Guard was installed or updated does not count as clean. |
 | cursor | `UserPromptSubmit` | editor | No enforcement | Prompt submission is not surfaced through the declared Cursor hooks. |
 | cursor | `*` | cli | No enforcement | Actions inside a Cursor CLI agent session are not claimed until a live CLI session shows Guard answering them. Running cursor-agent directly instead of the Guard shim skips the launch check. |
 | cursor | `*` | cloud-agent | No enforcement | Cloud agents load the project .cursor/hooks.json but not the user hooks file, and no Guard runtime answers them there. |
