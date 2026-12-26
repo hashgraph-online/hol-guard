@@ -1,0 +1,184 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.delphi-debugger",
+  "version": "1.0.0",
+  "name": "Delphi Debugger MCP",
+  "description": "Reviews delphi-debugger-mcp tools for Delphi / Object Pascal in RAD Studio. Compiles .dproj/.dpr projects and drives a Windows Debug API debugger: launch, attach, breakpoints (including on-hit register/memory writes), stepping, memory and register mutation, and in-process function calls. High-risk mutation tools require review; read-only inspection inherits Guard policy. Off until you turn it on.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.unununununununun",
+    "displayName": "unununununununun",
+    "url": "https://github.com/unununununununun/delphi-debugger-mcp"
+  },
+  "icon": {
+    "kind": "react-icon",
+    "name": "HiMiniCommandLine",
+    "background": "#1E3A5F"
+  },
+  "homepage": "https://github.com/unununununununun/delphi-debugger-mcp",
+  "license": "MIT",
+  "launch": {
+    "kind": "direct-command",
+    "command": "delphi-debugger-mcp"
+  },
+  "riskClasses": [
+    "external-command-execution",
+    "external-process-control",
+    "external-process-memory-write",
+    "external-process-inspection",
+    "local-build-execution"
+  ],
+  "tools": [
+    {
+      "name": "compile",
+      "state": "review"
+    },
+    {
+      "name": "build",
+      "state": "review"
+    },
+    {
+      "name": "debug_check_environment",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_status",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_launch",
+      "state": "review"
+    },
+    {
+      "name": "debug_attach",
+      "state": "review"
+    },
+    {
+      "name": "debug_detach",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_terminate",
+      "state": "review"
+    },
+    {
+      "name": "debug_continue",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_interrupt",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_step_into",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_step_line",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_step_over",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_step_out",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_call",
+      "state": "review"
+    },
+    {
+      "name": "debug_set_breakpoint",
+      "state": "review"
+    },
+    {
+      "name": "debug_breakpoint_list",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_breakpoint_delete",
+      "state": "review"
+    },
+    {
+      "name": "debug_breakpoint_enable",
+      "state": "review"
+    },
+    {
+      "name": "debug_resolve",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_registers",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_set_register",
+      "state": "review"
+    },
+    {
+      "name": "debug_read_memory",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_write_memory",
+      "state": "review"
+    },
+    {
+      "name": "debug_eval",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_threads",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_switch_thread",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_stack",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_modules",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_disassemble",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_variables",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_globals",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_fields",
+      "state": "inherit"
+    },
+    {
+      "name": "debug_find_procs",
+      "state": "inherit"
+    },
+    {
+      "name": "other",
+      "state": "review"
+    }
+  ],
+  "referenceUrls": [
+    "https://github.com/unununununununun/delphi-debugger-mcp",
+    "https://github.com/unununununununun/delphi-debugger-mcp#tools-34",
+    "https://github.com/unununununununun/delphi-debugger-mcp#environment-switches"
+  ],
+  "saferAlternatives": [
+    "Set DELPHI_MCP_READONLY=1 so debug_write_memory, debug_set_register, breakpoint write actions, and debug_call refuse instead of mutating the live process.",
+    "Prefer debug_check_environment, debug_status, debug_registers, debug_read_memory, debug_eval, debug_variables, debug_globals, debug_fields, debug_stack, debug_modules, and debug_disassemble for inspection without changing process state.",
+    "Keep compile, build, debug_launch, debug_attach, debug_terminate, debug_set_breakpoint, debug_write_memory, debug_set_register, and debug_call on review: they build software or mutate a live Windows process."
+  ]
+}
