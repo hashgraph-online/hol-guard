@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::sync::mpsc::sync_channel;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use rusqlite::Connection;
 
@@ -115,7 +115,7 @@ fn a_count_never_waits_past_the_longest_wait() {
 /// A recorder that was busy does not start the wait anew.
 #[test]
 fn the_wait_starts_at_the_call() {
-    let waited = |ago: i64| Instant::now().duration_since(called(now_ms() - ago));
+    let waited = |ago: i64| called(now_ms() - ago).elapsed();
     assert!(waited(1_500) >= Duration::from_millis(1_400));
     assert!(waited(60_000) >= LONGEST_WAIT);
     assert!(waited(60_000) < Duration::from_secs(30));
