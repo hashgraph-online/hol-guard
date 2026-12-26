@@ -10872,6 +10872,7 @@ const VERB_LABEL = {
   act: "Clicked or typed",
   transfer: "Moved a file",
   control: "Controlled the browser",
+  moved: "The page moved to",
   pay: "Payment step",
   delete: "Delete step",
   send: "Send step",
