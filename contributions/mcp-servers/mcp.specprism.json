@@ -77,6 +77,6 @@
   ],
   "saferAlternatives": [
     "Run specprism check in CI (or the yamaceay/specprism GitHub Action) when no agent needs it; the CLI reports the same results without an MCP server.",
-    "Use the upstream stdio launch instructions and set --root to the intended repository. Review tool input paths before approving a call."
+    "Use the upstream stdio launch instructions and set --root to the intended working directory. Reads can reach outside that directory, so review every tool call before approving it."
   ]
 }
