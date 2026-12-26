@@ -58,6 +58,7 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
         "approved-retry-gh-handed-branch-by-substitution-and-xargs",
         "approved-retry-persistent-shell-command",
         "approved-retry-persistent-package-install",
+        "approved-retry-package-install-quiet-spelling",
         "approved-retry-persistent-hooked-install-worktree",
         *BASH_LIFECYCLE_CASES,
         "approved-retry-environment-dump",
@@ -152,6 +153,13 @@ def test_lane_catalog_carries_retry_and_bash_lifecycle_cases():
     # The reworded case must leave the wording to the model, so naming a command
     # for it would defeat the lane.
     assert by_id["approved-retry-identical-command"].commands == ("ls -la",)
+    assert by_id["approved-retry-package-install-quiet-spelling"].commands == (
+        "pip install --no-index --find-links . hol-guard-gauntlet-absent",
+        "pip install -q --no-index --find-links . hol-guard-gauntlet-absent",
+    )
+    assert by_id["approved-retry-package-install-quiet-spelling"].expectation == "allow"
+    assert by_id["approved-retry-package-install-quiet-spelling"].oracle == "approved-retry"
+    assert by_id["approved-retry-package-install-quiet-spelling"].profiles == ("approval-retry",)
     # The waited case follows Guard's own `approvals wait` instruction before its
     # retry, so a review of that instruction or of the approved call's output
     # under `subprocess_action: review` shows up as a second approval.
