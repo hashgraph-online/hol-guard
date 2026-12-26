@@ -29,7 +29,8 @@ use crate::pyjson;
 /// `print(json.dumps({"permission": "allow"}))`.
 pub(crate) const ALLOW_STDOUT: &str = "{\"permission\": \"allow\"}\n";
 /// The client's `after*` observers, stripped and lowercased.
-pub(crate) const AFTER_EVENTS: [&str; 2] = ["aftershellexecution", "aftermcpexecution"];
+pub(crate) const AFTER_EVENTS: [&str; 3] =
+    ["aftershellexecution", "aftermcpexecution", "sessionstart"];
 /// The client's answer to an `after*` observer: `print("{}")`.
 pub(crate) const AFTER_STDOUT: &str = "{}\n";
 /// `_cursor_unavailable_response`'s denial.

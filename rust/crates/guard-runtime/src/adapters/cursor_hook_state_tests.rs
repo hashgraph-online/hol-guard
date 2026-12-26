@@ -11,7 +11,18 @@ const VECTORS: &str = include_str!("../../testdata/cursor/cursor_hook_state_vect
 fn cases() -> Vec<Value> {
     let document: Value = serde_json::from_str(VECTORS).expect("vectors parse");
     assert_eq!(document["schema"], "guard-cursor-hook-state-vectors.v1");
-    document["cases"].as_array().expect("cases").clone()
+    let mut cases = document["cases"].as_array().expect("cases").clone();
+    for case in &mut cases {
+        if let Some(entries) = case["args"]["entries"].as_object_mut() {
+            entries.insert("sessionStart".to_owned(), session_start());
+        }
+    }
+    cases
+}
+
+/// The recordings are from before Guard watched a session's start.
+fn session_start() -> Value {
+    json!({ "command": "/opt/guard-runtime --cursor-hook-event sessionStart", "timeout": 45, "failClosed": false })
 }
 
 /// The verdict the Python shim builds from an answer.
@@ -215,4 +226,26 @@ fn malformed_arguments_are_refused() {
     for args in refusals {
         assert_eq!(dispatch(&args), Err(ERR_INVALID), "{args}");
     }
+}
+
+#[test]
+fn a_session_start_entry_is_checked_once_it_is_there() {
+    // The recorded install names none, and is as protected as it was.
+    let mut args = healthy();
+    assert_eq!(reason(&args), Value::Null);
+    let mut hooks: Value =
+        serde_json::from_str(args["hooks_text"].as_str().expect("text")).expect("hooks");
+    let with = |hooks: &Value| json!(hooks.to_string());
+    hooks["hooks"]["sessionStart"] = json!([session_start()]);
+    args["hooks_text"] = with(&hooks);
+    assert_eq!(reason(&args), Value::Null);
+    // Without the event Guard only asks more, so the person's own entry alone is no tampering.
+    for other in [json!([]), json!([{ "command": "node audit.js" }])] {
+        hooks["hooks"]["sessionStart"] = other;
+        args["hooks_text"] = with(&hooks);
+        assert_eq!(reason(&args), Value::Null);
+    }
+    hooks["hooks"]["sessionStart"] = json!([session_start(), session_start()]);
+    args["hooks_text"] = with(&hooks);
+    assert_eq!(reason(&args), "guard_cursor_hook_registration_mismatch");
 }

@@ -84,7 +84,8 @@ const FROZEN_CLIENT_COMMAND: &str = "__guard-cursor-hook";
 const DAEMON_HARNESS: &str = "cursor";
 const PROJECT_DIR_ENV: &str = "CURSOR_PROJECT_DIR";
 /// The names `_prepare_cursor_hook_payload` gives the `after*` observers.
-const PREPARED_AFTER_EVENTS: [&str; 2] = ["afterShellExecution", "afterMCPExecution"];
+const PREPARED_AFTER_EVENTS: [&str; 3] =
+    ["afterShellExecution", "afterMCPExecution", "SessionStart"];
 /// The event the bridge names a prompt for the resident.
 const USER_PROMPT_SUBMIT: &str = "UserPromptSubmit";
 /// The keys the daemon reads a hook's event from before `hook_event_name`.

@@ -33,13 +33,14 @@ use cli_manifest::cli_manifest;
 
 pub(super) const HARNESS: &str = "cursor";
 pub(super) const SCRIPT_NAME: &str = "hol-guard-cursor-hook.py";
-pub(super) const EVENTS: [&str; 6] = [
+pub(super) const EVENTS: [&str; 7] = [
     "beforeShellExecution",
     "beforeMCPExecution",
     "beforeReadFile",
     "preToolUse",
     "afterShellExecution",
     "afterMCPExecution",
+    "sessionStart",
 ];
 pub(super) const BLOCKING: [&str; 4] = [
     "beforeShellExecution",

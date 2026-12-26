@@ -48,6 +48,9 @@ pub(crate) enum Stopped {
     PutBack,
     /// Neither the wanted entry nor the earlier one is there.
     Gone,
+    /// Nothing was changed: this version takes an entry only on its command line, where other
+    /// programs could read the entry's variables.
+    Old,
 }
 
 impl Stopped {
@@ -59,6 +62,10 @@ impl Stopped {
                 "`claude mcp add-json` did not finish, so the settings are as they were."
             }
             Self::Gone => "`claude mcp add-json` did not finish and the entry is gone.",
+            Self::Old => {
+                "This Claude Code version is too old for Guard to change this server safely. \
+                 Update Claude Code, then try again."
+            }
         }
     }
 }
@@ -105,18 +112,33 @@ impl Commands {
         if !plain_name(name) {
             return Err(Stopped::Name);
         }
+        let entries = current.into_iter().chain([wanted]);
+        let route = if self.reads_standard_input() {
+            Route::StandardInput
+        } else if entries.into_iter().any(has_variables) {
+            return Err(Stopped::Old);
+        } else {
+            Route::Argument
+        };
         if current.is_some() && !self.removed(name) {
             return Err(Stopped::Remove);
         }
-        if self.added(name, wanted) {
+        if self.added(name, wanted, route) {
             return Ok(());
         }
         // A half-written entry may stand in the way of the one that worked.
         self.removed(name);
         match current {
-            Some(current) if !self.added(name, current) => Err(Stopped::Gone),
+            Some(current) if !self.added(name, current, route) => Err(Stopped::Gone),
             _ => Err(Stopped::PutBack),
         }
+    }
+
+    /// Whether `add-json` reads the entry from standard input. Claude Code before it learned this takes
+    /// it only as an argument, and says nothing of `stdin` in its help.
+    fn reads_standard_input(&self) -> bool {
+        self.output(&["mcp", "add-json", "--help"], "")
+            .is_some_and(|help| help.contains("stdin"))
     }
 
     fn removed(&self, name: &str) -> bool {
@@ -124,14 +146,24 @@ impl Commands {
     }
 
     /// The command's word is not enough: the entry has to be there.
-    fn added(&self, name: &str, entry: &Entry) -> bool {
-        self.run(&["mcp", "add-json", "-s", "user", name, "-"], &text(entry))
+    fn added(&self, name: &str, entry: &Entry, route: Route) -> bool {
+        let entry_text = text(entry);
+        let (argument, input) = match route {
+            Route::StandardInput => ("-", entry_text.as_str()),
+            Route::Argument => (entry_text.as_str(), ""),
+        };
+        self.run(&["mcp", "add-json", "-s", "user", name, argument], input)
             && servers(&self.state)
                 .iter()
                 .any(|(found, value)| found == name && same_launch(value, entry))
     }
 
     fn run(&self, args: &[&str], input: &str) -> bool {
+        self.output(args, input).is_some()
+    }
+
+    /// What a command that finished well printed.
+    fn output(&self, args: &[&str], input: &str) -> Option<String> {
         let mut argv = vec![self.claude.clone()];
         argv.extend(args.iter().map(|arg| (*arg).to_owned()));
         let result = run_isolated_hook_process(
@@ -144,8 +176,26 @@ impl Commands {
             None,
             None,
         );
-        result.returncode == Some(0) && !result.timed_out
+        (result.returncode == Some(0) && !result.timed_out).then_some(result.stdout)
     }
+}
+
+/// How an entry reaches `add-json`.
+#[derive(Clone, Copy)]
+enum Route {
+    StandardInput,
+    Argument,
+}
+
+/// Whether an entry sets variables of the person's own, which often hold a key.
+fn has_variables(entry: &Entry) -> bool {
+    plain(entry).is_none_or(|entry| match entry.get("env") {
+        None | Some(Value::Null) => false,
+        Some(Value::Object(env)) => env
+            .keys()
+            .any(|name| name != "PYTHONPATH" && !name.starts_with("HOL_GUARD_")),
+        Some(_) => true,
+    })
 }
 
 fn same_launch(one: &Entry, other: &Entry) -> bool {
@@ -218,7 +268,8 @@ pub(crate) fn text(entry: &Entry) -> String {
 
 /// `claude mcp remove|add-json` as Claude Code 2.1 answers them: an entry moves to the end, an
 /// existing name is refused, and the JSON comes in on standard input. A file `refuse-relay` in
-/// the home makes it refuse Guard's own entry.
+/// the home makes it refuse Guard's own entry, and a file `old-claude` makes it a version that
+/// takes the JSON only as an argument.
 #[cfg(all(test, unix))]
 pub(crate) fn stand_in(home: &Path) {
     use std::os::unix::fs::PermissionsExt;
@@ -228,6 +279,10 @@ home = os.environ["HOME"]
 path = os.path.join(home, ".claude.json")
 with open(os.path.join(home, "calls"), "a") as log:
     log.write(" ".join(sys.argv[1:]) + "\n")
+old = os.path.exists(os.path.join(home, "old-claude"))
+if sys.argv[1:] == ["mcp", "add-json", "--help"]:
+    print("Add an MCP server with a JSON string" + ("" if old else ", or - to\nread it from stdin"))
+    sys.exit(0)
 state = json.load(open(path)) if os.path.exists(path) else {}
 servers = state.setdefault("mcpServers", {})
 verb, scope, name = sys.argv[2], sys.argv[4], sys.argv[5]
@@ -236,7 +291,9 @@ if verb == "remove":
     if servers.pop(name, None) is None:
         sys.exit(1)
 else:
-    entry = json.loads(sys.stdin.read())
+    if (sys.argv[6] == "-") == old:
+        sys.exit(1)
+    entry = json.loads(sys.argv[6] if old else sys.stdin.read())
     refused = os.path.exists(os.path.join(home, "refuse-relay")) and "mcp-relay" in entry["args"]
     if name in servers or refused:
         sys.exit(1)

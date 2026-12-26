@@ -46,7 +46,10 @@ fn the_confirmed_entry_goes_in_through_claudes_own_command() {
     assert_eq!(after["theme"], "dark");
     assert!(after["mcpServers"]["playwright"]["command"].is_string());
     let calls = fs::read_to_string(home.path().join("calls")).expect("calls");
-    assert_eq!(calls, "mcp add-json -s user playwright -\n");
+    assert_eq!(
+        calls,
+        "mcp add-json --help\nmcp add-json -s user playwright -\n"
+    );
 }
 
 #[test]

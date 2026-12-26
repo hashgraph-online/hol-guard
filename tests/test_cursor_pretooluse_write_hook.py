@@ -20,6 +20,7 @@ _MANAGED_HOOK_EVENTS = (
     "preToolUse",
     "afterShellExecution",
     "afterMCPExecution",
+    "sessionStart",
 )
 _MANAGED_HOOK_TIMEOUT_SECONDS = 45
 

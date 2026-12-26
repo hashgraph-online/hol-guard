@@ -12,7 +12,7 @@ if [[ "${GITHUB_ACTIONS:-}" != true ]]; then
   exit 2
 fi
 
-sudo apt-get install --yes --no-install-recommends dbus gnome-keyring openssl
+sudo apt-get install --yes --no-install-recommends dbus gnome-keyring libglib2.0-bin libsecret-tools openssl
 umask 077
 mkdir -p "$folder"
 
@@ -36,13 +36,16 @@ openssl x509 -in "$folder/authority.crt" -outform DER | base64 -w0 \
   | sudo tee /etc/opt/chrome/policies/managed/browser-live-fill.json > /dev/null
 sudo chmod 0644 /etc/opt/chrome/policies/managed/browser-live-fill.json
 
-runtime=/run/user/$(id -u)
-sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" "$runtime"
-if [[ ! -S "$runtime/bus" ]]; then
-  dbus-daemon --session --address="unix:path=$runtime/bus" --fork --nopidfile
-fi
+# A message bus of our own. The runner's bus may start a second keychain service, and that one is locked.
+runtime=$(mktemp -d "${TMPDIR:-/tmp}/fill-bus.XXXXXX")
 export XDG_RUNTIME_DIR=$runtime DBUS_SESSION_BUS_ADDRESS=unix:path=$runtime/bus
-printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --fork --nopidfile
 # A fresh keyring for this runner, opened with a throwaway word.
 printf 'synthetic' | gnome-keyring-daemon --unlock --components=secrets > /dev/null
 gdbus wait --session --timeout 20 org.freedesktop.secrets
+# Guard keeps a value only in an open default keyring, so prove that here and not in the middle of a job.
+printf 'synthetic' | timeout 20 secret-tool store --label=probe fixture probe
+[[ "$(timeout 20 secret-tool lookup fixture probe)" == synthetic ]] \
+  || { echo "the test keyring did not open" >&2; exit 1; }
+secret-tool clear fixture probe
+printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"

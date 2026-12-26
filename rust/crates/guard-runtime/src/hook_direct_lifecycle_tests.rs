@@ -83,7 +83,9 @@ fn hooks_the_daemon_handles_itself_defer() {
     let long = "x".repeat(65);
     assert_eq!(deferred(&run(&lane, lifecycle(&long))), unsupported);
     assert_eq!(run(&lane, lifecycle("Notification"))["outcome"], "answer");
-    // The Cursor client renders its own lifecycle hooks.
+    // Cursor's session start is only watched. Its client renders the other lifecycle hooks.
+    let started = run_as(&lane, "cursor", Some(HOME), lifecycle("SessionStart"));
+    assert_eq!(started["outcome"], "answer", "{started}");
     assert_eq!(
         deferred(&run_as(&lane, "cursor", Some(HOME), lifecycle("stop"))),
         unsupported
