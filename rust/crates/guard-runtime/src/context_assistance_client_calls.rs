@@ -38,6 +38,12 @@ pub(crate) fn agent(
     input: Value,
     held: Option<&HeldLease>,
 ) -> Result<Value, String> {
+    let watching = input.get("action").and_then(Value::as_str) == Some("watch");
+    let timeout = if watching {
+        Duration::from_millis(300)
+    } else {
+        AGENT_TIMEOUT
+    };
     let request = json!({
         "schema": AGENT_REQUEST_SCHEMA,
         "request_id": call_id("context-agent"),
@@ -53,8 +59,9 @@ pub(crate) fn agent(
         AGENT_RESULT_SCHEMA,
         &digest,
         Limits {
-            timeout: AGENT_TIMEOUT,
+            timeout,
             max_bytes: MAX_AGENT_REQUEST_BYTES,
+            watching,
         },
         held,
     )
@@ -111,6 +118,7 @@ pub(crate) fn runner_authority(
         Limits {
             timeout,
             max_bytes: RUNNER_AUTHORITY_MAX_BYTES,
+            watching: false,
         },
         None,
     )
@@ -121,6 +129,7 @@ pub(crate) fn runner_authority(
 struct Limits {
     timeout: Duration,
     max_bytes: usize,
+    watching: bool,
 }
 
 /// Send `request` as `operation` and return the payload of the reply bound
@@ -132,7 +141,11 @@ fn send(
     request: &Value,
     result_schema: &str,
     digest: &str,
-    Limits { timeout, max_bytes }: Limits,
+    Limits {
+        timeout,
+        max_bytes,
+        watching,
+    }: Limits,
     held: Option<&HeldLease>,
 ) -> Result<Value, Option<String>> {
     let deadline = Instant::now() + timeout;
@@ -151,7 +164,18 @@ fn send(
         Some(lease) => lease.request(&encoded, remaining),
         None => crate::managed_resident::client_request(&state_dir, &encoded, remaining),
     }
-    .map_err(|_| None)?;
+    .map_err(|error| {
+        // Discovery only advertises tools. Preserve the last names while a
+        // resident is busy; actual tool calls still check access independently.
+        (watching
+            && (Instant::now() >= deadline
+                || matches!(
+                    error.as_str(),
+                    "native_client_deadline_exceeded" | "native_resident_lease_busy"
+                )
+                || error.starts_with("native_resident_live_request_failed:")))
+        .then(|| format!("{CODE_PREFIX}busy"))
+    })?;
     let Value::Object(mut envelope) = serde_json::from_slice(&output).map_err(|_| None)? else {
         return Err(None);
     };

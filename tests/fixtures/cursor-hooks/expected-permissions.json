@@ -7,8 +7,12 @@
       "red_team_fixture": null
     },
     "benign-health-check.json": {
-      "permission": "review",
+      "permission": "allow",
       "red_team_fixture": "benign-health-endpoint.py"
+    },
+    "unproven-inline-program.json": {
+      "permission": "review",
+      "red_team_fixture": null
     },
     "malicious-canary-exfil-shell.json": {
       "permission": "blocked",

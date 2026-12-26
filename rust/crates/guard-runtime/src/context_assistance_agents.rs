@@ -96,6 +96,9 @@ pub(crate) enum Input {
     Close {
         credential: Credential,
     },
+    Watch {
+        credential: Credential,
+    },
 }
 impl Input {
     pub(crate) fn uses_context(&self) -> bool {

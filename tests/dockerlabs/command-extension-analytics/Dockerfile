@@ -7,6 +7,7 @@ ARG HOL_GUARD_LAB_WHEEL
 COPY ${HOL_GUARD_LAB_WHEEL} /opt/wheels/
 RUN python -m pip install --no-cache-dir /opt/wheels/*.whl \
     && rm -rf /opt/wheels
+COPY ci/native_daemon_harness.py /opt/guard-lab/ci/native_daemon_harness.py
 COPY tests/dockerlabs/command-extension-analytics/installed_server.py /opt/guard-lab/installed_server.py
 COPY tests/dockerlabs/command-extension-analytics/keyring_fixture.py /opt/guard-lab/keyring_fixture.py
 COPY tests/dockerlabs/command-extension-analytics/github-cli-fixture.sh /opt/guard-lab/github-cli-fixture.sh

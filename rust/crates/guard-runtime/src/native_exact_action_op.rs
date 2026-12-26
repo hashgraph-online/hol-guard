@@ -213,7 +213,12 @@ pub(crate) fn review_binding_for(
             execution_environment,
             &ResidentEngines { guard_home: None },
         )
-        .or(Some(reuse_shape::Reuse::Argv))
+        .or_else(|| {
+            Some(binding::command_fallback(
+                command.as_deref(),
+                payload_cwd.as_deref().or(workspace.as_deref()),
+            ))
+        })
     };
     binding::review_binding(
         harness,
@@ -426,7 +431,14 @@ fn decide_query(
                         execution_environment.as_ref(),
                         engines,
                     )
-                    .or((fallback == Fallback::CommandHash).then_some(reuse_shape::Reuse::Argv))
+                    .or_else(|| {
+                        (fallback == Fallback::CommandHash).then(|| {
+                            binding::command_fallback(
+                                command.as_deref(),
+                                cwd.as_deref().or(workspace.as_deref()),
+                            )
+                        })
+                    })
                 },
             ),
         },

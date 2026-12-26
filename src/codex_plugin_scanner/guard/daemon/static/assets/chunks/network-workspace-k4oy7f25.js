@@ -2468,14 +2468,15 @@ function LocalClusterNoteDraft({ text, discard }) {
     noteField.current?.select();
   }
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "No recipient is ready to receive this note in the Cluster. To send it here, finish the messaging steps in Shared context." }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "You can also copy the note into a chat you choose. This draft stays open until you leave the screen." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Nothing sent. Finish setting up messaging in Shared context to send this note in the Cluster." }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { ref: noteField, "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true }),
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Read the note before you paste it into a chat. Your agent could follow instructions in it, like editing files it can access." }),
     /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: copyNote, children: "Copy note" }),
       /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", onClick: discard, children: "Discard draft" })
     ] }),
     /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", className: "text-sm empty:sr-only", children: status }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("textarea", { ref: noteField, "aria-label": "Unsent note", className: "w-full rounded-lg border p-3", rows: 4, value: text, readOnly: true })
+    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-sm", children: "Leaving this screen closes the draft." })
   ] });
 }
 function sameProject(scope, prior) {
@@ -3399,6 +3400,7 @@ function NetworkContextPanel({ initialProject, suggestion, setup, proposals, net
         ] }),
         shown && !isWork && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 rounded-lg bg-slate-50 p-3", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm font-medium", children: "Shared note" }),
+          /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "mb-2 text-sm", children: "Read this before adding it to a project. Agents with access to the project could follow instructions in the note." }),
           preview.documents.map((document2) => /* @__PURE__ */ jsxRuntimeExports.jsx("pre", { className: "max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm", children: document2.text }, document2.id)),
           destinationDevice && !rekeyRequired && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "mt-3 space-y-1", children: [
             /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "quiet", disabled: busy !== null || confirm !== null, onClick: () => {
