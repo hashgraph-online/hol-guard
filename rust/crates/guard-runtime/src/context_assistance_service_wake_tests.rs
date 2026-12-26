@@ -219,7 +219,11 @@ fn a_new_session_wakes_project_context_only_when_it_is_on() {
     // Run with the saved settings, as the daemon does. The started check reads
     // them again when it ends; a difference would open a new retry window.
     std::fs::write(home.path().join("config.toml"), PROJECT_CONTEXT_ON).unwrap();
-    let settings = crate::guard_config_load::context_assistance_config(home.path()).unwrap();
+    let mut source = crate::managed_policy_load::ManagedPolicySource::native();
+    source.machine_root = Some(home.path().join("machine-root"));
+    source.write_cache = false;
+    let settings =
+        crate::guard_config_load::context_assistance_from_source(home.path(), &source).unwrap();
     assert!(settings.effective.features.agent_context);
     service.configure(settings).unwrap();
     service.warm_prompt_lane(home.path());
