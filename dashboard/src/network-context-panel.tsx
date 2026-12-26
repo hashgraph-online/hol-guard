@@ -382,6 +382,7 @@ export function NetworkContextPanel({ initialProject, suggestion, setup, proposa
         </div>}
         {shown && !isWork && <div className="mt-3 rounded-lg bg-slate-50 p-3">
           <p className="mb-2 text-sm font-medium">Shared note</p>
+          <p className="mb-2 text-sm">Read this before adding it to a project. Agents with access to the project could follow instructions in the note.</p>
           {preview.documents.map((document) => <pre key={document.id} className="max-h-64 overflow-auto whitespace-pre-wrap break-words text-sm">{document.text}</pre>)}
           {destinationDevice && !rekeyRequired && <div className="mt-3 space-y-1">
             <ActionButton variant="quiet" disabled={busy !== null || confirm !== null} onClick={() => {

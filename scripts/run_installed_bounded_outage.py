@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sys
+from importlib.metadata import distribution
 from pathlib import Path
 from unittest.mock import patch
 
@@ -18,9 +19,9 @@ from scripts.installed_canary_proof import (
     verify_install,
 )
 
-# Nine harnesses: 18 process failures, one legacy flag, and two daemon misses each.
+# Nine native harnesses: two modes across three actions, plus two daemon answers each.
 # Keep this count independent of collected tests so dropped cases invalidate proof.
-EXPECTED_CASES = 9 * (2 * 3 * 3 + 1 + 2)
+EXPECTED_CASES = 9 * (2 * 3 + 2)
 
 
 class _Results:
@@ -44,10 +45,19 @@ def main() -> int:
         installed = verify_install(subject, args.repo_root)
         results = _Results()
         test_path = args.repo_root / "tests/test_bounded_outage_denial.py"
-        with patch.dict(os.environ, {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1", "PYTEST_ADDOPTS": ""}):
+        suffix = ".exe" if os.name == "nt" else ""
+        runtime = distribution("hol-guard").locate_file(f"codex_plugin_scanner/_native/hol-guard-runtime{suffix}")
+        environment = {
+            "PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1",
+            "PYTEST_ADDOPTS": "",
+            "HOL_GUARD_NATIVE_BINARY": str(runtime),
+        }
+        with patch.dict(os.environ, environment):
             status = pytest.main(
                 [
                     "--noconftest",
+                    "-p",
+                    "tests.native_runtime_fixtures",
                     "--import-mode=importlib",
                     "-o",
                     "pythonpath=",

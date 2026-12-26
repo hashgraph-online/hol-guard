@@ -181,7 +181,7 @@ fn chdir_route(
         {
             return None;
         }
-        let cwd = directory_targets::verified_cwd_target(target, context)?;
+        let cwd = directory_targets::verified_option_target(target, context)?;
         if *entered.get_or_insert_with(|| cwd.clone()) != cwd {
             return None;
         }

@@ -21,7 +21,6 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import IO
 
-from ci.gauntlet.host_process import windows_profile_folders
 from codex_plugin_scanner.guard.store import GuardStore
 
 _START_TIMEOUT_SECONDS = 30.0
@@ -175,6 +174,8 @@ class NativeGuardDaemon:
             environment["HOME"] = home
             environment["USERPROFILE"] = home
             if os.name == "nt":
+                from ci.gauntlet.host_process import windows_profile_folders
+
                 # A Windows user's daemon gets its temp and app-data folders
                 # from that user's profile, not from whoever launched the lane.
                 environment.update(windows_profile_folders(Path(home)))

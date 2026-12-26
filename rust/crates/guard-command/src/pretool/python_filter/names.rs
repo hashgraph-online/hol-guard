@@ -171,11 +171,21 @@ const HARMLESS_ENVIRONMENT: &[&str] = &[
     "PYTHONUTF8",
 ];
 
+/// Where a build tool finds Python. The hosted runners' Python setup exports
+/// these; the interpreter reads none of them, in any letter case.
+const LOCATIONS_FOR_BUILD_TOOLS: &[&str] = &[
+    "pythonLocation",
+    "Python_ROOT_DIR",
+    "Python2_ROOT_DIR",
+    "Python3_ROOT_DIR",
+];
+
 /// Whether an inherited variable can change what the interpreter loads.
 pub(super) fn steering_variable(name: &str) -> bool {
     name.get(..6)
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("PYTHON"))
         && !HARMLESS_ENVIRONMENT
             .iter()
+            .chain(LOCATIONS_FOR_BUILD_TOOLS)
             .any(|harmless| harmless.eq_ignore_ascii_case(name))
 }
