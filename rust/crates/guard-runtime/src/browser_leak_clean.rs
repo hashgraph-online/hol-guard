@@ -92,6 +92,13 @@ pub(crate) fn started(harness: &str, session_id: &str) {
     note_start(harness, &json!({ "session_id": session_id }));
 }
 
+/// Whether Guard saw the session of `payload` begin.
+#[cfg(test)]
+pub(crate) fn has_started(harness: &str, payload: &Value) -> bool {
+    let key = hook::session_key(harness, payload).unwrap();
+    with_session(&key, |session| session.clean.started())
+}
+
 /// Reads a lifecycle event. Only a new session counts: a resumed, compacted or cleared one may hold
 /// what the agent read before. Cursor names no source, and fires the event for new ones only.
 pub(crate) fn on_lifecycle_event(harness: &str, event: &str, payload: &Map<String, Value>) {

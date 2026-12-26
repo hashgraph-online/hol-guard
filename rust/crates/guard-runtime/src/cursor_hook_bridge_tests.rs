@@ -459,6 +459,24 @@ fn observers_are_sent_and_answered_as_the_client_does() {
     }
 }
 
+/// Cursor spells the event `sessionStart`. The bridge answers `{}` to an
+/// observer it could not send, so only the request shows a lost start.
+#[test]
+fn the_start_of_a_cursor_session_reaches_guard() {
+    let start =
+        br#"{"hook_event_name":"sessionStart","conversation_id":"c-1","workspace_roots":["/w"]}"#;
+    let request = prepared_request(&test_client(), start).expect("the start is sent");
+    assert_eq!(request.kind, Kind::After);
+    let sent: Value = serde_json::from_str(&request.data).unwrap();
+    assert_eq!(sent["hook_event_name"], "sessionStart");
+    crate::browser_leak::clean::on_lifecycle_event(
+        "cursor",
+        "sessionStart",
+        sent.as_object().unwrap(),
+    );
+    assert!(crate::browser_leak::clean::has_started("cursor", &sent));
+}
+
 #[test]
 fn only_the_installed_command_shape_is_answered() {
     let root = scratch("client");
