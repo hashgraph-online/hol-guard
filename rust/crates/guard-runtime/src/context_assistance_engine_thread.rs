@@ -356,7 +356,14 @@ impl Engine {
         crate::agent_network_local::require_networks(&self.home)
             .map_err(|_| RuntimeError::ScopeDenied)?;
         self.retire_threads(runtime, false);
-        if !self.threads.contains_key(network) {
+        // Read completed rounds through the same identity check used after
+        // restart. A replaced team sees no history, while live senders can
+        // still retry an identical reply through take_turn.
+        if self
+            .threads
+            .get(network)
+            .is_none_or(|t| t.replies.len() == t.apps.len())
+        {
             return Ok(json!({"thread":previous(&self.home,network)?}));
         }
         self.check_thread(runtime, network)?;
