@@ -151,7 +151,7 @@ def verify_tag(tag, source, *, missing=False, published_now=False):
         resolved_sha = target.get("sha")
     elif target.get("type") == "tag":
         # Resolve existing annotated tags to their underlying commit.
-        resolved_sha = json.loads(github("api", f"repos/{REPOSITORY}/commits/{tag}")).get("sha")
+        resolved_sha = json.loads(github("api", f"repos/{REPOSITORY}/commits/refs/tags/{tag}")).get("sha")
     else:
         raise ValueError("delivery release tag points to an unexpected object")
     if resolved_sha != source:
