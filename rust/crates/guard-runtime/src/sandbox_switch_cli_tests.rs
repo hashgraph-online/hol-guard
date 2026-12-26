@@ -10,12 +10,19 @@ fn args(items: &[&str]) -> Vec<String> {
     items.iter().map(|item| (*item).to_owned()).collect()
 }
 
+fn host(box_available: bool) -> Host {
+    Host {
+        box_available,
+        outage: None,
+    }
+}
+
 fn run(home: &Path, items: &[&str], box_available: bool) -> (i32, Value, String) {
     let mut argv = args(&["--guard-home", home.to_str().unwrap(), "--json"]);
     argv.extend(args(items));
     let options = parse(&argv).unwrap().unwrap();
     let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = execute(&options, &Host { box_available }, &mut out, &mut err);
+    let code = execute(&options, &host(box_available), &mut out, &mut err);
     let text = String::from_utf8(out).unwrap();
     let report = serde_json::from_str(text.trim()).unwrap_or(Value::Null);
     (code, report, String::from_utf8(err).unwrap())
@@ -260,12 +267,7 @@ fn rung_one_needs_the_self_check_and_is_noted_once_it_passes() {
 
     // A later failed check takes it back down, which a metrics read also notes.
     self_check_record(home.path(), "b.json", 20, false);
-    super::note_rungs_for(
-        home.path(),
-        &Host {
-            box_available: true,
-        },
-    );
+    super::note_rungs_for(home.path(), &host(true));
     assert_eq!(cursor_timeline(home.path()), vec![0, 1, 0]);
 }
 
@@ -341,4 +343,32 @@ fn a_refused_on_leaves_a_default_harness_at_its_default() {
         assert_eq!(report["every_piece_off"], true, "{harness}");
         assert!(!contained_entry::enabled(Some(home.path()), harness));
     }
+}
+
+#[test]
+fn a_host_without_a_box_says_what_is_missing() {
+    let home = tempfile::tempdir().unwrap();
+    let report = |json: &[&str]| {
+        let mut argv = args(&["status", "--harness", "cursor", "--guard-home"]);
+        argv.push(home.path().to_str().unwrap().to_owned());
+        argv.extend(args(json));
+        let mut out = Vec::new();
+        let host = Host {
+            box_available: false,
+            outage: Some(super::host::Outage {
+                code: "blocked_by_apparmor",
+                sentence: "AppArmor blocks it",
+            }),
+        };
+        let options = parse(&argv).unwrap().unwrap();
+        assert_eq!(execute(&options, &host, &mut out, &mut Vec::new()), 0);
+        String::from_utf8(out).unwrap()
+    };
+    let row = serde_json::from_str::<Value>(&report(&["--json"])).unwrap()["harnesses"][0].clone();
+    assert_eq!(row["box_outage"]["code"], "blocked_by_apparmor");
+    assert_eq!(row["box_outage"]["message"], "AppArmor blocks it");
+    assert!(report(&[]).contains("does not run on this host: AppArmor blocks it"));
+    // A host with the box names no outage.
+    let (_, report, _) = run(home.path(), &["status", "--harness", "cursor"], true);
+    assert_eq!(report["harnesses"][0]["box_outage"], Value::Null);
 }

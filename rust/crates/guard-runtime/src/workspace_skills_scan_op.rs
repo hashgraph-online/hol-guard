@@ -175,7 +175,10 @@ fn scan(workspace: &Path, stored: &BTreeMap<String, String>) -> Value {
         let Some(content) = read_text(&path) else {
             continue;
         };
-        let relative = text(path.strip_prefix(workspace).unwrap_or(&path));
+        let mut relative = text(path.strip_prefix(workspace).unwrap_or(&path));
+        if cfg!(windows) {
+            relative = relative.replace('\\', "/");
+        }
         let described = match describe(&path, &content) {
             Ok(Some(described)) => described,
             Ok(None) => continue,

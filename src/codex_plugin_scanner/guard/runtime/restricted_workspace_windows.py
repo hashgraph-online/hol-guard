@@ -28,9 +28,16 @@ from .contained_authority import settled_authority
 from .contained_test_request import workspace_evidence
 from .contained_wrapper import bounded_output, output_filter
 from .host_steps import run_git_on_host
-from .restricted_pytest_model import PYTEST_READ_ONLY_PROFILE_VERSION, RestrictedPytestError
+from .restricted_pytest_model import (
+    _DEFAULT_TIMEOUT_SECONDS,
+    PYTEST_READ_ONLY_PROFILE_VERSION,
+    RestrictedPytestError,
+)
 from .restricted_pytest_sandbox import _run_backend_process
 from .restricted_workspace import WORKSPACE_PROFILE, _reject
+from .restricted_workspace import run_workspace_contained as _run_posix_workspace
+from .restricted_workspace_windows_box import box_launch, switch_fields
+from .restricted_workspace_windows_prepare import not_started, prepared_list
 from .restricted_workspace_windows_scratch import in_temporary_folder, report_only, report_status
 
 # The runner stages a private copy of the root before the run's own deadline
@@ -68,6 +75,13 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
     python_path = plan.get("python_path")
     if python_path is not None and not isinstance(python_path, str):
         raise _reject("Invalid workspace sandbox plan.")
+    # Settings the command put in front of a Python run. The runner checks each
+    # against the planner's own rule and sets it for that run alone.
+    settings: list[str] = []
+    for name, value in _expect_mapping(plan.get("environment", {})).items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise _reject("Invalid workspace sandbox plan.")
+        settings += ["--setting", f"{name}={value}"]
     return [
         str(plan["backend_executable"]),
         "contained-readonly-windows",
@@ -80,6 +94,7 @@ def _run_argv(plan: Mapping[str, object], timeout_seconds: int) -> list[str]:
         "--timeout-seconds",
         str(timeout_seconds),
         *(["--python-path", python_path] if python_path is not None else []),
+        *settings,
         "--",
         *command,
     ]
@@ -129,13 +144,6 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
             raise _reject("Invalid workspace sandbox plan.")
         timeout_seconds = min(timeout_seconds, bound)
     argv = _run_argv(plan, timeout_seconds)
-    # Settings the command put in front of a Python run; the planner admits
-    # only presentation and locale names, which the runner passes through.
-    settings: dict[str, str] = {}
-    for name, value in _expect_mapping(plan.get("environment", {})).items():
-        if not isinstance(name, str) or not isinstance(value, str):
-            raise _reject("Invalid workspace sandbox plan.")
-        settings[name] = value
     filtered = output_filter(step.get("output"))
     stderr = step.get("stderr")
     if stderr not in {"keep", "merge", "discard"}:
@@ -144,14 +152,15 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     quiet = contextlib.redirect_stderr(io.StringIO()) if stderr == "discard" else contextlib.nullcontext()
     # `> file`: the shell opens the file before the program starts and the
     # program's output lands in it. The copy never holds the file, so the
-    # sink opens it here, keeps the output (after a `2>&1`, both streams)
-    # and writes it once the run has ended and its changes are copied back.
+    # sink opens it here, keeps the output's own bytes (after a `2>&1`, both
+    # streams) and writes them once the run's changes are copied back.
     redirect = step.get("redirect")
     scratch = step.get("scratch_log", False)
     if not isinstance(scratch, bool) or (scratch and redirect is None):
         raise _reject("Invalid workspace sandbox plan.")
     entry: Path | None = None
-    taken: io.StringIO | None = None
+    taken: bytearray | None = None
+    cut: list[bool] = []
     if redirect is not None:
         # The one output handling a redirect carries is a trailing report,
         # which the sink prints after the file is written.
@@ -165,20 +174,27 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
             sys.stderr.flush()
             # The shell runs no program, and a report still prints its arm.
             return 1 if filtered is None else report_status(filtered, 1)
-        taken = io.StringIO()
-    capture = contextlib.redirect_stdout(taken) if taken is not None else contextlib.nullcontext()
+        taken = bytearray()
     try:
-        with bounded_output(filtered), quiet, capture:
+        with bounded_output(filtered), quiet:
             exit_code = _run_backend_process(
                 argv,
-                env={**os.environ, **settings},
+                env=dict(os.environ),
                 timeout_seconds=timeout_seconds + _STAGING_GRACE_SECONDS,
                 cwd=Path(str(plan["cwd"])),
                 merge_stderr=merge,
+                stdout_capture=taken,
+                stdout_cut=lambda: cut.append(True),
             )
     finally:
-        if taken is not None:
-            _write_redirect(redirect, taken.getvalue(), root=root, scratch=scratch)
+        saved = taken is None or _write_redirect(redirect, bytes(taken), root=root, scratch=scratch)
+    if cut and entry is not None:
+        saved = False
+        sys.stderr.write(f"[HOL Guard] {entry.name} holds only the start of this output, which was too long to keep.\n")
+        sys.stderr.flush()
+    if not saved and exit_code == 0:
+        # The program would have met the failed write itself.
+        exit_code = 1
     if filtered is None:
         return exit_code
     if redirect is not None:
@@ -186,15 +202,20 @@ def _run_step(step: Mapping[str, object], *, root: Path, timeout_seconds: int) -
     return filtered.ended(exit_code)
 
 
-def _write_redirect(redirect: object, text: str, *, root: Path, scratch: bool = False) -> None:
+def _write_redirect(redirect: object, output: bytes, *, root: Path, scratch: bool = False) -> bool:
     """Put a run's captured output in the file its `> file` named, which is
-    judged again because the run's changes were copied back since."""
-    entry = _redirect_entry(redirect, root=root, scratch=scratch)
+    judged again because the run's changes were copied back since. Whether all
+    of it landed there."""
     try:
-        entry.write_bytes(text.encode("utf-8"))
-    except OSError as error:
-        sys.stderr.write(f"bash: {entry.name}: {error.strerror or 'cannot write'}\n")
+        _redirect_entry(redirect, root=root, scratch=scratch).write_bytes(output)
+    except (OSError, RestrictedPytestError) as error:
+        # The program put a folder or a link in the file's place meanwhile, or
+        # the disk refused the write.
+        reason = getattr(error, "strerror", None) or "cannot write"
+        sys.stderr.write(f"bash: {Path(str(redirect)).name}: {reason}\n")
         sys.stderr.flush()
+        return False
+    return True
 
 
 def _host_step(
@@ -433,28 +454,49 @@ def _remove_step(step: Mapping[str, object], *, root: Path) -> int:
     return status
 
 
-# How `restricted_native` reports a request the runtime never answered, as
-# opposed to a refusal the runtime gave.
-_NO_ANSWER = "Native restricted execution preparation is unavailable ("
+def run_workspace_contained(
+    payload: dict[str, object],
+    *,
+    workspace: Path,
+    cwd: Path,
+    authorize: Callable[[dict[str, object]], object],
+    first_receipt: Mapping[str, object],
+    home_dir: Path | None = None,
+    timeout_seconds: int = _DEFAULT_TIMEOUT_SECONDS,
+    merge_stderr: bool = False,
+    refusals: list[RestrictedPytestError] | None = None,
+) -> int:
+    """Run a command that holds a workspace receipt in this platform's sandbox.
 
-
-def _prepare(fields: dict[str, object]) -> dict[str, object] | None:
-    """The command list native authority reads, or `None` when it refuses one.
-
-    A runtime that did not answer in time says nothing about the command, so
-    ask once more and then stop, rather than hand the command to routes built
-    for other receipts."""
-    for attempt in range(2):
-        try:
-            return restricted_native("prepare_workspace_contained", fields, dict)
-        except RestrictedPytestError as error:
-            if not str(error).startswith(_NO_ANSWER):
-                return None
-            if attempt:
-                raise _reject(
-                    "Guard's runtime did not answer in time, so the command was not started. Try it again."
-                ) from error
-    return None
+    Windows has one runner for it. A command that runner does not take ends
+    here, with the reason an earlier try left in `refusals` or its own: the
+    macOS and Linux plan never describes a Windows run."""
+    if sys.platform != "win32":
+        return _run_posix_workspace(
+            payload,
+            workspace=workspace,
+            cwd=cwd,
+            authorize=authorize,
+            first_receipt=first_receipt,
+            home_dir=home_dir,
+            timeout_seconds=timeout_seconds,
+            merge_stderr=merge_stderr,
+        )
+    status = None
+    refusals = [] if refusals is None else refusals
+    if not merge_stderr and cwd.resolve(strict=True) == workspace.resolve(strict=True):
+        status = run_windows_chain(
+            payload,
+            workspace=workspace,
+            authorize=authorize,
+            first_receipt=first_receipt,
+            home_dir=home_dir,
+            timeout_seconds=timeout_seconds,
+            refusals=refusals,
+        )
+    if status is None:
+        raise not_started(refusals)
+    return status
 
 
 def run_windows_chain(
@@ -465,16 +507,26 @@ def run_windows_chain(
     first_receipt: Mapping[str, object],
     home_dir: Path | None,
     timeout_seconds: int,
+    refusals: list[RestrictedPytestError] | None = None,
 ) -> int | None:
     """Run the command list the workspace receipt names, or `None` when native
-    authority reads no list there and the caller's other routes apply."""
+    authority reads no list there and the caller's other routes apply. What it
+    said about the command then is added to `refusals`."""
     first_receipt = dict(first_receipt)
-    if sys.platform != "win32" or workspace_evidence("chain", first_receipt) != "sandbox":
+    chain = workspace_evidence("chain", first_receipt) if sys.platform == "win32" else None
+    if chain not in ("sandbox", "boxed"):
         return None
     tool_input = payload.get("tool_input")
     if not isinstance(tool_input, dict) or not isinstance(tool_input.get("command"), str):
         return None
-    planned = _prepare({"text": tool_input["command"], "workspace": workspace, "home": home_dir or Path.home()})
+    fields: dict[str, object] = {
+        "text": tool_input["command"],
+        "workspace": workspace,
+        "home": home_dir or Path.home(),
+        **switch_fields(timeout_seconds),
+        **({"boxed": True} if chain == "boxed" else {}),
+    }
+    planned = prepared_list(fields, refusals)
     if planned is None:
         return None
     steps = planned.get("steps")
@@ -487,6 +539,12 @@ def run_windows_chain(
         raise _reject("Guard could not re-authorize this workspace sandbox execution.")
     if result != "same":
         raise _reject("The command evidence changed before launch.")
+    if "box" in planned:
+        # One copy for the whole list; nothing here runs the steps on the live tree instead.
+        argv, bound = box_launch(planned["box"])
+        return _run_backend_process(argv, env=dict(os.environ), timeout_seconds=bound, cwd=workspace)
+    if chain == "boxed":
+        raise _reject("Invalid workspace sandbox plan.")
     current = Path(str(planned["root"]))
     status = 0
     # The status a `NAME=$?` step kept, for the `exit $NAME` that ends the list.
@@ -503,6 +561,12 @@ def run_windows_chain(
         kind = step.get("kind")
         if kind == "enter":
             current = Path(str(step["directory"]))
+            if _is_link(current) is not False or not current.is_dir():
+                # An earlier run took the folder away. Every later step was
+                # planned for a shell standing in it, so the list ends here.
+                sys.stderr.write(f"bash: cd: {current.name}: No such file or directory\n")
+                sys.stderr.flush()
+                return 1
             if step.get("announce"):
                 sys.stdout.write(f"{current.as_posix()}\n")
                 sys.stdout.flush()

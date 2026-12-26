@@ -272,7 +272,7 @@ fn withheld(
                     // In a package tree only protected names are examined; a
                     // store links the rest on purpose, and the second pass
                     // still finds them as other names of a file seen here.
-                    if entry.link || entry.package {
+                    if entry.link || entry.package || entry.single.is_some() {
                         return;
                     }
                     match (entry.metadata)() {

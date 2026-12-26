@@ -45,6 +45,12 @@ impl Started {
     pub(crate) fn floats(&self) -> bool {
         self.package.is_some() && self.version.is_none()
     }
+
+    /// [`Started::floats`] for `driver`'s own package. Its older package name
+    /// is another package, which no version number turns into this one.
+    pub(super) fn floats_in(&self, driver: &Driver) -> bool {
+        self.floats() && self.package.as_deref() == Some(driver.package())
+    }
 }
 
 impl super::Plan {

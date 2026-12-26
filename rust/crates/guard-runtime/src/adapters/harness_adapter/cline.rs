@@ -26,7 +26,7 @@ const PENDING: &str = "Cline protection is installed but live runtime proof is p
 const JETBRAINS: &str =
     "Cline JetBrains remains unverified until a live pre-tool proof is recorded.";
 /// The seconds the bounded bridge gives one Cline hook.
-const HOOK_TIMEOUT_SECONDS: u64 = 8;
+pub(super) const HOOK_TIMEOUT_SECONDS: u64 = 8;
 
 /// The `RuntimeError` the Cline adapter raised.
 pub(super) fn runtime(message: impl Into<String>) -> Failure {

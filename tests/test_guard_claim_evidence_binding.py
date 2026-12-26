@@ -171,6 +171,7 @@ def test_claim_without_a_workspace_or_device_row_matches_the_resident_digest(
     store, selected = _bundle_store(tmp_path)
     with sqlite3.connect(store.path) as connection:
         connection.execute("delete from guard_devices")
+        connection.execute("delete from sync_state where state_key='oauth_local_credentials'")
     sent: list[dict[str, object]] = []
     real = native_store_policy._resident_request
 
@@ -179,7 +180,6 @@ def test_claim_without_a_workspace_or_device_row_matches_the_resident_digest(
         return real(**kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(native_store_policy, "_resident_request", spy)
-    monkeypatch.setattr(store, "_cloud_workspace_id_from_connection", lambda _connection: None)
 
     store.claim_approval_reuse_decision(selected, now=_CLAIM)
 
@@ -390,3 +390,40 @@ def test_bound_error_replies_count_as_resident_success(tmp_path: Path, monkeypat
 
     assert store.claim_approval_reuse_decision(selected, now=_CLAIM) is False
     assert recorded == ["success"]
+
+
+def test_actual_native_bundle_binding_matches_legacy_and_does_not_mint(tmp_path, monkeypatch):
+    store, selected = _bundle_store(tmp_path)
+    native = native_store_policy.native_claim_binding_available(store)
+    original = store._native_store_call
+    calls = []
+
+    def trace(method, args, **kwargs):
+        calls.append(method)
+        return original(method, args, **kwargs)
+
+    monkeypatch.setattr(store, "_native_store_call", trace)
+    with monkeypatch.context() as legacy:
+        legacy.setattr(native_store_policy, "native_claim_binding_available", lambda _store: False)
+        expected = store._claim_integrity_evidence([selected], _CLAIM)
+    assert "policy_claim_bundle_binding" not in calls
+
+    def no_key(*, create):
+        raise AssertionError(f"bundle source binding must not read or create a master: {create}")
+
+    monkeypatch.setattr(store, "_policy_integrity_secret_material", no_key)
+    assert store._claim_integrity_evidence([selected], _CLAIM) == expected
+    assert calls.count("policy_claim_bundle_binding") == int(native)
+
+
+def test_native_bundle_binding_unavailable_refuses_explicit_claim_without_legacy_read(tmp_path, monkeypatch):
+    store, selected = _bundle_store(tmp_path)
+    monkeypatch.setattr(native_store_policy, "native_claim_binding_available", lambda _store: True)
+    monkeypatch.setattr(store, "_native_store_call", lambda *_args, **_kwargs: {"sync_state_sha256": {}})
+
+    def no_legacy(*_args, **_kwargs):
+        raise AssertionError("unbound native reply must never read or claim via compatibility")
+
+    monkeypatch.setattr(native_store_policy, "claim_evidence_binding", no_legacy)
+    monkeypatch.setattr(store_policy, "native_claim_approval_reuse_decisions", no_legacy)
+    assert store.claim_approval_reuse_decision(selected, now=_CLAIM) is False

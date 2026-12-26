@@ -4,6 +4,42 @@
 use crate::CanonicalCommandV1;
 use guard_contracts::PreToolResultV1;
 
+/// Whether the sandbox may answer for this review: a generic one, or a generic
+/// one the Git floor raised. The floor is there because a helper Git is
+/// configured with could run on the host. In the sandbox it stays contained
+/// and the configuration cannot be written, as on the classifier route, and
+/// every screen still reads the command. A step back to an earlier folder
+/// (`cd -`) leaves unsaid which repository Git reads, so it keeps the review.
+/// Windows keeps its Git reviews.
+pub(super) fn generic_review(
+    result: &PreToolResultV1,
+    model: Option<&CanonicalCommandV1>,
+    before_git_floor: (&str, &str),
+) -> bool {
+    let generic = |reason: &str| matches!(reason, super::GENERIC_REVIEW | super::EXTENSION_REVIEW);
+    if result.minimum_action == "review" {
+        return generic(&result.reason_code) || result.reason_code == super::TIMED_OUT_REVIEW;
+    }
+    cfg!(unix)
+        && result.minimum_action == "require-reapproval"
+        && result.reason_code == "native_git_execution_context_review"
+        && before_git_floor.1 == "review"
+        && generic(before_git_floor.0)
+        && model.is_some_and(|model| !model.segments.iter().any(returns_to_a_folder))
+}
+
+/// Whether a step goes back to a folder it does not name.
+fn returns_to_a_folder(segment: &crate::CommandSegmentV1) -> bool {
+    match segment.executable.as_deref() {
+        Some("cd" | "chdir") => segment
+            .arguments
+            .iter()
+            .any(|word| word == "-" || word.contains("OLDPWD")),
+        Some("pushd" | "popd") => true,
+        _ => false,
+    }
+}
+
 /// Whether the review stands only because the check against the command
 /// rules did not finish, and the part that ran found nothing. A rule the
 /// partial check already matched keeps the review: the sandbox receipt

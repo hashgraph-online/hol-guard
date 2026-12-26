@@ -28,7 +28,7 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
         shell_home_matches: true,
         ..Default::default()
     };
-    let h = home.display();
+    let h = crate::test_shell_paths::shell_word(&home);
     for (command, allowed) in [
         ("-rn x --include *.md docs".to_owned(), true),
         ("-rn x --include=*.md docs".to_owned(), true),
@@ -43,14 +43,23 @@ fn a_wildcard_include_is_proven_by_what_it_selects_below_the_root() {
         ("-rn x --include README.md docs".to_owned(), true),
         // A root spelled from the home is the directory the shell expands
         // it to, and the include is proven below that directory.
-        ("-rn x --include *.md ~/work/app/docs".to_owned(), true),
-        ("-rln x ~/work/app/docs --include=*.md".to_owned(), true),
+        (
+            "-rn x --include *.md ~/work/app/docs".to_owned(),
+            cfg!(unix),
+        ),
+        (
+            "-rln x ~/work/app/docs --include=*.md".to_owned(),
+            cfg!(unix),
+        ),
         ("-rn x --include *.md ~/.ssh".to_owned(), false),
         ("-rn x --include *.md ~".to_owned(), false),
         ("-rn x --include *.md ~root/docs".to_owned(), false),
         // Extra slashes after the tilde stay below the home, as the shell
         // reads them, so `~//etc` is not `/etc`.
-        ("-rn x --include *.md ~//work/app/docs".to_owned(), true),
+        (
+            "-rn x --include *.md ~//work/app/docs".to_owned(),
+            cfg!(unix),
+        ),
         ("-rn x --include *.md ~//.ssh".to_owned(), false),
         // `grep` matches a glob holding a separator against the whole name
         // it reached the file by, which this walk does not render. Over a

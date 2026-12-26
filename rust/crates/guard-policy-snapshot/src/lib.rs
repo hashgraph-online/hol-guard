@@ -25,12 +25,14 @@ mod canonical;
 #[path = "policy_snapshot_crypto.rs"]
 mod crypto;
 mod direct_lane;
+mod direct_lane_hook_observations;
 pub use direct_lane::{
     direct_lane_path_valid, DirectLaneBindingV1, DirectLaneEnvironmentV1, DirectLaneInputV1,
     DirectLanePolicyIntegrityStateV1, DirectLaneSecretV1, DirectLaneStatV1,
     WindowsWorkspaceReadinessLease, WorkspaceReadinessLease, DIRECT_LANE_MAX_INPUTS,
     DIRECT_LANE_MAX_PATH_BYTES, DIRECT_LANE_MAX_WORKSPACES,
 };
+pub use direct_lane_hook_observations::normalize_direct_lane_hook_observations;
 #[path = "policy_snapshot_validation.rs"]
 mod validation;
 pub use validation::{inspect_unverified_content, validate_v3};

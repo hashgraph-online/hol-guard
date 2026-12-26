@@ -30,7 +30,9 @@ from codex_plugin_scanner.guard.native_command_control_binding import load_nativ
 from codex_plugin_scanner.guard.native_runtime import _manifest_for_bundled_identity, native_runtime_status
 from codex_plugin_scanner.guard.store import GuardStore
 from tests import benign_fp_gate_mcp as mcp_gate
+from tests import benign_fp_gate_mcp_servers as mcp_servers
 from tests.benign_fp_gate_mcp_drain import evidence_drained
+from tests.benign_fp_gate_mcp_outcome import mcp_failure
 from tests.codex_toml_support import dump_toml
 from tests.installed_composio_role_proof import assert_installed_composio_role, assert_retired_composio_absent
 from tests.installed_mcp_retirement_support import (
@@ -122,12 +124,12 @@ def installed_mcp_environment(
         value.mkdir(parents=True, exist_ok=True)
         monkeypatch.setenv(key, str(value))
     monkeypatch.setenv("HOL_GUARD_NATIVE", "force")
-    mcp_gate.write_server(fixture.home)
+    mcp_servers.write_server(fixture.home)
     config = fixture.home / ".codex" / "config.toml"
     config.parent.mkdir()
     sections = []
-    for server in mcp_gate.SERVERS:
-        command, *args = mcp_gate.server_command(fixture.home, server)
+    for server in mcp_servers.SERVERS:
+        command, *args = mcp_servers.server_command(fixture.home, server)
         sections.append(f"[mcp_servers.{server}]\ncommand = {json.dumps(command)}\nargs = {json.dumps(args)}\n")
     config.write_text("\n".join(sections), encoding="utf-8")
     # Bind an actual local Git workspace, not a fabricated workspace identity.
@@ -220,7 +222,7 @@ def test_installed_mcp_relay_uses_real_native_decisions(
         else:
             assert launch._previous_stable_relay_executable(tmp_path) == status.identity.path
     fixture, worker = request.getfixturevalue("installed_mcp_environment")
-    original = mcp_gate._relay_command
+    original = mcp_gate.installer_relay_command
 
     def installed_proxy(case: mcp_gate.McpCase, given_fixture: mcp_gate.McpFixture) -> list[str]:
         native = original(case, given_fixture)
@@ -238,7 +240,7 @@ def test_installed_mcp_relay_uses_real_native_decisions(
     with mcp_gate.review_posture(worker), evidence_drained(worker):
         for case in cases:
             response, rows, identity = mcp_gate.replay(case, fixture, worker)
-            failure = mcp_gate.mcp_failure(case, response, rows, identity)
+            failure = mcp_failure(case, response, rows, identity)
             assert failure is None, (
                 case.case_id,
                 failure,
@@ -293,10 +295,10 @@ def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
     current = native_runtime_status()
     assert current.identity and current.capabilities and launch.RELAY_FEATURE in current.capabilities.features
     lookup = mcp_gate.McpCase("saved-v1-lookup", "echo-ready", "lookup", {"query": "status"}, "allow")
-    current_argv = mcp_gate._relay_command(lookup, fixture)
+    current_argv = mcp_gate.installer_relay_command(lookup, fixture)
     assert current_argv[1] == "mcp-relay" and current_argv[3:6] == ["-m", "codex_plugin_scanner.cli", "guard"]
     config = fixture.home / ".codex" / "config.toml"
-    server_command, *server_args = mcp_gate.server_command(fixture.home, "echo-ready")
+    server_command, *server_args = mcp_servers.server_command(fixture.home, "echo-ready")
     config.write_text(
         'model = "fixture-model"\n'
         "[mcp_servers.echo-ready]\n"
@@ -404,7 +406,7 @@ def test_installed_managed_reinstall_rebinds_saved_v1_launcher(
             response, rows, identity = mcp_gate.replay(
                 case, fixture, worker, existing_ready_connection=after_connection.identity
             )
-            failure = mcp_gate.mcp_failure(case, response, rows, identity)
+            failure = mcp_failure(case, response, rows, identity)
             error = response.get("error")
             data = error.get("data", {}) if isinstance(error, dict) else {}
             reason_code = data.get("guardReasonCode") if isinstance(data, dict) else None

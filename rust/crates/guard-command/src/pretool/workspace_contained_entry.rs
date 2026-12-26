@@ -45,8 +45,8 @@
 //! the command is always applied before it runs.
 
 use super::{
-    extensions_contain, find_delete, host_eligible, mark_contained, removal, workspace_admissible,
-    EXTENSION_REVIEW,
+    extensions_contain_when, find_delete, keeps_work, mark_contained, removal,
+    workspace_admissible, EXTENSION_REVIEW,
 };
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::PathContext;
@@ -54,14 +54,12 @@ use crate::CanonicalCommandV1;
 use guard_contracts::{GuardExecutionEnvironmentV1, PreToolActionTypeV1, PreToolResultV1};
 use serde_json::Value;
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// The review a command with no narrower rule receives.
 const GENERIC_REVIEW: &str = "native_command_review_required";
 /// The review a command receives when its check ran out of time.
 const TIMED_OUT_REVIEW: &str = "native_command_extension_evaluation_timed_out";
-/// How long the entry screens may run once the decision's own budget is spent.
-const UNFINISHED_SCREEN_BUDGET: Duration = Duration::from_millis(250);
 /// The receipt's reason sentence for a command that entered as issued.
 pub(crate) const ENTRY_REASON_TEXT: &str = concat!(
     "HOL Guard runs this command as issued in its workspace sandbox, ",
@@ -81,6 +79,8 @@ pub(in crate::pretool) struct Call<'a> {
     pub payload: &'a Value,
     pub command_text: Option<&'a str>,
     pub deadline: Option<Instant>,
+    /// The reason and the action the command had before the Git floor.
+    pub before_git_floor: (&'a str, &'a str),
 }
 
 /// Send a generic review into the sandbox when contained entry is on for
@@ -88,29 +88,15 @@ pub(in crate::pretool) struct Call<'a> {
 pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     // The first hook in a folder starts early the search its launch will run.
     #[cfg(unix)]
-    if crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness) {
-        let home = call.context.home_dir.map(Path::new);
-        if let Some(workspace) = call
-            .context
-            .cwd
-            .and_then(|cwd| workspace_admissible(Path::new(cwd), home))
-        {
-            crate::contained_box_fit::prime(&workspace, home);
-        }
-    }
-    if !cfg!(unix)
-        || result.minimum_action != "review"
-        || !matches!(
-            result.reason_code.as_str(),
-            GENERIC_REVIEW | EXTENSION_REVIEW | TIMED_OUT_REVIEW
-        )
+    launch_folder::prime_session(call);
+    if !mutation::generic_review(result, call.model, call.before_git_floor)
         || result.action.action_type != PreToolActionTypeV1::Command
         || result.action.sensitive_target
-        || !crate::contained_entry::enabled(call.context.guard_home.map(Path::new), call.harness)
-        || call.payload.get(crate::contained_entry::UNREACHABLE_FIELD) == Some(&Value::Bool(true))
-        || !host_eligible(call.harness, call.event, call.payload)
-        || crate::contained_entry::runtime_sink_off(
-            std::env::var_os(crate::contained_entry::RUNTIME_SINK_SWITCH).as_deref(),
+        || !serves(
+            call.context.guard_home,
+            call.harness,
+            call.event,
+            call.payload,
         )
         || crate::contained_entry::drives_a_browser(call.payload)
     {
@@ -122,9 +108,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     };
     // The call's own directory is the sandbox root, as on the classifier
     // route; a broad or sensitive directory is never one.
-    let Some(workspace) =
-        workspace_admissible(Path::new(cwd), call.context.home_dir.map(Path::new))
-    else {
+    let Some(workspace) = windows::workspace(cwd, call.context.home_dir) else {
         return;
     };
     let _screens = budget::begin();
@@ -146,23 +130,34 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         },
         ..*call
     };
+    // A first `cd` into that folder does nothing there. What follows it is
+    // judged alone; rule results count the steps of the whole command.
+    let entered = launch_folder::entered(call, &workspace);
+    let call = &entered.as_ref().map_or(*call, |entered| entered.call(call));
+    let (whole, model) = (model, call.model.unwrap_or(model));
+    let text = launch_folder::issued_text(call);
+    let text = text.as_deref();
     let session = crate::contained_box_view::session_of(call.harness, call.payload);
-    let _view = crate::contained_box_view::open(
+    let _view = crate::contained_box_view::open_lending(
+        call.command_text.unwrap_or_default(),
         call.context.guard_home.map(Path::new),
         call.harness,
         session,
         &workspace,
         call.context.home_dir.map(Path::new),
     );
-    // Another agent session's scratch folder is never this session's box.
-    if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
+    // Some of what may run in the session's own project may not run elsewhere.
+    if launch_folder::keeps_review(issued, call, model, &workspace) {
         return;
     }
     // A check that finished must find only risks the sandbox bounds. One that
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.
     let unfinished = unfinished(result);
-    if (!unfinished && !extensions_contain(result, controls, model, false))
+    if (!unfinished && !extensions_contain_when(result, controls, whole, false, |seen, model| {
+            // The harm screen below holds a write over an existing file.
+            keeps_work::keeps_work(seen, model) || keeps_work::only_prints_to_a_file(seen, model)
+        }))
         || (unfinished && visibly_mutates(model))
         || text_keeps_review(
             model,
@@ -220,9 +215,9 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
             call.context,
             call.execution_environment,
         )
-        || removal::destroys_workspace(result, model, &workspace)
+        || removal::destroys_workspace(result, whole, &workspace)
         || budget::spent()
-        || removal::loses_work(result, model, call.context, call.execution_environment)
+        || removal::loses_work(result, whole, call.context, call.execution_environment)
         || find_delete::leaves_workspace(model, Path::new(cwd), &workspace)
         || removal::rsync_replaces_work(
             model,
@@ -253,13 +248,15 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         // A command not read in full is also judged by its words.
         || unread_parts::keeps_review(result, call, model, controls, Path::new(cwd))
         || budget::spent()
+        || windows::steps_keep_review(result, model, text, issued.context, call.execution_environment)
+        || budget::spent()
         // Last, since it may ask Git what a command would replace.
         || harm::keeps_review(call, model, &workspace)
     {
         redirect::suggest(
             result,
             issued,
-            model,
+            whole,
             Path::new(issued.context.cwd.unwrap_or(cwd)),
         );
         return;
@@ -303,22 +300,6 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         ENTRY_REASON_TEXT
     }
     .into();
-}
-
-/// The deadline the entry screens run under. A review that stands because
-/// its check ran out of time arrives with the budget spent, and a screen
-/// with no time left keeps the review, so the screens get a short budget of
-/// their own.
-pub(in crate::pretool) fn screen_deadline(
-    result: &PreToolResultV1,
-    deadline: Option<Instant>,
-) -> Option<Instant> {
-    let now = Instant::now();
-    if result.reason_code == TIMED_OUT_REVIEW && deadline.is_some_and(|limit| limit <= now) {
-        Some(now + UNFINISHED_SCREEN_BUDGET)
-    } else {
-        deadline
-    }
 }
 
 /// The checks that read only the command's text and the workspace. The sink
@@ -441,6 +422,7 @@ pub(crate) use raw_shape::raw_shape;
 
 #[path = "workspace_contained_entry_box.rs"]
 mod box_probe;
+pub(in crate::pretool) use box_probe::serves;
 
 #[path = "workspace_contained_entry_brace_edit.rs"]
 mod brace_edit;
@@ -451,18 +433,20 @@ pub(in crate::pretool) mod budget;
 #[path = "workspace_contained_entry_harm.rs"]
 mod harm;
 #[path = "workspace_contained_entry_launch_folder.rs"]
-mod launch_folder;
+pub(in crate::pretool) mod launch_folder;
 #[path = "workspace_contained_entry_made_links.rs"]
 mod made_links;
 
 #[path = "workspace_contained_entry_reach_screens.rs"]
 mod reach_screens;
 #[path = "workspace_contained_entry_unread.rs"]
-pub(super) mod unread;
+pub(in crate::pretool) mod unread;
 
 #[path = "workspace_contained_entry_unread_judged.rs"]
 mod unread_parts;
 
+#[path = "workspace_contained_entry_windows.rs"]
+pub(crate) mod windows;
 #[path = "workspace_contained_entry_worktree_hooks.rs"]
 mod worktree_hooks;
 
@@ -471,6 +455,7 @@ mod protected;
 
 #[path = "workspace_contained_entry_mutation.rs"]
 mod mutation;
+pub(in crate::pretool) use budget::screen_deadline;
 use mutation::{
     unfinished, visibly_mutates, DISCARDING_REDIRECTIONS, GUARD_PROGRAMS, MUTATING_PROGRAMS,
     OUTPUT_OPTION_PROGRAMS,
@@ -480,7 +465,9 @@ mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
 pub(in crate::pretool) use harm::written_over;
-pub(in crate::pretool) use launch_folder::judge_as_written;
+pub(in crate::pretool) use launch_folder::{
+    judge_as_written, judge_written_as, judged_beside_a_write,
+};
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 pub(in crate::pretool) use reach_screens::piped_and_redirected_names_keep_review;
 use remote::{acts_on_a_remote_service, hint_program};
@@ -497,4 +484,4 @@ mod scratch_tests;
 mod shapes_tests;
 #[cfg(test)]
 #[path = "workspace_contained_entry_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -7,7 +7,7 @@ fn wait(milliseconds: u64) {
 
 #[test]
 fn every_stage_has_its_own_slot_and_name() {
-    assert_eq!(STAGES.len(), 8);
+    assert_eq!(STAGES.len(), 13);
     for (position, stage) in STAGES.into_iter().enumerate() {
         assert_eq!(stage.index(), position);
         assert_eq!(Stage::from_name(stage.name()), Some(stage));

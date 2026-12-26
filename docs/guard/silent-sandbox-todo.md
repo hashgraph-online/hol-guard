@@ -430,12 +430,14 @@ Ownership follows `docs/guard/adr/0003-desktop-shell-and-tray-ownership.md`: the
 
 ### PR 19 `[series: design, implementation, conformance]`: Windows workspace-write box
 
-- [x] **GSB-T200** ADR: AppContainer workspace-write. Done in [ADR 0031](adr/0031-windows-workspace-write-box.md): a plain AppContainer under the restricted token, a private layer (projected or staged copy) instead of live grants, the Linux journal path, and the broker as the only route after one elevated setup step.
+- [x] **GSB-T200** ADR: AppContainer workspace-write. Done in [ADR 0031](adr/0031-windows-workspace-write-box.md): a plain AppContainer under the restricted token, a private layer (projected or staged copy) instead of live grants, no shell in the box (Guard reads the command and starts each program), the Linux journal path, and the broker as the only route after one elevated setup step.
 - [ ] **GSB-T201** Implementation, with the broker as the only network route.
   - 2026-12-17: the per-run SID is now random (eight sub-authorities from the OS generator under
     authority 9), no longer derived from the container's profile SID, so runs that share one box
-    profile never share it (ADR 0031, section 1). Open: the shell, the private layer for every
-    root, the broker route and the per-call self-check.
+    profile never share it (ADR 0031, section 1).
+  - 2026-12-23: no shell starts in the box. Git bash and PowerShell cannot start there, so Guard
+    reads the command into steps and starts each program (ADR 0031, section 2). Open: the private
+    layer for every root, the broker route and the per-call self-check.
 - [ ] **GSB-T202** Journal on the Windows filesystems, using block cloning where available.
 - [ ] **GSB-T203** Conformance on Windows. The platform stays advisory until it passes.
 

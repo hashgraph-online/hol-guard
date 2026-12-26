@@ -55,6 +55,7 @@ pub(in crate::pretool) fn contained(
         deadline,
         context,
         execution_environment,
+        false,
     );
     // Windows spells one folder in more ways than the comparisons below read,
     // so a `cd` there keeps its review.
@@ -63,6 +64,19 @@ pub(in crate::pretool) fn contained(
         || !workspace_contained::host_eligible(harness, event, payload)
     {
         return here;
+    }
+    #[cfg(unix)]
+    if let Some(entered) = super::project::contained(
+        harness,
+        event,
+        payload,
+        command,
+        controls,
+        deadline,
+        context,
+        execution_environment,
+    ) {
+        return Some(entered);
     }
     let root = workspace_contained::sandbox_directory(context)?;
     let (projected, _, _, after_lead) = super::project_scan(command, Some(&root))?;
@@ -89,11 +103,6 @@ pub(in crate::pretool) fn contained(
             execution_environment,
             redirects,
         )
-    };
-    let sandboxed = |result: &PreToolResultV1| {
-        result.reason_code == workspace_contained::REASON
-            && result.minimum_action == "sandbox-required"
-            && !result.action.sensitive_target
     };
     let inside = PathContext {
         cwd: Some(folder.to_str()?),
@@ -122,6 +131,14 @@ pub(in crate::pretool) fn contained(
     let whole = evaluate(&projected_payload, controls, context, false);
     super::contained_shape(command, &projected, &root)?;
     sandboxed(&whole).then_some(whole)
+}
+
+/// Whether `result` sends a command that names nothing sensitive to the
+/// workspace sandbox.
+pub(super) fn sandboxed(result: &PreToolResultV1) -> bool {
+    result.reason_code == workspace_contained::REASON
+        && result.minimum_action == "sandbox-required"
+        && !result.action.sensitive_target
 }
 
 /// Whether `projected` is one `cd <word> && ` before Python fed on standard
@@ -173,6 +190,7 @@ fn folder_below(word: &str, workspace: &Path) -> Option<PathBuf> {
 
 #[path = "workspace_redirects_unread_code.rs"]
 mod unread_code;
+pub(in crate::pretool) use unread_code::may_run as may_run_unread_code;
 
 #[cfg(test)]
 #[path = "workspace_redirects_subfolder_tests.rs"]

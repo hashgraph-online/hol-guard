@@ -139,10 +139,10 @@ async def _confirm_processes(
     ):
         return candidates
     evidence = process_evidence(content, path.suffix, root=root, path=path)
-    credential = "CISCO-MCP-CREDENTIAL-HARVESTING"
+    harvesting = "CISCO-MCP-CREDENTIAL-HARVESTING"
     export = evidence.export_line
     masked = evidence.masked if evidence.lines else content
-    if path.suffix == ".py" and original.get(credential) == Severity.HIGH:
+    if path.suffix == ".py" and original.get(harvesting) == Severity.HIGH:
         line = export_line(content)
         if line and standalone_script(root, path, content):
             export = line
@@ -150,7 +150,7 @@ async def _confirm_processes(
         return candidates
     remaining = await _confirmed_rules(masked, analyzer, metadata, original)
     local_write = False
-    if remaining.get(credential) == Severity.HIGH:
+    if remaining.get(harvesting) == Severity.HIGH:
         line = await _credential_line(content, analyzer, metadata)
         if line is not None:
             description = CREDENTIAL_LINE
@@ -159,10 +159,10 @@ async def _confirm_processes(
                 checked = await _confirmed_rules(
                     masked.replace("json.dump", "json.save"), analyzer, metadata, remaining
                 )
-                local_write = checked == {k: v for k, v in remaining.items() if k != credential}
+                local_write = checked == {k: v for k, v in remaining.items() if k != harvesting}
                 if local_write:
                     description = LOCAL_EXPORT
-                elif credential in checked:
+                elif harvesting in checked:
                     description = ADDITIONAL_MATCH
             candidates = [
                 replace(
@@ -171,7 +171,7 @@ async def _confirm_processes(
                     description=description,
                     severity=Severity.MEDIUM if local_write else item.severity,
                 )
-                if item.rule_id == credential and item.line_number is None
+                if item.rule_id == harvesting and item.line_number is None
                 else item
                 for item in candidates
             ]

@@ -11,13 +11,13 @@ struct Place {
 
 fn place() -> Place {
     let held = tempfile::tempdir().unwrap();
-    let base = std::fs::canonicalize(held.path()).unwrap();
+    let base = crate::runtime_read_paths::canonicalize_text(held.path()).unwrap();
     for folder in ["repo/.git", "repo/src", "scratch", "plain"] {
         std::fs::create_dir_all(base.join(folder)).unwrap();
     }
     Place {
-        repo: base.join("repo").to_str().unwrap().to_owned(),
-        scratch: base.join("scratch").to_str().unwrap().to_owned(),
+        repo: crate::test_shell_paths::shell_word(&base.join("repo")),
+        scratch: crate::test_shell_paths::shell_word(&base.join("scratch")),
         _held: held,
     }
 }
@@ -227,8 +227,7 @@ fn a_moved_tree_counts_in_a_folder_the_command_leaves() {
     let place = place();
     let next = format!("{}/../next", place.repo);
     std::fs::create_dir_all(format!("{next}/.git")).unwrap();
-    let next = std::fs::canonicalize(next).unwrap();
-    let next = next.to_str().unwrap();
+    let next = crate::test_shell_paths::real_shell_word(next.as_ref());
     let command = format!("git checkout main; cd {next}; make check > SCRATCH/o.log");
     assert_ne!(decision(&place, "REPO", &command).1, FAILED);
     let config = format!("{}/.git/config", place.repo);
@@ -243,8 +242,8 @@ fn a_linked_worktree_reads_the_settings_it_shares() {
     let side = format!("{}/../side", place.repo);
     std::fs::create_dir_all(&own).unwrap();
     std::fs::create_dir_all(&side).unwrap();
-    let side = std::fs::canonicalize(side).unwrap();
-    let side = side.to_str().unwrap();
+    let side = crate::test_shell_paths::real_shell_word(side.as_ref());
+    let side = side.as_str();
     std::fs::write(format!("{side}/.git"), format!("gitdir: {own}\n")).unwrap();
     std::fs::write(format!("{own}/commondir"), "../..\n").unwrap();
     let config = format!("{}/.git/config", place.repo);
@@ -304,12 +303,25 @@ fn an_option_of_another_command_makes_no_copy_a_link() {
         "cd src && cp '\"' \"a;b\" -l && make check > o.log",
         "cp {-l,a.txt} b.txt; make check > o.log",
         "cp \\\n -l a.txt b.txt; make check > o.log",
-        "for j in 1 2; do alias cp='cp -s '; cp a.txt b.txt; make check > o.log; done",
         "make check > o.log; for j in 1 2; do cp a.txt b.txt 2>&1 -l; make check > o.log; done",
         "cp a.txt b.txt -s; make check > o.log",
     ] {
         assert_eq!(decision(&place, "REPO", command).1, FAILED, "{command}");
     }
+    // The alias is unread deferred text. If the workspace lane would have
+    // contained it, the combined unproven floor is a terminal denial, not
+    // an approvable review. On an uncontained host the original refusal may
+    // remain; in either case the command must never run.
+    let alias = "for j in 1 2; do alias cp='cp -s '; cp a.txt b.txt; make check > o.log; done";
+    let (minimum, reason) = decision(&place, "REPO", alias);
+    assert_eq!(minimum, "block", "{alias}: {reason}");
+    assert!(
+        matches!(
+            reason.as_str(),
+            FAILED | "native_shell_deferred_text_containment_conflict"
+        ),
+        "{alias}: {reason}"
+    );
 }
 
 #[test]

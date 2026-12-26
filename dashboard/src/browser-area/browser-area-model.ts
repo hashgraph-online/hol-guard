@@ -65,6 +65,7 @@ const TARGET_LABELS: Record<string, string> = {
   "own-browser-session": "Your own browser, this agent session only",
   "own-browser": "Your own browser, until you remove it",
   "session-site-read": "Opening and reading one site, this browser session only",
+  "session-site-delegate": "Handing work on one site to the tool's own agent, this browser session only",
   "site-verb": "One action on one site",
   "deny-site": "Blocked on one site",
   "deny-site-group": "Blocked on a site and its related sites",
@@ -195,6 +196,10 @@ export function previewQuestion(preview: BrowserChangePreview): string {
       return `Forget ${preview.subject}? This removes ${preview.rowCount} remembered ${preview.rowCount === 1 ? "choice" : "choices"} and any grant there.`;
     case "block":
       return `Block ${preview.subject} for every agent and driver until you forget it?`;
+    case "history":
+      return "Forget the recent sessions? Your grants and blocked sites stay.";
+    case "device":
+      return `Forget this device? This removes ${plural(preview.rowCount, "live grant", "live grants")}, the recent sessions, and every connected browser provider with its key.`;
   }
 }
 

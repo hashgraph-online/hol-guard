@@ -21,9 +21,18 @@ const FIELDS: &[&str] = &[
     "mapping_records",
 ];
 
+/// A system folder that one rule grants whole, and the folder discovery proved it for.
+#[derive(serde::Serialize)]
+#[serde(transparent)]
+pub(super) struct ReadRoot {
+    pub path: PathBuf,
+    #[serde(skip)]
+    pub identity: (u64, u64),
+}
+
 pub(super) struct Plan {
     pub command: Vec<String>,
-    pub read_roots: Vec<PathBuf>,
+    pub read_roots: Vec<ReadRoot>,
     pub read_files: Vec<PathBuf>,
     pub list_roots: Vec<PathBuf>,
     pub write_roots: Vec<PathBuf>,
@@ -52,12 +61,29 @@ fn paths(value: &Value) -> Result<Vec<PathBuf>> {
         .collect()
 }
 
+/// Each folder comes with its identity, and none is granted twice.
+fn read_roots(value: &Value) -> Result<Vec<ReadRoot>> {
+    let listed: Vec<(PathBuf, u64, u64)> =
+        serde_json::from_value(value.clone()).map_err(|_| "Invalid Linux path vector.")?;
+    let distinct: BTreeSet<_> = listed.iter().map(|(path, ..)| path).collect();
+    if distinct.len() != listed.len() || !listed.iter().all(|(path, ..)| path.is_absolute()) {
+        return Err("Invalid Linux path vector.");
+    }
+    Ok(listed
+        .into_iter()
+        .map(|(path, device, inode)| ReadRoot {
+            path,
+            identity: (device, inode),
+        })
+        .collect())
+}
+
 fn identities(value: &Value, paths: &[PathBuf]) -> Result<BTreeMap<PathBuf, (u64, u64)>> {
     let records = value
         .as_array()
         .filter(|v| v.len() == paths.len())
         .ok_or("Incomplete Linux inode evidence.")?;
-    let mut result = BTreeMap::new();
+    let mut listed = Vec::with_capacity(records.len());
     for record in records {
         let values = record
             .as_array()
@@ -66,11 +92,18 @@ fn identities(value: &Value, paths: &[PathBuf]) -> Result<BTreeMap<PathBuf, (u64
         let path = PathBuf::from(values[0].as_str().ok_or("Invalid Linux inode evidence.")?);
         let first = values[1].as_u64().ok_or("Invalid Linux inode evidence.")?;
         let second = values[2].as_u64().ok_or("Invalid Linux inode evidence.")?;
-        if result.insert(path, (first, second)).is_some() {
-            return Err("Ambiguous Linux inode evidence.");
-        }
+        listed.push((path, (first, second)));
     }
-    if result.keys().collect::<BTreeSet<_>>() != paths.iter().collect::<BTreeSet<_>>() {
+    // Both lists arrive in path order, and a system index holds tens of
+    // thousands of paths: building the map from the whole list compares each
+    // path with its neighbor only. A list in another order is sorted first.
+    let result: BTreeMap<_, _> = listed.into_iter().collect();
+    if result.len() != records.len() {
+        return Err("Ambiguous Linux inode evidence.");
+    }
+    if !result.keys().eq(paths)
+        && result.keys().collect::<BTreeSet<_>>() != paths.iter().collect::<BTreeSet<_>>()
+    {
         return Err("Mismatched Linux inode evidence.");
     }
     Ok(result)
@@ -126,7 +159,7 @@ pub(super) fn parse(value: Value) -> Result<Plan> {
     {
         return Err("Invalid Linux command vector.");
     }
-    let read_roots = paths(&value["read_roots"])?;
+    let read_roots = read_roots(&value["read_roots"])?;
     let read_files = paths(&value["read_files"])?;
     let list_roots = paths(&value["list_roots"])?;
     let write_roots = paths(&value["write_roots"])?;

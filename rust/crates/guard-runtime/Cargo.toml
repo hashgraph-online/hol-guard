@@ -100,7 +100,8 @@ security-framework = "3.7.0"
 windows-permissions.workspace = true
 
 [target.'cfg(all(unix, target_os = "linux"))'.dependencies]
-nix = { workspace = true, features = ["inotify"] }
+nix = { workspace = true, features = ["inotify", "sched"] }
+rustix = { workspace = true, features = ["process"] }
 seccompiler = "0.5.0"
 landlock = "=0.4.7"
 capctl = "=0.2.4"

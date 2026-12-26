@@ -389,7 +389,7 @@ fn dollar_quote_width(chars: &[char]) -> Option<usize> {
 
 /// Whether a redirect operator after `word` goes on with it: nothing, a
 /// descriptor, or the operator's own first character.
-fn leads_redirect(word: &str) -> bool {
+pub(super) fn leads_redirect(word: &str) -> bool {
     word.ends_with(['<', '>'])
         || word.bytes().all(|byte| byte.is_ascii_digit())
         || (word.starts_with('{') && word.ends_with('}'))
@@ -423,7 +423,9 @@ fn writes_table(word: &str) -> bool {
             .any(|(at, opener)| names_table(&word[at + opener.len()..]))
 }
 
-fn statement_rebinds(words: &[String]) -> bool {
+/// Whether a statement may set a name that its words do not spell, or change
+/// what a later command word runs.
+pub(super) fn statement_rebinds(words: &[String]) -> bool {
     let plain: Vec<String> = words
         .iter()
         .map(|word| word.replace(['\'', '"', '\\', '\n'], ""))
@@ -461,7 +463,9 @@ fn statement_rebinds(words: &[String]) -> bool {
             let rest = &words[index + 1..];
             if listed(BINDERS, plain) {
                 rest.iter().any(|(word, plain)| {
-                    (word.contains('$') && !assigns(word))
+                    // `read ?` sets the name a file of one letter spells.
+                    ((word.contains('$') || super::plain_checks::spells_files(word))
+                        && !assigns(word))
                         || (plain.starts_with('-') && plain.contains('n'))
                 })
             } else if listed(OPTION_BINDERS, plain) {

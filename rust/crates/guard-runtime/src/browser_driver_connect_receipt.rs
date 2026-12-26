@@ -4,7 +4,8 @@
 //! file with the one server entry Guard wrote, the copy of the file it kept before writing, and
 //! the driver version it recorded in its own store. The entry is the one Guard builds from the
 //! driver profile, which names the package, its version and its options and nothing from the
-//! person's other entries, so no setting or secret of theirs is repeated.
+//! person's other entries, so no setting or secret of theirs is repeated. For an entry of the
+//! person's own that Guard pins, only its name and the package word are named.
 
 use std::path::Path;
 
@@ -17,7 +18,7 @@ use crate::browser_driver_connect::{harness_label, Plan};
 pub(crate) fn receipt(plan: &Plan, guard_home: &Path, written: bool, recorded: bool) -> Value {
     let harness = harness_label(plan.harness).unwrap_or(plan.harness);
     let settings = plan.path.display().to_string();
-    let server = plan.driver.server;
+    let server = plan.entry_name();
     let mut changes = Vec::new();
     let mut lines = Vec::new();
     if written {
@@ -32,7 +33,10 @@ pub(crate) fn receipt(plan: &Plan, guard_home: &Path, written: bool, recorded: b
             "server_name": server,
             "entry": plan.server.entry,
         }));
-        let entry = launch_text(&plan.server.entry);
+        let entry = plan.pinned_entry.as_ref().map_or_else(
+            || launch_text(&plan.server.entry),
+            crate::browser_driver_connect::Pinned::words,
+        );
         lines.push(match change {
             "created" => format!("{verb} {settings} with the {server} server: {entry}"),
             _ => format!("{verb} the {server} server in {settings}: {entry}"),

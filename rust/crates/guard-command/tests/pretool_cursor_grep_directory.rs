@@ -74,12 +74,19 @@ fn cursor_grep_that_could_reach_a_secret_keeps_its_review() {
     write(&cwd.join("build/.env.production"), "STAGE=fixture\n");
     write(&layout.home.join(".ssh/config"), "Host fixture\n");
     let config = cwd.join("config");
+    // Windows has no `/etc`; the public folder that holds its `hosts` file may
+    // be searched there, so the home folder's cloud settings stand in.
+    let system = if cfg!(windows) {
+        layout.home.join(".aws")
+    } else {
+        "/etc".into()
+    };
     for input in [
         json!({"file_path": config, "pattern": "PORT|port"}),
         json!({"file_path": cwd.join("keys"), "glob": "*.json", "pattern": "a|b"}),
         json!({"file_path": cwd.join("build"), "pattern": "fix.*"}),
         json!({"file_path": layout.home.join(".ssh"), "pattern": "Host"}),
-        json!({"file_path": "/etc", "pattern": "root"}),
+        json!({"file_path": system, "pattern": "root"}),
         json!({"file_path": cwd.join("../.."), "pattern": "export"}),
         // An empty pattern lists every file the search reaches.
         json!({"file_path": cwd.join("src"), "pattern": ""}),

@@ -92,16 +92,26 @@ mod contained_wrapper_plan;
 mod dotted_env_member;
 mod git_format_value;
 mod glob_brace_alternatives;
+mod nested_project;
+mod nested_spelling;
 mod readonly_sink_shape;
+// Retain the package-link detection characterization without granting authority.
+#[cfg(all(test, target_os = "linux"))]
+mod shared_packages;
 #[cfg(target_os = "linux")]
 mod venv_links;
+#[doc(hidden)]
+pub mod windows_container;
+#[doc(hidden)]
+pub mod windows_user_python;
 pub mod windows_workspace;
 #[cfg(unix)]
 pub(crate) use contained_wrapper_plan::leading_cd_target;
 pub use contained_wrapper_plan::{
-    contained_wrapper_plan, ContainedOutput, ContainedWorktreeAdd, ContainedWrapperCore,
-    ContainedWrapperPlan, CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON,
-    CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
+    contained_wrapper_plan, contained_written_script, ContainedOutput, ContainedWorktreeAdd,
+    ContainedWrapperCore, ContainedWrapperPlan, ContainedWrittenScript, CONTAINED_PUBLISH_REASON,
+    CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRAPPER_PLAN_UNSUPPORTED,
+    CONTAINED_WRITTEN_SCRIPT_REASON,
 };
 
 /// Whether `program <arguments>` is a matcher stage the contained sink may
@@ -110,6 +120,9 @@ pub use contained_wrapper_plan::{
 pub fn contained_matcher_stage(program: &str, arguments: &[String]) -> bool {
     contained_wrapper::output_filters::matcher_stage(program, arguments)
 }
+#[cfg(windows)]
+pub use workspace_contained::entry::windows::{fits_command_line, reads_past_the_copy};
+pub(crate) use workspace_contained::entry::ENTRY_REASON_TEXT;
 mod claude_session_outputs;
 pub(crate) mod curl_reads;
 mod cursor_session_outputs;
@@ -144,7 +157,7 @@ pub(crate) mod port_probes;
 pub(crate) mod rsync_local;
 mod which_on_path;
 mod windows_escaped_paths;
-mod workspace_contained;
+pub(crate) mod workspace_contained;
 #[cfg(unix)]
 pub(crate) use contained_exact_shape::{
     exact_shape as workspace_exact_shape, runs_whole as workspace_runs_whole,
@@ -206,6 +219,7 @@ pub(crate) mod git_grep;
 pub(crate) mod git_hash_object;
 mod git_init_chain;
 pub(crate) mod git_init_target;
+mod git_merge_driver;
 pub(crate) mod git_merge_file_read;
 pub(crate) mod git_merge_tree_read;
 mod git_message_text;
@@ -296,6 +310,7 @@ mod process_stops;
 mod property_list_reads;
 mod pytest_contained;
 mod shell_limits;
+pub(crate) use shell_limits::private_mask;
 mod sqlite_dot_reads;
 mod sqlite_reads;
 mod status_facts;
@@ -327,6 +342,7 @@ pub(crate) mod pipe_attacks;
 mod planted_instructions;
 mod pure_expression;
 mod python_filter;
+mod quoted_brackets;
 mod read_paths;
 mod source_file_words;
 mod source_reads;
@@ -364,6 +380,7 @@ mod search_scope_cache_tag;
 mod search_scope_filter;
 mod search_scope_glob;
 mod search_scope_ignore;
+mod search_scope_late;
 mod search_scope_listing;
 mod search_scope_plain_skips;
 pub(crate) mod search_scope_tracked;
@@ -504,7 +521,8 @@ pub(crate) use script_content::{
 pub use search_scope_tracked::proven_project_document;
 pub(crate) use segment_proof::{
     benign_command_segments, git_read_cwd_compound_context, leading_cd_segment,
-    segments_safe_alone, verified_leading_cd_target, without_stderr_merge,
+    reads_safe_after_leading_cd, segments_safe_alone, verified_leading_cd_target,
+    without_stderr_merge,
 };
 pub(crate) use worktree_add::{entered_checkouts, new_checkout_route, verified_leading_cd};
 
@@ -559,7 +577,9 @@ pub(super) fn normalized_haystack(value: &str) -> String {
 /// Whether `command` runs `rm -rf` on the filesystem root, a system
 /// directory, a home or a direct child of one.
 pub(crate) fn removes_a_root(command: &str) -> bool {
-    root_removal::removes_a_root(&normalized_haystack(command))
+    root_removal::removes_a_root(&normalized_haystack(
+        &root_removal::without_find_terminator(command),
+    ))
 }
 
 /// Floors no extension permission can settle: Guard self-protection, secret
@@ -1160,9 +1180,9 @@ fn pathspec_magic_path(value: &str) -> &str {
     path.strip_prefix(':').unwrap_or(path)
 }
 
-fn destructive_command(value: &str) -> bool {
+pub(crate) fn destructive_command(value: &str) -> bool {
     let lowered = normalized_haystack(value);
-    if root_removal::removes_a_root(&lowered) {
+    if removes_a_root(value) {
         return true;
     }
     let basename_tokens: Vec<&str> = lowered
@@ -1437,11 +1457,15 @@ fn rewritten_command_list(command: &str) -> Option<String> {
 /// read without its comments, as the parser reads every step.
 fn rewritten_command_list_at(command: &str, home_dir: Option<&str>) -> Option<String> {
     let command = &crate::shell_comment_lines::mask_comments(command);
+    let steps = |command: &str| {
+        for_loop_unroll::unroll_at(command, home_dir)
+            .or_else(|| control_flow_flatten::flatten(command))
+            .or_else(|| control_flow_chain::spliced(command, home_dir))
+    };
     listed_commits::rewritten(command, home_dir)
-        .or_else(|| for_loop_unroll::unroll_at(command, home_dir))
-        .or_else(|| control_flow_flatten::flatten(command))
-        .or_else(|| control_flow_chain::spliced(command, home_dir))
-        .or_else(|| list_wrapper::unwrapped(command))
+        .or_else(|| steps(command))
+        .or_else(|| quoted_brackets::reread(command, steps))
+        .or_else(|| list_wrapper::as_list(command))
         .or_else(|| brace_operands::expanded(command))
 }
 
@@ -1750,7 +1774,14 @@ fn evaluate_single_command(
         guard_home,
         ..PathContext::for_session(home_dir, cwd, execution_environment)
     };
-    if shell_script::contains_credential_post(&model, context) {
+    let launched = script_content::launched_jobs::behind_launchers(&model, context);
+    let runs = |stops: fn(&CanonicalCommandV1, PathContext<'_>) -> bool| {
+        stops(&model, context)
+            || launched
+                .iter()
+                .any(|run| stops(&run.command, run.context(context)))
+    };
+    if runs(shell_script::contains_credential_post) {
         return Ok(pretool_decision(
             model,
             "block",
@@ -1758,7 +1789,7 @@ fn evaluate_single_command(
             "HOL Guard blocked a local script that combines credential access with outbound posting.",
         ));
     }
-    if script_content::exfiltrates(&model, context) {
+    if runs(script_content::exfiltrates) {
         return Ok(pretool_decision(
             model,
             "block",

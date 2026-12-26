@@ -27,7 +27,7 @@ pub(crate) const FAMILY: &str = "contained-root";
 /// The receipt field the resident lists granted folders in.
 pub(crate) const ROOTS_FIELD: &str = "contained_read_roots";
 /// Folders proposed or granted for one command, at most.
-pub(crate) const MAX_ROOTS: usize = 8;
+pub(crate) const MAX_ROOTS: usize = guard_command::contained_prompt_reads::MAX_APPROVED_ROOTS;
 const ID_DOMAIN: &[u8] = b"hol-guard.contained-root.v1";
 const HASH_DOMAIN: &[u8] = b"hol-guard.contained-root-hash.v1";
 

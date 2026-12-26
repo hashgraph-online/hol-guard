@@ -1,5 +1,5 @@
 use super::super::peel;
-use super::{log_redirect, log_target};
+use super::{log_redirect, log_redirect_from, log_target};
 use std::path::{Path, PathBuf};
 
 fn workspace(name: &str) -> PathBuf {
@@ -98,6 +98,8 @@ fn only_a_plain_log_name_directly_in_the_temporary_directory_is_a_target() {
         format!("/tmp/guard-sinklog-{pid}.sh"),
         format!("/tmp/guard-sinklog-{pid}"),
         "/tmp/.log".to_owned(),
+        format!("{log}/"),
+        format!("{log}/."),
         format!("/tmp/missing-{pid}/x.log"),
         format!("{}/x.log", workspace("nested").display()),
         format!("/tmp/{}.log", "a".repeat(200)),
@@ -185,4 +187,146 @@ fn a_scratch_log_after_a_cd_into_a_sibling_root_is_refused() {
         );
     }
     std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The sink starts from the workspace with its links resolved, so a session
+/// opened through a link gets the same answer as one opened on the folder. A
+/// command that enters a folder below the root runs whole in the sandbox,
+/// which cannot write the log.
+#[cfg(unix)]
+#[test]
+fn a_session_opened_through_a_link_saves_its_log_from_the_root_only() {
+    let home = workspace("linked-home");
+    let app = home.join("app");
+    std::fs::create_dir_all(app.join("docs")).unwrap();
+    std::fs::write(
+        app.join("package.json"),
+        r#"{"scripts":{"test":"vitest run"}}"#,
+    )
+    .unwrap();
+    let link = home.join("link");
+    std::os::unix::fs::symlink(&app, &link).unwrap();
+    let (log, _) = scratch("linked");
+    let writes = |command: &str, cwd: &Path| {
+        let context = crate::pretool::PathContext {
+            home_dir: home.to_str(),
+            cwd: cwd.to_str(),
+            ..Default::default()
+        };
+        super::sink_writes(command, context)
+    };
+    let plain = format!("npm test > {log} 2>&1");
+    for cwd in [&app, &link] {
+        for at_root in [plain.clone(), format!("cd {} && {plain}", link.display())] {
+            assert!(writes(&at_root, cwd), "{at_root} from {}", cwd.display());
+        }
+        let below = format!("cd {}/docs && {plain}", link.display());
+        assert!(!writes(&below, cwd), "{below} from {}", cwd.display());
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+/// The file `npm test > SPELLED 2>&1` saves to, for a call from `inside`.
+#[cfg(unix)]
+fn nested(spelled: &str, inside: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    log_redirect_from(&chars(&format!("npm test > {spelled} 2>&1")), inside, home)
+        .map(|(_, file, _)| file)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_log_in_an_own_folder_below_the_temporary_one_is_peeled() {
+    use std::os::unix::fs::PermissionsExt;
+    let (inside, home) = (workspace("nested-app"), workspace("nested-home"));
+    let folder = workspace("nested-run");
+    let deeper = folder.join("logs");
+    std::fs::create_dir(&deeper).unwrap();
+    for folder in [&folder, &deeper] {
+        std::fs::set_permissions(folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+        for name in ["run.log", "run.txt", "run.out"] {
+            let file = folder.join(name);
+            let spelled = file.to_str().unwrap();
+            assert_eq!(nested(spelled, &inside, Some(&home)), Some(file.clone()));
+            // A log of an earlier run is written over.
+            std::fs::write(&file, "old run").unwrap();
+            assert_eq!(nested(spelled, &inside, Some(&home)), Some(file.clone()));
+        }
+    }
+    let command = format!("npm test > {}/run.log 2>&1", folder.display());
+    let core = peel(
+        &command,
+        inside.to_str().unwrap(),
+        None,
+        Some(home.to_str().unwrap()),
+        false,
+    )
+    .unwrap()
+    .expect("the log is peeled");
+    assert_eq!(core.core, "npm test");
+    assert_eq!(core.output.unwrap().file, Some(folder.join("run.log")));
+    for folder in [inside, home, folder] {
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_log_below_the_temporary_folder_reaches_no_project_link_or_shared_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let (inside, home) = (workspace("kept-app"), workspace("kept-home"));
+    let folder = workspace("kept-run");
+    let mode = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    mode(&folder, 0o755);
+    let kept = |spelled: String| {
+        assert_eq!(nested(&spelled, &inside, Some(&home)), None, "{spelled}");
+    };
+    // The workspace, the home folder and what holds either.
+    kept(format!("{}/run.log", inside.display()));
+    kept(format!("{}/run.log", home.display()));
+    // No folder there, another kind of file, a hidden step or a step up.
+    kept(format!("{}/missing/run.log", folder.display()));
+    kept(format!("{}/run.sh", folder.display()));
+    kept(format!("{}/run", folder.display()));
+    std::fs::create_dir_all(folder.join(".cache")).unwrap();
+    kept(format!("{}/.cache/run.log", folder.display()));
+    kept(format!("{}/.cache/../run.log", folder.display()));
+    // Without a home folder nothing says where the user's own files are.
+    let plain = format!("{}/run.log", folder.display());
+    assert!(nested(&plain, &inside, Some(&home)).is_some());
+    assert_eq!(nested(&plain, &inside, None), None);
+    // A link at the name, a second name for the file, a link on the way.
+    let elsewhere = home.join("kept.log");
+    std::fs::write(&elsewhere, "kept").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, folder.join("link.log")).unwrap();
+    kept(format!("{}/link.log", folder.display()));
+    std::fs::hard_link(&elsewhere, folder.join("twin.log")).unwrap();
+    kept(format!("{}/twin.log", folder.display()));
+    std::os::unix::fs::symlink(&home, folder.join("way")).unwrap();
+    kept(format!("{}/way/run.log", folder.display()));
+    // A repository's files are read by other commands.
+    std::fs::create_dir_all(folder.join("app/.git")).unwrap();
+    std::fs::create_dir_all(folder.join("app/docs")).unwrap();
+    kept(format!("{}/app/requirements.txt", folder.display()));
+    kept(format!("{}/app/docs/run.log", folder.display()));
+    // So are those of a project that is no repository.
+    for marker in ["pyproject.toml", "package.json"] {
+        let project = folder.join(format!("plain-{marker}"));
+        std::fs::create_dir_all(project.join("docs")).unwrap();
+        let inner = format!("{}/docs/notes.txt", project.display());
+        assert!(nested(&inner, &inside, Some(&home)).is_some());
+        std::fs::write(project.join(marker), "").unwrap();
+        kept(inner);
+        kept(format!("{}/requirements.txt", project.display()));
+    }
+    // A name the shell reads as a folder is no file to write.
+    kept(format!("{plain}/"));
+    kept(format!("{plain}/."));
+    // Another account could swap a file in a folder it can change.
+    mode(&folder, 0o777);
+    kept(plain);
+    for folder in [inside, home, folder] {
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

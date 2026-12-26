@@ -1,7 +1,7 @@
 use guard_contracts::{BrowserIntentV1, BrowserStepKindV1};
 use serde_json::{json, Value};
 
-use super::{browser_step_kind, name_step_kind};
+use super::{browser_step_kind, name_step_kind, text_names_step};
 
 fn step(operation: &str, arguments: Value, page: Option<&str>) -> Option<BrowserStepKindV1> {
     browser_step_kind(
@@ -133,4 +133,22 @@ fn pointing_and_reading_take_no_step() {
 fn a_long_element_name_is_cut_at_a_character_boundary() {
     let name = format!("{}Delete", "é".repeat(300));
     assert_eq!(name_step_kind(&name), None);
+}
+
+#[test]
+fn a_task_names_a_step_however_far_in_it_says_so() {
+    let long = "Look at each item on the list. ".repeat(40);
+    assert!(!text_names_step(&long));
+    assert!(!text_names_step(
+        "Find the place where the list names each order"
+    ));
+    for step in [
+        "Then place the order.",
+        "Place an express order for it.",
+        "Then delete my account.",
+        "Fill in the card number.",
+    ] {
+        assert!(text_names_step(step), "{step}");
+        assert!(text_names_step(&format!("{long}{step}")), "{step}");
+    }
 }

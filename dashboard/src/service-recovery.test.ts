@@ -91,6 +91,11 @@ assert(RECOVERY_HANDOFF_PATH === "/__hol_guard_recovery__", "T06: native handoff
 assert(resolveRecoveryInstructions("desktop-bundled").command === null, "T06/R13: bundled Desktop fallback never invents a global CLI command");
 assert(resolveRecoveryInstructions("cli").command === "hol-guard daemon recovery restart", "T06/R13: CLI fallback uses the supported recovery command");
 
+for (const mode of ["browser-only", "unknown"] as const) {
+  const steps = resolveRecoveryInstructions(mode).steps.join(" ");
+  assert(steps.includes("Restart Guard") && steps.includes("hol-guard daemon recovery restart"), `T06/R13: ${mode} steps name both ways to restart Guard`);
+}
+
 let opened = false;
 const handoff = await openRecoveryView({
   bridge: { ...nativeBridge, openRecovery: () => { opened = true; } },
@@ -112,27 +117,50 @@ assert(
   "T06: incompatible daemon protocol callbacks are never invoked",
 );
 
-const nativeMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
+const firstTries = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
   bridge: nativeBridge,
   onRetryConnection: () => undefined,
 }));
+assert(firstTries.includes("Reconnecting to Guard"), "T06: the panel says it reconnects by itself");
+assert(firstTries.includes("You don&#x27;t need to do anything"), "T06: the first tries ask nothing of the person");
+assert(
+  !firstTries.includes("Open recovery") && !firstTries.includes("Try now"),
+  "T06: no action shows until several tries have failed",
+);
+assert(
+  !firstTries.includes("<button") && !firstTries.includes("service-recovery-instructions"),
+  "T06: the first tries show neither a button nor steps",
+);
+
+const nativeMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
+  bridge: nativeBridge,
+  triesBeforeHelp: 0,
+  onRetryConnection: () => undefined,
+}));
+assert(!nativeMarkup.includes("Try now"), "T06: a page that can open recovery shows one action, not two");
 assert(nativeMarkup.includes("Open recovery"), "T06: native-capable panel renders the handoff action");
+assert(nativeMarkup.split("<button").length === 2, "T06: a page that can open recovery has exactly one button");
+assert(!nativeMarkup.includes("service-recovery-instructions"), "T06: steps wait until the handoff has failed");
 assert(!nativeMarkup.includes("Restart Guard</button>"), "T06: dashboard handoff is not labeled as the native restart action");
 
 const bundledMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
   bridge: null,
   installMode: "desktop-bundled",
+  triesBeforeHelp: 0,
   onRetryConnection: () => undefined,
 }));
+assert(!bundledMarkup.includes("<button"), "T06: a page without native recovery shows steps and nothing to press");
 assert(bundledMarkup.includes('data-testid="service-recovery-instructions"'), "T06/R13: browser fallback exposes local steps");
 assert(!bundledMarkup.includes("hol-guard daemon recovery restart"), "T06/R13: bundled-only fallback does not assume a global CLI");
 
 const cliMarkup = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
   bridge: null,
   installMode: "cli",
+  triesBeforeHelp: 0,
   onRetryConnection: () => undefined,
 }));
 assert(cliMarkup.includes("hol-guard daemon recovery restart"), "T06/R13: CLI fallback shows the supported local command");
-assert(cliMarkup.includes("Retry connection"), "T06: fallback retains a connection-only retry action");
+assert(!cliMarkup.includes("Try now"), "T06: the page retries by itself, so it offers no retry button");
+assert(!cliMarkup.includes("<button"), "T06: the command is plain text to select, so an outage shows no buttons");
 
 console.log("service-recovery.test.ts: all assertions passed");

@@ -1,0 +1,214 @@
+//! BPN-T004: a click or typing that names no page goes to the relay once one is proven on its path.
+
+use super::super::super::{hand_over_allowed, site_selectors};
+use super::*;
+use crate::hook_direct::saved_decision::review_request::browser::hook_server_identity_hash;
+use crate::relay_session_handoff::{call_digest, pair_allowed};
+
+const ALLOWED: &[u8] = br#"{"result":{"minimum_action":"allow"}}"#;
+const REVIEWED: &[u8] = br#"{"result":{"minimum_action":"review"}}"#;
+
+struct Lane {
+    home: String,
+    workspace: String,
+    _connection: Connection,
+}
+
+impl Lane {
+    fn new(name: &str) -> Self {
+        let (path, connection) = local_store(name);
+        let home = path.parent().unwrap().to_str().unwrap().to_owned();
+        declare_relayed(Path::new(&home), &home);
+        Self {
+            home,
+            workspace: workspace(name),
+            _connection: connection,
+        }
+    }
+
+    fn make(&self, tool: &str, input: Value) -> Call {
+        Call {
+            payload: call(tool, input),
+            home: self.home.clone(),
+            workspace: self.workspace.clone(),
+        }
+    }
+
+    fn click(&self) -> Call {
+        self.make(
+            "browser_click",
+            json!({"element": "Next page", "target": "e4"}),
+        )
+    }
+
+    fn launch(&self) -> HookLaunch<'_> {
+        HookLaunch {
+            workspace: Some(&self.workspace),
+            home_dir: Some(&self.home),
+        }
+    }
+
+    /// The hook's step after the policy decided an opening navigation, then the relay's after it
+    /// allowed the same call.
+    fn open(&self, edge: &[u8], relay_runs: bool) {
+        let input = json!({"url": "https://docs.example.test/guide"});
+        let navigate = self.make("browser_navigate", input.clone());
+        hand_over_allowed(HARNESS, &navigate.payload, &self.home, self.launch(), edge);
+        if relay_runs {
+            let server = hook_server_identity_hash(HARNESS, "playwright");
+            let arguments = input.as_object().unwrap();
+            let digest = call_digest(HARNESS, &server, "browser_navigate", arguments).unwrap();
+            pair_allowed(Path::new(&self.home), &digest, "relay-a", &server);
+        }
+    }
+}
+
+#[test]
+fn a_click_is_left_to_the_relay_only_once_a_relay_decided_a_call_of_the_session() {
+    let lane = Lane::new("relay-paired-click");
+    let typing = lane.make(
+        "browser_type",
+        json!({"element": "Search", "ref": "e2", "text": "blue shoes"}),
+    );
+    // The settings name the relay, but the harness was not restarted: the driver runs directly.
+    assert!(!lane.click().selectors().relay);
+    lane.open(ALLOWED, false);
+    assert!(!lane.click().selectors().relay);
+    // A navigation the policy sent to review hands nothing over.
+    let held = Lane::new("relay-paired-held");
+    held.open(REVIEWED, true);
+    assert!(!held.click().selectors().relay);
+
+    lane.open(ALLOWED, true);
+    assert!(lane.click().selectors().relay);
+    assert!(typing.selectors().relay);
+    assert!(lane.make("browser_snapshot", json!({})).selectors().relay);
+
+    // Another harness session has no relay of its own yet.
+    let mut other = lane.click();
+    other
+        .payload
+        .insert("session_id".to_owned(), json!("another-session"));
+    assert!(!other.selectors().relay);
+    // A script keeps its review, and so does every call once the relay is out of the settings.
+    let script = json!({"function": "() => document.title"});
+    assert!(!lane.make("browser_evaluate", script).selectors().relay);
+    declare(Path::new(&lane.home), "npx", &["@playwright/mcp"]);
+    assert!(!lane.click().selectors().relay);
+}
+
+#[test]
+fn a_click_left_to_the_relay_is_not_the_users_approval() {
+    let lane = Lane::new("relay-paired-admission");
+    let click = lane.click();
+    let admitted =
+        || approved_call_admitted(HARNESS, &click.payload, &lane.home, lane.launch()).is_some();
+    assert!(admitted(), "the hook asked, so the user approved the click");
+    lane.open(ALLOWED, true);
+    assert!(!admitted());
+}
+
+#[test]
+fn a_call_the_hook_keeps_is_handed_over_once_approved() {
+    let lane = Lane::new("relay-paired-kept");
+    lane.open(ALLOWED, true);
+    // No site grant covers a script, so the hook asks about it in a paired session too.
+    let script = lane.make(
+        "browser_evaluate",
+        json!({"function": "() => document.title"}),
+    );
+    assert!(!script.selectors().relay);
+    assert!(
+        approved_call_admitted(HARNESS, &script.payload, &lane.home, lane.launch()).is_some(),
+        "the user approved the script, so the relay does not ask again"
+    );
+}
+
+#[test]
+fn the_shipped_reapproval_of_a_click_is_left_to_the_paired_relay() {
+    let lane = Lane::new("relay-paired-shipped");
+    let click = lane.click();
+    let mut shipped = review();
+    shipped.insert("minimum_action".to_owned(), json!("require-reapproval"));
+    shipped.insert(
+        "reason_code".to_owned(),
+        json!("native_browser_reapproval_required"),
+    );
+    let relayed = |result: &Object| {
+        site_selectors(HARNESS, &click.payload, &lane.home, lane.launch(), result).relay
+    };
+    assert!(!relayed(&shipped), "no relay is on this session's path yet");
+    lane.open(ALLOWED, true);
+    assert!(relayed(&shipped));
+    // Any other reapproval stays with the hook.
+    for code in [
+        "native_mcp_tool_review",
+        "native_policy_reapproval_required",
+    ] {
+        shipped.insert("reason_code".to_owned(), json!(code));
+        assert!(!relayed(&shipped), "{code}");
+    }
+}
+
+#[test]
+fn a_task_for_the_tools_own_agent_is_left_to_the_paired_relay() {
+    let lane = Lane::new("relay-paired-task");
+    // The same relayed launch, for the driver that has such a tool.
+    let config = Path::new(&lane.home).join(".codex/config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    let text = text
+        .replace("@playwright/mcp", "browser-use")
+        .replace("playwright", "browser-use");
+    std::fs::write(&config, &text).unwrap();
+    let make = |tool: &str, input: Value| {
+        let mut call = lane.make(tool, input);
+        call.payload.insert(
+            "tool_name".to_owned(),
+            json!(format!("mcp__browser-use__{tool}")),
+        );
+        call
+    };
+    let task = || {
+        make(
+            "retry_with_browser_use_agent",
+            json!({"task": "Sort the list"}),
+        )
+    };
+    assert!(!task().selectors().relay, "no relay is on the path yet");
+
+    let input = json!({"url": "https://docs.example.test/guide"});
+    let navigate = make("browser_navigate", input.clone());
+    hand_over_allowed(
+        HARNESS,
+        &navigate.payload,
+        &lane.home,
+        lane.launch(),
+        ALLOWED,
+    );
+    let server = hook_server_identity_hash(HARNESS, "browser-use");
+    let digest = call_digest(
+        HARNESS,
+        &server,
+        "browser_navigate",
+        input.as_object().unwrap(),
+    )
+    .unwrap();
+    pair_allowed(Path::new(&lane.home), &digest, "relay-a", &server);
+
+    let chosen = task().selectors();
+    assert!(chosen.relay && chosen.grant.is_empty());
+    // Leaving it to the relay is not the user's approval of the task.
+    assert!(approved_call_admitted(HARNESS, &task().payload, &lane.home, lane.launch()).is_none());
+    // A launch without the relay keeps the hook's review, and so does the person's own browser.
+    declare(Path::new(&lane.home), "npx", &["@playwright/mcp"]);
+    assert!(!task().selectors().relay);
+    let intent = json!({"intent": "browser.privileged", "verb": "delegate"});
+    let risks = |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_owned()).collect() };
+    assert!(pageless_task(&intent, &risks(&["browser_privileged"])));
+    assert!(!pageless_task(
+        &intent,
+        &risks(&["browser_privileged", "browser_shared_profile"])
+    ));
+    let script = json!({"intent": "browser.privileged", "verb": "evaluate"});
+    assert!(!pageless_task(&script, &risks(&["browser_privileged"])));
+}

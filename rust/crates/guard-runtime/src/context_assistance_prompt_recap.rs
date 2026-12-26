@@ -149,6 +149,9 @@ fn read(record: &Path, session: &str, until: Instant) -> Option<Lost> {
     // Where the start of the record is cut off, the first turn may have
     // changed a file before the part that is read.
     let (mut waiting, mut edited) = (false, !whole);
+    // Codex can also shorten the chat right after an answer, before it ends
+    // the turn. That answer then stands before the summary and is gone.
+    let (mut spoke, mut gone) = (false, false);
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -165,22 +168,26 @@ fn read(record: &Path, session: &str, until: Instant) -> Option<Lost> {
             continue;
         };
         if kind == "compacted" {
-            (waiting, since, turns) = (true, 0, 0);
+            (waiting, since, turns, gone) = (true, 0, 0, spoke);
             continue;
         }
         match payload.kind.as_deref() {
-            Some("task_started") => edited = false,
+            Some("task_started") => (edited, spoke, gone) = (false, false, false),
             Some("custom_tool_call" | "function_call") => edited = true,
             Some("task_complete") => {
                 turns += 1;
                 let answer = payload.last_agent_message.as_deref().map(tidy);
                 if let Some(answer) = answer.filter(|answer| !edited && !answer.is_empty()) {
                     answers.push(answer);
-                    since += 1;
+                    since += usize::from(!gone);
                 }
+                (spoke, gone) = (false, false);
             }
-            _ if payload.role.as_deref() == Some("developer") => waiting = false,
-            _ => {}
+            _ => match payload.role.as_deref() {
+                Some("developer") => waiting = false,
+                Some("assistant") => (spoke, gone) = (true, false),
+                _ => {}
+            },
         }
     }
     answers.truncate(answers.len() - since);
@@ -211,10 +218,10 @@ struct Part {
     last_agent_message: Option<String>,
 }
 
-/// Whether a line may be a summary, the start or end of a turn, an edit or
-/// Guard's own note, told from its text so the rest of a large record is
-/// never parsed. Quotes inside a value are escaped, so chat text that shows
-/// such a line does not look like one.
+/// Whether a line may be a summary, the start or end of a turn, something the
+/// agent said, an edit or Guard's own note, told from its text so the rest of
+/// a large record is never parsed. Quotes inside a value are escaped, so chat
+/// text that shows such a line does not look like one.
 ///
 /// An edit is a patch, also one that failed, since that turn reports on a
 /// change it set out to make. So is a command that says it writes: `sed -i`,
@@ -225,7 +232,7 @@ fn may_matter(line: &[u8]) -> bool {
     static KINDS: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
         let header = regex::escape(HEADER);
         pattern(&format!(
-            r#""type":\s*"(?:compacted|task_started|task_complete)"|{header}"#
+            r#""type":\s*"(?:compacted|task_started|task_complete)"|"role":\s*"assistant"|{header}"#
         ))
     });
     static CALL: LazyLock<regex::bytes::Regex> =

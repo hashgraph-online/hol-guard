@@ -68,8 +68,13 @@ fn a_ratified_read_only_command_continues_and_is_queued() {
 #[test]
 fn a_command_outside_the_profile_pauses() {
     let lane = lane("emergency-outside", json!({}));
-    let result = emergency(&lane, "copilot", "rm -rf /tmp/work");
-    assert_eq!(deferred(&result), "direct_hook_emergency_safe_profile");
+    for command in [
+        "rm -rf /tmp/work",
+        "trap 'cat package.json' EXIT; python3 -m json.tool package.json >/dev/null",
+    ] {
+        let result = emergency(&lane, "copilot", command);
+        assert_eq!(deferred(&result), "direct_hook_emergency_safe_profile");
+    }
     let page = drain(&lane, None);
     assert!(page["records"].as_array().unwrap().is_empty(), "{page}");
 }

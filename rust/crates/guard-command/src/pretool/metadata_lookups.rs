@@ -87,7 +87,7 @@ pub(in crate::pretool) fn safe_stat_arguments(
                     // `stat ../next-worktree` before adding a worktree there
                     // prints only an error, as `ls -ld` of the same name
                     // does, so a missing name takes the listing rule.
-                    || crate::pretool::listing_reads::absent_listing_operand(operand, context)
+                    || crate::pretool::listing_reads::absent_name_operand(operand, context)
             })
 }
 

@@ -1,7 +1,6 @@
 //! The daemon lifecycle journal (`<guard home>/daemon-lifecycle/`): one small
 //! private JSON file per event, read back by `load_events` without opening
-//! Guard SQLite. Writing is best effort, as it was for the daemon.
-//!
+//! Guard SQLite. Writing is best effort.
 //! Every hook that cannot reach the daemon asks for recovery, so recovery
 //! events keep their own short ring (`*.recovery.json`). They no longer push
 //! the daemon's own start, exit and retirement history out of the journal.
@@ -24,14 +23,12 @@ const MAX_LOADED_ENTRIES: usize = 128;
 const MAX_EVENT_BYTES: u64 = 2048;
 const MAX_INCIDENT_SCAN: usize = MAX_LIFECYCLE_ENTRIES + MAX_RECOVERY_ENTRIES + 256;
 const MAX_INCIDENT_ENTRIES: usize = 20;
-/// How many recent lifecycle records a starting daemon reads to find the
-/// daemons before it that stopped without saying why.
+/// Recent records a starting daemon reads to find ones that stopped silently.
 const MAX_PREDECESSOR_SCAN: usize = 256;
 const MAX_LOCATION_BYTES: usize = 96;
 
 /// Records that give a daemon's run a known end. `death_observed` is
-/// written when a launcher finds the published daemon gone; it names no
-/// cause, but the exit is already on record.
+/// written when a launcher finds the daemon gone, without a cause.
 pub(crate) const TERMINAL_EVENTS: [&str; 6] = [
     "death_observed",
     "exiting",
@@ -51,7 +48,7 @@ const STARTED_EVENTS: [&str; 7] = [
     "reconcile_deferred",
 ];
 /// Records also written to `logs/daemon.log`, where people look first.
-const LOGGED_EVENTS: [&str; 10] = [
+const LOGGED_EVENTS: [&str; 13] = [
     "published",
     "ready",
     "reconcile_deferred",
@@ -61,6 +58,9 @@ const LOGGED_EVENTS: [&str; 10] = [
     "shutdown_requested",
     "unclean_exit_detected",
     "repair_requested",
+    "publishers_restarted",
+    "resident_replaced",
+    "resident_not_replaced",
     "leftover_left_alone",
 ];
 

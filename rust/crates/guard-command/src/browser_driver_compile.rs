@@ -32,6 +32,7 @@ mod text;
 pub use error::BrowserDriverCompileError;
 pub use probe::CompiledBrowserPageProbeV1;
 use raw::{RawDriver, RawOperation, RawTool};
+pub use text::manifest_verb_names;
 
 /// The only accepted `schemaVersion`.
 pub const BROWSER_DRIVER_SCHEMA_VERSION: &str = "guard.browser-driver.v1";
@@ -69,8 +70,9 @@ pub fn browser_verb_intent(verb: BrowserVerbV1) -> BrowserIntentV1 {
         // A delegated tool runs steps Guard cannot see one by one (PRD B2). A read-only one
         // (extract, observe) reads like a page read, so it is quiet on an isolated browser once the
         // site is allowed. On a shared or remote-debugging browser it asks on every call:
-        // `browser_mcp_intent.rs` raises it to privileged there. An acting one stays privileged
-        // and asks on every call until a grant can be bound to one task (BPN-T041a).
+        // `browser_mcp_intent.rs` raises it to privileged there. An acting one stays privileged.
+        // One answer can cover it, for one site in one agent session and only on a browser of the
+        // agent's own (BPN-T041a, `browser_delegated_task.rs` in the runtime).
         BrowserVerbV1::DelegateRead => BrowserIntentV1::Inspect,
         // Emulating a device, viewport, media type or network speed changes how the page renders
         // for the agent only, like a click, so a site grant covers it (PRD B1). Sign-in headers

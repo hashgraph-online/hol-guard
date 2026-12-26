@@ -12,7 +12,11 @@ from pathlib import Path
 
 import pytest
 
+# Hold on to the top-level ``ci`` folder. It has no ``__init__.py``, so once a
+# test puts ``scripts`` on the import path, a first import would find ``scripts/ci``.
+import ci  # noqa: F401
 from tests.daemon_control_patching import patch_daemon_global
+from tests.disk_sync import skip_disk_flushes
 from tests.durable_fixture_root import durable_tmp_path  # noqa: F401
 from tests.guard_test_invariants import TEST_INVARIANTS, invariant_markers_for_nodeid
 from tests.home_isolation import isolate_user_home
@@ -20,6 +24,7 @@ from tests.outbound_network_guard import outbound_network_attempts
 
 # Before any Guard module computes a default home or a test spawns a helper.
 isolate_user_home()
+skip_disk_flushes()
 
 pytest_plugins = [
     "tests.bundle_first_cloud",
@@ -44,6 +49,10 @@ if not use_installed_package and str(SRC_PATH) not in sys.path:
 if str(SUPPORT_PATH) not in sys.path:
     sys.path.insert(0, str(SUPPORT_PATH))
 
+
+# `scripts/ci` is a regular package and the root `ci` is not, so once a test puts
+# `scripts` on the path a later `import ci.gauntlet` would find the wrong one.
+import ci.native_runtime  # noqa: E402, F401
 
 # The runtime refuses to compile an uninstalled bundle unless a caller that owns
 # a checkout stages it. The suite runs against this checkout, so it registers one.
@@ -124,6 +133,17 @@ def _fresh_alpha_tag_answers() -> Iterator[None]:
     forget_alpha_tag_answers()
     yield
     forget_alpha_tag_answers()
+
+
+@pytest.fixture(autouse=True)
+def _offline_core_build_lookup(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Leave Core build availability unknown, so no test asks GitHub about it."""
+    from codex_plugin_scanner.guard.cli import update_desktop_core_published as published
+
+    published.forget_core_build_answers()
+    monkeypatch.setattr(published, "lookup_core_build", lambda _url, _policy, *, deadline: None)
+    yield
+    published.forget_core_build_answers()
 
 
 @pytest.fixture(autouse=True)

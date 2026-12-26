@@ -285,6 +285,9 @@ fn compile_capabilities(
         if shares != used {
             return Err(E::SharesMismatch);
         }
+        if !shares.iter().all(|fact| capability.may_receive(*fact)) {
+            return Err(E::FactNotForCapability);
+        }
         let (verdict_pointer, verdict_map, reason_codes, ttl) = compile_response(&raw.response)?;
         compiled.push(CompiledProviderCapabilityV1 {
             capability,

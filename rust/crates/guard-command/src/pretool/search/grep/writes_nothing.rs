@@ -13,13 +13,7 @@ use crate::CommandSegmentV1;
 /// and without the redirect already refused above, `cat` can no more create
 /// the missing root than `cd` or `echo` can.
 pub(in crate::pretool) fn creates_nothing(segment: &CommandSegmentV1) -> bool {
-    let text = ["2>&1", "2>/dev/null", ">/dev/null"]
-        .iter()
-        .fold(segment.text.clone(), |text, quiet| text.replace(quiet, ""));
-    if without_single_quoted(&text).contains('>')
-        || !segment.wrapper_chain.is_empty()
-        || segment.path_overridden
-    {
+    if !redirects_to_no_file(segment) {
         return false;
     }
     match segment.executable.as_deref() {
@@ -49,6 +43,17 @@ pub(in crate::pretool) fn creates_nothing(segment: &CommandSegmentV1) -> bool {
         }
         None => false,
     }
+}
+
+/// No output redirect beyond `/dev/null`, no wrapper and no changed `PATH`,
+/// so the shell itself creates no file and the program is the one named.
+pub(in crate::pretool) fn redirects_to_no_file(segment: &CommandSegmentV1) -> bool {
+    let text = ["2>&1", "2>/dev/null", ">/dev/null"]
+        .iter()
+        .fold(segment.text.clone(), |text, quiet| text.replace(quiet, ""));
+    !without_single_quoted(&text).contains('>')
+        && segment.wrapper_chain.is_empty()
+        && !segment.path_overridden
 }
 
 /// The text with every single-quoted span removed. Nothing inside single

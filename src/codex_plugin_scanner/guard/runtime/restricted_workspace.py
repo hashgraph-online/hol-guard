@@ -44,6 +44,11 @@ WORKSPACE_REASON = "native_workspace_containment_required"
 WORKSPACE_PROFILE = "workspace-contained-v1"
 _IDENTITY_KEYS = {"user.name": "NAME", "user.email": "EMAIL"}
 _BACKENDS = {"darwin": "macos-seatbelt", "linux": "linux-bubblewrap"}
+# The words before the text, as the native planner spells them on each backend.
+_SHELLS = {
+    "macos-seatbelt": (["/bin/sh", "-c"],),
+    "linux-bubblewrap": (["/bin/bash", "--posix", "-c"], ["/usr/bin/bash", "--posix", "-c"]),
+}
 # The Linux overlay probe proves this filesystem, so overlays live here too.
 _OVERLAY_PARENT = "/tmp"
 _BOOTSTRAP_SECONDS = 30
@@ -89,6 +94,7 @@ def _validated_plan(
     if scripts is None:
         raise _reject("Invalid workspace sandbox plan.")
     argv = plan["command"]
+    shell, script = (argv[:-1], argv[-1]) if isinstance(argv, list) and argv else ([], None)
     prefix = plan["prefix_command"]
     if publish:
         checks = _checks(command, plan["native_suffix"])
@@ -99,19 +105,17 @@ def _validated_plan(
         raise _reject("The workspace sandbox plan does not match the authorized command.")
     if (
         plan["backend"] != _host_backend()
-        or not isinstance(argv, list)
-        or len(argv) != 3
-        or argv[:2] != ["/bin/sh", "-c"]
-        or not isinstance(argv[2], str)
-        or plan["command_sha256"] != hashlib.sha256(argv[2].encode()).hexdigest()
-        or not (argv[2] == command if plan["bootstrap_git"] is None else command.endswith(argv[2]))
+        or not isinstance(script, str)
+        or shell not in _SHELLS.get(plan["backend"], ())
+        or plan["command_sha256"] != hashlib.sha256(script.encode()).hexdigest()
+        or not (script == command if plan["bootstrap_git"] is None else command.endswith(script))
         or not (
             prefix is None
             or (
                 isinstance(prefix, str)
                 and plan["bootstrap_git"] is not None
                 and command.startswith(prefix)
-                and len(prefix) + len(argv[2]) < len(command)
+                and len(prefix) + len(script) < len(command)
             )
         )
         or Path(str(plan["workspace"])) != workspace.resolve(strict=True)
@@ -358,13 +362,13 @@ def run_workspace_contained(
 
         if isinstance(prefix, str):
             # `prefix && git init && rest`: a failed prefix ends the command.
-            exit_code = contained(["/bin/sh", "-c", prefix])
+            exit_code = contained([*sandbox_argv[:-1], prefix])
             if exit_code != 0:
                 return exit_code
         if plan["bootstrap_git"] is not None:
             git_data.require()
             _bootstrap_init(plan["bootstrap_git"], workspace=workspace, private_root=private_root)
-            if not sandbox_argv[2]:
+            if not sandbox_argv[-1]:
                 return 0
         exit_code = contained(sandbox_argv)
     suffix = plan["native_suffix"]
@@ -374,6 +378,7 @@ def run_workspace_contained(
     return _run_publish_steps(
         payload,
         suffix,
+        shell=sandbox_argv[:-1],
         workspace=workspace,
         authorize=authorize,
         timeout_seconds=timeout_seconds,
@@ -385,6 +390,7 @@ def _run_publish_steps(
     payload: dict[str, object],
     suffix: str,
     *,
+    shell: list[str],
     workspace: Path,
     authorize: Callable[[dict[str, object]], object],
     timeout_seconds: int,
@@ -410,6 +416,7 @@ def _run_publish_steps(
         raise _reject(refusal)
     return run_on_host(
         suffix,
+        shell=shell,
         cwd=workspace,
         workspace=workspace,
         timeout_seconds=timeout_seconds,

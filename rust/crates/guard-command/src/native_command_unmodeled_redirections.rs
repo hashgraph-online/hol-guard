@@ -3,7 +3,7 @@
 /// `shell` with every unquoted redirection and its target blanked, so a
 /// leading `</dev/null`, `2>&1`, `>&log` or `>|log` cannot hide the program
 /// it feeds once the text is split at `&` and `|`.
-pub(super) fn without_redirections(shell: &str) -> String {
+pub(crate) fn without_redirections(shell: &str) -> String {
     blank_redirections(shell, true)
 }
 

@@ -83,12 +83,20 @@ export function TransferInput({ id, label, limit, value, disabled, onChange }: {
 
 export function useCopyValue(value: string, success: string, fallback: string) {
   const [result, setResult] = useState({ status: "", manual: false });
+  const copying = useRef(false);
   async function copy() {
+    if (copying.current) return;
+    copying.current = true;
+    setResult({ status: "Copying…", manual: false });
     try {
       await navigator.clipboard.writeText(value);
       setResult({ status: success, manual: false });
+      return true;
     } catch {
       setResult({ status: fallback, manual: true });
+      return false;
+    } finally {
+      copying.current = false;
     }
   }
   return { copy, ...result };

@@ -62,6 +62,14 @@ const START_FAILURE_MESSAGES: Record<string, string> = {
  */
 const TRUSTED_MESSAGE_CODES = new Set(["session_expired"]);
 
+/**
+ * The same guidance for a page whose retry button has another label. Messages
+ * name the Extensions list's button, which a connector's own page does not show.
+ */
+export function guidanceForButton(message: string, button: string): string {
+  return message.split("Check for connectors").join(button);
+}
+
 function errorCode(error: unknown): string {
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return typeof code === "string" ? code : "";

@@ -1,6 +1,6 @@
 use serde_json::{json, Value};
 
-use super::expectation;
+use super::{expectation, same_chain, workspace_chain};
 
 fn ask(kind: &str, plan_profile: Value, command: &[&str]) -> (String, String) {
     let answer = expectation(&json!({
@@ -227,6 +227,58 @@ fn a_receipt_is_bound_to_the_role_and_the_actual_planner() {
     assert!(refused(input));
 }
 
+/// The answer a new install gives a helper question, whose default is `warn`.
+#[test]
+fn a_helper_question_takes_the_silent_warning_of_the_default_settings() {
+    let outcome = |role: &str, receipt: Value| {
+        let input = json!({"kind":"inline_eval", "plan_profile":"node-eval-readonly-v1",
+            "command":["node", "-e", "1"], "check":{"role":role, "receipt":receipt}});
+        expectation(&input).expect("reply")["outcome"].clone()
+    };
+    let warned = json!({"decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    let nested = json!({"permission_decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    assert_eq!(outcome("capability", warned.clone()), "accept");
+    assert_eq!(outcome("capability", nested.clone()), "accept");
+    assert_eq!(
+        outcome(
+            "capability",
+            json!({"permission_decision":"allow", "policy_action":"allow"})
+        ),
+        "accept"
+    );
+    for base in [&warned, &nested] {
+        for (field, value) in [
+            ("reason_code", json!("native_command_review_required")),
+            ("reason_code", Value::Null),
+            ("policy_action", json!("review")),
+            ("policy_action", json!("block")),
+            ("policy_action", Value::Null),
+            ("observe_mode", json!(true)),
+            ("decision", json!("deny")),
+            ("decision", json!("ask")),
+            ("decision", Value::Null),
+        ] {
+            let mut changed = base.clone();
+            changed[field] = value;
+            assert_eq!(
+                outcome("capability", changed.clone()),
+                "reject",
+                "{changed}"
+            );
+        }
+        // The command itself still needs its own sandbox answer.
+        assert_eq!(outcome("planned", base.clone()), "reject");
+        assert_eq!(outcome("package", base.clone()), "reject");
+    }
+    for verdict in [json!("ask"), json!("deny"), Value::Null] {
+        let mut changed = nested.clone();
+        changed["permission_decision"] = verdict;
+        assert_eq!(outcome("capability", changed), "reject");
+    }
+}
+
 #[test]
 fn route_distinguishes_wrapper_workspace_and_plain_answers() {
     let workspace = json!({
@@ -271,13 +323,16 @@ fn route_distinguishes_wrapper_workspace_and_plain_answers() {
 
 #[test]
 fn workspace_evidence_binds_both_the_command_and_the_host_boundary() {
-    use crate::pretool::{CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON};
+    use crate::pretool::{
+        CONTAINED_PUBLISH_REASON, CONTAINED_WORKTREE_ADD_REASON, CONTAINED_WRITTEN_SCRIPT_REASON,
+    };
     use sha2::{Digest, Sha256};
     let mut receipts = Vec::new();
     for (reason, kind) in [
         ("ordinary", "sandbox"),
         (CONTAINED_PUBLISH_REASON, "publish"),
         (CONTAINED_WORKTREE_ADD_REASON, "worktree"),
+        (CONTAINED_WRITTEN_SCRIPT_REASON, "written"),
     ] {
         let current = json!({
             "decision":"deny", "policy_action":"sandbox-required",
@@ -311,6 +366,25 @@ fn workspace_evidence_binds_both_the_command_and_the_host_boundary() {
     assert_eq!(recheck(&partial, &partial), "changed");
     assert_eq!(recheck(&partial, &receipts[1]), "changed");
     assert_eq!(recheck(&partial, &receipts[2]), "changed");
+    // Only Windows can also step a list on the live tree, so only there does a
+    // receipt that entered unproven name the private copy as its boundary.
+    let mut entered = receipts[0].clone();
+    entered["reason_sha256"] = json!(format!(
+        "{:x}",
+        Sha256::digest(crate::pretool::ENTRY_REASON_TEXT.as_bytes())
+    ));
+    let (kind, crossed) = if cfg!(windows) {
+        ("boxed", "changed")
+    } else {
+        ("sandbox", "same")
+    };
+    for current in [&entered, &partial] {
+        let request = json!({"evidence":{"role":"chain","current":current}});
+        assert_eq!(expectation(&request).unwrap()["evidence"], kind);
+    }
+    assert_eq!(recheck(&partial, &entered), "same");
+    assert_eq!(recheck(&entered, &receipts[0]), crossed);
+    assert_eq!(recheck(&receipts[0], &entered), crossed);
     for bad in [
         json!({"reason":"anything"}),
         json!({"reason_sha256":"partial"}),
@@ -333,4 +407,74 @@ fn host_steps_require_explicit_active_permission() {
         let request = json!({"evidence":{"role":role,"current":current}});
         assert_eq!(expectation(&request).unwrap()["evidence"], expected);
     }
+}
+
+/// Claude Code and Codex state an allow only as the hook's permission decision,
+/// and a new install answers every proven-safe step with the silent warning.
+#[test]
+fn a_host_step_takes_the_allow_an_installed_guard_really_gives() {
+    let outcome = |role: &str, current: &Value| {
+        let request = json!({"evidence":{"role":role,"current":current}});
+        expectation(&request).unwrap()["evidence"].clone()
+    };
+    let nested = json!({"permission_decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    let stated = json!({"decision":"allow", "policy_action":"warn",
+        "reason_code":"native_policy_warning"});
+    let plain = json!({"permission_decision":"allow", "policy_action":"allow"});
+    for role in ["host", "windows_reader"] {
+        for answer in [&nested, &stated, &plain] {
+            assert_eq!(outcome(role, answer), "allow", "{role} {answer}");
+        }
+        for (field, value) in [
+            ("reason_code", json!("native_command_review_required")),
+            // What Watch answers for a call an enforcing Guard would stop.
+            ("reason_code", json!("native_policy_observed_floor")),
+            ("reason_code", json!("watch_recording_only")),
+            ("reason_code", Value::Null),
+            ("policy_action", json!("review")),
+            ("policy_action", json!("sandbox-required")),
+            ("policy_action", json!("block")),
+            ("policy_action", Value::Null),
+            ("observe_mode", json!(true)),
+            ("decision", json!("deny")),
+            ("decision", json!("ask")),
+            ("decision", Value::Null),
+            ("permission_decision", json!("ask")),
+            ("permission_decision", json!("deny")),
+            ("permission_decision", Value::Null),
+        ] {
+            let mut changed = nested.clone();
+            changed[field] = value;
+            assert_eq!(outcome(role, &changed), "reject", "{role} {changed}");
+        }
+    }
+}
+
+#[test]
+fn a_finished_boxed_first_answer_never_matches_the_sandbox() {
+    use crate::contained_entry::UNFINISHED_ENTRY_REASON;
+    let receipt = |reason: &str| {
+        let value = json!({
+            "decision":"deny", "policy_action":"sandbox-required",
+            "reason_code":"native_workspace_containment_required",
+            "required_execution_profile":"workspace-contained-v1",
+            "command_binding_digest":"a",
+            "reason":reason,
+        });
+        value.as_object().unwrap().clone()
+    };
+    let entered = receipt(crate::pretool::ENTRY_REASON_TEXT);
+    let unfinished = receipt(UNFINISHED_ENTRY_REASON);
+    let sandbox = receipt("ordinary");
+    assert_eq!(workspace_chain(&sandbox), Some("sandbox"));
+    assert!(same_chain(&sandbox, &unfinished));
+    // The two boundaries differ only on Windows, where a list can also be
+    // stepped on the live tree.
+    if cfg!(windows) {
+        assert_eq!(workspace_chain(&entered), Some("boxed"));
+        assert!(!same_chain(&sandbox, &entered));
+    }
+    assert!(!same_chain(&unfinished, &entered));
+    assert!(same_chain(&entered, &entered));
 }

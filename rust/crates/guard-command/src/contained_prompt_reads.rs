@@ -31,6 +31,9 @@ pub const GRANTS_DIR: &str = "contained-prompt-reads-v1";
 pub const SCHEMA: &str = "guard.contained-prompt-reads.v1";
 /// The most paths one session holds; the oldest go first.
 pub const MAX_ROOTS: usize = 16;
+/// The most folders the user approves for one command. They come first in the
+/// [`MAX_ROOTS`] a box is given.
+pub const MAX_APPROVED_ROOTS: usize = 8;
 /// How long a session's grants last after its latest prompt.
 pub const MAX_AGE_SECONDS: u64 = 12 * 60 * 60;
 const MAX_FILE_BYTES: u64 = 16 * 1024;

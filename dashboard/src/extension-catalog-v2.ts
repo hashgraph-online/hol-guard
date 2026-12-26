@@ -10,6 +10,7 @@
  * never protection authority: effective state always comes from
  * /v1/extension-controls/effective.
  */
+import { PAGE_READ_LIMIT_MS } from "./page-read";
 import { fetchExtensionCatalogV2Api, guardApiCacheScope } from "./guard-api";
 import {
   ExtensionControlApiError,
@@ -313,10 +314,16 @@ async function loadV2(): Promise<CatalogReadModel> {
       const key = `${extensionId}|${summary.content_revision ?? ""}`;
       let pending = details.get(key);
       if (!pending) {
-        pending = v2Detail(extensionId, index.snapshot_id);
-        details.set(key, pending);
-        // A failed read must not stay cached; the next open retries it.
-        pending.catch(() => details.delete(key));
+        const read = v2Detail(extensionId, index.snapshot_id);
+        pending = read;
+        details.set(key, read);
+        const forget = () => { if (details.get(key) === read) details.delete(key); };
+        // A failed or hung read must not stay cached; the next open retries it.
+        const hung = setTimeout(forget, PAGE_READ_LIMIT_MS);
+        read.then(() => clearTimeout(hung), () => {
+          clearTimeout(hung);
+          forget();
+        });
       }
       return pending;
     },

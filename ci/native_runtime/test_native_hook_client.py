@@ -264,7 +264,7 @@ def test_native_hook_client_recovers_after_supervisor_exit(
     owner_process_id = state["owner_process_id"]
     assert isinstance(owner_process_id, int) and owner_process_id > 0
     _terminate_process(owner_process_id)
-    time.sleep(0.01)
+    _await_process_exit(owner_process_id, "stopped supervisor is still running")
     recovered = _invoke(runtime, state_dir, request)
     assert _result(recovered)["minimum_action"] == "allow"
     assert len(_state_files(state_dir)) == 1
@@ -300,12 +300,16 @@ def test_native_hook_client_restart_budget_opens_circuit(
     assert b"native_resident_restart_circuit_open" in blocked.stderr
 
 
-def _await_ownerless_resident_exit(process_id: int) -> None:
-    """Wait for a resident whose one-shot client is gone to shut itself down."""
+def _await_process_exit(process_id: int, message: str) -> None:
     deadline = time.monotonic() + 30
     while process_is_alive(process_id):
-        assert time.monotonic() < deadline, "ownerless resident outlived its lease"
+        assert time.monotonic() < deadline, message
         time.sleep(0.05)
+
+
+def _await_ownerless_resident_exit(process_id: int) -> None:
+    """Wait for a resident whose one-shot client is gone to shut itself down."""
+    _await_process_exit(process_id, "ownerless resident outlived its lease")
 
 
 def test_repeated_one_shot_clients_never_open_the_restart_budget_circuit(

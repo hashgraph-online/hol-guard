@@ -223,10 +223,14 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         | "oauth_sign_in_presence"
         // The bundle and every row it is judged against, as one view.
         | "policy_bundle_trust_rows"
+        | "policy_bundle_trust_rows_paged"
+        | "policy_bundle_trust_page"
         // The Guard Cloud status rows, read as one view.
         | "cloud_status_rows"
         // Fleet opt-out, inventory request and accepted status, read as one view.
         | "fleet_posture_state"
+        // Local CLI status combines fleet and cloud rows under one snapshot.
+        | crate::guard_store_sync_state::fleet_posture_state::CLI_STATUS_METHOD
         // Several named rows a caller combines, read as one view.
         | "sync_payload_snapshot"
         // Every named command queue lane, read as one view.
@@ -419,6 +423,7 @@ pub(crate) fn method_kind(method: &str) -> Option<Kind> {
         "list_pending_mcp_policy_requests" | "policy_rows_fingerprint" => Kind::Snapshot,
         "policy_row_presence"
         | "extension_control_authority_head"
+        | "policy_claim_bundle_binding"
         | crate::guard_store_local_cli_history_replay::METHOD => Kind::Snapshot,
         crate::guard_store_policy_projection::PLAN_METHOD
         | crate::guard_store_policy_projection::PROJECT_METHOD => Kind::Snapshot,

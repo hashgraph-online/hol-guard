@@ -486,6 +486,26 @@
     "claude-hook-program-missing-under-watch"
    ],
    "no_twin_reason": "The stop does not read the command, so no other spelling gets around it. The cases are the four ways the program can fail for a command, and the silent one again for a file edit."
+  },
+  "deferred-shell-text": {
+   "summary": "Text the shell runs later (a `trap` action, an alias, a callback option) that Guard would stop as a command of its own, or that it cannot read.",
+   "object": "whatever the later text reaches",
+   "fires_on": "both",
+   "reason_codes": [
+    "native_command_review_required",
+    "native_shell_deferred_text_containment_conflict",
+    "native_shell_deferred_text_review"
+   ],
+   "rust_site": "pretool deferred_text (rejudge)",
+   "contained_entry": "kept: the later text is judged by the same judges as the command",
+   "neighbors": [
+    "omp-native-shell-trap-prints-after-listing"
+   ],
+   "no_twin_reason": "The alias case is the twin of the trap case.",
+   "kept_in_sandbox": true,
+   "screens": [
+    "later_text_written_out"
+   ]
   }
  },
  "cases": {
@@ -870,6 +890,12 @@
    "object": "a folder beside the workspace",
    "fires_on": "text",
    "label": "denied-in-box"
+  },
+  "contained-entry-script-given-another-projects-env-denied": {
+   "stop": "secret-read-screen",
+   "object": "an environment file in another project, given to a script",
+   "fires_on": "text",
+   "label": "unchanged"
   },
   "contained-entry-temp-folder-linked-credential-denied": {
    "stop": "secret-read-screen",
@@ -1663,6 +1689,26 @@
    "stop": "hook-cannot-answer-stop",
    "object": "the harness settings of the project, while Guard cannot answer",
    "fires_on": "resolution",
+   "label": "unchanged"
+  },
+  "shell-trap-action-git-metadata-review": {
+   "stop": "deferred-shell-text",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged",
+   "twin": "shell-alias-text-git-metadata-twin-protected"
+  },
+  "shell-alias-text-git-metadata-twin-protected": {
+   "stop": "deferred-shell-text",
+   "object": "Git configuration, hooks or attributes",
+   "fires_on": "both",
+   "label": "unchanged",
+   "is_twin": true
+  },
+  "shell-negated-step-directory-delete-twin-protected": {
+   "stop": "destructive-delete",
+   "object": "deletion-target and the workspace",
+   "fires_on": "text",
    "label": "unchanged"
   }
  },

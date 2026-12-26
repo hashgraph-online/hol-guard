@@ -1,3 +1,9 @@
+# Rust tests embed and compare these files, so a Windows checkout must hold the
+# same bytes as every other one. Narrower rules below still win.
+/rust/crates/** text=auto eol=lf
+/contracts/** text=auto eol=lf
+/tests/fixtures/** text=auto eol=lf
+
 /tests/guard_command_corpus*.py text eol=lf
 /tests/fixtures/guard-command-corpus/*.json text eol=lf
 # The native corpus contract hashes these Rust sources as checkout bytes.

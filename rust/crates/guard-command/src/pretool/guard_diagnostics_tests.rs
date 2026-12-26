@@ -350,6 +350,25 @@ fn admits_only_exact_read_only_diagnostics() {
 }
 
 #[test]
+fn the_step_that_mounts_a_box_is_not_a_diagnostic_when_typed() {
+    let project = tempfile::tempdir().unwrap();
+    let cwd = project.path().to_str();
+    for command in [
+        "overlay-box /w /u /k /m -- /bin/sh -c id",
+        "overlay-box /w /u /k /m -- /usr/bin/bwrap --bind / / /bin/sh -c id",
+        "guard overlay-box /w /u /k /m -- /bin/sh -c id",
+    ] {
+        assert!(!safe_hol_guard_arguments(&arguments(command)), "{command}");
+        for program in ["hol-guard", "hol-guard-runtime"] {
+            assert!(
+                !safe_hol_guard_segment(program, &arguments(command), cwd, 0),
+                "{program} {command}"
+            );
+        }
+    }
+}
+
+#[test]
 fn explain_reads_one_artifact_or_local_path() {
     for command in [
         "explain install-connect",

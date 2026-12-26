@@ -28,9 +28,11 @@ pub mod attestation_verify;
 mod attestation_verify_tests;
 pub mod bash_approval;
 pub mod benign_request_api;
+pub mod box_layer_paths;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
 pub mod browser_address;
+pub mod browser_batch;
 pub mod browser_call_facts;
 pub mod browser_card;
 pub mod browser_card_provider;
@@ -44,9 +46,12 @@ pub mod browser_driver_compile;
 pub mod browser_driver_enablement;
 pub mod browser_driver_match;
 pub mod browser_driver_observe;
+mod browser_element_target;
 pub mod browser_first_party_drivers;
+pub mod browser_frame_scope;
 pub mod browser_guard_origin;
 pub mod browser_hook_mcp;
+pub mod browser_hook_route;
 pub(crate) mod browser_launch_args;
 pub mod browser_local_reach;
 pub mod browser_lookalike;
@@ -265,7 +270,7 @@ mod home_path_text;
 mod home_path_text_parity_tests;
 pub mod homebrew_intent;
 pub mod hook_config_risk;
-#[cfg(unix)]
+#[cfg_attr(windows, allow(dead_code))]
 mod host_trigger_catalog;
 mod inline_shell_quoting;
 pub mod jsonc;
@@ -365,6 +370,7 @@ pub mod runtime_artifact_identity;
 mod runtime_artifact_identity_tests;
 mod runtime_read_paths;
 pub mod secret_path_probe;
+pub mod secret_path_walk;
 mod sed_substitution;
 pub mod sensitive_request;
 mod sfrs_agent_guidance;
@@ -547,6 +553,8 @@ pub mod shell_secret_reads;
 mod shell_structure;
 mod shell_template_reads;
 pub mod source_cli;
+#[cfg(test)]
+mod test_shell_paths;
 pub mod tool_action_identity;
 #[cfg(test)]
 mod tool_action_identity_tests;
@@ -626,6 +634,7 @@ pub mod composition_rules;
 pub mod contained_argv;
 #[cfg(unix)]
 pub mod contained_box_fit;
+pub mod contained_box_refusal;
 pub mod contained_box_view;
 pub mod contained_entry;
 #[cfg(test)]
@@ -706,6 +715,7 @@ mod harness_profile_decision_tests;
 pub mod harness_profile_set;
 #[path = "adapters/hook/hook_adapter_redact.rs"]
 mod hook_adapter_redact;
+pub use hook_adapter_redact::redacted_tool_input;
 #[path = "adapters/hook/hook_adapter_secret_path.rs"]
 mod hook_adapter_secret_path;
 #[cfg(all(test, unix))]
@@ -728,6 +738,8 @@ pub mod js_semver;
 pub mod linux_artifact_supply_chain;
 #[cfg(any(unix, windows))]
 pub mod local_mcp_stdio;
+#[cfg(all(unix, test))]
+mod local_mcp_stdio_launch_tests;
 #[cfg(all(unix, test))]
 mod local_mcp_stdio_tests;
 pub mod mcp_decision;

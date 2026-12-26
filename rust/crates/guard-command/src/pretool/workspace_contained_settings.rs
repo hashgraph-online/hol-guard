@@ -128,9 +128,11 @@ fn windows_carry_admits(
     context: PathContext<'_>,
     plain_python: bool,
 ) -> bool {
-    (projected.reason_code == super::REASON
-        || plain_python
-        || lone_pytest_behind_local_path(projected, command, context))
+    // A launch refused this call, so it is reviewed.
+    !super::entry::windows::call_refused()
+        && (projected.reason_code == super::REASON
+            || plain_python
+            || lone_pytest_behind_local_path(projected, command, context))
         && super::windows_settings_admitted(projected, command, context)
 }
 

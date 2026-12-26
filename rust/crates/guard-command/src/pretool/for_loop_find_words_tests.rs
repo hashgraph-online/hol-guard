@@ -11,7 +11,7 @@ fn tree(label: &str) -> PathBuf {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "x\n").unwrap();
     }
-    std::fs::canonicalize(root).unwrap()
+    crate::runtime_read_paths::canonicalize_text(&root).unwrap()
 }
 
 #[test]
@@ -84,6 +84,10 @@ fn any_path_or_shape_the_list_cannot_be_written_as_stays_opaque() {
     }
     // A path the shell would split or match as a pattern.
     for name in ["src/a b.js", "src/x*.js", "src/x[1].js", "src/a$b.js"] {
+        // Windows cannot hold a file whose name has a `*`.
+        if cfg!(windows) && name.contains('*') {
+            continue;
+        }
         std::fs::write(root.join(name), "x\n").unwrap();
         assert_eq!(
             expand("for f in $(find src -type f); do cat \"$f\"; done", cwd),

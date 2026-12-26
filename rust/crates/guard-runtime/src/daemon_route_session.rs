@@ -169,7 +169,7 @@ fn browser_connect_write(method: &str, path: &str) -> bool {
 
 /// A connect link's session previews and connects only the driver, AI tool
 /// and version its link named; a link without a version connects only the
-/// version Guard ships with. A session without both claims connects nothing.
+/// version Guard ships with, named or not. A session without both claims connects nothing.
 fn connect_target_matches(
     claims: &DaemonSessionClaimsV1,
     payload: Option<&DaemonSessionPayloadV1>,
@@ -179,9 +179,14 @@ fn connect_target_matches(
     else {
         return false;
     };
+    let shipped = || {
+        crate::browser_driver_connect::driver(driver).is_some_and(|driver| {
+            claims.driver_version.is_none() && payload.version.as_deref() == Some(driver.version())
+        })
+    };
     payload.driver.as_deref() == Some(driver)
         && payload.harness.as_deref() == Some(harness)
-        && payload.version == claims.driver_version
+        && (payload.version == claims.driver_version || shipped())
 }
 
 /// What a session opened from an agent-handed approval link may do.

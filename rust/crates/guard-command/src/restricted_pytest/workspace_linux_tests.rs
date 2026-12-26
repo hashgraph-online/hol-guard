@@ -1,6 +1,7 @@
 use super::*;
+use std::process::Command;
 
-fn root(name: &str) -> PathBuf {
+pub(super) fn root(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-wl-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     for directory in ["ws", "private", "overlay/upper", "overlay/work"] {
@@ -9,7 +10,7 @@ fn root(name: &str) -> PathBuf {
     root.canonicalize().unwrap()
 }
 
-fn input(root: &Path, command: &[&str]) -> Input {
+pub(super) fn input(root: &Path, command: &[&str]) -> Input {
     Input {
         // Any root-owned system executable stands in for bubblewrap here.
         backend_executable: PathBuf::from("/bin/sh"),

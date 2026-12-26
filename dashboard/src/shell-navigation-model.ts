@@ -57,7 +57,8 @@ export type ShellNavigationProps = {
   cloudUserProfile?: GuardCloudUserProfile | null;
   workspaceId?: string | null;
   networkAvailable?: boolean;
-  planId?: string | null;
+  planName?: string | null;
+  planCredits?: string | null;
 };
 
 export const SHELL_NAV_ITEMS: readonly ShellNavigationItem[] = [

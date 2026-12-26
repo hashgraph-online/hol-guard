@@ -2,6 +2,7 @@ import type { GuardTemporaryMcpGrantDuration, GuardTemporaryMcpGrantTarget } fro
 import {
   browserCapabilityLabel,
   browserCategoryReadsOnly,
+  DELEGATION_CATEGORY,
   temporaryMcpDurationLabel,
   temporaryMcpDurationsFor,
   temporaryMcpExpiryLabel,
@@ -23,6 +24,9 @@ type Props = {
 const EXCLUSION_COPY =
   "Privileged browser access, file transfer, secrets, command execution, destructive actions, and new sites in your own browser still require review.";
 
+const DELEGATION_EXCLUSION_COPY =
+  "Scripts in the page, file transfer, secrets, command execution, destructive actions, and your own browser still require review.";
+
 function targetDescription(target: GuardTemporaryMcpGrantTarget, category: string): string {
   const capability = browserCapabilityLabel(category);
   switch (target) {
@@ -43,6 +47,9 @@ function targetDescription(target: GuardTemporaryMcpGrantTarget, category: strin
     case "session-site":
       if (browserCategoryReadsOnly(category)) {
         return "Opening and reading this site in the current browser session only. Clicking and typing there ask first.";
+      }
+      if (category === DELEGATION_CATEGORY) {
+        return "Handing work on this site to the browser tool's own agent, in this browser session only. Work that names another site or an important step still asks.";
       }
       return "Routine calls on this site in the current browser session only.";
     case "site-verb":
@@ -149,7 +156,7 @@ export function TemporaryMcpApprovalControls(props: Props) {
         {expiry !== null && <p className="mt-1 text-xs text-muted-foreground">{expiry}</p>}
       </div>
       <p id={descriptionId} className="text-xs leading-5 text-brand-dark/70">
-        {EXCLUSION_COPY}
+        {props.options.category === DELEGATION_CATEGORY ? DELEGATION_EXCLUSION_COPY : EXCLUSION_COPY}
       </p>
     </div>
   );

@@ -1314,7 +1314,13 @@ export async function fetchReleaseFeedApi(input: RequestInfo, init?: RequestInit
 
 /** The browser protection routes (BP-T073, BP-T074): reads, and previewed proof-bound changes. */
 export async function fetchBrowserProtectionApi(input: string, init?: RequestInit): Promise<Response> {
-  if (!/^\/v1\/browser\/(?:sessions|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect)(?:\/preview)?)$/.test(input)) {
+  if (input === "/v1/browser/drivers/unlisted") {
+    if ((init?.method ?? "GET").toUpperCase() !== "GET" || init?.body != null) {
+      throw new Error("Invalid browser protection API path");
+    }
+    return fetchWithGuardAuth(input, init);
+  }
+  if (!/^\/v1\/browser\/(?:sessions|routes|grants|drivers|sites|live|live\/control|drivers\/connections|drivers\/updates|asks\/(?:expired|again)|(?:grants\/revoke|sites\/(?:forget|block)|drivers\/connect|forget-device)(?:\/preview)?|history(?:\/forget)?)$/.test(input)) {
     throw new Error("Invalid browser protection API path");
   }
   return fetchWithGuardAuth(input, init);
@@ -1682,6 +1688,8 @@ export function parseDecisionV2(raw: unknown): GuardDecisionV2 | null {
 type LegacyPackageActionMetadata = Readonly<{
   recognized: boolean;
   action: GuardAction | null;
+  /** Set for a start the package launcher held itself, which names no agent tool. */
+  start?: { targets: string[]; command: string };
 }>;
 
 /** Recognize the historical package-receipt metadata shape without treating it as a typed action envelope. */
@@ -1700,7 +1708,60 @@ function parseLegacyPackageActionMetadata(raw: unknown): LegacyPackageActionMeta
     return { recognized: false, action: null };
   }
   const action = raw["policy_action"];
-  return { recognized: true, action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null };
+  return {
+    recognized: true,
+    action: isRecognizedGuardActionInput(action) ? normalizeGuardAction(action) : null,
+    ...(raw["tool_name"] == null
+      ? { start: { targets: raw["package_targets"], command: raw["redacted_command"] } }
+      : {}),
+  };
+}
+
+/**
+ * A tool call that Guard's relay judged has no hook event. Its envelope holds the exact version an
+ * Always allow binds to, and names no action, so nothing in it can contradict the row's decision.
+ */
+function isExactToolTargetEnvelope(raw: unknown): boolean {
+  return isRecord(raw)
+    && raw["exact_identity_kind"] === "tool-target"
+    && typeof raw["exact_context_token"] === "string"
+    && raw["schema_version"] === undefined
+    && raw["event_name"] === undefined
+    && !Object.keys(raw).some(isActionBearingKey);
+}
+
+/** The tool such an envelope names, in the shape the page reads for a hook's MCP call, or null when it names none. */
+function parseRelayedToolEnvelope(raw: unknown, harness: string): GuardActionEnvelope | null {
+  if (!isRecord(raw) || !isExactToolTargetEnvelope(raw)) return null;
+  const server = raw["mcp_server"];
+  const tool = raw["mcp_tool"];
+  const payload = raw["raw_payload_redacted"] ?? {};
+  if (typeof server !== "string" || typeof tool !== "string" || !isRecord(payload)) return null;
+  return {
+    schema_version: 1,
+    action_id: "",
+    harness,
+    event_name: "",
+    action_type: "mcp_tool",
+    workspace: null,
+    workspace_hash: null,
+    tool_name: tool,
+    command: null,
+    prompt_excerpt: null,
+    prompt_text: null,
+    target_paths: [],
+    network_hosts: [],
+    mcp_server: server,
+    mcp_tool: tool,
+    package_manager: null,
+    package_name: null,
+    command_category: null,
+    package_intent_kind: null,
+    package_targets: [],
+    pre_execution_result: null,
+    script_name: null,
+    raw_payload_redacted: payload,
+  };
 }
 
 const DECISION_SCOPE_VALUES: ReadonlySet<string> = new Set([
@@ -1746,13 +1807,15 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
   const extensionCoverage = normalizeApprovalExtensionCoverage(rawExtensionCoverage);
   const policyAction = normalizeGuardAction(item.policy_action);
   const decisionV2 = parseDecisionV2(item.decision_v2_json);
-  const actionEnvelope = parseActionEnvelope(item.action_envelope_json);
+  const actionEnvelope = parseActionEnvelope(item.action_envelope_json)
+    ?? parseRelayedToolEnvelope(item.action_envelope_json, item.harness);
   const legacyActionMetadata = parseLegacyPackageActionMetadata(item.action_envelope_json);
   const hasUnknownPolicyAction = !isRecognizedGuardActionInput(item.policy_action);
   const hasMalformedActionEnvelope =
     item.action_envelope_json !== undefined &&
     item.action_envelope_json !== null &&
     actionEnvelope === null &&
+    !isExactToolTargetEnvelope(item.action_envelope_json) &&
     !(legacyActionMetadata.recognized && legacyActionMetadata.action !== null);
   const hasContradictoryActionEnvelope =
     (actionEnvelope !== null &&
@@ -1840,6 +1903,7 @@ export function normalizeApprovalRequest(item: RawGuardApprovalRequest): GuardAp
     scope_restrictions: hasScopeContract ? scopeRestrictions ?? [] : undefined,
     task_capability_eligibility: hasScopeContract ? taskCapabilityEligibility : undefined,
     action_envelope_json: hasDecisionContractError ? null : actionEnvelope,
+    package_start: hasDecisionContractError ? null : legacyActionMetadata.start ?? null,
     decision_v2_json: hasDecisionContractError ? null : decisionV2,
     ...(extensionRecommendation !== null && !hasDecisionContractError
       ? { extension_recommendation: extensionRecommendation }
@@ -2465,6 +2529,8 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
       },
       workspace_id: "demo-workspace-282f6ff2",
       plan_id: "team",
+      plan_name: "HOL Gold",
+      plan_credits: "26% of plan usage used, checked 5 min ago",
       dashboard_url: dashboardUrl,
       inbox_url: inboxUrl,
       fleet_url: fleetUrl,
@@ -2493,11 +2559,11 @@ export function buildDemoRuntimeSnapshot(): GuardRuntimeSnapshot {
   };
 }
 
-export async function fetchInventory(): Promise<GuardInventoryItem[]> {
+export async function fetchInventory(signal?: AbortSignal): Promise<GuardInventoryItem[]> {
   if (isGuardDemoMode()) {
     return [];
   }
-  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory");
+  const payload = await readJson<{ items: RawGuardInventoryItem[] }>("/v1/inventory", { signal });
   return normalizeInventory(payload.items);
 }
 
@@ -3233,11 +3299,11 @@ function normalizeInventory(items: RawGuardInventoryItem[] | null | undefined): 
   });
 }
 
-export async function fetchReceipts(): Promise<GuardReceipt[]> {
+export async function fetchReceipts(signal?: AbortSignal): Promise<GuardReceipt[]> {
   if (isGuardDemoMode()) {
     return getDemoReceipts();
   }
-  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts");
+  const payload = await readJson<{ items: RawGuardReceipt[] }>("/v1/receipts", { signal });
   return normalizeReceipts(payload.items);
 }
 
@@ -3622,11 +3688,11 @@ export async function createCommandPolicyExceptionRequest(
   });
 }
 
-export async function fetchPolicies(): Promise<GuardPolicyDecision[]> {
+export async function fetchPolicies(signal?: AbortSignal): Promise<GuardPolicyDecision[]> {
   if (isGuardDemoMode()) {
     return getDemoPolicy("codex");
   }
-  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy");
+  const payload = await readJson<{ items: GuardPolicyDecision[] }>("/v1/policy", { signal });
   return payload.items;
 }
 
@@ -4048,7 +4114,10 @@ export async function repairApprovalCenter(): Promise<{ repaired: boolean; clear
   if (isGuardDemoMode()) {
     return { repaired: true, cleared: ["locator", "daemon_state"] };
   }
-  const response = await fetchWithGuardAuth("/v1/daemon/repair", { method: "POST" });
+  const response = await fetchWithGuardAuth("/v1/daemon/repair", {
+    method: "POST",
+    signal: AbortSignal.timeout(15_000),
+  });
   if (!response.ok) {
     throw new Error(`Repair failed with ${response.status}`);
   }

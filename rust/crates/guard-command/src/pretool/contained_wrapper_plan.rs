@@ -6,6 +6,7 @@
 //! it peeled checkouts the classifier had refused and handed the sandbox a
 //! core no receipt covered. The grammar lives in `sink_peel` now, beside the
 //! classifier's own, and both read the same sibling-repository rule.
+use super::nested_project::nested_project;
 use super::{contained_wrapper, workspace_contained, PathContext};
 use crate::{parse_command, CommandModelRequestV1};
 use std::path::PathBuf;
@@ -23,6 +24,31 @@ pub const CONTAINED_PUBLISH_REASON: &str = super::generic::contained_publish::RE
 /// that plans the same split.
 pub const CONTAINED_WORKTREE_ADD_REASON: &str =
     super::generic::contained_publish::worktree::REASON_TEXT;
+
+/// The reason a chain carries when it writes a script to the temporary folder
+/// and then runs it. The sink writes the file outside the sandbox and judges
+/// the rest again.
+pub const CONTAINED_WRITTEN_SCRIPT_REASON: &str =
+    super::generic::contained_publish::written::REASON_TEXT;
+
+/// A chain that writes a script and then runs it, split the way the
+/// classifier split it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContainedWrittenScript {
+    /// The write, run outside the sandbox.
+    pub write: String,
+    /// What follows it, judged again once the file exists.
+    pub rest: String,
+}
+
+/// The parts of `command` when it writes a script and then runs it.
+pub fn contained_written_script(command: &str) -> Option<ContainedWrittenScript> {
+    let parts = super::generic::contained_publish::written::split(command)?;
+    Some(ContainedWrittenScript {
+        write: parts.write,
+        rest: parts.rest,
+    })
+}
 
 /// How the sink handles the core's output.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +111,10 @@ pub struct ContainedWrapperPlan {
     /// The sibling repository holding the directory the caller asked about,
     /// independently of the command.
     pub project_root: Option<PathBuf>,
+    /// The repository inside the workspace the command enters and stays in,
+    /// when the workspace only holds projects. It roots the run as a sibling
+    /// repository does.
+    pub nested_project: Option<PathBuf>,
     /// For `git worktree add <checkout> && cd <checkout> && <checks>`, the
     /// add, the `cd <checkout> && <checks>` that follows it, and the checkout
     /// both of them name.
@@ -127,6 +157,7 @@ pub fn contained_wrapper_plan(
     });
     ContainedWrapperPlan {
         project_root,
+        nested_project: home_dir.and_then(|home| nested_project(command, workspace.as_ref(), home)),
         worktree_add,
         ..wrapper_plan(
             command,
@@ -208,7 +239,10 @@ fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<Pa
     // Only Unix hosts have a workspace sandbox to root.
     let home = home_dir.filter(|_| cfg!(unix))?;
     let target = std::fs::canonicalize(leading_cd_target(command, home)?).ok()?;
-    if !target.is_dir() || target.starts_with(std::fs::canonicalize(workspace).ok()?) {
+    if !target.is_dir()
+        || (target.starts_with(std::fs::canonicalize(workspace).ok()?)
+            && nested_project(command, workspace.as_ref(), home).is_none())
+    {
         return None;
     }
     let root = contained_wrapper::sibling_project_root(&target, home)?;
@@ -223,21 +257,33 @@ fn led_root(command: &str, workspace: &str, home_dir: Option<&str>) -> Option<Pa
 }
 
 /// The directory `command` enters first, when it is spelled in full: an
-/// absolute path or one below `~/`, in plain characters, before `&&`, `||`,
-/// `;` or a new line. A `cd` in a pipeline or in the background moves no later
-/// command, and `..` after a link is not where the text says.
+/// absolute path or one below `~/`, before `&&`, `||`, `;` or a new line. The
+/// word is plain characters, or a quoted one the shell reads as it is written
+/// (`"app/[slug]"`, `'it is $5'`). A `cd` in a pipeline or in the background
+/// moves no later command, and `..` after a link is not where the text says.
 pub(crate) fn leading_cd_target(command: &str, home: &str) -> Option<PathBuf> {
+    leading_cd(command, home)
+        .map(|(target, _)| target)
+        .filter(|target| target.is_absolute())
+}
+
+/// [`leading_cd_target`], for a path below the folder the command starts in
+/// too, with the text from the operator after the `cd`.
+pub(crate) fn leading_cd<'a>(command: &'a str, home: &str) -> Option<(PathBuf, &'a str)> {
     let blank = [' ', '\t'];
     let rest = command
         .trim_start_matches([' ', '\t', '\n'])
         .strip_prefix("cd")?
         .strip_prefix(blank)?
         .trim_start_matches(blank);
-    let plain = |c: char| c.is_ascii_alphanumeric() || "_./~@+-".contains(c);
+    // Letters of any script: the shell gives none of them a meaning.
+    let plain = |c: char| c.is_alphanumeric() || "_./~@+-,".contains(c);
     let (word, after, quoted) = match rest.chars().next()? {
         quote @ ('"' | '\'') => {
             let (word, after) = rest[1..].split_once(quote)?;
-            if !word.chars().all(|c| plain(c) || c == ' ') {
+            // Single quotes keep every character; double quotes all but these.
+            let read = |c: char| c == '\n' || (quote == '"' && "$`\\!".contains(c));
+            if word.chars().any(read) {
                 return None;
             }
             (word, after, true)
@@ -257,13 +303,14 @@ pub(crate) fn leading_cd_target(command: &str, home: &str) -> Option<PathBuf> {
     }
     let target = match word.strip_prefix("~/") {
         Some(below) if !quoted => PathBuf::from(home).join(below.trim_start_matches('/')),
+        // An option, `cd -` or another user's home is no folder by name.
+        _ if word.is_empty() || word.starts_with(['-', '~', '+']) => return None,
         _ => PathBuf::from(word),
     };
-    (target.is_absolute()
-        && !target
-            .components()
-            .any(|part| part == std::path::Component::ParentDir))
-    .then_some(target)
+    (!target
+        .components()
+        .any(|part| part == std::path::Component::ParentDir))
+    .then_some((target, next))
 }
 
 /// `sibling_run` read for `command`, as the classifier reads it.

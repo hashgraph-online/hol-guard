@@ -36,6 +36,28 @@ fn executable_stamp(executable: &Path) -> Option<ExecutableStamp> {
 /// place, so an unchanged file is not hashed again.
 static CONFIRMED_CURRENT: Mutex<Option<(PathBuf, String, ExecutableStamp)>> = Mutex::new(None);
 
+/// Hash the executable this process loaded, and remember that the file still
+/// held that runtime, so the first hook does not hash the same file again. A
+/// file that changed while it was read is not remembered.
+pub(super) fn loaded_digest(executable: &Path) -> Result<String, String> {
+    let (digest, stamp) = digest_and_stamp(executable)?;
+    if let Some(stamp) = stamp {
+        *CONFIRMED_CURRENT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some((executable.to_path_buf(), digest.clone(), stamp));
+    }
+    Ok(digest)
+}
+
+/// The file's digest, with its stamp when the file kept it during the read.
+fn digest_and_stamp(executable: &Path) -> Result<(String, Option<ExecutableStamp>), String> {
+    let before = executable_stamp(executable);
+    let digest = super::executable_digest(executable)?;
+    let kept = before.filter(|stamp| executable_stamp(executable).as_ref() == Some(stamp));
+    Ok((digest, kept))
+}
+
 /// Report whether this process's executable no longer holds the runtime it
 /// loaded, which is how an update that replaced or removed the binary shows up
 /// to processes still running the old image. Unreadable paths count as
@@ -93,6 +115,27 @@ mod tests {
         fs::rename(&staged, &executable).unwrap();
         assert!(executable_superseded(&executable, &loaded));
         fs::remove_file(&executable).unwrap();
+        assert!(executable_superseded(&executable, &loaded));
+        fs::remove_dir_all(executable.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn the_startup_hash_confirms_the_file_only_until_it_is_replaced() {
+        let executable = temp_executable("startup");
+        fs::write(&executable, b"original runtime").unwrap();
+        let (digest, stamp) = digest_and_stamp(&executable).unwrap();
+        assert_eq!(
+            digest,
+            super::super::executable_digest(&executable).unwrap()
+        );
+        // The stamp a later hook compares is the one the startup hash kept.
+        assert!(stamp.is_some() && stamp == executable_stamp(&executable));
+        let loaded = loaded_digest(&executable).unwrap();
+        assert_eq!(loaded, digest);
+        assert!(!executable_superseded(&executable, &loaded));
+        let staged = executable.with_extension("new");
+        fs::write(&staged, b"replaced runtime").unwrap();
+        fs::rename(&staged, &executable).unwrap();
         assert!(executable_superseded(&executable, &loaded));
         fs::remove_dir_all(executable.parent().unwrap()).unwrap();
     }

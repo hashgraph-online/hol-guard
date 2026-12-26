@@ -29,7 +29,7 @@ pub(super) use super::safe_writes::{
 };
 pub(crate) use command_sequences::proven_created_file_removal;
 pub(super) use command_sequences::{
-    and_chained_cds, exact_safe_sequence, leading_and_cd, leading_and_cd_nested,
+    and_chained_cds, exact_safe_sequence, joiner, leading_and_cd, leading_and_cd_nested,
     leading_and_cd_only, leading_semicolon_cd, leading_semicolon_cd_nested, nested_cd_proof,
 };
 pub(super) use date_arguments::{date_reads_file, safe_date_arguments};
@@ -153,7 +153,7 @@ pub(super) fn safe_listing_arguments(
             || super::home_program_metadata::home_program_metadata(argument, context)
             || (super::search::skill_listing_root(argument, context, false)
                 && !super::search::skill_link_resolves_over_home(argument, context))
-            || super::listing_reads::absent_listing_operand(argument, context)
+            || super::listing_reads::absent_name_operand(argument, context)
             || super::tool_bin_listing::tool_bin_listing_operand(argument, context)
             || super::git_bash_programs::git_bash_program_listing_operand(argument)
             || super::tool_bin_listing::node_bin_listing_operand(argument, context)

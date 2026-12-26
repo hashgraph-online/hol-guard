@@ -299,3 +299,37 @@ fn caution_on_every_subject_stays_inside_the_caps() {
         assert!(check_bounded_prompt(&compiled, rows).passed(), "{rows}");
     }
 }
+
+/// BPN-T100: the kit accepts a checker that takes action facts, and fails one that wants the page.
+#[test]
+fn a_checker_passes_with_action_facts_and_fails_with_page_content() {
+    let mut checker = manifest();
+    let capability = &mut checker["capabilities"][0];
+    capability["id"] = json!("browser.action-check");
+    capability["request"]["body"] = json!({
+        "verb": {"fact": "action.verb"},
+        "origin": {"fact": "target.origin"},
+        "asked": {"fact": "asked.line"},
+    });
+    capability["shares"] = json!(["action.verb", "target.origin", "asked.line"]);
+    let answered = || -> Vec<Recording<'static>> {
+        let mut recorded = recordings();
+        for recording in &mut recorded {
+            recording.capability = Cap::ActionCheck;
+        }
+        recorded
+    };
+    let report = run_conformance(&bytes(&checker), &answered(), &corpus());
+    assert!(report.passed(), "{report:#?}");
+
+    let capability = &mut checker["capabilities"][0];
+    capability["request"]["body"]["scripts"] = json!({"fact": "page.script_hashes"});
+    capability["shares"] = json!([
+        "action.verb",
+        "target.origin",
+        "asked.line",
+        "page.script_hashes"
+    ]);
+    let report = run_conformance(&bytes(&checker), &answered(), &corpus());
+    assert!(!report.passed());
+}

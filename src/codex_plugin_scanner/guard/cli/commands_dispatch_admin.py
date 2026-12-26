@@ -429,6 +429,9 @@ def _run_guard_doctor_command(
         native_runtime_repair = repair[0] if repair is not None else None
     with nullcontext() if args.harness else without_command_probes():
         payload["native_runtime"] = native_runtime_section(guard_home, repair=native_runtime_repair)
+    from .product import browser_protection
+
+    payload["browser_protection"] = browser_protection(context)
     payload["trust"] = build_trust_doctor_payload(store)
     payload["supply_chain"] = build_local_supply_chain_posture(store, config, now=_now())
     from ..native_inventory_url_redaction import NativeInventoryUrlRedactionError

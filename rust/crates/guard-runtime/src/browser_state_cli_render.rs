@@ -54,7 +54,16 @@ pub(super) fn grant_line(grant: &Map<String, Value>) -> String {
         first_present(grant, &["site"]),
         show(grant.get("harness")),
         remaining(grant.get("remaining_seconds")),
-    )
+    ) + &unused(grant)
+}
+
+/// Names a grant nobody uses, so the user can remove it.
+fn unused(grant: &Map<String, Value>) -> String {
+    let days = grant.get("unused_days").and_then(Value::as_i64);
+    match days.filter(|_| is_true(grant, "unused")) {
+        Some(days) => format!("  not used for {days} days"),
+        None => String::new(),
+    }
 }
 
 pub(super) fn site_row_line(row: &Map<String, Value>) -> String {

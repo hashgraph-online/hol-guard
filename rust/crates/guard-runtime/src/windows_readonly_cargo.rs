@@ -27,6 +27,16 @@ fn unavailable(message: &str) -> RestrictedPytestError {
     super::error(UNAVAILABLE, message)
 }
 
+/// Refuse a compiler run this machine's sandbox cannot start.
+pub(super) fn builds_start() -> Result<(), RestrictedPytestError> {
+    if cargo_step::builds_start_in_the_sandbox() {
+        return Ok(());
+    }
+    Err(unavailable(
+        "This version of Windows does not let a sandboxed compiler start.",
+    ))
+}
+
 /// The Rust host triple of this machine, which the toolchain must share:
 /// the container runs the compiler natively.
 pub(crate) fn host_triple() -> Option<&'static str> {
@@ -313,6 +323,7 @@ pub(super) fn launch(
     let words: Vec<&str> = rest.iter().map(String::as_str).collect();
     cargo_step::arguments_admitted(&words).ok_or_else(invalid)?;
     cargo_step::workspace_admitted(&words, &cwd, &workspace).ok_or_else(invalid)?;
+    builds_start()?;
     let host = host_triple().ok_or_else(invalid)?;
     let (linker_directory, libraries) = linker(host)
         .ok_or_else(|| unavailable("The Visual Studio build tools could not be found."))?;
@@ -340,7 +351,9 @@ pub(super) fn launch(
         environment_interpreter: None,
         workspace_writes: true,
         python_path: None,
+        settings: Vec::new(),
         go: None,
+        python: None,
         cargo: Some(CargoLaunch {
             sysroot,
             program: relative.to_path_buf(),

@@ -230,9 +230,9 @@ fn a_git_step_started_without_a_shell_writes_its_output_in_the_profile_temporary
             ] {
                 let planned = planned_git_words(fixture, command).unwrap_or_default();
                 assert!(
-                    planned.iter().flatten().all(|word| !word.starts_with('/')
-                        && !word.contains("=/")
-                        && !(word.starts_with('-') && word.contains('/'))),
+                    !planned.iter().flatten().any(|word| word.starts_with('/')
+                        || word.contains("=/")
+                        || (word.starts_with('-') && word.contains('/'))),
                     "{command}: {planned:?}"
                 );
             }
