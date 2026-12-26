@@ -15,8 +15,8 @@ const BEFORE_THE_PROGRAM: &str = " ! -- -p builtin command elif if time until wh
 /// The characters that end a command.
 const ENDS: [char; 7] = ['\n', ';', '&', '|', '(', ')', '`'];
 
-/// Stands in for a character of `ENDS` that is quoted or escaped, so it stays
-/// inside its word.
+/// Stands in for a character that would end a command or a word but is quoted
+/// or escaped, so it stays inside its word.
 const QUOTED_END: char = '\u{1}';
 
 /// Whether the command might send a plain `cat`'s output anywhere but its own:
@@ -26,25 +26,30 @@ const QUOTED_END: char = '\u{1}';
 /// `exec`. A `.` is the folder, not the shell's own command, only behind a
 /// program listed above.
 ///
-/// The command is read twice, with every `ENDS` character ending a command and
-/// with only the unquoted ones doing so, and either reading is enough: the
-/// first sees through a quote the scan misjudged, and the second sees that
-/// `TAG=';ls' . ./setup.sh` runs `.`, not `ls`.
+/// The command is read twice, and either reading is enough. The first takes
+/// every separator at face value, so it sees code inside a quoted argument, as
+/// in `trap '. ./setup.sh' DEBUG`. The second keeps quoted ones inside their
+/// word, so it sees that `TAG=';ls' . ./setup.sh` runs `.`, not `ls`, and it
+/// needs each program spelled out. Where the scan may misjudge the quotes, the
+/// first reading needs that too.
 pub(super) fn redirects_a_group(chars: &[char]) -> bool {
     let chars = without_comments(chars);
     let text: String = chars.iter().collect();
     let legible = quotes_are_legible(&text);
-    [text, quoted_ends_kept(&chars)].iter().any(|text| {
-        let bare = text.replace("\\\n", "").replace(['\'', '"', '\\'], "");
-        reads_as_redirected(&bare, legible)
-    })
+    let kept = quoted_ends_kept(&chars);
+    [(text, !legible), (kept, true)]
+        .iter()
+        .any(|(text, spelled_out)| {
+            let bare = text.replace("\\\n", "").replace(['\'', '"', '\\'], "");
+            reads_as_redirected(&bare, legible, *spelled_out)
+        })
 }
 
-fn reads_as_redirected(text: &str, legible: bool) -> bool {
+fn reads_as_redirected(text: &str, legible: bool, spelled_out: bool) -> bool {
     let opens = |word: &str| {
         matches!(
             word,
-            "{" | "do" | "then" | "else" | "case" | "coproc" | "exec" | "eval" | "source"
+            "{" | "do" | "then" | "else" | "case" | "coproc" | "exec" | "eval" | "source" | "trap"
         )
     };
     // What precedes may leave the first word something other than the program:
@@ -66,15 +71,22 @@ fn reads_as_redirected(text: &str, legible: bool) -> bool {
             .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
             .filter(|word| !word.is_empty());
         words.any(|word| opens(word) || (word == "." && !folder))
-            || runs_an_expanded_name(command, continued)
+            || runs_an_unclear_name(command, continued, spelled_out)
     })
 }
 
-/// Whether the program `command` runs has a name only the shell can expand, as
-/// in `$x >run.sh`, `${x#=} >run.sh`, `command $x`, `>run.sh $x` or `ex{e,}c`.
+/// Whether the shell may expand the name of the program `command` runs, as in
+/// `$x >run.sh`, `command ${x#=}`, `>run.sh $x`, `ex{e,}c` or `e[x]ec`. With
+/// `spelled_out`, any name that is not plainly a program's counts.
 /// `after_a_word` says the first word may still belong to what precedes.
-fn runs_an_expanded_name(command: &str, after_a_word: bool) -> bool {
-    let expands = |word: &str| word.contains(['$', '{', '*', '?']);
+fn runs_an_unclear_name(command: &str, after_a_word: bool, spelled_out: bool) -> bool {
+    let unclear = |word: &str| {
+        if spelled_out {
+            !is_a_program_name(word)
+        } else {
+            word.contains('$')
+        }
+    };
     let mut skips_next = after_a_word;
     for piece in command.split_inclusive(|c: char| c.is_whitespace() || matches!(c, '<' | '>')) {
         let redirects = piece.ends_with(['<', '>']);
@@ -86,7 +98,7 @@ fn runs_an_expanded_name(command: &str, after_a_word: bool) -> bool {
         let names_a_file = std::mem::replace(&mut skips_next, redirects);
         let descriptor = redirects && word.bytes().all(|b| b.is_ascii_digit());
         let precedes = descriptor || assigns(word) || listed(BEFORE_THE_PROGRAM, word);
-        if expands(word) && (after_a_word || !names_a_file && !assigns(word)) {
+        if !precedes && unclear(word) && (after_a_word || !names_a_file) {
             return true;
         }
         if !names_a_file && !precedes {
@@ -94,6 +106,16 @@ fn runs_an_expanded_name(command: &str, after_a_word: bool) -> bool {
         }
     }
     false
+}
+
+/// Whether `word` names a program with no character the shell expands.
+fn is_a_program_name(word: &str) -> bool {
+    matches!(word, "[" | "[[" | ":")
+        || word
+            .strip_prefix("~/")
+            .unwrap_or(word)
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '+' | '@' | '/'))
 }
 
 /// Whether `word` is `NAME=…` or `NAME+=…`, which runs nothing.
@@ -150,7 +172,7 @@ fn quotes_are_legible(text: &str) -> bool {
         })
 }
 
-/// The command with each quoted or escaped `ENDS` character replaced. The
+/// The command with each quoted or escaped separator replaced. The
 /// inside of a substitution is code of its own and stays as it is.
 fn quoted_ends_kept(chars: &[char]) -> String {
     let mut kept = chars.to_vec();
@@ -169,9 +191,9 @@ fn quoted_ends_kept(chars: &[char]) -> String {
         let line_continues = chars[index] == '\\' && chars.get(hidden) == Some(&'\n');
         if !in_backtick
             && !line_continues
-            && chars
-                .get(hidden)
-                .is_some_and(|c| ENDS.contains(c) && *c != '`')
+            && chars.get(hidden).is_some_and(|&c| {
+                c != '`' && (ENDS.contains(&c) || c.is_whitespace() || matches!(c, '<' | '>'))
+            })
         {
             kept[hidden] = QUOTED_END;
         }
@@ -222,6 +244,16 @@ mod tests {
             ">a=b $x",
             ">&2 $x",
             "ex{e,}c >run.sh",
+            "e[x]ec >run.sh",
+            "e?ec >run.sh",
+            "@(exec) >run.sh",
+            ">\"file with spaces\" $x >run.sh",
+            ">file\\ with\\ spaces $x >run.sh",
+            "A=\"a b\" $x >run.sh",
+            "a[0]=v $x >run.sh",
+            "a[b=c]=v $x >run.sh",
+            "HOME=exec; ~ >run.sh",
+            "trap '$x >run.sh' DEBUG",
         ] {
             assert!(redirects(command), "{command:?}");
         }
@@ -235,6 +267,9 @@ mod tests {
             "ls . # don't do; exec it",
             "a=$x b+=$x ls src 2>&1",
             "echo \"$x\" > \"$y\"",
+            "echo \"a; [b] c\" 'd\n*e'",
+            "[ -n \"$x\" ] && ~/bin/tool ./a[0] {b,c}",
+            "A=\"a b\" ./run.sh >\"file with $x\"",
             "echo '#' a # \"b\"\nls .",
             "N=$(find . -name x | wc -l); echo \"a; b\"; ls .",
             "find . -name x -exec ls {} \\;",

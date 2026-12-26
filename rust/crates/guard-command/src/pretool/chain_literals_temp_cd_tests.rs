@@ -334,6 +334,9 @@ fn a_body_the_shell_expands_runs_or_redirects_elsewhere_stays_a_use() {
         "echo a\\>& . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "x=exec\n${x#=} >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "x=exec\ncommand $x >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "e[x]ec >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "x=exec\n>\"file with spaces\" $x >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "x=exec\na[0]=v $x >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "x=exec\n>run.sh $x\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         // The listed name is part of a value, not the program.
         "TAG=';ls' . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
