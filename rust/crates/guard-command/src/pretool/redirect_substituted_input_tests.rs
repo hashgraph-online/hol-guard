@@ -207,3 +207,67 @@ fn a_heredoc_body_is_copied_as_it_stands() {
     assert_eq!(rewrite(&format!("{body}n=$(wc -l out.log)")), None);
     assert_eq!(rewrite("n=$(wc -l < out.log); cat <<<\"$n\""), None);
 }
+
+/// This exercises only the projection decision seam. The mock's required
+/// containment is intentionally not launchable in an empty raw context.
+#[test]
+fn an_unlaunchable_projected_sandbox_keeps_the_raw_refusal() {
+    use std::cell::Cell;
+
+    use guard_contracts::{
+        PreToolActionTypeV1, PreToolActionV1, PreToolOperationV1, PreToolResultV1,
+        PRE_TOOL_ACTION_V1_SCHEMA, PRE_TOOL_RESULT_V1_SCHEMA,
+    };
+    use serde_json::json;
+
+    let payload = json!({
+        "tool_name": "Bash",
+        "tool_input": {"command": r#"echo "$(wc -l < out.log)""#}
+    });
+    let raw = PreToolResultV1 {
+        schema: PRE_TOOL_RESULT_V1_SCHEMA.to_owned(),
+        version: 1,
+        authority: "rust".to_owned(),
+        action: PreToolActionV1 {
+            schema: PRE_TOOL_ACTION_V1_SCHEMA.to_owned(),
+            version: 1,
+            harness: "zcode".to_owned(),
+            event: "PreToolUse".to_owned(),
+            action_type: PreToolActionTypeV1::Command,
+            operation: PreToolOperationV1::Unknown,
+            bounded: false,
+            sensitive_target: false,
+        },
+        decision: "deny".to_owned(),
+        policy_action: "block".to_owned(),
+        minimum_action: "block".to_owned(),
+        reason_code: "native_command_extension_evaluation_failed".to_owned(),
+        reason: "synthetic raw refusal".to_owned(),
+        explicitly_benign: false,
+        command_extensions: None,
+        prompt_risk_classes: Vec::new(),
+    };
+    let projected = PreToolResultV1 {
+        minimum_action: "sandbox-required".to_owned(),
+        policy_action: "sandbox-required".to_owned(),
+        reason_code: crate::pretool::workspace_contained::REASON.to_owned(),
+        reason: "synthetic projected containment".to_owned(),
+        ..raw.clone()
+    };
+    let calls = Cell::new(0);
+    let result = super::rejudge(
+        raw.clone(),
+        &payload,
+        crate::pretool::PathContext::default(),
+        |rewritten| {
+            assert_ne!(rewritten, &payload);
+            calls.set(calls.get() + 1);
+            projected.clone()
+        },
+    );
+    assert_eq!(calls.get(), 1, "the projection must actually be evaluated");
+    assert_eq!(
+        result, raw,
+        "unlaunchable containment must not become review"
+    );
+}
