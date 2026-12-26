@@ -35,6 +35,7 @@ fn ordinary_reads_are_proven() {
         "document.body.innerText.match(/order\\s+(\\d+)/i)?.[1]",
         "(() => { function size(el) { return el.children.length } return size(document.body) })()",
         "(async () => { return document.readyState })()",
+        "(() => { async function size() { return document.links.length } return size() })()",
         "performance.getEntriesByType('resource').filter(entry => entry.duration > 500).length",
         "(() => { const m = new Map(); m.set('a', 1); return m.get('a') })()",
     ]);

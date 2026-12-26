@@ -230,7 +230,9 @@ impl<'a> Proof<'a> {
         if !named {
             return Some(());
         }
-        let statement = at == 0 || self.any(at - 1, &["{", "}", ";"]) || self.new_statement(at);
+        let start = at - usize::from(at > 0 && self.word(at - 1, &["async"]));
+        let statement =
+            start == 0 || self.any(start - 1, &["{", "}", ";"]) || self.new_statement(start);
         if !statement {
             return self.declare(at + 1, at, to);
         }

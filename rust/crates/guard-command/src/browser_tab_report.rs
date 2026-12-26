@@ -72,6 +72,36 @@ impl TabReport {
         }
     }
 
+    /// The answer to a request for the list of tabs: JSON the product writes itself, in the first
+    /// text item. It says nothing about the tab in front.
+    pub fn list(answer: &Value) -> Option<Self> {
+        let items = answer.get("content").unwrap_or(answer);
+        let text = match items {
+            Value::String(text) => text.as_str(),
+            _ => items.as_array()?.first()?.get("text")?.as_str()?,
+        };
+        let mut values = serde_json::Deserializer::from_str(text).into_iter::<Value>();
+        let list = values.next()?.ok()?;
+        let entries = ["availableTabs", "tabs"]
+            .iter()
+            .find_map(|key| list.get(key))
+            .unwrap_or(&list)
+            .as_array()?;
+        let mut tabs: Vec<(String, String)> = Vec::new();
+        for entry in entries {
+            let id = match entry.get("tabId").or_else(|| entry.get("id"))? {
+                Value::Number(id) => id.to_string(),
+                id => tab_id(id.as_str()?)?,
+            };
+            if tabs.iter().any(|(known, _)| *known == id) {
+                return None;
+            }
+            tabs.push((id, entry.get("url")?.as_str()?.to_owned()));
+        }
+        let ran_on = String::new();
+        Some(Self { ran_on, tabs })
+    }
+
     /// The tab the call ran on.
     pub fn tab(&self) -> &str {
         &self.ran_on

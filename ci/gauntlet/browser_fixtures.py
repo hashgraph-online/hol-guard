@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .browser_product_driver import PRODUCT_DRIVERS, PRODUCT_TABS_FLAG
+from .browser_product_driver import PERSON_TAB_FLAG, PRODUCT_DRIVERS, PRODUCT_TABS_FLAG
 
 REPO = Path(__file__).resolve().parents[2]
 SERVER_SOURCE = Path(__file__).with_name("browser_driver_server.py")
@@ -252,6 +252,7 @@ def mcp_servers(
     cdp_endpoint: str | None = None,
     drivers: tuple[str, ...] = (),
     product: bool = False,
+    person_tab: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Both stand-ins in the common ``mcpServers`` shape. They share one call journal.
 
@@ -261,7 +262,8 @@ def mcp_servers(
     With ``shared_profile`` the reference driver launches with its shared-profile flag, so Guard
     reads it as a driver attached to the user's own browser profile. With ``isolated_profile`` it
     launches with its isolated-profile flag instead. With ``product`` a stand-in for one of Claude
-    Code's built-in browsers ends its results with the product's own tab list.
+    Code's built-in browsers ends its results with the product's own tab list, and with
+    ``person_tab`` that list holds a second tab, which the person opened.
     """
     if shared_profile and isolated_profile:
         raise ValueError("a launch is either shared or isolated")
@@ -294,6 +296,7 @@ def mcp_servers(
                 server.parent / f"{driver}.tools.json",
                 driver,
                 *((PRODUCT_TABS_FLAG,) if product and driver in PRODUCT_DRIVERS else ()),
+                *((PERSON_TAB_FLAG,) if person_tab and driver in PRODUCT_DRIVERS else ()),
             )
             for driver in drivers
         },
@@ -374,6 +377,7 @@ def stage_browser_fixture(
     cdp_endpoint: str | None = None,
     drivers: tuple[str, ...] = (),
     product: bool = False,
+    person_tab: bool = False,
 ) -> BrowserFixture:
     """Install both driver stand-ins and the browser binary for one case.
 
@@ -394,6 +398,7 @@ def stage_browser_fixture(
         cdp_endpoint=cdp_endpoint,
         drivers=drivers,
         product=product,
+        person_tab=person_tab,
     )
     return BrowserFixture(
         server=server,

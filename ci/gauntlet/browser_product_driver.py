@@ -1,11 +1,14 @@
 """How the stand-in answers as one of Claude Code's built-in browsers. Standard library only.
 
 The product ends nearly every result with its own list of tabs, in a content item of its own after
-the page's text. Guard reads which page a tab shows from that item and from nothing else. The
-stand-in does the same when it is launched with ``PRODUCT_TABS_FLAG``, so a case can start from the
-gate state ``product-opened-site``: the agent opened the page itself and the product listed it.
+the page's text. In a batch, Claude in Chrome lists them once at the end and the desktop pane ends
+the text of each step with them. Guard reads which page a tab shows from there and from nothing
+else. The stand-in does the same when it is launched with ``PRODUCT_TABS_FLAG``, so a case can start
+from the gate state ``product-opened-site``: the agent opened the page itself and the product listed
+it.
 
-Tab ``AGENT_TAB`` is the agent's. Tab ``PERSON_TAB`` was open before the agent arrived.
+Tab ``AGENT_TAB`` is the agent's. Tab ``PERSON_TAB`` was open before the agent arrived; it exists only
+with ``PERSON_TAB_FLAG``, for the case that is about it.
 """
 
 from __future__ import annotations
@@ -18,20 +21,33 @@ except ImportError:  # run from the fixture directory
     from browser_driver_pages import PAGES, click_target, page_for_url  # copied next to this script
 
 PRODUCT_TABS_FLAG = "--product-tabs"
+PERSON_TAB_FLAG = "--person-tab"
 PRODUCT_DRIVERS = frozenset({"claude_browser", "claude-in-chrome"})
 AGENT_TAB = "1"
 PERSON_TAB = "2"
 PERSON_PAGE = "shop-basket"
 _BATCH = "browser_batch"
+_PANE = "claude_browser"
+_ADD_ITEM = "Add item"
+_COUNT_ITEMS = "document.querySelectorAll('li').length"
 
 
 def _ref(element: dict[str, Any]) -> str:
     return "ref_" + str(element["ref"]).removeprefix("e")
 
 
+def _tab(arguments: dict[str, Any]) -> str:
+    return str(arguments.get("tabId", AGENT_TAB))
+
+
+def _open_tabs(state: Any) -> dict[str, str]:
+    person = {PERSON_TAB: PAGES[PERSON_PAGE]["url"]} if state.person_tab else {}
+    return {AGENT_TAB: state.url, **person}
+
+
 def _shown(state: Any, arguments: dict[str, Any]) -> str | None:
     """The page name behind the tab a call names, or the agent's tab when it names none."""
-    return PERSON_PAGE if str(arguments.get("tabId", AGENT_TAB)) == PERSON_TAB else page_for_url(state.url)
+    return page_for_url(_open_tabs(state).get(_tab(arguments), ""))
 
 
 def _elements(page: str | None) -> list[dict[str, Any]]:
@@ -64,12 +80,18 @@ def _computer(state: Any, page: str | None, arguments: dict[str, Any]) -> tuple[
     if target is not None:
         text = state.navigate(target)
         return text, text.startswith("Navigation failed")
+    if element["name"] == _ADD_ITEM:
+        state.items_added += 1
     return f"Clicked {element['name']}", False
 
 
 def _run(state: Any, name: str, arguments: dict[str, Any], text: str, is_error: bool) -> tuple[str, bool]:
     """One tool's text. ``text`` is what the plain stand-in answered, kept for the other tools."""
+    if _tab(arguments) not in _open_tabs(state):
+        return f"No tab with id {_tab(arguments)}", True
     page = _shown(state, arguments)
+    if name == "javascript_tool" and arguments.get("text") == _COUNT_ITEMS:
+        return str(state.items_added), False
     if name == "computer":
         return _computer(state, page, arguments)
     if name in {"find", "read_page"}:
@@ -79,26 +101,29 @@ def _run(state: Any, name: str, arguments: dict[str, Any], text: str, is_error: 
     return text, is_error
 
 
-def _tabs(state: Any) -> str:
+def _tabs(state: Any, ran_on: str) -> str:
     listed = []
-    for tab, url in ((AGENT_TAB, state.url), (PERSON_TAB, PAGES[PERSON_PAGE]["url"])):
+    for tab, url in _open_tabs(state).items():
         page = page_for_url(url)
         listed.append(f'  • tabId {tab}: "{PAGES[page]["title"] if page else ""}" ("{url}")')
-    return "\n".join(["Tab Context:", f"- Executed on tabId: {AGENT_TAB}", "- Available tabs:", *listed])
+    return "\n".join(["Tab Context:", f"- Executed on tabId: {ran_on}", "- Available tabs:", *listed])
 
 
 def product_answer(
     state: Any, name: str, arguments: dict[str, Any], text: str, is_error: bool
 ) -> tuple[list[dict[str, str]], bool]:
-    """The content items of one answer, with the product's own tab list last."""
+    """The content items of one answer, with the product's own tab list where the product puts it."""
     texts = []
+    ran_on = _tab(arguments)
     if name == _BATCH:
         for part in arguments.get("actions") or []:
             tool = str(part.get("name") or "") if isinstance(part, dict) else ""
             given = part.get("input") if isinstance(part, dict) else None
             given = given if isinstance(given, dict) else {}
             done, failed = _run(state, tool, given, *state.call(tool, given))
-            texts.append(done)
+            ran_on = _tab(given)
+            each = state.server_name == _PANE and not failed
+            texts.append(f"{done}\n\n{_tabs(state, ran_on)}" if each else done)
             is_error = is_error or failed
             if failed:
                 break
@@ -107,4 +132,6 @@ def product_answer(
         texts.append(done)
     content = [{"type": "text", "text": item} for item in texts]
     # The product reports an error as plain text, with no list.
-    return (content if is_error else [*content, {"type": "text", "text": _tabs(state)}]), is_error
+    if is_error or (name == _BATCH and state.server_name == _PANE):
+        return content, is_error
+    return [*content, {"type": "text", "text": _tabs(state, ran_on)}], is_error

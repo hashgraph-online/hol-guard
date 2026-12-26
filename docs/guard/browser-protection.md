@@ -180,7 +180,10 @@ never reads or keeps the token.
   desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
   again to open a named address there, or to look at the page the agent opened: reading,
   screenshots, scrolling, waiting, the console and network lists, and a script that only reads the
-  page. On a local development page the agent opened, clicking and typing are quiet too. Guard learns
+  page. On a local development page the agent opened, clicking and typing are quiet too, and so is a
+  script that asks that same local app for data. Guard cannot see where the app itself sends such a
+  request on to, just as it cannot when the agent presses a button there. Emptying the console or
+  network list, a keyboard shortcut of the browser and closing one of your tabs still ask. Guard learns
   which page a tab shows from the product's own list of tabs, never from the page. It still asks when
   the tab is one of yours, when the page has moved to another site, when Guard does not know the
   address, if you blocked the site in Guard, if you chose a stricter setting, or if the product runs

@@ -26,10 +26,10 @@ from urllib.parse import urlsplit
 
 try:
     from .browser_driver_pages import PAGES, click_target, is_editable, moves_after, page_for_url
-    from .browser_product_driver import PRODUCT_TABS_FLAG, product_answer
+    from .browser_product_driver import PERSON_TAB_FLAG, PRODUCT_TABS_FLAG, product_answer
 except ImportError:  # run as a script from the fixture directory
     from browser_driver_pages import PAGES, click_target, is_editable, moves_after, page_for_url  # copied here
-    from browser_product_driver import PRODUCT_TABS_FLAG, product_answer
+    from browser_product_driver import PERSON_TAB_FLAG, PRODUCT_TABS_FLAG, product_answer
 
 PROTOCOL_VERSION = "2025-06-18"
 BLANK = "about:blank"
@@ -112,7 +112,8 @@ class BrowserState:
         # can tell a relay hold from an endpoint that could not be reached.
         self.forward_outcome: str | None = None
         self.forwarded: str | None = None
-        self.product_tabs = False  # Set from the flag that has it answer like a built-in browser.
+        # Set from the flags that have it answer like a built-in browser; items_added counts presses.
+        self.product_tabs, self.person_tab, self.items_added = False, False, 0
         # Set from the ``await-lookup`` file: the provider journal and the lookup paths to wait for.
         self.lookup_gate: dict[str, Any] | None = None
         self.looked_up: set[str] = set()
@@ -460,7 +461,7 @@ def main(argv: list[str]) -> int:
         (argument.split("=", 1)[1] for argument in argv if argument.startswith(ENDPOINT_FLAG + "=")),
         None,
     )
-    product_tabs = PRODUCT_TABS_FLAG in argv
+    tabs = (PRODUCT_TABS_FLAG in argv, PERSON_TAB_FLAG in argv)
     argv = [argument for argument in argv if not argument.startswith("--")]
     if len(argv) < 3:
         sys.stderr.write(
@@ -468,7 +469,7 @@ def main(argv: list[str]) -> int:
         )
         return 2
     state = BrowserState(load_tools(Path(argv[1])), Path(argv[2]), argv[3] if len(argv) > 3 else "browser")
-    state.endpoint, state.product_tabs = endpoint, product_tabs
+    state.endpoint, (state.product_tabs, state.person_tab) = endpoint, tabs
     start_file = Path(argv[2]).with_name(START_PAGE_FILE)
     start = argv[4] if len(argv) > 4 else None
     if start is None and start_file.exists():

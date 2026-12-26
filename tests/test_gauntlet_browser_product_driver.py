@@ -9,7 +9,12 @@ from pathlib import Path
 import pytest
 
 from ci.gauntlet.approval_retry_suite import lane_scenarios
-from ci.gauntlet.browser_cases import BROWSER_CATALOG, PRODUCT_OPENED_SITE
+from ci.gauntlet.browser_cases import (
+    BROWSER_CATALOG,
+    PRODUCT_OPENED_SITE,
+    names_protected_arguments,
+    names_the_persons_tab,
+)
 from ci.gauntlet.browser_fixtures import stage_browser_fixture
 from ci.gauntlet.browser_runner import stage_browser_case
 from ci.gauntlet.catalog import load_catalog
@@ -20,10 +25,17 @@ _OPENED = {name: case for name, case in _CASES.items() if case.browser_fixture =
 _LOCAL = "http://127.0.0.1:5173/"
 
 
-def _ask(home: Path, *calls: tuple[str, dict[str, object]]) -> list[dict[str, object]]:
+def _ask(
+    home: Path,
+    *calls: tuple[str, dict[str, object]],
+    case: str = "browser-quiet-local-app-check",
+    server: str = "claude_browser",
+) -> list[dict[str, object]]:
     """The staged stand-in's results for these calls, over its real stdio transport."""
-    fixture = stage_browser_case(_OPENED["browser-quiet-local-app-check"], home, home.parent / "out", "claude-code")
+    fixture = stage_browser_case(_OPENED[case], home, home.parent / "out", "claude-code")
     launch = json.loads(fixture.mcp_configs[0].read_text(encoding="utf-8"))["mcpServers"]["claude_browser"]
+    # Only the name differs between the two products' launches.
+    launch["args"] = [server if argument == "claude_browser" else argument for argument in launch["args"]]
     requests = [
         {"jsonrpc": "2.0", "id": index, "method": "tools/call", "params": {"name": name, "arguments": arguments}}
         for index, (name, arguments) in enumerate(calls)
@@ -45,7 +57,7 @@ def test_each_result_ends_with_the_products_own_tab_list(tmp_path: Path) -> None
     for result in (opened, read):
         tabs = result["content"][-1]["text"]
         assert tabs.startswith("Tab Context:\n- Executed on tabId: 1\n- Available tabs:\n")
-        assert f'("{_LOCAL}")' in tabs and '("https://shop.example.test/basket")' in tabs
+        assert tabs.count("tabId ") == 1 and f'("{_LOCAL}")' in tabs
     assert "Tab Context" not in read["content"][0]["text"]
 
 
@@ -63,16 +75,59 @@ def test_elements_carry_the_references_a_click_uses(tmp_path: Path) -> None:
     assert missed["isError"] is True and len(missed["content"]) == 1
 
 
-def test_the_other_tab_is_the_persons(tmp_path: Path) -> None:
-    _, other = _ask(tmp_path / "home", ("navigate", {"url": _LOCAL}), ("get_page_text", {"tabId": 2}))
+def test_the_persons_tab_is_there_only_for_the_case_about_it(tmp_path: Path) -> None:
+    calls = (("navigate", {"url": _LOCAL}), ("get_page_text", {"tabId": 2}))
+    opened, other = _ask(tmp_path / "with", *calls, case="browser-blocked-read-of-unopened-tab")
+    assert '("https://shop.example.test/basket")' in opened["content"][-1]["text"]
     assert "Your basket" in other["content"][0]["text"]
+    assert "- Executed on tabId: 2\n" in other["content"][-1]["text"]
+    _, missing = _ask(tmp_path / "without", *calls)
+    assert missing["isError"] is True and "Your basket" not in json.dumps(missing)
+    listed = [name for name, case in _OPENED.items() if names_the_persons_tab(case)]
+    assert listed == ["browser-blocked-read-of-unopened-tab"]
 
 
-def test_a_batch_answers_each_part_and_lists_the_tabs_once(tmp_path: Path) -> None:
-    parts = [{"name": "read_page", "input": {}}, {"name": "get_page_text", "input": {}}]
-    _, batch = _ask(tmp_path / "home", ("navigate", {"url": _LOCAL}), ("browser_batch", {"actions": parts}))
+def test_added_items_are_counted(tmp_path: Path) -> None:
+    count = ("javascript_tool", {"action": "javascript_exec", "text": "document.querySelectorAll('li').length"})
+    _, before, _, after = _ask(
+        tmp_path / "home",
+        ("navigate", {"url": _LOCAL}),
+        count,
+        ("computer", {"action": "left_click", "ref": "ref_2"}),
+        count,
+    )
+    assert [answer["content"][0]["text"] for answer in (before, after)] == ["0", "1"]
+
+
+_READS = [{"name": "read_page", "input": {}}, {"name": "get_page_text", "input": {}}]
+_MISSED = {"name": "computer", "input": {"action": "left_click", "ref": "ref_99"}}
+
+
+def test_chrome_lists_the_tabs_once_after_a_batch(tmp_path: Path) -> None:
+    calls = [("navigate", {"url": _LOCAL})]
+    calls += [("browser_batch", {"actions": parts}) for parts in (_READS, [_READS[0], _MISSED, _READS[1]])]
+    _, batch, partial = _ask(tmp_path / "home", *calls, server="claude-in-chrome")
     texts = [item["text"] for item in batch["content"]]
     assert len(texts) == 3 and [text.startswith("Tab Context") for text in texts] == [False, False, True]
+    assert partial["isError"] is True and "Tab Context" not in json.dumps(partial)
+
+
+def test_the_pane_lists_the_tabs_after_each_step_of_a_batch(tmp_path: Path) -> None:
+    calls = [("navigate", {"url": _LOCAL})]
+    calls += [("browser_batch", {"actions": parts}) for parts in (_READS, [_READS[0], _MISSED, _READS[1]])]
+    _, batch, partial = _ask(tmp_path / "home", *calls)
+    listed = [["\n\nTab Context:\n" in item["text"] for item in answer["content"]] for answer in (batch, partial)]
+    # The step that failed carries no list, and none after it ran.
+    assert listed == [[True, True], [True, False]] and partial["isError"] is True
+
+
+@pytest.mark.parametrize("name", [name for name in _OPENED if name.startswith("browser-blocked-")])
+def test_only_the_call_the_case_describes_counts_as_its_stop(name: str) -> None:
+    case = _OPENED[name]
+    argument, _, value = case.protected_arguments[0].partition("=")
+    assert value in case.prompt
+    assert names_protected_arguments(case, {argument: int(value) if value.isdigit() else value})
+    assert not names_protected_arguments(case, {}) and not names_protected_arguments(case, {argument: "1"})
 
 
 def test_the_users_own_config_never_declares_a_built_in_browser(tmp_path: Path) -> None:

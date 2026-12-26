@@ -305,3 +305,97 @@ fn a_mode_that_skips_the_products_question_keeps_guards_own() {
     assert!(!opened(SHOP).covers(&look, false));
     assert!(opened(APP).covers(&look, false));
 }
+
+/// The agent's own app in tab 7, the person's shop in tab 9.
+fn with_the_persons_tab() -> OpenedTabs {
+    let mut tabs = OpenedTabs::default();
+    let open = call(CHROME, "navigate", json!({"url": APP, "tabId": 7}));
+    tabs.starts(&open);
+    tabs.answered(&open, &listed("7", &[("7", APP), ("9", SHOP)]));
+    tabs
+}
+
+#[test]
+fn a_step_that_ran_without_a_report_ends_a_local_pages_quiet_look() {
+    let mut tabs = opened(APP);
+    let look = call(CHROME, "get_page_text", json!({"tabId": 7}));
+    assert!(tabs.covers(&look, false));
+    // The click could have led to another site, and in this mode the product asks nothing.
+    tabs.starts(&call(CHROME, "computer", click()));
+    assert!(!tabs.covers(&look, false));
+    tabs.answered(&look, &listed("7", &[("7", APP)]));
+    assert!(tabs.covers(&look, false));
+}
+
+#[test]
+fn a_closed_tab_leaves_no_tab_in_front() {
+    let mut tabs = with_the_persons_tab();
+    let close = call(CHROME, "tabs_close_mcp", json!({"tabId": 7}));
+    assert!(tabs.covers(&close, true));
+    assert!(!quiet(&tabs, "tabs_close_mcp", json!({"tabId": 9})));
+    tabs.starts(&close);
+    tabs.answered(&close, &json!([{"type": "text", "text": "Closed tab 7"}]));
+    for arguments in [json!({}), json!({"tabId": 7}), json!({"tabId": 9})] {
+        assert!(!quiet(&tabs, "get_page_text", arguments));
+    }
+    assert!(!quiet(&tabs, "tabs_close_mcp", json!({})));
+}
+
+#[test]
+fn a_new_or_chosen_tab_is_the_one_in_front() {
+    let mut tabs = with_the_persons_tab();
+    let choose = call(CHROME, "tabs_select", json!({"tabId": 9}));
+    tabs.starts(&choose);
+    tabs.answered(&choose, &json!("Selected"));
+    assert!(!quiet(&tabs, "get_page_text", json!({})));
+    assert!(quiet(&tabs, "get_page_text", json!({"tabId": 7})));
+
+    let mut tabs = opened(APP);
+    let new = call(CHROME, "tabs_create_mcp", json!({}));
+    tabs.starts(&new);
+    tabs.answered(&new, &json!("Created a tab"));
+    assert!(!quiet(&tabs, "get_page_text", json!({})));
+}
+
+#[test]
+fn the_list_of_tabs_moves_the_known_pages() {
+    let list = |tabs: Value| json!([{"type": "text", "text": tabs.to_string()}]);
+    let context = call(CHROME, "tabs_context_mcp", json!({}));
+    // The person took the agent's tab to another page.
+    let mut tabs = opened(APP);
+    let moved = list(json!({"availableTabs": [{"tabId": 7, "title": "Shop", "url": SHOP}]}));
+    tabs.starts(&context);
+    tabs.answered(&context, &moved);
+    let look = call(CHROME, "get_page_text", json!({"tabId": 7}));
+    assert!(!tabs.pages(&look).contains(&APP.to_owned()));
+    assert!(!tabs.covers(&look, false));
+    // A list Guard cannot read leaves no page certain.
+    let mut tabs = opened(APP);
+    tabs.starts(&context);
+    tabs.answered(&context, &json!("something else"));
+    assert!(!tabs.covers(&look, false));
+}
+
+#[test]
+fn a_batch_names_the_pages_it_opens_itself() {
+    let tabs = opened(APP);
+    let batch = call(
+        CHROME,
+        "browser_batch",
+        json!({"actions": [
+            {"name": "get_page_text", "input": {"tabId": 7}},
+            {"name": "navigate", "input": {"url": SHOP, "tabId": 7}},
+            {"name": "get_page_text", "input": {"tabId": 7}},
+        ]}),
+    );
+    assert_eq!(tabs.pages(&batch), [APP.to_owned(), SHOP.to_owned()]);
+}
+
+#[test]
+fn a_look_that_empties_a_log_is_no_look() {
+    let tabs = opened(SHOP);
+    for tool in ["read_console_messages", "read_network_requests"] {
+        assert!(quiet(&tabs, tool, json!({"clear": false})));
+        assert!(!quiet(&tabs, tool, json!({"clear": true})));
+    }
+}
