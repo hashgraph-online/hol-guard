@@ -120,6 +120,30 @@ impl Turn {
             .collect()
     }
 
+    /// Puts the page on `site` in front of the person.
+    pub fn show(&self, site: Option<&str>) {
+        for link in self.links() {
+            link.show(site);
+        }
+    }
+
+    /// The cookies of the browser, as Chrome describes them. A cookie that several pages see is in
+    /// it once.
+    pub fn cookies(&self) -> Vec<Value> {
+        let mut cookies: Vec<Value> = Vec::new();
+        for cookie in self.links().iter().flat_map(|link| link.cookies()) {
+            let same = |kept: &Value| {
+                ["name", "domain", "path", "partitionKey"]
+                    .iter()
+                    .all(|part| kept[part] == cookie[part])
+            };
+            if !cookies.iter().any(same) {
+                cookies.push(cookie);
+            }
+        }
+        cookies
+    }
+
     /// Whether a driver is connected to a browser that this turn covers.
     pub fn covers_a_browser(&self) -> bool {
         !self.links().is_empty()

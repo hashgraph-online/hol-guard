@@ -7,6 +7,14 @@ export type BrowserLiveState = "running" | "paused" | "stopped";
 /** One step Guard let through, or one ask still waiting: a fixed verb, a site and a time. */
 export type BrowserLiveStep = { verb: string; site: string | null; atMs: number | null };
 
+const TURN_REASONS = ["second-factor", "passkey", "company-login", "captcha"] as const;
+
+/** The step Guard asked the person to do in the agent's browser. The agent sees nothing until it ends. */
+export type BrowserPersonTurn = { reason: (typeof TURN_REASONS)[number] | null; site: string | null };
+
+/** Guard's question after a sign-in: may agents stay signed in on this site? "keeping" and "failed" follow a yes. */
+export type BrowserSignInOffer = { site: string; state: "offered" | "keeping" | "failed" };
+
 /** One agent session using a browser, as `/v1/browser/live` lists it. It carries no page text and no typed text. */
 export type BrowserLiveSession = {
   session: string;
@@ -19,6 +27,9 @@ export type BrowserLiveSession = {
   cause: "user" | "ask-cap" | null;
   /** The site that caused most of the asks behind the pause. */
   site: string | null;
+  /** The person's turn in this browser, or null while it is the agent's. */
+  turn: BrowserPersonTurn | null;
+  offer: BrowserSignInOffer | null;
   readSites: string[];
   actSites: string[];
   actions: BrowserLiveStep[];
@@ -47,6 +58,19 @@ function steps(value: unknown): BrowserLiveStep[] {
   });
 }
 
+/** A turn with a reason this page does not know is still a turn. */
+function personTurn(value: unknown): BrowserPersonTurn | null {
+  if (!isRecord(value)) return null;
+  return { reason: TURN_REASONS.find((reason) => reason === value.reason) ?? null, site: text(value.site) };
+}
+
+function signInOffer(value: unknown): BrowserSignInOffer | null {
+  if (!isRecord(value)) return null;
+  const site = text(value.site);
+  const state = value.state === "offered" || value.state === "keeping" || value.state === "failed" ? value.state : null;
+  return site === null || state === null ? null : { site, state };
+}
+
 /** Reads the strip's rows. Only the named fields are kept, and a row without a session, app or state is dropped. */
 export function normalizeLiveSessions(payload: unknown): BrowserLiveSession[] {
   if (!isRecord(payload) || !Array.isArray(payload.sessions)) {
@@ -67,6 +91,8 @@ export function normalizeLiveSessions(payload: unknown): BrowserLiveSession[] {
         state,
         cause: row.cause === "user" || row.cause === "ask-cap" ? row.cause : null,
         site: text(row.site),
+        turn: personTurn(row.turn),
+        offer: signInOffer(row.offer),
         readSites: texts(row.read_sites),
         actSites: texts(row.act_sites),
         actions: steps(row.actions).slice(0, MAX_LIVE_ACTIONS),
@@ -91,12 +117,12 @@ export async function fetchLiveSessions(): Promise<BrowserLiveSession[]> {
 }
 
 export type BrowserLiveControl =
-  | { action: "pause" | "continue" | "stop"; session: string }
+  | { action: "pause" | "continue" | "stop" | "give-back" | "keep" | "no-keep"; session: string }
   | { action: "stop"; all: true };
 
 export type BrowserLiveControlResult = { grantsLeft: number };
 
-/** Pauses, continues or stops one session, or stops all of them. */
+/** Pauses, continues or stops one session, ends the person's turn in it, answers its sign-in offer, or stops all of them. */
 export async function controlLive(control: BrowserLiveControl): Promise<BrowserLiveControlResult> {
   const payload = await answer(
     await fetchBrowserProtectionApi("/v1/browser/live/control", {

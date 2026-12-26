@@ -38,6 +38,13 @@ impl ResidentRelayAuthority {
         }
         let mut read = Read::default();
         read.value(response.get("result").unwrap_or(&Value::Null), 0);
+        // Pages of a site the person stays signed in on are the person's.
+        if self
+            .first_click
+            .restored(&crate::browser_turn::desk().restored())
+        {
+            self.clean.end();
+        }
         self.first_click
             .answered(tool, self.page.current(), &read.text, read.cut);
         let started = self.page.started_package().is_some();

@@ -53,7 +53,13 @@ impl Page {
             if command["params"]["expression"] == "slow" {
                 continue;
             }
-            self.say(json!({"id": command["id"], "result": {"result": {"value": "page text"}}}));
+            let result = if command["method"] == "Network.getAllCookies" {
+                let sid = json!({"name": "sid", "value": CODE, "domain": "app.example.com"});
+                json!({"cookies": [sid.clone(), sid]})
+            } else {
+                json!({"result": {"value": "page text"}})
+            };
+            self.say(json!({"id": command["id"], "result": result}));
         }
     }
 
@@ -215,7 +221,10 @@ fn a_code_typed_in_the_persons_turn_never_reaches_the_driver() {
 
 #[test]
 fn a_turn_that_ends_first_empties_the_fields_the_person_filled() {
-    let bench = bench();
+    let mut bench = bench();
+    // The answer tells that the driver's connection is up.
+    let ready = json!({"expression": "text"});
+    bench.driver.ask(1, "Runtime.evaluate", ready);
     assert!(bench.turn.begin());
     bench.turn.end();
     let sent = bench.page.sent.lock().unwrap();
@@ -242,6 +251,19 @@ fn a_page_does_not_wait_for_a_driver_that_hears_nothing() {
 }
 
 #[test]
+fn guard_reads_the_sign_in_and_the_driver_does_not_hear_of_it() {
+    let mut bench = bench();
+    bench.driver.ask(1, "Page.enable", json!({}));
+    bench.driver.read.clear();
+    assert!(bench.turn.begin());
+    let cookies = bench.turn.cookies();
+    assert_eq!(cookies.len(), 1);
+    assert_eq!(cookies[0]["value"], CODE);
+    assert!(held(&bench.driver.ask(2, "Page.enable", json!({}))));
+    assert!(!bench.driver.read.contains(CODE));
+}
+
+#[test]
 fn nobody_connects_or_lists_pages_during_a_turn() {
     let bench = bench();
     assert!(bench.turn.begin());
@@ -250,4 +272,25 @@ fn nobody_connects_or_lists_pages_during_a_turn() {
         assert!(answer.starts_with("HTTP/1.1 503"), "{path}: {answer}");
     }
     assert!(open(&bench.listen, &format!("{}/devtools/page/P1", bench.prefix)).is_none());
+}
+
+#[test]
+fn the_only_page_comes_forward_and_the_driver_does_not_hear_of_it() {
+    let mut bench = bench();
+    bench.driver.ask(1, "Page.enable", json!({}));
+    assert!(bench.turn.begin());
+    bench.turn.show(Some("https://app.example.com"));
+    let raised = || {
+        let sent = bench.page.sent.lock().unwrap();
+        sent.iter()
+            .filter(|command| command["method"] == "Page.bringToFront")
+            .count()
+    };
+    let started = std::time::Instant::now();
+    while raised() == 0 && started.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(raised(), 1);
+    // The next thing the driver hears is the answer to its own command.
+    assert!(held(&bench.driver.ask(2, "Page.enable", json!({}))));
 }

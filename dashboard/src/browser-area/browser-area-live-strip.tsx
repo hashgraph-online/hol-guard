@@ -9,6 +9,8 @@ import {
   type BrowserLiveControl,
   type BrowserLiveSession,
   type BrowserLiveStep,
+  type BrowserPersonTurn,
+  type BrowserSignInOffer,
 } from "./browser-area-live-api";
 import { runsAtText } from "../browser-call/browser-runs-at";
 import { browserErrorMessage } from "./browser-area-model";
@@ -67,6 +69,7 @@ function codeOf(error: unknown): string {
 function doneText(control: BrowserLiveControl, grantsLeft: number): string {
   if (control.action === "continue") return "The session can use the browser again.";
   if (control.action === "pause") return "The session is paused. Guard refuses its browser steps until you continue it.";
+  if (control.action === "give-back") return "The agent has its browser back.";
   const stopped = "all" in control ? "Every browser session is stopped." : "The session is stopped. It cannot use the browser again.";
   return grantsLeft === 0 ? stopped : `${stopped} Some of its grants could not be removed, but a stopped session cannot use them.`;
 }
@@ -229,6 +232,65 @@ function PauseCard(props: Controls & { live: BrowserLiveSession }) {
   );
 }
 
+const TURN_TASK: Record<string, string> = {
+  "second-factor": "Enter the sign-in code",
+  passkey: "Use your passkey",
+  "company-login": "Sign in with your company account",
+  captcha: "Answer the check that you are a person",
+};
+
+/** After the person signed in: agents stay signed in only on a yes. No answer keeps nothing. */
+function OfferCard(props: Controls & { live: BrowserLiveSession; offer: BrowserSignInOffer }) {
+  const { offer, busy } = props;
+  const { session } = props.live;
+  const site = <span className="break-all font-mono">{offer.site}</span>;
+  if (offer.state === "keeping") return <p className="mt-3 text-sm text-brand-dark/80">Keeping the sign-in for {site}…</p>;
+  if (offer.state === "failed") {
+    return <p className="mt-3 text-sm font-medium text-brand-attention-text">Guard could not keep the sign-in for {site}. The agent needs you again next time.</p>;
+  }
+  return (
+    <div className="mt-3 rounded-lg bg-slate-100 px-4 py-3" role="group" aria-label={`Stay signed in on ${offer.site}`}>
+      <p className="text-sm font-medium text-brand-dark">Stay signed in on {site}?</p>
+      <p className="mt-1 text-sm text-brand-dark/80">Your agents start signed in there next time. You can end it under Signed-in sites.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "keep", session })}>
+          Stay signed in here
+        </button>
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "no-keep", session })}>
+          Not now
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The person has the agent's browser. Only this button, the finished sign-in, the closed window or the time limit ends it. */
+function TurnCard(props: Controls & { live: BrowserLiveSession; turn: BrowserPersonTurn }) {
+  const { live, turn, busy } = props;
+  const { session } = live;
+  return (
+    <div className="mt-3 rounded-lg bg-brand-attention-bg px-4 py-3" role="group" aria-label={`Your turn in the browser of ${live.harness}`}>
+      <p className="text-sm font-medium text-brand-attention-text">It is your turn in the browser</p>
+      <p className="mt-1 text-sm text-brand-dark/80">
+        {(turn.reason === null ? undefined : TURN_TASK[turn.reason]) ?? "Do the step that needs you"}
+        {turn.site === null ? null : (
+          <>
+            {" "}
+            on <span className="break-all font-mono">{turn.site}</span>
+          </>
+        )}
+        . {live.harness} sees nothing until you are done.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button type="button" className={ACTION} disabled={busy} onClick={() => props.onControl({ action: "give-back", session })}>
+          <HiMiniPlay className="size-4" aria-hidden="true" />
+          Give the browser back
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function LiveSession(props: Controls & { live: BrowserLiveSession }) {
   const { live, busy } = props;
   const { session } = live;
@@ -255,6 +317,8 @@ function LiveSession(props: Controls & { live: BrowserLiveSession }) {
           </div>
         ) : null}
       </div>
+      {live.turn === null ? null : <TurnCard {...props} turn={live.turn} />}
+      {live.offer === null ? null : <OfferCard {...props} offer={live.offer} />}
       {live.state === "paused" ? <PauseCard {...props} /> : null}
       {live.state === "stopped" ? (
         <p className="mt-2 text-sm text-brand-dark/75">This session cannot use the browser again. A new agent session starts fresh.</p>
@@ -282,11 +346,14 @@ function LiveSession(props: Controls & { live: BrowserLiveSession }) {
   );
 }
 
-/** Says which sessions wait for the person. It stays mounted, so a reader hears a pause that arrives later. */
-function pausedText(sessions: BrowserLiveSession[]): string {
+/** Says which sessions wait for the person. It stays mounted, so a reader hears one that arrives later. */
+function waitingText(sessions: BrowserLiveSession[]): string {
   return sessions
-    .filter((live) => live.state === "paused")
-    .map((live) => `${live.harness} is paused in the browser.`)
+    .flatMap((live) => [
+      ...(live.turn === null ? [] : [`It is your turn in the browser of ${live.harness}.`]),
+      ...(live.offer?.state === "offered" ? [`Stay signed in on ${live.offer.site}?`] : []),
+      ...(live.state === "paused" ? [`${live.harness} is paused in the browser.`] : []),
+    ])
     .join(" ");
 }
 
@@ -309,7 +376,7 @@ export function LiveStripSection(props: { state: LiveStripState; busy: boolean; 
       count={stoppable.length}
     >
       <p role="status" className="sr-only">
-        {pausedText(listed)}
+        {waitingText(listed)}
       </p>
       {loadError === null ? null : (
         <p role="alert" className="mb-3 text-sm font-medium text-brand-attention-text">

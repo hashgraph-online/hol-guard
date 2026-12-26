@@ -41,10 +41,12 @@ pub(crate) mod grant_uses;
 pub(crate) mod history;
 pub(crate) mod hook;
 pub(crate) mod ledger;
+pub(crate) mod offer;
 pub(crate) mod queue;
 pub(crate) mod relay;
 pub(crate) mod routes;
 pub(crate) mod strip;
+pub(crate) mod turn;
 pub(crate) mod words;
 
 /// How long a session nobody used stays listed, so `stop --all` still reaches an idle relay.
@@ -136,6 +138,12 @@ pub(crate) fn prepare(connection: &Connection) -> rusqlite::Result<()> {
     }
     if !has_table(connection, "browser_route_answers")? {
         connection.execute_batch(routes::CREATE)?;
+    }
+    if !has_table(connection, "browser_person_turns")? {
+        connection.execute_batch(turn::CREATE)?;
+    }
+    if !has_table(connection, offer::TABLE)? {
+        connection.execute_batch(offer::CREATE)?;
     }
     // On its own, so a start that failed once is noted by the next caller.
     if !grant_uses::started(connection)? {

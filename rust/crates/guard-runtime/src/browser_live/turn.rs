@@ -1,0 +1,177 @@
+//! The person's turn in Guard's store: who has the browser now, and since when.
+//!
+//! The relay that started the browser writes a row when a turn begins. The dashboard and the
+//! command line only mark it as given back, and the relay, which looks at it every second, ends
+//! the turn. A row names a site, a fixed reason and times: never page text, an address, a code or
+//! a typed word. A relay that is gone leaves a row that runs out on its own.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+pub(super) const CREATE: &str = "create table if not exists browser_person_turns (
+    session_key text primary key,
+    harness text not null,
+    site text,
+    reason text not null,
+    state text not null,
+    started_unix integer not null,
+    expires_unix integer not null
+)";
+const TABLE: &str = "browser_person_turns";
+const PERSON: &str = "person";
+const GIVEN_BACK: &str = "given-back";
+
+/// Why the person is needed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Reason {
+    SecondFactor,
+    Passkey,
+    CompanyLogin,
+    Captcha,
+}
+
+impl Reason {
+    pub(crate) const EVERY: [Self; 4] = [
+        Self::SecondFactor,
+        Self::Passkey,
+        Self::CompanyLogin,
+        Self::Captcha,
+    ];
+
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::SecondFactor => "second-factor",
+            Self::Passkey => "passkey",
+            Self::CompanyLogin => "company-login",
+            Self::Captcha => "captcha",
+        }
+    }
+
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        Self::EVERY.into_iter().find(|reason| reason.name() == name)
+    }
+
+    /// What the person does, for a notice.
+    pub(crate) const fn task(self) -> &'static str {
+        match self {
+            Self::SecondFactor => "enter a sign-in code",
+            Self::Passkey => "use a passkey",
+            Self::CompanyLogin => "sign in with your company account",
+            Self::Captcha => "solve a captcha",
+        }
+    }
+}
+
+/// A turn that stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Held {
+    pub(crate) site: Option<String>,
+    pub(crate) reason: Reason,
+    pub(crate) started_unix: i64,
+    pub(crate) expires_unix: i64,
+}
+
+/// Notes that the browser of the session `key` is the person's.
+pub(crate) fn begin(
+    connection: &Connection,
+    (key, harness): (&str, &str),
+    held: &Held,
+) -> rusqlite::Result<()> {
+    connection.execute(
+        "insert or replace into browser_person_turns \
+         (session_key, harness, site, reason, state, started_unix, expires_unix) \
+         values (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            key,
+            harness,
+            held.site,
+            held.reason.name(),
+            PERSON,
+            held.started_unix,
+            held.expires_unix
+        ],
+    )?;
+    Ok(())
+}
+
+/// The turn one of `names` stands in at `now_unix`.
+pub(crate) fn standing(
+    connection: &Connection,
+    names: &BTreeSet<String>,
+    now_unix: i64,
+) -> rusqlite::Result<Option<Held>> {
+    if !super::has_table(connection, TABLE)? {
+        return Ok(None);
+    }
+    let mut statement = connection.prepare(
+        "select site, reason, started_unix, expires_unix from browser_person_turns \
+         where session_key = ?1 and state = ?2 and expires_unix > ?3",
+    )?;
+    for name in names {
+        let held = statement
+            .query_row(params![name, PERSON, now_unix], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                ))
+            })
+            .optional()?;
+        if let Some((site, reason, started_unix, expires_unix)) = held {
+            if let Some(reason) = Reason::parse(&reason) {
+                return Ok(Some(Held {
+                    site,
+                    reason,
+                    started_unix,
+                    expires_unix,
+                }));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// The person gives the browser of `names` back. Whether a turn stood.
+pub(crate) fn give_back(
+    connection: &Connection,
+    names: &BTreeSet<String>,
+    now_unix: i64,
+) -> rusqlite::Result<bool> {
+    let mut given = 0;
+    for name in names {
+        given += connection.execute(
+            "update browser_person_turns set state = ?1 \
+             where session_key = ?2 and state = ?3 and expires_unix > ?4",
+            params![GIVEN_BACK, name, PERSON, now_unix],
+        )?;
+    }
+    Ok(given > 0)
+}
+
+/// Removes the row of a turn that ended.
+pub(crate) fn over(connection: &Connection, key: &str) -> rusqlite::Result<()> {
+    connection.execute(
+        "delete from browser_person_turns where session_key = ?1",
+        params![key],
+    )?;
+    Ok(())
+}
+
+/// Whether the person gave the browser of `key` back, or its row is gone. A store that cannot be
+/// read says neither, so the turn goes on until its time is up.
+pub(crate) fn is_given_back(connection: &Connection, key: &str) -> rusqlite::Result<bool> {
+    let state: Option<String> = connection
+        .query_row(
+            "select state from browser_person_turns where session_key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(state.as_deref() != Some(PERSON))
+}
+
+#[cfg(test)]
+#[path = "turn_tests.rs"]
+mod tests;

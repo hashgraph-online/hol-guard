@@ -60,7 +60,7 @@ fn a_sign_in_click_is_left_to_the_relay_only_with_a_password_agents_may_sign_in_
     let step = || vec![routine.clone(), HIGH_STAKES_STEP_CATEGORY.to_owned()];
     assert!(sign_in_click(&click, &step()));
     // Without the step there is nothing to hand over, and any other risk keeps the hook's review.
-    assert!(!sign_in_click(&click, &[routine.clone()]));
+    assert!(!sign_in_click(&click, std::slice::from_ref(&routine)));
     let mut worse = step();
     worse.push("browser_shared_profile".to_owned());
     assert!(!sign_in_click(&click, &worse));

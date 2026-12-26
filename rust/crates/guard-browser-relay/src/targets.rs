@@ -104,6 +104,30 @@ impl Tracker {
         own.into_iter().chain(sessions).collect()
     }
 
+    /// The pages to put in front of the person for a step on `site`, an origin or a domain. The only
+    /// page there is when none shows that site, and none at all when Guard would have to guess.
+    pub(crate) fn pages_to_show(&self, site: Option<&str>) -> Vec<Option<String>> {
+        let mut pages = self.page_sessions();
+        let shows = |session: &Option<String>| {
+            let origin = self
+                .target(session.as_deref())
+                .and_then(|target| target.origin.as_deref());
+            origin.zip(site).is_some_and(|(origin, site)| {
+                let host = origin.split_once("://").map_or(origin, |(_, host)| host);
+                origin == site
+                    || host
+                        .strip_suffix(site)
+                        .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+            })
+        };
+        if pages.iter().any(shows) {
+            pages.retain(shows);
+        } else if pages.len() != 1 {
+            pages.clear();
+        }
+        pages
+    }
+
     /// The page `session_id` shows is the browser's own error page, and no navigation is under
     /// way that could replace it.
     pub fn error_page(&self, session_id: Option<&str>) -> bool {

@@ -95,8 +95,12 @@ const SECRET_FIELDS: [&str; 10] = [
 #[derive(Clone, Debug, PartialEq)]
 enum Throwaway {
     Clean,
-    /// Guard filled a saved password in on this site. Other sites are over.
+    /// Guard filled a saved password in on this site, or the person signed in on it. Other sites
+    /// are over.
     SignedIn(String),
+    /// The person had the browser and gave it back. The page it shows next is the one they signed
+    /// in on, if it is on the site named here.
+    Handed(Option<String>),
     Over,
 }
 
@@ -113,6 +117,10 @@ pub(super) struct FirstClick {
     shown_on: Option<String>,
     /// The agent typed on the open page.
     typed: bool,
+    /// How often the person had the browser before the last step.
+    turns: u32,
+    /// How many kept sign-ins Guard had put back before the last step.
+    restored: usize,
 }
 
 impl FirstClick {
@@ -127,12 +135,49 @@ impl FirstClick {
             controls: HashMap::new(),
             shown_on: None,
             typed: false,
+            turns: 0,
+            restored: 0,
         }
+    }
+
+    /// Whether the person had the browser since the last step. `turns` counts all of them.
+    pub(super) fn handed_over(&mut self, turns: u32) -> bool {
+        if self.turns == turns {
+            return false;
+        }
+        self.turns = turns;
+        self.state = match std::mem::replace(&mut self.state, Throwaway::Over) {
+            Throwaway::Clean => Throwaway::Handed(None),
+            Throwaway::SignedIn(site) => Throwaway::Handed(Some(site)),
+            state => state,
+        };
+        self.leave_page();
+        true
+    }
+
+    /// Guard put kept sign-ins back on `sites`, in this order. Whether one of them is new.
+    pub(super) fn restored(&mut self, sites: &[String]) -> bool {
+        let new = sites.get(self.restored..).unwrap_or_default();
+        for site in new {
+            self.state = match std::mem::replace(&mut self.state, Throwaway::Over) {
+                Throwaway::Clean => Throwaway::SignedIn(site.clone()),
+                Throwaway::SignedIn(held) if held == *site => Throwaway::SignedIn(held),
+                Throwaway::Handed(held) if held.as_ref().is_none_or(|held| held == site) => {
+                    Throwaway::Handed(Some(site.clone()))
+                }
+                _ => Throwaway::Over,
+            };
+        }
+        if self.state == Throwaway::Over {
+            self.controls.clear();
+        }
+        self.restored = sites.len();
+        !new.is_empty()
     }
 
     /// Whether nothing of the person's is in the browser, a saved password aside.
     pub(super) fn throwaway(&self) -> bool {
-        self.state != Throwaway::Over
+        matches!(self.state, Throwaway::Clean | Throwaway::SignedIn(_))
     }
 
     /// The site Guard filled a saved password in on.
@@ -215,6 +260,8 @@ impl FirstClick {
         };
         match intent {
             BrowserIntentV1::Inspect => {}
+            // The page the person left is not read yet, and this step may lead to another one.
+            _ if matches!(self.state, Throwaway::Handed(_)) => self.end(),
             BrowserIntentV1::Navigation => {
                 self.leave_page();
                 // A link with a random part may sign the browser in.
@@ -305,6 +352,14 @@ impl FirstClick {
         }
         if !SNAPSHOTS.contains(&tool) {
             return;
+        }
+        if let Throwaway::Handed(before) = &self.state {
+            self.state = match page.and_then(site_of) {
+                Some(site) if before.as_ref().is_none_or(|before| *before == site) => {
+                    Throwaway::SignedIn(site)
+                }
+                _ => Throwaway::Over,
+            };
         }
         self.controls = if cut || !self.throwaway() {
             HashMap::new()

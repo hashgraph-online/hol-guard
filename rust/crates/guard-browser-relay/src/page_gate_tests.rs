@@ -70,7 +70,11 @@ fn paused(target: &str, frame: &str, request: Value) -> Value {
 }
 
 /// Forwards loads of [`READ_SITE`] and keeps every load it was asked about.
-struct OneSite(Arc<Mutex<Vec<PageLoad>>>);
+struct OneSite {
+    asked: Arc<Mutex<Vec<PageLoad>>>,
+    /// The sign-in kept for any site.
+    cookies: Vec<Value>,
+}
 
 impl RelayDecider for OneSite {
     fn decide(&mut self, _: &CommandFacts) -> RelayDecision {
@@ -78,7 +82,7 @@ impl RelayDecider for OneSite {
     }
 
     fn page_load(&mut self, load: &PageLoad) -> RelayDecision {
-        self.0.lock().unwrap().push(load.clone());
+        self.asked.lock().unwrap().push(load.clone());
         if load.url == READ_SITE {
             RelayDecision::Forward
         } else {
@@ -86,6 +90,10 @@ impl RelayDecider for OneSite {
                 reason: "ask first".to_owned(),
             }
         }
+    }
+
+    fn sign_in_for(&mut self, _: &PageLoad) -> Vec<Value> {
+        self.cookies.clone()
     }
 }
 
@@ -97,11 +105,12 @@ struct Running {
 
 /// A gate attaching on its own thread. The thread answers whether it attached.
 fn attaching() -> Running {
-    attaching_with(None)
+    attaching_with(None, Vec::new())
 }
 
-/// [`attaching`], first sending downloads to the holding folder `downloads` names.
-fn attaching_with(downloads: Option<Value>) -> Running {
+/// [`attaching`], first sending downloads to the holding folder `downloads` names. `cookies` are the
+/// kept sign-in.
+fn attaching_with(downloads: Option<Value>, cookies: Vec<Value>) -> Running {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let ours = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let (theirs, _) = listener.accept().unwrap();
@@ -111,7 +120,10 @@ fn attaching_with(downloads: Option<Value>) -> Running {
             .unwrap();
     }
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let mut decider = OneSite(asked.clone());
+    let mut decider = OneSite {
+        asked: asked.clone(),
+        cookies,
+    };
     let gate = std::thread::spawn(move || {
         let Some(gate) = PageGate::attach(ours, Vec::new(), downloads) else {
             return false;
@@ -132,7 +144,10 @@ fn attaching_with(downloads: Option<Value>) -> Running {
 
 /// A gate that covers one open tab, `T1`.
 fn attached() -> Running {
-    let mut running = attaching();
+    covering(attaching())
+}
+
+fn covering(mut running: Running) -> Running {
     let chrome = &mut running.chrome;
     let listing = chrome.expect("Target.setAutoAttach");
     chrome.tab("T1", false);
@@ -209,6 +224,52 @@ fn a_top_level_load_is_continued_or_failed_and_a_frame_is_left_alone() {
         .map(|load| load.url.clone())
         .collect();
     assert_eq!(asked, [READ_SITE, OTHER_SITE]);
+}
+
+#[test]
+fn a_kept_sign_in_is_put_back_before_its_page_loads_and_for_no_other_load() {
+    let kept = ["a", "b"].map(|name| json!({"name": name, "domain": "docs.example.com"}));
+    let mut running = covering(attaching_with(None, kept.to_vec()));
+    let chrome = &mut running.chrome;
+    chrome.load("T1", "T1", OTHER_SITE);
+    chrome.expect("Fetch.failRequest");
+    chrome.load("T1", "F9", READ_SITE);
+    chrome.expect("Fetch.continueRequest");
+    chrome.load("T1", "T1", READ_SITE);
+    for cookie in &kept {
+        let set = chrome.expect("Network.setCookie");
+        assert_eq!(set["sessionId"], "S-T1");
+        assert_eq!(&set["params"], cookie);
+        chrome.accept(&set);
+    }
+    chrome.expect("Fetch.continueRequest");
+    // The page still loads when the browser takes no cookie.
+    chrome.load("T1", "T1", READ_SITE);
+    for _ in &kept {
+        let set = chrome.expect("Network.setCookie");
+        chrome.refuse(&set);
+    }
+    chrome.expect("Fetch.continueRequest");
+}
+
+#[test]
+fn a_load_says_which_private_context_its_tab_is_in() {
+    let mut running = attached();
+    let chrome = &mut running.chrome;
+    chrome.say(json!({"method": "Target.attachedToTarget", "params": {
+        "sessionId": "S-T2", "waitingForDebugger": false,
+        "targetInfo": {"targetId": "T2", "type": "page", "url": "about:blank",
+            "browserContextId": "C2"},
+    }}));
+    let pause = chrome.expect("Fetch.enable");
+    chrome.accept(&pause);
+    for target in ["T1", "T2"] {
+        chrome.load(target, target, READ_SITE);
+        chrome.expect("Fetch.continueRequest");
+    }
+    let asked = running.asked.lock().unwrap();
+    let contexts: Vec<&str> = asked.iter().map(|load| load.context.as_str()).collect();
+    assert_eq!(contexts, ["", "C2"]);
 }
 
 #[test]
@@ -293,7 +354,10 @@ fn a_load_that_starts_while_it_attaches_is_failed() {
 
 #[test]
 fn a_driver_may_open_only_a_blank_tab() {
-    let mut gated = Gated(Box::new(OneSite(Arc::default())));
+    let mut gated = Gated(Box::new(OneSite {
+        asked: Arc::default(),
+        cookies: Vec::new(),
+    }));
     let facts = |method: &str, url: Option<&str>| CommandFacts {
         method: method.to_owned(),
         site: None,
@@ -356,6 +420,7 @@ fn a_load_reads_as_the_navigation_that_asks_for_it() {
         method: method.to_owned(),
         source: None,
         redirected: false,
+        context: String::new(),
     };
     let get = load("GET").facts();
     assert_eq!(get.method, "Page.navigate");
@@ -372,7 +437,7 @@ fn a_load_reads_as_the_navigation_that_asks_for_it() {
 fn downloads_go_to_the_holding_folder_before_the_gate_attaches() {
     let behavior =
         json!({"behavior": "allowAndName", "downloadPath": "/held", "eventsEnabled": true});
-    let mut running = attaching_with(Some(behavior.clone()));
+    let mut running = attaching_with(Some(behavior.clone()), Vec::new());
     let chrome = &mut running.chrome;
     let holding = chrome.expect("Browser.setDownloadBehavior");
     assert_eq!(holding["params"], behavior);
@@ -382,7 +447,7 @@ fn downloads_go_to_the_holding_folder_before_the_gate_attaches() {
     chrome.stream.shutdown(Shutdown::Both).unwrap();
     assert!(running.gate.join().unwrap());
 
-    let mut running = attaching_with(Some(behavior));
+    let mut running = attaching_with(Some(behavior), Vec::new());
     let chrome = &mut running.chrome;
     let holding = chrome.expect("Browser.setDownloadBehavior");
     let listing = chrome.expect("Target.setAutoAttach");

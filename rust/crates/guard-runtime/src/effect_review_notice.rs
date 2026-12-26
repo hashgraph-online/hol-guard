@@ -69,7 +69,7 @@ pub(crate) fn held(guard_home: &Path, effect: &HeldEffect) {
         });
 }
 
-fn disabled_by_environment() -> bool {
+pub(crate) fn disabled_by_environment() -> bool {
     std::env::var(ENVIRONMENT).is_ok_and(|value| {
         matches!(
             value.trim().to_lowercase().as_str(),

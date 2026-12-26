@@ -14,6 +14,7 @@
 //! | `/v1/browser/holds...`                 |        | see `browser_holds_routes.rs`       |
 //! | `/v1/browser/live...`                  |        | see `browser_live_routes.rs`        |
 //! | `/v1/browser/{history,forget-device}`  |        | see `browser_memory_routes.rs`      |
+//! | `/v1/browser/signed-in...`             |        | see `browser_signed_in_routes.rs`   |
 //! | `/v1/browser/drivers/unlisted`         | GET    | see `browser_unlisted_tools.rs`     |
 //!
 //! The daemon edge authenticates the caller (`daemon_edge_browser.rs`) and

@@ -28,7 +28,6 @@ use guard_browser_relay::command::{CommandFacts, RelayDecider, RelayDecision};
 use guard_browser_relay::downloads::Download;
 use guard_browser_relay::page_gate::PageLoad;
 use guard_browser_relay::targets::origin;
-use guard_command::browser_download_ledger::DownloadRecord;
 use guard_command::browser_guard_origin::is_guard_origin;
 use guard_command::browser_leak_address::is_local;
 use guard_command::browser_relay_action::{
@@ -43,6 +42,8 @@ use crate::browser_fill_relay::shared as fills;
 use crate::browser_live::relay::SessionHold;
 use crate::browser_read_sites::same_site;
 use crate::browser_relay_call_cover::{self as call_cover, CallAnswer, CallLedger, Coverage};
+use crate::browser_turn::desk;
+use crate::browser_turn_loads;
 use crate::mcp_relay_authority::{RelayAuthority, ToolCallVerdict};
 use crate::mcp_relay_catalog::RelayCatalog;
 
@@ -87,6 +88,8 @@ pub(crate) struct AuthorityDecider<A> {
     /// The stop or pause of this process's browser session. It holds every command, those an
     /// allowed call covers included (BPN-T069).
     session: Option<SessionHold>,
+    /// Whether the person has the browser now (`browser_turn.rs`).
+    persons_turn: fn() -> bool,
 }
 
 impl<A: RelayAuthority> AuthorityDecider<A> {
@@ -107,6 +110,7 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
             pages: None,
             download_ledger: None,
             session: None,
+            persons_turn: || crate::browser_turn::desk().is_on(),
         }
     }
 
@@ -368,11 +372,20 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
         decision
     }
 
+    fn sign_in_for(&mut self, load: &PageLoad) -> Vec<Value> {
+        // Only a browser that Guard started has a ledger.
+        let home = self.download_ledger.as_deref();
+        home.map_or_else(Vec::new, |home| desk().sign_in_for(home, load))
+    }
+
     /// BPN-T062: a held download is asked about as the download command on its source site, so
     /// Always allow covers that kind of file from that site and no temporary grant covers any.
     fn download(&mut self, download: &Download) -> RelayDecision {
         if download.mismatch {
             return hold(MISMATCH);
+        }
+        if (self.persons_turn)() {
+            return hold(browser_turn_loads::NO_FILES);
         }
         let facts = crate::browser_relay_download::download_facts(download);
         if let Some(refused) = self.refused(&facts) {
@@ -396,21 +409,7 @@ impl<A: RelayAuthority> RelayDecider for AuthorityDecider<A> {
     }
 
     fn downloaded(&mut self, download: &Download, path: &Path) {
-        crate::browser_relay_download::saved(path);
-        let Some(guard_home) = self.download_ledger.as_deref() else {
-            return;
-        };
-        let record = DownloadRecord {
-            path: path.to_path_buf(),
-            name: download.name.clone(),
-            site: download.site.clone(),
-            kind: download.kind.label().to_owned(),
-            size: download.size,
-            by_name: false,
-        };
-        // The ledger only adds a line to a later shell card; a write that fails leaves the
-        // download as it is.
-        let _ = guard_command::browser_download_ledger::record(guard_home, &record);
+        crate::browser_relay_download::saved(self.download_ledger.as_deref(), download, path);
     }
 }
 
@@ -418,6 +417,13 @@ impl<A: RelayAuthority> AuthorityDecider<A> {
     fn decide_load(&mut self, load: &PageLoad, facts: &CommandFacts) -> RelayDecision {
         if let Some(refused) = self.refused(facts) {
             return refused;
+        }
+        if (self.persons_turn)() {
+            return if browser_turn_loads::may_load(&mut self.authority, load) {
+                RelayDecision::Forward
+            } else {
+                hold(LEAVES)
+            };
         }
         // The relay alone knows the value of a secret it typed. The question names the secret.
         let secret = fills().carried(&load.url, |site| same_site(site, &load.url));

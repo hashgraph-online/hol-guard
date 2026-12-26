@@ -52,6 +52,22 @@ function strip(state: Partial<LiveStripState>, busy = false): string {
   return renderToStaticMarkup(createElement(LiveStripSection, { state: full, busy, onChange: () => undefined }));
 }
 
+// A person's turn is shown with its step and site, announced, and can be given back. Unknown reasons still show.
+const turns = normalizeLiveSessions({
+  sessions: [
+    { session: "six", harness: "codex", state: "running", turn: { reason: "second-factor", site: "shop.example.test", expires_unix: 1, code: "123456" } },
+    { session: "seven", harness: "cursor", state: "running", turn: { reason: "later-reason", site: null } },
+  ],
+});
+assert.deepEqual(turns.map((live) => live.turn), [{ reason: "second-factor", site: "shop.example.test" }, { reason: null, site: null }]);
+assert.equal(sessions[0].turn, null);
+const turn = strip({ sessions: [turns[0]] });
+assert.match(turn, /Enter the sign-in code[\s\S]*shop\.example\.test[\s\S]*codex sees nothing until you are done\./);
+assert.match(turn, /It is your turn in the browser of codex\./);
+assert.match(turn, /Give the browser back/);
+assert.match(strip({ sessions: [turns[1]] }), /Do the step that needs you\. cursor sees nothing/);
+assert.doesNotMatch(strip({ sessions: [sessions[0]] }), /Give the browser back/);
+
 assert.match(strip({ sessions: [sessions[2]] }), /This browser runs at Browserbase, not on this computer\./);
 
 // A running session shows its browser, both lists, its steps and asks, and can be paused or stopped.
@@ -94,5 +110,24 @@ assert.match(strip({}), /No agent used a browser in the last hour/);
 const failed = strip({ sessions: [sessions[0]], loadError: "browser_store_unavailable" });
 assert.match(failed, /could not refresh live activity/);
 assert.match(failed, /aria-label="Stop claude-code"/);
+
+
+// After a sign-in Guard asks whether agents stay signed in there. A row without a known state shows nothing.
+const offers = normalizeLiveSessions({
+  sessions: ["offered", "keeping", "failed", "later-state"].map((state) => ({
+    session: state,
+    harness: "codex",
+    state: "running",
+    offer: { site: "example-shop.com", state, cookies: "planted-value" },
+  })),
+});
+assert.deepEqual(offers[0].offer, { site: "example-shop.com", state: "offered" });
+assert.equal(offers[3].offer, null);
+const offer = strip({ sessions: [offers[0]] });
+assert.match(offer, /Stay signed in here/);
+assert.match(offer, /Not now/);
+assert.match(offer, /Stay signed in on example-shop\.com\?/);
+assert.match(strip({ sessions: [offers[1]] }), /Keeping the sign-in/);
+assert.match(strip({ sessions: [offers[2]] }), /could not keep the sign-in/);
 
 console.log("browser-area-live-strip tests passed");

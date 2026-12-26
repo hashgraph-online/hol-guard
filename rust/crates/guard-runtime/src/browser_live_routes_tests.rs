@@ -234,3 +234,48 @@ fn a_store_without_the_tables_lists_no_session() {
     let answer = done(send(&store, "GET", LIVE, Value::Null));
     assert_eq!(answer.body, json!({"sessions": []}));
 }
+
+#[test]
+fn a_turn_is_listed_and_only_its_own_session_gives_the_browser_back() {
+    let store = store();
+    let held = turn::Held {
+        site: Some("a.example.com".to_owned()),
+        reason: turn::Reason::SecondFactor,
+        started_unix: NOW,
+        expires_unix: NOW + 600,
+    };
+    turn::begin(&store, ("s", "codex"), &held).expect("turn");
+    let listed = done(send(&store, "GET", LIVE, Value::Null));
+    for row in listed.body["sessions"].as_array().expect("sessions") {
+        let turn = match row["session"].as_str() {
+            Some("s") => json!({
+                "reason": "second-factor", "site": "a.example.com", "expires_unix": NOW + 600,
+            }),
+            _ => Value::Null,
+        };
+        assert_eq!(row["turn"], turn);
+    }
+    let back = |session: &str| {
+        let answer = done(control(
+            &store,
+            json!({"action": "give-back", "session": session}),
+        ));
+        (answer.status, answer.body["error"].clone())
+    };
+    assert_eq!(back("t"), (409, json!(NO_TURN)));
+    assert_eq!(back("other"), (404, json!(SESSION_NOT_FOUND)));
+    let all = done(control(&store, json!({"action": "give-back", "all": true})));
+    assert_eq!(all.status, 400);
+    assert_eq!(back("s"), (200, Value::Null));
+    assert_eq!(back("s"), (409, json!(NO_TURN)));
+    // Nobody was asked to keep a sign-in, so there is nothing to say yes to.
+    for action in ["keep", "no-keep"] {
+        let answer = done(control(&store, json!({"action": action, "session": "s"})));
+        assert_eq!(
+            (answer.status, &answer.body["error"]),
+            (409, &json!(NO_OFFER))
+        );
+    }
+    // The session runs on as it was.
+    assert_eq!(states(&store), pairs([("s", "running"), ("t", "running")]));
+}

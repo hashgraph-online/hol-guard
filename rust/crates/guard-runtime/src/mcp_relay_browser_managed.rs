@@ -208,6 +208,8 @@ pub(crate) fn manage(
             closer = Some(relay.closer());
             serve_relay(relay, &options, coverage, Some(server), inherited, cwd)
         });
+        crate::browser_turn::desk()
+            .note_window(crate::mcp_relay_started_browser::has_display(&environment));
         return Ok(Managed {
             coverage: if started { coverage } else { Coverage::None },
             browser: browser.filter(|_| started),
@@ -343,7 +345,9 @@ fn serve_relay(
     ));
     // Only a browser Guard started types saved secrets: another one's owner could read them.
     let relay = match coverage {
-        Coverage::Started(_) => relay.filling(crate::browser_fill_relay::shared().clone()),
+        Coverage::Started(_) => relay
+            .filling(crate::browser_fill_relay::shared().clone())
+            .taking_turns(crate::browser_turn::relay().clone()),
         Coverage::None | Coverage::Named => relay,
     };
     let endpoint = relay.endpoint();

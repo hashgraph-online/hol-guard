@@ -24,7 +24,7 @@ const LARGEST_ID: u64 = i32::MAX as u64;
 #[derive(Default)]
 pub(crate) struct Asker {
     asked: AtomicU64,
-    waiting: Mutex<HashMap<u64, SyncSender<Option<String>>>>,
+    waiting: Mutex<HashMap<u64, SyncSender<Option<Value>>>>,
 }
 
 impl Asker {
@@ -37,10 +37,23 @@ impl Asker {
         expression: &str,
         taken: &dyn Fn(u64) -> bool,
     ) -> Option<String> {
-        let (answer, answered) = sync_channel(1);
         let params = json!({"expression": expression, "returnByValue": true, "silent": true});
+        let result = self.command(browser, session, "Runtime.evaluate", params, taken)?;
+        result["result"]["value"].as_str().map(str::to_owned)
+    }
+
+    /// Sends a command of Guard's own and waits for its result.
+    pub(crate) fn command(
+        &self,
+        browser: &Writer,
+        session: Option<&str>,
+        method: &str,
+        params: Value,
+        taken: &dyn Fn(u64) -> bool,
+    ) -> Option<Value> {
+        let (answer, answered) = sync_channel(1);
         // A late answer is still Guard's own, so its id stays known and never reaches the driver.
-        self.send(browser, session, "Runtime.evaluate", params, taken, answer)
+        self.send(browser, session, method, params, taken, answer)
             .ok()
             .and_then(|()| answered.recv_timeout(ANSWER_WITHIN).ok())
             .flatten()
@@ -65,7 +78,7 @@ impl Asker {
         method: &str,
         params: Value,
         taken: &dyn Fn(u64) -> bool,
-        answer: SyncSender<Option<String>>,
+        answer: SyncSender<Option<Value>>,
     ) -> io::Result<()> {
         let id = loop {
             let id = LARGEST_ID - self.asked.fetch_add(1, Ordering::SeqCst) % (LARGEST_ID / 2);
@@ -94,18 +107,14 @@ impl Asker {
         let Some(waiting) = self.lock().remove(&id) else {
             return false;
         };
-        let text = serde_json::from_str::<Value>(message)
+        let result = serde_json::from_str::<Value>(message)
             .ok()
-            .and_then(|answer| {
-                answer["result"]["result"]["value"]
-                    .as_str()
-                    .map(str::to_owned)
-            });
-        let _ = waiting.try_send(text);
+            .and_then(|mut answer| answer.get_mut("result").map(Value::take));
+        let _ = waiting.try_send(result);
         true
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<u64, SyncSender<Option<String>>>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<u64, SyncSender<Option<Value>>>> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }

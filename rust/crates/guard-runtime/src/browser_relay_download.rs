@@ -13,6 +13,7 @@ use std::sync::Mutex;
 
 use guard_browser_relay::command::{params_digest, CommandFacts};
 use guard_browser_relay::downloads::{Download, DOWNLOAD_BEHAVIOR};
+use guard_command::browser_download_ledger::DownloadRecord;
 use serde_json::{Map, Value};
 
 use crate::browser_relay_call_cover::{lock, CallLedger};
@@ -33,8 +34,8 @@ pub(crate) fn holding(folder: &Path) {
 }
 
 /// Counts an allowed download at `path`. One still in a holding folder goes with the browser's
-/// profile, so it is not counted as kept.
-pub(crate) fn saved(path: &Path) {
+/// profile, so it is not counted as kept. The ledger of `guard_home` gets a line about the file.
+pub(crate) fn saved(guard_home: Option<&Path>, download: &Download, path: &Path) {
     count_in(
         &mut SAVED
             .lock()
@@ -44,6 +45,20 @@ pub(crate) fn saved(path: &Path) {
             .unwrap_or_else(|poisoned| poisoned.into_inner()),
         path,
     );
+    let Some(guard_home) = guard_home else {
+        return;
+    };
+    let record = DownloadRecord {
+        path: path.to_path_buf(),
+        name: download.name.clone(),
+        site: download.site.clone(),
+        kind: download.kind.label().to_owned(),
+        size: download.size,
+        by_name: false,
+    };
+    // The ledger only adds a line to a later shell card; a write that fails leaves the download
+    // as it is.
+    let _ = guard_command::browser_download_ledger::record(guard_home, &record);
 }
 
 fn count_in(folders: &mut BTreeMap<PathBuf, usize>, holding: &BTreeSet<PathBuf>, path: &Path) {

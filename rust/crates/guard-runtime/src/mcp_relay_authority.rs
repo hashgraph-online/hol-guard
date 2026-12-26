@@ -136,6 +136,20 @@ pub(crate) trait RelayAuthority {
     /// response; the authority owns delivery, never blocks on it, and keeps
     /// a report the resident did not record due for a later `settle`.
     fn catalog_complete(&mut self, _tools: &[Value]) {}
+
+    /// Adds the tools Guard itself answers to the listing the host gets. The catalog has the
+    /// server's own listing already.
+    fn offer_own_tools(&self, _listing: &mut Value) {}
+
+    /// The answer to a call that never reaches the server: one of Guard's own tools, or any call
+    /// while the person has the browser.
+    fn answer_itself(
+        &mut self,
+        _id: Option<&Value>,
+        _params: &Map<String, Value>,
+    ) -> Option<Value> {
+        None
+    }
 }
 
 /// Fail-closed authority that decides nothing.

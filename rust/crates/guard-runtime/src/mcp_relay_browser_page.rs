@@ -103,6 +103,11 @@ impl BrowserPage {
         }
     }
 
+    /// The person had the browser, so no page is known until the driver names one again.
+    pub(crate) fn moved_by_the_person(&mut self) {
+        (self.url, self.confirmed) = (None, false);
+    }
+
     /// The page the next decide carries, if known. Spends the confirmation (`take_confirmed`).
     pub(crate) fn for_decide(&mut self) -> Option<SentPage<'_>> {
         let confirmed = self.take_confirmed();

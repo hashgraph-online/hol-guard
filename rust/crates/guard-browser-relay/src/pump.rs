@@ -138,6 +138,43 @@ impl Link {
             .collect()
     }
 
+    /// The cookies each open page's browser context holds. The driver does not hear of it.
+    pub(crate) fn cookies(&self) -> Vec<serde_json::Value> {
+        let sessions = lock(&self.tracker).page_sessions();
+        let answers = sessions.iter().filter_map(|session| {
+            let taken = |id| lock(&self.pending).contains_key(&id);
+            self.asker.command(
+                &self.to_browser,
+                session.as_deref(),
+                "Network.getAllCookies",
+                serde_json::json!({}),
+                &taken,
+            )
+        });
+        answers
+            .filter_map(|mut answer| match answer["cookies"].take() {
+                serde_json::Value::Array(cookies) => Some(cookies),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Raises the window with the page on `site`. A page that cannot be raised stays where it is.
+    pub(crate) fn show(&self, site: Option<&str>) {
+        let pages = lock(&self.tracker).pages_to_show(site);
+        for session in pages {
+            let taken = |id| lock(&self.pending).contains_key(&id);
+            let _ = self.asker.tell(
+                &self.to_browser,
+                session.as_deref(),
+                "Page.bringToFront",
+                serde_json::json!({}),
+                &taken,
+            );
+        }
+    }
+
     fn ask(&self, session: Option<&str>, expression: &str) -> Option<String> {
         let taken = |id| lock(&self.pending).contains_key(&id);
         self.asker
