@@ -247,15 +247,20 @@ fn a_path_through_a_link_asks() {
         }
     }
     asks(root, &format!("cd ./pages && {word}"));
-    for spelled in [
-        "docs/page.txt".to_owned(),
-        "./docs/./page.txt".to_owned(),
-        absolute("docs/page.txt"),
-    ] {
-        runs_contained(
-            root,
-            &fed(&format!("print('secret', open('{spelled}').read())")),
-        );
+    let opens = |spelled: &str| fed(&format!("print('secret', open('{spelled}').read())"));
+    for spelled in ["docs/page.txt", "./docs/./page.txt"] {
+        runs_contained(root, &opens(spelled));
+    }
+    // A fed program may name an absolute path only in the shared temporary
+    // folder (`host_reach_paths`), which a Mac user's own one is not.
+    let spelled = absolute("docs/page.txt");
+    if ["/tmp/", "/private/tmp/"]
+        .iter()
+        .any(|shared| spelled.starts_with(shared))
+    {
+        runs_contained(root, &opens(&spelled));
+    } else {
+        asks(root, &opens(&spelled));
     }
 }
 
