@@ -80,6 +80,38 @@ fn a_driver_that_numbers_its_tabs_takes_the_same_ordinary_steps() {
 }
 
 #[test]
+fn a_snapshot_that_names_its_page_only_in_its_first_line_shows_controls() {
+    let first_step = |opening: &str| {
+        let mut relay = FirstClick::of_launch(true);
+        relay.answered("navigate_page", Some(SHOP), "", false);
+        let text = format!(
+            "## Latest page snapshot\n{opening}\n  uid=1_1 link \"Blue mug\" url=\"{SHOP}/1\"\n"
+        );
+        relay.answered("take_snapshot", None, &text, false);
+        let step = call("click", json!({"uid": "1_1", "pageId": 1}));
+        let params = step["params"].as_object().unwrap().clone();
+        let asks_the_browser = relay.is_ordinary(&params, relay.shown_on.as_deref());
+        let on = |page| relay.is_ordinary(&params, Some(page)).is_some();
+        (
+            asks_the_browser.is_some(),
+            on(SHOP),
+            on("https://other.example.test/"),
+        )
+    };
+    let named = format!("uid=1_0 RootWebArea \"Shop\" url=\"{SHOP}\"");
+    assert_eq!(first_step(&named), (true, true, false));
+    for doubtful in [
+        format!("uid=1_0 RootWebArea \"x\" url=\"{SHOP}\" url=\"https://other.example.test/\""),
+        format!("uid=1_0 RootWebArea \"x\" url=\"{SHOP}\" focused"),
+        format!("uid=1_0 heading \"x\" url=\"{SHOP}\""),
+        format!("RootWebArea \"Shop\" url=\"{SHOP}\""),
+        "uid=1_0 RootWebArea \"Shop\"".to_owned(),
+    ] {
+        assert_eq!(first_step(&doubtful), (false, false, false), "{doubtful}");
+    }
+}
+
+#[test]
 fn a_strict_an_unnamed_or_a_doubtful_control_asks() {
     let relay = shown();
     // A strict step, a button that sends, a reference the page wrote twice, a nameless one and

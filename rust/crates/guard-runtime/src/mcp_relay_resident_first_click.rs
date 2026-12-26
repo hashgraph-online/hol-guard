@@ -316,6 +316,8 @@ impl FirstClick {
 
     /// The browser answered `tool` with `text` while `page` was open.
     pub(super) fn answered(&mut self, tool: &str, page: Option<&str>, text: &str, cut: bool) {
+        // The DevTools driver names a snapshot's page in the snapshot itself, not in a page list.
+        let page = page.or_else(|| SNAPSHOTS.contains(&tool).then(|| devtools_page(text))?);
         // Playwright names no page after typing. What the page showed then still counts, but
         // only for a step on that same page once the browser has confirmed it.
         let only_typed = page.is_none() && TYPES.contains(&tool);
@@ -381,6 +383,21 @@ fn playwright_line(line: &str) -> Option<(&str, Control)> {
 fn devtools_line(line: &str) -> Option<(&str, Control)> {
     let (reference, item) = line.trim_start().strip_prefix("uid=")?.split_once(' ')?;
     Some((reference, role_and_name(item)?.0))
+}
+
+/// The address in the line a DevTools snapshot opens with, which the driver writes:
+/// `uid=1_0 RootWebArea "Shop" url="https://shop.example/"`. A title that could pass for the
+/// address names no page. The address only counts once the browser itself confirms the same one.
+fn devtools_page(text: &str) -> Option<&str> {
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let line = lines.find(|line| !line.starts_with("## "))?;
+    let (_, item) = line.strip_prefix("uid=")?.split_once(' ')?;
+    let mut parts = item.strip_prefix("RootWebArea ")?.split("url=\"");
+    let (_, address, None) = (parts.next()?, parts.next()?, parts.next()) else {
+        return None;
+    };
+    let address = address.strip_suffix('"')?;
+    (!address.contains(['"', ' '])).then_some(address)
 }
 
 fn role_and_name(item: &str) -> Option<(Control, &str)> {
