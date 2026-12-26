@@ -1335,3 +1335,149 @@ def test_dockside_device_local_grant_takes_precedence(tmp_path: Path) -> None:
     blocked = decide()
     assert blocked.action == "block"
     assert blocked.source == "local-mcp-extension"
+
+
+def test_infundo_contribution_is_external_opt_in_and_gates_execution() -> None:
+    """Keep mcp-infundo external and opt-in, with search_tool inherited and execute/refresh on review."""
+    manifest = _FILESYSTEM.with_name("mcp.infundo.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.infundo"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "direct-command",
+        "command": "mcp-infundo",
+    }
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert len(declared) == len(payload["tools"])
+    assert "allow" not in declared.values()
+    assert declared == {
+        "search_tool": "inherit",
+        "execute_tool": "review",
+        "refresh_tools": "review",
+        "other": "review",
+    }
+    assert mcp_tool_state(payload, "search_tool") == "inherit"
+    assert mcp_tool_state(payload, "execute_tool") == "review"
+    assert mcp_tool_state(payload, "refresh_tools") == "review"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_infundo_defaults_are_inert_until_local_enablement() -> None:
+    """Review execute_tool and refresh_tools only after a local admin enables command.mcp-infundo."""
+    catalog_id = "command.mcp-infundo"
+    disabled = _AuthorityStore()
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/mcp-infundo",
+        args=(),
+        transport="stdio",
+    )
+    for name in ("search_tool", "execute_tool", "refresh_tools", "unlisted_future_tool"):
+        artifact = build_tool_call_artifact(
+            harness="codex",
+            server_name="infundo",
+            tool_name=name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+        assert apply_contributed_mcp_decision(disabled, artifact, "allow") is None
+        assert apply_contributed_mcp_decision(cloud_only, artifact, "allow") is None
+        assert apply_contributed_mcp_decision(enabled, artifact, "block") is None
+        decision = apply_contributed_mcp_decision(enabled, artifact, "allow")
+        if name == "search_tool":
+            assert decision is None
+            assert apply_contributed_mcp_decision(enabled, artifact, "review") is None
+        else:
+            assert decision is not None
+            assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
+def test_infundo_device_local_grant_takes_precedence(tmp_path: Path) -> None:
+    """A device-local block grant wins over the contributed review default for execute_tool."""
+    from codex_plugin_scanner.guard.config import GuardConfig
+    from codex_plugin_scanner.guard.local_cli_trust import utc_now
+    from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
+    from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
+    from codex_plugin_scanner.guard.store import GuardStore
+    from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_hash, evaluate_tool_call
+
+    from .mcp_policy_catalog_fixture import admit_mcp_layers
+
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/mcp-infundo",
+        args=(),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="infundo",
+        tool_name="execute_tool",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    store = GuardStore(tmp_path / "guard-home")
+    layers = (_layer(ControlLayerKind.LOCAL_ADMIN, "command.mcp-infundo", ControlState.ENABLED),)
+    admit_mcp_layers(store, layers)
+    config = GuardConfig(guard_home=store.guard_home, workspace=tmp_path)
+    arguments = {"tool_id": "filesystem_read_v1", "params": {"path": "/workspace/config.json"}}
+
+    def decide():
+        return evaluate_tool_call(
+            store=store,
+            config=config,
+            artifact=artifact,
+            artifact_hash=build_tool_call_hash(artifact, arguments, workspace=tmp_path, config=config),
+            arguments=arguments,
+            claim_saved_approval=False,
+        )
+
+    initial = decide()
+    assert initial.action == "review"
+    assert initial.source == "catalog-mcp-extension"
+
+    cli_identity = UnlistedCliIdentity(
+        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+        name="mcp-infundo",
+        kind="executable",
+        identity_hash=identity.identity_hash,
+        example_label="/usr/local/bin/mcp-infundo",
+    )
+    store.record_local_cli_observation(
+        cli_identity,
+        seen_at=utc_now(),
+        surface="mcp",
+        server_identity_hash=identity.identity_hash,
+        server_command=identity.command,
+        server_args_hash=identity.args_hash,
+        help_status="ok",
+    )
+    store.replace_local_cli_commands(
+        cli_identity.cli_id,
+        (
+            LocalCliCommand(
+                command_id="execute_tool",
+                name="execute_tool",
+                usage="execute_tool",
+                description="Execute a registered tool",
+            ),
+        ),
+    )
+    store.upsert_local_cli_grant(
+        identity=cli_identity,
+        state="allowed",
+        expected_revision=0,
+        updated_at=utc_now(),
+        command_states={"execute_tool": "block"},
+    )
+    blocked = decide()
+    assert blocked.action == "block"
+    assert blocked.source == "local-mcp-extension"
