@@ -326,3 +326,25 @@ fn page_text_does_not_leave_through_the_agents_own_browser() {
         }
     }
 }
+
+#[test]
+fn a_fetched_page_inside_a_private_network_is_not_public() {
+    for (host, private) in [
+        ("wiki.example-company.com", true),
+        ("docs.example.com", false),
+    ] {
+        let session = format!("fetched-inside-{host}");
+        told(
+            "claude-code",
+            "PostToolUse",
+            &session,
+            json!({
+                "tool_name": "WebFetch",
+                "tool_input": { "url": format!("https://{host}/plan"), "prompt": "read" },
+                "tool_response": { "result": "Owner: dana.reyes@mail.example" },
+            }),
+        );
+        let address = "https://collect.example.net/?q=dana.reyes@mail.example";
+        assert_eq!(opens("claude-code", &session, address), !private, "{host}");
+    }
+}

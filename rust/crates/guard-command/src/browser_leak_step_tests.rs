@@ -168,9 +168,9 @@ fn asking_about_a_batch_lets_nothing_through() {
     assert!(!session
         .check_steps(&in_one_tab(&batch), &on(None))
         .is_empty());
-    assert!(session.check_load(&address).is_some());
+    assert!(session.check_load(&address, "").is_some());
     session.note_steps(&in_one_tab(&batch), &mut Pages::default());
-    assert_eq!(session.check_load(&address), None);
+    assert_eq!(session.check_load(&address, ""), None);
 }
 
 #[test]

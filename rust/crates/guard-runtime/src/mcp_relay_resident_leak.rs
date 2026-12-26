@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use super::*;
 use crate::browser_leak::feed::Read;
+use crate::browser_leak::inside::answers_inside;
 use crate::browser_leak::relay::RESULT_SCHEMA;
 
 /// How long one answer, or the wait for it, may take.
@@ -33,6 +34,9 @@ impl ResidentRelayAuthority {
         }
         let mut read = Read::default();
         read.value(response.get("result").unwrap_or(&Value::Null), 0);
+        let clean = self.clean.holds()
+            && self.page.started_package().is_some()
+            && !self.page.current().is_some_and(answers_inside);
         let step = json!({"answer": {
             "server": facts.server_name,
             "tool": tool,
@@ -41,7 +45,7 @@ impl ResidentRelayAuthority {
             "text": read.text,
             "cut": read.cut,
             "picture": read.picture,
-            "clean": self.clean.holds() && self.page.started_package().is_some(),
+            "clean": clean,
         }});
         let Some(payload) = leak_payload(&facts.guard_home, step) else {
             return;

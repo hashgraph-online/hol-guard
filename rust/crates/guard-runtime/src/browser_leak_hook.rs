@@ -65,6 +65,14 @@ impl Call {
         Self::of_web(tool, arguments)
     }
 
+    /// The addresses the call opens.
+    pub(super) fn opened(&self) -> impl Iterator<Item = &str> {
+        self.steps.iter().filter_map(|step| match &step.step {
+            LeakStep::Open(address) => Some(address.as_str()),
+            _ => None,
+        })
+    }
+
     fn of_web(tool: &str, arguments: &Value) -> Option<Self> {
         Some(Self {
             alone: true,

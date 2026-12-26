@@ -154,7 +154,11 @@ pub(crate) fn is_identifier(part: &str) -> bool {
     if letters + digits < MIN_IDENTIFIER || letters == 0 {
         return false;
     }
-    if ends_in_a_tag(part) {
+    // `package@1.2.3-b85c` names a version, however short its tag is.
+    let version = part.split_once('@').is_some_and(|(_, version)| {
+        version.starts_with(|character: char| character.is_ascii_digit())
+    });
+    if !version && ends_in_a_tag(part) {
         return true;
     }
     if digits < 3 {

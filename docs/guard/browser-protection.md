@@ -56,9 +56,9 @@ saved passwords. When a value from there is about to leave for a site it does no
 does not run. A value is an email address, an identifier, a long number, a path in your home folder or
 a stretch of copied text. Guard also finds it reversed, encoded, split over parts of an address or split
 over several addresses. Words from your own request, package names, versions, dates and public ids are not
-private, and text from public pages you fetch without a sign-in is not either. A page counts as public by
-its address alone: a page inside a company network that has a public-looking name counts as public when the
-agent fetches it, or opens it in a clean browser that Guard started.
+private, and text from public pages you fetch without a sign-in is not either. A page is not public when its
+name is an internal one, or when the name leads to an address inside a private network, such as a company
+site that only answers there.
 
 Two more kinds of address are held: one with a random part that nothing in the session gave, on a site
 the session has not used, and more than 15 addresses the agent wrote itself on one unfamiliar site. A
@@ -82,6 +82,11 @@ This check has limits:
 
 - A few plain words can still leave.
 - A picture of a page has no text Guard can compare.
+- Text sent to a local service (`localhost` or another loopback address) is not compared. A service on this
+  computer can pass it on, so do not rely on this check there.
+- For an upload named by its path, Guard compares the file's name, not what is in the file. The upload itself
+  still gets its own review, as described above.
+- A page inside a company network that is reached over a proxy or has a public address looks public to Guard.
 - Guard compares the first 512 KiB of one answer. After a longer one it also holds an address with a long
   piece of text on a site the session has not used, unless your own request names that site.
 - Some drivers save a page's text to a file and the agent reads that file. Guard then treats the text as

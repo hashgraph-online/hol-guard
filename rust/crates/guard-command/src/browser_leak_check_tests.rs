@@ -110,7 +110,7 @@ fn a_page_loads_after_the_person_let_the_last_part_go() {
     let last = "https://collect.example/p?d=st.example";
     assert!(leaks(&session, last));
     session.note_opened(last);
-    assert_eq!(session.check_load(last), None);
+    assert_eq!(session.check_load(last, ""), None);
 }
 
 #[test]

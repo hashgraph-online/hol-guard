@@ -287,21 +287,21 @@ impl Step {
 /// What loading `url` would leak.
 ///
 /// A page may send its reader on with its own text, as a sign-in does. So text of the page
-/// used last does not count, unless the agent's last step was a script: then the page's words are the
-/// agent's, and the load is judged like an address the agent wrote.
+/// used last does not count, unless the agent wrote that text into an address or a field itself, or
+/// its last step was a script: then the page's words are the agent's, and the load is judged like an
+/// address the agent wrote.
 fn load_leaves(session: &mut Session, url: &str, redirected: bool) -> Option<LeakFinding> {
     let own = !session.scripted;
-    if own {
-        // Only the page the agent used last can have sent it there.
-        if let Some(site) = session.pages.get("").and_then(site_of) {
-            session.leaks.note_link(&site, url);
-        }
-    }
+    // Only the page the agent used last can have sent it there.
+    let from = session.pages.get("").and_then(site_of).filter(|_| own);
     let found = session
         .leaks
-        .check_load(url)
+        .check_load(url, from.as_deref().unwrap_or_default())
         .filter(|found| matches!(found, LeakFinding::PrivateText { .. }) || (!own && !redirected));
     if found.is_none() {
+        if let Some(site) = from {
+            session.leaks.note_link(&site, url);
+        }
         session.leaks.note_address(url);
     }
     found
