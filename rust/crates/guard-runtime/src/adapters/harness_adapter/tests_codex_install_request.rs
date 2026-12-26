@@ -73,7 +73,7 @@ fn a_launch_completes_the_pairs_groups_and_legacy_bridge() {
     let mut sorted = statuses.clone();
     sorted.sort_unstable();
     assert_eq!(statuses, sorted);
-    assert_eq!(statuses.len(), 5);
+    assert_eq!(statuses.len(), 6);
 }
 
 #[test]

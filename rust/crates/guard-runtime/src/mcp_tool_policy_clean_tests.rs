@@ -39,16 +39,17 @@ fn intent(kind: &str, flags: Value) -> BrowserAutomationIntentV1 {
     .unwrap()
 }
 
-/// What Guard says to `asked` when the clean state was read for `call`.
+/// What Guard says to `asked` when the clean state was read for `call`. A memo covers only the very
+/// call it was made for, so both are the same reference where the call is the same.
 fn steer(
     clean: bool,
+    call: &McpToolPolicySubjectV1,
     asked: &McpToolPolicySubjectV1,
     intent: Option<&BrowserAutomationIntentV1>,
     action: GuardAction,
     risks: &[&str],
 ) -> GuardAction {
-    let call = subject("codex:project:playwright:browser_click");
-    let memo = PassMemo::new(&call).with_clean(clean);
+    let memo = PassMemo::new(call).with_clean(clean);
     let ctx = Ctx {
         observations: &[],
         lookup: None,
@@ -72,7 +73,7 @@ fn steer(
 fn an_ordinary_click_in_a_clean_session_is_quiet_and_never_past_a_block() {
     let call = subject("codex:project:playwright:browser_click");
     let click = intent("browser.interact", json!([]));
-    let judged = |clean, action| steer(clean, &call, Some(&click), action, &[ORDINARY]);
+    let judged = |clean, action| steer(clean, &call, &call, Some(&click), action, &[ORDINARY]);
     assert_eq!(judged(true, GuardAction::Review), GuardAction::Allow);
     assert_eq!(judged(true, GuardAction::Block), GuardAction::Block);
     assert_eq!(judged(false, GuardAction::Review), GuardAction::Review);
@@ -84,7 +85,7 @@ fn a_clean_session_covers_no_other_call_and_no_strict_step() {
     let other = subject("codex:project:playwright:browser_type");
     let click = intent("browser.interact", json!([]));
     let review = |asked, intent, risks: &[&str]| {
-        steer(true, asked, intent, GuardAction::Review, risks) == GuardAction::Review
+        steer(true, &call, asked, intent, GuardAction::Review, risks) == GuardAction::Review
     };
     assert!(review(&other, Some(&click), &[ORDINARY]), "another call");
     assert!(review(&call, None, &[ORDINARY]), "no page is known");

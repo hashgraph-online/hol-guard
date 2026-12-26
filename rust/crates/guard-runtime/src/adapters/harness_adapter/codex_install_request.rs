@@ -21,12 +21,13 @@ use crate::pyjson::{self, PyVal};
 
 /// `_LEGACY_MANAGED_HOOK_STATUS_MESSAGES`, sorted: the status messages an
 /// earlier install gave its handlers.
-const LEGACY_STATUSES: [&str; 5] = [
+const LEGACY_STATUSES: [&str; 6] = [
     "HOL Guard checking Bash command",
     "HOL Guard checking Codex approval request",
     "HOL Guard checking prompt",
     "HOL Guard checking tool action",
     "HOL Guard checking tool result",
+    "HOL Guard starting",
 ];
 
 /// `python_bridge_argv(argv)[1:]`: a registration that wraps a Python bridge
