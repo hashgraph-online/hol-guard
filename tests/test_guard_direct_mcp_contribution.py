@@ -77,6 +77,24 @@ def test_delphi_sensitive_debugger_operations_require_review_after_local_enable(
 
 
 @pytest.mark.parametrize(
+    "tool",
+    ["recall", "read_session", "save_note", "search_sessions", "search_notes", "delete_note", "future_tool"],
+)
+def test_bowyer_tools_require_review_only_after_local_enable(tool):
+    catalog_id = "command.mcp-bowyer"
+    call = artifact("bowyer", args=("mcp",), tool=tool)
+    decide = extension_driver.apply_contributed_mcp_decision
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+
+    for store in (_AuthorityStore(), cloud, disabled):
+        assert decide(store, call, "allow") is None
+    assert decide(local, call, "allow")[:2] == ("review", "catalog-mcp-extension")
+    assert decide(local, call, "block") is None
+
+
+@pytest.mark.parametrize(
     "command",
     [
         "",

@@ -163,6 +163,9 @@ async function enrollmentRequest<T>(action: "quote" | "register" | "registration
   if (reason === "alpha_capability_invalid") {
     throw new NetworkAccessError("alpha", "Guard couldn’t verify online Clusters access. Try again. Your local projects are still available.");
   }
+  if (reason === "network_enrollment_unavailable") {
+    throw new NetworkAccessError("service", "Online Clusters aren’t available right now. You can still use local apps on this computer. No need to sign in again.");
+  }
   if (reason === "broker_network_unavailable" || reason === "broker_unavailable") {
     throw new NetworkAccessError("service", "The Clusters service is unavailable. Try again later. If this continues, ask your administrator to check service access.");
   }
