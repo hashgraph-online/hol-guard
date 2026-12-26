@@ -9,6 +9,9 @@ use crate::shell_structure::ShellScanState;
 const READS_THE_FOLDER: &str =
     " cargo cp du echo find git go grep ls node npm npx python3 rg tree ";
 
+/// Words that may stand before the program a command runs.
+const BEFORE_THE_PROGRAM: &str = " ! -- -p builtin command elif if time until while ";
+
 /// The characters that end a command.
 const ENDS: [char; 7] = ['\n', ';', '&', '|', '(', ')', '`'];
 
@@ -28,9 +31,10 @@ const QUOTED_END: char = '\u{1}';
 /// first sees through a quote the scan misjudged, and the second sees that
 /// `TAG=';ls' . ./setup.sh` runs `.`, not `ls`.
 pub(super) fn redirects_a_group(chars: &[char]) -> bool {
+    let chars = without_comments(chars);
     let text: String = chars.iter().collect();
     let legible = quotes_are_legible(&text);
-    [text, quoted_ends_kept(chars)].iter().any(|text| {
+    [text, quoted_ends_kept(&chars)].iter().any(|text| {
         let bare = text.replace("\\\n", "").replace(['\'', '"', '\\'], "");
         reads_as_redirected(&bare, legible)
     })
@@ -46,31 +50,93 @@ fn reads_as_redirected(text: &str, legible: bool) -> bool {
     // What precedes may leave the first word something other than the program:
     // after `>&` or `>|` it is a file, and after a substitution it may be the
     // rest of an assignment.
-    let mut follows_a_word = false;
+    let mut after_a_word = false;
     text.split_inclusive(ENDS).any(|part| {
         let command = part.trim_end_matches(ENDS);
         let first = command.split_whitespace().next().unwrap_or_default();
         let folder = legible
-            && !follows_a_word
+            && !after_a_word
             && listed(READS_THE_FOLDER, first)
             && !command.replace("{}", "").contains(['{', '}']);
-        follows_a_word = [">&", "<&", ">|", ")", "`"]
+        let continued = after_a_word;
+        after_a_word = [">&", "<&", ">|", ")", "`"]
             .iter()
             .any(|end| part.ends_with(end));
         let mut words = command
             .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
             .filter(|word| !word.is_empty());
-        words
-            .clone()
-            .any(|word| opens(word) || (word == "." && !folder))
-            || words
-                .find(|word| !word.contains('='))
-                .is_some_and(|word| word.contains('$'))
+        words.any(|word| opens(word) || (word == "." && !folder))
+            || runs_an_expanded_name(command, continued)
     })
 }
 
+/// Whether the program `command` runs has a name only the shell can expand, as
+/// in `$x >run.sh`, `${x#=} >run.sh`, `command $x`, `>run.sh $x` or `ex{e,}c`.
+/// `after_a_word` says the first word may still belong to what precedes.
+fn runs_an_expanded_name(command: &str, after_a_word: bool) -> bool {
+    let expands = |word: &str| word.contains(['$', '{', '*', '?']);
+    let mut skips_next = after_a_word;
+    for piece in command.split_inclusive(|c: char| c.is_whitespace() || matches!(c, '<' | '>')) {
+        let redirects = piece.ends_with(['<', '>']);
+        let word = piece.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '<' | '>'));
+        if word.is_empty() {
+            skips_next |= redirects;
+            continue;
+        }
+        let names_a_file = std::mem::replace(&mut skips_next, redirects);
+        let descriptor = redirects && word.bytes().all(|b| b.is_ascii_digit());
+        let precedes = descriptor || assigns(word) || listed(BEFORE_THE_PROGRAM, word);
+        if expands(word) && (after_a_word || !names_a_file && !assigns(word)) {
+            return true;
+        }
+        if !names_a_file && !precedes {
+            return false;
+        }
+    }
+    false
+}
+
+/// Whether `word` is `NAME=…` or `NAME+=…`, which runs nothing.
+fn assigns(word: &str) -> bool {
+    word.split_once('=').is_some_and(|(name, _)| {
+        let name = name.strip_suffix('+').unwrap_or(name);
+        !name.is_empty() && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
+    })
+}
+
+/// The command with each comment blanked, so a quote or a word in one is not
+/// read as code. Nothing is blanked where `#` may be part of an expansion or a
+/// subscript, or where the scan does not follow the quotes.
+fn without_comments(chars: &[char]) -> Vec<char> {
+    let mut kept = chars.to_vec();
+    let text: String = chars.iter().collect();
+    if ["$'", "${", "((", "[", "`"]
+        .iter()
+        .any(|odd| text.contains(odd))
+    {
+        return kept;
+    }
+    let mut state = ShellScanState::new();
+    let mut index = 0;
+    let mut starts_a_word = true;
+    while index < chars.len() {
+        let c = chars[index];
+        if c == '#' && starts_a_word && state.snapshot().0.is_none() {
+            while index < chars.len() && chars[index] != '\n' {
+                kept[index] = ' ';
+                index += 1;
+            }
+            continue;
+        }
+        index = state.advance(chars, index);
+        starts_a_word = c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(');
+    }
+    kept
+}
+
 /// Whether the shared scan follows this command's quotes. It reads `$'…'` as
-/// `'…'` and does not know comments, where a quote is only a letter.
+/// `'…'` and does not know comments, where a quote is only a letter; a comment
+/// still here is one `without_comments` left alone.
 fn quotes_are_legible(text: &str) -> bool {
     !text.contains("$'")
         && !text.lines().any(|line| {
@@ -129,6 +195,33 @@ mod tests {
             "TAG=\"$(true);ls\" . ./setup.sh",
             "TAG=`true`ls . ./setup.sh",
             "TAG=${x:-;ls y} . ./setup.sh",
+            "ls # don't\nTAG=';ls' . ./setup.sh",
+            "echo a\\ #; . ./setup.sh",
+            "echo a#; . ./setup.sh",
+            "echo $(true)#; . ./setup.sh",
+            "echo ${x:- # }; . ./setup.sh",
+            "a[1 # ]=2; . ./setup.sh",
+        ] {
+            assert!(redirects(command), "{command:?}");
+        }
+    }
+
+    #[test]
+    fn a_program_only_the_shell_can_name_counts() {
+        for command in [
+            "$x >run.sh",
+            "${x#=} >run.sh",
+            "a=1 b+=2 ${x#=} >run.sh",
+            "command $x >run.sh",
+            "command -p -- $x >run.sh",
+            "! builtin $x >run.sh",
+            "if $x >run.sh; then",
+            ">run.sh $x",
+            "2> run.sh $x",
+            ">command $x",
+            ">a=b $x",
+            ">&2 $x",
+            "ex{e,}c >run.sh",
         ] {
             assert!(redirects(command), "{command:?}");
         }
@@ -138,6 +231,11 @@ mod tests {
     fn a_folder_a_program_reads_does_not() {
         for command in [
             "ls .",
+            "# \"note\"\nls .",
+            "ls . # don't do; exec it",
+            "a=$x b+=$x ls src 2>&1",
+            "echo \"$x\" > \"$y\"",
+            "echo '#' a # \"b\"\nls .",
             "N=$(find . -name x | wc -l); echo \"a; b\"; ls .",
             "find . -name x -exec ls {} \\;",
         ] {

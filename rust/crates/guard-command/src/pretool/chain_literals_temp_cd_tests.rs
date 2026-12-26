@@ -283,6 +283,7 @@ fn a_path_named_alias_or_a_quoted_operator_is_still_written_data() {
         // Here `.` is the folder a program reads.
         "rg TODO . 2>&1\nfind . -name x\ncat <<'EOF'\nTODO_FILE\nEOF\n",
         "# list\necho \"a; b\"; ls .\ncat <<'EOF'\nTODO_FILE\nEOF\n",
+        "# \"note\"\nls .\ncat <<'EOF'\nTODO_FILE\nEOF\n",
         "find . -name x -exec ls {} \\;\ncat <<'EOF'\nTODO_FILE\nEOF\n",
     ] {
         let command = format!("{prefix}{tail}");
@@ -331,6 +332,9 @@ fn a_body_the_shell_expands_runs_or_redirects_elsewhere_stays_a_use() {
         ">&ls . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "> ls . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "echo a\\>& . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "x=exec\n${x#=} >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "x=exec\ncommand $x >run.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
+        "x=exec\n>run.sh $x\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         // The listed name is part of a value, not the program.
         "TAG=';ls' . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
         "TAG=\";ls\" . ./setup.sh\ncat <<'EOF'\nrm -rf \"$TODO_FILE\"\nEOF",
