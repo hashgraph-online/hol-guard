@@ -21,6 +21,9 @@ import {
   type VaultReferenceRecord,
   type VaultVerifyState,
 } from "./vault/types";
+import { useGuardAwayNoticeShown, useGuardReturnCount } from "./guard-away-context";
+import { createAnswerOrder } from "./use-automatic-retry";
+import { keepLoading } from "./use-panel-load";
 import { WorkspacePageHeader } from "./workspace-page-header";
 
 type VaultWorkspaceProps = { onNavigate: (pathname: string) => void };
@@ -31,7 +34,11 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
   const [backendAvailable, setBackendAvailable] = useState<boolean | null>(
     null,
   );
-  const [loading, setLoading] = useState(false);
+  const guardReturns = useGuardReturnCount();
+  const guardAwayNoticeShown = useGuardAwayNoticeShown();
+  const answerOrderRef = useRef(createAnswerOrder());
+  const [reloads, setReloads] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -45,32 +52,34 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
   const importTriggerRef = useRef<HTMLButtonElement | null>(null);
   const openerRef = useRef<HTMLElement | null>(null);
 
-  const refresh = useCallback(async (signal?: AbortSignal) => {
+  // A change brings its own list back, so a read that began before it is dropped.
+  const applyChange = useCallback((next: VaultReferenceRecord[]) => {
+    answerOrderRef.current.begin()();
+    setReferences(next);
+  }, []);
+
+  const refresh = useCallback(() => {
     setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await fetchVaultReferences(signal);
+    setReloads((value) => value + 1);
+  }, []);
+
+  // Reads until Guard answers, and again when Guard is back after an outage.
+  useEffect(() => keepLoading({
+    load: fetchVaultReferences,
+    order: answerOrderRef.current,
+    onLoaded: (data) => {
       setReferences(data.references);
       setBackend(data.backend);
       setBackendAvailable(data.backend_available);
-    } catch (error) {
-      if (signal?.aborted) return;
+      setLoading(false);
+    },
+    onFailing: (reason) => {
+      setLoadError(reason);
+      if (reason === null) return;
       setBackendAvailable(null);
-      setLoadError(
-        error instanceof VaultApiError
-          ? error.message
-          : "Vault status is unavailable. Check that your local Guard daemon is running.",
-      );
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    void refresh(controller.signal);
-    return () => controller.abort();
-  }, [refresh]);
+      setLoading(false);
+    },
+  }), [guardReturns, reloads]);
 
   const openImport = () => {
     openerRef.current = document.activeElement as HTMLElement | null;
@@ -112,7 +121,7 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
     setDeletingId(item.id);
     try {
       const answer = await deleteVaultReference(item.reference);
-      setReferences(answer.references);
+      applyChange(answer.references);
       setVerifyStates((prev) => {
         const next = { ...prev };
         delete next[item.id];
@@ -142,7 +151,7 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
         allowedHosts,
         allowDirectEnv,
       );
-      setReferences(answer.references);
+      applyChange(answer.references);
       return true;
     } catch (error) {
       setActionError(
@@ -219,12 +228,12 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
         references={references}
         backend={backend}
         loading={loading}
-        loadError={loadError}
+        loadError={guardAwayNoticeShown || loadError === null ? null : `${loadError} This page keeps trying on its own.`}
         actionError={actionError}
         verifyStates={verifyStates}
         deletingId={deletingId}
         savingPolicyId={savingPolicyId}
-        onRefresh={() => void refresh()}
+        onRefresh={refresh}
         onOpenImport={openImport}
         onVerify={(item) => void handleVerify(item)}
         onDelete={(item) => void handleDelete(item)}
@@ -241,7 +250,7 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
           setImportOpen(false);
           restoreFocus();
         }}
-        onImported={(next) => setReferences(next)}
+        onImported={applyChange}
       />
 
       <ManualReferenceDialog
@@ -252,7 +261,7 @@ export function VaultWorkspace({ onNavigate: _onNavigate }: VaultWorkspaceProps)
           setManualOpen(false);
           restoreFocus();
         }}
-        onRegistered={(next) => setReferences(next)}
+        onRegistered={applyChange}
       />
     </div>
   );

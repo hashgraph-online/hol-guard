@@ -2,8 +2,10 @@ import { useMemo, useState } from "react";
 import { HiMiniArrowPath, HiMiniShieldExclamation } from "react-icons/hi2";
 
 import { ActionButton } from "./approval-center-primitives";
-import { connectionLostCopy } from "./home-runtime-error";
+import { useGuardAwayNoticeShown } from "./guard-away-context";
+import { connectionLostCopy, guardIsUnreachable } from "./home-runtime-error";
 import {
+  CLI_RESTART_COMMAND,
   getRecoveryCapabilities,
   openRecoveryView,
   recoveryRunsInDesktopWindow,
@@ -14,6 +16,24 @@ import {
   type RecoveryInstallMode,
 } from "./service-recovery";
 import { RETRIES_BEFORE_HELP, retryStatus, useAutomaticRetry, type AutomaticRetry } from "./use-automatic-retry";
+
+/** Kept on one line, so the option is never split at its dashes. */
+const HOME_OPTION = "--guard-home <folder>";
+
+/** One restart step, with the command set apart so one click selects all of it. */
+function RestartStep({ text }: { text: string }) {
+  const [before, after] = text.split(CLI_RESTART_COMMAND);
+  if (after === undefined) return <>{text}</>;
+  const [lead, tail] = after.split(HOME_OPTION);
+  return (
+    <>
+      {before}
+      <code className="select-all rounded bg-slate-100 px-1.5 py-0.5 text-slate-900">{CLI_RESTART_COMMAND}</code>
+      {lead}
+      {tail === undefined ? null : <><span className="whitespace-nowrap">{HOME_OPTION}</span>{tail}</>}
+    </>
+  );
+}
 
 export type ServiceRecoveryPanelProps = {
   bridge?: unknown;
@@ -71,6 +91,7 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
   );
   const ownRetry = useAutomaticRetry(props.retry === undefined ? props.onRetryConnection : undefined);
   const retry = props.retry ?? ownRetry;
+  const alreadyShown = useGuardAwayNoticeShown();
   const [opening, setOpening] = useState(false);
   const [handoffError, setHandoffError] = useState<string | null>(null);
   const [handoffStatus, setHandoffStatus] = useState<string | null>(null);
@@ -102,6 +123,8 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
     }
   };
 
+  // The notice above the page says it already. This panel only keeps trying.
+  if (alreadyShown) return null;
   return (
     <section
       className="rounded-2xl border border-brand-blue/15 bg-brand-blue/[0.03] p-5 sm:p-6"
@@ -148,14 +171,14 @@ export function ServiceRecoveryPanel(props: ServiceRecoveryPanelProps) {
         <div className="mt-5" data-testid="service-recovery-instructions">
           <h3 className="text-sm font-semibold text-brand-dark">{instructions.title}</h3>
           <ol className="mt-2 max-w-2xl list-decimal space-y-2 break-words pl-5 text-sm text-slate-700">
-            {instructions.steps.map((step) => <li key={step}>{step}</li>)}
+            {instructions.steps.map((step) => <li key={step}><RestartStep text={step} /></li>)}
           </ol>
           {instructions.command ? (
             <code className="mt-4 block max-w-2xl select-all overflow-x-auto rounded-lg bg-slate-950 px-3 py-2 text-xs text-slate-100" data-testid="service-recovery-command">
               {instructions.command}
             </code>
           ) : null}
-          {props.reported ? <p className="mt-3 break-words text-xs text-slate-600">Guard reported: {props.reported}</p> : null}
+          {props.reported && !guardIsUnreachable(props.reported) ? <p className="mt-3 break-words text-xs text-slate-600">Guard reported: {props.reported}</p> : null}
         </div>
       ) : null}
     </section>

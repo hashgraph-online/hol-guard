@@ -3,6 +3,7 @@ import { HiMiniArrowPath, HiMiniCircleStack, HiMiniFolder, HiMiniListBullet, HiM
 import type { GuardApprovalRequest } from "../guard-types";
 import { browserSessionStorage, loadWorkspaceModule } from "../lazy-workspace";
 import { filterAgents, isLive, projectsFor, UNKNOWN_PROJECT } from "./model";
+import { useGuardAwayNoticeShown } from "../guard-away-context";
 import { useSwarm } from "./use-swarm";
 import { enrollmentRef } from "./api";
 import "./swarm.css";
@@ -18,6 +19,7 @@ export function LocalTask({ onNavigate, close, started }: {
   onNavigate: (path: string) => void; close: () => void; started: (ref?: string) => void;
 }) {
   const { snapshot, stale, error, refresh } = useSwarm();
+  const awayNoticeShown = useGuardAwayNoticeShown();
   const [pending, setPending] = useState<{ epoch: string; id: string; harness: string; start: number }>();
   const complete = useRef(started);
   useEffect(() => { complete.current = started; }, [started]);
@@ -34,7 +36,7 @@ export function LocalTask({ onNavigate, close, started }: {
     if (ref) started(ref);
   }, [pending, snapshot, stale, started]);
   if (pending) return <p role="status">Task started. Waiting for the app to connect…</p>;
-  if (!snapshot) return <p role="status">{error ?? "Checking local apps…"} <button type="button" onClick={close}>Cancel</button></p>;
+  if (!snapshot) return <p role="status">{(awayNoticeShown ? null : error) ?? "Checking local apps…"} <button type="button" onClick={close}>Cancel</button></p>;
   return <AgentComposer snapshot={snapshot} stale={stale} initialProject="" onNavigate={onNavigate}
     onClose={close} onLaunched={agent => {
       if (agent.state !== "starting" || agent.origin !== "managed") return started(enrollmentRef(agent));
@@ -45,6 +47,8 @@ export function LocalTask({ onNavigate, close, started }: {
 
 export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenRequest }: Props) {
   const { snapshot, loading, error, stale, context, refresh, acceptAgent } = useSwarm();
+  // The notice above already says it, and Swarm reads again every few seconds.
+  const awayNoticeShown = useGuardAwayNoticeShown();
   const [selected, setSelected] = useState<string | null>(() => new URLSearchParams(window.location.search).get("agent"));
   const [project, setProject] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -85,7 +89,7 @@ export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenReq
     setSelected(null);
     (button ?? stageRef.current?.querySelector<HTMLInputElement>('input[aria-label="Search agents and projects"]'))?.focus();
   }
-  let emptyAction = <button type="button" className="swarm-button" onClick={refresh}>Reconnect</button>;
+  let emptyAction = awayNoticeShown ? null : <button type="button" className="swarm-button" onClick={refresh}>Reconnect</button>;
   if (snapshot && agents.length) emptyAction = <button type="button" className="swarm-button" onClick={() => { setSearch(""); setProject(null); setAttention(false); }}>Clear filters</button>;
   else if (snapshot) emptyAction = <button type="button" className="swarm-button swarm-button--primary" disabled={stale} onClick={() => setComposing(true)}><HiMiniPlus />{onEnroll ? "Start your first local task" : "Start your first agent"}</button>;
   let stage = <div className="swarm-empty"><div className="swarm-empty-icon"><HiMiniCommandLine aria-hidden="true" /></div><span className="swarm-eyebrow">ROOM FOR YOUR NEXT IDEA</span><h2>{emptyHeading}</h2><p>{emptyCopy}</p>{emptyAction}</div>;
@@ -104,7 +108,7 @@ export function SwarmWorkspace({ onEnroll, onNavigate, reviews = null, onOpenReq
       <div className="swarm-stat"><HiMiniFolder aria-hidden="true" /><strong>{snapshot ? projects.filter((p) => p.path && p.agents.some(isLive)).length : "—"}</strong><span>Active projects</span></div>
       <button type="button" className="swarm-context-summary" onClick={() => onNavigate("/cigar")}><HiMiniCircleStack aria-hidden="true" /><span><strong>CIGAR context</strong><small>{contextStatus}</small></span><span aria-hidden="true">↗</span></button>
     </div>
-    {error ? <div className="swarm-banner swarm-banner--error" role="status"><span>{error}{snapshot ? " Showing the last confirmed agents." : ""}</span><button type="button" onClick={refresh}>Reconnect</button></div> : null}
+    {error && !awayNoticeShown ? <div className="swarm-banner swarm-banner--error" role="status"><span>{error}{snapshot ? " Showing the last confirmed agents." : ""}</span><button type="button" onClick={refresh}>Reconnect</button></div> : null}
     {restarted ? <div className="swarm-banner" role="status"><span>Guard restarted. Previous tasks have not been relaunched. Check each agent before sending new work.</span><button type="button" onClick={() => setRestarted(false)}>Dismiss</button></div> : null}
     <div className={`swarm-body ${chosen ? "has-inspector" : ""}`}>
       <nav className="swarm-project-rail" aria-label="Swarm projects"><div className="swarm-rail-heading">PROJECTS<span>{projects.length}</span></div><button type="button" className={!project ? "is-selected" : ""} aria-pressed={!project} onClick={() => setProject(null)}><HiMiniSquares2X2 aria-hidden="true" /><span>All projects</span><b>{agents.length}</b></button>

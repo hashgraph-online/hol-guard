@@ -37,7 +37,21 @@ export async function managedAgents(signal?: AbortSignal) {
   return { sessions, guidance, localApps, canStart: tools.length > 0 };
 }
 
-export function useAgentPicker(active: boolean, preferExisting: boolean, refresh: number, setName: (value: string) => void,
+export function useManagedRoster() {
+  const [local, setAgents] = useState<Awaited<ReturnType<typeof managedAgents>> | null>();
+  const sessions = local?.sessions;
+  const rosterVersion = useRef(0);
+  async function refreshRoster(signal?: AbortSignal) {
+    const lookup = ++rosterVersion.current;
+    setAgents(undefined);
+    const list = await managedAgents(signal).catch(() => null);
+    if (!signal?.aborted && lookup === rosterVersion.current) setAgents(list);
+    return list;
+  }
+  return { local, sessions, refreshRoster, rosterVersion, setAgents };
+}
+
+export function useAgentPicker(active: boolean, preferExisting: boolean, suggestedName: string, refresh: number, setName: (value: string) => void,
   setError: React.Dispatch<React.SetStateAction<string>>, failure: (error: unknown) => void) {
   const id = useId();
   const [owned, setOwned] = useState<string | undefined>(preferExisting ? "" : undefined);
@@ -55,12 +69,12 @@ export function useAgentPicker(active: boolean, preferExisting: boolean, refresh
     let current = true;
     // Only the user's initial choice can suggest an identity. A refresh may be a different account.
     const suggest = firstLookup.current;
-    firstLookup.current = false;
     setPage(undefined);
     setOwned("");
     setLookupFailed(false);
     void listOwnedAgents(offset).then(result => {
       if (!current) return;
+      firstLookup.current = false;
       setPage(result);
       if (suggest && offset === 0 && result.more === false && result.agents.length === 1 && result.agents[0].name?.trim()) {
         setOwned(result.agents[0].uaid);
@@ -104,14 +118,14 @@ export function useAgentPicker(active: boolean, preferExisting: boolean, refresh
         <input type="radio" name={id} className="mt-1" checked={existing === (owned !== undefined)}
           onChange={() => {
             firstLookup.current = existing;
-            setOwned(existing ? "" : undefined); setPage(undefined); setName(""); setOffset(0); setError("");
+            setOwned(existing ? "" : undefined); setPage(undefined); setName(existing ? "" : suggestedName); setOffset(0); setError("");
           }} />
         <span><strong>{existing ? "Link an existing agent" : "Register a new agent"}</strong>
           <span className="block text-xs">{existing ? "Free · Use a name from Guard Cloud" : "Review the price before paying"}</span></span>
       </label>)}
     </fieldset>
     {owned !== undefined && <div className="min-w-0 space-y-2 sm:col-span-2">
-      {!page && !lookupFailed && <p role="status">Finding your registered agents…</p>}
+      {lookingUp && !page && !lookupFailed && <p role="status">Finding your registered agents…</p>}
       {page && page.agents.length > 0 && <label className={label}>Registered agent
         <select className={field} value={owned} onChange={event => {
           const value = event.target.value;

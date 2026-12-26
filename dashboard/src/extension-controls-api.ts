@@ -381,8 +381,8 @@ export async function fetchExtensionCatalog(): Promise<ExtensionCatalogResponse>
   return normalizeExtensionCatalog(await request("/v1/extension-controls/catalog"));
 }
 
-export async function fetchEffectiveExtensionControls(): Promise<EffectiveExtensionControls> {
-  const raw = await request("/v1/extension-controls/effective");
+export async function fetchEffectiveExtensionControls(signal?: AbortSignal): Promise<EffectiveExtensionControls> {
+  const raw = await request("/v1/extension-controls/effective", { signal });
   const normalized = normalizeEffectiveExtensionControls(raw);
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return normalized;
   const projectionValue = (raw as Record<string, unknown>).projection;
