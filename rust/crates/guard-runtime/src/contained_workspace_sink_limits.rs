@@ -9,6 +9,7 @@
 //! an aggregate RSS limit, and does not count shared maps, so the wider
 //! address space is never granted without it and never to any other run.
 
+#[cfg(any(target_os = "linux", test))]
 use std::path::Path;
 
 use nix::sys::resource::Resource;

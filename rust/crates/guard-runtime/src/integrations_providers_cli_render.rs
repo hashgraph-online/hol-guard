@@ -94,8 +94,28 @@ pub(super) fn detail(answer: &Map<String, Value>) -> String {
         value => verified_time(value),
     };
     text.push_str(&format!("  Key last verified: {verified_at}\n"));
+    for row in rows(answer.get("comparisons")) {
+        text.push_str(&comparison_line(&row));
+    }
     text.push_str(&noise(answer.get("noise")));
     text
+}
+
+/// How a capability that only records findings compares with Guard's own decisions so far.
+fn comparison_line(row: &Map<String, Value>) -> String {
+    let (compared, needed) = (count(row.get("compared")), count(row.get("needed")));
+    let progress = if compared < needed {
+        format!("{compared} of {needed} needed for the trial")
+    } else {
+        format!("{compared} compared, the trial is complete")
+    };
+    format!(
+        "  Trial of {}: {progress}; {} agreed with Guard, {} would add a question, {} it missed\n",
+        show(row.get("capability")),
+        count(row.get("agreed")),
+        count(row.get("provider_only")),
+        count(row.get("guard_only")),
+    )
 }
 
 /// A count the daemon reported, or zero when it is not a whole number of at least zero.

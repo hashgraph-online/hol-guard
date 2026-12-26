@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 use crate::browser_session_schema::ensure_browser_session_schema;
 use crate::guard_store_db::{StoreError, StoreResult};
 use crate::hook_evidence_store_gate::hold_storage_gate;
+use crate::provider_integration_compared::ensure_provider_compared_schema;
 use crate::provider_integration_noise::ensure_provider_noise_schema;
 use crate::provider_integration_queue::ensure_lookup_queue_schema;
 use crate::provider_integration_quiet::ensure_provider_quiet_schema;
@@ -35,7 +36,7 @@ const SAVEPOINT: &str = "native_schema_chain";
 type Step = fn(&Connection) -> Result<(), String>;
 
 /// The chain, in the order it runs. A step's name is what the op reports.
-pub(crate) const STEPS: [(&str, Step); 5] = [
+pub(crate) const STEPS: [(&str, Step); 6] = [
     ("browser_sessions", |connection| {
         ensure_browser_session_schema(connection).map_err(|error| error.to_string())
     }),
@@ -54,6 +55,10 @@ pub(crate) const STEPS: [(&str, Step); 5] = [
         ensure_provider_noise_schema(connection).map_err(|error| error.to_string())?;
         check_table(connection, &NOISE_TABLE)?;
         check_table(connection, &QUIET_TABLE)
+    }),
+    ("provider_compared", |connection| {
+        ensure_provider_compared_schema(connection).map_err(|error| error.to_string())?;
+        check_table(connection, &COMPARED_TABLE)
     }),
 ];
 
@@ -97,6 +102,20 @@ const NOISE_TABLE: DeclaredTable = DeclaredTable {
         "allowed_at_ms",
     ],
     key: &["provider_id", "capability", "subject_digest", "revision"],
+};
+
+const COMPARED_TABLE: DeclaredTable = DeclaredTable {
+    name: "compared_provider_answers",
+    columns: &[
+        "provider_id",
+        "capability",
+        "subject_digest",
+        "revision",
+        "warned",
+        "guard_stopped",
+        "at_ms",
+    ],
+    key: &["provider_id", "capability", "subject_digest"],
 };
 
 /// A table that already existed in another shape survives `create table if

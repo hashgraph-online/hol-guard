@@ -45,7 +45,7 @@ def test_cloud_generate_sends_the_file_text_and_writes_the_draft(
         {
             "op": "generate",
             "from": "openapi",
-            "document": PET_SHOP.read_text(encoding="utf-8"),
+            "document": PET_SHOP.read_bytes().decode("utf-8"),
             "providerId": "pet-shop",
         }
     ]

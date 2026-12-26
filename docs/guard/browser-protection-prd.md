@@ -933,7 +933,7 @@ refused. Register in `rust/crates/guard-runtime/src/daemon_route_paths.rs` and
 | `/v1/integrations/providers/<id>/connect/preview` | POST | Returns the exact share set and a proof challenge. |
 | `/v1/integrations/providers/<id>/connect` | POST | Key plus one-use proof. Verifies, stores, enables. |
 | `/v1/integrations/providers/<id>/settings/preview` | POST | Checks the requested settings against the manifest and managed policy, returns them and a proof challenge bound to them. |
-| `/v1/integrations/providers/<id>/settings` | POST | Preview plus proof. Effect level per capability, enforcement and fresh-check toggles, fact toggles. Applies exactly the previewed body. Quieted reason codes are deferred: a non-empty list is refused with `400 invalid_request` until they are stored and read back. |
+| `/v1/integrations/providers/<id>/settings` | POST | Preview plus proof. Effect level per capability, enforcement and fresh-check toggles, fact toggles. Applies exactly the previewed body. A quieted reason code may be sent back as read, and a new one is accepted only while it is on offer; otherwise the change is refused with `409 provider_quiet_not_offered`. Leaving a code out changes nothing. |
 | `/v1/integrations/providers/<id>/disconnect/preview` | POST | Returns a proof challenge. |
 | `/v1/integrations/providers/<id>/disconnect` | POST | Proof. Deletes secret and cache. |
 | `/v1/integrations/providers/<id>/test` | POST | One live call for a user-typed public origin, through the lookup executor. Rate limited by the provider's token bucket (`max_requests_per_minute`, shared with background lookups): `429` when empty. A non-public origin answers `400` and is never sent. |
@@ -1030,8 +1030,8 @@ through preview plus one-use proof and settable by managed policy:
 
 | Effect | `caution` | `danger` | Default for |
 | --- | --- | --- | --- |
-| `observe` | Finding only, plus a would-have-reviewed receipt | Finding only, plus a would-have-reviewed receipt | A capability the user turned down. Also a good first setting for a team that wants to see a provider's volume before it can interrupt anyone |
-| `tighten` | Review once per subject (verified providers), finding (others) | Review, grant suspended, deny preselected | Every newly connected provider |
+| `observe` | Finding only, plus a would-have-reviewed receipt | Finding only, plus a would-have-reviewed receipt | Every newly connected provider, until 20 answers are compared (Browser Protection Next, BPN-T100), and a capability the user turned down. Also a good first setting for a team that wants to see a provider's volume before it can interrupt anyone |
+| `tighten` | Review once per subject (verified providers), finding (others) | Review, grant suspended, deny preselected | A provider connected before the trial existed |
 | `enforce` | As `tighten` | Block, provider named | Never a default. This is "Enforce provider blocks" from 6.6 |
 
 **Caps.** All counted locally in the resident.

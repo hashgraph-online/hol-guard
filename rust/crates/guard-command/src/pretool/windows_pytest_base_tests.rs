@@ -52,18 +52,50 @@ fn outside(fixture: &Fixture, command: &str) -> bool {
     base_outside_install_roots(
         &parsed(command),
         workspace.to_str(),
+        Default::default(),
         &[fixture.root.join("all-users")],
     )
 }
 
-/// A virtual environment of a per-user Python cannot run inside the
-/// AppContainer, so the activated `pytest` keeps its review instead of
-/// being handed to a contained run that can only exit 126.
+/// A per-user base that is a lone program, not an installation, cannot run
+/// inside the AppContainer, so the activated `pytest` keeps its review
+/// instead of being handed to a contained run that can only exit 126.
 #[test]
 fn a_per_user_base_python_keeps_the_review() {
     let fixture = fixture("per-user", "per-user");
     assert!(outside(&fixture, ".venv/bin/pytest -q"));
     assert!(outside(&fixture, ".venv/bin/python -m pytest -q"));
+}
+
+/// Makes `root` the complete installation the runner copies.
+fn complete(root: &Path) {
+    std::fs::create_dir_all(root.join("Lib/encodings")).unwrap();
+    std::fs::write(root.join("Lib/os.py"), b"").unwrap();
+    std::fs::write(root.join("Lib/encodings/__init__.py"), b"").unwrap();
+    std::fs::write(root.join("python.exe"), b"MZ python312.dll").unwrap();
+    std::fs::write(root.join("python312.dll"), b"MZ").unwrap();
+}
+
+/// A complete per-user installation is started from a private copy, so its
+/// environments run contained. The same installation inside the session's
+/// folder is refused by the runner and keeps the review.
+#[test]
+fn a_complete_per_user_installation_is_contained() {
+    let fixture = fixture("complete", "per-user");
+    complete(&fixture.root.join("per-user/Python312"));
+    assert!(!outside(&fixture, ".venv/bin/pytest -q"));
+    assert!(!outside(&fixture, ".venv/bin/python -m pytest -q"));
+    assert!(!wrapped_outside(&fixture, ".venv/bin/pytest -q | head -40"));
+    let session = fixture.root.to_str();
+    assert!(base_outside_install_roots(
+        &parsed(".venv/bin/pytest -q"),
+        fixture.root.join("workspace").to_str(),
+        crate::pretool::PathContext {
+            cwd: session,
+            ..Default::default()
+        },
+        &[fixture.root.join("all-users")],
+    ));
 }
 
 #[test]
@@ -88,6 +120,7 @@ fn a_bare_pytest_is_left_to_the_planner() {
     assert!(!base_outside_install_roots(
         &parsed(".venv/bin/pytest -q"),
         None,
+        Default::default(),
         &[Path::new("/").to_path_buf()],
     ));
 }

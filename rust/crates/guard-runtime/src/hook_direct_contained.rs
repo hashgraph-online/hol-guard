@@ -404,9 +404,9 @@ fn routable(response: &Value, platform: fn(&str) -> bool) -> bool {
 }
 
 /// macOS runs every contained profile; Linux runs the workspace sandbox and
-/// every read-only profile, each under a bubblewrap mount. The Linux table is
-/// the decision route's own, so the direct lane and the resident answer one
-/// host question rather than two.
+/// every read-only profile, each under a bubblewrap mount. The Linux and
+/// Windows tables are the decision route's own, so the direct lane and the
+/// resident answer one host question rather than two.
 fn platform_contains(profile: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -417,7 +417,11 @@ fn platform_contains(profile: &str) -> bool {
     {
         crate::hook_decision_containment_route::LINUX_PROFILES.contains(&profile)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    {
+        crate::hook_decision_containment_route::host_runs("windows", profile)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     {
         let _ = profile;
         false
@@ -472,20 +476,8 @@ pub(crate) use projection::session_view;
 pub(crate) mod request;
 
 #[cfg(not(unix))]
-mod request {
-    use super::{HookDirectDefer, Routed, SinkTarget};
-    use serde_json::{Map, Value};
-
-    pub(super) fn write_and_route(
-        _temp: &std::path::Path,
-        _payload: &Map<String, Value>,
-        _original: &Map<String, Value>,
-        _target: &SinkTarget<'_>,
-        _native: Option<&str>,
-    ) -> Result<Option<Routed>, HookDirectDefer> {
-        Err(HookDirectDefer::ContainedRouteFailed)
-    }
-}
+#[path = "hook_direct_contained_defer.rs"]
+mod request;
 
 #[cfg(test)]
 #[path = "hook_direct_contained_tests.rs"]

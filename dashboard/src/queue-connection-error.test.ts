@@ -2,8 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueueConnectionError } from "./queue-connection-error";
 import {
-  QUEUE_CONNECTION_ERROR_HEADLINE,
-  QUEUE_CONNECTION_ERROR_INSTRUCTION,
+  QUEUE_CONNECTION_NOTE,
   QUEUE_DESKTOP_HANDOFF_HEADLINE,
   QUEUE_SESSION_COMMAND_INSTRUCTION,
   QUEUE_SESSION_ERROR_DETAIL,
@@ -21,23 +20,8 @@ function assert(condition: boolean, message: string): void {
 }
 
 assert(
-  QUEUE_CONNECTION_ERROR_HEADLINE.toLowerCase().includes("daemon"),
-  "C10: Connection error headline mentions the daemon so users know what to start",
-);
-
-assert(
-  QUEUE_CONNECTION_ERROR_HEADLINE.toLowerCase().includes("approval link"),
-  "C10: Connection error headline explains approval links require the daemon to be running",
-);
-
-assert(
-  QUEUE_CONNECTION_ERROR_INSTRUCTION.toLowerCase().includes("reload"),
-  "C11: Connection error instruction tells users to reload after starting Guard",
-);
-
-assert(
-  QUEUE_CONNECTION_ERROR_INSTRUCTION.toLowerCase().includes("start"),
-  "C11: Connection error instruction tells users to start Guard on this machine",
+  QUEUE_CONNECTION_NOTE.toLowerCase().includes("approval link"),
+  "C10: a lost connection explains what happens to approval links",
 );
 
 assert(
@@ -61,23 +45,21 @@ assert(
 const connectionMarkup = renderToStaticMarkup(
   createElement(QueueConnectionError, {
     message: "Failed to fetch",
-    approvalUrl: null,
     onRetry: () => undefined,
     onRepair: async () => undefined,
   }),
 );
 assert(
-  connectionMarkup.includes(QUEUE_CONNECTION_ERROR_HEADLINE) &&
-    connectionMarkup.includes("hol-guard start") &&
-    connectionMarkup.includes("Repair") &&
-    connectionMarkup.includes("Reconnect"),
-  "Connection errors still offer Repair, Reconnect, and hol-guard start",
+  connectionMarkup.includes("Reconnecting to Guard") &&
+    connectionMarkup.includes(QUEUE_CONNECTION_NOTE) &&
+    !connectionMarkup.includes("Failed to fetch") &&
+    !connectionMarkup.includes("<button"),
+  "C11: a lost connection reconnects and repairs by itself, with nothing to press at first",
 );
 
 const sessionMarkup = renderToStaticMarkup(
   createElement(QueueConnectionError, {
     message: "unauthorized (401)",
-    approvalUrl: null,
     onRetry: () => undefined,
     onRepair: async () => undefined,
   }),
@@ -99,7 +81,6 @@ const requestId = "2c79d707370b453886adf5b2e7e622ec";
 const sessionWithRequestMarkup = renderToStaticMarkup(
   createElement(QueueConnectionError, {
     message: "unauthorized (401)",
-    approvalUrl: null,
     requestId,
     onRetry: () => undefined,
   }),
@@ -125,7 +106,7 @@ assert(
   "Only a queue-shaped request id becomes a link or a command",
 );
 const connectionWithRequestMarkup = renderToStaticMarkup(
-  createElement(QueueConnectionError, { message: "Failed to fetch", approvalUrl: null, requestId }),
+  createElement(QueueConnectionError, { message: "Failed to fetch", requestId }),
 );
 assert(
   !connectionWithRequestMarkup.includes("hol-guard-desktop://") &&
@@ -136,7 +117,6 @@ assert(
 const handedOffMarkup = renderToStaticMarkup(
   createElement(QueueConnectionError, {
     message: "unauthorized (401)",
-    approvalUrl: null,
     requestId,
     onRetry: () => undefined,
     handedOffToDesktop: true,
@@ -153,7 +133,6 @@ assert(
 const handedOffWithoutRequest = renderToStaticMarkup(
   createElement(QueueConnectionError, {
     message: "unauthorized (401)",
-    approvalUrl: null,
     handedOffToDesktop: true,
   }),
 );

@@ -69,7 +69,7 @@ test.describe("Policy cloud exceptions states", () => {
     await page.goto(`/policy${DAEMON_PARAM}`);
     await page.getByRole("tab", { name: "Cloud exceptions" }).click();
     await expect(page.getByText("Active on this device")).toBeVisible();
-    await expect(page.getByText("codex:project:e2e-active")).toBeVisible();
+    await expect(page.getByRole("button", { name: /codex:project:e2e-active/ })).toBeVisible();
   });
 
   test("disconnected cloud shows honest offline state", async ({ page }) => {
@@ -83,7 +83,11 @@ test.describe("Policy cloud exceptions states", () => {
     await mountPolicyCloudRoute(page, paidStateSnapshot, ackFailureCloudExceptionsPayload);
     await page.goto(`/policy${DAEMON_PARAM}`);
     await page.getByRole("tab", { name: "Cloud exceptions" }).click();
-    await page.getByText("codex:project:e2e-failed").click();
-    await expect(page.getByText("Ack failed")).toBeVisible();
+    const row = page.getByRole("listitem").getByRole("button", { name: /codex:project:e2e-failed/ });
+    await page.getByRole("button", { name: "Close exception detail" }).click();
+    await expect(row).not.toHaveAttribute("aria-current");
+    await row.press("Enter");
+    await expect(row).toHaveAttribute("aria-current", "true");
+    await expect(page.getByRole("complementary", { name: "Cloud exception details" }).getByRole("paragraph").filter({ hasText: "Ack failed" })).toBeVisible();
   });
 });

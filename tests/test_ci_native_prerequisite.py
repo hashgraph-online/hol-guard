@@ -21,7 +21,7 @@ def test_barrier_tracks_every_coverage_prerequisite() -> None:
 
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled", "skipped", "timed_out"])
-@pytest.mark.parametrize("prerequisite", ["native-command-evaluators"])
+@pytest.mark.parametrize("prerequisite", ["native-command-evaluators", "pytest-shard-plan"])
 @pytest.mark.parametrize("placeholder_position", ["none", "before", "after", "previous-page"])
 def test_failed_prerequisite_stops_without_waiting_for_an_unexpanded_matrix(
     conclusion: str, prerequisite: str, placeholder_position: str
@@ -44,7 +44,7 @@ def test_failed_prerequisite_stops_without_waiting_for_an_unexpanded_matrix(
         page = int(path.rsplit("=", 1)[1])
         return {"total_count": len(jobs), "jobs": jobs[(page - 1) * 100 : page * 100]}
 
-    label = "Native command evaluators"
+    label = barrier._PREREQUISITE_LABELS[prerequisite]
     with pytest.raises(barrier.ShardWaitError, match=f"^{label} completed with {conclusion}$"):
         barrier.wait_for_shards(
             "owner/repo",
@@ -99,11 +99,11 @@ def test_native_build_from_another_execution_is_rejected(field: str, value: int)
         _run([[native, *_jobs()]])
 
 
-@pytest.mark.parametrize("prerequisite", ["native-command-evaluators", "both"])
+@pytest.mark.parametrize("prerequisite", ["producers", "all"])
 @pytest.mark.parametrize("position", ["before", "after", "previous-page"])
 def test_deferred_matrix_classification_uses_the_complete_snapshot(prerequisite: str, position: str) -> None:
     """Prerequisite ordering cannot turn the same invalid matrix into a retry."""
-    names = list(barrier._PREREQUISITE_LABELS) if prerequisite == "both" else [prerequisite]
+    names = sorted(barrier._PRODUCERS if prerequisite == "producers" else barrier._PREREQUISITE_LABELS)
     dependencies = [dict(_job(1000 + i), name=name) for i, name in enumerate(names)]
     placeholder = dict(_job(1100), name="coverage (3.12, ${{ matrix.shard-index }})", conclusion="skipped")
     jobs = [*dependencies, placeholder]

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 const REVIEW: &str = "native_command_review_required";
 
-pub(super) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
+pub(crate) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-entry-home-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
@@ -19,11 +19,26 @@ pub(super) fn guard_home(name: &str, harnesses: &[&str]) -> PathBuf {
     root
 }
 
-pub(super) fn decide(harness: &str, command: &str, cwd: &Path, home: &Path) -> PreToolResultV1 {
+pub(in crate::pretool) fn decide(
+    harness: &str,
+    command: &str,
+    cwd: &Path,
+    home: &Path,
+) -> PreToolResultV1 {
+    decide_for(harness, command, cwd, home, "/Users/nobody")
+}
+
+fn decide_for(
+    harness: &str,
+    command: &str,
+    cwd: &Path,
+    home: &Path,
+    user_home: &str,
+) -> PreToolResultV1 {
     let controls = controls();
     let context = crate::pretool::PathContext {
         guard_home: home.to_str(),
-        ..crate::pretool::PathContext::for_session(Some("/Users/nobody"), cwd.to_str(), None)
+        ..crate::pretool::PathContext::for_session(Some(user_home), cwd.to_str(), None)
     };
     crate::pretool::evaluate_pre_tool_envelope_with_execution_context(
         harness,
@@ -410,8 +425,12 @@ fn in_a_sandboxed_session_only_the_four_classes_ask_or_stop() {
         assert_ne!(after.reason_code, CONTAINED, "{class}: {command}");
         assert_ne!(after.minimum_action, "allow", "{class}: {command}");
     }
+    // The workspace lies in the user's temporary folder, which on a Mac is
+    // told by the owner of the home folder, so that folder has to be there.
+    let user_home = ws.with_extension("home");
+    std::fs::create_dir_all(&user_home).unwrap();
     for command in UNPROVEN.iter().copied().chain(NEIGHBORS) {
-        let after = decide("omp", command, &ws, &on);
+        let after = decide_for("omp", command, &ws, &on, user_home.to_str().unwrap());
         assert_ne!(
             after.minimum_action, "review",
             "a review outside the four classes in a sandboxed session: {command} ({})",

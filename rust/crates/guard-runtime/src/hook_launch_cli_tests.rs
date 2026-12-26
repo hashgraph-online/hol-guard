@@ -20,7 +20,10 @@ fn survivor_check_confirms_only_reaped_processes() {
         ),
         Arc::new(AtomicBool::new(false)),
     );
-    assert_eq!(result, json!({"stopped": [stopped]}));
+    assert_eq!(
+        result,
+        json!({"announces": true, "stopped": [stopped], "stopped_groups": [], "ended_sessions": []})
+    );
 }
 
 #[cfg(not(unix))]
@@ -33,7 +36,10 @@ fn survivor_check_never_clears_the_non_unix_quarantine() {
         ),
         Arc::new(AtomicBool::new(false)),
     );
-    assert_eq!(result, json!({"stopped": []}));
+    assert_eq!(
+        result,
+        json!({"announces": true, "stopped": [], "stopped_groups": [], "ended_sessions": []})
+    );
 }
 
 #[cfg(unix)]

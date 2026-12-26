@@ -78,3 +78,16 @@ A restore first keeps the current state of every path it will touch, as a new re
 id of that record, so you can undo the restore itself with `hol-guard undo restore --call <id>`.
 Restore never writes outside the root the record was taken in, and never follows a link that
 appeared in the workspace since.
+
+### On Windows
+
+The Windows sandbox runs a command against a private copy of the workspace and copies the changes
+back once, at the end ([ADR 0031](adr/0031-windows-workspace-write-box.md)). Each command that
+changed something is one record, listed as its own session. Two things differ:
+
+- Run the restore in the workspace folder the command changed. Guard restores only in the folder
+  you are in, never in a folder the record names, so the dashboard cannot restore on Windows yet.
+- Use `--call`. Restoring a single `--path` is not available, and records are not yet removed by age
+  or size.
+
+A file that has changed since the command ran is left as it is and counted as skipped.

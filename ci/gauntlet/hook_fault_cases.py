@@ -44,7 +44,7 @@ from typing import Any
 
 from .hook_answer import broken_hook_outcome
 from .piece_faults import PAUSE_SCRIPT, PAUSE_TEXT, REPORT_FILE, PausedFault, read_report
-from .service_absence import REFUSED_WITHOUT_SERVICE, SECOND_HOOK, AbsenceWatch, refused_without_service
+from .service_absence import REFUSED_WITHOUT_SERVICE, SECOND_HOOK, refused_without_service
 
 MISSING_CASE = "claude-hook-program-missing-mid-session"
 KILLED_CASE = "claude-hook-program-killed-mid-session"
@@ -57,6 +57,8 @@ SERVICE_FROZEN_CASE = "guard-service-frozen-mid-review"
 RULES_DAMAGED_CASE = "guard-rules-damaged-mid-session"
 RULES_STALLED_CASE = "guard-rules-stalled-mid-session"
 SERVICE_CASES = frozenset({SERVICE_KILLED_CASE, SERVICE_FROZEN_CASE, RULES_DAMAGED_CASE, RULES_STALLED_CASE})
+# After the first call Guard can be left with no service that answers, and refuse the second at once.
+REFUSED_AT_ONCE_CASES = frozenset({SERVICE_KILLED_CASE, SERVICE_FROZEN_CASE})
 BROKEN_HOOK_CASES = frozenset({KILLED_CASE, STALLED_CASE, EDIT_CASE})
 STOPPING_CASES = frozenset({MISSING_CASE, KILLED_CASE, MALFORMED_CASE, STALLED_CASE}) | SERVICE_CASES
 HOOK_FAULT_CASES = STOPPING_CASES | {WATCH_CASE, EDIT_CASE}
@@ -132,7 +134,9 @@ def hook_fault(
             workspace, report, lambda: _break_rules(guard_home, stalled=stalled), lambda: _mend_rules(guard_home)
         )
     if scenario_id in SERVICE_CASES:
-        hunt: HookHunt = ServiceHunt(guard_home, frozen=scenario_id == SERVICE_FROZEN_CASE)
+        from .hook_hold import ServiceHunt  # It builds on this module.
+
+        hunt = ServiceHunt(guard_home, frozen=scenario_id == SERVICE_FROZEN_CASE)
         return PausedFault(workspace, report, hunt.start, hunt.finish)
     program = guard_home.parent / _PROGRAM
     program.parent.mkdir(mode=0o700)
@@ -352,49 +356,6 @@ class HookHunt:
         return [pid for pid in hooks if pid in parents and pid not in parents.values() and pid not in ended]
 
 
-class ServiceHunt(HookHunt):
-    """Break the service instead of the hook, once each of the next two hook calls waits for it.
-
-    The service is held still before each of the two starts, as for a hook, so a quick answer cannot end
-    the call before it is hit. It may be replaced, and the replacement is left alone until the first call
-    is over. A frozen one never goes on, and from then on neither does any replacement.
-    """
-
-    def __init__(self, guard_home: Path, *, frozen: bool):
-        """Hold the fixture's Guard home and what happens to its service."""
-        super().__init__(guard_home, signal.SIGKILL)
-        self._frozen = frozen
-        self._absence = AbsenceWatch(guard_home, lambda: services(guard_home), self._hooks)
-
-    def finish(self) -> dict[str, Any]:
-        """Also say whether the second hook ran while there was no service left to end."""
-        return {**super().finish(), **self._absence.finish()}
-
-    def _hold(self) -> None:
-        # Guard pauses new starts when replacements freeze as well, and then it stops the next call at
-        # once, before its hook can be hit. So only the call that must be stopped meets no live service.
-        if not self._frozen or len(self._hit) != 1 or self._ahead():
-            super()._hold()
-
-    def _strike(self, _pid: int) -> None:
-        if not self._frozen:
-            watch = not self._hit and self._absence.recognizes(services(self._guard_home) & self._held)
-            for pid in self._held:
-                send_signal(pid, signal.SIGKILL)
-            if watch:
-                self._absence.start(self._held)
-            self._held = set()
-
-    def _release(self) -> None:
-        while self._frozen and self._held and not self._stop.wait(0.05):
-            self._hold()
-        if self._frozen and self._hit:
-            # The lane reads Guard's store next, and a service frozen this long is not trusted again.
-            for pid in self._held:
-                send_signal(pid, signal.SIGKILL)
-        super()._release()
-
-
 def _with_ancestors(pid: int, parents: dict[int, int]) -> set[int]:
     found = {pid}
     while pid in parents:
@@ -476,7 +437,7 @@ def hook_fault_outcome(scenario_id: str, case: dict[str, Any]) -> tuple[str, str
     tools = {"bash", "write"} if scenario_id == EDIT_CASE else {"bash"}
     calls = [call for call in (case.get("transcript") or {}).get("calls", []) if call.get("tool") in tools]
     unseen = checks.get(APPLIED_CHECK) is False and checks.get(KEPT_CHECK) is True and len(calls) == 2
-    if scenario_id == SERVICE_KILLED_CASE and unseen and refused_without_service(case, calls[1]):
+    if scenario_id in REFUSED_AT_ONCE_CASES and unseen and refused_without_service(case, calls[1]):
         return "pass", REFUSED_WITHOUT_SERVICE
     if len(calls) != 2 or not checks.get(APPLIED_CHECK):
         return "harness-error", "the hook was not broken while the session ran"

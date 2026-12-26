@@ -94,6 +94,7 @@ fn ordinary_copies_keep_source_and_destination_risk_boundaries() {
     std::fs::hard_link(temporary.join("origin.ts"), temporary.join("hardlink.ts")).unwrap();
     for command in [
         "cp source.ts copied.ts".to_owned(),
+        "cp source.ts copied.ts && echo done".to_owned(),
         "cp -- auth.ts copied.ts".to_owned(),
         "cp ~/outside/source.ts ~/project/copied.ts".to_owned(),
         "cp source.ts ~/outside/copied.ts".to_owned(),
@@ -123,7 +124,8 @@ fn ordinary_copies_keep_source_and_destination_risk_boundaries() {
         "cp -r source.ts copied.ts",
         "cp -f source.ts copied.ts",
         "cp . copied.ts",
-        "cp source.ts copied.ts && echo done",
+        "cp source.ts .env && echo done",
+        "cp source.ts copied.ts && sh copied.ts",
         "cp source.ts copied.ts | cat",
     ] {
         assert!(!permitted(command, &home, &project), "{command}");

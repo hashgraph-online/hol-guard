@@ -53,9 +53,18 @@ fn separators(model: &CanonicalCommandV1) -> Option<Vec<String>> {
                 .skip(pair[0].span.end)
                 .take(length)
                 .collect();
-            Some(separator.trim().to_owned())
+            Some(joiner(&separator).to_owned())
         })
         .collect()
+}
+
+/// The operator in the text between two steps. A line break that stands there
+/// alone ends the first step as `;` does; one beside an operator only wraps.
+pub(in crate::pretool) fn joiner(gap: &str) -> &str {
+    match gap.trim() {
+        "" if gap.contains('\n') => ";",
+        operator => operator,
+    }
 }
 
 /// A separator after which a segment can run whether or not the leading
@@ -136,12 +145,12 @@ fn leading_cd_target(model: &CanonicalCommandV1, context: PathContext<'_>) -> Op
     })
 }
 
-/// A segment with no known executable counts, unless it only sets an ordinary
-/// shell variable, as `f=README.md` does.
+/// A segment with no known executable counts, unless it only sets ordinary
+/// shell variables, as `f=README.md` and `A=1 B=2` do.
 fn changes_directory(segment: &CommandSegmentV1) -> bool {
     match segment.executable.as_deref() {
         Some(name) => matches!(executable_basename(name), "cd" | "pushd" | "popd"),
-        None => !crate::pretool::git_read_floor::shell_local_assignment(segment),
+        None => !crate::pretool::git_read_floor::settings_step(segment),
     }
 }
 

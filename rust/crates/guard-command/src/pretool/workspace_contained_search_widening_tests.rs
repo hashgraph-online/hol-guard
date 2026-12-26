@@ -1,6 +1,6 @@
 //! A search widened past ignore rules keeps its review: a hidden file an
 //! ignore rule puts back in reach may hold a secret the sandbox does not list.
-use crate::pretool::workspace_contained_tests::{reason, workspace, CONTAINED};
+use crate::pretool::workspace_contained_tests::{host, reason, workspace, CONTAINED};
 use std::path::PathBuf;
 
 /// Removes a fixture workspace even when its test panics.
@@ -54,7 +54,8 @@ fn an_inclusion_glob_that_brings_back_no_hidden_file_still_runs_contained() {
         "rg -n \"TODO\" -g '**/*.{md,yml}' .",
         "rg -n route --glob 'src/**'",
     ] {
-        assert_eq!(reason("omp", command, &ws, true), CONTAINED, "{command}");
+        let contained = reason("omp", command, &ws, true) == CONTAINED;
+        assert_eq!(contained, host(), "{command}");
     }
 }
 
@@ -70,7 +71,7 @@ fn an_inclusion_glob_naming_a_hidden_directory_keeps_its_review() {
     )
     .unwrap();
     for command in ["rg -n KEY -g 'src/**'", "rg -n KEY --glob '**/*.ts'"] {
-        let expected_contained = command.ends_with("'**/*.ts'");
+        let expected_contained = host() && command.ends_with("'**/*.ts'");
         assert_eq!(
             reason("omp", command, &ws, true) == CONTAINED,
             expected_contained,
@@ -99,12 +100,13 @@ fn the_widening_walk_answers_inside_the_hook_deadline() {
         Some("/Users/nobody"),
         ws.to_str(),
     );
-    assert_eq!(result.reason_code, CONTAINED);
+    assert_eq!(result.reason_code == CONTAINED, host());
     let walks: Vec<String> = crate::pretool::search::take_walks()
         .into_iter()
         .filter(|walk| walk.starts_with("rg-widening-walk"))
         .collect();
-    assert!(!walks.is_empty());
+    // Only the Unix sandbox asks for the widened walk.
+    assert_eq!(!walks.is_empty(), host());
     assert!(
         walks
             .iter()

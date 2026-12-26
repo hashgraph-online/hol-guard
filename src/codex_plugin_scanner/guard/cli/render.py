@@ -32,7 +32,7 @@ from .protect_output import (
 )
 from .render_approval_gate_nudge import print_approval_gate_nudge
 from .render_command_inspection import plain_text_command_inspection, render_command_inspection
-from .render_connectors import print_connector_setup_line, render_mcp_list
+from .render_connectors import print_browser_protection, print_connector_setup_line, render_mcp_list
 from .render_doctor_readiness import build_doctor_harness_table, protection_proof_rows, readiness_text
 from .render_resident_lifecycle import print_resident_lifecycle_note
 from .render_skill_scan import skill_scan_rows, skill_scan_title
@@ -868,6 +868,7 @@ def _render_status(console: Console, payload: dict[str, object]) -> None:
         console.print(f"Approval center: [bold]{payload.get('approval_center_url')}[/bold]")
     print_approval_gate_nudge(console, payload)
     print_connector_setup_line(console, payload)
+    print_browser_protection(console, payload)
     review_items = [item for item in harnesses if _coerce_int(item.get("review_count")) > 0]
     if review_items:
         console.print(
@@ -1049,6 +1050,7 @@ def _render_doctor(console: Console, payload: dict[str, object]) -> None:
         supply_chain = payload.get("supply_chain")
         if isinstance(supply_chain, dict):
             console.print(_build_supply_chain_posture_panel(supply_chain))
+    print_browser_protection(console, payload)
     _print_bundled_runtime_warning(console, payload)
     _print_native_availability_note(console, payload)
     print_resident_lifecycle_note(console, payload)
@@ -3048,6 +3050,10 @@ def _build_cloud_summary_panel(payload: dict[str, object]) -> Panel:
     body = Table.grid(padding=(0, 1))
     body.add_row("State", f"[bold]{payload.get('cloud_state_label', 'Local only')}[/bold]")
     body.add_row("Summary", str(payload.get("cloud_state_detail") or "Guard is running on this machine."))
+    if payload.get("cloud_plan_name"):
+        body.add_row("Plan", str(payload.get("cloud_plan_name")))
+    if payload.get("cloud_plan_credits"):
+        body.add_row("Usage", str(payload.get("cloud_plan_credits")))
     body.add_row("Home", str(payload.get("dashboard_url") or "https://hol.org/guard"))
     if payload.get("inbox_url"):
         body.add_row("Inbox", str(payload.get("inbox_url")))

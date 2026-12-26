@@ -7,7 +7,8 @@ use serde_json::{json, Map, Value};
 
 use super::admission::{truthy, Rejection, LATE_ANSWER_GRACE};
 use super::{hook_scheduler, Hook, READINESS_WAIT};
-use crate::daemon_edge::workspace_preparation;
+use crate::daemon_edge::publication_watch::{self, Outcome};
+use crate::daemon_edge::workspace_preparation::{self, Unready};
 use crate::policy_store::policy_store_direct_lane::subdirectory;
 
 impl Hook<'_> {
@@ -23,23 +24,70 @@ impl Hook<'_> {
         if workspace.is_some_and(|workspace| {
             super::library::readiness::workspace_ready(self.config, workspace, deadline)
         }) {
+            self.observe(Outcome::Ready);
             return Some(workspace_preparation::HookPreparation::observed());
         }
-        workspace_preparation::prepare_hook(deadline, |step, wait, registration_receipt| {
-            let registration_probe = self.registration_probe(workspace, &step, deadline);
-            let (remaining, reply_wait) = preparation_budgets(Instant::now(), deadline, wait)?;
-            let args = json!({
-                "workspace": workspace,
-                "remaining_seconds": remaining.as_secs_f64(),
-                "workspace_preparation_version": workspace_preparation::VERSION,
-                "workspace_convergence": step,
-                "workspace_registration_probe": registration_probe,
-                "workspace_registration": {"receipt": registration_receipt},
+        let mut prepared =
+            workspace_preparation::prepare_hook(deadline, |step, wait, registration_receipt| {
+                let registration_probe = self.registration_probe(workspace, &step, deadline);
+                let (remaining, reply_wait) = preparation_budgets(Instant::now(), deadline, wait)?;
+                let args = json!({
+                    "workspace": workspace,
+                    "remaining_seconds": remaining.as_secs_f64(),
+                    "workspace_preparation_version": workspace_preparation::VERSION,
+                    "workspace_convergence": step,
+                    "workspace_registration_probe": registration_probe,
+                    "workspace_registration": {"receipt": registration_receipt},
+                });
+                #[cfg(any(unix, windows))]
+                let args = request_readiness_proof(args);
+                self.call_within("hook.prepare", args, reply_wait)
             });
-            #[cfg(any(unix, windows))]
-            let args = request_readiness_proof(args);
-            self.call_within("hook.prepare", args, reply_wait)
-        })
+        let failing = prepared.as_ref().and_then(|prepared| prepared.failing);
+        let failure = prepared
+            .as_mut()
+            .map(|prepared| prepared.reply.get_mut("fail_safe"));
+        match failure {
+            None => self.observe(Outcome::Unanswered),
+            Some(None) => self.observe(Outcome::Ready),
+            Some(Some(refused)) => {
+                let failure = refused.get_mut("policy_failure");
+                let error = failure
+                    .as_ref()
+                    .and_then(|failure| failure.get("last_error"))
+                    .and_then(Value::as_str);
+                self.observe(Outcome::Refused(error, failing));
+                if publication_watch::shared().repairing(Instant::now()) {
+                    if let Some(Value::Object(failure)) = failure {
+                        failure.insert("repairing".to_owned(), Value::Bool(true));
+                    }
+                }
+            }
+        }
+        prepared
+    }
+
+    /// Tells the watch what this hook learned, and restarts the publishers
+    /// when it was one refusal too many.
+    fn observe(&self, outcome: Outcome<'_>) {
+        if !publication_watch::shared().observe(outcome, Instant::now()) {
+            return;
+        }
+        let guard_home = self.config.guard_home().to_path_buf();
+        let restart = |home: &std::path::Path| {
+            super::library::restart_publishers(home, "policy_publication_stuck");
+        };
+        // Off this thread: the hook still owes its caller an answer in time.
+        // Without a thread it is done here, because a late answer to one hook
+        // costs less than leaving every hook refused for the whole cooldown.
+        let home = guard_home.clone();
+        if std::thread::Builder::new()
+            .name("daemon-publisher-restart".into())
+            .spawn(move || restart(&home))
+            .is_err()
+        {
+            restart(&guard_home);
+        }
     }
 
     /// `POST /v1/hooks/<harness>/readiness`: prepares the workspace's policy
@@ -111,9 +159,18 @@ impl Hook<'_> {
             super::library::readiness::workspace_ready(self.config, &workspace, deadline);
         #[cfg(not(any(unix, windows)))]
         let already_ready = false;
-        if !already_ready && !self.prepare_workspace(&workspace, deadline) {
-            return not_ready;
+        if !already_ready {
+            if let Err(unready) = self.prepare_workspace(&workspace, deadline) {
+                self.observe(match &unready {
+                    Unready::Refused(error, failing) => {
+                        Outcome::Refused(error.as_deref(), *failing)
+                    }
+                    Unready::Unanswered => Outcome::Unanswered,
+                });
+                return not_ready;
+            }
         }
+        self.observe(Outcome::Ready);
         (
             200,
             json!({
@@ -127,7 +184,7 @@ impl Hook<'_> {
         )
     }
 
-    fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> bool {
+    fn prepare_workspace(&self, workspace: &str, deadline: Instant) -> Result<(), Unready> {
         workspace_preparation::converge(deadline, |step, wait, registration_receipt| {
             let registration_probe = self.registration_probe(Some(workspace), &step, deadline);
             let wait = wait.min(deadline.saturating_duration_since(Instant::now()));

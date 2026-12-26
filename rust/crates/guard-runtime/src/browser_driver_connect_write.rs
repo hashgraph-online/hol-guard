@@ -18,6 +18,7 @@ use crate::cloud_actions_host_apply::files;
 
 #[path = "browser_driver_connect_swap.rs"]
 mod swap;
+pub(super) use swap::SWAPS;
 
 /// A refusal shown to the person: a stable code and a sentence.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +83,9 @@ pub(crate) struct Write<'a> {
     pub(crate) harness: &'a str,
     pub(crate) before: Option<&'a [u8]>,
     pub(crate) after: &'a [u8],
+    /// Refuse where the file cannot be swapped in one step, instead of a rename
+    /// that could discard an edit saved in between.
+    pub(crate) must_swap: bool,
 }
 
 fn stamp() -> String {
@@ -165,7 +169,7 @@ pub(crate) fn write_settings(write: &Write<'_>) -> Result<(), Failure> {
     };
     let temporary = files::write_temporary(path, write.after, mode)
         .map_err(|error| io_failure("write_failed", path, &error))?;
-    let moved = publish(write, &temporary);
+    let moved = publish(write, &temporary, swap::exchange);
     if !matches!(moved, Err(Kept(_))) {
         let _ = files::remove_if_present(&temporary);
     }
@@ -202,7 +206,11 @@ impl From<Failure> for Published {
     }
 }
 
-fn publish(write: &Write<'_>, temporary: &Path) -> Result<(), Published> {
+fn publish(
+    write: &Write<'_>,
+    temporary: &Path,
+    exchange: fn(&Path, &Path) -> std::io::Result<bool>,
+) -> Result<(), Published> {
     let path = write.path;
     if read_settings(path)?.as_deref() != write.before {
         return Err(changed(path).into());
@@ -216,17 +224,29 @@ fn publish(write: &Write<'_>, temporary: &Path) -> Result<(), Published> {
             Err(error) => Err(io_failure("write_failed", path, &error).into()),
         };
     };
-    let swapped = swap::exchange(temporary, path)
-        .map_err(|error| io_failure("write_failed", path, &error))?;
+    let swapped =
+        exchange(temporary, path).map_err(|error| io_failure("write_failed", path, &error))?;
+    if !swapped && write.must_swap {
+        return Err(Failure::new(
+            "settings_unwritable",
+            format!(
+                "Guard changed nothing: this disk cannot replace {} without risking an edit saved \
+                 at the same moment. Change the version in that entry by hand, then connect again.",
+                path.display()
+            ),
+        )
+        .into());
+    }
     if !swapped {
         return files::replace_file(temporary, path)
             .map_err(|error| io_failure("write_failed", path, &error).into());
     }
     // `temporary` now holds the file that was at `path` until the swap.
-    if read_settings(temporary)?.as_deref() == Some(before) {
+    // One that cannot be read is another program's, so it is swapped back or kept.
+    if read_settings(temporary).is_ok_and(|text| text.as_deref() == Some(before)) {
         return Ok(());
     }
-    let restored = swap::exchange(temporary, path).unwrap_or(false)
+    let restored = exchange(temporary, path).unwrap_or(false)
         && read_settings(temporary).ok().flatten().as_deref() == Some(write.after);
     if restored {
         return Err(changed(path).into());
@@ -241,3 +261,7 @@ fn publish(write: &Write<'_>, temporary: &Path) -> Result<(), Published> {
         ),
     )))
 }
+
+#[cfg(test)]
+#[path = "browser_driver_connect_write_tests.rs"]
+mod tests;

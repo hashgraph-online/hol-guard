@@ -49,13 +49,15 @@ pub(super) fn launch(
     // A Windows environment's `python.exe` is a launcher that starts the
     // base interpreter as a child process, which the container refuses
     // (`Unable to create process`, exit 101). The run starts that base
-    // interpreter directly, an all-users install the planner already
-    // required, and names the environment's own `python.exe` in
+    // interpreter directly, an installation the planner already
+    // accepted, and names the environment's own `python.exe` in
     // `__PYVENV_LAUNCHER__` exactly as the launcher would, so the run
     // keeps the environment's prefix and `site-packages`.
-    let base = crate::windows_pytest::base_interpreter(&live_environment).map_err(|_| invalid())?;
+    let base = crate::windows_pytest::base_interpreter(&live_environment, &workspace)
+        .map_err(|_| invalid())?;
     let environment_interpreter = crate::windows_pytest::relative_from(relative_cwd, &interpreter);
     Ok(Launch {
+        python: super::python::PythonLaunch::of(&base, &workspace, rest, Some(&live_environment))?,
         workspace,
         cwd,
         timeout: Duration::from_secs(timeout),
@@ -69,6 +71,7 @@ pub(super) fn launch(
         environment_interpreter: Some(environment_interpreter),
         workspace_writes: false,
         python_path,
+        settings: Vec::new(),
         cargo: None,
         go: None,
     })

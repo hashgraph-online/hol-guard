@@ -35,6 +35,14 @@ struct Named {
     written: Vec<String>,
 }
 
+impl Named {
+    /// Whether the command writes a file host tools act on.
+    fn writes_a_host_trigger(&self) -> bool {
+        use crate::pretool::workspace_contained::host_triggers::is_host_trigger;
+        self.written.iter().any(|target| is_host_trigger(target))
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Quote {
     None,
@@ -201,8 +209,9 @@ fn project_scan(raw: &str, workspace: Option<&Path>) -> Option<(String, Vec<usiz
 pub(crate) fn contained_shape(raw: &str, projected: &str, workspace: &Path) -> Option<Shape> {
     // Projected the way `contained` projected it, so a fed program that
     // names the workspace by its absolute path projects the same here.
-    let (mapped, map, _, _) = project_scan(raw, Some(workspace))?;
-    if mapped != projected {
+    let (mapped, map, named, _) = project_scan(raw, Some(workspace))?;
+    // The projection no longer names the files the command writes.
+    if mapped != projected || named.writes_a_host_trigger() {
         return None;
     }
     let model = crate::parse_command(&CommandModelRequestV1 {
@@ -267,6 +276,9 @@ fn rejoin(chars: &[char], mut index: usize, out: &mut String) -> usize {
 /// the raw text targets nothing sensitive. The sandbox confines the files the
 /// redirects open, which the single-segment projection cannot prove.
 /// [`contained`] adds the folder a leading `cd` enters.
+///
+/// `boxed` sends a command there too that would run directly in this folder,
+/// for a caller whose whole command does not.
 #[allow(clippy::too_many_arguments)]
 fn contained_here(
     harness: &str,
@@ -277,6 +289,7 @@ fn contained_here(
     deadline: Option<Instant>,
     context: crate::pretool::PathContext<'_>,
     execution_environment: Option<&GuardExecutionEnvironmentV1>,
+    boxed: bool,
 ) -> Option<PreToolResultV1> {
     if !crate::pretool::workspace_contained::host_eligible(harness, event, payload) {
         return None;
@@ -289,6 +302,11 @@ fn contained_here(
     // by its absolute path as well as by a relative one.
     let admitted = crate::pretool::workspace_contained::sandbox_directory(context);
     let (stripped, _, named, entered) = project_scan(command, admitted.as_deref())?;
+    // The sandbox would only deny a write to a file host tools act on, so it
+    // keeps a review a person can approve.
+    if named.writes_a_host_trigger() {
+        return None;
+    }
     if entered && !readers::lead_admitted(&stripped, command, context) {
         return None;
     }
@@ -371,9 +389,10 @@ fn contained_here(
     // A projection that earns a plain allow runs in the sandbox too: the
     // redirects still need its confinement, and the command needs nothing
     // the sandbox withholds when it stays offline.
-    let single = direct.is_none();
-    let runs_directly = direct
-        .is_some_and(|projection| projection.bounded_writes && projection.git_chain.is_none());
+    let single = boxed || direct.is_none();
+    let runs_directly = !boxed
+        && direct
+            .is_some_and(|projection| projection.bounded_writes && projection.git_chain.is_none());
     // File-free redirects need no sandbox, so keep the extension Allow.
     let allowed = projected.minimum_action == "allow"
         && !projected.action.sensitive_target
@@ -566,7 +585,7 @@ fn remove_redirect(
         index += 1;
     }
     let target: String = chars[target_start..index].iter().collect();
-    if !literal_target(&target) {
+    if !input::literal_target(&target) {
         return None;
     }
     if merged_streams {
@@ -595,26 +614,19 @@ fn remove_redirect(
     Some(index)
 }
 
-/// A path the shell opens exactly as written: no expansion, glob, quote or
-/// home prefix. The sandbox decides whether it may be written.
-fn literal_target(target: &str) -> bool {
-    !target.is_empty()
-        && target.len() <= 4096
-        && !target.starts_with(['-', '~'])
-        && target
-            .chars()
-            .all(|value| value.is_ascii_alphanumeric() || "._-/+@%,=:".contains(value))
-}
-
 #[path = "workspace_redirects_cd.rs"]
 mod cd;
 #[path = "workspace_redirects_input.rs"]
 mod input;
+#[cfg(unix)]
+#[path = "workspace_redirects_project.rs"]
+mod project;
 #[path = "workspace_redirects_readers.rs"]
 mod readers;
 #[path = "workspace_redirects_subfolder.rs"]
 mod subfolder;
 pub(super) use subfolder::contained;
+pub(in crate::pretool) use subfolder::may_run_unread_code;
 #[cfg(test)]
 #[path = "workspace_redirects_tests.rs"]
 mod tests;

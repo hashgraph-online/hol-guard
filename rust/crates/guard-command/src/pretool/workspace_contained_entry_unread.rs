@@ -417,6 +417,10 @@ fn heredocs(command: &Command, name: &str, all: &[Command], depth: u8) -> Option
 #[path = "workspace_contained_entry_unread_lexer.rs"]
 mod lexer;
 
+#[path = "workspace_contained_entry_unread_fed_code.rs"]
+mod fed_code;
+pub(in crate::pretool) use fed_code::{without_read_code, PYTHON_OPTIONS};
+
 #[path = "workspace_contained_entry_unread_spins.rs"]
 mod spins;
 pub(in crate::pretool) use spins::spins;

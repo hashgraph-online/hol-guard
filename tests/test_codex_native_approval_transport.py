@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -62,6 +63,9 @@ def test_real_codex_hook_honors_once_across_transport_changes(
             home_dir=home,
             guard_home=store.guard_home,
             workspace=workspace,
+            # The daemon always reviews against a deadline. Without one, a policy
+            # snapshot replaced mid-review cannot be refreshed and blocks.
+            deadline=time.monotonic() + 60,
             claim_saved_approval=claim_saved_approval,
             claimed_saved_allow_hash=claimed_saved_allow_hash,
             claimed_approval_request_id=claimed_approval_request_id,
@@ -95,7 +99,7 @@ def test_real_codex_hook_honors_once_across_transport_changes(
                 retry["session_id"] = "another-session"
             response = review(retry)
             if completion in {"changed-command", "changed-session"}:
-                assert response["policy_action"] == "review"
+                assert response["policy_action"] == "review", response
                 assert response.get("approval_reuse_status") != "accepted"
                 assert scratch.is_dir()
                 return
@@ -104,7 +108,8 @@ def test_real_codex_hook_honors_once_across_transport_changes(
                 for row in store.list_approval_requests(status=None)
             ]
             assert store.list_approval_requests(status="pending") == []
-            assert review(retry)["policy_action"] == "review"
+            repeated = review(retry)
+            assert repeated["policy_action"] == "review", repeated
         else:
             row = store.get_approval_request(request_id)
             assert row is not None

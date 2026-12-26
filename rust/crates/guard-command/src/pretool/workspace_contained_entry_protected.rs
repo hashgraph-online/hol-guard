@@ -11,6 +11,7 @@
 //!
 //! * a write into a repository's `.git` folder (its configuration, hooks or
 //!   a worktree placed inside it), by any program but a plain reader;
+//! * a write to a file host tools act on (`.gitattributes`, `.vscode/`);
 //! * `cp` or `touch` onto a hard-linked or symbolically linked destination;
 //! * a write to a shell startup file or an `.ssh` folder outside the
 //!   workspace;
@@ -119,15 +120,16 @@ pub(super) fn names_protected_object(
 ) -> bool {
     let text = command_text.unwrap_or(&model.normalized_text);
     let writes = !only_reads(model);
-    (writes
-        && (names_git_metadata(text)
-            || names_git_metadata(&model.normalized_text)
-            || model.segments.iter().any(copies_into_git_folder)
-            || names_home_startup_file(text, cwd, workspace)
-            || model
-                .segments
-                .iter()
-                .any(|segment| browser_writes_outside(segment, cwd, workspace))))
+    super::super::host_triggers::writes(model, text, cwd)
+        || (writes
+            && (names_git_metadata(text)
+                || names_git_metadata(&model.normalized_text)
+                || model.segments.iter().any(copies_into_git_folder)
+                || names_home_startup_file(text, cwd, workspace)
+                || model
+                    .segments
+                    .iter()
+                    .any(|segment| browser_writes_outside(segment, cwd, workspace))))
         || super::super::links::unbounded_linked_writes(model, workspace)
         || model
             .segments
@@ -465,6 +467,8 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
             continue;
         };
         if !path.starts_with(cwd) {
+            // A lent folder was looked through and holds nothing private.
+            named |= crate::contained_box_view::lends(argument);
             continue;
         }
         if path.is_dir() {

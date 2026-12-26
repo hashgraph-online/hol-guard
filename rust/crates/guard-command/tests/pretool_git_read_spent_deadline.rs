@@ -23,6 +23,13 @@ const CONTAINED: (&str, &str) = (
     "native_git_readonly_containment_required",
 );
 
+/// Windows has no read-only sandbox for Git, so an unproven read asks there.
+const HELD: (&str, &str) = if cfg!(windows) {
+    ("review", "native_git_helper_context_review")
+} else {
+    CONTAINED
+};
+
 fn checkout(label: &str) -> (PathBuf, FixtureCleanup) {
     let root = std::env::temp_dir().join(format!(
         "guard-git-spent-deadline-{label}-{}",
@@ -89,9 +96,9 @@ fn reads_whose_probe_ran_out_of_time_still_run() {
             "git status --short",
             ("allow", "native_exact_safe_command"),
         ),
-        ("diff", "git diff", CONTAINED),
-        ("diff-stat", "git diff --stat", CONTAINED),
-        ("log", "git log --oneline -3", CONTAINED),
+        ("diff", "git diff", HELD),
+        ("diff-stat", "git diff --stat", HELD),
+        ("log", "git log --oneline -3", HELD),
     ] {
         let (root, _cleanup) = checkout(label);
         let result = evaluate(&root, command, Instant::now() + PROBE_FREE_DEADLINE);

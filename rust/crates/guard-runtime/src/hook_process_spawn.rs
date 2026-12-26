@@ -89,6 +89,8 @@ pub struct LaunchExtras {
     pub job_memory_limit_bytes: Option<usize>,
     /// Windows Job active-process ceiling.
     pub active_process_limit: Option<u32>,
+    /// Name the child on stdout (`hook_launch_groups`); the launcher only.
+    pub announce: bool,
 }
 
 impl Default for LaunchExtras {
@@ -99,6 +101,7 @@ impl Default for LaunchExtras {
             kill_on_close: true,
             job_memory_limit_bytes: None,
             active_process_limit: None,
+            announce: false,
         }
     }
 }
@@ -277,10 +280,16 @@ pub fn run_isolated_hook_process_extended(
         return refused_outcome(false, true);
     }
 
+    if extras.announce && crate::hook_launch_groups::announce_starting().is_err() {
+        return refused_outcome(false, false);
+    }
     let (mut child, tree, liveness) = match spawn_contained(command, cwd, environment, extras) {
         Ok(spawned) => spawned,
         Err(_) => return refused_outcome(false, false),
     };
+    if extras.announce {
+        crate::hook_launch_groups::announce_started(child.id());
+    }
 
     // start_hook_io: bounded stdout/stderr readers + a stdin writer.
     let bound = Arc::new(OutputBound {
@@ -379,6 +388,7 @@ pub fn run_isolated_hook_process_extended(
         quarantine_child(child, tree, readers_done);
     }
     // The liveness pipe closes now the child is done (or quarantined).
+    #[cfg_attr(not(unix), allow(dropping_copy_types))]
     drop(liveness);
     // Drain joinable handles (they're detached-safe; finishing is enough).
     for h in io_handles {

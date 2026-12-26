@@ -97,6 +97,43 @@ fn unicode_decimal_digits_select_the_configured_and_command_ports() {
     assert_eq!(command["guard_home"], "/h");
 }
 
+#[test]
+fn the_daemon_never_picks_a_port_browsers_refuse() {
+    // These homes hash to 5060 and 5061, which no browser opens.
+    for home in ["/h1448", "/h1618"] {
+        let facts = json!({format!("resolve:{home}"): home});
+        let configured = decide(&request(
+            json!({"check": "configured_port", "guard_home": home}),
+            facts.clone(),
+        ));
+        assert_eq!(configured["port"], 5062, "{home}");
+        // The port it ran on before the update leads no more.
+        let candidates = decide(&request(
+            json!({"check": "candidate_ports", "guard_home": home, "preferred_port": 5060}),
+            facts,
+        ));
+        let ports = candidates["ports"].as_array().unwrap();
+        assert_eq!(ports[0], 5062, "{home}");
+        assert!(!ports.contains(&json!(5060)) && !ports.contains(&json!(5061)));
+    }
+    let chosen = decide(&request(
+        json!({"check": "configured_port", "env_port": "5060", "guard_home": "/h"}),
+        json!({}),
+    ));
+    assert_eq!(chosen["port"], 5060, "a port the person set is kept");
+    // The port the person set leads over a blocked one the daemon ran on before.
+    let candidates = decide(&request(
+        json!({
+            "check": "candidate_ports",
+            "env_port": "4900",
+            "guard_home": "/h",
+            "preferred_port": 5061,
+        }),
+        json!({}),
+    ));
+    assert_eq!(candidates["ports"], json!([4900]));
+}
+
 /// Python stops asking for lifecycle facts after eight rounds.
 const PYTHON_NEED_ROUNDS: usize = 8;
 

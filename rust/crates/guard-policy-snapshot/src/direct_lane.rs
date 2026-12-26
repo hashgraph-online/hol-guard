@@ -310,46 +310,21 @@ impl DirectLaneBindingV1 {
         {
             return false;
         }
-        if let Some(postures) = &self.harness_postures {
-            if postures.len() > DIRECT_LANE_MAX_HARNESS_POSTURES
-                || postures.iter().any(|(harness, posture)| {
-                    harness.is_empty()
-                        || harness.len() > 64
-                        || !DIRECT_LANE_HARNESS_POSTURES.contains(&posture.as_str())
-                })
-            {
-                return false;
-            }
+        if self
+            .harness_postures
+            .as_ref()
+            .is_some_and(|postures| !harness_postures_valid(postures))
+        {
+            return false;
         }
-        if let Some(command) = &self.contained_sink_command {
-            if command.is_empty()
-                || command.len() > DIRECT_LANE_MAX_SINK_ARGS
-                || !direct_lane_path_valid(&command[0])
-                || command.iter().any(|argument| {
-                    argument.is_empty()
-                        || argument.len() > DIRECT_LANE_MAX_SINK_ARG_BYTES
-                        || argument.contains('\0')
-                })
-            {
-                return false;
-            }
+        if self.contained_sink_command.as_ref().is_some_and(|command| {
+            !sink_arguments_valid(command) || !direct_lane_path_valid(&command[0])
+        }) {
+            return false;
         }
         match (&self.integrity_key_b64, &self.integrity_key_id) {
             (None, None) => {}
-            (Some(key), Some(key_id)) => {
-                if key.0.is_empty()
-                    || key.0.len() > DIRECT_LANE_MAX_INTEGRITY_KEY_B64_BYTES
-                    || !key
-                        .0
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-                    || key_id.is_empty()
-                    || key_id.len() > DIRECT_LANE_MAX_INTEGRITY_KEY_ID_BYTES
-                    || key_id.chars().any(char::is_control)
-                {
-                    return false;
-                }
-            }
+            (Some(key), Some(key_id)) if integrity_fields_valid(&key.0, key_id) => {}
             _ => return false,
         }
         if self
@@ -376,4 +351,34 @@ pub fn direct_lane_path_valid(path: &str) -> bool {
         && path.len() <= DIRECT_LANE_MAX_PATH_BYTES
         && !path.contains('\0')
         && std::path::Path::new(path).is_absolute()
+}
+
+pub(crate) fn harness_postures_valid(postures: &BTreeMap<String, String>) -> bool {
+    postures.len() <= DIRECT_LANE_MAX_HARNESS_POSTURES
+        && postures.iter().all(|(harness, posture)| {
+            !harness.is_empty()
+                && harness.len() <= 64
+                && DIRECT_LANE_HARNESS_POSTURES.contains(&posture.as_str())
+        })
+}
+
+pub(crate) fn sink_arguments_valid(command: &[String]) -> bool {
+    !command.is_empty()
+        && command.len() <= DIRECT_LANE_MAX_SINK_ARGS
+        && command.iter().all(|argument| {
+            !argument.is_empty()
+                && argument.len() <= DIRECT_LANE_MAX_SINK_ARG_BYTES
+                && !argument.contains('\0')
+        })
+}
+
+pub(crate) fn integrity_fields_valid(encoded: &str, key_id: &str) -> bool {
+    !encoded.is_empty()
+        && encoded.len() <= DIRECT_LANE_MAX_INTEGRITY_KEY_B64_BYTES
+        && encoded
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        && !key_id.is_empty()
+        && key_id.len() <= DIRECT_LANE_MAX_INTEGRITY_KEY_ID_BYTES
+        && !key_id.chars().any(char::is_control)
 }

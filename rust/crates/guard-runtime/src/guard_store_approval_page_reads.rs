@@ -8,7 +8,11 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
 use crate::cloud_request_text::py_strip;
-use crate::guard_store_approval_read_rows::{browser_launch_target, json_list, py_bool, py_int};
+use crate::daemon_edge_request_offers::attach_from;
+use crate::guard_store_approval_read_rows::{
+    browser_fields, browser_launch_target, json_list, json_object, json_object_list, py_bool,
+    py_int,
+};
 use crate::guard_store_approval_read_scope::{project, unavailable};
 use crate::guard_store_approval_reads::{continuation, payloads, COLUMNS, PAGE_BYTES};
 use crate::guard_store_args::Args;
@@ -21,7 +25,8 @@ pub(crate) const SUMMARY_COLUMNS: &str =
      policy_action, decision_v2_json, action_envelope_json, changed_fields_json, source_scope, \
      config_path, workspace, launch_target, risk_summary, risk_headline, action_identity, \
      queue_group_id, dedupe_count, raw_command_text, fallback_cli_command, \
-     watch_only_observation, review_command, created_at, last_seen_at, status";
+     watch_only_observation, review_command, created_at, last_seen_at, status, \
+     browser_intent_json, scanner_evidence_json";
 const SEARCH_COLUMNS: [&str; 15] = [
     "artifact_name",
     "artifact_id",
@@ -166,7 +171,8 @@ pub(crate) fn count_approval_requests(
 /// `{"items": [...], "complete": bool}`. An incomplete chunk carries `after`
 /// for the caller to pass back with `taken`, the items it holds; the chunk
 /// that completes the page also carries `next_cursor`, `status` and, when
-/// asked, the totals.
+/// asked, the totals. A caller that shows the rows as cards asks for `offers`:
+/// what each card may offer beside "once".
 pub(crate) fn list_approval_request_page(
     connection: &Connection,
     guard_home: &str,
@@ -178,6 +184,7 @@ pub(crate) fn list_approval_request_page(
         .map_or(Ok(0), |_| args.int("taken"))?
         .clamp(0, page_limit);
     let remaining = page_limit - taken;
+    let offers = args.raw("offers") == Some(&Value::Bool(true));
     let status = args.opt_str("status")?;
     let mut filter = queue_filter(args, status)?;
     filter.after(args.strings("cursor")?)?;
@@ -205,8 +212,16 @@ pub(crate) fn list_approval_request_page(
         if summary_error.is_some() || index >= wanted {
             continue;
         }
-        match summary(row, &projection) {
-            Ok(summary) => {
+        match summary(row, &projection, connection) {
+            Ok(mut summary) => {
+                if offers {
+                    // A filed value that does not read costs the row its offers, not the page
+                    // its rows.
+                    let intent = json_object(row, "browser_intent_json").unwrap_or_default();
+                    let evidence =
+                        json_object_list(row, "scanner_evidence_json").unwrap_or_default();
+                    attach_from(&mut summary, &intent, &Value::Array(evidence));
+                }
                 bytes += serde_json::to_vec(&summary).map_or(0, |encoded| encoded.len());
                 if !items.is_empty() && bytes > PAGE_BYTES {
                     break;
@@ -311,7 +326,11 @@ fn page_cursor(item: &Value) -> StoreResult<String> {
 }
 
 /// `_row_to_approval_summary`, field by field in Python's order.
-pub(crate) fn summary(row: &Row, projection: &Value) -> StoreResult<Map<String, Value>> {
+pub(crate) fn summary(
+    row: &Row,
+    projection: &Value,
+    store: &Connection,
+) -> StoreResult<Map<String, Value>> {
     let (launch_target, _) = browser_launch_target(raw(row, "launch_target"));
     let envelope = projection["action_envelope_json"].as_object();
     let text = |name: &str| py_str(row.get(name)).map(Value::String);
@@ -373,6 +392,14 @@ pub(crate) fn summary(row: &Row, projection: &Value) -> StoreResult<Map<String, 
     payload.insert("created_at".to_owned(), text("created_at")?);
     payload.insert("last_seen_at".to_owned(), raw(row, "last_seen_at"));
     payload.insert("display_status".to_owned(), text("status")?);
+    // A stored intent that does not read leaves the row without its card, not the page without rows.
+    if let Ok(intent) = json_object(row, "browser_intent_json") {
+        for (name, value) in
+            browser_fields(row, store, &projection["action_envelope_json"], &intent)
+        {
+            payload.insert(name.to_owned(), value);
+        }
+    }
     if let Some(error) = projection["contract_error"].as_str() {
         payload.insert(
             "decision_contract_error".to_owned(),

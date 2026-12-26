@@ -35,6 +35,7 @@ on:
       - "rust/crates/guard-runtime/src/browser_read_sites.rs"
       - "rust/crates/guard-runtime/src/mcp_relay_browser_managed.rs"
       - "rust/crates/guard-runtime/src/mcp_relay_started_browser.rs"
+      - "rust/crates/guard-runtime/src/mcp_relay_started_browser_process.rs"
   workflow_dispatch:
     inputs:
       baseline_sha:

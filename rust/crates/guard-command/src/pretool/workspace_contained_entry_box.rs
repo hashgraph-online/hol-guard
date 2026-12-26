@@ -1,10 +1,30 @@
-//! Whether macOS will start a box from this process.
+//! Whether a call can enter the box at all: contained entry is on for it, and
+//! macOS will start a box from this process.
 
 #[cfg(any(all(test, unix), target_os = "macos"))]
 use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+
+/// Whether contained entry is on for this harness and its launcher takes
+/// this call at all, whatever the command says.
+pub(in crate::pretool) fn serves(
+    guard_home: Option<&str>,
+    harness: &str,
+    event: &str,
+    payload: &serde_json::Value,
+) -> bool {
+    use crate::contained_entry::{
+        drives_a_browser, enabled, runtime_sink_off, RUNTIME_SINK_SWITCH, UNREACHABLE_FIELD,
+    };
+    enabled(guard_home.map(std::path::Path::new), harness)
+        && payload.get(UNREACHABLE_FIELD) != Some(&serde_json::Value::Bool(true))
+        && (super::super::host_eligible(harness, event, payload)
+            || super::super::windows_eligible(harness, event))
+        && !runtime_sink_off(std::env::var_os(RUNTIME_SINK_SWITCH).as_deref())
+        && !drives_a_browser(payload)
+}
 
 /// How long the probe may take. It runs in a few milliseconds; past this the
 /// call keeps its review.

@@ -14,7 +14,7 @@ ARG BUN_SHA256_AMD64=e0446eb55995772eb9894bebae9a6be368d985a8b9271ee124486f9946e
 ARG BUN_SHA256_ARM64=baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e
 
 # Bubblewrap runs Guard's Linux workspace containment. Its overlay mounts need
-# bubblewrap 0.10 or newer, which is why the base is trixie rather than bookworm.
+# bubblewrap 0.11 or newer, which is why the base is trixie rather than bookworm.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git openssl unzip \
  && rm -rf /var/lib/apt/lists/*

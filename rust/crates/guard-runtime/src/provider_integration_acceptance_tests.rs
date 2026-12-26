@@ -88,6 +88,20 @@ fn ask(
     ask_at(fixture, worker, fake, capability, origin, NOW)
 }
 
+/// BPN-T100: a new connection asks for nothing. Every check starts out recording findings only.
+#[test]
+fn a_new_connection_starts_every_capability_in_its_trial() {
+    use guard_contracts::ProviderEffectLevelV1 as Level;
+    let fixture = connected();
+    let settings =
+        crate::provider_integration_store::capability_settings(&fixture.connection, SHIELD)
+            .unwrap();
+    for capability in Cap::ALL {
+        assert_eq!(settings[&capability].effect_level, Level::Observe);
+        assert!(!settings[&capability].require_fresh);
+    }
+}
+
 #[test]
 fn a_provider_connects_answers_every_capability_and_verdict_then_disconnects() {
     let mut fixture = connected();

@@ -101,7 +101,7 @@ fn run(
             max_entries: 1000,
             max_bytes: 16 * 1024 * 1024,
             output_cap: 64 * 1024,
-            deadline: Instant::now() + Duration::from_secs(120),
+            time_limit: Duration::from_secs(120),
             cancel: &cancel,
             job_limits: guard_runtime_windows_process::ResourceLimits {
                 active_processes: Some(16),
@@ -110,8 +110,10 @@ fn run(
             build: None,
             stage_executable: false,
             staged_environment: None,
+            python: None,
             git_metadata,
             winsock: false,
+            node_preload: None,
         })
         .unwrap(),
     )

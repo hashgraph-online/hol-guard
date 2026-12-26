@@ -428,14 +428,19 @@ fn discovers_home_and_workspace_hook_files_from_harness_scope() {
     let scope = json!({ "harness": "claude-code", "home": home, "workspace": workspace });
     let files =
         run(json!({ "schema": SCHEMA, "op": "files", "scope": scope })).expect("discovery answer");
-    assert_eq!(files["files"], json!([home_settings, workspace_settings]));
+    let found: Vec<std::path::PathBuf> =
+        serde_json::from_value(files["files"].clone()).expect("paths");
+    assert_eq!(found, [home_settings.clone(), workspace_settings.clone()]);
 
     let answer = run(json!({ "schema": SCHEMA, "op": "sweep", "scope": scope, "dry_run": true }))
         .expect("sweep answer");
     let files = answer["files"].as_array().expect("file reports");
     assert_eq!(files.len(), 2);
     for (file, path) in files.iter().zip([home_settings, workspace_settings]) {
-        assert_eq!(file["path"], json!(path));
+        assert_eq!(
+            file["path"].as_str().map(std::path::Path::new),
+            Some(path.as_path())
+        );
         assert_eq!(file["removed"], 2);
         assert_eq!(file["wrote"], false);
         assert_eq!(fs::read_to_string(path).expect("read config"), original);

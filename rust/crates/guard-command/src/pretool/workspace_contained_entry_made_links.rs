@@ -14,6 +14,8 @@
 //!   Git's metadata, Guard's own state, a credential store or an environment
 //!   file, the home folder, or a path outside the workspace;
 //! * makes a link and writes through that link's name in the same command;
+//! * runs a program over what a `find` that follows links reaches, beside a
+//!   step that may make one, since the folders are searched for links before;
 //! * or hides a link maker from the parser (a shell wrapper, a heredoc body or
 //!   an interpreter calling `symlink`).
 //!
@@ -69,7 +71,7 @@ pub(super) fn keeps_review(
         .filter(|(_, segment)| makes_links(segment))
         .map(|(index, _)| index)
         .collect();
-    if hides_a_link_maker(model, text) {
+    if hides_a_link_maker(model, text) || walks_links_after_a_change(model, text) {
         return true;
     }
     makers.iter().any(|index| {
@@ -157,7 +159,10 @@ fn protected_target(target: &str, workspace: &Path) -> bool {
         return true;
     }
     let path = Path::new(target);
-    if path.is_absolute() && !path.starts_with(workspace) {
+    // On Windows `/etc/hosts` and `C:notes` are no absolute paths, yet neither
+    // is read from the folder the link is in.
+    let rooted = path.has_root() || matches!(path.components().next(), Some(Component::Prefix(_)));
+    if rooted && !path.starts_with(workspace) {
         return true;
     }
     path.components().any(|component| match component {
@@ -186,6 +191,36 @@ fn writes_through(segment: &CommandSegmentV1, names: &[String]) -> bool {
                 .filter(|name| !name.is_empty())
                 .any(|name| word == *name || word.starts_with(&format!("{name}/")))
         })
+}
+
+/// Whether a `find` that follows links runs a program on what it finds beside
+/// a step that does more than read. Such a step may make a link the search for
+/// links, done before the command starts, cannot have seen.
+fn walks_links_after_a_change(model: &CanonicalCommandV1, text: &str) -> bool {
+    let words: Vec<&str> = text
+        .split_whitespace()
+        .map(|word| unquote(word).rsplit(['/', '(', '`']).next().unwrap_or(""))
+        .collect();
+    let walks = words.iter().enumerate().any(|(at, word)| {
+        let options = &words[at + 1..];
+        let program = options
+            .iter()
+            .position(|word| matches!(*word, "-exec" | "-execdir" | "-ok" | "-okdir"));
+        *word == "find"
+            && program.is_some_and(|end| {
+                options[..end]
+                    .iter()
+                    .any(|word| matches!(*word, "-H" | "-L" | "-follow"))
+            })
+    });
+    walks
+        && (words
+            .iter()
+            .any(|word| matches!(*word, "ln" | "link" | "cp"))
+            || model.segments.iter().any(|segment| {
+                let name = program(segment);
+                !READERS.contains(&name) && !matches!(name, "find" | "sort" | "uniq" | "cut" | "tr")
+            }))
 }
 
 /// A link maker the parsed segments do not show: no segments at all (a

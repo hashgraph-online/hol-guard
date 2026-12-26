@@ -5,7 +5,7 @@ use crate::native_command_program::packaged_command_program;
 use guard_contracts::NativeCommandControlBindingV1;
 use serde_json::json;
 
-fn controls() -> CompiledNativeCommandControls {
+pub(super) fn controls() -> CompiledNativeCommandControls {
     let program = packaged_command_program().unwrap();
     let mut binding: NativeCommandControlBindingV1 = serde_json::from_value(json!({
         "schema": "guard.native-command-control-binding.v1",
@@ -19,6 +19,10 @@ fn controls() -> CompiledNativeCommandControls {
 }
 
 pub(super) fn verdict(command: &str) -> (String, String) {
+    verdict_for_home("/Users/nobody", command)
+}
+
+pub(super) fn verdict_for_home(home: &str, command: &str) -> (String, String) {
     let controls = controls();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
         "omp",
@@ -26,7 +30,7 @@ pub(super) fn verdict(command: &str) -> (String, String) {
         &json!({"tool_name": "bash", "tool_input": {"command": command}}),
         Some(&controls),
         None,
-        Some("/Users/nobody"),
+        Some(home),
         std::env::temp_dir().to_str(),
     );
     (result.minimum_action, result.reason_code)
@@ -361,5 +365,42 @@ fn a_protected_path_in_a_setting_keeps_its_stop_beside_a_launcher() {
     ] {
         let (action, reason) = verdict(command);
         assert_eq!(action, "block", "{command}: {reason}");
+    }
+}
+
+/// A command that reaches review for another part of it is still stopped for
+/// what a setting spells, as it is with the folder typed out.
+#[test]
+fn a_block_behind_a_setting_holds_in_a_command_that_asks() {
+    for before in [
+        "node - <<'E'\nconsole.log(1)\nE\n",
+        "A=($(ls docs)); echo ${A[1]}\n",
+        "T=$(cat VERSION); B=out/$T; ls $B\n",
+    ] {
+        let (action, reason) = verdict(before.trim_end());
+        assert_ne!(action, "block", "{before}: {reason}");
+        for after in [
+            "rm -rf ~/Documents",
+            "D=~/Documents; rm -rf $D",
+            "R=rm; $R -rf ~/Documents",
+        ] {
+            let (action, reason) = verdict(&format!("{before}{after}"));
+            assert_eq!(action, "block", "{before}{after}: {reason}");
+        }
+        let (action, reason) = verdict(&format!("{before}D=docs; ls $D"));
+        assert_ne!(action, "block", "{before}: {reason}");
+    }
+}
+
+/// Written out, a rule may only fail to read the text. That finds no danger,
+/// so the command keeps the approval it already offers.
+#[test]
+fn a_rule_that_cannot_read_the_text_keeps_the_approval() {
+    for command in [
+        "R=acme/app\ngh pr diff 8 --repo $R | git -C /tmp/w4 log origin/main..HEAD --oneline",
+        "R=acme/app; for i in $(gh api \"repos/$R/actions/runs?per_page=60\" --jq '.workflow_runs[].id'); do gh api \"repos/$R/actions/runs/$i/jobs\" --jq '.jobs[]|.name' </dev/null; done > /tmp/w11.out",
+    ] {
+        let (action, reason) = verdict(command);
+        assert_ne!(action, "block", "{command}: {reason}");
     }
 }

@@ -13,13 +13,17 @@ use guard_command::browser_action_project::{
 };
 use guard_command::browser_call_facts::{call_facts, CallPlaces};
 use guard_command::browser_card::browser_card;
-use guard_command::browser_driver_match::{match_browser_driver, BrowserToolCallIdentity};
+use guard_command::browser_card_text::always_allow_label;
+use guard_command::browser_driver_compile::CompiledBrowserDriverV1;
+use guard_command::browser_driver_match::{
+    match_browser_driver, BrowserDriverMatch, BrowserToolCallIdentity,
+};
 use guard_command::browser_first_party_drivers::first_party_browser_drivers;
 use guard_command::browser_hook_mcp::cursor_hook_server;
 use guard_command::browser_upload_files::upload_files_marking;
 use guard_contracts::{
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1,
-    BrowserSecretKindV1, BrowserVerbV1,
+    BrowserProfileModeV1, BrowserSecretKindV1, BrowserVerbV1,
 };
 
 /// The cached provider rows for one origin. The approval read model passes the provider cache;
@@ -111,7 +115,7 @@ fn holds_redaction(value: &Value) -> bool {
 }
 
 /// The user-facing name of a harness id, as the approval copy names it.
-fn agent_name(harness: &str) -> &'static str {
+pub(crate) fn agent_name(harness: &str) -> &'static str {
     match harness {
         "claude-code" => "Claude Code",
         "codex" => "Codex",
@@ -127,6 +131,46 @@ fn agent_name(harness: &str) -> &'static str {
         "hermes" => "Hermes",
         "gemini" => "Gemini",
         _ => "The agent",
+    }
+}
+
+/// How a stored call names its tool and server. Every reader of a stored browser call matches it
+/// through this, so they agree on which driver it reached.
+pub(crate) struct StoredBrowserCall<'a> {
+    harness_tool_name: &'a str,
+    mcp_server: Option<String>,
+    mcp_tool: Option<&'a str>,
+}
+
+impl<'a> StoredBrowserCall<'a> {
+    pub(crate) fn read(
+        envelope: &'a Map<String, Value>,
+        harness: &str,
+        browser_intent: &Value,
+    ) -> Option<Self> {
+        let mcp_tool = envelope_text(envelope, "mcp_tool");
+        let harness_tool_name = envelope_text(envelope, "tool_name").or(mcp_tool)?;
+        let launched = launched_server(envelope, harness, browser_intent);
+        Some(Self {
+            harness_tool_name,
+            // Cursor's bare tool name is the server's own tool name.
+            mcp_tool: mcp_tool.or(launched.as_ref().map(|_| harness_tool_name)),
+            mcp_server: envelope_text(envelope, "mcp_server")
+                .map(str::to_owned)
+                .or(launched),
+        })
+    }
+
+    pub(crate) fn matched<'d>(
+        &self,
+        drivers: &'d [CompiledBrowserDriverV1],
+    ) -> Option<BrowserDriverMatch<'d, '_>> {
+        let call = BrowserToolCallIdentity::named(
+            self.harness_tool_name,
+            self.mcp_server.as_deref(),
+            self.mcp_tool,
+        );
+        match_browser_driver(drivers, &call)
     }
 }
 
@@ -147,15 +191,8 @@ pub(crate) fn approval_browser_card(
     first_secret: FirstSecret<'_>,
 ) -> Option<Value> {
     let envelope = envelope.as_object()?;
-    let tool_name = envelope_text(envelope, "tool_name");
-    let mcp_tool = envelope_text(envelope, "mcp_tool");
-    let harness_tool_name = tool_name.or(mcp_tool)?;
-    let launched = launched_server(envelope, harness, browser_intent);
-    let mcp_server = envelope_text(envelope, "mcp_server").or(launched.as_deref());
-    // Cursor's bare tool name is the server's own tool name.
-    let mcp_tool = mcp_tool.or(launched.as_ref().map(|_| harness_tool_name));
-    let call = BrowserToolCallIdentity::named(harness_tool_name, mcp_server, mcp_tool);
-    let matched = match_browser_driver(first_party_browser_drivers(), &call)?;
+    let call = StoredBrowserCall::read(envelope, harness, browser_intent)?;
+    let matched = call.matched(first_party_browser_drivers())?;
     let arguments = tool_input(envelope);
     let context = BrowserProjectionContext {
         harness,
@@ -210,6 +247,17 @@ pub(crate) fn approval_browser_card(
         .cloned()
         .and_then(|kind| serde_json::from_value(kind).ok());
     action.step_kind = filed_step.or(action.step_kind);
+    // The stored call does not say how its browser was started. The hook read that from the launch
+    // and filed it, and grants already go by the filed value.
+    let filed_profile = browser_intent
+        .get("profile_mode")
+        .cloned()
+        .and_then(|mode| serde_json::from_value(mode).ok());
+    if let (BrowserProfileModeV1::Unknown, Some(mode)) =
+        (action.session.profile_mode, filed_profile)
+    {
+        action.session.profile_mode = mode;
+    }
     // The filed secret wins the same way, and the stored text may be redacted.
     let filed_secret = browser_intent
         .get("secret_kind")
@@ -218,15 +266,20 @@ pub(crate) fn approval_browser_card(
     action.secret_kind = filed_secret.or(action.secret_kind);
     // A step's Always allow is bound to the site it was filed on, so its card names that site too.
     // A card for a secret always names the site that receives it (PRD N4).
-    let names_filed_site = left_granted_site
+    let always_covers_site = left_granted_site
         || first_visit_in_task
         || action.step_kind.is_some()
         || action.secret_kind.is_some();
-    if names_filed_site && action.target.origin.is_none() {
+    // Any other step on a page the relay looked at shows the site too, but its Always allow covers
+    // the exact step only.
+    let mut site_from_page_only = false;
+    if action.target.origin.is_none() {
         action.target.origin = browser_intent
             .get("target_origin")
             .and_then(Value::as_str)
+            .filter(|origin| !origin.is_empty())
             .map(str::to_owned);
+        site_from_page_only = action.target.origin.is_some() && !always_covers_site;
     }
     let provider_findings = action
         .target
@@ -238,6 +291,8 @@ pub(crate) fn approval_browser_card(
         .secret_kind
         .zip(action.target.origin.as_deref())
         .is_some_and(|(kind, origin)| first_secret(kind, origin));
+    let exact_step_label = site_from_page_only
+        .then(|| always_allow_label(action.verb, action.step_kind, action.secret_kind, &[], None));
     let request = BrowserCardRequestV1 {
         action: *action,
         agent: agent_name(harness).to_owned(),
@@ -253,6 +308,9 @@ pub(crate) fn approval_browser_card(
         provider_findings,
     };
     let mut card = browser_card(&request).ok()?;
+    if let Some(label) = exact_step_label {
+        card.always_allow_label = label;
+    }
     if redacted {
         card.detail.input_length = None;
     }

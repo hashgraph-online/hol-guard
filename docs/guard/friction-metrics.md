@@ -93,12 +93,17 @@ hol-guard metrics --until 2026-12-13 --exclude-harness example-rig
   `profile_preparation` (the plan, the compiled profile or mount list, the scratch directory, the
   change journal and the broker session), `protected_name_search` (the search for protected files
   that have a second name), `root_and_grant_checks`, `cache_seeding` (linking the shared tool caches
-  into the box), `spawn` (building the child and starting it), `sink_receipt` (the second receipt
+  into the box), on Linux five steps of building the box (`box_programs`, its programs and the
+  folders they run from; `box_workspace_index` and `box_system_index`, the search for readable
+  files; `box_mappings`, reading and hashing the files it maps; `box_plan`, writing its plan),
+  `spawn` (building the child and starting it), `sink_receipt` (the second receipt
   taken after planning) and `teardown` (the copy back, the box marks, settling the change journal and
   removing the scratch directory and overlay, on every exit). Read-only runs (an evaluation, a Git
   inspection, a test runner) time the same stages they pass through. Stages are exclusive: a stage nested inside another is taken out of the outer one, so a run's stages never
-  add up to more than its wall time. Counts and durations only; a record holds no command, path or
-  payload. A run recorded before stages were timed, or one that never reported an exit, counts for
+  add up to more than its wall time. A run in a Linux box also records how often a box was prepared, the
+  number and bytes of the files it maps, and the kind of place its programs come from (`system`,
+  `usr_local`, `tool_cache`, `home`, `workspace` or `other`, never the folder). Counts, durations and
+  those fixed words only; a record holds no command, path or payload. A run recorded before stages were timed, or one that never reported an exit, counts for
   none. Measurement only: no stage changes a decision.
 - **Ask families:** unproven command, package policy, secret-name screen, file tool review,
   persistence, Git context, sandbox cannot run, unreviewed MCP tool, other. Families are matched on

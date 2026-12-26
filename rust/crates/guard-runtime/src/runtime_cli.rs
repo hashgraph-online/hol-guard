@@ -5,11 +5,16 @@ use crate::policy_integrity_resolver::key_mint;
 pub(crate) mod claude_question_save_command;
 #[path = "runtime_cli_hook_commands.rs"]
 mod hook_commands;
+#[path = "plugin_release_evidence.rs"]
+pub(crate) mod plugin_release_evidence;
+#[path = "runtime_cli_release_commands.rs"]
+mod release_commands;
 
 pub(super) fn run() -> Result<(), String> {
     let args: Vec<String> = env::args().skip(1).collect();
-    if let Some(result) =
-        hook_commands::route(&args).or_else(|| claude_question_save_command::route(&args))
+    if let Some(result) = hook_commands::route(&args)
+        .or_else(|| claude_question_save_command::route(&args))
+        .or_else(|| release_commands::route(&args))
     {
         return result;
     }
@@ -95,6 +100,12 @@ pub(super) fn run() -> Result<(), String> {
         #[cfg(unix)]
         [command, rest @ ..] if command == contained_workspace_sink::LAUNCH_COMMAND => {
             std::process::exit(contained_workspace_sink::launch(rest))
+        }
+        [command, op, rest @ ..]
+            if command == browser_driver_builder_command::COMMAND
+                && op == browser_driver_live_draft::DRAFT =>
+        {
+            std::process::exit(browser_driver_live_draft::run(rest))
         }
         [command, rest @ ..] if command == browser_cli::COMMAND => {
             std::process::exit(browser_cli::run(rest))
@@ -820,15 +831,18 @@ pub(super) fn run() -> Result<(), String> {
             managed_resident::stop_managed(std::path::Path::new(state_dir), false)
         }
         [command, flag, state_dir] if command == "resident-recover" && flag == "--state-dir" => {
-            let recovery =
-                managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), false)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Repair,
+            )?)
         }
         [command, flag, state_dir, dry_run]
             if command == "resident-recover" && flag == "--state-dir" && dry_run == "--dry-run" =>
         {
-            let recovery = managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), true)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Report,
+            )?)
         }
         [command, flag, state_dir] if command == "resident-prewarm" && flag == "--state-dir" => {
             managed_resident::prewarm(std::path::Path::new(state_dir), None)
@@ -989,30 +1003,6 @@ pub(super) fn run() -> Result<(), String> {
         {
             let bytes = read_stdin_bounded()?;
             write_json(&crate::plugin_stats_report_request::run_request(&bytes))
-        }
-        [command, flag] if command == crate::scanner_release_scans::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_scans::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_history::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_history::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_release_binding::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_release_binding::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_runtime_comparison::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_runtime_comparison::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_analyzer_availability::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_analyzer_availability::project(&bytes)?)
-        }
-        [command, flag] if command == crate::scanner_score_dimensions::COMMAND && flag == "--stdin" => {
-            let bytes = read_stdin_bounded()?;
-            write_json(&crate::scanner_score_dimensions::project(&bytes)?)
         }
         [command, flag] if command == crate::submit_quality_verification::COMMAND && flag == "--stdin" => {
             let bytes = read_stdin_bounded()?;

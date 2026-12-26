@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import gzip
 import json
 import sys
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Protocol, cast
@@ -59,9 +60,13 @@ class TestSuiteMetrics:
 
 
 class _NodeCollector:
-    def __init__(self) -> None:
+    def __init__(self, ignored: frozenset[Path]) -> None:
+        self.ignored = ignored
         self.items: list[pytest.Item] = []
         self.failures: list[str] = []
+
+    def pytest_ignore_collect(self, collection_path: Path) -> bool | None:
+        return True if collection_path in self.ignored else None
 
     def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         if report.failed and len(self.failures) < 8:
@@ -94,14 +99,20 @@ def build_inventory(
     )
 
 
-def collect_test_items(root: Path, *, validate_invariants: bool = False) -> list[pytest.Item]:
-    collector = _NodeCollector()
+def collect_test_items(
+    root: Path, *, validate_invariants: bool = False, ignored: Collection[str] = (), allow_empty: bool = False
+) -> list[pytest.Item]:
+    collector = _NodeCollector(frozenset(root / path for path in ignored))
     # Collection needs assertions, not execution's assertion-message rewriting.
-    arguments = [str(root / "tests"), "--collect-only", "--assert=plain", "-p", "no:terminal"]
+    arguments = [str(root / "tests"), "--collect-only", "--assert=plain", "--capture=no", "-p", "no:terminal"]
     if validate_invariants:
         arguments.append("--validate-test-invariants")
-    result = pytest.main(arguments, plugins=[collector])
-    if result != pytest.ExitCode.OK:
+    # Nothing captures what a module prints while it is imported, and callers
+    # print the collected tests, so keep the two apart.
+    with contextlib.redirect_stdout(sys.stderr):
+        result = pytest.main(arguments, plugins=[collector])
+    empty = allow_empty and result == pytest.ExitCode.NO_TESTS_COLLECTED
+    if result != pytest.ExitCode.OK and not empty:
         details = "\n".join(collector.failures)
         raise RuntimeError(f"pytest collection failed with exit code {result}\n{details}")
     return collector.items

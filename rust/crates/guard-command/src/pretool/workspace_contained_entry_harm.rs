@@ -11,6 +11,7 @@
 //! The program lists here are deny lists. A program on none of them runs in
 //! the sandbox, with no network and no home directory.
 
+use super::super::super::script_content;
 use super::super::started;
 use super::Call;
 use crate::pretool::PathContext;
@@ -25,6 +26,8 @@ mod awk;
 mod databases;
 #[path = "workspace_contained_entry_harm_joined.rs"]
 mod joined;
+#[path = "workspace_contained_entry_harm_lent_operands.rs"]
+mod lent_operands;
 #[path = "workspace_contained_entry_harm_losses.rs"]
 mod losses;
 #[path = "workspace_contained_entry_harm_outputs.rs"]
@@ -86,11 +89,17 @@ fn does_harm(call: &Call<'_>, model: &CanonicalCommandV1, workspace: &Path) -> b
     let model = if read_in_full(model) {
         model
     } else {
-        // Two unsplit forms are read here: an input redirect, as a pipe, and
+        // Three unsplit forms are read here: an input redirect, as a pipe,
+        // code in a heredoc, as the interpreter alone, and
         // an `xargs` that starts a program which only reads, as that program.
         let text = variables::piped_inputs(&model.normalized_text)
             .unwrap_or_else(|| model.normalized_text.clone());
         let text = super::reach_screens::reach::without_xargs(&text).unwrap_or(text);
+        // Code in a heredoc that was read whole above is set aside, so the
+        // rest is read alone. Any other keeps the command as it was written.
+        let text = super::unread::without_read_code(&text)
+            .filter(|_| script_content::reads_fed_code_in_full(model, call.context))
+            .unwrap_or(text);
         let read = match parsed(&text).filter(read_in_full) {
             Some(read) => read,
             // The rest is judged by its parts, once every name in it is known.
@@ -251,7 +260,7 @@ fn runs_unsafe_code(
     command_text: Option<&str>,
     context: PathContext<'_>,
 ) -> bool {
-    super::super::super::script_content::keeps_unsafe_inline_code(model, command_text, context)
+    script_content::keeps_unsafe_inline_code(model, command_text, context)
 }
 
 fn read_in_full(model: &CanonicalCommandV1) -> bool {

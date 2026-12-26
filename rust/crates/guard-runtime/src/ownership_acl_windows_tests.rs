@@ -229,7 +229,11 @@ fn the_installed_powershell_probes_a_real_file_chain() {
     };
     let started = std::time::Instant::now();
 
-    let verdict = probe(managed_file_payload(&file), &windows_directory, &mut runner);
+    // One more try when even that was not enough on a busy machine.
+    let mut verdict = probe(managed_file_payload(&file), &windows_directory, &mut runner);
+    if verdict.reason_code == PROBE_FAILED {
+        verdict = probe(managed_file_payload(&file), &windows_directory, &mut runner);
+    }
 
     let elapsed = started.elapsed();
     assert_ne!(

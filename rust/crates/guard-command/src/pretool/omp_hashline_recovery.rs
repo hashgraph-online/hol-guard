@@ -268,7 +268,11 @@ fn missing_target(path: &str, workspace: &Path) -> bool {
         candidate.push(component);
         match std::fs::symlink_metadata(&candidate) {
             Ok(_) => {}
-            Err(error) => return error.kind() == std::io::ErrorKind::NotFound,
+            // Windows can hold no file under a name it calls invalid.
+            Err(error) => {
+                return error.kind() == std::io::ErrorKind::NotFound
+                    || (cfg!(windows) && error.kind() == std::io::ErrorKind::InvalidFilename);
+            }
         }
     }
     false

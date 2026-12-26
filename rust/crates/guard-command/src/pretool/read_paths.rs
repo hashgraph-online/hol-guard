@@ -29,6 +29,8 @@ mod private_temporary;
 pub(super) use private_temporary::inside_private_temporary_directory;
 #[path = "workspace_scratch_reads.rs"]
 mod scratch;
+#[path = "structured_read_targets.rs"]
+mod structured;
 use allowances::{
     agent_home_state, codex_notes_document, execution_output_log, git_config_document,
     git_ref_document, guard_safety_doc, project_skill_document, worktree_gitfile,
@@ -37,6 +39,7 @@ pub(super) use omp_targets::{
     bounded_omp_directory_read_target, bounded_omp_file_read_target,
     bounded_omp_file_selector_target, bounded_omp_selector_requires_review, missing_read_target,
 };
+pub(super) use structured::bounded_structured_file_read_target;
 
 pub(super) fn safe_read_target(argument: &str) -> bool {
     let Some(normalized) = lexical_read_path(argument) else {
@@ -161,28 +164,6 @@ pub(super) fn bounded_missing_absolute_read_target(
         )
 }
 
-/// A structured read tool opens its path literally, so `[slug]` in a Next.js
-/// route is a directory name, not a glob. Brackets are accepted only when the
-/// exact spelling resolves to an existing regular file; every other glob
-/// metacharacter, and any unresolved bracketed path, stays rejected.
-pub(super) fn bounded_structured_file_read_target(
-    value: &str,
-    home_dir: Option<&str>,
-    cwd: Option<&str>,
-) -> bool {
-    bounded_read_target_with_brackets(
-        value,
-        home_dir,
-        cwd,
-        ReadScreen {
-            literal_brackets: true,
-            directory_listing: true,
-            request_profile: true,
-            ..ReadScreen::default()
-        },
-    )
-}
-
 /// A shell word whose bracket class matches nothing reaches the program
 /// exactly as it was typed, so `app/blog/[slug]/page.tsx` names that Next.js
 /// route rather than a pattern. The caller proves the class cannot match
@@ -225,6 +206,8 @@ struct ReadScreen {
     /// the action being judged.
     request_profile: bool,
     literal_brackets: bool,
+    /// The tool opens `$postId` as the name of a route file.
+    route_parameters: bool,
     missing_notes: bool,
     directory_listing: bool,
     missing_absolute: bool,
@@ -242,9 +225,11 @@ fn bounded_read_target_with_brackets(
         return false;
     }
     let has_brackets = path.contains(['[', ']']);
+    let has_parameters = path.contains('$');
     if path.contains([
-        '$', '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}',
+        '`', '|', ';', '&', '<', '>', '\n', '\r', '\0', '*', '?', '{', '}',
     ]) || (has_brackets && !screen.literal_brackets)
+        || (has_parameters && !(screen.route_parameters && structured::only_route_parameters(path)))
     {
         return false;
     }
@@ -255,7 +240,8 @@ fn bounded_read_target_with_brackets(
     // verbatim or root-relative spelling with `..` stays refused.
     let parent_component = path.split(['/', '\\']).any(|part| part == "..");
     let lexical_root = !cfg!(unix) && rooted(value.trim());
-    if parent_component && (has_brackets || path.starts_with('~') || lexical_root) {
+    let literal_name = has_brackets || has_parameters;
+    if parent_component && (literal_name || path.starts_with('~') || lexical_root) {
         return false;
     }
     if path.starts_with('~') && expand_home_read_path(path, home_dir).is_none() {
@@ -271,7 +257,7 @@ fn bounded_read_target_with_brackets(
     {
         std::path::Path::new(&root).join(expanded_path)
     } else {
-        return !parent_component && safe_read_target(path);
+        return !parent_component && !literal_name && safe_read_target(path);
     };
     if let Ok(canonical) = std::fs::canonicalize(&candidate) {
         // A hard link is a second name for a credential that the path rules
@@ -310,7 +296,7 @@ fn bounded_read_target_with_brackets(
                     &candidate, &canonical, home_dir, cwd,
                 ));
     }
-    if has_brackets || parent_component {
+    if literal_name || parent_component {
         return false;
     }
     // An unresolvable absolute or `~` target cannot prove a bounded file,
@@ -751,6 +737,9 @@ mod package_source;
 #[path = "read_output_tests.rs"]
 mod execution_output_tests;
 
+#[cfg(test)]
+#[path = "hidden_listing_published_tests.rs"]
+mod hidden_listing_published_tests;
 #[cfg(test)]
 #[path = "hidden_listing_tests.rs"]
 mod hidden_listing_tests;

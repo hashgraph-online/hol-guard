@@ -26,8 +26,57 @@ pub(super) fn printf_assigns(text: &str) -> bool {
     else {
         return true;
     };
+    format_of(&words[at + 1..])
+        .is_none_or(|format| format.is_some_and(|word| word.expands || format_counts(&word.value)))
+}
+
+/// Whether a `printf` among the `words` of `text` may bind a name. One that
+/// only prints binds nothing: in `printf "\n"` the `n` belongs to the format,
+/// not to a loop over `n`. `marker` stands for an expansion of the loop
+/// variable.
+pub(super) fn one_may_bind(words: &[String], text: &str, marker: char) -> bool {
+    let printfs = words.iter().filter(|word| *word == "printf").count();
+    printfs > 0 && !each_printf_only_prints(&text.replace(marker, "`"), printfs)
+}
+
+/// Whether `text` holds `expected` words that are `printf`, each standing on
+/// its own, and every one has a fixed format whose conversions only print
+/// text. zsh and ksh work a numeric conversion's argument out as arithmetic,
+/// which can assign, so only `%s`, `%b`, `%q`, `%c` and `%%` are read here.
+pub(super) fn each_printf_only_prints(text: &str, expected: usize) -> bool {
+    let words = shell_words(text);
+    let starts: Vec<usize> = (0..words.len())
+        .filter(|&at| words[at].value == "printf")
+        .collect();
+    starts.len() == expected
+        && starts.into_iter().all(|at| {
+            matches!(
+                format_of(&words[at + 1..]),
+                Some(Some(format)) if !format.expands && prints_text(&format.value)
+            )
+        })
+}
+
+/// Whether every conversion in a printf format prints its argument as text.
+fn prints_text(format: &str) -> bool {
+    let mut characters = format.chars();
+    while characters.any(|character| character == '%') {
+        if !characters
+            .by_ref()
+            .find(|character| !"-+ #0123456789.".contains(*character))
+            .is_some_and(|conversion| "sbqc%".contains(conversion))
+        {
+            return false;
+        }
+    }
+    true
+}
+
+/// The format among the words after `printf`, `Some(None)` when there is
+/// none, or `None` when an option or a redirection leaves it unread.
+fn format_of(words: &[ShellWord]) -> Option<Option<&ShellWord>> {
     let mut arguments = Vec::new();
-    let mut rest = words[at + 1..].iter();
+    let mut rest = words.iter();
     while let Some(word) = rest.next() {
         if !word.redirect {
             arguments.push(word);
@@ -40,7 +89,7 @@ pub(super) fn printf_assigns(text: &str) -> bool {
             // A bare operator (`2>`) takes the next word as its target.
             "" => drop(rest.next()),
             target if target.len() < operator.len() && !target.contains(['<', '>']) => {}
-            _ => return true,
+            _ => return None,
         }
     }
     let mut arguments = arguments.into_iter();
@@ -48,9 +97,9 @@ pub(super) fn printf_assigns(text: &str) -> bool {
     if format.is_some_and(|word| word.value == "--" && !word.expands) {
         format = arguments.next();
     } else if format.is_some_and(|word| word.value.starts_with('-')) {
-        return true;
+        return None;
     }
-    format.is_some_and(|word| word.expands || format_counts(&word.value))
+    Some(format)
 }
 
 /// A word of shell text with its quoting removed.
@@ -151,7 +200,7 @@ fn format_counts(format: &str) -> bool {
     while characters.any(|character| character == '%') {
         if characters
             .by_ref()
-            .find(|character| !"-+ #'0123456789.*hjlLqtz".contains(*character))
+            .find(|character| !"-+ #'0123456789.*$hjlLqtz".contains(*character))
             == Some('n')
         {
             return true;

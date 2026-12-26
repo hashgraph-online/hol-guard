@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from codex_plugin_scanner import cli
+from codex_plugin_scanner.guard import native_runtime
 from codex_plugin_scanner.guard.cli import extension_builder_browser
 from codex_plugin_scanner.guard.cli.extension_builder_cloud import _write_new
 from codex_plugin_scanner.guard.extension_builder.errors import BuilderError
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status
+from codex_plugin_scanner.guard.redaction import redact_local_path
 
 TOOLS = '{"tools": [{"name": "page_navigate", "inputSchema": {"properties": {"url": {}}}}, {"name": "frobnicate"}]}'
 PROFILE = {"schemaVersion": "guard.browser-driver.v1", "id": "browser.example-pilot", "tools": [{}, {}]}
@@ -91,7 +94,7 @@ def test_browser_generate_sends_the_tool_list_and_writes_the_profile(
     assert output.read_text(encoding="utf-8") == DRAFT["profileText"]
     rows = tmp_path / "browser.example-pilot.gate-rows.json"
     assert rows.read_text(encoding="utf-8") == DRAFT["gateRowsText"]
-    assert result["gateRowsOutput"] == str(rows)
+    assert result["gateRowsOutput"] == redact_local_path(str(rows))
     assert result["gateRows"] == 2
     assert result["driverId"] == "browser.example-pilot"
     assert result["tools"] == 2
@@ -244,9 +247,9 @@ def test_browser_validate_sends_the_profile_text(
         extension_builder_browser, "native_browser_request", lambda request, *, code: sent.append(request) or reply
     )
     profile = tmp_path / "browser.example-pilot.json"
-    profile.write_text('{"id": "browser.example-pilot"}\n', encoding="utf-8")
+    profile.write_text('{"id": "browser.example-pilot"}\n', encoding="utf-8", newline="\n")
     rows = tmp_path / "rows.json"
-    rows.write_text("[]\n", encoding="utf-8")
+    rows.write_text("[]\n", encoding="utf-8", newline="\n")
     status, result = run("validate", ["--browser", str(profile), "--gate-rows", str(rows)], capsys)
     assert status == 0, result
     assert sent == [{"op": "validate", "profile": '{"id": "browser.example-pilot"}\n', "gateRows": "[]\n"}]
@@ -302,3 +305,54 @@ def test_browser_generate_and_validate_through_the_native_runtime(
     code, error = run("validate", ["--browser", str(output), "--gate-rows", str(unpaired)], capsys)
     assert code != 0
     assert "gate_benign_pair_missing" in error["error"]["message"]
+
+
+def test_from_tools_hands_the_terminal_to_the_native_drafter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[list[str]] = []
+
+    class Drafter:
+        """Stands in for the runtime: Ctrl-C reaches it while Python waits, and it exits on its own."""
+
+        def __init__(self, words: list[str]) -> None:
+            started.append(words)
+            self.interrupts = 2
+
+        def __enter__(self) -> Drafter:
+            return self
+
+        def __exit__(self, *_exc: object) -> None:
+            assert self.interrupts == 0
+
+        def wait(self) -> int:
+            if self.interrupts:
+                self.interrupts -= 1
+                raise KeyboardInterrupt
+            return 2
+
+    status = SimpleNamespace(available=True, compatible=True, identity=SimpleNamespace(path=Path("/runtime")))
+    monkeypatch.setattr(native_runtime, "native_runtime_status", lambda: status)
+    monkeypatch.setattr(extension_builder_browser.subprocess, "Popen", Drafter)
+    output = tmp_path / "browser.example-pilot.json"
+    code = cli.main(
+        [
+            *["guard", "extensions", "generate", "--browser", "--from-tools", "npx -y example-pilot"],
+            *["--output", str(output), "--slug", "example-pilot", "--server", "example-pilot"],
+        ]
+    )
+    assert code == 2
+    assert started == [
+        [
+            *[str(Path("/runtime")), "browser-driver", "draft", "--command", "npx -y example-pilot"],
+            *["--output", str(output), "--slug", "example-pilot", "--server", "example-pilot"],
+        ]
+    ]
+
+
+@pytest.mark.parametrize("extra", [[], ["--browser", "--input", "tools.json"]])
+def test_from_tools_needs_browser_and_takes_no_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    arguments = ["--from-tools", "npx -y example-pilot", "--output", str(tmp_path / "x.json"), *extra]
+    status, result = run("generate", arguments, capsys)
+    assert status == 2
+    assert result["error"]["code"] == "browser_source"

@@ -9,7 +9,7 @@ fn directory(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("guard-chain-pwd-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("sub")).unwrap();
-    root.canonicalize().unwrap()
+    crate::runtime_read_paths::canonicalize_text(&root).unwrap()
 }
 
 /// The absolute path an agent spells. A Windows canonical path carries the
@@ -102,6 +102,7 @@ fn a_possible_directory_change_before_a_use_keeps_it_opaque() {
 fn other_expansions_and_shapes_keep_the_command_opaque() {
     let cwd = directory("shapes");
     let d = cwd.to_str().unwrap();
+    let written = crate::test_shell_paths::shell_word(&cwd);
     for command in [
         "echo $(pwd -P)",
         "echo $( pwd )",
@@ -122,11 +123,11 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     // its own command opaque wherever it stands.
     assert_eq!(
         project("echo $(pwd) $(id -u)", d),
-        Some(format!("echo {d} $(id -u)"))
+        Some(format!("echo {written} $(id -u)"))
     );
     assert_eq!(
         project("echo $(pwd)$(whoami)", d),
-        Some(format!("echo {d}$(whoami)"))
+        Some(format!("echo {written}$(whoami)"))
     );
     // A substitution body starts its own quoting: inside the outer double
     // quote, `'$PWD/notes.txt'` names a directory literally called `$PWD`.
@@ -137,7 +138,7 @@ fn other_expansions_and_shapes_keep_the_command_opaque() {
     assert_eq!(
         project("title=\"$(cat \"$PWD/notes.txt\")\"; echo \"$title\"", d),
         Some(format!(
-            "title=\"$(cat \"{d}/notes.txt\")\"; echo \"$title\""
+            "title=\"$(cat \"{written}/notes.txt\")\"; echo \"$title\""
         ))
     );
 }

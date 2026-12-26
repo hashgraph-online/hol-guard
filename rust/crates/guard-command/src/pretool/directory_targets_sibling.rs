@@ -267,8 +267,9 @@ fn plain(name: &str) -> bool {
 /// Whether `root` is, in its own canonical spelling, a linked worktree of
 /// the repository whose checkout is `cwd`.
 fn same_repository_root(root: &Path, cwd: &Path) -> bool {
+    use crate::runtime_read_paths::canonicalize_text;
     root != cwd
-        && std::fs::canonicalize(root).is_ok_and(|canonical| canonical == root)
+        && canonicalize_text(root).is_ok_and(|canonical| canonical == root)
         && super::super::worktree_writes::linked_worktree_dirs(root)
             .zip(session_common(cwd))
             .is_some_and(|((common, _), session)| common == session)
@@ -277,9 +278,10 @@ fn same_repository_root(root: &Path, cwd: &Path) -> bool {
 /// The shared Git directory of the checkout rooted at `cwd`: its own `.git`
 /// directory, or the one a linked worktree there names.
 fn session_common(cwd: &Path) -> Option<PathBuf> {
+    use crate::runtime_read_paths::canonicalize_text;
     let marker = cwd.join(".git");
     if marker.symlink_metadata().ok()?.is_dir() {
-        return std::fs::canonicalize(marker).ok();
+        return canonicalize_text(&marker).ok();
     }
     super::super::worktree_writes::linked_worktree_dirs(cwd).map(|(common, _)| common)
 }

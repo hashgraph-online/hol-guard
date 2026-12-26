@@ -159,6 +159,11 @@ const SYSTEM_FOLDERS: &[&str] = &[
     "/c:/windows/",
 ];
 
+/// The folders Guard keeps its settings, answers and records in: today's, and the older names it
+/// still uses when their contents could not be moved. A page under one is never one the person
+/// asked an agent to look at.
+const GUARD_FOLDERS: [&str; 3] = [".hol-guard", ".ai-plugin-scanner-guard", ".holguard"];
+
 fn local_file_is_sensitive(url: &str, home: Option<&Path>) -> bool {
     let Some(path) = local_file_path(url) else {
         // Unparseable and nonlocal file addresses always require review.
@@ -168,6 +173,9 @@ fn local_file_is_sensitive(url: &str, home: Option<&Path>) -> bool {
     SYSTEM_FOLDERS
         .iter()
         .any(|folder| lower.starts_with(folder))
+        || lower
+            .split(['/', '\\'])
+            .any(|part| GUARD_FOLDERS.contains(&part))
         || crate::sfrs_requests::classify_sensitive_path(&path, None, home).is_some()
 }
 

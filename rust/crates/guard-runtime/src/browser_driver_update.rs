@@ -91,6 +91,28 @@ pub(crate) fn stable(version: &str) -> Option<[u64; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
+/// Whether `version` names one release: a stable version, or an exact pre-release or build such as
+/// `1.2.3-alpha.1`. A range or a tag names none.
+pub(crate) fn exact_version(version: &str) -> bool {
+    let (version, build) = match version.split_once('+') {
+        Some((version, build)) => (version, Some(build)),
+        None => (version, None),
+    };
+    let (core, pre) = match version.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (version, None),
+    };
+    let named = |text: &str| {
+        text.split('.').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+    };
+    stable(core).is_some() && pre.is_none_or(named) && build.is_none_or(named)
+}
+
 /// What to offer for a driver pinned at `pinned`. The newest stable version
 /// past the cool-down wins; a newer one still inside it is reported as
 /// waiting only when nothing is offered.

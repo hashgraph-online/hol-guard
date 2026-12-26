@@ -141,7 +141,7 @@ def submit_post_tool_edge_evidence(
     request = dict(activity)
     if receipt is not None:
         request["receipt"] = dict(receipt)
-    frames: dict[str, dict[str, object]] = dict.fromkeys(("ack", "resume", "single", "pair", "v2"), request)
+    frames: dict[str, dict[str, object]] = {name: request for name in ("ack", "resume", "single", "pair", "v2")}
     frames["remaining"] = {**request, "action": "submit_remaining_post_tool_activity"}
     frames["receipt"] = {"action": "submit_native_decision_receipt", "receipt": request.get("receipt")}
     frames["post_ack"] = frames["post"] = activity

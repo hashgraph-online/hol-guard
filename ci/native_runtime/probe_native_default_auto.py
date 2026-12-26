@@ -12,7 +12,6 @@ import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -29,6 +28,7 @@ from codex_plugin_scanner.guard.native_resident_client import (
 )
 from codex_plugin_scanner.guard.native_runtime import (
     NativeRuntimeCapabilities,
+    NativeRuntimeHealthSnapshot,
     NativeRuntimeIdentity,
     NativeRuntimeStatus,
     native_mode,
@@ -36,6 +36,7 @@ from codex_plugin_scanner.guard.native_runtime import (
     native_runtime_status,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from scripts.native_probe_home_cleanup import released_folder
 from scripts.native_probe_receipts import (
     installed_route_identities,
     receipt_corpus_is_complete,
@@ -471,7 +472,7 @@ def _assert_binary_override_ignored(identity: NativeRuntimeIdentity) -> None:
         os.environ.pop("HOL_GUARD_NATIVE_BINARY", None)
 
 
-def _run_native_smoke(root: Path) -> None:
+def _run_native_smoke(root: Path) -> NativeRuntimeHealthSnapshot:
     with native_policy_snapshot(root / "guard-home") as snapshot:
         clean = review_post_tool_native(
             _request(root, "const value = 1;\n", "default-auto-clean"),
@@ -492,15 +493,17 @@ def _run_native_smoke(root: Path) -> None:
             raise RuntimeError("native_default_auto_probe_failed: secret response missing")
         _require(secret.decision == "deny", secret)
         _require(secret.reason_code == "output_secret_match", secret)
+        # Read health while the publisher still serves. Closing it cuts off a
+        # policy check it may be making, which counts as a transport failure.
+        return native_runtime_health(root / "guard-home")
 
 
 def _run_temporary_probe(identity: NativeRuntimeIdentity) -> dict[str, object]:
-    with tempfile.TemporaryDirectory(prefix="hg-auto-", dir=_short_temp_parent()) as temporary:
+    with released_folder(prefix="hg-auto-", parent=_short_temp_parent()) as temporary:
         root = Path(temporary)
         completed = False
         try:
-            _run_native_smoke(root)
-            health = native_runtime_health(root / "guard-home")
+            health = _run_native_smoke(root)
             _require(health.state == "healthy", health)
             _require(health.reason == "native_ready", health)
             _require(health.resident_failures == 0, health)

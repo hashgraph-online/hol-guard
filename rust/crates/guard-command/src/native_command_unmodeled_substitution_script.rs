@@ -130,11 +130,15 @@ pub(in super::super) fn copied_files(text: &str) -> Option<Vec<&str>> {
 /// script an interpreter names, and such a script receives one of them. `trap`
 /// runs its argument as code.
 pub(in super::super) fn expansions_are_arguments(text: &str) -> bool {
+    a_script_takes_an_expansion(text) == Some(true)
+}
+
+/// Whether a script receives one of the expansions in `text`, or `None` when
+/// one of them stands where it is more than an argument.
+fn a_script_takes_an_expansion(text: &str) -> Option<bool> {
     let expands = |word: &str| word.contains(['$', '`']) || word.contains(OUTPUT);
     let ends = |character| matches!(character, ';' | '&' | '|' | '\n' | '(' | ')');
-    let Some(pieces) = super::super::compound::split_unquoted(text, ends) else {
-        return false;
-    };
+    let pieces = super::super::compound::split_unquoted(text, ends)?;
     let mut a_script_receives_one = false;
     let bounded = pieces.into_iter().all(|piece| {
         let Some(words) = super::super::compound::split_unquoted(piece, char::is_whitespace) else {
@@ -164,7 +168,15 @@ pub(in super::super) fn expansions_are_arguments(text: &str) -> bool {
         }
         only_receives(&name)
     });
-    bounded && a_script_receives_one
+    bounded.then_some(a_script_receives_one)
+}
+
+/// Whether the substitutions of `text` only give words to the other programs
+/// of a list, as in `python3 tools/check.py; echo "$(date) done"`. The launches
+/// there take none of them, so the list reader reads each as it stands.
+pub(in super::super) fn only_other_programs_take_words(text: &str) -> bool {
+    super::bounded_substitutions(text)
+        .is_some_and(|bounded| a_script_takes_an_expansion(&bounded.text) == Some(false))
 }
 
 /// The text inside each `$(...)` and `<(...)`. `None` when one is spelled with backticks

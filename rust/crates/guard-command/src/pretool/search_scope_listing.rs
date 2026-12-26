@@ -8,8 +8,10 @@ use std::ffi::OsString;
 use std::fs::FileType;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::time::Instant;
 
 use super::search_scope_ignore::{IgnoreTiers, ScopeUnproven, MAX_IGNORE_RULES};
+use super::search_scope_late::out_of_time;
 
 /// One entry of a directory listing: its name and its own kind, as the
 /// listing reports it, so a link is never followed.
@@ -43,8 +45,26 @@ pub(super) fn with_listings<T>(evaluate: impl FnOnce() -> T) -> T {
 /// a large tree opening every directory again was a third of the decision;
 /// within an evaluation each directory is read once, unless a later walk
 /// needs more of it than an earlier one read. `None` when the directory or
-/// an entry cannot be read.
-pub(super) fn read_listing(directory: &Path, limit: usize) -> Option<Rc<[Listed]>> {
+/// an entry cannot be read, or when `stop` passes first: one folder can hold
+/// enough entries to outlast the time a walk has.
+pub(super) fn read_listing(
+    directory: &Path,
+    limit: usize,
+    stop: Option<Instant>,
+) -> Option<Rc<[Listed]>> {
+    read_listing_with_clock(directory, limit, || out_of_time(stop))
+}
+
+/// Check the clock between enumeration and metadata operations. An expired
+/// or interrupted listing must never be returned or cached as complete.
+fn read_listing_with_clock(
+    directory: &Path,
+    limit: usize,
+    mut expired: impl FnMut() -> bool,
+) -> Option<Rc<[Listed]>> {
+    if expired() {
+        return None;
+    }
     let cached = LISTINGS.with(|listings| {
         listings
             .borrow()
@@ -53,24 +73,33 @@ pub(super) fn read_listing(directory: &Path, limit: usize) -> Option<Rc<[Listed]
     });
     if let Some((listed, complete)) = cached {
         if complete || listed.len() >= limit {
-            return Some(listed);
+            return (!expired()).then_some(listed);
         }
     }
     #[cfg(test)]
     super::search::count_walk("dir-listing", directory);
-    let listed: Rc<[Listed]> = std::fs::read_dir(directory)
-        .ok()?
-        .take(limit)
-        .map(|entry| {
-            let entry = entry?;
-            Ok(Listed {
-                name: entry.file_name(),
-                file_type: entry.file_type()?,
-            })
-        })
-        .collect::<std::io::Result<Vec<_>>>()
-        .ok()?
-        .into();
+    let mut entries = std::fs::read_dir(directory).ok()?.take(limit);
+    let mut rows = Vec::new();
+    loop {
+        if expired() {
+            return None;
+        }
+        let Some(entry) = entries.next() else {
+            break;
+        };
+        let entry = entry.ok()?;
+        if expired() {
+            return None;
+        }
+        rows.push(Listed {
+            name: entry.file_name(),
+            file_type: entry.file_type().ok()?,
+        });
+    }
+    if expired() {
+        return None;
+    }
+    let listed: Rc<[Listed]> = rows.into();
     let complete = listed.len() < limit;
     LISTINGS.with(|listings| {
         if let Some(listings) = listings.borrow_mut().as_mut() {

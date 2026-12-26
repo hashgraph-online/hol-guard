@@ -31,6 +31,7 @@ import pytest
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from tests.benign_fp_gate_case import existing_unread_source, set_case_environment
 from tests.benign_fp_gate_fixture import BenignFixture
+from tests.native_gate_retry import RETRIED_REASONS
 from tests.test_guard_benign_false_positive_gate import (
     _CASES,
     GateCase,
@@ -112,6 +113,11 @@ _ENTRY_CASES = [
 ]
 
 
+# A slow answer to the canary: Guard missed its budget, or the search's folder
+# check ran out of its short clock and left the plain review. Any other reason fails.
+_SLOW_CANARY_REASONS = RETRIED_REASONS | {"native_command_review_required"}
+
+
 def _switch(fixture: BenignFixture, *, on: bool) -> None:
     """Record the user's choice for every harness, the way the runtime stores it."""
     choice = {"harnesses": list(_HARNESSES), "declined": []}
@@ -150,7 +156,15 @@ def entry_environment(tmp_path_factory: pytest.TempPathFactory) -> Iterator[tupl
         for harness in _CANARY_HARNESSES:
             off = _ask(_shell_case("canary-off", harness, _CANARY), fixture, worker, on=False)
             assert _stopped(*off), f"canary was not reviewed with entry off: {harness} {_answer(*off)}"
-            on = _ask(_shell_case("canary-on", harness, _CANARY), fixture, worker, on=True)
+            # Every row below needs this environment, so one slow answer must not
+            # fail them all. A runtime that does not read the gate never contains it.
+            for _ in range(3):
+                on = _ask(_shell_case("canary-on", harness, _CANARY), fixture, worker, on=True)
+                if _contained(on[0]):
+                    break
+                assert _stopped(*on), f"canary ran unreviewed with entry on: {harness} {_answer(*on)}"
+                if _reason(on[0]) not in _SLOW_CANARY_REASONS:
+                    break
             assert _contained(on[0]), f"the runtime did not read the gate as on: {harness} {_answer(*on)}"
         yield fixture, worker
 

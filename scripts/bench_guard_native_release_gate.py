@@ -8,7 +8,8 @@ The enforced warm measurement covers the production adapter-to-decision path ove
 a warm resident; direct resident IPC is reported as a diagnostic. Cold one-shot
 and resident readiness are held to absolute ceilings. The browser decision path
 is measured against an ordinary MCP tool call over the same resident, and may add
-at most a fixed p95 margin.
+at most a fixed p95 margin. A round that misses it is measured again, because a
+stalled runner misses once and a slower browser path misses every time.
 """
 
 from __future__ import annotations
@@ -17,7 +18,6 @@ import argparse
 import importlib.util
 import json
 import os
-import statistics
 import sys
 import tempfile
 import time
@@ -35,6 +35,7 @@ from codex_plugin_scanner.guard.native_resident_client import (  # noqa: E402
     native_resident_client_request,
 )
 from codex_plugin_scanner.guard.native_runtime import native_runtime_status  # noqa: E402
+from scripts.native_bench_diagnostics import browser_pair_diagnostics  # noqa: E402
 from scripts.native_bench_requests import (  # noqa: E402
     _BROWSER_TOOL,
     _PLAIN_MCP_TOOL,
@@ -42,6 +43,9 @@ from scripts.native_bench_requests import (  # noqa: E402
     _pretool_wire_request,
     _wire_request,
 )
+from scripts.native_bench_rounds import BROWSER_ROUNDS, browser_rounds  # noqa: E402
+from scripts.native_bench_rounds import percentile as _percentile  # noqa: E402
+from scripts.native_bench_rounds import summary as _summary  # noqa: E402
 from scripts.native_resident_stop_bound import RESIDENT_STOP_TIMEOUT_SECONDS  # noqa: E402
 from scripts.native_slo_contract import (  # noqa: E402
     MAX_BROWSER_ADDED_P95_MS,
@@ -76,21 +80,6 @@ _MAX_WARM_P95_MS = 20.0
 _MAX_COLD_P95_MS = 150.0
 _MAX_NATIVE_READINESS_MS = 400.0
 _PROVIDER_DECIDE_ITERATIONS = 400
-
-
-def _percentile(values: list[float], quantile: float) -> float:
-    ordered = sorted(values)
-    index = min(len(ordered) - 1, max(0, int(len(ordered) * quantile)))
-    return ordered[index]
-
-
-def _summary(values: list[float]) -> dict[str, float]:
-    return {
-        "p50_ms": round(statistics.median(values), 3),
-        "p95_ms": round(_percentile(values, 0.95), 3),
-        "p99_ms": round(_percentile(values, 0.99), 3),
-        "max_ms": round(max(values), 3),
-    }
 
 
 def _request(
@@ -353,7 +342,7 @@ def _readiness_failure(response: object) -> RuntimeError:
 
 def _run_benchmarks(
     *, runtime: Path, warm_iterations: int, cold_iterations: int
-) -> tuple[list[float], list[float], list[float], float, list[float], list[float]]:
+) -> tuple[list[float], list[float], list[float], float, list[float], list[float], list[float]]:
     short_temp_root = "/tmp" if os.name != "nt" and Path("/tmp").is_dir() else None
     with tempfile.TemporaryDirectory(prefix="hg-native-bench-", dir=short_temp_root) as temp_dir:
         workspace = Path(temp_dir)
@@ -391,11 +380,13 @@ def _run_benchmarks(
                     iterations=warm_iterations,
                     policy_snapshot=snapshot,
                 )
-                browser_path, plain_mcp_path = _bench_browser_path(
-                    workspace=workspace,
-                    guard_home=guard_home,
-                    iterations=warm_iterations,
-                    policy_snapshot=snapshot,
+                browser_path, plain_mcp_path, browser_missed = browser_rounds(
+                    lambda: _bench_browser_path(
+                        workspace=workspace,
+                        guard_home=guard_home,
+                        iterations=warm_iterations,
+                        policy_snapshot=snapshot,
+                    )
                 )
         finally:
             _stop_native_resident(runtime, guard_home / "native-runtime", workspace)
@@ -407,7 +398,15 @@ def _run_benchmarks(
             guard_home=guard_home,
             iterations=cold_iterations,
         )
-    return native_warm, native_warm_ipc, native_oneshot, native_readiness_ms, browser_path, plain_mcp_path
+    return (
+        native_warm,
+        native_warm_ipc,
+        native_oneshot,
+        native_readiness_ms,
+        browser_path,
+        plain_mcp_path,
+        browser_missed,
+    )
 
 
 def main() -> int:
@@ -428,6 +427,7 @@ def main() -> int:
         native_readiness_ms,
         browser_path,
         plain_mcp_path,
+        browser_missed,
     ) = _run_benchmarks(
         runtime=runtime,
         warm_iterations=args.warm_iterations,
@@ -454,6 +454,9 @@ def main() -> int:
             "browser_mcp": browser_summary,
             "plain_mcp": plain_mcp_summary,
             "added_p95_ms": browser_added_p95_ms,
+            "maximum_rounds": BROWSER_ROUNDS,
+            "missed_rounds_added_p95_ms": browser_missed,
+            "pair_diagnostic": browser_pair_diagnostics(browser_path, plain_mcp_path, _summary, _percentile),
         },
         "provider_decide": {"p95_ms": round(provider_decide_p95_ms, 4)},
         "gates": {

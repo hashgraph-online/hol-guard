@@ -10,12 +10,13 @@ from pathlib import Path
 import pytest
 
 from codex_plugin_scanner.guard.runtime import restricted_workspace_windows as windows
+from codex_plugin_scanner.guard.runtime import restricted_workspace_windows_prepare as windows_prepare
 from codex_plugin_scanner.guard.runtime.restricted_pytest_model import (
     PYTEST_READ_ONLY_PROFILE_VERSION,
     RestrictedPytestError,
 )
 from codex_plugin_scanner.guard.runtime.restricted_workspace import WORKSPACE_PROFILE, WORKSPACE_REASON
-from tests.restricted_native_clients import stub_receipt_routes
+from tests.restricted_native_clients import CLAUDE_ALLOW, stub_receipt_routes
 
 RECEIPT = {
     "decision": "deny",
@@ -57,6 +58,7 @@ def _run(
 
 
 def _enter(root: Path, name: str, *, link: str = "and", announce: bool = False) -> dict[str, object]:
+    (root / name).mkdir(parents=True, exist_ok=True)
     return {"link": link, "kind": "enter", "directory": str(root / name), "announce": announce}
 
 
@@ -72,6 +74,7 @@ def windows_sink(monkeypatch, tmp_path):
             return state["read"]
         assert operation == "prepare_workspace_contained"
         state["prepares"] = state.get("prepares", 0) + 1
+        state.setdefault("texts", []).append(fields["text"])
         if state.get("silent", 0) >= state["prepares"]:
             raise RestrictedPytestError(
                 "pytest_restricted_sandbox_unavailable",
@@ -79,8 +82,11 @@ def windows_sink(monkeypatch, tmp_path):
                 "execution was not started.",
             )
         if state.get("refuse"):
-            raise RestrictedPytestError("pytest_restricted_invalid_command", "not a list")
-        return {"root": str(tmp_path), "steps": state["steps"]}
+            reasons = state.get("reasons", {})
+            raise RestrictedPytestError("pytest_restricted_invalid_command", reasons.get(fields["text"], "not a list"))
+        state["fields"] = dict(fields)
+        box = {"box": state["box"]} if "box" in state else {}
+        return {"root": str(tmp_path), "steps": state["steps"], **box}
 
     def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
         launches.append(
@@ -90,6 +96,7 @@ def windows_sink(monkeypatch, tmp_path):
 
     stub_receipt_routes(monkeypatch)
     monkeypatch.setattr(windows, "restricted_native", native)
+    monkeypatch.setattr(windows_prepare, "restricted_native", native)
     monkeypatch.setattr(windows, "_run_backend_process", backend)
     monkeypatch.setattr(windows, "settled_authority", lambda authorize, payload: RECEIPT)
 
@@ -206,31 +213,36 @@ def test_a_list_native_authority_does_not_read_is_left_to_the_other_routes(windo
     assert launches == []
 
 
-def test_a_runtime_that_answers_late_once_is_asked_again(windows_sink):
-    state, launches, call, root = windows_sink
-    state["silent"] = 1
+def _run_from_a_workspace_receipt(root, **options):
+    return windows.run_workspace_contained(
+        {"tool_input": {"command": "cmd"}},
+        workspace=root,
+        authorize=lambda payload: RECEIPT,
+        first_receipt=RECEIPT,
+        **{"cwd": root, "home_dir": root, "timeout_seconds": 60, **options},
+    )
+
+
+def test_a_receipt_that_comes_late_still_runs_the_windows_steps(windows_sink, monkeypatch):
+    state, launches, _, root = windows_sink
+    monkeypatch.setattr(windows, "_run_posix_workspace", lambda *_, **__: pytest.fail("used the POSIX plan"))
     state["steps"] = [_run(root, "")]
     state["codes"] = [0]
-    assert call() == 0
-    assert state["prepares"] == 2
+    assert _run_from_a_workspace_receipt(root) == 0
     assert len(launches) == 1
 
 
-def test_a_runtime_that_never_answers_stops_the_command_instead_of_other_routes(windows_sink):
-    state, launches, call, root = windows_sink
-    state["silent"] = 2
+@pytest.mark.parametrize("why", ["refused", "merged", "elsewhere"])
+def test_a_command_the_windows_runner_does_not_take_is_not_started(windows_sink, monkeypatch, why):
+    state, launches, _, root = windows_sink
+    monkeypatch.setattr(windows, "_run_posix_workspace", lambda *_, **__: pytest.fail("used the POSIX plan"))
     state["steps"] = [_run(root, "")]
-    with pytest.raises(RestrictedPytestError, match="did not answer in time"):
-        call()
-    assert state["prepares"] == 2
-    assert launches == []
-
-
-def test_a_refusal_is_not_asked_again(windows_sink):
-    state, launches, call, _ = windows_sink
-    state["refuse"] = True
-    assert call() is None
-    assert state["prepares"] == 1
+    state["codes"] = [0]
+    state["refuse"] = why == "refused"
+    (root / "inner").mkdir()
+    options = {"merged": {"merge_stderr": True}, "elsewhere": {"cwd": root / "inner"}}.get(why, {})
+    with pytest.raises(RestrictedPytestError, match="for the Windows sandbox, so it was not started"):
+        _run_from_a_workspace_receipt(root, **options)
     assert launches == []
 
 
@@ -541,6 +553,9 @@ def test_a_reader_step_that_does_not_match_its_text_is_refused(windows_sink, mon
     [
         ({"decision": "allow", "policy_action": "allow"}, True),
         ({"decision": "allow", "policy_action": "warn", "reason_code": "native_policy_warning"}, True),
+        (CLAUDE_ALLOW, True),
+        ({**CLAUDE_ALLOW, "reason_code": "native_command_review_required"}, False),
+        ({**CLAUDE_ALLOW, "hookSpecificOutput": {"permissionDecision": "ask"}}, False),
         ({"decision": "allow", "policy_action": "review"}, False),
         ({"decision": "allow", "policy_action": "sandbox-required"}, False),
         ({"decision": "allow", "policy_action": "warn", "observe_mode": True}, False),
@@ -554,7 +569,7 @@ def test_a_git_step_runs_only_when_guard_lets_it_run_on_its_own(windows_sink, mo
 
     def settled(authorize, payload):
         judged.append(payload["tool_input"]["command"])
-        return {**RECEIPT, **answer} if len(judged) > 1 else RECEIPT
+        return answer if len(judged) > 1 else RECEIPT
 
     monkeypatch.setattr(windows, "run_git_on_host", lambda *args, **kwargs: ran.append(args) or 0)
     monkeypatch.setattr(windows, "settled_authority", settled)
@@ -698,9 +713,11 @@ def test_a_python_run_gets_its_settings_and_its_own_timeout(windows_sink):
     state["codes"] = [0]
     assert call() == 0
     (launch,) = launches
-    assert launch["env"]["TZ"] == "UTC"
-    assert launch["env"]["PYTHONUNBUFFERED"] == "1"
     argv = launch["argv"]
+    # Each setting is an option of the run, not part of the launcher's own
+    # environment, which the run does not inherit.
+    given = [argv[at + 1] for at, word in enumerate(argv[: argv.index("--")]) if word == "--setting"]
+    assert given == ["TZ=UTC", "PYTHONUNBUFFERED=1"]
     assert argv[argv.index("--timeout-seconds") + 1] == "30"
     # The import path goes to the runner as its own option, before the command.
     assert argv[argv.index("--python-path") + 1] == "src"
@@ -903,13 +920,18 @@ def test_a_remove_step_never_takes_a_nested_repository_or_a_trailing_dot_git(win
 
 
 def _speaking(monkeypatch, *, launched: list[str] | None = None):
-    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
+    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, stdout_capture=None, **_):
         import sys
 
         if launched is not None:
             launched.append("run")
-        sys.stdout.write("out\n")
-        (sys.stdout if merge_stderr else sys.stderr).write("err\n")
+        out = b"out\nerr\n" if merge_stderr else b"out\n"
+        if stdout_capture is None:
+            sys.stdout.write(out.decode())
+        else:
+            stdout_capture.extend(out)
+        if not merge_stderr:
+            sys.stderr.write("err\n")
         return 0
 
     monkeypatch.setattr(windows, "_run_backend_process", backend)
@@ -937,6 +959,110 @@ def test_a_redirect_with_a_merge_takes_both_streams_and_a_quiet_one_drops_stderr
     assert call() == 0
     assert (root / "calc.log").read_text() == "out\n"
     assert capsys.readouterr().err == ""
+
+
+def _native_answer(monkeypatch, output: bytes, *, truncated: bool = False):
+    """The real capture path, with the native supervisor's answer stood in."""
+    from codex_plugin_scanner.guard.runtime import restricted_pytest_sandbox
+
+    shown = output.decode("utf-8", "replace").replace("\r\n", "\n") + ("\n[cut]\n" if truncated else "")
+    streams = {
+        "stdout": {"bytes": output, "text": shown, "truncated": truncated},
+        "stderr": {"bytes": b"", "text": "", "truncated": False},
+    }
+    answer = {"exit_code": 0, "timed_out": False, "write_denied": False, **streams}
+    monkeypatch.setattr(restricted_pytest_sandbox, "run_restricted_backend", lambda fields: answer)
+    monkeypatch.setattr(windows, "_run_backend_process", restricted_pytest_sandbox._run_backend_process)
+
+
+def test_a_redirect_saves_the_programs_own_bytes(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+    output = b"one\r\ntwo\x00\xff\x1b[31m\r\n"
+    _native_answer(monkeypatch, output)
+    state["steps"] = [_run(root, "", redirect=root / "calc.log")]
+    assert call() == 0
+    assert (root / "calc.log").read_bytes() == output
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_save_of_output_too_long_to_keep_is_not_a_success(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+    _native_answer(monkeypatch, b"start", truncated=True)
+    state["steps"] = [
+        _run(root, "", redirect=root / "calc.log"),
+        {"link": "and", "kind": "print", "text": "saved\n"},
+    ]
+    assert call() == 1
+    assert (root / "calc.log").read_bytes() == b"start"
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "calc.log" in captured.err
+
+
+def test_a_save_that_fails_after_the_run_is_the_steps_failure(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+    _speaking(monkeypatch)
+    write = Path.write_bytes
+
+    def full(self, data):
+        if data:
+            raise OSError(28, "No space left on device")
+        return write(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", full)
+    state["steps"] = [
+        _run(root, "", redirect=root / "calc.log"),
+        {"link": "and", "kind": "print", "text": "saved\n"},
+    ]
+    assert call() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "calc.log" in captured.err
+
+
+def test_a_folder_put_where_the_save_goes_is_the_steps_failure(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+
+    def backend(argv, *, env, timeout_seconds, cwd, stdout_capture, **_):
+        (root / "calc.log").unlink(missing_ok=True)
+        (root / "calc.log").mkdir()
+        return 0
+
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+    state["steps"] = [
+        _run(root, "", redirect=root / "calc.log"),
+        {"link": "and", "kind": "print", "text": "saved\n"},
+    ]
+    assert call() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "calc.log" in captured.err
+    assert list((root / "calc.log").iterdir()) == []
+
+
+def test_a_folder_an_earlier_run_took_away_ends_the_list(windows_sink, capsys, monkeypatch):
+    state, _, call, root = windows_sink
+    launched: list[str] = []
+
+    def backend(argv, *, env, timeout_seconds, cwd, merge_stderr=False, **_):
+        launched.append("run")
+        (root / "dist").rmdir()
+        return 0
+
+    monkeypatch.setattr(windows, "_run_backend_process", backend)
+    for link in ("and", "then"):
+        launched.clear()
+        state["steps"] = [
+            _run(root, ""),
+            _enter(root, "dist", link=link),
+            {"link": link, "kind": "print", "text": "done\n"},
+            _run(root, "", link=link),
+        ]
+        assert call() == 1
+        assert launched == ["run"]
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "cd: dist" in captured.err
 
 
 def test_a_redirect_replaces_an_existing_file_even_when_the_run_fails(windows_sink, monkeypatch):
@@ -1180,7 +1306,7 @@ def test_a_trailing_report_prints_its_arm_after_the_scratch_log_is_written(
     monkeypatch.setattr(
         windows,
         "_run_backend_process",
-        lambda argv, **_: (windows.sys.stdout.write("out\n"), code)[1],
+        lambda argv, stdout_capture, **_: (stdout_capture.extend(b"out\n"), code)[1],
     )
     state["steps"] = [_run(root, "", redirect=profile_temp / "tsc.log", scratch_log=True, output=_report(**arms))]
     assert call() == status

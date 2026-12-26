@@ -15,6 +15,7 @@ from scripts.ci.build_pytest_shard_plan import (
     build_affinity_node_shards,
     estimate_node_durations,
     node_file,
+    order_for_workers,
     write_shard_plan,
 )
 from scripts.ci.pytest_duration_manifest import node_id_digest
@@ -221,6 +222,14 @@ def test_full_corpus_process_timing_runs_serially_without_losing_other_report_ch
     assert nodes.count(timing_node) == 1
     # Use the existing short slice without shifting the other timing workloads.
     assert nodes.index(timing_node) % 4 == 1
+    # Both corpus runs take minutes, so one slice must never hold the two of them.
+    corpus_node = (
+        "tests/test_guard_command_corpus.py::"
+        "test_full_native_evaluation_matches_contract_and_reports_original_oracle_differences"
+    )
+    slices = len(jobs["scheduling-sensitive"]["strategy"]["matrix"]["slice"])
+    assert nodes.count(corpus_node) == 1
+    assert nodes.index(corpus_node) % slices != nodes.index(timing_node) % slices
     assert "-n" not in shlex.split(timing_step["run"])
     assert "scheduling-sensitive" in jobs["required"]["needs"]
 
@@ -319,6 +328,19 @@ def test_affinity_plan_rejects_duplicate_or_invalid_nodes() -> None:
         build_affinity_node_shards(["tests/test_a.py::test_a\ninjected"], 1, {})
 
 
+def test_slowest_files_of_a_shard_start_first() -> None:
+    seconds = {f"tests/test_{index:02}.py::test_case": float(index) for index in range(1, 13)}
+    nodes = [*seconds, "tests/test_12.py::test_another"]
+    estimates = {**seconds, "tests/test_12.py::test_another": 0.5}
+
+    ordered = order_for_workers(nodes, estimates)
+
+    assert sorted(ordered) == sorted(nodes)
+    assert ordered[:2] == ["tests/test_12.py::test_another", "tests/test_12.py::test_case"]
+    # The four slowest, then the four shortest beside them, then the others from the slowest down.
+    assert [int(node[11:13]) for node in ordered[1:]] == [12, 11, 10, 9, 4, 3, 2, 1, 8, 7, 6, 5]
+
+
 def test_write_shard_plan_emits_response_files_and_metadata(tmp_path: Path) -> None:
     shards = [
         ["tests/test_a.py::test_a"],
@@ -405,9 +427,7 @@ def test_live_coverage_matrix_opens_every_generated_response_file(tmp_path: Path
         "jobs"
     ]
     planner = next(
-        step
-        for step in jobs["native-command-evaluators"]["steps"]
-        if step.get("uses") == "./.github/actions/plan-pytest"
+        step for step in jobs["pytest-shard-plan"]["steps"] if step.get("uses") == "./.github/actions/plan-pytest"
     )
     # shard-count is a `${{ env.NAME }}` expression referencing the workflow-level
     # env block; resolve it to the literal before int() so the placeholder is not
@@ -417,8 +437,8 @@ def test_live_coverage_matrix_opens_every_generated_response_file(tmp_path: Path
     env_match = re.fullmatch(r"\$\{\{\s*env\.([A-Z0-9_]+)\s*\}\}", raw_shard)
     count = int(workflow_env[env_match.group(1)]) if env_match else int(raw_shard)
     raw_indices = jobs["coverage"]["strategy"]["matrix"]["shard-index"]
-    assert raw_indices == "${{ fromJSON(needs.native-command-evaluators.outputs.shard-indices) }}"
-    assert jobs["native-command-evaluators"]["outputs"]["shard-count"] == "${{ steps.shard-indices.outputs.count }}"
+    assert raw_indices == "${{ fromJSON(needs.pytest-shard-plan.outputs.shard-indices) }}"
+    assert jobs["pytest-shard-plan"]["outputs"]["shard-count"] == "${{ steps.shard-indices.outputs.count }}"
     assert planner["with"]["shard-count"] == "${{ env.CI_PYTEST_COVERAGE_SHARDS }}"
     indices = list(range(count))
     command = next(

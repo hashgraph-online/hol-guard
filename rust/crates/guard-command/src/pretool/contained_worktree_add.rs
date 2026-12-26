@@ -266,7 +266,7 @@ fn inside_home_or_temporary(checkout: &Path, context: PathContext<'_>) -> bool {
     };
     context
         .home_dir
-        .and_then(|home| std::fs::canonicalize(home).ok())
+        .and_then(|home| crate::runtime_read_paths::canonicalize_text(home.as_ref()).ok())
         .is_some_and(|home| parent.starts_with(home))
         || crate::pretool::worktree_add::fresh_temporary_parent(parent, context)
 }
@@ -288,7 +288,7 @@ fn runs_git(checks: &str) -> bool {
 /// permission may contribute, such as the Git worktree control or a package
 /// extension for the checks, because each part is judged again with the same
 /// controls and keeps the answer it gets on its own.
-fn characterised(result: &PreToolResultV1) -> bool {
+pub(super) fn characterised(result: &PreToolResultV1) -> bool {
     result
         .command_extensions
         .as_ref()

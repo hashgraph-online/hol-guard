@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
-use guard_browser_relay::serve::{DeciderFactory, Relay, RelayConfig};
+use guard_browser_relay::serve::{Closer, DeciderFactory, Relay, RelayConfig};
 use guard_browser_relay::upstream::{StartedBrowser, Upstream, STARTED_BROWSER_PATH};
 
 use crate::browser_driver_connect::{Driver, DRIVERS};
@@ -86,15 +86,20 @@ pub(crate) fn started_driver(command: &str, args: &[String]) -> Option<&'static 
         .find(|driver| npx && driver.isolated() && driver.args_for(driver.version()) == args)
 }
 
-/// What [`manage`] set up. Dropping it stops the browser Guard started.
+/// What [`manage`] set up. Dropping it closes the relay and stops the browser Guard started, whose
+/// throwaway profile and debugging pipe go with it.
 #[derive(Default)]
 pub(crate) struct Managed {
     pub(crate) coverage: Coverage,
     browser: Option<Arc<GuardBrowser>>,
+    relay: Option<Closer>,
 }
 
 impl Drop for Managed {
     fn drop(&mut self) {
+        if let Some(relay) = &self.relay {
+            relay.close();
+        }
         if let Some(browser) = &self.browser {
             browser.close();
         }
@@ -194,18 +199,22 @@ pub(crate) fn manage(
             launch: launch.clone(),
         };
         let mut browser = None;
+        let mut closer = None;
         let started = start_for_driver(driver, args, launch, |options| {
             let prepared = Arc::new(GuardBrowser::prepare(&args.guard_home, &environment)?);
             browser = Some(prepared.clone());
             let relay = Relay::bind_started(prepared as Arc<dyn StartedBrowser>)
                 .map_err(|_| "the relay cannot listen")?;
+            closer = Some(relay.closer());
             serve_relay(relay, &options, coverage, Some(server), inherited, cwd)
         });
         return Ok(Managed {
             coverage: if started { coverage } else { Coverage::None },
             browser: browser.filter(|_| started),
+            relay: closer.filter(|_| started),
         });
     }
+    let mut closer = None;
     let named = manage_with(args, launch, inherited, |options, upstream| {
         let relay = Relay::bind(RelayConfig {
             upstream,
@@ -213,6 +222,7 @@ pub(crate) fn manage(
             upstream_header: None,
         })
         .map_err(|_| "browser relay managed mode cannot listen")?;
+        closer = Some(relay.closer());
         serve_relay(relay, &options, Coverage::Named, None, inherited, cwd)
     })?;
     Ok(Managed {
@@ -222,6 +232,7 @@ pub(crate) fn manage(
             Coverage::None
         },
         browser: None,
+        relay: closer.filter(|_| named),
     })
 }
 

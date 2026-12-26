@@ -37,7 +37,7 @@ from .command_evaluation_types import (
 from .command_evaluation_types import (
     OwnedCommandRuleMatch as OwnedCommandRuleMatch,
 )
-from .command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
+from .command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY, CommandSafetyExtensionRegistry
 from .command_model import CanonicalCommand
 from .effect_contract import DecisionBasis, ProofRoute, UncertaintyKind
 from .effect_decision import (
@@ -135,12 +135,17 @@ def evaluate_command(
     extension_control_snapshot: ExtensionControlRuntimeSnapshot | None = None,
     guard_home: Path | None = None,
     counterfactual_enabled_permission_ids: Sequence[str] = (),
+    registry: CommandSafetyExtensionRegistry | None = None,
 ) -> CompositeCommandEvaluation:
     """Evaluate one command through the resident without executing or persisting it.
 
     ``counterfactual_enabled_permission_ids`` asks the resident to treat those
     permissions as enabled for this evaluation only; the snapshot stays the
     authenticated one the native evidence is bound to.
+
+    ``registry`` describes the catalog the resident has active. It names every
+    extension and rule the answer may refer to, so a caller that serves an
+    activated catalog passes that one; the default is the built-in catalog.
     """
 
     snapshot = extension_control_snapshot
@@ -181,16 +186,17 @@ def evaluate_command(
         raise NativeCommandExtensionEvidenceError(error.code) from error
     if payload is None:
         raise NativeCommandExtensionEvidenceError(_UNAVAILABLE)
-    return _project_payload(payload, canonical_command, snapshot)
+    return _project_payload(payload, canonical_command, snapshot, registry)
 
 
 def _project_payload(
     payload: _Obj,
     command: CanonicalCommand,
     snapshot: ExtensionControlRuntimeSnapshot,
+    registry: CommandSafetyExtensionRegistry | None = None,
 ) -> CompositeCommandEvaluation:
     try:
-        return _project(payload, command, snapshot)
+        return _project(payload, command, snapshot, registry or BUILT_IN_COMMAND_EXTENSION_REGISTRY)
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise NativeCommandEffectMalformedError("command_effect payload failed projection") from error
 
@@ -227,12 +233,13 @@ def _project(
     payload: _Obj,
     command: CanonicalCommand,
     snapshot: ExtensionControlRuntimeSnapshot,
+    registry: CommandSafetyExtensionRegistry,
 ) -> CompositeCommandEvaluation:
     minimum_action = payload["minimum_action"]
     if minimum_action not in _FLOORS:
         raise ValueError("minimum_action")
-    observations = tuple(_observation(item) for item in _items(payload["extension_observations"]))
-    matches = tuple(_match(item, command) for item in _items(payload["matches"]))
+    observations = tuple(_observation(item, registry) for item in _items(payload["extension_observations"]))
+    matches = tuple(_match(item, command, registry) for item in _items(payload["matches"]))
     return CompositeCommandEvaluation(
         command=command,
         matches=matches,
@@ -249,8 +256,7 @@ def _project(
     )
 
 
-def _identity(extension_id: object, rule_id: object):
-    registry = BUILT_IN_COMMAND_EXTENSION_REGISTRY
+def _identity(extension_id: object, rule_id: object, registry: CommandSafetyExtensionRegistry):
     extension = registry.get(cast(str, extension_id))
     rule = registry.get_rule(cast(str, rule_id))
     if extension is None or rule is None or rule not in extension.rules:
@@ -269,8 +275,8 @@ def _evidence(value: object) -> tuple[NativeMatcherEvidence, ...]:
     )
 
 
-def _match(raw: _Obj, command: CanonicalCommand) -> OwnedCommandRuleMatch:
-    extension, rule = _identity(raw["extension_id"], raw["rule_id"])
+def _match(raw: _Obj, command: CanonicalCommand, registry: CommandSafetyExtensionRegistry) -> OwnedCommandRuleMatch:
+    extension, rule = _identity(raw["extension_id"], raw["rule_id"], registry)
     return OwnedCommandRuleMatch(
         extension=extension,
         match=CommandRuleMatch(
@@ -283,8 +289,8 @@ def _match(raw: _Obj, command: CanonicalCommand) -> OwnedCommandRuleMatch:
     )
 
 
-def _observation(raw: _Obj) -> NativeCommandExtensionObservation:
-    extension, rule = _identity(raw["extension_id"], raw["rule_id"])
+def _observation(raw: _Obj, registry: CommandSafetyExtensionRegistry) -> NativeCommandExtensionObservation:
+    extension, rule = _identity(raw["extension_id"], raw["rule_id"], registry)
     return NativeCommandExtensionObservation(
         extension=extension,
         rule=rule,

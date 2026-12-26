@@ -30,13 +30,14 @@ const INTERPRETERS: &[(&str, &str)] = &[
     ("perl", "w"),
     ("bash", "enuvx"),
     ("sh", "enuvx"),
+    ("zsh", "efnuvx"),
 ];
 
 /// Programs and builtins that only print, look or wait, whatever their
 /// arguments are, once [`quiet`] has ruled out redirects and substitutions.
 const REPORTS: &[&str] = &[
-    ":", "cat", "cut", "du", "echo", "grep", "head", "ls", "pwd", "sleep", "stat", "tail", "true",
-    "wc",
+    ":", "basename", "cat", "cmp", "cut", "diff", "dirname", "du", "echo", "grep", "head", "jq",
+    "ls", "nl", "pwd", "seq", "sleep", "stat", "tail", "tr", "true", "wc",
 ];
 
 /// Shell builtins that can give a later command word another meaning.
@@ -84,7 +85,7 @@ const RENAMES: &[&str] = &[
 ];
 
 /// Redirects that write no file.
-const SILENT_REDIRECTS: &[&str] = &[
+pub(super) const SILENT_REDIRECTS: &[&str] = &[
     "2>/dev/null",
     ">/dev/null",
     "1>/dev/null",
@@ -161,7 +162,9 @@ pub(super) fn fed_program(words: &[String]) -> Option<(Vec<String>, String)> {
 
 /// Whether the words are output redirects and their targets, so none of them
 /// is an operand.
-fn only_output_redirects(words: &[String]) -> bool {
+pub(in crate::native_command_controls::unmodeled) fn only_output_redirects(
+    words: &[String],
+) -> bool {
     let mut target = false;
     for word in words {
         let operator = word
@@ -214,12 +217,17 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
             "done" | "fi" => true,
             "for" => matches!(rest, [name, within, ..]
                 if within == "in" && ordinary_shell_variable(name)),
+            "[" | "test" => super::compares::only_compares(&step.words),
             "printf" => only_prints(&rest.join(" ")),
             // `date 01010000` sets the clock.
             "date" => rest
                 .iter()
                 .find(|word| *word != "-u")
                 .is_none_or(|first| first.trim_start_matches(['"', '\'']).starts_with('+')),
+            // A mask that lets others write would let another account change
+            // the script between its write and its launch.
+            "umask" => matches!(rest, [mask] if crate::pretool::private_mask(mask)),
+            "sed" => prints_lines(rest),
             "chmod" => rest.iter().all(|word| unquoted_path(word).is_some()),
             "set" => {
                 !rest.is_empty()
@@ -232,6 +240,32 @@ pub(super) fn changes_nothing(step: &Step) -> bool {
             }
             program => REPORTS.contains(&program),
         }
+}
+
+/// Whether the operands of a `sed` print lines by number, as in
+/// `-n 1,80p notes.md`. Other scripts can write a file or run a program.
+fn prints_lines(operands: &[String]) -> bool {
+    let [quiet, script, files @ ..] = operands else {
+        return false;
+    };
+    // The shell reads `$p` as a name unless single quotes keep it as text.
+    let kept = script.len() > 1 && script.starts_with('\'') && script.ends_with('\'');
+    let script = script.trim_matches(['"', '\'']);
+    quiet == "-n"
+        && (kept || !script.contains('$'))
+        && !script.is_empty()
+        && script.split(';').all(|print| {
+            print.strip_suffix('p').is_some_and(|lines| {
+                lines
+                    .chars()
+                    .all(|character| character.is_ascii_digit() || matches!(character, ',' | '$'))
+            })
+        })
+        // GNU sed takes options after the files too: `-i` writes, `-f` reads
+        // another script.
+        && files.iter().all(|file| {
+            unquoted_path(file).is_some_and(|file| !file.starts_with('-'))
+        })
 }
 
 /// Whether a `printf` with these operands only prints. `printf -v PATH`, with
@@ -330,7 +364,7 @@ pub(super) fn prints_to_a_log(words: &[String], path: &str) -> bool {
 fn plain_log(target: &str, script: &str) -> bool {
     let name = |path: &str| path.rsplit('/').next().unwrap_or(path).to_lowercase();
     unquoted_path(target).is_some_and(|target| {
-        target.starts_with('/')
+        (target.starts_with('/') || (cfg!(windows) && Path::new(&target).is_absolute()))
             && inert_output(&name(&target))
             && name(&target) != name(script)
             && !is_a_link(Path::new(&target))

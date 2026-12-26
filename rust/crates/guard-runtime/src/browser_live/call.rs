@@ -11,8 +11,13 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Map, Value};
 
 use super::control::{self, Cause, Change};
+use super::ended;
+use super::grant_uses::Use;
+use super::history::{self, Outcome, Session};
 use super::ledger::{self, Ask};
+use super::routes::{Answer, Renamed};
 use super::strip::{self, Action};
+pub(crate) use super::words::{site, step, verb};
 
 pub(crate) const MCP_ROUTE: &str = "mcp";
 pub(crate) const HOOK_ROUTE: &str = "hook";
@@ -25,9 +30,16 @@ pub(crate) struct Call {
     harness: String,
     route: &'static str,
     browser: String,
+    driver: &'static str,
     pub(crate) site: Option<String>,
     verb: &'static str,
+    /// The word the session's history counts this call under.
+    step: &'static str,
     digest: String,
+    /// The server the relay sent the call to, when no driver profile names it.
+    pub(super) renamed: Option<Renamed>,
+    /// Whether Guard only watched the call, which proves nothing about its route.
+    watched: bool,
 }
 
 /// How many records may wait to be written. More than that are dropped, never waited for.
@@ -35,78 +47,28 @@ const MAX_WAITING: usize = 1024;
 
 /// What the recorder writes for a call.
 enum Record {
-    Seen(Call),
     Acted(Call),
+    Blocked(Call),
+    Refused(Call),
+    Used(Use),
+    Answered(Answer),
     #[cfg(test)]
     Barrier(SyncSender<()>),
 }
 
-/// Test-only observer on the producing thread, before a matching record reaches the queue.
-/// A synthetic fixture consumes its own record to avoid leaving a worker on a removed home.
-#[cfg(test)]
-mod test_enqueue {
-    use std::cell::RefCell;
-    use std::path::PathBuf;
-
-    use super::Record;
-
-    type Observer = (PathBuf, Box<dyn FnOnce(bool)>);
-
-    thread_local! {
-        static OBSERVER: RefCell<Option<Observer>> = const { RefCell::new(None) };
-    }
-
-    pub(super) fn intercept(record: &Record) -> bool {
-        let (call, acted) = match record {
-            Record::Seen(call) => (call, false),
-            Record::Acted(call) => (call, true),
-            Record::Barrier(_) => return false,
-        };
-        let observer = OBSERVER.with(|slot| {
-            let matches = slot
-                .borrow()
-                .as_ref()
-                .is_some_and(|(home, _)| home == &call.guard_home);
-            if matches {
-                slot.borrow_mut().take()
-            } else {
-                None
-            }
-        });
-        if let Some((_, observe)) = observer {
-            observe(acted);
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn observe_next<T>(
-        home: PathBuf,
-        observe: impl FnOnce(bool) + 'static,
-        run: impl FnOnce() -> T,
-    ) -> (T, bool) {
-        struct ClearObservation;
-
-        impl Drop for ClearObservation {
-            fn drop(&mut self) {
-                OBSERVER.with(|slot| {
-                    let _ = slot.borrow_mut().take();
-                });
-            }
-        }
-
-        OBSERVER.with(|slot| {
-            assert!(slot.borrow().is_none(), "nested browser strip observer");
-            *slot.borrow_mut() = Some((home, Box::new(observe)));
-        });
-        let _clear = ClearObservation;
-        let result = run();
-        let observed = OBSERVER.with(|slot| slot.borrow().is_none());
-        (result, observed)
-    }
+/// Hands a use of saved grants to the recorder.
+pub(super) fn used_soon(used: Use) {
+    record_soon(Record::Used(used));
 }
 
+/// Hands a call Guard answered to the recorder.
+pub(super) fn answered_soon(answer: Answer) {
+    record_soon(Record::Answered(answer));
+}
+
+#[cfg(test)]
+#[path = "test_enqueue.rs"]
+mod test_enqueue;
 #[cfg(test)]
 pub(crate) use test_enqueue::observe_next as observe_next_enqueue_for_test;
 
@@ -117,17 +79,24 @@ fn record_soon(record: Record) {
     if test_enqueue::intercept(&record) {
         return;
     }
-    let _ = recorder().try_send(record);
+    let _ = recorder().try_send((record, super::now_ms()));
 }
 
-static RECORDER: OnceLock<SyncSender<Record>> = OnceLock::new();
+/// A record and when its call happened, in milliseconds.
+type Stamped = (Record, i64);
 
-fn recorder() -> &'static SyncSender<Record> {
+static RECORDER: OnceLock<SyncSender<Stamped>> = OnceLock::new();
+
+fn recorder() -> &'static SyncSender<Stamped> {
     RECORDER.get_or_init(|| {
-        let (sender, records) = sync_channel(MAX_WAITING);
+        let (sender, records) = sync_channel::<Stamped>(MAX_WAITING);
         let _ = std::thread::Builder::new()
             .name("guard-browser-strip".to_owned())
-            .spawn(move || records.iter().for_each(|record: Record| record.write()));
+            .spawn(move || {
+                for (record, at_ms) in records {
+                    record.write(at_ms);
+                }
+            });
         sender
     })
 }
@@ -145,7 +114,7 @@ pub(crate) fn flush_records_for_test() {
     };
     let (done, received) = sync_channel(1);
     let deadline = Instant::now() + Duration::from_secs(10);
-    let mut barrier = Record::Barrier(done);
+    let mut barrier = (Record::Barrier(done), 0);
     loop {
         match recorder.try_send(barrier) {
             Ok(()) => break,
@@ -166,54 +135,75 @@ pub(crate) fn flush_records_for_test() {
 }
 
 impl Record {
-    fn write(self) {
-        let now = super::now_unix();
-        let call = match &self {
-            Self::Seen(call) | Self::Acted(call) => call,
+    /// Writes what happened at `at_ms`, under that time. A history the user forgot since then stays
+    /// forgotten, but the session is still listed as live so it can be stopped. A session that
+    /// ended since then is not listed again.
+    fn write(self, at_ms: i64) {
+        let guard_home = match &self {
+            Self::Acted(call) | Self::Blocked(call) | Self::Refused(call) => &call.guard_home,
+            Self::Used(used) => &used.guard_home,
+            Self::Answered(answer) => &answer.guard_home,
             #[cfg(test)]
             Self::Barrier(done) => {
                 let _ = done.try_send(());
                 return;
             }
         };
-        let Some(store) = super::open(&call.guard_home) else {
+        let Some(store) = super::open(guard_home) else {
             return;
         };
-        let _ = match &self {
-            Self::Seen(call) => call.seen(&store.connection, now),
-            Self::Acted(call) => call.acted_in(&store.connection, now),
+        let _ = self.write_in(&store.connection, at_ms);
+    }
+
+    /// The checks and the write are one transaction, so a forget or an end cannot land between them.
+    fn write_in(&self, connection: &Connection, at_ms: i64) -> rusqlite::Result<()> {
+        let at = at_ms / 1_000;
+        let write = Transaction::new_unchecked(connection, TransactionBehavior::Immediate)?;
+        let kept = !since(history::forgotten_ms(&write), at_ms);
+        match self {
+            Self::Acted(call) | Self::Blocked(call) => {
+                let live = !ended::since(&write, &call.key, at_ms)?;
+                match self {
+                    Self::Acted(_) if live && kept => call.acted_in(&write, at)?,
+                    Self::Acted(_) if kept => call.took_in(&write, at)?,
+                    Self::Blocked(_) if live && kept => call.blocked_in(&write, at)?,
+                    Self::Blocked(_) if kept => call.refused_in(&write, at)?,
+                    _ if live => call.seen(&write, at)?,
+                    _ => {}
+                }
+            }
+            Self::Refused(call) if kept => call.refused_in(&write, at)?,
+            Self::Refused(_) => {}
+            Self::Used(_) if since(history::device_forgotten_ms(&write), at_ms) => {}
+            Self::Used(used) => used.write(&write, at)?,
+            Self::Answered(answer) => {
+                if !since(history::device_forgotten_ms(&write), at_ms) {
+                    answer.write(&write, kept, at)?;
+                }
+            }
             #[cfg(test)]
             Self::Barrier(_) => unreachable!("barrier already handled"),
+        }
+        let relayed = match self {
+            Self::Acted(call) => call.relay_answer(false),
+            Self::Blocked(call) | Self::Refused(call) => call.relay_answer(true),
+            _ => None,
         };
+        if let Some(answer) = relayed {
+            if !since(history::device_forgotten_ms(&write), at_ms) {
+                // A count that fails must not undo what the call left in the session.
+                let _ = answer.write(&write, kept, at);
+            }
+        }
+        write.commit()
     }
 }
 
-/// The word for the step `intent` takes: the high-stakes step when it takes one, else its class.
-pub(crate) fn verb(intent: &Value) -> &'static str {
-    let named = |key: &str| intent.get(key).and_then(Value::as_str);
-    match named("step_kind") {
-        Some("pay") => return "pay",
-        Some("delete") => return "delete",
-        Some("send") => return "send",
-        Some("sign_in") => return "sign-in",
-        Some("grant_access") => return "grant-access",
-        Some("security_setting") => return "security-setting",
-        Some("install") => return "install",
-        _ => {}
-    }
-    match named("intent") {
-        Some("browser.navigation") => "open",
-        Some("browser.inspect") => "read",
-        Some("browser.interact") => "act",
-        Some("browser.transfer") => "transfer",
-        _ => "control",
-    }
-}
-
-/// The site `intent` names, as an origin.
-pub(crate) fn site(intent: &Value) -> Option<String> {
-    let named = |key: &str| intent.get(key).and_then(Value::as_str);
-    guard_browser_relay::targets::origin(named("target_origin").or_else(|| named("target_url"))?)
+/// Whether the user forgot after `at_ms`. A store that cannot say so records nothing.
+fn since(forgotten: rusqlite::Result<Option<i64>>, at_ms: i64) -> bool {
+    forgotten.map_or(true, |forgotten| {
+        forgotten.is_some_and(|reset| at_ms <= reset)
+    })
 }
 
 impl Call {
@@ -246,22 +236,67 @@ impl Call {
             Some(provider) => format!("{}{provider}", strip::PROVIDER_PREFIX),
             None => named("profile_mode").unwrap_or("unknown").to_owned(),
         };
+        let verb = verb(intent);
+        let server = named("mcp_server_name");
+        let driver = super::words::driver_id(server, tool);
         Some(Self {
             guard_home: guard_home.to_owned(),
             key,
             harness: harness.to_owned(),
             route,
             browser,
+            driver,
             site,
-            verb: verb(intent),
+            verb,
+            step: step(server, tool, arguments, verb),
             digest: guard_policy_snapshot::digest_bytes(&bytes),
+            renamed: Renamed::relayed(server, driver),
+            watched: false,
         })
     }
 
-    /// Lists the session of a call Guard blocks, on the recorder's thread, so `stop --all` reaches
-    /// a session none of whose calls went through.
-    pub(crate) fn listed_soon(&self) {
-        record_soon(Record::Seen(self.clone()));
+    /// Counts a call Guard blocks and lists its session, on the recorder's thread, so `stop --all`
+    /// reaches a session none of whose calls went through.
+    pub(crate) fn blocked_soon(&self) {
+        record_soon(Record::Blocked(self.clone()));
+    }
+
+    fn blocked_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+        self.seen(connection, now_unix)?;
+        self.refused_in(connection, now_unix)
+    }
+
+    /// Counts a call a stop, a pause or the ask cap refuses. It does not list the session as seen:
+    /// the user stopped it, and further tries do not make it live again.
+    pub(crate) fn refused_soon(&self) {
+        record_soon(Record::Refused(self.clone()));
+    }
+
+    fn refused_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+        history::add(connection, self.session(), Outcome::Blocked, now_unix)
+    }
+
+    /// The answer the relay gave this call. A call the agent's hook reported is counted once by the
+    /// hook lane itself (`routes::note_hook_answer`).
+    fn relay_answer(&self, held: bool) -> Option<Answer> {
+        (self.route == MCP_ROUTE && !self.watched).then(|| Answer {
+            guard_home: self.guard_home.clone(),
+            harness: self.harness.clone(),
+            driver: self.driver,
+            renamed: self.renamed.clone(),
+            lane: self.route,
+            session: Some(self.key.clone()),
+            held,
+        })
+    }
+
+    fn session(&self) -> Session<'_> {
+        Session {
+            key: &self.key,
+            harness: &self.harness,
+            route: self.route,
+            browser: &self.browser,
+        }
     }
 
     /// Records the ask this call raised, once its card is the call's answer. A store that cannot
@@ -271,6 +306,14 @@ impl Call {
         if let Some(store) = super::open(&self.guard_home) {
             let _ = self.seen(&store.connection, now);
             let _ = self.carded_in(&store.connection, now);
+        }
+    }
+
+    /// Counts the relay's answer to a call that neither ran nor was refused outright. `held` says
+    /// that Guard stopped it and asked nobody. The other answers are counted with their step.
+    pub(crate) fn answered_soon(&self, held: bool) {
+        if let Some(answer) = self.relay_answer(held) {
+            answered_soon(answer);
         }
     }
 
@@ -320,6 +363,14 @@ impl Call {
         record_soon(Record::Acted(self.clone()));
     }
 
+    /// `acted_soon` for a step Watch mode let through.
+    pub(crate) fn watched_soon(&self) {
+        record_soon(Record::Acted(Self {
+            watched: true,
+            ..self.clone()
+        }));
+    }
+
     pub(crate) fn acted_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
         self.seen(connection, now_unix)?;
         let action = Action {
@@ -327,7 +378,17 @@ impl Call {
             site: self.site.as_deref(),
             opens: self.verb == "open",
         };
-        strip::acted(connection, &self.key, &action, now_unix)
+        strip::acted(connection, &self.key, &action, now_unix)?;
+        self.took_in(connection, now_unix)
+    }
+
+    /// Counts the step in the history alone.
+    fn took_in(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {
+        let took = Outcome::Took {
+            step: self.step,
+            site: self.site.as_deref(),
+        };
+        history::add(connection, self.session(), took, now_unix)
     }
 
     fn seen(&self, connection: &Connection, now_unix: i64) -> rusqlite::Result<()> {

@@ -165,13 +165,16 @@ fn unquoted(raw: &str) -> (String, bool) {
 /// Whether every command from `start` to the end of the text ignores an
 /// exported capitalised name: one of [`ENVIRONMENT_BLIND`], or a Git read
 /// that starts no hook or helper. Removing such an assignment from the chain
-/// then changes nothing a later program reads.
+/// then changes nothing a later program reads. `commit` is set for a value a
+/// Git lookup prints: a commit hash chooses no program, option or file, so a
+/// Git read that may start the repository's own hook or filter passes too.
 pub(super) fn exported_name_unread(
     masked: &[char],
     spans: &[ShellCommandSubstitution],
     start: usize,
+    commit: bool,
 ) -> bool {
-    body_unread(masked, spans, start, 0)
+    body_unread(masked, spans, start, commit, 0)
 }
 
 /// The most substitutions inside substitutions [`body_unread`] follows.
@@ -181,6 +184,7 @@ fn body_unread(
     masked: &[char],
     spans: &[ShellCommandSubstitution],
     start: usize,
+    commit: bool,
     depth: usize,
 ) -> bool {
     if start >= masked.len() {
@@ -195,7 +199,7 @@ fn body_unread(
         };
         let text: String = body.iter().collect();
         let inner = crate::shell_structure::extract_command_substitution_spans(&text);
-        depth < MAX_NESTING && body_unread(body, &inner, 0, depth + 1)
+        depth < MAX_NESTING && body_unread(body, &inner, 0, commit, depth + 1)
     });
     if !later_bodies_unread {
         return false;
@@ -231,6 +235,12 @@ fn body_unread(
                     .iter()
                     .any(|span| begin <= span.start && span.start < end)
                     && script_unread(program, &raw[1..])
+            }
+            Some(program) if commit && program == "git" => {
+                command_unread(&words)
+                    || crate::command_compatibility::git_read_starts_only_repository_programs(
+                        &words[1..],
+                    )
             }
             _ => command_unread(&words),
         }

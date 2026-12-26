@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -11,12 +12,12 @@ function assert(condition: boolean, message: string): void {
 const BROWSER_STEP = "Open HOL Guard Desktop from the installed application.";
 const BROWSER_MESSAGE = "This browser tab cannot control the local service.";
 const ICON_TITLE = "Restart Guard from the HOL Guard icon";
-const ICON_MESSAGE = "The HOL Guard recovery screen is not reachable from this page.";
 
 function render(): string {
   return renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
     bridge: null,
     installMode: "desktop-bundled",
+    triesBeforeHelp: 0,
     onRetryConnection: () => undefined,
   }));
 }
@@ -24,7 +25,6 @@ function render(): string {
 // A browser tab keeps the steps that send the user to Guard Desktop.
 const browser = render();
 assert(browser.includes(BROWSER_STEP), "#7485: a browser tab still points to Guard Desktop");
-assert(browser.includes(BROWSER_MESSAGE), "#7485: a browser tab keeps the browser-tab message");
 assert(!browser.includes(ICON_TITLE), "#7485: a browser tab does not get the Desktop-window steps");
 
 // Inside Guard Desktop without its recovery bridge, the steps must not send
@@ -41,11 +41,10 @@ Object.defineProperty(globalThis, "window", {
 });
 const desktop = render();
 assert(desktop.includes(ICON_TITLE), "#7485: the Desktop window gets the HOL Guard icon steps");
-assert(desktop.includes(ICON_MESSAGE), "#7485: the Desktop window says its recovery screen is unreachable");
 assert(desktop.includes("choose Troubleshoot Guard"), "#7485: the Desktop window names Troubleshoot Guard");
 assert(!desktop.includes(BROWSER_STEP), "#7485: the Desktop window is not told to open Guard Desktop");
 assert(!desktop.includes(BROWSER_MESSAGE), "#7485: the Desktop window is not called a browser tab");
-assert(desktop.includes("Retry connection"), "#7485: the Desktop window keeps the retry action");
+assert(!desktop.includes("<button"), "#7485: the Desktop window shows steps and nothing to press");
 
 // desktop_embed is only a URL parameter, so a browser tab can carry it too.
 // The same steps must still hold there: they never claim to be in the
@@ -66,8 +65,15 @@ assert(!desktop.includes("Open recovery"), "#7485: no native handoff button with
 const cli = renderToStaticMarkup(createElement(ServiceRecoveryPanel, {
   bridge: null,
   installMode: "cli",
+  triesBeforeHelp: 0,
   onRetryConnection: () => undefined,
 }));
 assert(cli.includes("hol-guard daemon recovery restart"), "#7485: a CLI install keeps its recovery command");
+
+const panelSource = readFileSync(new URL("./service-recovery-panel.tsx", import.meta.url), "utf8");
+assert(
+  panelSource.includes('capability.kind === "native" && capability.installMode.startsWith("desktop-")'),
+  "a failed native handoff keeps the icon steps instead of pointing back at the Desktop window",
+);
 
 console.log("service-recovery-desktop-window.test.ts: all assertions passed");

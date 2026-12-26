@@ -73,6 +73,12 @@ const METHOD_TABLE: &[(&str, BrowserVerbV1, bool)] = &[
 const OTHER_TOOLS: &[(&str, &str)] = &[
     // A message to the driver's publisher: no verb names it, and it stays privileged.
     ("browser-use browser_feedback", "BPN-T036"),
+    // The desktop pane's preview servers. Starting one by name runs a command the project
+    // defines, so no browser verb describes them, and they keep asking.
+    ("claude-browser-pane preview_list", "SBP-T005"),
+    ("claude-browser-pane preview_logs", "SBP-T005"),
+    ("claude-browser-pane preview_start", "SBP-T005"),
+    ("claude-browser-pane preview_stop", "SBP-T005"),
 ];
 
 /// First-party profile tools typed by BPN-T034..T036 and T039, with the verb each ships. Typing a
@@ -237,7 +243,8 @@ fn the_tools_still_typed_other_are_exactly_the_pinned_list() {
 #[test]
 fn every_pinned_row_names_the_plan_item_that_changes_it() {
     for (_, slice) in OTHER_TOOLS {
-        assert!(slice.starts_with("BPN-T0"), "{slice} is not a plan item");
+        let known = slice.starts_with("BPN-T0") || slice.starts_with("SBP-T0");
+        assert!(known, "{slice} is not a plan item");
     }
 }
 

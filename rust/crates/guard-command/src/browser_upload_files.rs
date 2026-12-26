@@ -184,12 +184,22 @@ fn describe(
 
 fn display_name(path: &Path, inside: Option<&Path>, home: Option<&Path>) -> String {
     if let Some(relative) = inside.filter(|relative| !relative.as_os_str().is_empty()) {
-        return relative.to_string_lossy().into_owned();
+        return shown(relative);
     }
     if let Some(relative) = home.and_then(|home| path.strip_prefix(home).ok()) {
-        return format!("~/{}", relative.to_string_lossy());
+        return format!("~/{}", shown(relative));
     }
-    path.to_string_lossy().into_owned()
+    shown(path)
+}
+
+/// The path as a card shows it, with `/` between its folders on Windows too.
+fn shown(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text.into_owned()
+    }
 }
 
 fn expand_home(text: &str, home: Option<&Path>) -> PathBuf {

@@ -116,7 +116,8 @@ def admit_mcp_layers(store, layers):
     }
     # Independent homes keep the synthetic scenarios from rewriting one
     # authenticated revision with a different collection or control digest.
-    store.guard_home = store.guard_home / ("mcp-policy-" + uuid4().hex)
+    # The preparation refuses a linked path, and macOS reaches its temporary folder through one.
+    store.guard_home = store.guard_home.resolve() / ("mcp-policy-" + uuid4().hex)
     store.path = store.guard_home / "guard.db"
     real = GuardStore(store.guard_home)
     provision_native_verifier_key_for_store(real)
