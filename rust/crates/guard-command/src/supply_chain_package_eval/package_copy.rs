@@ -149,6 +149,46 @@ pub(super) fn fix_command(package: &Map<String, Value>) -> Option<String> {
     })
 }
 
+/// The fix command for `package`, with the package manager and command taken
+/// from the request where the package result does not carry its own.
+pub(super) fn fix_command_in(
+    request: &Map<String, Value>,
+    package: &Map<String, Value>,
+) -> Option<String> {
+    let mut described = package.clone();
+    for (key, value) in request {
+        if optional_string(described.get(key)).is_none() {
+            described.insert(key.clone(), value.clone());
+        }
+    }
+    fix_command(&described)
+}
+
+/// What `fix_command_in` needs to know about the request.
+pub(super) fn request_fix_context(artifact: &GuardArtifact) -> Map<String, Value> {
+    [
+        ("packageManager", "package_manager"),
+        ("redactedCommand", "redacted_command"),
+    ]
+    .into_iter()
+    .filter_map(|(key, source)| {
+        let value = optional_string(artifact.metadata.get(source))?;
+        Some((key.to_owned(), Value::String(value)))
+    })
+    .collect()
+}
+
+/// Up to two packages after the first that Guard did not simply allow.
+pub(super) fn also_flagged(packages: &[Map<String, Value>]) -> Vec<String> {
+    packages
+        .iter()
+        .skip(1)
+        .filter(|package| optional_string(package.get("decision")).as_deref() != Some("allow"))
+        .take(2)
+        .map(package_display_name)
+        .collect()
+}
+
 /// `_result_package_identity` (:5073-5099).
 // supply_chain_package_eval.py:5073-5099
 pub(super) fn result_package_identity(

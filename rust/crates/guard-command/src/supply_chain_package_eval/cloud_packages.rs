@@ -216,6 +216,17 @@ pub(super) fn bun_lockfile_binary_fallback_packages(
     )]
 }
 
+/// Every package result in a Guard Cloud response, deciding package first.
+pub(super) fn packages_from_cloud_response(raw_packages: &[Value]) -> Vec<Map<String, Value>> {
+    let mut packages: Vec<Map<String, Value>> = raw_packages
+        .iter()
+        .filter_map(Value::as_object)
+        .map(package_from_cloud_result)
+        .collect();
+    deciding_packages_first(&mut packages);
+    packages
+}
+
 /// Order Guard Cloud's package results worst decision first, the way the
 /// local bundle path does, so the summary and block card name the package
 /// that set the decision instead of whichever one Cloud listed first. The

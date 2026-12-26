@@ -49,3 +49,53 @@ fn packages_with_the_same_decision_keep_cloud_order() {
         ]
     );
 }
+
+#[test]
+fn only_packages_guard_did_not_allow_are_also_flagged() {
+    let packages = [
+        cloud_package("blocked", "block"),
+        cloud_package("allowed", "allow"),
+        cloud_package("review", "ask"),
+        cloud_package("watched", "monitor"),
+        cloud_package("third", "warn"),
+    ];
+    assert_eq!(also_flagged(&packages), ["review", "watched"]);
+    assert!(also_flagged(&packages[..2]).is_empty());
+    assert!(also_flagged(&[]).is_empty());
+}
+
+fn fix(request: Value, package: Value) -> Option<String> {
+    fix_command_in(request.as_object().unwrap(), package.as_object().unwrap())
+}
+
+#[test]
+fn the_fix_falls_back_to_the_request_for_the_package_manager() {
+    let python = json!({"ecosystem": "pypi", "name": "example", "recommendedFixVersion": "2.0"});
+    let uv = |command: &str| json!({"packageManager": "uv", "redactedCommand": command});
+    assert_eq!(
+        fix(uv("uv pip install example"), python.clone()).as_deref(),
+        Some("uv pip install example==2.0")
+    );
+    assert_eq!(
+        fix(uv("uv add example"), python.clone()).as_deref(),
+        Some("uv add example==2.0")
+    );
+    assert_eq!(
+        fix(json!({}), python).as_deref(),
+        Some("pip install example==2.0")
+    );
+}
+
+#[test]
+fn a_package_that_names_its_own_manager_keeps_it() {
+    let package = json!({
+        "ecosystem": "npm",
+        "name": "example",
+        "recommendedFixVersion": "2.0.0",
+        "packageManager": "yarn",
+    });
+    assert_eq!(
+        fix(json!({"packageManager": "pnpm"}), package).as_deref(),
+        Some("yarn add example@2.0.0")
+    );
+}

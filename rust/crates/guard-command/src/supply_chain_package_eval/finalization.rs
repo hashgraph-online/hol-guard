@@ -82,7 +82,7 @@ pub(super) fn finalize_evaluation(
             "HOL Guard allowed `{package_ref}` because it reinstalls the release already running on this device."
         );
     }
-    let fix_command = fix_command(&primary_package);
+    let fix_command = fix_command_in(&draft.fix_context, &primary_package);
     let title = match draft.decision.as_str() {
         "block" => "Critical install blocked",
         "ask" => "Review required",
@@ -105,18 +105,9 @@ pub(super) fn finalize_evaluation(
             }
             _ => "Guard matched a scoped allow rule for this package request.".to_string(),
         });
-    if draft.packages.len() > 1 {
-        let others: Vec<String> = draft
-            .packages
-            .iter()
-            .skip(1)
-            .take(2)
-            .map(package_display_name)
-            .collect();
-        let others_joined = others.join(", ");
-        if !others_joined.is_empty() {
-            summary = format!("{summary} Also flagged: {others_joined}.");
-        }
+    let others_joined = also_flagged(&draft.packages).join(", ");
+    if !others_joined.is_empty() {
+        summary = format!("{summary} Also flagged: {others_joined}.");
     }
     let mut harness_parts = vec![risk_summary.clone()];
     if let Some(msg) = &reason_message {

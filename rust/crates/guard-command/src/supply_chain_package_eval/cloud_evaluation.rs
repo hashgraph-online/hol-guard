@@ -343,12 +343,7 @@ impl CloudContext<'_> {
                 &self.failure_decision(),
             );
         };
-        let mut packages: Vec<Map<String, Value>> = raw_packages
-            .iter()
-            .filter_map(Value::as_object)
-            .map(package_from_cloud_result)
-            .collect();
-        deciding_packages_first(&mut packages);
+        let packages = packages_from_cloud_response(raw_packages);
         let decision = normalize_bundle_action(&string_or(payload, "decision", "monitor"));
         let policy_hash = self
             .bundle_meta
@@ -369,6 +364,7 @@ impl CloudContext<'_> {
                 Some(Value::String(text)) if !text.is_empty() => text.clone(),
                 _ => policy_hash.unwrap_or_else(|| "local:none".to_owned()),
             },
+            fix_context: request_fix_context(self.artifact),
             ..Default::default()
         };
         set_cloud_matched_rule_id(&mut draft, payload);

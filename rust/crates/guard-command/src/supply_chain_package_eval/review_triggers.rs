@@ -375,7 +375,7 @@ pub(crate) fn apply_review_triggers(
     if decision == original_top && !changed {
         return result;
     }
-    refinalize(deps, result, decision)
+    refinalize(deps, artifact, result, decision)
 }
 
 fn packages_max(result: &PackageEvalResult) -> Option<String> {
@@ -389,6 +389,7 @@ fn packages_max(result: &PackageEvalResult) -> Option<String> {
 /// Rebuild the copy and action for a re-resolved evaluation.
 pub(super) fn refinalize(
     deps: &SupplyChainEvalDeps<'_>,
+    artifact: &GuardArtifact,
     mut result: PackageEvalResult,
     decision: String,
 ) -> PackageEvalResult {
@@ -436,6 +437,7 @@ pub(super) fn refinalize(
         policy_version: result.policy_version.clone(),
         external_archive_downloads: Vec::new(),
         external_archive_source_hashes: result.external_archive_source_hashes.clone(),
+        fix_context: request_fix_context(artifact),
     };
     let mut refreshed = finalize_evaluation(
         deps,
