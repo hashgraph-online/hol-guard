@@ -3,7 +3,7 @@
   "id": "mcp.bowyer",
   "version": "1.0.0",
   "name": "Bowyer MCP",
-  "description": "Local stdio memory server shipped inside Bowyer (`bowyer mcp`), reviewed against Bowyer 0.2.3. Reading notes or transcripts, changing saved notes, and using unknown tools require review. Off until a local administrator enables it.",
+  "description": "Local stdio memory server shipped inside Bowyer (`bowyer mcp`), reviewed against Bowyer 0.2.3. It can retrieve transcripts from configured remote hosts. Reading notes or transcripts, changing saved notes, and using unknown tools require review. Off until a local administrator enables it.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -41,7 +41,7 @@
     "https://github.com/PabloSensei/bowyer/blob/main/crates/core/mcp/src/lib.rs"
   ],
   "saferAlternatives": [
-    "Leave all_projects unset to limit retrieval to the current working folder.",
+    "Leave all_projects unset to limit retrieval to the current working folder. Enabling it can retrieve notes and transcripts indexed for other projects.",
     "read_session can fetch transcripts from SSH hosts configured in Bowyer if given a remote session key; ensure sensitive secrets stay out of past transcripts.",
     "recall caches extracted session digests in Bowyer's local library.db, and memory can be disabled globally or per project from the Bowyer window with immediate effect.",
     "Keep save_note and legacy delete_note on Review so project notes in library.db cannot be modified or removed without approval."
