@@ -293,3 +293,8 @@ def test_scripted_gauntlet_reads_the_program_folders_before_its_cases() -> None:
     assert "if" not in steps[index]
     # The size of each file is printed, so its record is read and not only its name.
     assert "find /usr/lib /usr/share /usr/local -xdev -printf '%s\\n'" in steps[index]["run"]
+    # With that read done, the slow launches keep a limit recorded with it in place.
+    recorded = json.loads((ROOT / "ci/gauntlet/box_overhead_baseline.json").read_text())["platforms"]["linux"]
+    slow = recorded["listed_launches"]
+    assert slow["p50_ms"] <= 4250
+    assert slow["p95_ms"] <= 14850
