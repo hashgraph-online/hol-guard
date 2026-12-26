@@ -45,6 +45,7 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_mcp_outcome import mcp_failure
+from tests.benign_fp_gate_opened_page import open_first, opened_page
 from tests.benign_fp_gate_payload_ref import encrypted_result
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
@@ -227,6 +228,7 @@ def _expand() -> list[GateCase]:
                     skill_context=entry.get("skill_context"),
                     input_copies=entry.get("input_copies"),
                     contained_entry=bool(entry.get("contained_entry", False)),
+                    opened_page=opened_page(entry),
                 )
             )
     return expanded
@@ -250,7 +252,8 @@ def _tool_name(case: GateCase) -> str:
     tables = {"shell": _SHELL_TOOL, "read": _READ_TOOL, "glob": _GLOB_TOOL, "grep": _GREP_TOOL, "write": _WRITE_TOOL}
     if case.tool in tables:
         return tables[case.tool][case.harness]
-    return _FIXED_TOOLS[case.tool]
+    # A row that starts on an opened page names its browser's own tool.
+    return case.tool if case.opened_page is not None else _FIXED_TOOLS[case.tool]
 
 
 def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
@@ -410,6 +413,21 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     if case.harness == "qoder":
         # Qoder lists the folders its window opened beside every call.
         payload["workspace_dirs"] = [str(fixture.cwd(case.cwd))]
+    if case.opened_page is not None:
+
+        def send(lead: dict[str, object]) -> object:
+            return worker.review_http_payload(
+                payload=lead,
+                params={},
+                default_harness=case.harness,
+                home_dir=fixture.home,
+                guard_home=fixture.guard_home,
+                workspace=fixture.cwd(case.cwd),
+            )
+
+        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send)
+        # What the page's own opening asked is another row's subject.
+        before = worker.store.count_approval_requests(status=None)
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.

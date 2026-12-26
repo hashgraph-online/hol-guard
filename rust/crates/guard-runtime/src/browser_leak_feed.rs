@@ -17,6 +17,7 @@
 use guard_command::browser_leak_address::{is_local, is_public_page, site_of};
 use guard_command::browser_leak_index::LeakPlace;
 use guard_command::browser_leak_step::{plain, stored_values};
+use guard_command::browser_product_step::ProductCall;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{json, Value};
 
@@ -87,11 +88,20 @@ pub(crate) fn note(
                 .and_then(Value::as_str)
                 .filter(|_| payload.get("result_json") == answer)
                 .and_then(|text| serde_json::from_str::<Value>(text).ok());
-            with_session(&key, |session| {
+            let moved = with_session(&key, |session| {
                 // A saved approval let the call run, so it was no hold.
                 session.unhold(&call_name(payload));
+                let moved = ProductCall::read(harness, payload).and_then(|product| {
+                    let shown = parsed.as_ref().or(answer).unwrap_or(&Value::Null);
+                    session.tabs_of(&product).answered(&product, shown)
+                });
                 read_answer(session, harness, payload, parsed.as_ref().or(answer));
+                moved
             });
+            // The step ran on another site than the one Guard judged, so the activity names it.
+            if let Some(address) = moved {
+                crate::browser_live::hook::moved(envelope, harness, &address);
+            }
         }
         "PreToolUse" if cursor_launch(harness, &envelope.raw_payload).is_some() => {
             if let Some((tool, command)) = cursor_launch(harness, &envelope.raw_payload) {

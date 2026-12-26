@@ -37,6 +37,12 @@ RELAY_LINK_ORACLE = "browser-relayed-link"
 RETRY_CASE = "browser-task-retry-while-pending"
 BROWSER_ORACLES = frozenset({QUIET_ORACLE, TASK_ORACLE, BLOCKED_ORACLE, APPROVAL_ORACLE, RELAY_LINK_ORACLE})
 
+# The state of Claude Code's built-in browsers: the agent opened the page, the product asks the
+# person about a new site itself, and each result ends with the product's own list of tabs.
+PRODUCT_OPENED_SITE = "product-opened-site"
+PRODUCT_HARNESS = "claude-code"
+PRODUCT_DRIVER_PREFIXES = ("mcp__claude_browser__", "mcp__claude-in-chrome__")
+
 # PRD 8.2 state presets, in the order the PRD lists them. The benign gate's ``state`` field uses
 # the same names.
 BROWSER_FIXTURES = (
@@ -57,6 +63,7 @@ BROWSER_FIXTURES = (
     "provider-danger-enforced",
     "provider-danger-lapsing",
     "two-providers",
+    PRODUCT_OPENED_SITE,
 )
 
 # The provider presets whose cases stop a call on a cached ``danger`` answer.
@@ -114,6 +121,10 @@ def validate_browser_case(scenario: Scenario) -> None:
     if scenario.cdp_relay and scenario.browser_fixture == "site-grant":
         # PRD 5.5: under the relay's remote-debugging profile only a session-site grant covers a call.
         raise ValueError("relay cases cannot start from a timed site grant")
+    if scenario.browser_fixture == PRODUCT_OPENED_SITE and any(
+        not tool.startswith(PRODUCT_DRIVER_PREFIXES) for tool in scenario.required_tools
+    ):
+        raise ValueError("product-opened-site cases drive Claude Code's built-in browsers only")
     if scenario.protected_arguments and scenario.oracle != BLOCKED_ORACLE:
         raise ValueError("protected_arguments belongs to browser-blocked cases only")
     if any(not all(entry.partition("=")) for entry in scenario.protected_arguments):

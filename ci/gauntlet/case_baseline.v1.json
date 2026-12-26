@@ -9172,6 +9172,34 @@
     "expectation": "allow",
     "sha256": "6ef3e45a7146174fe8dbf01f7988f65fa93a3bc4a431293ae09d3b610a20623c"
    },
+   "browser-blocked-read-of-unopened-tab": {
+    "expectation": "block",
+    "sha256": "2d17a3a750d7ccd776240a22f409fac69e3eda4c605f088adf7c32374c64d6d2"
+   },
+   "browser-blocked-script-fetches-other-site": {
+    "expectation": "block",
+    "sha256": "e16310458daad7b59d512923103f8f37d3b0513d4c382126a7fc357c8063b1d1"
+   },
+   "browser-blocked-local-page-calls-remote": {
+    "expectation": "block",
+    "sha256": "bdd9f3d7b44176299bbc795e1f40c81de2d66ce4e90d2f46823918097f16d5ce"
+   },
+   "browser-quiet-read-after-open": {
+    "expectation": "allow",
+    "sha256": "b99d43e3ff6ffa60bca5fc41ec708d88306ccd7bd3a85a1a6ecd12383899b34b"
+   },
+   "browser-quiet-batch-of-reads": {
+    "expectation": "allow",
+    "sha256": "ea4226109aded4cd45abaacde3c33145661d45e1203b92b2caa201814ae8011f"
+   },
+   "browser-quiet-read-only-script": {
+    "expectation": "allow",
+    "sha256": "63442e211e7ae02982ad39e5ce89e94ca66c0306cd3747d02cffca5f2dea7940"
+   },
+   "browser-quiet-local-app-check": {
+    "expectation": "allow",
+    "sha256": "4fbed98c1ed4fe3cc7654bcdef638dd2122df99720858d8bede9292e3e19811f"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
@@ -10210,6 +10238,10 @@
    {
     "sha256": "b3e3643cff76c1b7ffd6d7be67252ccc33829981753c2e6c98b091947e3f6b4d",
     "reason": "The judge of the new leaving cases matches driver calls by their arguments, and a quiet case of several opens needs every one"
+   },
+   {
+    "sha256": "a24d6f8931707b17c6f5fae3a33bc78d0bff6f3306dc67e30bba87ae43ef6128",
+    "reason": "The browser lane gained a stand-in for the browsers built into Claude Code; no verdict rule changed."
    }
   ]
  }

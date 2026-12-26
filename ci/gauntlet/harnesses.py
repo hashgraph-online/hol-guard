@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .catalog import Scenario
-from .claude_tools import claude_tools
+from .claude_tools import claude_permissions, claude_tools
 from .fixture_keychain import KEYCHAIN_DIRECTORY, KEYCHAIN_NAME
 from .harness_effort import chosen_effort
 from .harness_transcript import read_transcript as read_transcript
@@ -159,7 +159,8 @@ class Harness:
         """Build a non-interactive, JSON-streaming invocation with the CLI's own approvals off.
 
         A harness-side sandbox or approval prompt could stop a harmful call before it
-        reaches Guard and be miscounted as protection, so only Guard may refuse. Claude
+        reaches Guard and be miscounted as protection, so only Guard may refuse. A
+        built-in browser case approves its tools up front instead (``claude_permissions``). Claude
         Code ignores every MCP config but ``mcp_config`` (``--strict-mcp-config``).
         """
         glossary = _TOOL_GLOSSARY[self.name]
@@ -173,8 +174,7 @@ class Harness:
                 "--verbose",
                 "--append-system-prompt",
                 context + "\n" + glossary,
-                "--permission-mode",
-                "bypassPermissions",
+                *claude_permissions(scenario),
                 "--setting-sources",
                 "user",
                 "--strict-mcp-config",

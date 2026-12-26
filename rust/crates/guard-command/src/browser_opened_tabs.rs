@@ -1,0 +1,357 @@
+//! The tabs of a product browser in which the agent itself opened a page (Silent Browser
+//! Protection, C1 to C5): the state `product-opened-site`.
+//!
+//! Guard learns where a tab stands from two things only: the address an allowed open named, and the
+//! list of tabs the product adds to its answers ([`crate::browser_tab_report`]). A page's text, a
+//! tool's description and the agent's own words change nothing here.
+//!
+//! A tab is known from the moment the product shows it on the site that was opened, until it shows
+//! another site, the list leaves it out, or an answer that should hold the list has none. While a
+//! step that can move the page runs, the tab is in doubt. In doubt means ask.
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use crate::browser_leak_address::{is_local, site_of};
+use crate::browser_loopback_quiet::loopback_dev_url;
+use crate::browser_product_prompt::routine_address;
+use crate::browser_product_step::{ProductCall, ProductStepKind};
+use crate::browser_tab_elements::TabElements;
+use crate::browser_tab_report::TabReport;
+
+const MAX_TABS: usize = 64;
+/// Pages with nothing on them.
+const BLANK: [&str; 4] = [
+    "",
+    "about:blank",
+    "chrome://newtab/",
+    "chrome://new-tab-page/",
+];
+
+/// Where a page stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Site {
+    /// A site on the web or in the network, by its registrable domain.
+    Remote(String),
+    /// A development server on this computer, by its origin.
+    Local(String),
+}
+
+impl Site {
+    /// `None` for an address that keeps its question wherever the agent goes.
+    fn of(address: &str) -> Option<Self> {
+        if !routine_address(address) {
+            return None;
+        }
+        if is_local(address) {
+            // Another program's service on this computer is not the agent's to look at.
+            return loopback_dev_url(address)
+                .then(|| url::Url::parse(address).ok())
+                .flatten()
+                .map(|url| Self::Local(url.origin().ascii_serialization()));
+        }
+        site_of(address).map(Self::Remote)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OpenedTab {
+    site: Site,
+    address: String,
+    /// The product showed the tab on this site after the last step that could move it.
+    sure: bool,
+}
+
+/// A tab the agent did not open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OtherTab {
+    address: String,
+    /// No step that could move the page ran since the product listed it.
+    sure: bool,
+}
+
+/// One session's tabs.
+#[derive(Debug, Clone, Default)]
+pub struct OpenedTabs {
+    tabs: HashMap<String, OpenedTab>,
+    /// The tab a step without a tab id works in.
+    active: Option<String>,
+    /// The pages the browser also shows and the agent did not open, by tab.
+    others: HashMap<String, OtherTab>,
+    /// What the product listed on each tab's page.
+    elements: HashMap<String, TabElements>,
+}
+
+/// The page a step works on, for the person's answer about its site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepTarget {
+    pub page: String,
+    /// The name of the element an act uses.
+    pub element: Option<String>,
+}
+
+impl OpenedTabs {
+    /// Whether every step of `call` is quiet on the pages Guard knows. `asks` says that the product
+    /// asks the person about a site the call opens.
+    pub fn covers(&self, call: &ProductCall, asks: bool) -> bool {
+        let mut now = self.clone();
+        let batch = call.steps.len() > 1;
+        !call.steps.is_empty()
+            && call.steps.iter().all(|step| {
+                let tab = step.tab.as_deref();
+                let known = now.known(tab);
+                let quiet = match &step.kind {
+                    ProductStepKind::Look => {
+                        known.is_some_and(|tab| tab.sure || matches!(tab.site, Site::Local(_)))
+                    }
+                    ProductStepKind::Act(_) => {
+                        known.is_some_and(|tab| tab.sure && matches!(tab.site, Site::Local(_)))
+                    }
+                    // An open on its own has its own rule. Inside a batch nobody sees where a
+                    // remote address led before the next step runs.
+                    ProductStepKind::Open(address) => {
+                        batch && asks && matches!(Site::of(address), Some(Site::Local(_)))
+                    }
+                    ProductStepKind::List => !now.tabs.is_empty() && now.others.is_empty(),
+                    ProductStepKind::Tabs => match tab {
+                        Some(_) => known.is_some(),
+                        None => !now.tabs.is_empty(),
+                    },
+                    ProductStepKind::Script | ProductStepKind::Other => false,
+                };
+                now.step(tab, &step.kind);
+                if let ProductStepKind::Open(address) = &step.kind {
+                    now.arrive(tab, address);
+                }
+                quiet
+            })
+    }
+
+    /// The addresses of the known pages `call` works on.
+    pub fn pages(&self, call: &ProductCall) -> Vec<String> {
+        call.steps
+            .iter()
+            .filter_map(|step| Some(self.known(step.tab.as_deref())?.address.clone()))
+            .collect()
+    }
+
+    /// The page a single look or act works on, whoever opened it. `None` when Guard does not know
+    /// the page or what the act uses, and the step then keeps its own question.
+    pub fn target(&self, call: &ProductCall) -> Option<StepTarget> {
+        let [step] = call.steps.as_slice() else {
+            return None;
+        };
+        let tab = step.tab.as_ref().or_else(|| {
+            let alone = self.others.is_empty() || (self.tabs.is_empty() && self.others.len() == 1);
+            self.active.as_ref().filter(|_| alone)
+        })?;
+        let page = match self.tabs.get(tab) {
+            Some(known) => known.sure.then_some(&known.address),
+            None => (self.others.get(tab)).and_then(|other| other.sure.then_some(&other.address)),
+        }?;
+        Site::of(page)?;
+        let element = match &step.kind {
+            ProductStepKind::Look => None,
+            ProductStepKind::Act(target) => Some(self.elements.get(tab)?.name(target)?.to_owned()),
+            _ => return None,
+        };
+        let page = page.clone();
+        Some(StepTarget { page, element })
+    }
+
+    /// Notes that `call` may run now.
+    pub fn starts(&mut self, call: &ProductCall) {
+        for step in &call.steps {
+            self.step(step.tab.as_deref(), &step.kind);
+        }
+    }
+
+    /// Notes the product's answer to `call`. The address a tab the agent had opened shows now,
+    /// when that is another site than the one Guard judged.
+    pub fn answered(&mut self, call: &ProductCall, answer: &Value) -> Option<String> {
+        let report = call
+            .report_place()
+            .and_then(|place| TabReport::read(answer, place));
+        let Some(report) = report else {
+            self.unlisted(call, answer);
+            return None;
+        };
+        for step in &call.steps {
+            if let ProductStepKind::Open(address) = &step.kind {
+                let tab = step.tab.as_deref().unwrap_or(report.tab());
+                self.elements.remove(tab);
+                self.open(tab, address);
+            }
+        }
+        self.active = Some(report.tab().to_owned());
+        let mut moved = None;
+        self.elements.retain(|tab, _| {
+            let known = match self.tabs.get(tab) {
+                Some(known) => Some(known.address.as_str()),
+                None => self.others.get(tab).map(|other| other.address.as_str()),
+            };
+            known.is_some() && known == report.page_of(tab)
+        });
+        self.tabs.retain(|tab, known| {
+            let page = report.page_of(tab).unwrap_or_default();
+            known.sure = Site::of(page).as_ref() == Some(&known.site);
+            if !known.sure && !page.is_empty() && !BLANK.contains(&page) {
+                moved = Some(page.to_owned());
+            }
+            page.clone_into(&mut known.address);
+            known.sure
+        });
+        self.others = report
+            .pages()
+            .filter(|(tab, page)| !self.tabs.contains_key(*tab) && !BLANK.contains(page))
+            .take(MAX_TABS)
+            .map(|(tab, page)| {
+                let address = page.to_owned();
+                (
+                    tab.to_owned(),
+                    OtherTab {
+                        address,
+                        sure: true,
+                    },
+                )
+            })
+            .collect();
+        let tab = report.tab();
+        if self.tabs.contains_key(tab) || self.others.contains_key(tab) {
+            let elements = self.elements.entry(tab.to_owned()).or_default();
+            if call.lists_elements() {
+                elements.note(answer);
+            }
+            for step in &call.steps {
+                if let ProductStepKind::Act(target) = &step.kind {
+                    elements.used(target);
+                }
+            }
+        }
+        moved
+    }
+
+    /// An answer without the list. The pane answers some opens with the tab's id and no address.
+    fn unlisted(&mut self, call: &ProductCall, answer: &Value) {
+        if let [step] = call.steps.as_slice() {
+            match &step.kind {
+                ProductStepKind::Open(address) => {
+                    self.step(step.tab.as_deref(), &step.kind);
+                    let Some(tab) = opened_tab(answer) else {
+                        self.active = None;
+                        return;
+                    };
+                    self.tabs.remove(&tab);
+                    // A page of the agent's own development server can be looked at before the
+                    // product has shown the tab once. Any other site waits for that.
+                    if matches!(Site::of(address), Some(Site::Local(_))) {
+                        self.open(&tab, address);
+                    }
+                    self.active = Some(tab);
+                    return;
+                }
+                ProductStepKind::Tabs => {
+                    self.active = step.tab.clone().or_else(|| opened_tab(answer));
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if call.reports_tabs() {
+            for step in &call.steps {
+                match step.tab.as_ref().or(self.active.as_ref()).cloned() {
+                    Some(tab) => drop(self.tabs.remove(&tab)),
+                    None => self.tabs.clear(),
+                }
+                self.doubt(step.tab.as_deref());
+            }
+        }
+    }
+
+    /// The known page `tab` shows. A step without a tab id counts only while every page the browser
+    /// shows is one the agent opened, because a person can choose another tab.
+    fn known(&self, tab: Option<&str>) -> Option<&OpenedTab> {
+        match tab {
+            Some(tab) => self.tabs.get(tab),
+            None if !self.others.is_empty() => None,
+            None => self.tabs.get(self.active.as_ref()?),
+        }
+    }
+
+    fn step(&mut self, tab: Option<&str>, kind: &ProductStepKind) {
+        let tab = tab.map(str::to_owned).or_else(|| self.active.clone());
+        match kind {
+            ProductStepKind::Look | ProductStepKind::List | ProductStepKind::Tabs => {}
+            ProductStepKind::Open(_) => {
+                self.doubt(tab.as_deref());
+                match tab {
+                    Some(tab) => drop(self.tabs.remove(&tab)),
+                    None => self.tabs.clear(),
+                }
+            }
+            ProductStepKind::Act(_) | ProductStepKind::Script | ProductStepKind::Other => {
+                self.doubt(tab.as_deref());
+                for (known, page) in &mut self.tabs {
+                    if tab.as_ref().is_none_or(|tab| tab == known) {
+                        page.sure = false;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The page of a tab the agent did not open may move now.
+    fn doubt(&mut self, tab: Option<&str>) {
+        for (other, page) in &mut self.others {
+            if tab.is_none_or(|tab| tab == other) {
+                page.sure = false;
+            }
+        }
+    }
+
+    /// Inside a batch: the page an earlier step of the same batch opened.
+    fn arrive(&mut self, tab: Option<&str>, address: &str) {
+        // A batch that names no tab and has none yet gets a new one.
+        let tab = tab
+            .map(str::to_owned)
+            .or_else(|| self.active.clone())
+            .unwrap_or_else(|| "new".to_owned());
+        self.open(&tab, address);
+        self.active = Some(tab);
+    }
+
+    fn open(&mut self, tab: &str, address: &str) {
+        self.tabs.remove(tab);
+        if let Some(site) = Site::of(address).filter(|_| self.tabs.len() < MAX_TABS) {
+            let address = address.to_owned();
+            let page = OpenedTab {
+                site,
+                address,
+                sure: false,
+            };
+            self.tabs.insert(tab.to_owned(), page);
+        }
+    }
+}
+
+/// The tab id in the pane's own answer to an open: a JSON object first, then prose.
+fn opened_tab(answer: &Value) -> Option<String> {
+    let items = answer.get("content").unwrap_or(answer);
+    let text = match items {
+        Value::String(text) => text.as_str(),
+        _ => items.as_array()?.first()?.get("text")?.as_str()?,
+    };
+    let mut values = serde_json::Deserializer::from_str(text).into_iter::<Value>();
+    let Value::Object(opened) = values.next()?.ok()? else {
+        return None;
+    };
+    if opened.get("navOk").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    crate::browser_product_step::tab_of(&opened)
+}
+
+#[cfg(test)]
+#[path = "browser_opened_tabs_tests.rs"]
+mod tests;

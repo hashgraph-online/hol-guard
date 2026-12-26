@@ -13,7 +13,8 @@ use guard_command::browser_leak_step::{
     browser_steps, reads_storage, web_steps, LeakStep, TabStep,
 };
 use guard_command::browser_mcp_intent::classify_operation;
-use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
+use guard_command::browser_product_step::ProductCall;
+use guard_contracts::{BrowserMcpArtifactV1, GuardHookEnvelopeV2, PreToolResultV1};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -22,6 +23,8 @@ use super::{with_session, Session};
 use crate::policy_enforcement::ActionFloor;
 
 const PRE_TOOL_USE: &str = "PreToolUse";
+/// Where the browser intent looks for the page of a call that names none.
+const CURRENT_PAGE: &str = "browser_current_page_url";
 const TAB_KEYS: [&str; 4] = ["tabId", "tab_id", "pageId", "pageIdx"];
 
 /// The name the session's memory is kept under. The relay's sessions are paired with it.
@@ -259,6 +262,29 @@ pub(crate) fn without_allowed(
     })
 }
 
+/// Gives a step in a product browser the page it works on and the name of what it uses, as far as
+/// Guard knows them, so the card is about that site and the person's answer covers it there.
+pub(crate) fn name_page(
+    harness: &str,
+    payload: &Value,
+    artifact: &mut BrowserMcpArtifactV1,
+    arguments: &mut Value,
+) {
+    let Some((call, key)) = ProductCall::read(harness, payload).zip(session_key(harness, payload))
+    else {
+        return;
+    };
+    let Some(target) = with_session(&key, |session| session.tabs_of(&call).target(&call)) else {
+        return;
+    };
+    artifact
+        .metadata
+        .insert(CURRENT_PAGE.to_owned(), Value::String(target.page));
+    if let Some((element, fields)) = target.element.zip(arguments.as_object_mut()) {
+        fields.insert("element".to_owned(), Value::String(element));
+    }
+}
+
 /// Remembers a call Guard lets run. A held call is remembered when the agent's own hook reports
 /// that it ran.
 pub(crate) fn note_verdict(
@@ -275,6 +301,11 @@ pub(crate) fn note_verdict(
     }
     let payload = &envelope.raw_payload;
     if let (Some(key), Some(call)) = (session_key(harness, payload), Call::read(harness, payload)) {
-        with_session(&key, |session| call.note(session));
+        with_session(&key, |session| {
+            if let Some(product) = ProductCall::read(harness, payload) {
+                session.tabs_of(&product).starts(&product);
+            }
+            call.note(session);
+        });
     }
 }

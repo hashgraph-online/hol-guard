@@ -40,7 +40,7 @@ Every browser action falls into one of these classes:
 
 | Class | What happens | Typical actions |
 | --- | --- | --- |
-| Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. |
+| Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. Looking at a page the agent opened in a browser built into its AI tool. |
 | Held | Does not run. The agent is told why and what to do instead, and nobody is interrupted. | Text from one place on its way to another in an address or a search. A script on a page when the browser has its own reading tool. |
 | One card | Asks once and offers a choice that covers the rest of the task | The first routine action on a new site. The first action after the agent moves to another site. The first routine action in a shared profile. A tool Guard does not recognise. |
 | Protect | Reviewed or blocked every time | Sensitive surfaces, file transfer, privileged actions, Guard's own pages and debugging ports, and a site you blocked. |
@@ -153,10 +153,14 @@ never reads or keeps the token.
   already covers that step.
 - **Browsers built into an AI tool.** Guard knows the tools of Claude in Chrome and of the Claude
   desktop app's browser pane. Where the product asks you about a site itself, Guard does not ask
-  again to open a named address there. It still asks if you blocked the site in Guard, if you chose
-  a stricter setting, or if the product runs in a mode that skips its own question. Reads,
-  screenshots, scrolling, history navigation, clicks and typing always ask, because the hook
-  cannot authenticate the current page.
+  again to open a named address there, or to look at the page the agent opened: reading,
+  screenshots, scrolling, waiting, the console and network lists, and a script that only reads the
+  page. On a local development page the agent opened, clicking and typing are quiet too. Guard learns
+  which page a tab shows from the product's own list of tabs, never from the page. It still asks when
+  the tab is one of yours, when the page has moved to another site, when Guard does not know the
+  address, if you blocked the site in Guard, if you chose a stricter setting, or if the product runs
+  in a mode that skips its own question. On other sites a click or typed text asks once, and the card
+  can cover ordinary clicks there. Deleting, sending, paying and signing in ask every time.
 - **Firefox and WebKit.** The Browser area says "Protocol protection: not available for this
   browser." Guard checks the tool calls only.
 

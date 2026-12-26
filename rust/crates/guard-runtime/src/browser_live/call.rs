@@ -363,6 +363,16 @@ impl Call {
         record_soon(Record::Acted(self.clone()));
     }
 
+    /// The record that this call's page moved to `site`.
+    pub(super) fn moved_to(self, site: String) -> Self {
+        Self {
+            site: Some(site),
+            verb: "moved",
+            step: "moved",
+            ..self
+        }
+    }
+
     /// `acted_soon` for a step Watch mode let through.
     pub(crate) fn watched_soon(&self) {
         record_soon(Record::Acted(Self {

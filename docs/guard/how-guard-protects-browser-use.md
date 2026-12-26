@@ -10,6 +10,8 @@ Guard lets the step run and shows nothing.
 - A routine step on a site you already allowed for this task.
 - A routine step on your own local development page, in a browser that holds no sign-ins.
 - Opening or reading a site on the read list, in a throwaway browser.
+- Looking at a page the agent opened itself, in a browser built into your AI tool, when that tool asks
+  you about new sites.
 
 ## 2. Asks once
 
@@ -30,7 +32,7 @@ does not cover them.
 - Paying, publishing, deleting or sending something.
 - Typing a password, a one-time code or payment details.
 - Reading or changing cookies and site storage.
-- Running a script, uploading a file or giving a site your camera.
+- Running a script that does more than read the page, uploading a file or giving a site your camera.
 - Anything on a site you or your administrator blocked. Guard stops this one without asking. In Watch
   mode it only records it.
 
