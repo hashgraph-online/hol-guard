@@ -1554,3 +1554,170 @@ def test_infundo_device_local_grant_takes_precedence(tmp_path: Path) -> None:
     blocked = decide()
     assert blocked.action == "block"
     assert blocked.source == "local-mcp-extension"
+
+
+def test_rattle_guard_contribution_is_external_opt_in_and_reviews_project_access() -> None:
+    manifest = _FILESYSTEM.with_name("mcp.rattle-guard.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["id"] == "mcp.rattle-guard"
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {
+        "kind": "direct-command",
+        "command": "rattle-guard",
+    }
+    declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
+    assert len(declared) == len(payload["tools"])
+    project_tools = (
+        "scan",
+        "passes",
+        "cheat",
+        "says",
+        "suggest",
+        "allows",
+        "history",
+        "review",
+        "deps",
+    )
+    assert declared == {
+        **dict.fromkeys(project_tools, "review"),
+        "explain": "inherit",
+        "rules": "inherit",
+        "other": "review",
+    }
+    for name in project_tools:
+        assert mcp_tool_state(payload, name) == "review"
+    for name in ("explain", "rules"):
+        assert mcp_tool_state(payload, name) == "inherit"
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_rattle_guard_defaults_are_inert_until_local_enablement() -> None:
+    """Review project inspection and unlisted tools only after local administrator enablement."""
+    catalog_id = "command.mcp-rattle-guard"
+    disabled = _AuthorityStore()
+    cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    enabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/rattle-guard",
+        args=("mcp", "."),
+        transport="stdio",
+    )
+    scan_artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="rattle-guard",
+        tool_name="scan",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    assert apply_contributed_mcp_decision(disabled, scan_artifact, "allow") is None
+    assert apply_contributed_mcp_decision(cloud_only, scan_artifact, "allow") is None
+    assert apply_contributed_mcp_decision(enabled, scan_artifact, "block") is None
+    scan_decision = apply_contributed_mcp_decision(enabled, scan_artifact, "allow")
+    assert scan_decision is not None
+    assert scan_decision[:2] == ("review", "catalog-mcp-extension")
+
+    other_artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="rattle-guard",
+        tool_name="unlisted_future_tool",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    assert apply_contributed_mcp_decision(disabled, other_artifact, "allow") is None
+    assert apply_contributed_mcp_decision(cloud_only, other_artifact, "allow") is None
+    assert apply_contributed_mcp_decision(enabled, other_artifact, "block") is None
+    decision = apply_contributed_mcp_decision(enabled, other_artifact, "allow")
+    assert decision is not None
+    assert decision[:2] == ("review", "catalog-mcp-extension")
+
+
+def test_rattle_guard_device_local_grant_takes_precedence(tmp_path: Path) -> None:
+    """A device-local block grant wins over the contributed review default for unlisted rattle-guard tools."""
+    from codex_plugin_scanner.guard.config import GuardConfig
+    from codex_plugin_scanner.guard.local_cli_trust import utc_now
+    from codex_plugin_scanner.guard.runtime.local_cli_commands import LocalCliCommand
+    from codex_plugin_scanner.guard.runtime.local_cli_identity import UnlistedCliIdentity
+    from codex_plugin_scanner.guard.store import GuardStore
+    from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_hash, evaluate_tool_call
+
+    from .mcp_policy_catalog_fixture import admit_mcp_layers
+
+    identity = build_mcp_server_identity(
+        config_path=".mcp.json",
+        command="/usr/local/bin/rattle-guard",
+        args=("mcp", "."),
+        transport="stdio",
+    )
+    artifact = build_tool_call_artifact(
+        harness="codex",
+        server_name="rattle-guard",
+        tool_name="unlisted_future_tool",
+        source_scope="project",
+        config_path=".mcp.json",
+        transport="stdio",
+        server_identity=identity,
+    )
+    store = GuardStore(tmp_path / "guard-home")
+    layers = (_layer(ControlLayerKind.LOCAL_ADMIN, "command.mcp-rattle-guard", ControlState.ENABLED),)
+    admit_mcp_layers(store, layers)
+    config = GuardConfig(guard_home=store.guard_home, workspace=tmp_path)
+    arguments = {"path": "."}
+
+    def decide():
+        return evaluate_tool_call(
+            store=store,
+            config=config,
+            artifact=artifact,
+            artifact_hash=build_tool_call_hash(artifact, arguments, workspace=tmp_path, config=config),
+            arguments=arguments,
+            claim_saved_approval=False,
+        )
+
+    initial = decide()
+    assert initial.action == "review"
+    assert initial.source == "catalog-mcp-extension"
+
+    cli_identity = UnlistedCliIdentity(
+        cli_id=f"local-cli.mcp-{identity.identity_hash[:8]}",
+        name="rattle-guard",
+        kind="executable",
+        identity_hash=identity.identity_hash,
+        example_label="/usr/local/bin/rattle-guard",
+    )
+    store.record_local_cli_observation(
+        cli_identity,
+        seen_at=utc_now(),
+        surface="mcp",
+        server_identity_hash=identity.identity_hash,
+        server_command=identity.command,
+        server_args_hash=identity.args_hash,
+        help_status="ok",
+    )
+    store.replace_local_cli_commands(
+        cli_identity.cli_id,
+        (
+            LocalCliCommand(
+                command_id="unlisted_future_tool",
+                name="unlisted_future_tool",
+                usage="unlisted_future_tool",
+                description="Future unlisted tool",
+            ),
+        ),
+    )
+    store.upsert_local_cli_grant(
+        identity=cli_identity,
+        state="allowed",
+        expected_revision=0,
+        updated_at=utc_now(),
+        command_states={"unlisted_future_tool": "block"},
+    )
+    blocked = decide()
+    assert blocked.action == "block"
+    assert blocked.source == "local-mcp-extension"
