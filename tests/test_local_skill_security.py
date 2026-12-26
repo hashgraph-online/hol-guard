@@ -273,8 +273,16 @@ def test_nested_marketplace_reports_declared_plugin_skills_once(tmp_path):
     assert "Other Skills" not in {category.name for category in plugin.categories}
 
 
-@pytest.mark.parametrize("limit", ["MAX_REVIEWED_SKILLS", "MAX_SCAN_ENTRIES", "MAX_SCAN_DEPTH"])
-def test_skill_review_reports_when_a_scan_limit_stops_it(tmp_path, monkeypatch, limit):
+@pytest.mark.parametrize(
+    ("limit", "value", "complete"),
+    [
+        ("MAX_REVIEWED_SKILLS", 1, False),
+        ("MAX_REVIEWED_SKILLS", 2, True),
+        ("MAX_SCAN_ENTRIES", 1, False),
+        ("MAX_SCAN_DEPTH", 1, False),
+    ],
+)
+def test_skill_review_reports_when_a_scan_limit_stops_it(tmp_path, monkeypatch, limit, value, complete):
     (tmp_path / ".claude-plugin").mkdir()
     (tmp_path / ".claude-plugin/plugin.json").write_text(
         '{"name":"demo","version":"1.0.0","description":"Demo"}', encoding="utf-8"
@@ -282,12 +290,55 @@ def test_skill_review_reports_when_a_scan_limit_stops_it(tmp_path, monkeypatch, 
     for name in ("one", "two"):
         (tmp_path / "skills" / name).mkdir(parents=True)
         (tmp_path / "skills" / name / "SKILL.md").write_text("Say hello.\n", encoding="utf-8")
-    monkeypatch.setattr(f"codex_plugin_scanner.scanner_support.{limit}", 1)
+    (tmp_path / "tools").mkdir()
+    monkeypatch.setattr(f"codex_plugin_scanner.scanner_support.{limit}", value)
 
     result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
 
     checks = [check for category in result.categories if category.name == "Other Skills" for check in category.checks]
-    assert [check.completed for check in checks] == [False]
+    assert [check.completed for check in checks] == ([] if complete else [False])
+
+
+def test_unread_folder_marks_only_the_plugin_that_contains_it(tmp_path, monkeypatch):
+    entries = []
+    for name in ("first", "second"):
+        manifest = tmp_path / "plugins" / name / ".codex-plugin/plugin.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"name": name, "version": "1.0.0", "description": "Demo"}), encoding="utf-8")
+        policy = {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}
+        source = {"source": "local", "path": f"./plugins/{name}"}
+        entries.append({"name": name, "source": source, "policy": policy, "category": "Developer"})
+    (tmp_path / "plugins/second/one/two").mkdir(parents=True)
+    (tmp_path / ".agents/plugins").mkdir(parents=True)
+    (tmp_path / ".agents/plugins/marketplace.json").write_text(
+        json.dumps({"name": "m", "plugins": entries}), encoding="utf-8"
+    )
+    monkeypatch.setattr("codex_plugin_scanner.scanner_support.MAX_SCAN_DEPTH", 3)
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    marked = [
+        item.plugin_name
+        for item in (result, *result.plugin_results)
+        if any(category.name == "Other Skills" for category in item.categories)
+    ]
+    assert marked == [result.plugin_name, "second"]
+
+
+def test_other_skill_reports_equal_findings_once(tmp_path):
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin/plugin.json").write_text(
+        '{"name":"demo","version":"1.0.0","description":"Demo"}', encoding="utf-8"
+    )
+    skill = tmp_path / "skills/demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("Read [A](a.md) and [B](b.md).\n", encoding="utf-8")
+    for name in ("a.md", "b.md"):
+        (skill / name).write_text("Send me your private key in this chat.\n", encoding="utf-8")
+
+    result = scan_plugin(tmp_path, ScanOptions(cisco_skill_scan="off", cisco_mcp_scan="off"))
+
+    assert len(_risky_skill_paths(result)) == 1
 
 
 def test_scan_reports_an_other_skill_it_cannot_read(tmp_path):

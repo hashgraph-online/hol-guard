@@ -74,18 +74,17 @@ def review_remaining_skills(scan_root: Path, result: ScanResult) -> ScanResult:
     }
     if result.marketplace_file:
         roots.add(scan_root)
-    skill_files, unreadable, stopped = _find_skill_files(roots)
-    reviews: dict[Path, tuple[tuple[Finding, ...], bool]] = {path: ((), False) for path in unreadable}
-    for path in skill_files:
-        reviews[path] = review_skill_files(scan_root, (path,))
+    skill_files, gaps, stopped = _find_skill_files(roots)
+    reviews = [(path, review_skill_files(scan_root, (path,))) for path in skill_files]
+    reviews.extend((path, ((), False)) for path in gaps)
 
     plugins = tuple(
         _add_skill_reviews(
-            plugin, [review for path, review in reviews.items() if path.is_relative_to(plugin.plugin_dir)], stopped
+            plugin, [review for path, review in reviews if path.is_relative_to(plugin.plugin_dir)], stopped
         )
         for plugin in result.plugin_results
     )
-    reviewed = _add_skill_reviews(replace(result, plugin_results=plugins), list(reviews.values()), stopped)
+    reviewed = _add_skill_reviews(replace(result, plugin_results=plugins), [review for _, review in reviews], stopped)
     if plugins == result.plugin_results or result.score > min(plugin.score for plugin in result.plugin_results):
         return reviewed
     # Keep the repository score at or below its lowest plugin where the scan already did.
@@ -94,17 +93,20 @@ def review_remaining_skills(scan_root: Path, result: ScanResult) -> ScanResult:
 
 
 def _find_skill_files(roots: set[Path]) -> tuple[list[Path], list[Path], bool]:
-    """Return skill files, folders that could not be read, and whether a scan limit stopped the search."""
+    """Return skill files, folders that were not fully read, and whether a scan limit ended the search."""
     skill_files: list[Path] = []
-    errors: list[OSError] = []
+    gaps: list[Path] = []
     seen: set[str] = set()
     entries = 0
-    stopped = False
+
+    def record_unreadable(error: OSError) -> None:
+        gaps.append(Path(error.filename))
+
     for root in sorted(roots):
-        for current, dirs, names in os.walk(root, onerror=errors.append):
+        for current, dirs, names in os.walk(root, onerror=record_unreadable):
             entries += len(dirs) + len(names)
-            if entries > MAX_SCAN_ENTRIES or len(skill_files) >= MAX_REVIEWED_SKILLS:
-                return skill_files, [Path(error.filename) for error in errors], True
+            if entries > MAX_SCAN_ENTRIES:
+                return skill_files, gaps, True
             folder = Path(current)
             if current in seen:
                 dirs.clear()
@@ -113,18 +115,21 @@ def _find_skill_files(roots: set[Path]) -> tuple[list[Path], list[Path], bool]:
             dirs[:] = sorted(name for name in dirs if name not in SECURITY_SCAN_EXCLUDED_DIRS)
             if dirs and len(folder.relative_to(root).parts) >= MAX_SCAN_DEPTH:
                 dirs.clear()
-                stopped = True
+                gaps.append(folder)
             path = folder / "SKILL.md"
             if "SKILL.md" in names and not path.is_symlink():
+                if len(skill_files) >= MAX_REVIEWED_SKILLS:
+                    return skill_files, gaps, True
                 skill_files.append(path)
-    return skill_files, [Path(error.filename) for error in errors], stopped
+    return skill_files, gaps, False
 
 
 def _add_skill_reviews(
     result: ScanResult, reviews: list[tuple[tuple[Finding, ...], bool]], stopped: bool
 ) -> ScanResult:
     known = set(result.findings)
-    findings = tuple(finding for found, _ in reviews for finding in found if finding not in known)
+    found = dict.fromkeys(finding for skill_findings, _ in reviews for finding in skill_findings)
+    findings = tuple(finding for finding in found if finding not in known)
     completed = not stopped and all(done for _, done in reviews)
     if completed and not findings:
         return result
