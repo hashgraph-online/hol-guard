@@ -69,7 +69,7 @@ python3 scripts/browser_routine_task.py --python <venv>/bin/python --output rout
 ```
 
 An agent does an ordinary twenty-step job: it opens pages, reads, clicks and types. It does the job on a
-page the machine serves itself, on a new site, on that site again and on a second site. The fixture person answers each card, and allows routine calls on the site as soon as a card offers that.
+page the machine serves itself, on a new site, on that site again, and on a second and a third site. The fixture person answers each card, and allows routine calls on the site as soon as a card offers that.
 The check uses the live session's site names, so add that check's `--hosts` lines first. It runs with the
 shipped settings and with the setting that asks before every browser step. The report has the number of
 finished steps and of cards for each agent tool and driver. The run fails when the job does not finish, or
