@@ -264,6 +264,25 @@ test("Releases reads the archive by itself once Guard is back", async ({ page })
   await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("Releases does not wait for a read that hung while Guard was away", async ({ page }) => {
+  test.setTimeout(90_000);
+  let away = true;
+  let readsAfterReturn = 0;
+  await routeGuard(page, () => away);
+  await page.route("**/v1/releases**", async (route) => {
+    // Never answered: Guard took the connection and froze.
+    if (away) return;
+    readsAfterReturn += 1;
+    return route.fulfill({ status: 503, contentType: "application/json", body: "{}" });
+  });
+  await page.goto(`/releases?${DAEMON}`);
+  await expect(page.getByRole("heading", { name: "We can't connect to Guard." })).toBeVisible({ timeout: 25_000 });
+  away = false;
+  await expect(page.getByTestId("guard-away-notice")).toHaveCount(0, { timeout: 35_000 });
+  await expect.poll(() => readsAfterReturn).toBeGreaterThan(0);
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
 test("Vault loads by itself once Guard is back", async ({ page }) => {
   test.setTimeout(90_000);
   let away = true;

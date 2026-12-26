@@ -11,20 +11,23 @@ export type PageAnswer<T> = { value: T } | { error: unknown };
 /**
  * One page's read. Retries share a read that is still under way: replacing it
  * would throw away an answer that is only slow, and a page whose reads take
- * longer than the retry delay would then never recover.
+ * longer than the retry delay would then never recover. A read that is replaced
+ * is cancelled, so hung ones never pile up and use every connection to Guard.
  */
 export function createPageRead<T>(
-  read: () => Promise<T>,
+  read: (signal: AbortSignal) => Promise<T>,
   onAnswer: (answer: PageAnswer<T>) => void,
   now: () => number = Date.now,
 ) {
   let started = 0;
   let oldestWanted = 0;
-  let underWay: { startedAt: number; done: Promise<boolean> } | null = null;
+  let underWay: { startedAt: number; done: Promise<boolean>; request: AbortController } | null = null;
 
   const start = (): Promise<boolean> => {
     started += 1;
     const turn = started;
+    underWay?.request.abort();
+    const request = new AbortController();
     const settle = (answer: PageAnswer<T>): boolean => {
       if (underWay === entry) underWay = null;
       if (turn < oldestWanted) return false;
@@ -36,7 +39,8 @@ export function createPageRead<T>(
     };
     const entry = {
       startedAt: now(),
-      done: read().then((value) => settle({ value }), (error: unknown) => settle({ error })),
+      request,
+      done: read(request.signal).then((value) => settle({ value }), (error: unknown) => settle({ error })),
     };
     underWay = entry;
     return entry.done;
@@ -55,6 +59,7 @@ export function createPageRead<T>(
     /** The page moved on; nothing that still arrives belongs to it. */
     close(): void {
       oldestWanted = Number.POSITIVE_INFINITY;
+      underWay?.request.abort();
     },
   };
 }
@@ -85,7 +90,7 @@ export function readUntilAnswered(
  * `onStart` runs before each read except the last kind, which keeps the page as it is.
  */
 export function usePageRead<T>(
-  read: () => Promise<T>,
+  read: (signal: AbortSignal) => Promise<T>,
   onStart: () => void,
   onAnswer: (answer: PageAnswer<T>) => void,
 ): { fresh: () => Promise<boolean>; again: () => Promise<boolean> } {

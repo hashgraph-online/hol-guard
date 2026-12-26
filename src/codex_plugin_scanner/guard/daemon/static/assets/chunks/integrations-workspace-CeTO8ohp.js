@@ -1,5 +1,5 @@
 import { j as jsxRuntimeExports, f6 as fetchBrowserProtectionApi, cC as guardAwareHref, fo as loadCurrentDashboardBuild, fp as isProviderId, fq as DASHBOARD_LOCATION_EVENT, r as reactExports, fr as parseDiscoveryProjection, fs as joinDiscoveryPlacements, ft as ProviderIntegrationApiError, fu as safeHttpsUrl, fv as previewProviderConnect, bR as GuardModalLayer, a0 as SectionLabel, aM as HiMiniXMark, A as ActionButton, fw as connectProvider, c4 as HiMiniArrowTopRightOnSquare, fx as undoProviderQuiet, fy as sponsoredProviderIds, fz as joinProviderPlacements, fA as fetchProviderDetail, f0 as guardIsUnreachable, eS as fetchDiscoveryPlacements, fB as fetchProviderList, aF as HiMiniShieldCheck, a6 as HiMiniChevronRight, ew as sponsoredCardLabel, co as HiMiniArrowLeft, fC as HiMiniCheckBadge } from "../guard-dashboard.js";
-import { a as EXTENSION_PANEL_CLASS, c as ExtensionsLoadingState, d as ExtensionsLoadError, e as ExtensionsNotFound, u as usePageRead, b as EXTENSION_CHIP_CLASS } from "./protection-workspace-states-C8OYaBHx.js";
+import { a as EXTENSION_PANEL_CLASS, c as ExtensionsLoadingState, d as ExtensionsLoadError, e as ExtensionsNotFound, u as usePageRead, b as EXTENSION_CHIP_CLASS } from "./protection-workspace-states-CrTbvLKD.js";
 const PULSE_SITE_URL = "https://pulse.yanez.ai/?referrer_id=holguard";
 const PULSE_LABEL_CLASS = "text-xs font-semibold uppercase tracking-[0.18em] text-slate-500";
 const PULSE_INPUT_CLASS = "mt-2 min-h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-brand-dark focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
@@ -353,8 +353,8 @@ async function readJson(response) {
   }
   return payload;
 }
-async function get(path) {
-  return readJson(await fetchBrowserProtectionApi(path));
+async function get(path, signal) {
+  return readJson(await fetchBrowserProtectionApi(path, { signal }));
 }
 async function post(path, body) {
   const response = await fetchBrowserProtectionApi(path, {
@@ -366,9 +366,9 @@ async function post(path, body) {
   if (!isRecord(payload)) throw new BrowserProtectionApiError("browser_answer_invalid", response.status);
   return payload;
 }
-async function getOptional(path) {
+async function getOptional(path, signal) {
   try {
-    return { present: true, payload: await get(path), error: null };
+    return { present: true, payload: await get(path, signal), error: null };
   } catch (failure) {
     if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
       return { present: false, payload: null, error: null };
@@ -376,8 +376,8 @@ async function getOptional(path) {
     return { present: false, payload: null, error: failure instanceof BrowserProtectionApiError ? failure.code : "browser_request_failed" };
   }
 }
-async function getConnections() {
-  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+async function getConnections(signal) {
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections", signal);
   if (!present) return { connections: [], connectionsError: error };
   try {
     return { connections: normalizeConnections(payload), connectionsError: null };
@@ -385,8 +385,8 @@ async function getConnections() {
     return { connections: [], connectionsError: "browser_answer_invalid" };
   }
 }
-async function getRoutes() {
-  const { present, payload, error } = await getOptional("/v1/browser/routes");
+async function getRoutes(signal) {
+  const { present, payload, error } = await getOptional("/v1/browser/routes", signal);
   if (!present) return error === null ? null : { error };
   try {
     return { status: normalizeBrowserRoutes(payload) };
@@ -404,18 +404,18 @@ function recentSessions(answer) {
   const history = normalizeHistory(answer.payload);
   return { history, historyError: history === null ? "browser_answer_invalid" : null };
 }
-async function fetchBrowserArea() {
+async function fetchBrowserArea(signal) {
   const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds] = await Promise.all([
-    get("/v1/browser/sessions"),
-    get("/v1/browser/grants"),
-    get("/v1/browser/sites"),
-    get("/v1/browser/drivers"),
-    getOptional("/v1/browser/asks/expired"),
-    getConnections(),
-    getOptional("/v1/browser/drivers/unlisted"),
-    getOptional("/v1/browser/history"),
-    getRoutes(),
-    getOptional("/v1/browser/holds")
+    get("/v1/browser/sessions", signal),
+    get("/v1/browser/grants", signal),
+    get("/v1/browser/sites", signal),
+    get("/v1/browser/drivers", signal),
+    getOptional("/v1/browser/asks/expired", signal),
+    getConnections(signal),
+    getOptional("/v1/browser/drivers/unlisted", signal),
+    getOptional("/v1/browser/history", signal),
+    getRoutes(signal),
+    getOptional("/v1/browser/holds", signal)
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
@@ -1497,7 +1497,7 @@ function MovedToBrowserSettings() {
   return /* @__PURE__ */ jsxRuntimeExports.jsx(ExtensionsLoadingState, { label: "Opening Browser settings" });
 }
 function ProviderDetailPage(props) {
-  const read = reactExports.useCallback(() => fetchProviderDetail(props.providerId), [props.providerId]);
+  const read = reactExports.useCallback((signal) => fetchProviderDetail(props.providerId, signal), [props.providerId]);
   const { state, restart, refresh, again } = useLoad(read);
   const [connecting, setConnecting] = reactExports.useState(false);
   const connectingRef = reactExports.useRef(false);

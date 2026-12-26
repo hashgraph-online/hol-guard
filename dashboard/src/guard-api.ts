@@ -3463,11 +3463,14 @@ function buildReceiptAnalyticsFromSample(receipts: GuardReceipt[]): GuardReceipt
   };
 }
 
+/** Shared by every page that shows it, so it ends by itself instead of with one of those pages. */
+const ANALYTICS_READ_LIMIT_MS = 30_000;
+
 export async function fetchReceiptAnalytics(): Promise<GuardReceiptAnalytics> {
   if (isGuardDemoMode()) {
     return buildReceiptAnalyticsFromSample(getDemoReceipts());
   }
-  const payload = await readJson<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8");
+  const payload = await readJsonInTime<unknown>("/v1/receipts/analytics?activity_days=90&trend_days=7&top_limit=8", {}, ANALYTICS_READ_LIMIT_MS);
   const normalized = normalizeReceiptAnalytics(payload);
   if (!normalized) {
     throw new Error("Invalid receipt analytics payload");

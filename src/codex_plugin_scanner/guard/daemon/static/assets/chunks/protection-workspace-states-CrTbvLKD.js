@@ -7,6 +7,8 @@ function createPageRead(read, onAnswer, now = Date.now) {
   const start = () => {
     started += 1;
     const turn = started;
+    underWay?.request.abort();
+    const request = new AbortController();
     const settle = (answer) => {
       if (underWay === entry) underWay = null;
       if (turn < oldestWanted) return false;
@@ -17,7 +19,8 @@ function createPageRead(read, onAnswer, now = Date.now) {
     };
     const entry = {
       startedAt: now(),
-      done: read().then((value) => settle({ value }), (error) => settle({ error }))
+      request,
+      done: read(request.signal).then((value) => settle({ value }), (error) => settle({ error }))
     };
     underWay = entry;
     return entry.done;
@@ -35,6 +38,7 @@ function createPageRead(read, onAnswer, now = Date.now) {
     /** The page moved on; nothing that still arrives belongs to it. */
     close() {
       oldestWanted = Number.POSITIVE_INFINITY;
+      underWay?.request.abort();
     }
   };
 }

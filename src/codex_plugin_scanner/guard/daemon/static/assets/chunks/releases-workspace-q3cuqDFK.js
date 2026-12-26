@@ -1428,14 +1428,14 @@ function ReleasesWorkspace({ installedVersion }) {
   }, [selectedSlug, detailToken]);
   const guardReturns = useGuardReturnCount();
   const seenReturns = reactExports.useRef(guardReturns);
-  const indexFailed = indexState.kind === "failed" && isRetryable(indexState.failure);
-  const detailFailed = detailState.kind === "failed" && isRetryable(detailState.failure);
+  const indexUnread = indexState.kind === "loading" || indexState.kind === "failed" && isRetryable(indexState.failure);
+  const detailUnread = detailState.kind === "loading" || detailState.kind === "failed" && isRetryable(detailState.failure);
   reactExports.useEffect(() => {
     if (seenReturns.current === guardReturns) return;
     seenReturns.current = guardReturns;
-    if (indexFailed) setReloadToken((token) => token + 1);
-    if (detailFailed) setDetailToken((token) => token + 1);
-  }, [guardReturns, indexFailed, detailFailed]);
+    if (indexUnread) setReloadToken((token) => token + 1);
+    if (detailUnread) setDetailToken((token) => token + 1);
+  }, [guardReturns, indexUnread, detailUnread]);
   const standing = reactExports.useMemo(
     () => indexState.kind === "ready" ? installedStanding(indexState.index, installedVersion) : { kind: "unknown" },
     [indexState, installedVersion]

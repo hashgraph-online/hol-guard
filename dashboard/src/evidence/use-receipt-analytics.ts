@@ -24,7 +24,8 @@ export async function loadReceiptAnalyticsCached(force = false): Promise<GuardRe
 
   const request = fetchReceiptAnalytics()
     .then((data) => {
-      analyticsCache = { data, expiresAt: Date.now() + ANALYTICS_CACHE_TTL_MS };
+      // A newer read has started since, and this older answer must not outlive it.
+      if (analyticsInflight === request) analyticsCache = { data, expiresAt: Date.now() + ANALYTICS_CACHE_TTL_MS };
       return data;
     })
     .finally(() => {

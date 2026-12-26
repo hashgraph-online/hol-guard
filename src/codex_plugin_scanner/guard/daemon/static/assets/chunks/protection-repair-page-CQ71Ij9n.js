@@ -1,6 +1,6 @@
-import { r as reactExports, dg as createAnswerOrder, gO as withDeadline, dx as fetchEffectiveExtensionControls, bc as fetchResolvedApprovalGate, f2 as recoverExtensionControlAuthority, j as jsxRuntimeExports, bh as ApprovalProofModal, di as ExtensionControlApiError } from "../guard-dashboard.js";
+import { r as reactExports, dg as createAnswerOrder, gO as withDeadline, dx as fetchEffectiveExtensionControls, bc as fetchResolvedApprovalGate, F as fetchSettings, f2 as recoverExtensionControlAuthority, j as jsxRuntimeExports, bh as ApprovalProofModal, di as ExtensionControlApiError } from "../guard-dashboard.js";
 import { p as protectionCenterLoadError } from "./protection-copy-CHeruyEj.js";
-import { P as PAGE_READ_LIMIT_MS, r as readUntilAnswered, d as ExtensionsLoadError } from "./protection-workspace-states-C8OYaBHx.js";
+import { P as PAGE_READ_LIMIT_MS, r as readUntilAnswered, d as ExtensionsLoadError } from "./protection-workspace-states-CrTbvLKD.js";
 const PROTECTION_REPAIR_ROUTE = "/protection/repair";
 const REPAIRABLE_HEALTH = /* @__PURE__ */ new Set(["tampered", "recovery-required"]);
 function protectionRepairView(health, gateReady) {
@@ -52,6 +52,7 @@ function ProtectionRepairPage(props) {
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
   const answerOrderRef = reactExports.useRef(createAnswerOrder());
+  const openReadsRef = reactExports.useRef(/* @__PURE__ */ new Set());
   const guardAway = props.guardAway === true;
   const [unconfirmed, setUnconfirmed] = reactExports.useState(guardAway);
   const awayRef = reactExports.useRef(guardAway);
@@ -69,11 +70,13 @@ function ProtectionRepairPage(props) {
   const load = reactExports.useCallback(async () => {
     const mayShow = answerOrderRef.current.begin();
     const outages = outagesRef.current;
+    const request = new AbortController();
+    openReadsRef.current.add(request);
     const readsNow = () => !awayRef.current && outages === outagesRef.current;
     try {
       const [effective, gate] = await withDeadline(Promise.all([
-        fetchEffectiveExtensionControls(),
-        fetchResolvedApprovalGate()
+        fetchEffectiveExtensionControls(request.signal),
+        fetchResolvedApprovalGate(() => fetchSettings({ signal: request.signal }))
       ]), PAGE_READ_LIMIT_MS);
       if (!mayShow() || !readsNow()) return false;
       setUnconfirmed(false);
@@ -92,7 +95,14 @@ function ProtectionRepairPage(props) {
       const oldStateHolds = proofOpenRef.current || readsNow() && !unconfirmedRef.current;
       setPage((current) => current.kind === "ready" && oldStateHolds ? current : { kind: "error", message });
       return false;
+    } finally {
+      request.abort();
+      openReadsRef.current.delete(request);
     }
+  }, []);
+  reactExports.useEffect(() => {
+    const openReads = openReadsRef.current;
+    return () => openReads.forEach((request) => request.abort());
   }, []);
   reactExports.useEffect(() => {
     void load();

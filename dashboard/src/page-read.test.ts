@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 
 import { createPageRead, PAGE_READ_LIMIT_MS, readUntilAnswered, type PageAnswer } from "./page-read";
 
-type Pending = { resolve: (value: string) => void; reject: (error: Error) => void };
+type Pending = { signal: AbortSignal; resolve: (value: string) => void; reject: (error: Error) => void };
 
 function harness() {
   const reads: Pending[] = [];
   const shown: PageAnswer<string>[] = [];
   let clock = 0;
   const page = createPageRead<string>(
-    () => new Promise((resolve, reject) => reads.push({ resolve, reject })),
+    (signal) => new Promise((resolve, reject) => reads.push({ signal, resolve, reject })),
     (answer) => shown.push(answer),
     () => clock,
   );
@@ -78,6 +78,20 @@ function harness() {
   reads[0].resolve("for a page that is gone");
   await open;
   assert.deepEqual(shown, []);
+}
+
+{
+  const { page, reads, advance } = harness();
+  void page.again();
+  void page.again();
+  assert.equal(reads[0].signal.aborted, false, "a read that is only slow goes on");
+  advance(PAGE_READ_LIMIT_MS);
+  void page.again();
+  assert.equal(reads[0].signal.aborted, true, "a hung read is cancelled when another one replaces it");
+  void page.fresh();
+  assert.equal(reads[1].signal.aborted, true);
+  page.close();
+  assert.equal(reads[2].signal.aborted, true, "leaving the page cancels what is still open");
 }
 
 console.log("page-read.test.ts: all assertions passed");

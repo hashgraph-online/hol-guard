@@ -11,6 +11,7 @@ import { ExtensionsLoadError } from "./protection-center/protection-workspace-st
 import { PAGE_READ_LIMIT_MS, readUntilAnswered } from "./page-read";
 import { createAnswerOrder, withDeadline } from "./use-automatic-retry";
 import { fetchResolvedApprovalGate } from "./use-resolved-approval-gate";
+import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 
 export const PROTECTION_REPAIR_ROUTE = "/protection/repair";
@@ -96,6 +97,7 @@ export function ProtectionRepairPage(props: {
   const [error, setError] = useState<string | null>(null);
 
   const answerOrderRef = useRef(createAnswerOrder());
+  const openReadsRef = useRef(new Set<AbortController>());
 
   // What was read before an outage stays unconfirmed until a read that began after it has answered.
   const guardAway = props.guardAway === true;
@@ -119,11 +121,13 @@ export function ProtectionRepairPage(props: {
   const load = useCallback(async (): Promise<boolean> => {
     const mayShow = answerOrderRef.current.begin();
     const outages = outagesRef.current;
+    const request = new AbortController();
+    openReadsRef.current.add(request);
     const readsNow = () => !awayRef.current && outages === outagesRef.current;
     try {
       const [effective, gate] = await withDeadline(Promise.all([
-        fetchEffectiveExtensionControls(),
-        fetchResolvedApprovalGate(),
+        fetchEffectiveExtensionControls(request.signal),
+        fetchResolvedApprovalGate(() => fetchSettings({ signal: request.signal })),
       ]), PAGE_READ_LIMIT_MS);
       if (!mayShow() || !readsNow()) return false;
       setUnconfirmed(false);
@@ -144,7 +148,16 @@ export function ProtectionRepairPage(props: {
       const oldStateHolds = proofOpenRef.current || (readsNow() && !unconfirmedRef.current);
       setPage((current) => (current.kind === "ready" && oldStateHolds ? current : { kind: "error", message }));
       return false;
+    } finally {
+      // Whatever did not answer in time is cancelled, so retries never pile up open requests.
+      request.abort();
+      openReadsRef.current.delete(request);
     }
+  }, []);
+
+  useEffect(() => {
+    const openReads = openReadsRef.current;
+    return () => openReads.forEach((request) => request.abort());
   }, []);
 
   useEffect(() => {
