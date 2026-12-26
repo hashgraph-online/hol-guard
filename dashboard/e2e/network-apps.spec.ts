@@ -146,7 +146,7 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const use = page.getByRole("button", { name: "Use this folder" });
   await use.click();
   await expect(page.getByText(workspace, { exact: true })).toBeVisible();
-  const readNotes = page.getByRole("radio", { name: /^Read only/ });
+  const readNotes = page.getByRole("radio", { name: /^Read without replying/ });
   const suggest = page.getByRole("radio", { name: /^Read and reply/ });
   const noNotes = page.getByRole("radio", { name: /^Keep notes off/ });
   await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();

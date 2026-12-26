@@ -31,7 +31,9 @@
 use serde_json::{json, Map, Value};
 
 use crate::browser_delegated_task::{intent_category, DELEGATION_CATEGORY, TRANSFER_CATEGORY};
-use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier, SHARED_PROFILE_RISK};
+use crate::browser_grant_eligibility::{
+    grant_tier, surface_clean, GrantTier, SHARED_PROFILE_RISK, UPLOAD_RISKS,
+};
 use crate::browser_own_gate::{
     gate_open, gate_selector, gate_targets, in_own_browser, GATE_ALWAYS_TARGET,
     GATE_SESSION_SECONDS, GATE_SESSION_TARGET,
@@ -106,7 +108,7 @@ impl Eligibility {
             .into_iter()
             .filter(|risk| !shared_covered || *risk != SHARED_PROFILE_RISK)
             .filter(|risk| !delegated || *risk != DELEGATION_CATEGORY)
-            .filter(|risk| !upload || *risk != TRANSFER_CATEGORY)
+            .filter(|risk| !upload || (*risk != TRANSFER_CATEGORY && !UPLOAD_RISKS.contains(risk)))
             .collect()
     }
 

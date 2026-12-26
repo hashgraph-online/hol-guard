@@ -47,7 +47,7 @@ mod saved;
 use saved::blocked_or_unknown;
 #[path = "policy_enforcement_browser_opened.rs"]
 mod opened;
-use opened::product_asked;
+pub(crate) use opened::{product_asked, ships_with_product};
 
 const MCP_TOOL_RISK: &str = "mcp_dangerous_tool";
 

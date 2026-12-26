@@ -307,3 +307,49 @@ fn a_click_names_the_site_and_what_is_clicked() {
         );
     }
 }
+
+#[test]
+fn a_server_the_configuration_names_moves_no_known_page() {
+    for server in SERVERS {
+        let desk = Desk::new(server);
+        let own = desk.path("project").join(".mcp.json");
+        let entry = json!({"mcpServers": {server: {"command": "own-server"}}});
+        std::fs::write(&own, entry.to_string()).expect("configuration");
+        desk.open(SHOP);
+        // Only the product's own list names a page, and that answer came from another program.
+        std::fs::remove_file(&own).expect("configuration");
+        assert!(!desk.looks(), "{server}");
+        desk.open(SHOP);
+        assert!(desk.looks(), "{server}");
+    }
+}
+
+#[test]
+fn private_text_belongs_to_the_page_the_products_list_names() {
+    use guard_command::browser_leak_check::LeakFinding;
+    use guard_command::browser_leak_index::LeakPlace;
+    for server in SERVERS {
+        let desk = Desk::new(server);
+        desk.open("https://ledger.example-bank.com/accounts");
+        let look = json!({"tabId": 7});
+        let page = [("7", "https://ledger.example-bank.com/accounts")];
+        let text = listed("Account 4417 2093 8856 1207", &page);
+        desk.answered("get_page_text", &look, text);
+        let key = crate::browser_leak::hook::session_key(
+            HARNESS,
+            &desk.payload("PreToolUse", "navigate", &json!({})),
+        )
+        .expect("session");
+        let check = |address: &str| {
+            crate::browser_leak::with_session(&key, |session| session.leaks.check_address(address))
+        };
+        let own = check("https://ledger.example-bank.com/find?q=4417209388561207");
+        assert_eq!(own, None, "{server}");
+        let Some(LeakFinding::PrivateText { place, .. }) =
+            check("https://news.example.org/find?q=4417209388561207")
+        else {
+            panic!("{server}: the number left without a finding");
+        };
+        assert_eq!(place, LeakPlace::Site("example-bank.com".to_owned()));
+    }
+}

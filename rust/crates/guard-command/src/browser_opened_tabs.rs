@@ -16,8 +16,8 @@ use serde_json::Value;
 use crate::browser_leak_address::{is_local, site_of};
 use crate::browser_loopback_quiet::loopback_dev_url;
 use crate::browser_product_prompt::routine_address;
-use crate::browser_product_step::{ProductCall, ProductStepKind};
-use crate::browser_tab_elements::TabElements;
+use crate::browser_product_step::{ProductCall, ProductStepKind, TabChange};
+use crate::browser_tab_elements::{ActTarget, TabElements};
 use crate::browser_tab_report::TabReport;
 
 const MAX_TABS: usize = 64;
@@ -61,6 +61,9 @@ struct OpenedTab {
     address: String,
     /// The product showed the tab on this site after the last step that could move it.
     sure: bool,
+    /// A step that could move the page ran since then. Until one does, the page is where the open
+    /// left it, or where the product took it with its own question.
+    acted: bool,
 }
 
 /// A tab the agent did not open.
@@ -103,7 +106,7 @@ impl OpenedTabs {
                 let known = now.known(tab);
                 let quiet = match &step.kind {
                     ProductStepKind::Look => known.is_some_and(|tab| match tab.site {
-                        Site::Local(_) => true,
+                        Site::Local(_) => !tab.acted || asks,
                         Site::Remote(_) => tab.sure && asks,
                     }),
                     ProductStepKind::Act(_) => {
@@ -115,26 +118,41 @@ impl OpenedTabs {
                         batch && asks && matches!(Site::of(address), Some(Site::Local(_)))
                     }
                     ProductStepKind::List => !now.tabs.is_empty() && now.others.is_empty(),
-                    ProductStepKind::Tabs => match tab {
+                    // Without a tab id this closes the tab in front, which has to be the agent's.
+                    ProductStepKind::Tabs(TabChange::Close) => known.is_some(),
+                    ProductStepKind::Tabs(_) => match tab {
                         Some(_) => known.is_some(),
                         None => !now.tabs.is_empty(),
                     },
                     ProductStepKind::Script | ProductStepKind::Other => false,
                 };
-                now.step(tab, &step.kind);
-                if let ProductStepKind::Open(address) = &step.kind {
-                    now.arrive(tab, address);
-                }
+                now.runs(tab, &step.kind);
                 quiet
             })
     }
 
-    /// The addresses of the known pages `call` works on.
+    /// The addresses of the known pages `call` works on, those a batch opens itself included.
     pub fn pages(&self, call: &ProductCall) -> Vec<String> {
-        call.steps
-            .iter()
-            .filter_map(|step| Some(self.known(step.tab.as_deref())?.address.clone()))
-            .collect()
+        let mut now = self.clone();
+        let mut pages = Vec::new();
+        for step in &call.steps {
+            let tab = step.tab.as_deref();
+            pages.extend(now.known(tab).map(|known| known.address.clone()));
+            if let (ProductStepKind::Open(address), 2..) = (&step.kind, call.steps.len()) {
+                pages.push(address.clone());
+            }
+            now.runs(tab, &step.kind);
+        }
+        pages.dedup();
+        pages
+    }
+
+    /// One step of a batch, as far as Guard can tell before the batch runs.
+    fn runs(&mut self, tab: Option<&str>, kind: &ProductStepKind) {
+        self.step(tab, kind);
+        if let ProductStepKind::Open(address) = kind {
+            self.arrive(tab, address);
+        }
     }
 
     /// The page a single look or act works on, whoever opened it. `None` when Guard does not know
@@ -175,17 +193,59 @@ impl OpenedTabs {
             .report_place()
             .and_then(|place| TabReport::read(answer, place));
         let Some(report) = report else {
-            self.unlisted(call, answer);
-            return None;
+            return self.unlisted(call, answer);
         };
+        // Without an id, an open among steps on several tabs may have run in any of them. Its page
+        // stays one the agent did not open.
+        let ran_on = stays_in_one_tab(call).then_some(report.tab());
         for step in &call.steps {
             if let ProductStepKind::Open(address) = &step.kind {
-                let tab = step.tab.as_deref().unwrap_or(report.tab());
-                self.elements.remove(tab);
-                self.open(tab, address);
+                if let Some(tab) = step.tab.as_deref().or(ran_on) {
+                    self.elements.remove(tab);
+                    self.open(tab, address);
+                }
             }
         }
         self.active = Some(report.tab().to_owned());
+        let moved = self.shows(&report);
+        let tab = report.tab();
+        if self.tabs.contains_key(tab) || self.others.contains_key(tab) {
+            let elements = self.elements.entry(tab.to_owned()).or_default();
+            if call.lists_elements() {
+                elements.note(answer);
+            }
+        }
+        self.used(call, tab);
+        moved
+    }
+
+    /// Notes what the acts of `call` used, each on its own tab. The product names only the tab of
+    /// the last step, so an act without one is certain only when no step chose another.
+    fn used(&mut self, call: &ProductCall, ran_on: &str) {
+        let one_tab = stays_in_one_tab(call);
+        for step in &call.steps {
+            let ProductStepKind::Act(target) = &step.kind else {
+                continue;
+            };
+            match step.tab.as_deref().or(one_tab.then_some(ran_on)) {
+                Some(tab) => {
+                    if let Some(elements) = self.elements.get_mut(tab) {
+                        elements.used(target);
+                    }
+                }
+                // These leave the focus where it was, whichever tab they ran on.
+                None if matches!(target, ActTarget::Focus | ActTarget::Under(_)) => {}
+                None => {
+                    for elements in self.elements.values_mut() {
+                        elements.used(&ActTarget::Unknown);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Notes the page of every tab the browser lists.
+    fn shows(&mut self, report: &TabReport) -> Option<String> {
         let mut moved = None;
         self.elements.retain(|tab, _| {
             let known = match self.tabs.get(tab) {
@@ -201,6 +261,7 @@ impl OpenedTabs {
                 moved = Some(page.to_owned());
             }
             page.clone_into(&mut known.address);
+            known.acted = false;
             known.sure
         });
         self.others = report
@@ -218,30 +279,18 @@ impl OpenedTabs {
                 )
             })
             .collect();
-        let tab = report.tab();
-        if self.tabs.contains_key(tab) || self.others.contains_key(tab) {
-            let elements = self.elements.entry(tab.to_owned()).or_default();
-            if call.lists_elements() {
-                elements.note(answer);
-            }
-            for step in &call.steps {
-                if let ProductStepKind::Act(target) = &step.kind {
-                    elements.used(target);
-                }
-            }
-        }
         moved
     }
 
     /// An answer without the list. The pane answers some opens with the tab's id and no address.
-    fn unlisted(&mut self, call: &ProductCall, answer: &Value) {
+    fn unlisted(&mut self, call: &ProductCall, answer: &Value) -> Option<String> {
         if let [step] = call.steps.as_slice() {
             match &step.kind {
                 ProductStepKind::Open(address) => {
                     self.step(step.tab.as_deref(), &step.kind);
                     let Some(tab) = opened_tab(answer) else {
                         self.active = None;
-                        return;
+                        return None;
                     };
                     self.tabs.remove(&tab);
                     // A page of the agent's own development server can be looked at before the
@@ -250,11 +299,22 @@ impl OpenedTabs {
                         self.open(&tab, address);
                     }
                     self.active = Some(tab);
-                    return;
+                    return None;
                 }
-                ProductStepKind::Tabs => {
-                    self.active = step.tab.clone().or_else(|| opened_tab(answer));
-                    return;
+                ProductStepKind::Tabs(change) => {
+                    self.step(step.tab.as_deref(), &step.kind);
+                    if *change == TabChange::New {
+                        self.active = opened_tab(answer);
+                    }
+                    return None;
+                }
+                ProductStepKind::List => {
+                    if let Some(report) = TabReport::list(answer) {
+                        return self.shows(&report);
+                    }
+                    // The agent saw a list Guard could not read.
+                    self.lose_sight();
+                    return None;
                 }
                 _ => {}
             }
@@ -267,7 +327,19 @@ impl OpenedTabs {
                 }
                 self.doubt(step.tab.as_deref());
             }
+        } else if call.steps.len() > 1 {
+            // A page may have moved between the steps, and nothing said where to.
+            self.lose_sight();
         }
+        None
+    }
+
+    /// No page is certain until the product lists the tabs again.
+    fn lose_sight(&mut self) {
+        for page in self.tabs.values_mut() {
+            (page.sure, page.acted) = (false, true);
+        }
+        self.doubt(None);
     }
 
     /// The known page `tab` shows. A step without a tab id counts only while every page the browser
@@ -281,9 +353,22 @@ impl OpenedTabs {
     }
 
     fn step(&mut self, tab: Option<&str>, kind: &ProductStepKind) {
-        let tab = tab.map(str::to_owned).or_else(|| self.active.clone());
+        let named = tab.map(str::to_owned);
+        let tab = named.clone().or_else(|| self.active.clone());
         match kind {
-            ProductStepKind::Look | ProductStepKind::List | ProductStepKind::Tabs => {}
+            ProductStepKind::Look | ProductStepKind::List => {}
+            ProductStepKind::Tabs(TabChange::New) => self.active = None,
+            ProductStepKind::Tabs(TabChange::Choose) => self.active = named,
+            ProductStepKind::Tabs(TabChange::Close) => {
+                if let Some(tab) = &tab {
+                    self.tabs.remove(tab);
+                    self.others.remove(tab);
+                    self.elements.remove(tab);
+                }
+                if named.is_none() || tab == self.active {
+                    self.active = None;
+                }
+            }
             ProductStepKind::Open(_) => {
                 self.doubt(tab.as_deref());
                 match tab {
@@ -295,7 +380,7 @@ impl OpenedTabs {
                 self.doubt(tab.as_deref());
                 for (known, page) in &mut self.tabs {
                     if tab.as_ref().is_none_or(|tab| tab == known) {
-                        page.sure = false;
+                        (page.sure, page.acted) = (false, true);
                     }
                 }
             }
@@ -330,10 +415,18 @@ impl OpenedTabs {
                 site,
                 address,
                 sure: false,
+                acted: false,
             };
             self.tabs.insert(tab.to_owned(), page);
         }
     }
+}
+
+/// Whether every step ran in the tab the product names in its answer: no step names or changes one.
+fn stays_in_one_tab(call: &ProductCall) -> bool {
+    (call.steps.iter())
+        .all(|step| step.tab.is_none() && !matches!(step.kind, ProductStepKind::Tabs(_)))
+        || call.steps.len() == 1
 }
 
 /// The tab id in the pane's own answer to an open: a JSON object first, then prose.

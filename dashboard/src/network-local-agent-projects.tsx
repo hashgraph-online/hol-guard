@@ -172,7 +172,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       const available = [...foldersInUse].filter(path => !folders?.some(s => s.workspace === path));
       const selected = projects?.find(s => s.scope_id === connecting)?.workspace;
       const previousFolder = ended?.app === app && !folders?.some(s => s.workspace === ended.folder) ? ended.folder : undefined;
-      return <div key={app} className="col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2">
+      return <div key={app} role="group" aria-label={name} className="col-span-full min-w-0 rounded-xl border border-blue-100 bg-white px-4 py-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="font-semibold" data-local-app={app} tabIndex={-1} ref={node => {
             if (node && added.current === app) {

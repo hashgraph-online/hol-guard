@@ -1,8 +1,28 @@
 use super::*;
-use crate::context_assistance_agents::Input;
+use crate::context_assistance_agents::{Credential, Input};
 use std::time::Instant;
 
 impl Engine {
+    pub(crate) fn agent_tool_names(
+        &self,
+        credential: &Credential,
+    ) -> Result<Vec<&'static str>, RuntimeError> {
+        let (_, scope_id) = self.agents.authenticate(credential, Instant::now())?;
+        match scope_id {
+            Some(id) => self
+                .scopes
+                .get(&id)
+                .filter(|scope| {
+                    !scope.revoked
+                        && scope.app != "dashboard"
+                        && scope.policy.features.agent_context
+                })
+                .map(agent_tool_names)
+                .ok_or(RuntimeError::ScopeDenied),
+            None => Ok(vec!["get_context_status"]),
+        }
+    }
+
     pub(crate) fn agent(
         &mut self,
         runtime: &mut VerifiedRuntime,
@@ -43,24 +63,9 @@ impl Engine {
                     let shared = scope.graph.is_shared();
                     match input {
                         Input::Status { .. } => {
-                            let mut tools = vec![
-                                "get_context_status",
-                                "get_guard_context",
-                                "explain_guard_context",
-                            ];
-                            if scope.policy.sources.native_policy_facts {
-                                tools.push("explain_guard_action");
-                            }
-                            if shared && scope.graph.access().propose {
-                                tools.extend([
-                                    "propose_guard_context_note",
-                                    "get_guard_context_proposal_status",
-                                    "forget_guard_context_proposal",
-                                ]);
-                            }
                             json!({"phase":"authorized", "session_id":id, "scope_id":scope_id,
                             "app":scope.app,"identity_binding":"human_paired_mcp_process", "harness_route_qualification":"not_established",
-                            "tools":tools,"sharing":scope.graph.metadata()})
+                            "tools":agent_tool_names(scope),"sharing":scope.graph.metadata()})
                         }
                         Input::Compile { arguments, .. } => {
                             let context = if shared {
@@ -289,4 +294,23 @@ impl Engine {
         self.receipts_current(Some(scope_id))?;
         Ok(value)
     }
+}
+
+fn agent_tool_names(scope: &Scope) -> Vec<&'static str> {
+    let mut tools = vec![
+        "get_context_status",
+        "get_guard_context",
+        "explain_guard_context",
+    ];
+    if scope.policy.sources.native_policy_facts {
+        tools.push("explain_guard_action");
+    }
+    if scope.graph.is_shared() && scope.graph.access().propose {
+        tools.extend([
+            "propose_guard_context_note",
+            "get_guard_context_proposal_status",
+            "forget_guard_context_proposal",
+        ]);
+    }
+    tools
 }

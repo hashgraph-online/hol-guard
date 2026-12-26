@@ -44,6 +44,12 @@ const LEGACY_TARGETS: [&str; 3] = ["exact", "category", "server"];
 /// one counts only behind the gate (`browser_own_gate.rs`).
 const SHARED_TARGETS: [&str; 2] = ["session-site", "site-verb"];
 
+/// What every upload carries for being one. [`surface_clean`] still wants the files read and no
+/// sensitive surface but the upload itself.
+pub(crate) const UPLOAD_RISKS: [&str; 2] = ["browser_sensitive_surface", "filesystem_access"];
+/// The surface flag of an upload.
+const UPLOAD_SURFACE: &str = "upload";
+
 /// How far a filed intent may be granted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GrantTier {
@@ -74,7 +80,12 @@ pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<G
         return risks_allow_grant(category, risks).then_some(GrantTier::Delegated);
     }
     if category == TRANSFER_CATEGORY {
-        return risks_allow_grant(category, risks).then_some(GrantTier::Upload);
+        let rest: Vec<&str> = risks
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(|risk| !UPLOAD_RISKS.contains(risk))
+            .collect();
+        return risks_allow_grant(category, &rest).then_some(GrantTier::Upload);
     }
     if risks_allow_grant(category, risks) {
         return Some(GrantTier::Routine);
@@ -95,7 +106,9 @@ pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<G
 pub(crate) fn surface_clean(intent: &Map<String, Value>) -> bool {
     let flags_clean = match intent.get("sensitive_surface_flags") {
         None | Some(Value::Null) => true,
-        Some(Value::Array(flags)) => flags.is_empty(),
+        Some(Value::Array(flags)) => {
+            flags.is_empty() || (uploads(intent) && flags.iter().all(|flag| flag == UPLOAD_SURFACE))
+        }
         Some(_) => false,
     };
     let element_clean = match intent.get("element") {

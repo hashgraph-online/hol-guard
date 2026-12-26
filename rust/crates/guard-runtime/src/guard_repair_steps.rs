@@ -334,9 +334,11 @@ pub(super) fn package_shims_step(object: &Map<String, Value>, dry_run: bool) -> 
                 )
             })
         });
-        // A Windows repair never edits a profile, so it must not promise to.
+        // A repair never edits a profile on Windows or for a temporary Guard home,
+        // so a dry run must not promise to.
         let unset = object.contains_key("shell_profile_configured") && !profile_configured;
-        (damaged, unset && !cfg!(windows))
+        let editable = !cfg!(windows) && !flag(object, "shim_dir_transient");
+        (damaged, unset && editable)
     } else {
         (
             strings(object.get("repaired")),

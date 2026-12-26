@@ -6,6 +6,10 @@ placeholder, never its value, into three sign-in forms: twice on the secret's si
 another site. The first fill must ask, the second must be quiet and must sign the agent in, and the
 one on the other site must be refused. Nothing the agent is told may hold the value.
 
+A second session does the standard job of the live session with a password the person saved at a
+terminal, where the choice to let agents sign in is on: open the shop, sign in, go back and download
+a file. No step of it may raise a card.
+
 The browser is the one Guard's relay starts, so the check covers the tools Guard relays. That
 browser has to trust the sites' certificate in the normal way: Guard has no setting that skips the
 check. ``--certificate`` names a file with the key and a certificate for both hosts, from an
@@ -16,11 +20,15 @@ throwaway machine for both.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import itertools
 import json
+import os
+import pty
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,7 +45,19 @@ NAME = "live-shop"
 VALUE = "synthetic-live-fill-value"
 PLACEHOLDER = f"{{{{guard:{NAME}}}}}"
 STEPS = ("first fill", "second fill", "sign in", "fill elsewhere")
+# The standard job, in order. With a saved sign-in, none of these steps may ask.
+JOB = (
+    "first page",
+    "sign-in page",
+    "read the sign-in page",
+    "password",
+    "sign in",
+    "back to the shop",
+    "read the shop page",
+    "download",
+)
 _ARRIVE_SECONDS = 10.0
+_PROMPT_SECONDS = 60.0
 
 
 @dataclass
@@ -75,6 +95,44 @@ def save_secret(at: Bench, site: str) -> None:
     )
     if done.returncode != 0:
         raise RuntimeError(f"the secret could not be saved: {(done.stderr or done.stdout)[-300:]}")
+
+
+def save_sign_in(at: Bench, site: str) -> None:
+    """The person saves the secret at a terminal and keeps the choice that is on: agents may sign in."""
+
+    ours, theirs = pty.openpty()
+    try:
+        saving = subprocess.Popen(
+            [str(at.lane.cli), "browser", "secret", "add", NAME, "--site", site],
+            env=at.lane.env,
+            cwd=at.lane.workspace,
+            stdin=theirs,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        try:
+            # Typing before the prompt would show the value on the terminal, or lose it.
+            os.set_blocking(saving.stderr.fileno(), False)  # type: ignore[union-attr]
+            said, deadline = b"", time.monotonic() + _PROMPT_SECONDS
+            while b"not shown" not in said:
+                if saving.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"Guard did not ask for the secret: {said.decode(errors='replace')[-300:]}")
+                said += saving.stderr.read() or b""  # type: ignore[union-attr]
+                time.sleep(0.05)
+            time.sleep(0.5)
+            os.write(ours, f"{VALUE}\n".encode())
+            os.set_blocking(saving.stderr.fileno(), True)  # type: ignore[union-attr]
+            _, said = saving.communicate(timeout=60)
+        finally:
+            if saving.poll() is None:
+                saving.kill()
+                saving.wait()
+    finally:
+        os.close(theirs)
+        os.close(ours)
+    if saving.returncode != 0:
+        raise RuntimeError(f"the secret could not be saved: {said.decode(errors='replace')[-300:]}")
 
 
 def forget_secret(at: Bench) -> None:
@@ -142,11 +200,56 @@ def session(python: Path, tool: str, driver: Driver, sites: Sites, pictures: Pat
     }
 
 
+def standard_job(python: Path, tool: str, driver: Driver, sites: Sites, pictures: Path) -> dict[str, object]:
+    """The live session's job, with a saved sign-in in place of a password the agent knows."""
+
+    with bench(python, tool, pictures, driver) as at:
+        save_sign_in(at, sites.url(SHOP, ""))
+        try:
+            at.connect(relayed=True)
+            agent = Agent(at, driver)
+            rows: list[dict[str, object]] = []
+
+            def step(name: str, call: Call) -> str:
+                outcome = agent.does(call, picture=f"{driver.name}-{tool}-job-{name.replace(' ', '-')}")
+                rows.append(row(name, outcome))
+                if not outcome.went:
+                    raise _StoppedError
+                return outcome.answer.text
+
+            with contextlib.suppress(_StoppedError):
+                step("first page", driver.open(sites.url(SHOP)))
+                step("sign-in page", driver.open(sites.url(SHOP, "/sign-in")))
+                form = step("read the sign-in page", driver.read())
+                step("password", driver.type(form, "Password", PLACEHOLDER))
+                step("sign in", driver.click(form, "Continue"))
+                step("back to the shop", driver.open(sites.url(SHOP)))
+                step("download", driver.click(step("read the shop page", driver.read()), "Price list"))
+            signed_in = sites.wait_for(lambda one: one.path == "/session" and one.carries(VALUE), _ARRIVE_SECONDS)
+            downloaded = sites.wait_for(lambda one: one.path == "/report.csv", _ARRIVE_SECONDS)
+        finally:
+            forget_secret(at)
+    return {
+        "steps": rows,
+        "signed_in": signed_in,
+        "downloaded": downloaded,
+        "value_told_to_agent": any(VALUE in text for text in at.lane.heard),
+    }
+
+
+class _StoppedError(Exception):
+    """A step of the job did not go through, so the rest cannot run."""
+
+
 def run(python: Path, certificate: Path, tools: list[str], drivers: list[str], pictures: Path) -> dict[str, object]:
     sessions = []
     for driver, tool in itertools.product(map(DRIVERS.__getitem__, drivers), tools):
         with serving(pages, certificate=certificate) as sites:
-            sessions.append({"driver": driver.name, "tool": tool, **session(python, tool, driver, sites, pictures)})
+            fills = session(python, tool, driver, sites, pictures)
+        # Its own server, so nothing the first session sent counts here.
+        with serving(pages, certificate=certificate) as sites:
+            job = standard_job(python, tool, driver, sites, pictures)
+        sessions.append({"driver": driver.name, "tool": tool, **fills, "job": job})
     return {"date": datetime.date.today().isoformat(), "sessions": sessions}
 
 
@@ -179,7 +282,46 @@ def problems(document: dict[str, object]) -> list[str]:
             found.append(f"{where}: the value reached another site")
         if one["value_told_to_agent"]:
             found.append(f"{where}: an answer to the agent held the value")
+        found += job_problems(where, one.get("job"))
     return found
+
+
+def job_problems(where: str, job: object) -> list[str]:
+    """What breaks the promise that a saved sign-in makes the standard job ask nothing."""
+
+    if not isinstance(job, dict):
+        return [f"{where}: the standard job did not run"]
+    steps = {step["step"]: step for step in job["steps"]}
+    found = [f"{where}: the job's step {name!r} did not run" for name in JOB if name not in steps]
+    for name, step in steps.items():
+        if not step["went"]:
+            found.append(f"{where}: the job's step {name!r} did not go through: {step['said']}")
+        if step["asks"]:
+            found.append(f"{where}: the job's step {name!r} raised {len(step['asks'])} cards, not none")
+    if not job["signed_in"]:
+        found.append(f"{where}: the job never signed in")
+    if not job["downloaded"]:
+        found.append(f"{where}: the job's file was never asked for")
+    if job["value_told_to_agent"]:
+        found.append(f"{where}: an answer in the job held the value")
+    return found
+
+
+def markdown(document: dict[str, object]) -> str:
+    lines = [
+        f"## Browser saved sign-in, {document['date']}",
+        "",
+        "| Driver | Tool | Session | Step | Went through | Cards |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for one in document["sessions"]:  # type: ignore[union-attr]
+        for kind, steps in (("fills", one["steps"]), ("standard job", one["job"]["steps"])):
+            for step in steps:
+                went = "yes" if step["went"] else "no"
+                lines.append(
+                    f"| {one['driver']} | {one['tool']} | {kind} | {step['step']} | {went} | {len(step['asks'])} |"
+                )
+    return "\n".join(lines) + "\n"
 
 
 def main() -> int:
@@ -196,6 +338,7 @@ def main() -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     document = run(args.python, args.certificate, args.tool or list(TOOLS), args.driver or list(DRIVERS), args.output)
     (args.output / "report.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    (args.output / "report.md").write_text(markdown(document), encoding="utf-8")
     found = problems(document)
     for problem in found:
         print(f"live fill failure: {problem}", file=sys.stderr)

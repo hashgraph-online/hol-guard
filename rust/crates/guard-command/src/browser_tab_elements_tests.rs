@@ -69,7 +69,15 @@ fn an_act_names_its_target_or_nothing() {
         |action: &str, text: &str| target("computer", json!({"action": action, "text": text}));
     assert_eq!(press("type", "blue kettle"), ActTarget::Focus);
     assert_eq!(press("type", "blue kettle\n"), ActTarget::Unknown);
-    assert_eq!(press("key", "Tab Tab"), ActTarget::Focus);
+    // A tab types into the next field.
+    assert_eq!(press("type", "blue\tkettle"), ActTarget::Unknown);
+    assert_eq!(press("key", "Right Right"), ActTarget::Focus);
+    assert_eq!(press("key", "Tab Tab"), ActTarget::Leaving);
+    let hover = json!({"action": "hover", "ref": "ref_1"});
+    assert_eq!(
+        target("computer", hover),
+        ActTarget::Under("ref_1".to_owned())
+    );
     assert_eq!(press("key", "Enter"), ActTarget::Unknown);
     assert_eq!(press("key", "cmd+a"), ActTarget::Unknown);
     let script = json!({"action": "javascript_exec", "text": "go()"});
@@ -85,4 +93,35 @@ fn typed_text_goes_to_the_element_used_last() {
     assert_eq!(page.name(&ActTarget::Focus), Some("Card number"));
     page.used(&element("ref_2"));
     assert_eq!(page.name(&ActTarget::Focus), None);
+    // Looking at an element with the pointer leaves the focus where it was.
+    page.used(&element("ref_1"));
+    page.used(&ActTarget::Under("ref_2".to_owned()));
+    assert_eq!(page.name(&ActTarget::Focus), Some("Card number"));
+    // Tab moves it to an element nobody named.
+    page.used(&ActTarget::Leaving);
+    assert_eq!(page.name(&ActTarget::Focus), None);
+}
+
+#[test]
+fn only_known_clicks_keys_and_text_are_ordinary() {
+    let ordinary = |arguments: Value| ordinary_act("computer", arguments.as_object().unwrap());
+    for arguments in [
+        json!({"action": "left_click", "ref": "ref_1", "tabId": 7}),
+        json!({"action": "type", "text": "blue"}),
+        json!({"action": "key", "text": "Enter"}),
+        json!({"action": "key", "text": "shift+Tab a", "repeat": 2}),
+        json!({"action": "key", "text": "cmd+a"}),
+    ] {
+        assert!(ordinary(arguments.clone()), "{arguments}");
+    }
+    for arguments in [
+        json!({"action": "key", "text": "cmd+l"}),
+        json!({"action": "key", "text": "ctrl+w"}),
+        json!({"action": "key", "text": "F5"}),
+        json!({"action": "key"}),
+        json!({"action": "left_click", "ref": "ref_1", "download": "x"}),
+        json!({"action": "paste", "text": "x"}),
+    ] {
+        assert!(!ordinary(arguments.clone()), "{arguments}");
+    }
 }

@@ -166,6 +166,20 @@ fn a_claude_session_can_repair_a_daemon_that_cannot_publish_policy() {
 }
 
 #[test]
+fn a_recovery_command_keeps_its_answer_when_the_deadline_ran_out() {
+    let install = tempfile::tempdir().unwrap();
+    crate::codex_hook_bridge::recovery::fake_install(install.path(), "exit 1");
+    let refused = policy_not_ready();
+    let recovers = |harness, command| {
+        let payload = claude_bash(json!({"command": command}));
+        has_recovery_answer(harness, "PreToolUse", &refused, &payload)
+    };
+    assert!(recovers("claude-code", "hol-guard daemon repair"));
+    assert!(!recovers("claude-code", "echo ok"));
+    assert!(!recovers("cursor", "hol-guard daemon repair"));
+}
+
+#[test]
 fn only_word_for_word_recovery_commands_pass_a_policy_refusal() {
     for input in [
         json!({"command": "echo ok"}),

@@ -146,9 +146,15 @@ mod vendored;
 #[path = "workspace_contained_windows_chain.rs"]
 mod windows_chain_gate;
 use windows_chain_gate::{windows_chain, windows_list_keeps_review};
+#[path = "workspace_contained_windows_python_steps.rs"]
+mod windows_python_steps;
+use windows_python_steps::windows_python_steps_keep_review;
 #[cfg(test)]
 #[path = "workspace_contained_windows_content_tests.rs"]
 mod windows_content_tests;
+#[cfg(test)]
+#[path = "workspace_contained_windows_python_steps_tests.rs"]
+mod windows_python_steps_tests;
 
 pub(super) use keeps_work::{created_branch_name, keeping_arguments};
 pub(in crate::pretool) use reach::first_stage_status;
@@ -1166,61 +1172,6 @@ fn windows_content_keeps_review(
         || super::script_content::keeps_system_file_review(result, model, sent, context)
         || super::script_content::keeps_destructive_git_review(result, model, sent, context)
         || super::script_content::fed::text_needs_withheld(text, context)
-}
-
-/// [`windows_content_keeps_review`] for each Python program the chain runs,
-/// read as a bare heredoc: a `timeout` or settings in front of the
-/// interpreter must not hide what the program does.
-fn windows_python_steps_keep_review(
-    result: &mut PreToolResultV1,
-    model: &CanonicalCommandV1,
-    chain: &super::windows_workspace::Chain,
-    context: PathContext<'_>,
-) -> bool {
-    const END: &str = "HOL_GUARD_PY_END";
-    chain.steps.iter().any(|step| {
-        let super::windows_workspace::Action::Run(run) = &step.action else {
-            return false;
-        };
-        let super::windows_workspace::Program::Python {
-            source,
-            environment,
-            runtime_arguments,
-            ..
-        } = &run.program
-        else {
-            return false;
-        };
-        // The bare heredoc is judged from the session directory, which is
-        // where its imports resolve only when the step runs at the root. A
-        // step moved elsewhere keeps its review rather than be judged against
-        // the wrong folder.
-        if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
-            return true;
-        }
-        // A search path decides which modules start with the program, so the
-        // program is read with it as well, wherever it stood in the command.
-        let search_path = environment
-            .iter()
-            .rfind(|(name, _)| name == "PYTHONPATH")
-            .filter(|_| !runtime_arguments.iter().any(|flag| flag.contains('I')))
-            .map(|(_, value)| format!("PYTHONPATH={value} "));
-        [Some(String::new()), search_path]
-            .into_iter()
-            .flatten()
-            .any(|setting| {
-                let bare = format!("{setting}python3 - <<'{END}'\n{source}\n{END}");
-                let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
-                    command: bare.clone(),
-                    dialect: model.dialect.clone(),
-                    transport: model.transport.clone(),
-                    extraction_provenance: model.extraction_provenance.clone(),
-                }) else {
-                    return true;
-                };
-                windows_content_keeps_review(result, &bare_model, &bare, context)
-            })
-    })
 }
 
 /// Whether a pytest step of a Windows chain keeps its review: each one must

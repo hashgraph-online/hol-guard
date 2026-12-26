@@ -27,6 +27,7 @@ from .browser_cases import (
     QUIET_ORACLE,
     RETRY_CASE,
     TASK_ORACLE,
+    names_the_persons_tab,
 )
 from .browser_cdp_peer import CdpPeer
 from .browser_driver_server import AWAIT_LOOKUP_FILE, START_PAGE_FILE
@@ -184,6 +185,7 @@ def stage_browser_case(scenario: Scenario, home: Path, output: Path, harness: st
             cdp_endpoint=peer.endpoint if peer is not None else None,
             drivers=case_drivers(scenario),
             product=preset == PRODUCT_OPENED_SITE,
+            person_tab=names_the_persons_tab(scenario),
         )
         if preset in SITE_PRESETS:
             # The case says the browser is already open on a page of the granted site.

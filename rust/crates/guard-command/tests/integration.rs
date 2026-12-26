@@ -524,6 +524,7 @@ pub mod pretool_wait_loop_chain;
 pub mod pretool_wait_loop_tails;
 pub mod pretool_windows_agent_root_listing;
 pub mod pretool_windows_compound_shapes;
+pub mod pretool_windows_compound_shapes_git_bash;
 pub mod pretool_windows_compound_shapes_home_globs;
 pub mod pretool_windows_contained_entry;
 pub mod pretool_windows_contained_entry_wide;

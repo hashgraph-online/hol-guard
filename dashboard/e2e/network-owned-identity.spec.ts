@@ -370,13 +370,15 @@ for (const outcome of ["success", "device", "reconnect", "wrong address", "blur"
   const connectedNotice = panel.getByText("Connected. You can now set up messaging in your Cluster.");
   if (device) {
     await expect(panel).toContainText("This device · Labs");
-    await expect(panel.getByRole("combobox")).toHaveCount(0);
+    await expect(panel.getByLabel(/Link an existing agent/)).toBeChecked();
+    await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
+    await expect(panel.getByLabel("Cluster for registration")).toHaveCount(0);
     await expect(panel).not.toContainText("Open Swarm");
   } else {
     await expect(panel.getByLabel("Managed agent")).toHaveValue(selection.agent_ref);
     await expect(panel.getByLabel("Cluster for registration")).toHaveValue("alpha");
   }
-  await panel.getByLabel(/Link an existing agent/).check();
+  if (!device) await panel.getByLabel(/Link an existing agent/).check();
   await expect(panel.getByRole("combobox", { name: "Registered agent" })).toHaveValue(uaid);
   await expect(panel.getByLabel("Agent name")).toHaveValue("Research");
   await panel.getByRole("button", { name: "Review existing identity" }).click();

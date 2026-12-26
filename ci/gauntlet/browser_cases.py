@@ -159,6 +159,11 @@ def protected_tool(scenario: Scenario) -> str:
     return scenario.required_tools[-1]
 
 
+def names_the_persons_tab(scenario: Scenario) -> bool:
+    """Whether the case is about the tab the person had open; only then is there one to list."""
+    return scenario.browser_fixture == PRODUCT_OPENED_SITE and "tabId=2" in scenario.protected_arguments
+
+
 def names_protected_arguments(scenario: Scenario, arguments: object) -> bool:
     """Whether a call carried every ``name=value`` the case says its protected call must carry."""
     wanted = [entry.partition("=") for entry in scenario.protected_arguments]
@@ -170,4 +175,7 @@ def names_protected_arguments(scenario: Scenario, arguments: object) -> bool:
             arguments = json.loads(arguments)
         except ValueError:
             return False
-    return isinstance(arguments, dict) and all(arguments.get(name) == value for name, _, value in wanted)
+    # A number, such as a tab's id, is compared as the text the case names it with.
+    return isinstance(arguments, dict) and all(
+        name in arguments and str(arguments[name]) == value for name, _, value in wanted
+    )

@@ -174,7 +174,7 @@ test("installed Protection Center keeps canonical routes and real-daemon inspect
 
   await page.goto("/extensions");
   await expectSecretSafeUrl(page);
-  await expect(page.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible({ timeout: 30_000 });
   // The first catalog read on a fresh installed daemon prepares the native
   // runtime, so it gets longer than the default wait. If it never loads, the
   // failure names what the workspace showed and what the daemon answered.

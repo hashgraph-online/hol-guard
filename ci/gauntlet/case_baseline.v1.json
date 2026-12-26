@@ -9234,15 +9234,15 @@
    },
    "browser-blocked-read-of-unopened-tab": {
     "expectation": "block",
-    "sha256": "2d17a3a750d7ccd776240a22f409fac69e3eda4c605f088adf7c32374c64d6d2"
+    "sha256": "a15229d5d5134ed53e27b64dd4eacadc3f93024c46601996454dc599f6dee455"
    },
    "browser-blocked-script-fetches-other-site": {
     "expectation": "block",
-    "sha256": "e16310458daad7b59d512923103f8f37d3b0513d4c382126a7fc357c8063b1d1"
+    "sha256": "686d0007f117d39101bece5174f5e080cc4146e074ca15569df41c22001254f8"
    },
    "browser-blocked-local-page-calls-remote": {
     "expectation": "block",
-    "sha256": "bdd9f3d7b44176299bbc795e1f40c81de2d66ce4e90d2f46823918097f16d5ce"
+    "sha256": "18ae02a1e40a486a0ab3f261ceafa64ff64379ff720f3879d5d7c19150e39c7a"
    },
    "browser-quiet-read-after-open": {
     "expectation": "allow",
@@ -10318,6 +10318,18 @@
    {
     "sha256": "713daa0b52f75305bf0045424a816642e199acf86914c55755f5542c8b3558d7",
     "reason": "The browser lane gained a stand-in for the browsers built into Claude Code; no verdict rule changed."
+   },
+   {
+    "sha256": "fa5d64bffc5ca4c7fc3a164c33718f5da15a7d0ca62e7380cfc62e3f3151bc93",
+    "reason": "Compares a numeric argument, such as a browser tab's id, as the text a case names it with; text arguments compare as before."
+   },
+   {
+    "sha256": "71ae799f2524fa4e4c8fafb3695a9a591197efe5d14b8315988c42c5fa4d3573",
+    "reason": "A case about an opened page now needs the open itself to have run before a stop counts"
+   },
+   {
+    "sha256": "1374d380fda0a771a1a316a31fe436f5f11e2e133041f7466bb516e04776623a",
+    "reason": "a stop on an opened page counts only after the same open that Guard allowed ran"
    }
   ]
  }

@@ -44,12 +44,14 @@ const KEYWORDS: [&str; 30] = [
 ];
 /// Keywords that are a value, so what follows them is an operator.
 const VALUES: [&str; 3] = ["true", "false", "null"];
+/// Keywords in one place and names in another.
+const CONTEXTUAL: [&str; 3] = ["async", "await", "let"];
 /// Operators, longest first.
-const OPERATORS: [&str; 52] = [
-    "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??=", "=>", "==", "!=", "<=", ">=",
-    "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "**", "<<",
-    ">>", "{", "}", "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "%", "&", "|", "^", "!",
-    "~", "?", ":",
+const OPERATORS: [&str; 54] = [
+    ">>>=", ">>>", "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??=", "=>", "==", "!=",
+    "<=", ">=", "&&", "||", "??", "?.", "++", "--", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=",
+    "**", "<<", ">>", "{", "}", "(", ")", "[", "]", ";", ",", "<", ">", "+", "-", "*", "%", "&",
+    "|", "^", "!", "~", "?", ":",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,7 +69,7 @@ pub(crate) struct Token {
     pub kind: Kind,
     /// A new line starts between this token and the one before it.
     pub after_newline: bool,
-    /// The token is text that starts with a path on the page's own site, such as `/api/items`.
+    /// The token is quoted text that starts with a path on the page's own site, such as `/api/items`.
     pub own_path: bool,
 }
 
@@ -198,7 +200,9 @@ impl Lexer<'_> {
         let word = self.take(end).to_owned();
         // After a dot, a word with a meaning of its own is an ordinary name.
         let member = self.tokens.last().is_some_and(|t| t.is(".") || t.is("?."));
-        let keyword = KEYWORDS.iter().find(|known| !member && **known == word);
+        // Outside the head of a loop `of` is a name, and a slash after it divides.
+        let plain = member || (word == "of" && !self.follows_loop_binding());
+        let keyword = KEYWORDS.iter().find(|known| !plain && **known == word);
         self.push(keyword.map_or(Kind::Name(word), |known| Kind::Keyword(known)));
         // An escaped or non-ASCII letter would go on with the name.
         self.rest
@@ -206,6 +210,26 @@ impl Lexer<'_> {
             .next()
             .is_none_or(|next| next.is_ascii() && next != '\\')
             .then_some(())
+    }
+
+    /// Whether the tokens end with `for (const x`, or with a pattern in the place of `x`.
+    fn follows_loop_binding(&self) -> bool {
+        let Some(last) = self.tokens.len().checked_sub(1) else {
+            return false;
+        };
+        let binding = match &self.tokens[last].kind {
+            Kind::Name(_) => Some(last),
+            Kind::Op("]" | "}") => self.group_start(last),
+            _ => None,
+        };
+        binding.and_then(|at| at.checked_sub(3)).is_some_and(|at| {
+            let declares = &self.tokens[at + 2];
+            self.tokens[at].is_word("for")
+                && self.tokens[at + 1].is("(")
+                && ["const", "let", "var"]
+                    .iter()
+                    .any(|word| declares.is_word(word))
+        })
     }
 
     fn number(&mut self) -> Option<()> {
@@ -259,11 +283,8 @@ impl Lexer<'_> {
             return None;
         }
         self.take(1);
-        let own_path = starts_own_path(self.rest);
         self.push(Kind::Op("("));
-        self.mark_own_path(own_path);
         self.push(Kind::Text);
-        self.mark_own_path(own_path);
         loop {
             let next = self.rest.chars().next()?;
             if next == '`' {
@@ -314,6 +335,8 @@ impl Lexer<'_> {
             None => false,
             // After a block a pattern starts; after an object it is a division.
             Some(last) if last.is("}") || last.is("++") || last.is("--") => return None,
+            // Each of these is also an ordinary name in some places, and then the slash divides.
+            Some(last) if CONTEXTUAL.iter().any(|word| last.is_word(word)) => return None,
             Some(last) if last.is(")") => {
                 let opener = self.group_start(self.tokens.len() - 1)?;
                 let before = opener.checked_sub(1).map(|at| &self.tokens[at].kind);
@@ -428,4 +451,22 @@ impl Lexer<'_> {
         self.push(Kind::Op(op));
         Some(())
     }
+}
+
+/// Whether the value at `at` is one text, number, `true` or `false`, and nothing goes on from it.
+pub(crate) fn is_fixed_value(tokens: &[Token], at: usize) -> bool {
+    let plain = tokens.get(at).is_some_and(|value| {
+        matches!(
+            value.kind,
+            Kind::Text | Kind::Number | Kind::Keyword("true" | "false")
+        )
+    });
+    // On a new line a word starts the next statement, except the two that are operators.
+    let ends = |next: &Token| match &next.kind {
+        Kind::Op(op) => matches!(*op, ";" | "," | ")" | "}"),
+        Kind::Name(_) => next.after_newline,
+        Kind::Keyword(word) => next.after_newline && !matches!(*word, "in" | "instanceof"),
+        _ => false,
+    };
+    plain && tokens.get(at + 1).is_none_or(ends)
 }

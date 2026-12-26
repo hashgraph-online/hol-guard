@@ -305,3 +305,184 @@ fn a_mode_that_skips_the_products_question_keeps_guards_own() {
     assert!(!opened(SHOP).covers(&look, false));
     assert!(opened(APP).covers(&look, false));
 }
+
+/// The agent's own app in tab 7, the person's shop in tab 9.
+fn with_the_persons_tab() -> OpenedTabs {
+    let mut tabs = OpenedTabs::default();
+    let open = call(CHROME, "navigate", json!({"url": APP, "tabId": 7}));
+    tabs.starts(&open);
+    tabs.answered(&open, &listed("7", &[("7", APP), ("9", SHOP)]));
+    tabs
+}
+
+#[test]
+fn a_step_that_ran_without_a_report_ends_a_local_pages_quiet_look() {
+    let mut tabs = opened(APP);
+    let look = call(CHROME, "get_page_text", json!({"tabId": 7}));
+    assert!(tabs.covers(&look, false));
+    // The click could have led to another site, and in this mode the product asks nothing.
+    tabs.starts(&call(CHROME, "computer", click()));
+    assert!(!tabs.covers(&look, false));
+    tabs.answered(&look, &listed("7", &[("7", APP)]));
+    assert!(tabs.covers(&look, false));
+}
+
+#[test]
+fn a_closed_tab_leaves_no_tab_in_front() {
+    let mut tabs = with_the_persons_tab();
+    let close = call(CHROME, "tabs_close_mcp", json!({"tabId": 7}));
+    assert!(tabs.covers(&close, true));
+    assert!(!quiet(&tabs, "tabs_close_mcp", json!({"tabId": 9})));
+    tabs.starts(&close);
+    tabs.answered(&close, &json!([{"type": "text", "text": "Closed tab 7"}]));
+    for arguments in [json!({}), json!({"tabId": 7}), json!({"tabId": 9})] {
+        assert!(!quiet(&tabs, "get_page_text", arguments));
+    }
+    assert!(!quiet(&tabs, "tabs_close_mcp", json!({})));
+}
+
+#[test]
+fn a_new_or_chosen_tab_is_the_one_in_front() {
+    let mut tabs = with_the_persons_tab();
+    let choose = call(CHROME, "tabs_select", json!({"tabId": 9}));
+    tabs.starts(&choose);
+    tabs.answered(&choose, &json!("Selected"));
+    assert!(!quiet(&tabs, "get_page_text", json!({})));
+    assert!(quiet(&tabs, "get_page_text", json!({"tabId": 7})));
+
+    let mut tabs = opened(APP);
+    let new = call(CHROME, "tabs_create_mcp", json!({}));
+    tabs.starts(&new);
+    tabs.answered(&new, &json!("Created a tab"));
+    assert!(!quiet(&tabs, "get_page_text", json!({})));
+}
+
+#[test]
+fn the_list_of_tabs_moves_the_known_pages() {
+    let list = |tabs: Value| json!([{"type": "text", "text": tabs.to_string()}]);
+    let context = call(CHROME, "tabs_context_mcp", json!({}));
+    // The person took the agent's tab to another page.
+    let mut tabs = opened(APP);
+    let moved = list(json!({"availableTabs": [{"tabId": 7, "title": "Shop", "url": SHOP}]}));
+    tabs.starts(&context);
+    tabs.answered(&context, &moved);
+    let look = call(CHROME, "get_page_text", json!({"tabId": 7}));
+    assert!(!tabs.pages(&look).contains(&APP.to_owned()));
+    assert!(!tabs.covers(&look, false));
+    // A list Guard cannot read leaves no page certain.
+    let mut tabs = opened(APP);
+    tabs.starts(&context);
+    tabs.answered(&context, &json!("something else"));
+    assert!(!tabs.covers(&look, false));
+}
+
+#[test]
+fn a_batch_names_the_pages_it_opens_itself() {
+    let tabs = opened(APP);
+    let batch = call(
+        CHROME,
+        "browser_batch",
+        json!({"actions": [
+            {"name": "get_page_text", "input": {"tabId": 7}},
+            {"name": "navigate", "input": {"url": SHOP, "tabId": 7}},
+            {"name": "get_page_text", "input": {"tabId": 7}},
+        ]}),
+    );
+    assert_eq!(tabs.pages(&batch), [APP.to_owned(), SHOP.to_owned()]);
+}
+
+#[test]
+fn a_look_that_empties_a_log_is_no_look() {
+    for tabs in [opened(SHOP), opened(APP)] {
+        for tool in ["read_console_messages", "read_network_requests"] {
+            assert!(quiet(&tabs, tool, json!({"clear": false})));
+            assert!(!quiet(&tabs, tool, json!({"clear": true})));
+        }
+    }
+}
+
+#[test]
+fn a_batch_never_makes_the_persons_tab_the_agents() {
+    let both = [("7", SHOP), ("8", SHOP)];
+    let batch = |open: Value| {
+        let actions = json!({"actions": [
+            {"name": "navigate", "input": open},
+            {"name": "computer", "input": {"action": "screenshot", "tabId": 8}},
+        ]});
+        call(CHROME, "browser_batch", actions)
+    };
+    let find = |tab: u64| json!({"query": "x", "tabId": tab});
+    // The open ran in the tab in front, and only the look names the person's own tab.
+    let mut tabs = OpenedTabs::default();
+    tabs.answered(&batch(json!({"url": SHOP})), &listed("8", &both));
+    assert!(!quiet(&tabs, "find", find(8)));
+    assert!(!quiet(&tabs, "find", find(7)));
+    let mut tabs = OpenedTabs::default();
+    tabs.answered(
+        &batch(json!({"url": SHOP, "tabId": 7})),
+        &listed("8", &both),
+    );
+    assert!(!quiet(&tabs, "find", find(8)));
+    assert!(quiet(&tabs, "find", find(7)));
+}
+
+#[test]
+fn a_batch_moves_the_focus_only_on_the_tab_it_used() {
+    let both = [("7", SHOP), ("8", SHOP)];
+    let ready = || {
+        let mut tabs = opened(SHOP);
+        for (tab, name) in [("7", "Search"), ("8", "Password")] {
+            let tab_id: u64 = tab.parse().unwrap();
+            let find = call(CHROME, "find", json!({"query": "field", "tabId": tab_id}));
+            let mut answer = listed(tab, &both);
+            answer[0]["text"] = json!(format!("- textbox \"{name}\" [ref_1]"));
+            tabs.answered(&find, &answer);
+            let click = json!({"action": "left_click", "ref": "ref_1", "tabId": tab_id});
+            tabs.answered(&call(CHROME, "computer", click), &listed(tab, &both));
+        }
+        tabs
+    };
+    let typed = json!({"action": "type", "text": "blue", "tabId": 8});
+    let name = |tabs: &OpenedTabs| target(tabs, "computer", typed.clone()).and_then(|at| at.1);
+    let after = |click: Value| {
+        let mut tabs = ready();
+        let batch = json!({"actions": [
+            {"name": "computer", "input": click},
+            {"name": "computer", "input": {"action": "screenshot", "tabId": 8}},
+        ]});
+        tabs.answered(&call(CHROME, "browser_batch", batch), &listed("8", &both));
+        name(&tabs)
+    };
+    assert_eq!(name(&ready()).as_deref(), Some("Password"));
+    let click = json!({"action": "left_click", "ref": "ref_1", "tabId": 7});
+    assert_eq!(after(click).as_deref(), Some("Password"));
+    // Nobody can say which tab this one used.
+    let click = json!({"action": "left_click", "ref": "ref_1"});
+    assert_eq!(after(click), None);
+    // Typing and scrolling leave the focus where it was on every tab.
+    for step in [
+        json!({"action": "type", "text": "blue"}),
+        json!({"action": "scroll", "ref": "ref_1", "scroll_direction": "down"}),
+    ] {
+        assert_eq!(after(step.clone()).as_deref(), Some("Password"), "{step}");
+    }
+}
+
+#[test]
+fn a_batch_without_a_list_leaves_no_page_certain() {
+    let batch = json!({"actions": [
+        {"name": "get_page_text", "input": {}},
+        {"name": "javascript_tool", "input": {"text": "document.title"}},
+    ]});
+    let batch = call(PANE, "browser_batch", batch);
+    let look = call(PANE, "get_page_text", json!({}));
+    let mut tabs = opened(SHOP);
+    assert!(tabs.covers(&batch, true));
+    tabs.starts(&batch);
+    // What a script returns is the page's text, whatever it looks like.
+    let said = listed("7", &[("7", SHOP)]);
+    tabs.answered(&batch, &json!([{"type": "text", "text": said[1]["text"]}]));
+    assert!(!tabs.covers(&look, true));
+    tabs.answered(&look, &listed("7", &[("7", SHOP)]));
+    assert!(tabs.covers(&look, true));
+}

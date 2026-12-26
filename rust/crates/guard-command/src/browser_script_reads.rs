@@ -13,7 +13,7 @@
 //! - The page can put its own code behind any listed word. That code can do nothing the page could
 //!   not do on its own, and the text it sees is what the leak check reads in every script.
 
-use crate::browser_script_lex::{tokens, Kind, Token};
+use crate::browser_script_lex::{is_fixed_value, tokens, Kind, Token};
 
 #[path = "browser_script_words.rs"]
 mod words;
@@ -25,8 +25,9 @@ pub fn only_reads_page(script: &str) -> bool {
 }
 
 /// Whether `script` reads the page, or acts on it the way a person with a mouse and a keyboard
-/// does, and sends requests only to the page's own site. It is the rule for the agent's own local
-/// app (PRD C5): such a script cannot carry the page to another place.
+/// does, and asks for nothing but a fixed path. It is the rule for the agent's own local app
+/// (PRD C5): such a script cannot carry what it reads to another place. A script that sends a form
+/// itself, or a request with a body, keeps its question.
 #[must_use]
 pub fn stays_on_page(script: &str) -> bool {
     proven(script, true)
@@ -230,7 +231,9 @@ impl<'a> Proof<'a> {
         if !named {
             return Some(());
         }
-        let statement = at == 0 || self.any(at - 1, &["{", "}", ";"]) || self.new_statement(at);
+        let start = at - usize::from(at > 0 && self.word(at - 1, &["async"]));
+        let statement =
+            start == 0 || self.any(start - 1, &["{", "}", ";"]) || self.new_statement(start);
         if !statement {
             return self.declare(at + 1, at, to);
         }
@@ -342,7 +345,7 @@ impl<'a> Proof<'a> {
             Kind::Op(op) => match *op {
                 "++" | "--" => self.counts_own(at),
                 "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "&=" | "|=" | "^=" | "**=" | "<<="
-                | ">>=" | "&&=" | "||=" | "??=" => {
+                | ">>=" | ">>>=" | "&&=" | "||=" | "??=" => {
                     self.own(before)
                         || (self.acts && self.sets_field(before))
                         || (self.any(before, &["}", "]"])
@@ -419,22 +422,23 @@ impl<'a> Proof<'a> {
         words::is_class(name) || (self.acts && words::is_event(name))
     }
 
-    /// `field.value =` and the like: what a person sets by hand.
+    /// `field.value = 'Blue'` and the like: what a person sets by hand. The value is fixed, so a
+    /// form that posts to another site carries nothing the script read. Scrolling carries nothing.
     fn sets_field(&self, at: usize) -> bool {
-        self.member(at) && self.name(at).is_some_and(words::is_field)
+        self.member(at)
+            && self.name(at).is_some_and(|name| {
+                words::is_field(name)
+                    && (name.starts_with("scroll")
+                        || (self.any(at + 1, &["="]) && is_fixed_value(self.tokens, at + 2)))
+            })
     }
 
-    /// `fetch('/api/items', …)`: the address is one text, or one template, that starts with a path.
+    /// `fetch('/api/items')`: one fixed path and no options. A page's base address or a redirect
+    /// can still take the request to another site, so it may carry nothing.
     fn asks_own_site(&self, at: usize) -> bool {
-        if !self.any(at + 1, &["("]) {
-            return false;
-        }
-        let template = self.any(at + 2, &["("]);
-        let first = if template { at + 3 } else { at + 2 };
-        self.tokens.get(first).is_some_and(|text| text.own_path)
-            // In brackets, only a template keeps its first text in front of everything after it.
-            && self.any(self.after(at + 2), &[",", ")"])
-            && (!template || self.tokens[at + 2].own_path)
+        self.any(at + 1, &["("])
+            && self.any(at + 3, &[")"])
+            && (self.tokens.get(at + 2)).is_some_and(|text| text.own_path)
     }
 
     /// `document` and `location` may not be handed on as they are.

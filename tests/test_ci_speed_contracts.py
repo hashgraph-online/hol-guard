@@ -282,3 +282,19 @@ def test_scripted_gauntlet_provisions_ripgrep_without_new_search_gap() -> None:
     assert job["steps"][index]["uses"] == "./.github/actions/setup-ripgrep"
     gaps = json.loads((ROOT / "ci/gauntlet/scripted_known_gaps.json").read_text())
     assert "omp-native-shell-lists-web-project-past-installed-packages" not in gaps["linux"]
+
+
+def test_scripted_gauntlet_reads_the_program_folders_before_its_cases() -> None:
+    steps = _workflow("ci.yml")["jobs"]["gauntlet-scripted"]["steps"]
+    names = [step.get("name") for step in steps]
+    index = names.index("Read the system program folders once")
+    # After every step that installs into those folders, right before the cases.
+    assert names[index + 1] == "Scripted Gauntlet gate and box compatibility corpus"
+    assert "if" not in steps[index]
+    # The size of each file is printed, so its record is read and not only its name.
+    assert "find /usr/lib /usr/share /usr/local -xdev -printf '%s\\n'" in steps[index]["run"]
+    # With that read done, the slow launches keep a limit recorded with it in place.
+    recorded = json.loads((ROOT / "ci/gauntlet/box_overhead_baseline.json").read_text())["platforms"]["linux"]
+    slow = recorded["listed_launches"]
+    assert slow["p50_ms"] <= 4250
+    assert slow["p95_ms"] <= 14850

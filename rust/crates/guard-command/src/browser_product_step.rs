@@ -16,7 +16,7 @@ use crate::browser_first_party_drivers::{
 };
 use crate::browser_hook_mcp::hook_browser_mcp_call;
 use crate::browser_script_reads::{only_reads_page, stays_on_page};
-use crate::browser_tab_elements::ActTarget;
+use crate::browser_tab_elements::{ordinary_act, ActTarget};
 use crate::browser_tab_report::Place;
 
 const HARNESS: &str = "claude-code";
@@ -72,13 +72,20 @@ const REPORTING: [&str; 7] = [
 const PAGE_ACTS: [&str; 3] = ["computer", "form_input", "javascript_tool"];
 const LIST_TOOLS: [&str; 2] = ["tabs_context", "tabs_context_mcp"];
 /// Steps that change the browser's tabs and touch no page.
-const TAB_TOOLS: [&str; 5] = [
-    "tabs_create",
-    "tabs_create_mcp",
-    "tabs_close",
-    "tabs_close_mcp",
-    "tabs_select",
+const TAB_TOOLS: [(&str, TabChange); 5] = [
+    ("tabs_create", TabChange::New),
+    ("tabs_create_mcp", TabChange::New),
+    ("tabs_close", TabChange::Close),
+    ("tabs_close_mcp", TabChange::Close),
+    ("tabs_select", TabChange::Choose),
 ];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabChange {
+    New,
+    Close,
+    Choose,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProductStepKind {
@@ -93,7 +100,7 @@ pub enum ProductStepKind {
     /// Lists the tabs.
     List,
     /// Opens an empty tab, or closes or chooses one.
-    Tabs,
+    Tabs(TabChange),
     /// Anything else, a move through the tab's history included.
     Other,
 }
@@ -160,11 +167,16 @@ impl ProductCall {
         let lists_elements = match parts.is_empty() {
             true => call.artifact.command.as_deref().is_some_and(lists),
             false => {
-                parts.iter().any(|part| lists(&part.tool))
-                    && parts.iter().all(|part| {
-                        lists(&part.tool) || matches!(part.tool.as_str(), "computer" | "navigate")
-                    })
-                    && steps.iter().all(|step| step.tab == steps[0].tab)
+                // After the list only looks: an act or an open could put another page, with the
+                // same references, under the names that were listed.
+                let from = parts.iter().position(|part| lists(&part.tool));
+                from.is_some_and(|from| {
+                    steps[from..]
+                        .iter()
+                        .all(|step| step.kind == ProductStepKind::Look)
+                }) && parts.iter().all(|part| {
+                    lists(&part.tool) || matches!(part.tool.as_str(), "computer" | "navigate")
+                }) && steps.iter().all(|step| step.tab == steps[0].tab)
             }
         };
         Some(Self {
@@ -217,8 +229,8 @@ fn kind_of(tool: &str, arguments: &Map<String, Value>) -> ProductStepKind {
     if LIST_TOOLS.contains(&tool) {
         return ProductStepKind::List;
     }
-    if TAB_TOOLS.contains(&tool) {
-        return ProductStepKind::Tabs;
+    if let Some((_, change)) = TAB_TOOLS.iter().find(|(name, _)| *name == tool) {
+        return ProductStepKind::Tabs(*change);
     }
     if is_look(tool, arguments) {
         return ProductStepKind::Look;
@@ -226,7 +238,11 @@ fn kind_of(tool: &str, arguments: &Map<String, Value>) -> ProductStepKind {
     if tool == "javascript_tool" && !script_of(arguments).is_some_and(stays_on_page) {
         return ProductStepKind::Script;
     }
-    if PAGE_ACTS.contains(&tool) {
+    // Not an act on the page either: the person loses the log, on the agent's own app as well.
+    if empties_the_log(tool, arguments) {
+        return ProductStepKind::Other;
+    }
+    if PAGE_ACTS.contains(&tool) && (tool == "javascript_tool" || ordinary_act(tool, arguments)) {
         return ProductStepKind::Act(ActTarget::of(tool, arguments));
     }
     ProductStepKind::Other
@@ -249,6 +265,12 @@ fn opened(tool: &str, arguments: &Map<String, Value>) -> Option<String> {
         .then(|| format!("https://{address}"))
 }
 
+/// A read of the console or the network list that also empties it for everyone else.
+fn empties_the_log(tool: &str, arguments: &Map<String, Value>) -> bool {
+    matches!(tool, "read_console_messages" | "read_network_requests")
+        && (arguments.get("clear")).is_some_and(|clear| *clear != Value::Bool(false))
+}
+
 fn is_look(tool: &str, arguments: &Map<String, Value>) -> bool {
     let action = arguments.get("action").and_then(Value::as_str);
     LOOKS.iter().any(|(name, wanted, known)| {
@@ -258,7 +280,8 @@ fn is_look(tool: &str, arguments: &Map<String, Value>) -> bool {
                 matches!(key.as_str(), "tabId" | "action" | "action_summary")
                     || known.contains(&key.as_str())
             })
-    }) && (tool != "javascript_tool" || script_of(arguments).is_some_and(only_reads_page))
+    }) && !empties_the_log(tool, arguments)
+        && (tool != "javascript_tool" || script_of(arguments).is_some_and(only_reads_page))
 }
 
 /// The one script of the call. An argument Guard does not know could be a second one.
