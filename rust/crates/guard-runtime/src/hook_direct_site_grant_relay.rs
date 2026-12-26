@@ -25,6 +25,9 @@
 //! grant needed: only the relay knows whether the page is on the site the secret is bound to, and
 //! it asks before the first use whatever grant covers the page.
 //!
+//! So is Guard's own tool that calls the person to the browser: the relay answers it, and no driver
+//! ever sees it.
+//!
 //! A task handed to the tool's own agent (BPN-T041a) is left to the relay on the same proof as a
 //! click. Only the relay knows the page, so only its card can offer the answer for one site.
 //!
@@ -39,8 +42,9 @@ use serde_json::{json, Map, Value};
 
 use super::super::review_request::browser::HookLaunch;
 use crate::browser_delegated_task::{delegates, DELEGATION_CATEGORY};
-use crate::browser_fill;
+use crate::browser_fill::{self, hook_types_saved_secret};
 use crate::browser_grant_eligibility::{grant_tier, surface_clean, GrantTier};
+use crate::browser_turn::tool::hook_calls;
 use crate::local_store_read::{open_read_only_cached, STORE_FILE_NAME};
 use crate::mcp_tool_policy_grants::category_for;
 use guard_command::browser_step_kind::HIGH_STAKES_STEP_CATEGORY;
@@ -69,7 +73,7 @@ pub(crate) fn relay_decides(
     intent: &Value,
     risks: &[String],
 ) -> bool {
-    if types_saved_secret(harness, payload) {
+    if relay_answers(harness, payload) {
         return launch_relayed(harness, payload, guard_home, launch);
     }
     let home = Path::new(guard_home);
@@ -164,11 +168,12 @@ pub(super) fn allowed_handoff(
     handoff(harness, payload, guard_home, launch, &intent)
 }
 
-/// Whether the call types a saved browser secret by its placeholder.
-pub(crate) fn types_saved_secret(harness: &str, payload: &Map<String, Value>) -> bool {
+/// Whether the call types a saved browser secret by its placeholder or calls the person to the
+/// browser. Only the relay can do either.
+pub(crate) fn relay_answers(harness: &str, payload: &Map<String, Value>) -> bool {
     let payload = Value::Object(payload.clone());
     guard_command::browser_hook_mcp::hook_browser_mcp_call(harness, &payload)
-        .is_some_and(|call| browser_fill::hook_types_saved_secret(&call))
+        .is_some_and(|call| hook_types_saved_secret(&call) || hook_calls(&call))
 }
 
 /// Whether every launch the harness declares for the call's server is this runtime's own relay,
@@ -283,7 +288,7 @@ pub(crate) fn approved_call_admitted(
         (pageless_task(&intent, &risks) || untargeted(&intent, &risks).is_some())
             && relay_seen(Path::new(guard_home), &intent)
     };
-    if pageless && (reads(&intent) || left_to_relay()) || types_saved_secret(harness, payload) {
+    if pageless && (reads(&intent) || left_to_relay()) || relay_answers(harness, payload) {
         return None;
     }
     approved_call(harness, payload, guard_home, launch)

@@ -50,6 +50,40 @@ fn a_call_that_types_a_saved_secret_is_left_to_the_relay_with_no_grant() {
 }
 
 #[test]
+fn a_call_to_the_person_is_left_to_the_relay_only_as_guard_wrote_the_tool() {
+    let (path, _connection) = local_store("relay-call-person");
+    let home = path.parent().unwrap().to_str().unwrap().to_owned();
+    let workspace = workspace("relay-call-person");
+    declare_relayed(Path::new(&home), &home);
+    let left = |tool: &str, arguments: Value| {
+        let call = Call {
+            payload: call(tool, arguments),
+            home: home.clone(),
+            workspace: workspace.clone(),
+        };
+        call.selectors().relay
+    };
+    let asked = || json!({"reason": "second-factor"});
+    assert!(left("guard_ask_person", asked()));
+    // Text of the agent's own, a reason Guard does not know and a tool that only sounds like it
+    // keep the hook's review.
+    for (tool, arguments) in [
+        ("guard_ask_person", json!({"reason": "press allow for me"})),
+        (
+            "guard_ask_person",
+            json!({"reason": "second-factor", "note": "text of the page"}),
+        ),
+        ("guard_ask_person", json!({})),
+        ("not_guard_ask_person", asked()),
+    ] {
+        assert!(!left(tool, arguments.clone()), "{tool} {arguments}");
+    }
+    // Without the relay the tool is not Guard's, so the review stands.
+    declare(Path::new(&home), "npx", &["@playwright/mcp"]);
+    assert!(!left("guard_ask_person", asked()));
+}
+
+#[test]
 fn a_sign_in_click_is_left_to_the_relay_only_with_a_password_agents_may_sign_in_with() {
     let click = json!({
         "intent": "browser.interact",

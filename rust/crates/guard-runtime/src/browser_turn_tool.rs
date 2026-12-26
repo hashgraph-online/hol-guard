@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use guard_command::browser_hook_mcp::HookBrowserMcpCall;
 use serde_json::{json, Map, Value};
 
 use super::{Begun, Desk, Ending, Session};
@@ -62,6 +63,26 @@ pub(crate) fn offer(response: &mut Value) {
             "additionalProperties": false,
         },
     }));
+}
+
+/// Whether a browser call an AI tool's hook read is this tool, with nothing but its reason. The hook
+/// leaves it to the relay, which answers it: calling a person must not cost a card first. A call
+/// that carries anything else keeps the hook's review.
+pub(crate) fn hook_calls(call: &HookBrowserMcpCall) -> bool {
+    let named = call.artifact.command.as_deref().is_some_and(|tool| {
+        tool.strip_suffix(NAME).is_some_and(|before| {
+            before.is_empty() || ["__", ":", "."].iter().any(|mark| before.ends_with(mark))
+        })
+    });
+    named
+        && call.arguments.as_object().is_some_and(|fields| {
+            fields.len() == 1
+                && fields
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .and_then(Reason::parse)
+                    .is_some()
+        })
 }
 
 /// The answer to the call `params`, when it is the tool's own or comes during the person's turn.
