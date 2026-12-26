@@ -53,6 +53,10 @@ pub(super) fn decide(
     request: &McpRelayDecideRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Answer, &'static str> {
+    // Every step reads Guard's own approval center against the call's Guard home, not the home
+    // the resident started with.
+    let _guard_home =
+        guard_command::browser_guard_origin::scope_call_guard_home(Some(&request.guard_home));
     let mut again = None;
     let answer = decide_once(request, policy_store, &mut again);
     // An inline approval of a package call saved the tool allow; the call is

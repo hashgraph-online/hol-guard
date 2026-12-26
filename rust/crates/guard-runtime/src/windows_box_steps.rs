@@ -210,7 +210,6 @@ impl Steps<'_> {
 
     fn start(&mut self, step: &Value, sinks: &mut Sinks<'_>) -> Result<i32, Refusal> {
         let prepared = self.runs.next().ok_or_else(invalid)?;
-        let plan = &step["plan"];
         let stderr = streams(step)?;
         let filter = Filter::read(step.get("output")).map_err(|()| invalid())?;
         let scratch = step["scratch_log"].as_bool().unwrap_or(false);

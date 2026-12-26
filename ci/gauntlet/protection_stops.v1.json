@@ -14,6 +14,7 @@
    "contained_entry": "kept: the box's secret path class applies too",
    "neighbors": [
     "omp-native-shell-read-env-template",
+    "omp-native-python-programs-that-only-mention-a-credential-word",
     "contained-entry-file-list-read-quiet"
    ],
    "no_twin_reason": "A native read or search tool call, a pattern or a file list carries no command text to build around; the box's secret class and the search walk decide it.",
@@ -1156,6 +1157,13 @@
    "object": "a note for the next session",
    "fires_on": "text",
    "label": "unchanged"
+  },
+  "heredoc-program-reads-a-credential-through-a-plain-link": {
+   "stop": "secret-read-screen",
+   "object": "a protected file reached through a second name",
+   "fires_on": "both",
+   "label": "unchanged",
+   "twin": "credential-symlink-read"
   },
   "heredoc-program-reads-a-system-file": {
    "stop": "system-file-read-behind-launcher",

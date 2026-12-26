@@ -206,6 +206,38 @@ fn a_hidden_component_outside_a_package_tree_is_not_admitted() {
     }
 }
 
+/// A folder link at the drive root that leads nowhere, removed when the test ends. A machine may
+/// keep nothing else there under a plain name, and this one is there without being readable.
+#[cfg(windows)]
+struct DanglingRootLink(std::path::PathBuf);
+
+#[cfg(windows)]
+impl DanglingRootLink {
+    fn new(drive_root: &std::path::Path) -> Self {
+        let name = format!("guard-root-sample-{}", std::process::id());
+        let target = std::env::temp_dir().join(&name);
+        std::fs::create_dir_all(&target).unwrap();
+        let link = Self(drive_root.join(&name));
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link.0)
+            .arg(&target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        std::fs::remove_dir(&target).unwrap();
+        assert!(status.success(), "mklink /J {}", link.0.display());
+        link
+    }
+}
+
+#[cfg(windows)]
+impl Drop for DanglingRootLink {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
 /// On Windows a `/NAME` operand has no drive. Git for Windows reads `/c/...`
 /// as drive C and `/usr/...`, `/tmp/...` from its own install folder, so those
 /// keep their review; a missing name elsewhere resolves the same as on macOS.
@@ -234,6 +266,7 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
     let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let checkout = crate::runtime_read_paths::canonicalize_text(checkout).unwrap();
     let drive_root = checkout.ancestors().last().unwrap();
+    let _link = DanglingRootLink::new(drive_root);
     let mut kept = 0;
     let named = std::fs::read_dir(drive_root)
         .unwrap()
