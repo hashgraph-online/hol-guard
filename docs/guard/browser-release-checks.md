@@ -2,7 +2,7 @@
 
 Three checks run against one installed build before a release that changes browser protection. They need
 no model and no account, and no pull request waits for them. Run them from the **Browser release
-checks** workflow, or on a disposable Linux machine with Python 3.11 or newer, Chromium, Node.js and an
+checks** workflow, which takes the system to check on (Linux or macOS), or on a disposable Linux machine with Python 3.11 or newer, Chromium, Node.js and an
 installed wheel.
 
 Each works in a home of its own, never yours. A scripted agent makes the calls the way Claude Code,

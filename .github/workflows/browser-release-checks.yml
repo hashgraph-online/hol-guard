@@ -1,7 +1,7 @@
 name: Browser release checks
 
-# Release evidence only; no pull request waits for it. Builds the installed Linux wheel of one
-# revision and runs three checks against it, for Claude Code, Codex and Cursor:
+# Release evidence only; no pull request waits for it. Builds the installed wheel of one
+# revision on Linux or macOS and runs three checks against it, for Claude Code, Codex and Cursor:
 #
 # - a live session: connect, first page, password card, download, stop, and a site card;
 # - the hijack set: hostile pages, an agent that obeys them, and planted values that must not leave
@@ -16,18 +16,23 @@ on:
         description: Full 40-character revision to check (empty means the dispatched ref)
         type: string
         default: ""
+      system:
+        description: System to check on
+        type: choice
+        options: [linux, macos]
+        default: linux
 
 permissions:
   contents: read
 
 concurrency:
-  group: browser-release-checks-${{ github.ref }}
+  group: browser-release-checks-${{ github.ref }}-${{ inputs.system }}
   cancel-in-progress: false
 
 jobs:
   check:
     name: ${{ matrix.name }} (${{ matrix.tool }})
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.system == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     strategy:
       # One failed check must not hide the result of another.
@@ -68,8 +73,9 @@ jobs:
           enable-cache: true
       - uses: ./.github/actions/setup-rust
         with:
-          targets: x86_64-unknown-linux-musl
+          targets: ${{ inputs.system == 'macos' && 'aarch64-apple-darwin' || 'x86_64-unknown-linux-musl' }}
       - name: Install static Linux linker
+        if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl-tools
@@ -112,12 +118,12 @@ jobs:
           if [[ "$CHECK" == browser_live_fill ]]; then more=(--certificate "$RUNNER_TEMP/shop/shop.pem"); fi
           outcome=0
           python3 "scripts/$CHECK.py" --python "$RUNNER_TEMP/src/.venv/bin/python" \
-            --tool "$TOOL" --output "$OUTPUT" "${more[@]}" || outcome=$?
+            --tool "$TOOL" --output "$OUTPUT" ${more[@]+"${more[@]}"} || outcome=$?
           cat "$OUTPUT/report.md" >> "$GITHUB_STEP_SUMMARY" || true
           exit "$outcome"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
-          name: browser-release-checks-${{ matrix.output }}-${{ matrix.tool }}
+          name: browser-release-checks-${{ matrix.output }}-${{ matrix.tool }}${{ inputs.system == 'macos' && '-macos' || '' }}
           path: ${{ matrix.output }}
           if-no-files-found: warn

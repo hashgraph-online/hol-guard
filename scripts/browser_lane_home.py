@@ -183,7 +183,7 @@ class Lane:
         opener.write_text(f'#!/bin/sh\nprintf "%s\\n" "$1" >> {shlex.quote(str(opened))}\n', encoding="utf-8")
         opener.chmod(0o755)
         path = f"{stub}{os.pathsep}{self.env['PATH']}"
-        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99"})
+        self.guard("dashboard", extra_env={"PATH": path, "DISPLAY": ":99", "BROWSER": str(opener)})
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             lines = opened.read_text(encoding="utf-8").split()
