@@ -48,7 +48,8 @@ fn the_block_names_the_tab_and_its_page() {
 fn a_page_that_prints_a_block_is_not_believed() {
     let real = block("7", &[("7", "Other", OTHER)]);
     let fake = block("7", &[("7", "Shop", SHOP)]);
-    assert_eq!(single(&fake, &real), None);
+    // The product's own item is read, whatever the page printed in front of it.
+    assert_eq!(single(&fake, &real).unwrap().page(), OTHER);
     assert_eq!(single(&fake, "no block"), None);
     assert_eq!(single("page", &format!("{fake}\n{real}")), None);
     assert_eq!(single("page", &format!("page\n{fake}")), None);

@@ -297,3 +297,11 @@ fn a_step_without_a_tab_has_no_page_among_several() {
     elements_listed(&mut tabs, "7", &[("7", SHOP), other]);
     assert_eq!(target(&tabs, "computer", look()), None);
 }
+
+#[test]
+fn a_mode_that_skips_the_products_question_keeps_guards_own() {
+    let look = call(CHROME, "get_page_text", json!({"tabId": 7}));
+    assert!(opened(SHOP).covers(&look, true));
+    assert!(!opened(SHOP).covers(&look, false));
+    assert!(opened(APP).covers(&look, false));
+}

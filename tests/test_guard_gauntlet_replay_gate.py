@@ -29,6 +29,7 @@ from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import UNSET_CLI, allow_ready_cli, setup_lookup_ran_late
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_launchers import host_tool_path
+from tests.benign_fp_gate_opened_page import open_first
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
@@ -164,11 +165,11 @@ def _replay_once(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -
     # retried case sets aside what the interrupted attempt queued: those rows say nothing about
     # the answer being judged.
 
-    def review() -> dict[str, object]:
+    def send(call: dict[str, object]) -> dict[str, object]:
         return review_with_unavailable_retry(
             case.case_id,
             lambda deadline: worker.review_http_payload(
-                payload=payload,
+                payload=call,
                 params={},
                 default_harness=case.harness,
                 home_dir=fixture.home,
@@ -178,6 +179,14 @@ def _replay_once(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -
             ),
             on_retry=approvals.mark_retry,
         )
+
+    if case.opened_page is not None:
+        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send)
+        # What the page's own opening asked is another row's subject.
+        approvals = RetryApprovals(worker.store)
+
+    def review() -> dict[str, object]:
+        return send(payload)
 
     result = review()
     if case.expect == "setup" and setup_lookup_ran_late(approvals.rows(), result):

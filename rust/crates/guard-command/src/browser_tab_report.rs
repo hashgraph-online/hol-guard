@@ -10,8 +10,8 @@
 //! ```
 //!
 //! A page writes the text in front of the block, and it chooses its own title. So the block counts
-//! only when it stands where no page text can stand, when the answer holds no second one, and when
-//! every line of it reads in full from its end. Anything else is no report, and Guard asks.
+//! only when it stands where no page text can stand, when no second one stands there, and when every
+//! line of it reads in full from its end. Anything else is no report, and Guard asks.
 
 use serde_json::Value;
 
@@ -53,9 +53,12 @@ impl TabReport {
             .collect();
         match place {
             Place::OwnItem => {
-                let mut marked = texts.iter().filter(|(_, text)| text.contains(MARKER));
-                let (at, text) = marked.next()?;
-                if *at == 0 || marked.next().is_some() {
+                // The first item is the page's own text. A block in it counts for nothing.
+                let mut marked = texts
+                    .iter()
+                    .filter(|(at, text)| *at > 0 && text.contains(MARKER));
+                let (_, text) = marked.next()?;
+                if marked.next().is_some() {
                     return None;
                 }
                 Self::block(text)

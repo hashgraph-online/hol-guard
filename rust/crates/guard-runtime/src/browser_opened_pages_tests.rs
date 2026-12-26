@@ -80,7 +80,8 @@ impl Desk {
         let verdict =
             evaluate_pre_tool_chain(&mut envelope, HARNESS, "PreToolUse", Some(&self.admitted))
                 .expect("verdict");
-        verdict.minimum_action == "allow"
+        // The shipped setting for ordinary browser tools is "warn": it runs and shows no card.
+        matches!(verdict.minimum_action.as_str(), "allow" | "warn")
     }
 
     fn answered(&self, tool: &str, input: &Value, answer: Value) {
@@ -250,6 +251,8 @@ fn the_agents_own_local_app_needs_no_answer() {
             ),
         ] {
             assert!(desk.quiet(tool, input.clone()), "{server} {input}");
+            // The product lists the tab after each step, so Guard knows the page again.
+            desk.answered(tool, &input, listed("done", &[("7", APP)]));
         }
         let away = json!({
             "action": "javascript_exec",

@@ -93,7 +93,7 @@ pub struct StepTarget {
 
 impl OpenedTabs {
     /// Whether every step of `call` is quiet on the pages Guard knows. `asks` says that the product
-    /// asks the person about a site the call opens.
+    /// asks the person about a site. In a mode that skips its question, Guard's own stays.
     pub fn covers(&self, call: &ProductCall, asks: bool) -> bool {
         let mut now = self.clone();
         let batch = call.steps.len() > 1;
@@ -102,9 +102,10 @@ impl OpenedTabs {
                 let tab = step.tab.as_deref();
                 let known = now.known(tab);
                 let quiet = match &step.kind {
-                    ProductStepKind::Look => {
-                        known.is_some_and(|tab| tab.sure || matches!(tab.site, Site::Local(_)))
-                    }
+                    ProductStepKind::Look => known.is_some_and(|tab| match tab.site {
+                        Site::Local(_) => true,
+                        Site::Remote(_) => tab.sure && asks,
+                    }),
                     ProductStepKind::Act(_) => {
                         known.is_some_and(|tab| tab.sure && matches!(tab.site, Site::Local(_)))
                     }
