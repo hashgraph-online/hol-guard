@@ -10,9 +10,10 @@ fn request(command: &str) -> CommandModelRequestV1 {
 }
 
 fn allowed(command: &str) -> bool {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .canonicalize()
-        .unwrap();
+    let root = crate::runtime_read_paths::canonicalize_text(std::path::Path::new(env!(
+        "CARGO_MANIFEST_DIR"
+    )))
+    .unwrap();
     let root = root.to_str().unwrap();
     evaluate_pre_tool_with_context(&request(command), Some(root), Some(root))
         .is_ok_and(|decision| decision.minimum_action == "allow")
@@ -137,7 +138,7 @@ fn package_tree_checkout() -> tempfile::TempDir {
 
 #[cfg(unix)]
 fn allowed_in(home: &std::path::Path, command: &str) -> bool {
-    let home = home.canonicalize().expect("home");
+    let home = crate::runtime_read_paths::canonicalize_text(home).expect("home");
     let workspace = home.join("session-workspace");
     std::fs::create_dir_all(&workspace).ok();
     evaluate_pre_tool_with_context(&request(command), home.to_str(), workspace.to_str())
@@ -148,9 +149,7 @@ fn allowed_in(home: &std::path::Path, command: &str) -> bool {
 #[test]
 fn resolving_a_package_manager_shim_needs_no_review() {
     let home = package_tree_checkout();
-    let root = home
-        .path()
-        .canonicalize()
+    let root = crate::runtime_read_paths::canonicalize_text(home.path())
         .expect("home")
         .join("other-project");
     let root = root.display();
@@ -168,9 +167,7 @@ fn resolving_a_package_manager_shim_needs_no_review() {
 #[test]
 fn another_hidden_directory_beside_the_package_tree_keeps_its_review() {
     let home = package_tree_checkout();
-    let root = home
-        .path()
-        .canonicalize()
+    let root = crate::runtime_read_paths::canonicalize_text(home.path())
         .expect("home")
         .join("other-project");
     let root = root.display();
@@ -209,6 +206,38 @@ fn a_hidden_component_outside_a_package_tree_is_not_admitted() {
     }
 }
 
+/// A folder link at the drive root that leads nowhere, removed when the test ends. A machine may
+/// keep nothing else there under a plain name, and this one is there without being readable.
+#[cfg(windows)]
+struct DanglingRootLink(std::path::PathBuf);
+
+#[cfg(windows)]
+impl DanglingRootLink {
+    fn new(drive_root: &std::path::Path) -> Self {
+        let name = format!("guard-root-sample-{}", std::process::id());
+        let target = std::env::temp_dir().join(&name);
+        std::fs::create_dir_all(&target).unwrap();
+        let link = Self(drive_root.join(&name));
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&link.0)
+            .arg(&target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        std::fs::remove_dir(&target).unwrap();
+        assert!(status.success(), "mklink /J {}", link.0.display());
+        link
+    }
+}
+
+#[cfg(windows)]
+impl Drop for DanglingRootLink {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir(&self.0);
+    }
+}
+
 /// On Windows a `/NAME` operand has no drive. Git for Windows reads `/c/...`
 /// as drive C and `/usr/...`, `/tmp/...` from its own install folder, so those
 /// keep their review; a missing name elsewhere resolves the same as on macOS.
@@ -234,29 +263,48 @@ fn a_root_relative_operand_on_windows_passes_only_where_nothing_is_there() {
     }
     // Something that is there, at the root of the working directory's drive,
     // under a name Git keeps no folder for, keeps its review.
-    let drive_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .canonicalize()
-        .unwrap()
-        .ancestors()
-        .last()
-        .unwrap()
-        .to_path_buf();
-    let present = std::fs::read_dir(&drive_root)
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let checkout = crate::runtime_read_paths::canonicalize_text(checkout).unwrap();
+    let drive_root = checkout.ancestors().last().unwrap();
+    let _link = DanglingRootLink::new(drive_root);
+    let mut kept = 0;
+    let named = std::fs::read_dir(drive_root)
         .unwrap()
         .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .find(|name| {
+        .filter(|name| {
             name.chars().count() > 1
                 && name
                     .chars()
                     .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
                 && !super::path_word_reads::MSYS_ROOT_ENTRIES
                     .contains(&name.to_ascii_lowercase().as_str())
-        })
-        .expect("the drive root holds a plainly named entry");
-    for command in [
-        format!("realpath -m /{present}"),
-        format!("readlink -m /{present}"),
-    ] {
-        assert!(!allowed(&command), "{command}");
+        });
+    for present in named {
+        let asked = [
+            format!("realpath -m /{present}"),
+            format!("readlink -m /{present}"),
+        ]
+        .map(|command| (!allowed(&command), command));
+        // A machine's own services make and remove folders here, so only an
+        // entry that outlasted the question says anything.
+        if std::fs::symlink_metadata(drive_root.join(&present)).is_err() {
+            continue;
+        }
+        // An ordinary file or folder a plain read of its full path may open
+        // needs no proof that it is missing.
+        let full = drive_root.join(&present);
+        if super::read_paths::bounded_read_target(
+            full.to_str().unwrap(),
+            checkout.to_str(),
+            checkout.to_str(),
+            true,
+        ) {
+            continue;
+        }
+        for (reviewed, command) in asked {
+            assert!(reviewed, "{command}");
+        }
+        kept += 1;
     }
+    assert!(kept > 0, "the drive root holds a plainly named entry");
 }

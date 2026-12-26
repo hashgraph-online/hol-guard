@@ -1,9 +1,10 @@
-//! What Claude Code's file-mutation results put in front of the model.
+//! What the file-mutation results of Claude Code and Qoder put in front of
+//! the model.
 //!
 //! PostToolUse output review catches content entering the model's context
-//! for the first time. Claude Code's `Edit` and `Write` report their result
-//! in `tool_response`, which also carries the whole pre-edit file as
-//! `originalFile`. Current Claude Code returns one confirmation line to the
+//! for the first time. Both hosts' `Edit` and `Write` report their result in
+//! `tool_response`, in the same shape, which also carries the whole pre-edit
+//! file as `originalFile`. Each host returns one confirmation line to the
 //! model for these tools, never that file, so scanning `originalFile` flags
 //! secret-shaped text the edit did not touch and the model never sees.
 //!
@@ -34,12 +35,15 @@ use super::{
     canonical_observed_output_sha256, collect_output_text, deadline, inline_local_content,
 };
 
+/// The hosts that report an edit in this shape and show the model one
+/// confirmation line for it.
+const FILE_MUTATION_HARNESSES: [&str; 2] = ["claude-code", "qoder"];
 const FILE_MUTATION_TOOLS: [&str; 2] = ["Edit", "Write"];
 /// The pre-edit file, which the host never shows the model.
 const UNSHOWN_KEYS: [&str; 2] = ["originalFile", "original_file"];
 const PATCH_KEYS: [&str; 2] = ["structuredPatch", "structured_patch"];
 
-/// The review of a Claude Code `Edit` or `Write` result, or `None` when the
+/// The review of a Claude Code or Qoder `Edit` or `Write` result, or `None` when the
 /// request is anything else or its edit text cannot be read in full.
 pub(crate) fn review_file_mutation(request: &NativeHookRequestV1) -> Option<HookReviewResponseV1> {
     let text = file_mutation_text(request)?;
@@ -72,10 +76,10 @@ pub(crate) fn review_file_mutation(request: &NativeHookRequestV1) -> Option<Hook
     Some(response)
 }
 
-/// The text a Claude Code `Edit` or `Write` result can show the model: every
+/// The text a Claude Code or Qoder `Edit` or `Write` result can show the model: every
 /// output key but `originalFile`, with the patch joined into one text.
 fn file_mutation_text(request: &NativeHookRequestV1) -> Option<String> {
-    if request.harness != "claude-code" {
+    if !FILE_MUTATION_HARNESSES.contains(&request.harness.as_str()) {
         return None;
     }
     let payload = request.payload.as_object()?;

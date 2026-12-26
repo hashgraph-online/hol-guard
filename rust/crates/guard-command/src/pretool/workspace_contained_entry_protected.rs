@@ -467,6 +467,8 @@ fn search_roots(arguments: &[String], rg: bool, cwd: &Path) -> Vec<PathBuf> {
             continue;
         };
         if !path.starts_with(cwd) {
+            // A lent folder was looked through and holds nothing private.
+            named |= crate::contained_box_view::lends(argument);
             continue;
         }
         if path.is_dir() {

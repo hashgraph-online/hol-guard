@@ -8,6 +8,7 @@ the native sink does after planning; that answer must still name the route.
 
 from __future__ import annotations
 
+import os
 import shlex
 from pathlib import Path
 from types import SimpleNamespace
@@ -272,3 +273,48 @@ def test_only_words_naming_a_path_in_the_run_folder_are_anchored(tmp_path: Path)
         str(tmp_path / "tsconfig.json"),
         f"--config={tmp_path / 'tsconfig.json'}",
     ]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="only POSIX hosts root a run at the project it enters")
+@pytest.mark.parametrize("entered", ["", "packages/app"])
+def test_a_read_only_run_entered_from_above_is_planned_in_the_project_it_enters(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, entered: str
+) -> None:
+    """A session open on a folder of projects is no workspace a planner accepts.
+
+    The run belongs to the one project the command enters, wherever in it the
+    `cd` ends, and stays the read-only one the receipt was given for.
+    """
+    above = tmp_path / "projects"
+    project = above / "app"
+    (project / ".git").mkdir(parents=True)
+    (above / "other" / ".git").mkdir(parents=True)
+    folder = project / entered
+    folder.mkdir(parents=True, exist_ok=True)
+    planned: list[tuple[Path, Path]] = []
+    executed: list[object] = []
+    plan = SimpleNamespace(
+        profile_version="node-tool-readonly-v1", command=("/usr/bin/node", "tsc", "--noEmit"), cwd=folder.resolve()
+    )
+
+    def prepare(command, *, workspace, cwd, home_dir):
+        planned.append((workspace, cwd))
+        return plan
+
+    monkeypatch.setattr(restricted_node_tool, "prepare_restricted_node_tool", prepare)
+    monkeypatch.setattr(
+        restricted_node_tool, "run_restricted_node_tool", lambda run, **kwargs: executed.append(run) or 0
+    )
+    monkeypatch.setattr(sink, "run_workspace_contained", lambda *args, **kwargs: pytest.fail("ran read-write"))
+    original: dict[str, object] = {
+        "hook_event_name": "PreToolUse",
+        "tool_name": "bash",
+        "tool_input": {"command": f"cd {folder} && npx tsc --noEmit"},
+        "cwd": str(above),
+    }
+    result = sink.run_authorized_contained_test(
+        original, workspace=above, timeout_seconds=20, authorize=lambda _: NODE_TOOL, home_dir=tmp_path
+    )
+    assert result == 0
+    assert planned == [(project.resolve(), folder.resolve())]
+    assert executed == [plan]

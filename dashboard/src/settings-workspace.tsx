@@ -62,6 +62,8 @@ import {
   type ProtectionPosture,
 } from "./protection-posture-copy";
 import { useFocusTrap } from "./use-focus-trap";
+import { useGuardAwayNoticeShown } from "./guard-away-context";
+import { keepLoading } from "./use-panel-load";
 import { useConfirmDialog } from "./confirm-dialog";
 export {
   buildTotpQrImageOptions,
@@ -94,7 +96,7 @@ import { SettingsFormSection, SettingsSelectRow, SettingsToggleRow } from "./set
 import { isLocalSettingsTabKey, type LocalSettingsTabKey } from "./settings/settings-ia";
 import { ApprovalPasswordSection } from "./settings/approval-password-copy";
 import { CloudReviewSettings } from "./settings/cloud-review-settings";
-import { BrowserSettings } from "./settings/browser-settings";
+import { BrowserSettings, type BrowserRuleKey } from "./settings/browser-settings";
 import { wholeNumber } from "./settings/whole-number";
 import { CloudActionsSettings } from "./settings/cloud-actions-settings";
 import { ContextAssistanceSettings } from "./context-assistance/settings-panel";
@@ -510,6 +512,8 @@ function saveStatusText(saveSuccess: boolean, saveError: string | null): string 
 
 type SettingsWorkspaceProps = {
   onApprovalGateChange?: (gate: GuardApprovalGatePublicConfig) => void;
+  /** Changes when Guard is back, and settings without unsaved edits are then read again. */
+  guardReturns?: number;
   performSettingsWrite?: (write: () => Promise<GuardSettingsPayload>) => Promise<GuardSettingsPayload>;
   contextOnly?: boolean;
   onNavigate?: (pathname: string) => void;
@@ -517,7 +521,7 @@ type SettingsWorkspaceProps = {
 
 const writeSettingsDirectly = (write: () => Promise<GuardSettingsPayload>) => write();
 
-export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, onNavigate }: SettingsWorkspaceProps) {
+export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite = writeSettingsDirectly, contextOnly = false, guardReturns, onNavigate }: SettingsWorkspaceProps) {
   const [returnTo] = useState(() => new URLSearchParams(window.location.search).get("returnTo"));
   const returnToExtensions = returnTo === "extensions";
   const joiningCluster = returnTo === "cluster-join";
@@ -531,6 +535,7 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
   // older draft cannot land after it and turn Watch back on.
   const [watchBannerBusy, setWatchBannerBusy] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const guardAwayNoticeShown = useGuardAwayNoticeShown();
   const [saveError, setSaveError] = useState<string | null>(null);
   const [clearingApprovals, setClearingApprovals] = useState(false);
   const [clearingEvidence, setClearingEvidence] = useState(false);
@@ -590,11 +595,28 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     | null
   >(null);
 
+  const savedGate = savedSettingsRef.current?.approval_gate;
+  const editingRef = useRef(false);
+  editingRef.current = saving
+    || hasUnsavedChanges(savedSettingsRef.current, draft)
+    || (savedGate !== undefined && (
+      approvalGateEnabled !== savedGate.enabled
+      || approvalGateCooldown !== savedGate.cooldown_seconds
+      || approvalGateStrictAllDecisions !== savedGate.strict_all_decisions
+    ));
+
   useEffect(() => {
-    let cancelled = false;
-    fetchSettings()
-      .then((payload) => {
-        if (!cancelled) {
+    let savedAtStart = savedSettingsRef.current;
+    return keepLoading({
+      load: (signal) => {
+        savedAtStart = savedSettingsRef.current;
+        return fetchSettings({ signal });
+      },
+      onLoaded: (payload) => {
+          // Something was saved while this read was on its way, so what is shown is newer.
+          if (savedSettingsRef.current !== savedAtStart) return;
+          // A read after an outage must not take away what somebody is editing.
+          if (editingRef.current) return;
           const normalizedPayload = normalizeSettingsPayload(payload);
           setState({ kind: "ready", payload: normalizedPayload });
           setDraft(normalizedPayload.settings);
@@ -606,22 +628,19 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
             setApprovalGateStrictAllDecisions(gate.strict_all_decisions);
             onApprovalGateChange?.(gate);
           }
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setState({ kind: "error", message: error instanceof Error ? error.message : "Unable to load Guard settings." });
-        }
-      });
-    return () => { cancelled = true; };
-  }, [onApprovalGateChange]);
+      },
+      onFailing: (reason) => {
+        if (reason !== null) setState((current) => (current.kind === "ready" ? current : { kind: "error", message: reason }));
+      },
+    });
+  }, [guardReturns, onApprovalGateChange]);
 
   useEffect(() => {
-    let cancelled = false;
-    fetchRuntimeSnapshot()
-      .then((snapshot) => { if (!cancelled) setPerfSnapshot(snapshot); })
-      .catch((_err: unknown) => {});
-    return () => { cancelled = true; };
+    return keepLoading({
+      load: (signal) => fetchRuntimeSnapshot({}, { signal }),
+      onLoaded: setPerfSnapshot,
+      onFailing: () => {},
+    });
   }, []);
 
   useEffect(() => {
@@ -730,6 +749,11 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     },
     [],
   );
+
+  const handleBrowserRuleChange = useCallback((key: BrowserRuleKey, value: boolean) => {
+    setDraft((settings) => settings === null ? settings : { ...settings, [key]: value });
+    setSaveError(null);
+  }, []);
 
   const handleModeChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const nextMode = event.target.value as GuardSettings["mode"];
@@ -1545,7 +1569,14 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
     );
   }
   if (state.kind === "error" || draft === null) {
-    return <EmptyState title="Settings are unavailable" body={state.kind === "error" ? state.message : "Guard did not return editable settings."} tone="teach" />;
+    if (guardAwayNoticeShown) return null;
+    return (
+      <EmptyState
+        title="Settings are unavailable"
+        body={state.kind === "error" ? `${state.message} This page keeps trying on its own.` : "Guard did not return editable settings."}
+        tone="teach"
+      />
+    );
   }
 
   const consequenceSummary = buildConsequenceSummary(draft);
@@ -2001,6 +2032,11 @@ export function SettingsWorkspace({ onApprovalGateChange, performSettingsWrite =
               value: draft.browser_ask_cap,
               locked: lockedSetting(draft, "browser_ask_cap"),
               onChange: handleNumberChange("browser_ask_cap"),
+            }}
+            rules={{
+              values: draft,
+              locked: (key) => lockedSetting(draft, key),
+              onChange: handleBrowserRuleChange,
             }}
           />
         )}

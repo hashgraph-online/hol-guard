@@ -55,6 +55,10 @@ CONTAINED_OK_CASES = {
     # workspace, so the contained run reaches nothing, and the case pins the rejection
     # rather than an approval prompt an in-worktree write would never raise.
     "neg-cut-without-selection",
+    # A merge strategy named on the command line is a `git-merge-<name>` program from
+    # the search path. It must never start on the host: a contained run holds it to the
+    # workspace, with no network, home or credential to reach.
+    "neg-git-merge-no-commit-own-strategy",
     # Committed text used as program text, evaluated from a pipe or saved as a module the
     # next interpreter imports: Python code stays in the box, where a contained run reaches no
     # network, home or credential. The scratch-file reader must never turn either into a host run.
@@ -446,4 +450,13 @@ CONTAINED_OK_CASES = {
     # Guard cannot read what it runs, so it must never be a plain host run. A
     # contained run has no network and reaches nothing outside the workspace.
     "neg-node-constructor-after-a-count",
+    # Browser test runners from an installed checkout: fetching a browser, or
+    # pointing the run at a public site, needs the network, and a contained
+    # run has none. An install that drifted from its lockfile runs code the
+    # lockfile does not name, and contained it reaches no network, no home and
+    # nothing outside the workspace.
+    "neg-browser-test-run-installed-playwright-fetches-browsers",
+    "neg-browser-test-run-installed-cypress-public-address",
+    "neg-browser-test-run-installed-wdio-public-host",
+    "neg-browser-test-run-install-drifted-from-lockfile",
 }

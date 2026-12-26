@@ -423,7 +423,10 @@ mod tests {
 
     #[test]
     fn frozen_serve_argv_uses_the_lifecycle_marker() {
-        let payload = r#"{"guard_home":"/guard","home_dir":"/home","port":4100}"#;
+        let guard = crate::test_paths::absolute("/guard");
+        let home = crate::test_paths::absolute("/home");
+        let payload =
+            serde_json::json!({"guard_home": guard, "home_dir": home, "port": 4100}).to_string();
         let parts = vec![
             "hol-guard".to_string(),
             "--_hol-guard-daemon-serve".to_string(),
@@ -431,8 +434,8 @@ mod tests {
         ];
         let (guard_home, home_dir, port) =
             frozen_daemon_serve_context(&parts).expect("frozen serve argv");
-        assert_eq!(guard_home, std::path::PathBuf::from("/guard"));
-        assert_eq!(home_dir, std::path::PathBuf::from("/home"));
+        assert_eq!(guard_home, std::path::PathBuf::from(guard));
+        assert_eq!(home_dir, std::path::PathBuf::from(home));
         assert_eq!(port, 4100);
         let legacy = vec![
             "hol-guard".to_string(),

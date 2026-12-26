@@ -80,6 +80,7 @@ def _run_guard_execute_contained_test_command(
     from ..hook_execution_environment import HOOK_EXECUTION_ENVIRONMENT_KEY
     from ..native_payload_facts import current_hook_execution_environment
     from ..native_resident_client import native_resident_client_failure_code, native_resident_client_first_failure
+    from ..runtime.contained_authority import CONTAINED_DIRECT_ANSWER_SECONDS
     from ..runtime.contained_test_hook import read_contained_test_request, run_authorized_contained_test
     from ..runtime.restricted_pytest import RestrictedPytestError
     from ..runtime.restricted_workspace_grant_lookup import grant_store
@@ -126,6 +127,7 @@ def _run_guard_execute_contained_test_command(
                 deadline=deadline,
                 trace=diagnosis,
                 lane_wait_seconds=_lane_wait_seconds(guard_home),
+                direct_answer_seconds=CONTAINED_DIRECT_ANSWER_SECONDS,
             )
         # Codes and a time only: what a failure record carries to say why the
         # resident did not answer.
@@ -151,7 +153,7 @@ def _run_guard_execute_contained_test_command(
         if superseded is not None:
             raise RestrictedPytestError(OUT_OF_SYNC_REASON, superseded.message())
         # The workspace sandbox asks this store for the grant it is widened by.
-        with grant_store(store):
+        with grant_store(store, harness=str(getattr(args, "harness", "omp"))):
             return run_authorized_contained_test(
                 payload,
                 workspace=workspace,

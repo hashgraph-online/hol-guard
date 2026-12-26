@@ -10,6 +10,9 @@
 use std::io;
 use std::path::Path;
 
+/// Whether this platform can swap files at all.
+pub(in super::super) const SWAPS: bool = cfg!(any(target_os = "macos", target_os = "linux"));
+
 /// Swap `left` and `right` atomically. `Ok(false)` when this platform or
 /// filesystem cannot swap; nothing was moved then.
 #[cfg(any(target_os = "macos", target_os = "linux"))]

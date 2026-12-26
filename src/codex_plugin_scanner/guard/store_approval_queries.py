@@ -84,6 +84,7 @@ class StoreApprovalQueriesMixin:
         limit: int | None = 50,
         cursor: str | None = None,
         search: str | None = None,
+        exclude_quiet_holds: bool = False,
     ) -> list[dict[str, object]]:
         items = self._native_approval_pages(
             "list_approval_requests",
@@ -93,6 +94,7 @@ class StoreApprovalQueriesMixin:
                 "limit": limit,
                 "cursor": _cursor_marker(cursor),
                 "search": search,
+                "exclude_quiet_holds": exclude_quiet_holds,
             },
         )["items"]
         return _with_approval_hints(items, self.guard_home)
@@ -222,6 +224,7 @@ class StoreApprovalQueriesMixin:
         resolved_at_from: str | None = None,
         resolved_at_before: str | None = None,
         exclude_watch_only: bool = False,
+        exclude_quiet_holds: bool = False,
     ) -> int:
         return int(
             self._native_approval_read(
@@ -233,12 +236,17 @@ class StoreApprovalQueriesMixin:
                     "resolved_at_from": resolved_at_from,
                     "resolved_at_before": resolved_at_before,
                     "exclude_watch_only": exclude_watch_only,
+                    "exclude_quiet_holds": exclude_quiet_holds,
                 },
             )
         )
 
-    def oldest_approval_request_created_at(self, *, status: str = "pending") -> str | None:
-        return self._native_approval_read("oldest_approval_request_created_at", {"status": status})
+    def oldest_approval_request_created_at(
+        self, *, status: str = "pending", exclude_quiet_holds: bool = False
+    ) -> str | None:
+        return self._native_approval_read(
+            "oldest_approval_request_created_at", {"status": status, "exclude_quiet_holds": exclude_quiet_holds}
+        )
 
     def clear_approval_requests(self, *, harness: str | None = None, status: str | None = None) -> int:
         """Delete the matching requests and their resume rows; returns how many requests went."""

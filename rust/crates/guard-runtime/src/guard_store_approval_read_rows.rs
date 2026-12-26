@@ -131,36 +131,13 @@ pub(crate) fn draft(
     );
     put("decision_v2_json", projection["decision_v2_json"].clone());
     let browser_intent = json_object(row, "browser_intent_json")?;
-    // The card lists the provider answers cached for its site when the queue is read, so a late
-    // answer shows on the next poll of an open card.
-    let now_ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        });
-    let cached = |origin: &str| provider_rows(store, served_providers(), origin, now_ms);
-    let request_id = raw(row, "request_id");
-    let first_secret = |kind: BrowserSecretKindV1, origin: &str| {
-        first_secret_on_site(store, request_id.as_str().unwrap_or_default(), kind, origin)
-    };
-    if let Some(harness) = raw(row, "harness").as_str() {
-        let envelope = &projection["action_envelope_json"];
-        if let Some(mut card) =
-            approval_browser_card(envelope, harness, &browser_intent, &cached, &first_secret)
-        {
-            if let Some(key) = approval_browser_burst_key(envelope, harness, &card, &browser_intent)
-            {
-                put("browser_burst_key", Value::String(key));
-            }
-            if let Some(line) = crate::browser_user_request::line_of(store, &browser_intent) {
-                card[crate::browser_user_request::CARD_FIELD] =
-                    Value::String(format!("You asked: {line}"));
-            }
-            put("browser_card", card);
-        } else if let Some((tool, key)) = approval_unknown_tool_burst(envelope, harness) {
-            put("unknown_tool_name", Value::String(tool));
-            put("browser_burst_key", Value::String(key));
-        }
+    for (name, value) in browser_fields(
+        row,
+        store,
+        &projection["action_envelope_json"],
+        &browser_intent,
+    ) {
+        put(name, value);
     }
     put(
         "watch_only_observation",
@@ -180,6 +157,49 @@ pub(crate) fn draft(
     }
     let contract_error = projection["contract_error"].as_str().map(str::to_owned);
     Ok((payload, contract_error))
+}
+
+/// What a queue row shows of a browser call: its card, and the key that groups it with the rest of
+/// its burst. A full row and a list row carry the same fields, so the queue, its groups and
+/// `hol-guard browser asks` agree with the opened card.
+pub(crate) fn browser_fields(
+    row: &Row,
+    store: &rusqlite::Connection,
+    envelope: &Value,
+    browser_intent: &Value,
+) -> Vec<(&'static str, Value)> {
+    let mut fields = Vec::new();
+    // The card lists the provider answers cached for its site when the queue is read, so a late
+    // answer shows on the next poll of an open card.
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+        });
+    let cached = |origin: &str| provider_rows(store, served_providers(), origin, now_ms);
+    let request_id = raw(row, "request_id");
+    let first_secret = |kind: BrowserSecretKindV1, origin: &str| {
+        first_secret_on_site(store, request_id.as_str().unwrap_or_default(), kind, origin)
+    };
+    if let Some(harness) = raw(row, "harness").as_str() {
+        if let Some(mut card) =
+            approval_browser_card(envelope, harness, browser_intent, &cached, &first_secret)
+        {
+            if let Some(key) = approval_browser_burst_key(envelope, harness, &card, browser_intent)
+            {
+                fields.push(("browser_burst_key", Value::String(key)));
+            }
+            if let Some(line) = crate::browser_user_request::line_of(store, browser_intent) {
+                card[crate::browser_user_request::CARD_FIELD] =
+                    Value::String(format!("You asked: {line}"));
+            }
+            fields.push(("browser_card", card));
+        } else if let Some((tool, key)) = approval_unknown_tool_burst(envelope, harness) {
+            fields.push(("unknown_tool_name", Value::String(tool)));
+            fields.push(("browser_burst_key", Value::String(key)));
+        }
+    }
+    fields
 }
 
 /// A decoded cell the reply carries; a lone surrogate cannot cross it.
@@ -210,7 +230,7 @@ pub(crate) fn json_object(row: &Row, name: &str) -> StoreResult<Value> {
 }
 
 /// `_json_object_list`.
-fn json_object_list(row: &Row, name: &str) -> StoreResult<Vec<Value>> {
+pub(crate) fn json_object_list(row: &Row, name: &str) -> StoreResult<Vec<Value>> {
     let Some((PyVal::List(items), surrogate)) = parse_cell(row, name)? else {
         return Ok(Vec::new());
     };

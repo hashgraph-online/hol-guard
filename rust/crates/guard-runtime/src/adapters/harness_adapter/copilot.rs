@@ -27,7 +27,9 @@ use crate::pyjson::PyVal;
 
 pub(super) const HARNESS: &str = "copilot";
 pub(super) const HOOK_FILE: &str = "hol-guard-copilot.json";
-const HOOK_TIMEOUT_SECONDS: u64 = 25;
+pub(super) const HOOK_TIMEOUT_SECONDS: u64 = 25;
+/// Copilot's own limit for Guard's hook.
+pub(super) const HOOK_HOST_TIMEOUT_SECONDS: u64 = 30;
 pub(super) const MCP_KEYS: [&str; 2] = ["mcpServers", "servers"];
 
 /// Each file an install read, with the bytes it held when it existed.
@@ -500,7 +502,10 @@ pub(super) fn hook_entry(ctx: &Ctx, plan: &HookPlan, env: &PyVal) -> PyVal {
         .set("bash", files::text(plan.bash.clone()))
         .set("powershell", files::text(plan.powershell.clone()))
         .set("cwd", files::path_value(&ctx.guard_home))
-        .set("timeoutSec", PyVal::Int("30".into()));
+        .set(
+            "timeoutSec",
+            PyVal::Int(HOOK_HOST_TIMEOUT_SECONDS.to_string()),
+        );
     if env.truthy() {
         doc.set("env", env.clone());
     }

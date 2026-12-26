@@ -386,7 +386,7 @@ def serve_library_calls(guard_home: Path) -> int:
     # The extension-control service and the catalog tick run in this process;
     # their background failures reach daemon.log only through these sinks.
     writer = BackgroundLogWriter(guard_home)
-    install_sink(writer.error, notice=writer.notice)
+    install_sink(writer.error, notice=writer.notice, finish=writer.close)
     try:
         return serve_lines(guard_home, lambda: source.readline(_EVIDENCE_REQUEST_LIMIT_BYTES + 1), _write)
     finally:

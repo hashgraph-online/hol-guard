@@ -61,8 +61,20 @@ def _quiet_calls() -> dict[str, list[tuple[str, str, str]]]:
 
 
 def _allow_rows() -> set[tuple[str, str, str]]:
-    cases: list[McpCase] = mcp_cases(json.loads(_GATE.read_text(encoding="utf-8")))
-    return {(case.server, case.tool, case.state) for case in cases if case.expect == "allow"}
+    gate = json.loads(_GATE.read_text(encoding="utf-8"))
+    cases: list[McpCase] = mcp_cases(gate)
+    relayed = {(case.server, case.tool, case.state) for case in cases if case.expect == "allow"}
+    return relayed | _opened_page_rows(gate)
+
+
+def _opened_page_rows(gate: dict[str, object]) -> set[tuple[str, str, str]]:
+    """Rows that start on a page the agent opened in a built-in browser: hook calls, not relayed ones."""
+    rows = set()
+    for entry in gate["cases"]:
+        if entry.get("browser_session") and entry["expect"] == "allow":
+            _, server, name = entry["tool"].split("__", 2)
+            rows.add((server.lower(), name, entry["browser_session"]["state"]))
+    return rows
 
 
 def _unpaired() -> dict[str, list[tuple[str, str, str]]]:
@@ -82,7 +94,7 @@ def test_the_catalog_has_quiet_browser_cases() -> None:
 def test_every_quiet_browser_call_has_an_allow_row_in_the_gate() -> None:
     awaiting = set(AWAITING_STATE) | set(AWAITING_PAGE_ORIGIN)
     missing = {case_id: calls for case_id, calls in _unpaired().items() if case_id not in awaiting}
-    assert not missing, f"add allow rows (server, tool, state) to the gate's mcp_cases: {missing}"
+    assert not missing, f"add allow rows (server, tool, state) to the gate: {missing}"
 
 
 def test_a_case_awaits_only_an_unwired_preset_it_actually_uses() -> None:

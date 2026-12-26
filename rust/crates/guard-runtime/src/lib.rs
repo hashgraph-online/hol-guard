@@ -124,6 +124,7 @@ mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
 mod browser_debug_ports;
+mod browser_delegated_task;
 mod browser_doctor;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
@@ -146,9 +147,17 @@ mod browser_grant_eligibility;
 mod browser_grant_scope;
 mod browser_grant_shape;
 mod browser_hold_text;
+mod browser_holds_routes;
+mod browser_leak;
+mod browser_leak_key;
 mod browser_live;
 mod browser_live_routes;
+mod browser_memory_routes;
 mod browser_open;
+#[cfg(test)]
+mod browser_opened_pages_tests;
+#[cfg(test)]
+mod browser_outbound_tests;
 mod browser_own_gate;
 mod browser_page_scope;
 mod browser_prompt_counts;
@@ -161,9 +170,11 @@ mod browser_relay_cover;
 mod browser_relay_decider;
 mod browser_relay_download;
 mod browser_report_prompt_command;
+mod browser_route_status;
 mod browser_routes;
 mod browser_secrets;
 mod browser_secrets_cli;
+mod browser_session_end;
 mod browser_session_schema;
 pub mod browser_session_store;
 mod browser_site_block_routes;
@@ -171,10 +182,14 @@ mod browser_site_deny;
 mod browser_site_grant;
 mod browser_sites_routes;
 mod browser_state_cli;
+mod browser_team_hook;
+mod browser_team_policy;
 mod browser_unlisted_tools;
 mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
+#[cfg(test)]
+mod browser_work_mix_tests;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
@@ -390,6 +405,7 @@ mod consumer_mode_contract;
 mod consumer_outcome;
 mod consumer_result;
 mod consumer_url;
+mod contained_box_facts;
 mod contained_denial_collector;
 #[cfg(target_os = "macos")]
 mod contained_denial_collector_relay;
@@ -518,6 +534,7 @@ mod custom_extension_suggestion;
 mod daemon_cli_reply;
 mod daemon_client;
 mod daemon_edge;
+mod daemon_edge_request_offers;
 mod daemon_handler_digits;
 mod daemon_handler_fields;
 mod daemon_handler_headless;
@@ -1101,6 +1118,7 @@ mod hook_evidence_writer_op;
 mod hook_launch_approval;
 mod hook_launch_cli;
 mod hook_launch_groups;
+mod hook_launch_sessions;
 mod hook_package_review_settlement;
 mod hook_path_rules;
 mod hook_payload_facts_op;
@@ -1212,6 +1230,7 @@ mod mcp_relay_box_failure;
 mod mcp_relay_browser_managed;
 mod mcp_relay_browser_page;
 mod mcp_relay_browser_probe_report;
+mod mcp_relay_browser_tab;
 mod mcp_relay_catalog;
 mod mcp_relay_claims;
 mod mcp_relay_core;
@@ -1365,6 +1384,7 @@ mod pi_hook_bridge;
 #[cfg(all(test, unix))]
 mod pi_vectors_tests;
 mod relay_approved_call;
+mod relay_row_browser_call;
 mod relay_session_handoff;
 mod scanner_action_report;
 mod scanner_artifact_graph;
@@ -1435,6 +1455,7 @@ mod protect_guidance;
 mod protect_request_op;
 mod protection_health_report_op;
 mod provider_integration_allowed;
+pub mod provider_integration_compared;
 pub mod provider_integration_decide;
 mod provider_integration_decide_bench;
 pub mod provider_integration_fixture;
@@ -1594,6 +1615,8 @@ mod supply_chain_eval_transport;
 mod surface_server_handshake;
 mod system_proxies;
 mod temporary_mcp_grant;
+#[cfg(test)]
+mod test_paths;
 mod tool_action_identity_op;
 mod totp;
 mod transition_files;
@@ -1613,6 +1636,10 @@ mod verified_read_execute;
 mod verified_read_execute_op;
 #[cfg(unix)]
 mod verified_read_lines;
+#[cfg(windows)]
+mod windows_box;
+#[cfg(all(test, windows))]
+mod windows_box_activation_tests;
 #[cfg(windows)]
 mod windows_node_build;
 #[cfg(windows)]
@@ -1804,6 +1831,10 @@ pub fn launch() {
     #[cfg(windows)]
     if windows_readonly::is_command(&arguments) {
         std::process::exit(windows_readonly::main(&arguments));
+    }
+    #[cfg(windows)]
+    if windows_box::is_command(&arguments) {
+        std::process::exit(windows_box::main(&arguments));
     }
     if guard_command::source_cli::is_command(&arguments) {
         std::process::exit(guard_command::source_cli::main(arguments));

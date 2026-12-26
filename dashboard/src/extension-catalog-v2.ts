@@ -10,6 +10,7 @@
  * never protection authority: effective state always comes from
  * /v1/extension-controls/effective.
  */
+import { PAGE_READ_LIMIT_MS } from "./page-read";
 import { fetchExtensionCatalogV2Api, guardApiCacheScope } from "./guard-api";
 import {
   ExtensionControlApiError,
@@ -269,8 +270,8 @@ function requireSnapshot(observed: string, expected: string): void {
   if (observed !== expected) throw protocolError("Guard catalog changed. Reload to continue.", CATALOG_SNAPSHOT_EXPIRED);
 }
 
-async function v2Detail(extensionId: string, snapshotId: string): Promise<ExtensionCatalogItem> {
-  const detail = (await readSized(extensionRoute(extensionId), "")).payload;
+async function v2Detail(extensionId: string, snapshotId: string, signal: AbortSignal): Promise<ExtensionCatalogItem> {
+  const detail = (await readSized(extensionRoute(extensionId), "", signal)).payload;
   const { extension, collections } = detail;
   if (typeof detail.snapshot_id !== "string" || !isRecord(extension) || !isRecord(collections) || !isRecord(extension.catalog_defaults)) {
     throw protocolError("Guard returned an invalid catalog detail");
@@ -278,9 +279,9 @@ async function v2Detail(extensionId: string, snapshotId: string): Promise<Extens
   requireSnapshot(detail.snapshot_id, snapshotId);
   const { catalog_defaults: defaults, content_revision: _revision, ...fields } = extension;
   const reads = await Promise.all([
-    traverse(extensionRoute(extensionId, "permissions"), "permission_id"),
-    traverse(extensionRoute(extensionId, "rules"), "rule_id"),
-    "mcp_tools" in collections ? traverse(extensionRoute(extensionId, "mcp-tools"), "name") : null,
+    traverse(extensionRoute(extensionId, "permissions"), "permission_id", undefined, signal),
+    traverse(extensionRoute(extensionId, "rules"), "rule_id", undefined, signal),
+    "mcp_tools" in collections ? traverse(extensionRoute(extensionId, "mcp-tools"), "name", undefined, signal) : null,
   ]);
   for (const read of reads) if (read) requireSnapshot(read.snapshot_id, snapshotId);
   const [permissions, rules, tools] = reads;
@@ -313,10 +314,20 @@ async function loadV2(): Promise<CatalogReadModel> {
       const key = `${extensionId}|${summary.content_revision ?? ""}`;
       let pending = details.get(key);
       if (!pending) {
-        pending = v2Detail(extensionId, index.snapshot_id);
-        details.set(key, pending);
-        // A failed read must not stay cached; the next open retries it.
-        pending.catch(() => details.delete(key));
+        const request = new AbortController();
+        const read = v2Detail(extensionId, index.snapshot_id, request.signal);
+        pending = read;
+        details.set(key, read);
+        const forget = () => { if (details.get(key) === read) details.delete(key); };
+        // A failed or hung read must not stay cached; the next open retries it.
+        const hung = setTimeout(() => {
+          forget();
+          request.abort();
+        }, PAGE_READ_LIMIT_MS);
+        read.then(() => clearTimeout(hung), () => {
+          clearTimeout(hung);
+          forget();
+        });
       }
       return pending;
     },

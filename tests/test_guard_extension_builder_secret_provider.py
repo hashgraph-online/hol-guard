@@ -11,6 +11,7 @@ import pytest
 
 from codex_plugin_scanner import cli
 from codex_plugin_scanner.guard.cli import extension_builder_secret_provider
+from codex_plugin_scanner.guard.redaction import redact_local_path
 
 
 def run(arguments: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, dict[str, object]]:
@@ -88,7 +89,7 @@ def test_secret_provider_generate_writes_a_complete_contribution_root(
         artifact_dir / "docs" / "guard" / "secret-providers" / "provider.example.md",
         artifact_dir / "tests" / "test_secret_provider_example_conformance.py",
     }
-    assert set(Path(path) for path in result["artifacts"]) == expected
+    assert set(result["artifacts"]) == {redact_local_path(str(path)) for path in expected}
     assert expected.issubset({path for path in artifact_dir.rglob("*") if path.is_file()})
     manifest = json.loads((artifact_dir / "contributions/secret-providers/provider.example.json").read_text())
     trust = json.loads((artifact_dir / "contracts/secret-providers/provider.example.trust.v1.json").read_text())

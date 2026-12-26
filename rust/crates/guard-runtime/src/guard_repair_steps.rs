@@ -321,31 +321,124 @@ pub(super) fn package_shims_step(object: &Map<String, Value>, dry_run: bool) -> 
     if managers.is_empty() {
         return plain(NAME, "ok", "No package-manager shims installed.");
     }
-    if dry_run {
-        let planned = shims_needing_repair(&managers, object.get("manager_states"));
-        if planned.is_empty() {
-            return plain(NAME, "ok", "Package-manager shims are intact and on PATH.");
-        }
-        return plain(
-            NAME,
-            "planned",
-            &format!("Would regenerate shims for: {}.", planned.join(", ")),
-        );
+    let states = object.get("manager_states");
+    let profile_configured = flag(object, "shell_profile_configured");
+    // A repair says what it wrote. Only a dry run has to work that out from the
+    // states, and it plans every manager it has no state for.
+    let (regenerated, profile) = if dry_run {
+        let damaged = shims_where(&managers, |manager| {
+            shim_state(states, manager).is_none_or(|state| {
+                matches!(
+                    text(state.get("integrity")),
+                    "missing" | "stale" | "tampered"
+                )
+            })
+        });
+        // A repair never edits a profile on Windows or for a temporary Guard home,
+        // so a dry run must not promise to.
+        let unset = object.contains_key("shell_profile_configured") && !profile_configured;
+        let editable = !cfg!(windows) && !flag(object, "shim_dir_transient");
+        (damaged, unset && editable)
+    } else {
+        (
+            strings(object.get("repaired")),
+            flag(object, "profile_changed"),
+        )
+    };
+    let mut lines: Vec<String> = Vec::new();
+    if !regenerated.is_empty() {
+        let verb = if dry_run {
+            "Would regenerate"
+        } else {
+            "Regenerated"
+        };
+        lines.push(format!("{verb} shims for: {}.", regenerated.join(", ")));
     }
-    let list = managers.join(", ");
+    if profile {
+        let verb = if dry_run { "Would put" } else { "Put" };
+        lines.push(format!(
+            "{verb} Guard's package-manager shims on PATH for new terminals."
+        ));
+    }
+    let writes = !lines.is_empty();
+    lines.extend(shims_left_alone(&managers, states, !(dry_run && profile)));
+    let status = match (writes, dry_run, lines.is_empty()) {
+        (true, true, _) => "planned",
+        (true, false, _) => "changed",
+        (false, _, false) => "skipped",
+        (false, _, true) => "ok",
+    };
+    if lines.is_empty() {
+        lines.push(if profile_configured {
+            "Package-manager shims are intact and on PATH for new terminals.".to_owned()
+        } else {
+            "Package-manager shims are intact and on PATH.".to_owned()
+        });
+    }
+    let summary = lines.join(" ");
+    if dry_run {
+        return plain(NAME, status, &summary);
+    }
+    let restart = flag(object, "restart_shell_required");
     step(
         NAME,
-        "changed",
-        &format!("Regenerated shims for: {list}."),
-        with(&[(
-            "restart_shell_required",
-            object
-                .get("restart_shell_required")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-                .into(),
-        )]),
+        status,
+        &summary,
+        with(&[("restart_shell_required", restart.into())]),
     )
+}
+
+/// What a repair cannot settle, in the words a person can act on. It never
+/// rewrites a shim it cannot verify, and it cannot change the PATH of a terminal
+/// that is already open.
+fn shims_left_alone(managers: &[String], states: Option<&Value>, check_path: bool) -> Vec<String> {
+    let mut notes = Vec::new();
+    let unverified = shims_where(managers, |manager| {
+        shim_state(states, manager).is_some_and(|state| text(state.get("integrity")) == "unknown")
+    });
+    if !unverified.is_empty() {
+        notes.push(format!(
+            "Guard cannot verify the shims for: {}. To replace them, run: hol-guard \
+             package-shims install --manager <name>.",
+            unverified.join(", ")
+        ));
+    }
+    let bypassed = shims_where(managers, |manager| {
+        // The states predate the repair, so only a shim that was intact then was
+        // measured in the place it has now.
+        check_path
+            && shim_state(states, manager).is_some_and(|state| {
+                text(state.get("integrity")) == "ok" && !flag(state, "path_active")
+            })
+    });
+    if !bypassed.is_empty() {
+        notes.push(format!(
+            "This terminal finds another copy first for: {}. Guard does not check those here. Open \
+             a new terminal. If it says the same, put Guard's shim folder first on your PATH.",
+            bypassed.join(", ")
+        ));
+    }
+    notes
+}
+
+fn shims_where(managers: &[String], wanted: impl Fn(&str) -> bool) -> Vec<String> {
+    managers
+        .iter()
+        .filter(|manager| wanted(manager))
+        .cloned()
+        .collect()
+}
+
+fn flag(object: &Map<String, Value>, key: &str) -> bool {
+    object.get(key).and_then(Value::as_bool).unwrap_or(false)
+}
+
+fn shim_state<'a>(states: Option<&'a Value>, manager: &str) -> Option<&'a Map<String, Value>> {
+    states?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|state| state.get("manager").and_then(Value::as_str) == Some(manager))
 }
 
 pub(super) fn command_queue_step(object: &Map<String, Value>, dry_run: bool) -> Value {
@@ -361,26 +454,4 @@ pub(super) fn command_queue_step(object: &Map<String, Value>, dry_run: bool) -> 
             &format!("Cleared {cleared} stuck queue item(s)."),
         ),
     }
-}
-
-/// The installed managers a repair would change: any shim the resident does
-/// not report as both intact and on PATH. A real repair rewrites the shim and
-/// restores the shell-profile PATH entry, so either gap needs it. Without the
-/// per-manager states every installed manager is planned, as before.
-fn shims_needing_repair(managers: &[String], states: Option<&Value>) -> Vec<String> {
-    let Some(states) = states.and_then(Value::as_array) else {
-        return managers.to_vec();
-    };
-    let healthy = |manager: &str| {
-        states.iter().any(|state| {
-            state.get("manager").and_then(Value::as_str) == Some(manager)
-                && state.get("integrity").and_then(Value::as_str) == Some("ok")
-                && state.get("path_active").and_then(Value::as_bool) == Some(true)
-        })
-    };
-    managers
-        .iter()
-        .filter(|manager| !healthy(manager))
-        .cloned()
-        .collect()
 }

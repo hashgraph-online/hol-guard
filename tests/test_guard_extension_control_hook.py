@@ -3,7 +3,6 @@ from __future__ import annotations
 import argparse
 import io
 import json
-import sqlite3
 import time
 from pathlib import Path
 
@@ -27,12 +26,11 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     ExtensionControlLayer,
 )
 from codex_plugin_scanner.guard.store import GuardStore
+from tests.native_receipt_support import native_receipts
 
 
 def _native_receipt_decisions(guard_home: Path) -> list[str]:
-    with sqlite3.connect(guard_home / "guard.db") as connection:
-        rows = connection.execute("select decision from native_hook_decision_receipts").fetchall()
-    return [str(row[0]) for row in rows]
+    return [decision for _harness, decision in native_receipts(guard_home)]
 
 
 @pytest.mark.parametrize(

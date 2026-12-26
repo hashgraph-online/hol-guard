@@ -29,8 +29,9 @@ pub const MCP_TOOL_POLICY_DECIDE_FEATURE: &str = "mcp-tool-policy-decide-v1";
 /// bound above that would be unreachable: a request between the two would be
 /// refused as a malformed frame instead of being told its own size is why.
 pub const MCP_TOOL_POLICY_DECIDE_MAX_BYTES: usize = 6 * 1024 * 1024 - 64 * 1024;
-/// Most effect observations one request may carry.
-pub const MCP_TOOL_POLICY_DECIDE_MAX_OBSERVATIONS: usize = 96;
+/// Most effect observations one request may carry. A full browser batch asks for the site denials
+/// of every site it opens, which is up to 160 lookups.
+pub const MCP_TOOL_POLICY_DECIDE_MAX_OBSERVATIONS: usize = 192;
 
 /// Non-authoritative inputs for the this-device grant and catalog-contribution
 /// decision. When present, the resident reads the store and decides in-process

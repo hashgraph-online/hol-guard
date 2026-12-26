@@ -125,6 +125,11 @@ pub(crate) struct ResidentRelayAuthority {
     warming: bool,
     /// The relayed catalog's report, until the resident records it.
     report: Option<report::CatalogReport>,
+    /// The last browser answer, on its way to the resident.
+    feed: Option<leak::Feed>,
+    /// Answers the resident has not confirmed yet, oldest first.
+    unfed: std::collections::VecDeque<Vec<u8>>,
+    clean: clean::CleanSession,
     /// `_inline_prompt_available`: the client declared the `elicitation`
     /// capability in its `initialize`, so a route may ask for the prompt.
     inline_available: bool,
@@ -193,6 +198,9 @@ impl ResidentRelayAuthority {
             kick: None,
             warming: false,
             report: None,
+            feed: None,
+            unfed: Default::default(),
+            clean: clean::CleanSession::of_launch(&args.args, &launch.launch_env),
             inline_available: false,
             inline_answer: None,
             page: Default::default(),
@@ -422,12 +430,18 @@ fn send(resident: &Resident, payload: &[u8], deadline: Instant) -> Result<Vec<u8
 
 #[path = "mcp_relay_resident_authority.rs"]
 mod authority;
+#[path = "mcp_relay_resident_clean.rs"]
+mod clean;
 #[path = "mcp_relay_resident_defer.rs"]
 pub(crate) mod defer;
 #[path = "mcp_relay_resident_lane.rs"]
 mod lane;
+#[path = "mcp_relay_resident_leak.rs"]
+mod leak;
 #[path = "mcp_relay_python_wire.rs"]
 mod python_wire;
+#[path = "mcp_relay_resident_reclaim.rs"]
+mod reclaim;
 #[path = "mcp_relay_resident_report.rs"]
 mod report;
 #[path = "mcp_relay_resident_request.rs"]

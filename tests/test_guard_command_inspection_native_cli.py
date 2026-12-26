@@ -1,5 +1,6 @@
 """Inspection uses the running daemon and never initializes local authority."""
 
+import shlex
 from argparse import Namespace
 from pathlib import Path
 
@@ -300,14 +301,16 @@ def test_recovery_commands_name_the_guard_home(monkeypatch):
     payload, _calls, _clock = _inspect([cold], monkeypatch=monkeypatch)
     commands = payload["readiness"]["recovery_commands"]
     assert commands
-    assert all("--guard-home /guard-home" in command for command in commands)
+    guard_home = shlex.quote(str(Path("/guard-home")))
+    assert all(f"--guard-home {guard_home}" in command for command in commands)
 
 
 def test_recovery_commands_quote_a_guard_home_with_spaces():
     from codex_plugin_scanner.guard.runtime.command_inspection import recovery_commands
 
-    commands = recovery_commands(Path("/tmp/guard home"))
-    assert all(command.endswith("--guard-home '/tmp/guard home'") for command in commands)
+    guard_home = Path("/tmp/guard home")
+    commands = recovery_commands(guard_home)
+    assert all(command.endswith(f"--guard-home '{guard_home}'") for command in commands)
     assert all("--guard-home" not in command for command in recovery_commands())
 
 

@@ -34,7 +34,7 @@ runs:
         # build.rs reads contributions/ and contracts/extensions/trust, and
         # guard-policy-snapshot include_str!s spec/. A test asserts this list
         # stays complete. Build outputs under rust/target are left out.
-        python -m scripts.ci.source_ids `
+        python -m scripts.ci.source_ids --snapshot "$env:RUNNER_TEMP/native-runtime-source.json" `
           'rust/**' `
           'integrations/cigar/**' `
           'contributions/**' `
@@ -47,7 +47,8 @@ runs:
           '.github/actions/ci-job-windows-native-runtime/action.yml' `
           'scripts/ci/native_cache_environment.py' `
           'scripts/refresh_extension_artifacts.py' `
-          'scripts/ci/source_ids.py' >> $env:GITHUB_OUTPUT
+          'scripts/ci/source_ids.py' `
+          'scripts/ci/source_workers.py' >> $env:GITHUB_OUTPUT
         if ($LASTEXITCODE -ne 0) {
           throw "Windows source fingerprint failed"
         }
@@ -58,8 +59,18 @@ runs:
       if: env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       with:
         normalize-toolchains: 'true'
+    - name: Verify native source identity before cache restore
+      shell: pwsh
+      env:
+        SOURCE_DIGEST: ${{ steps.runtime-platform.outputs.sources }}
+      run: |
+        python -m scripts.ci.source_ids --verify-snapshot "$env:RUNNER_TEMP/native-runtime-source.json" --expected-digest $env:SOURCE_DIGEST
+        if ($LASTEXITCODE -ne 0) {
+          throw "Windows native source identity changed or is unavailable"
+        }
     - name: Restore the cached Windows native runtime
       id: runtime-cache
+      if: steps.runtime-platform.outputs.sources-reusable == 'true'
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: rust/target/release/hol-guard-runtime.exe
@@ -70,6 +81,8 @@ runs:
       with:
         package-version: ${{ steps.runtime-platform.outputs.package-version }}
         build-sha: ${{ github.sha }}
+        source-snapshot: ${{ runner.temp }}/native-runtime-source.json
+        source-digest: ${{ steps.runtime-platform.outputs.sources }}
     # A failed pinned-tool installation is not a cache I/O failure. Stop the
     # job rather than run a partial or unverified tool (including its post step).
     # Direct compilation fallback is only for readiness after a successful install.
@@ -102,6 +115,16 @@ runs:
           echo "::warning::Compiler cache unavailable; compiling directly."
           echo "RUSTC_WRAPPER=" >> "$GITHUB_ENV"
         fi
+    - name: Verify native source identity before optimized build
+      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
+      shell: pwsh
+      env:
+        SOURCE_DIGEST: ${{ steps.runtime-platform.outputs.sources }}
+      run: |
+        python -m scripts.ci.source_ids --verify-snapshot "$env:RUNNER_TEMP/native-runtime-source.json" --expected-digest $env:SOURCE_DIGEST
+        if ($LASTEXITCODE -ne 0) {
+          throw "Windows native source identity changed or is unavailable"
+        }
     - name: Build the Windows native runtime
       if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true'
       env:
@@ -112,8 +135,17 @@ runs:
         $ErrorActionPreference = 'Stop'
         $PSNativeCommandUseErrorActionPreference = $true
         cargo build --manifest-path rust/Cargo.toml --locked --release -p hol-guard-runtime --bin hol-guard-runtime --timings
+    - name: Verify native source identity before cache save and artifact upload
+      shell: pwsh
+      env:
+        SOURCE_DIGEST: ${{ steps.runtime-platform.outputs.sources }}
+      run: |
+        python -m scripts.ci.source_ids --verify-snapshot "$env:RUNNER_TEMP/native-runtime-source.json" --expected-digest $env:SOURCE_DIGEST
+        if ($LASTEXITCODE -ne 0) {
+          throw "Windows native source identity changed or is unavailable"
+        }
     - name: Save the Windows native runtime cache
-      if: steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+      if: steps.runtime-platform.outputs.sources-reusable == 'true' && steps.runtime-cache.outputs.cache-hit != 'true' && env.HOL_GUARD_CI_FAST_NATIVE != 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: rust/target/release/hol-guard-runtime.exe

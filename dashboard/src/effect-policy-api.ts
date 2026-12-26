@@ -98,8 +98,8 @@ export function readEffectPolicy(value: unknown): EffectPolicyView | null {
 }
 
 /** The stored effect policy. */
-export async function fetchEffectPolicy(): Promise<EffectPolicyView> {
-  const response = await fetchGuardApi("/v1/effects/policy");
+export async function fetchEffectPolicy(signal?: AbortSignal): Promise<EffectPolicyView> {
+  const response = await fetchGuardApi("/v1/effects/policy", { signal });
   const payload: unknown = await response.json().catch(() => null);
   const view = response.ok ? readEffectPolicy(payload) : null;
   if (view == null) throw new Error("The effect policy could not be loaded. Try again.");

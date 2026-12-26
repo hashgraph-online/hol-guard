@@ -1,24 +1,30 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
+import { guardIsUnreachable } from "../home-runtime-error";
+import { usePageRead } from "../page-read";
 import { WorkspacePageHeader } from "../workspace-page-header";
 import {
   BROWSER_DRIVER_CONTRIBUTE_HREF,
   ExtensionPromoteActions,
   ExtensionsAreaNav,
 } from "../protection-center/extensions-area";
-import { ExtensionsLoadError, ExtensionsLoadingState } from "../protection-center/protection-workspace-states";
+import { ExtensionsLoadError, ExtensionsLoadingState, RefreshWhileShown } from "../protection-center/protection-workspace-states";
 import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } from "./browser-area-api";
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
 import { browserErrorMessage, browserHeroSummary, siteSections, type BrowserAreaDensity } from "./browser-area-model";
+import { withRouteStatus } from "./browser-area-routes";
+import { RoutesSection } from "./browser-area-routes-section";
 import { ConnectionsSection } from "./browser-area-connections-section";
+import { HoldsSection } from "./browser-area-holds-section";
 import { AskAgainStatus, ExpiredAsksSection, useAskAgain } from "./browser-area-asks";
+import { ForgetDeviceSection, HistorySection } from "./browser-area-history-section";
 import { GrantsSection, SessionsSection } from "./browser-area-live-sections";
 import { LiveStripSection, useLiveStrip } from "./browser-area-live-strip";
 import { UnlistedToolsSection } from "./browser-area-unlisted-section";
 import { SitesSection } from "./browser-area-site-sections";
 
-type Load = { kind: "loading" } | { kind: "error"; code: string } | { kind: "ready"; data: BrowserAreaData };
+type Load = { kind: "loading" } | { kind: "error"; code: string; unreachable: boolean } | { kind: "ready"; data: BrowserAreaData };
 
 /**
  * The Browser page of the Protection Center, for daily use: live activity with Pause and Stop,
@@ -29,23 +35,28 @@ type Load = { kind: "loading" } | { kind: "error"; code: string } | { kind: "rea
  */
 export function BrowserAreaWorkspace() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
-  const [attempt, setAttempt] = useState(0);
   const [density, setDensity] = useState<BrowserAreaDensity>("simple");
-  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+  const showLoading = useCallback(() => setLoad({ kind: "loading" }), []);
+  // What is on screen stays there when a later read fails, and is read again until it is up to date.
+  const [behind, setBehind] = useState(false);
+  const { fresh, again } = usePageRead(fetchBrowserArea, showLoading, (answer) => {
+    if ("value" in answer) {
+      setBehind(false);
+      setLoad({ kind: "ready", data: answer.value });
+      return;
+    }
+    const { error } = answer;
+    setBehind(true);
+    setLoad((current) => (current.kind === "ready" ? current : {
+      kind: "error",
+      code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed",
+      unreachable: error instanceof Error && guardIsUnreachable(error.message),
+    }));
+  });
+  const reload = useCallback(() => { void fresh(); }, [fresh]);
   const change = useBrowserChange(reload);
   const asks = useAskAgain(reload);
   const strip = useLiveStrip(reload);
-
-  useEffect(() => {
-    let live = true;
-    fetchBrowserArea().then(
-      (data) => live && setLoad({ kind: "ready", data }),
-      (error: unknown) => live && setLoad({ kind: "error", code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed" }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [attempt]);
 
   const { start } = change;
   const onChange = useCallback((request: ChangeRequest) => void start(request), [start]);
@@ -73,14 +84,21 @@ export function BrowserAreaWorkspace() {
       {load.kind === "loading" ? (
         <ExtensionsLoadingState label="Loading browser protection" />
       ) : load.kind === "error" ? (
-        <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} onRetry={reload} />
+        <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} unreachable={load.unreachable} onRetry={again} />
       ) : (
         <>
-          <BrowserHero summary={browserHeroSummary(load.data)} />
+          {behind ? (
+            <>
+              <RefreshWhileShown run={again} />
+              <p role="status" className="text-sm text-brand-dark/75">Guard could not refresh this page yet. It keeps trying on its own.</p>
+            </>
+          ) : null}
+          <BrowserHero summary={withRouteStatus(browserHeroSummary(load.data), load.data.routes)} />
           <div className="flex justify-end">
             <DensityControl density={density} onSelect={setDensity} />
           </div>
           <div className="space-y-10">
+            <RoutesSection read={load.data.routes} density={density} />
             <SessionsSection sessions={load.data.sessions} density={density} />
             <ConnectionsSection
               connections={load.data.connections}
@@ -88,6 +106,7 @@ export function BrowserAreaWorkspace() {
               density={density}
             />
             <UnlistedToolsSection tools={load.data.unlistedTools} status={load.data.unlistedStatus} />
+            <HoldsSection holds={load.data.holds} density={density} loadError={load.data.holdsError} onRetry={reload} />
             <ExpiredAsksSection
               asks={load.data.expiredAsks}
               density={density}
@@ -103,6 +122,12 @@ export function BrowserAreaWorkspace() {
               busy={change.busy}
               onChange={onChange}
             />
+            {load.data.history === null && load.data.historyError === null ? null : (
+              <>
+                <HistorySection history={load.data.history} loadError={load.data.historyError} busy={change.busy} onChange={onChange} />
+                <ForgetDeviceSection busy={change.busy} onChange={onChange} />
+              </>
+            )}
           </div>
         </>
       )}

@@ -9,7 +9,7 @@ use super::{common, detection, path_answer, path_text, which, Ctx, Failure, Spec
 
 const KIMI_DIR: &str = ".kimi-code";
 const CONFIG_FILE: &str = "config.toml";
-const HOOK_TIMEOUT_SECONDS: u64 = 25;
+pub(super) const HOOK_TIMEOUT_SECONDS: u64 = 25;
 const INSTALLED_NOTE: &str = "Guard hook entries added to ~/.kimi-code/config.toml";
 const REMOVED_NOTE: &str = "Guard hook entries removed from ~/.kimi-code/config.toml";
 

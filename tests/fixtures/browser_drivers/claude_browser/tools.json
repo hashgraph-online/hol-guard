@@ -4,6 +4,18 @@
   "note": "Tool names and input shapes of the browser tools of the Claude Code desktop app's browser pane, written by hand for Gauntlet fixtures. Descriptions are shortened.",
   "tools": [
     {
+      "name": "browser_batch",
+      "description": "Browser batch",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "actions": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
       "name": "browser_repl",
       "description": "Browser repl",
       "inputSchema": {
@@ -148,6 +160,62 @@
       }
     },
     {
+      "name": "preview_list",
+      "description": "Preview list",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "preview_logs",
+      "description": "Preview logs",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "number"
+          },
+          "level": {
+            "type": "string"
+          },
+          "search": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "preview_start",
+      "description": "Preview start",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "preview_stop",
+      "description": "Preview stop",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
       "name": "read_console_messages",
       "description": "Read console messages",
       "inputSchema": {
@@ -213,6 +281,50 @@
           "path": {
             "type": "string"
           },
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "tabs_close",
+      "description": "Tabs close",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tabId": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "tabs_context",
+      "description": "Tabs context",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "tabs_create",
+      "description": "Tabs create",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "foreground": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "tabs_select",
+      "description": "Tabs select",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
           "tabId": {
             "type": "number"
           }

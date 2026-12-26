@@ -205,6 +205,23 @@ pub(super) fn safe_alternative(
     }
 }
 
+/// The block that holds a call without asking. The settling finds an address for the row when the
+/// binding names no center.
+pub(super) fn quiet_hold(
+    resolved: &super::Resolved,
+    admitted: &super::Admitted,
+    policy_action: String,
+) -> Result<Routed, &'static str> {
+    Ok(Routed::SafeAlternative {
+        policy_action,
+        redaction_level: resolved
+            .redaction_level
+            .clone()
+            .ok_or(ROUTE_REDACTION_UNBOUND)?,
+        center: admitted.binding.review.approval_center_origin.clone(),
+    })
+}
+
 /// The message and data of `_queue_approval_center_response`'s
 /// safe-alternative block.
 pub(super) fn safe_alternative_block(

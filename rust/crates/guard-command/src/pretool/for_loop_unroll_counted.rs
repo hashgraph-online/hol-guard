@@ -31,3 +31,15 @@ pub(in crate::pretool) fn counted_body(command: &str) -> Option<(&str, &str, boo
     let enters = !words.iter().any(|word| super::pattern_value(word));
     Some((name, body, enters))
 }
+
+/// The first header word when every one of them is a plain number, so that a
+/// pass which reads the loop name reads a number.
+pub(in crate::pretool) fn first_number(command: &str) -> Option<String> {
+    let rest = super::keyword(command.trim(), "for")?;
+    let (_, rest) = super::next_word(rest)?;
+    let (words, _, _) = super::header_words(super::keyword(rest, "in")?, None)?;
+    words
+        .iter()
+        .all(|word| !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| words.first().map(|word| word.to_string()))?
+}

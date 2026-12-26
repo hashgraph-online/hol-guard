@@ -64,6 +64,7 @@ fn recursive_copies_create_new_trees_only() {
     let project = std::fs::canonicalize(&project).unwrap();
     for command in [
         "cp -R src src-copy",
+        "cp -R src src-copy && echo done",
         "cp -r src existing",
         "cp --recursive -- src build-src",
         "cp -R src/ fresh-copy",
@@ -102,7 +103,8 @@ fn recursive_copies_create_new_trees_only() {
         "cp -Rf src forced",
         "cp -R -L src followed",
         "cp -R src one two",
-        "cp -R src copy && echo done",
+        "cp -R src .git/hooks-copy && echo done",
+        "cp -R src copy && sh copy/index.ts",
     ] {
         assert!(!permitted(command, &home, &project), "{command}");
     }

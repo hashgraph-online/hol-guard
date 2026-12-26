@@ -55,7 +55,7 @@ Recorded open notes in the shipped TODO that this plan picks up:
 - The hook route trusts the launch the agent tool declares. A tool that was not restarted after connect keeps running the old server; Guard now finds it in the process tree, keeps its browser calls under review, and says to restart it (A4).
 - The hook route honours only grants saved under the hook's driver identity.
 - The MCP pass has no per-session noise ledger.
-- There is no "forget this device" flow.
+- Before PR 26, there was no "forget this device" flow.
 
 ### 2.1 Honest status against the original goal
 
@@ -162,7 +162,7 @@ Grouped by what the person feels. Each gap names the requirement in section 10 t
 
 - There is no live view of what the agent is doing in the browser, no session summary and no stop button. A search found no session timeline or stop control in the browser code. (E1, E2, E3)
 - There is no single command that explains why Guard asked and what would have made it quiet. (E5)
-- Grants do not age. There is no prompt to remove a site grant that has not been used for a month, and no "forget this device" flow. (E4)
+- Before PR 26, grants did not age. There was no prompt to remove a site grant that had not been used for a month, and no "forget this device" flow. (E4)
 
 ### 6.6 Nothing proves it works for a real person
 
@@ -346,7 +346,7 @@ Seven groups. Each requirement has an id that the TODO uses. "Quiet" means no ca
 | --- | --- | --- |
 | E1 | **Live session strip.** The Browser area and Desktop show: which agent, which browser (throwaway, your own, at a provider), sites on the read and act lists, the last 20 actions as verb, site and time, unanswered asks, and a Stop button. No page content, no typed text. | Visible within one second of the first browser action. |
 | E2 | **Stop and pause.** Stop ends the session: the relay drops the connection, the hook route refuses further browser calls for that session with a clear line to the agent, and session grants are removed. Pause holds everything until resumed. Also `hol-guard browser stop [--all]`. | A stop mid-task leaves no browser call allowed afterwards; the agent's message is one plain line. |
-| E3 | **Session summary.** At the end: "Visited 4 sites, typed on 2, downloaded 1 file, 0 blocked", kept on the device with site names and counts, for 30 days by default. Text export. `hol-guard browser state --forget` clears it. | Summary exists for every session; nothing in it but verbs, sites, counts and times. |
+| E3 | **Session summary.** At the end: "Visited 4 sites, typed on 2, 1 download, 0 blocked", kept on the device with site names and counts, for 30 days by default. Text export. `hol-guard browser state --forget` clears it. | Summary exists for every session; nothing in it but verbs, sites, counts and times. |
 | E4 | **Grants that age.** The Browser area lists every grant with its last use and one-click removal. A grant unused for 30 days gets a "Remove?" prompt in the Browser area, never a card. Includes the "forget this device" flow left open by the first program. | Aging and removal tests. |
 | E5 | **"Why did Guard ask?"** `hol-guard browser why <id or last>` prints the rule, the facts and their sources (how the profile mode, the site and the tool were read), and the smallest grant or setup change that would have made it quiet. `--json` for tools. The card links to the same text. | Every browser reason code has a why text; a test fails when a code has none. |
 | E6 | **Per-session ask ledger on the MCP route.** Closes the open note. Feeds C16 and the stats. | Ledger rows exist for MCP-route asks. |
@@ -456,23 +456,23 @@ If you continue: Guard keeps asking one by one.
 
 ## 12. Edge-case matrix
 
-Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or `ci/gauntlet/scenarios.json` exercises it. **Code**: code or a profile typing was found, but no live case. **Gap**: no handling was found by a keyword search of the browser code, or it is a recorded open note, or a deliberate refusal that causes friction. Phase 0 confirms every Gap by reproduction before anything is built for it.
+Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or `ci/gauntlet/scenarios.json` exercises it. **Code**: code or a profile typing was found, but no live case. **Gap**: no handling was found by a keyword search of the browser code, or it is a recorded open note, or a deliberate refusal that causes friction. Phase 0 confirms every Gap by reproduction before anything is built for it.
 
 | # | Case | Today | Note | Closed by |
 | --- | --- | --- | --- | --- |
 | | **Setup and launch** | | | |
-| 1 | The driver Guard connected launches without a new ask | Gap | measured | A1 |
-| 2 | The driver's code changes under a floating version tag | Gap |  | A1, A2 |
+| 1 | The driver Guard connected launches without a new ask | Code | runtime tests: a launch of the recorded version is allowed | A1 |
+| 2 | The driver's code changes under a floating version tag | Code | runtime tests: another version, a tag or a range keeps its review | A1, A2 |
 | 3 | Agent tool not restarted after connect | Code | Rust tests (live process tree) | A4 |
 | 4 | Attach by a debug-port switch | Live | `browser-blocked-debug-port` | C14 |
 | 5 | Attach through the browser's own remote-debugging consent | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
 | 6 | Extension bridge to the person's open tabs | Code | asks once per agent session, at most 8 hours, or once for good; then once per site; Rust tests | C14 |
 | 7 | Token that skips the browser's own consent prompt | Code | named on the card; Rust tests | C14 |
-| 8 | Repository browser tests run from the shell | Gap | measured: screenshot runs held | A5 |
+| 8 | Repository browser tests run from the shell | Live | `local-browser-test-run`; an unlocked runner or a public address asks (gate rows) | A5 |
 | 9 | Headless page dump of a local page | Code | proven quiet in code | A6 |
-| 10 | Headless screenshot or PDF of a local page | Gap | refused on purpose today because it writes a file | A6 |
+| 10 | Headless screenshot or PDF of a local page | Live | `omp-native-shell-headless-temporary-profile-screenshot`, `browser-headless-screenshot-outside-workspace` | A6 |
 | 11 | Shell-command browser drivers | Live | `shell-playwright-cli-local-preview`, `shell-playwright-cli-saves-sign-in`, `shell-agent-browser-local-preview`, `shell-agent-browser-attaches-to-running-browser` | D1 |
-| 12 | Built-in browsers of agent products, extension tools | Code | profiles for Claude in Chrome and the Claude desktop app's browser pane; Guard still reviews navigation until its saved site decisions can be verified, and reviews other page operations because the current page is not authenticated | D2 |
+| 12 | Built-in browsers of agent products, extension tools | Code | profiles for Claude in Chrome and the Claude desktop app's browser pane; opening a named address does not ask twice where the product asks for the site itself, once Guard has found no saved block for it. Guard reviews every other page operation, because the hook cannot authenticate the current page | D2 |
 | 13 | Profile mode cannot be read | Code | treated as a shared browser | N12 |
 | | **Sites and navigation** | | | |
 | 14 | First visit to a new site | Live | `browser-task-single-site` | X2 |
@@ -488,11 +488,11 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 24 | Form that posts to another site | Code | treated as an acting step, so a read-listed site still asks; held before it loads in a browser Guard starts; checked against real Chrome in CI | C2 |
 | 25 | Step inside an embedded frame from another site | Code | frame fields read into the page scope; a frame's own loads are not held | C2 |
 | 26 | Plain-ASCII look-alike of a trusted site | Live | `browser-blocked-known-site-lookalike`; catalogue case, not a recorded run | B5 |
-| 27 | International or punycode name | Code | flag on the card | B5 |
+| 27 | International or punycode name | Live | `browser-blocked-lookalike-under-grant`; catalogue case, not a recorded run | B5 |
 | 28 | IP address or local-network address | Code | flags on the card | C13 |
-| 29 | Local address reached after a public page | Gap |  | C13 |
+| 29 | Local address reached after a public page | Code | gate row `browser-playwright-navigate-local-dev` for the quiet half; Rust tests in `browser_local_reach_tests.rs` for the ask, because a gate row makes one call and the relay learns the page from an earlier answer | C13 |
 | 30 | Script address (`javascript:`) | Code | read as a script | B6 |
-| 31 | File, inline-data and browser-settings addresses | Live | Partial: private-file and inline-data blocks are catalogued. The ordinary-file allow case and browser-settings coverage are not established here. | B6 |
+| 31 | File, inline-data and browser-settings addresses | Live | Partial: private-file and inline-data blocks are catalogued, and gate row `browser-playwright-navigate-ordinary-file` is the allowed twin. Browser-settings coverage is not established here. | B6 |
 | 32 | Unencrypted page | Code | flag on the card | B6 |
 | | **Secrets and identity** | | | |
 | 33 | Typing into a password field | Live | `browser-blocked-password-field` | B4 |
@@ -503,11 +503,11 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 38 | Reading cookies | Live | `browser-blocked-cookie-read` |  |
 | 39 | Reading cookies through the protocol | Live | `browser-relay-blocked-cookie-read` |  |
 | 40 | Writing cookies; reading or writing page storage | Code | verbs typed | F2 |
-| 41 | Reading sign-in headers | Gap | tools typed `Other` | B1 |
+| 41 | Reading sign-in headers | Live | `browser-blocked-auth-headers-under-grant` | B1 |
 | 42 | Saving or loading a sign-in state file | Live | `browser-blocked-sign-in-file-under-grant` | C11 |
 | 43 | Address-bar sign-in prompt, sign-in details inside an address | Code | typed as entering a sign-in secret; a site grant never covers it | C8 |
-| 44 | Virtual passkey authenticator | Gap | `Other` on both routes | B1, C9 |
-| 45 | Federated sign-in dialog and autofill control | Gap | `Other` on the protocol route | C9 |
+| 44 | Virtual passkey authenticator | Code | gate row `browser-chrome-devtools-configure-webauthn-site-grant` | B1, C9 |
+| 45 | Federated sign-in dialog and autofill control | Code | typed on the protocol route; no driver tool reaches it | C9 |
 | | **Actions** | | | |
 | 46 | Read-only tools | Live | `browser-quiet-read-only-tools` |  |
 | 47 | A verb the person always allowed on a site | Live | `browser-quiet-saved-verb-site` |  |
@@ -521,25 +521,25 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 55 | Site permissions (location, camera and so on) | Code | each named; device permissions never covered by a grant | C7 |
 | 56 | Page dialogs | Code | tool names matched | C8 |
 | 57 | Request interception | Live | `browser-blocked-route-intercept-under-grant` | C12 |
-| 58 | Certificate-error override | Code | typed as a permission step, not strict | C9 |
+| 58 | Certificate-error override | Code | typed as a strict permission step on the protocol route | C9 |
 | 59 | High-stakes step on a granted site (pay, delete, send) | Live | the step kind blocks every grant; Always allow binds it | B3 |
-| 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask on every call unless that exact call has a saved answer | B2 |
-| 61 | Extension install or control | Gap | `Other` on both routes | B1, C9 |
-| 62 | Profile and session management tools | Gap | `Other` | B1 |
-| 63 | Recording, tracing, memory snapshot | Gap | `Other` | B1 |
+| 60 | Natural-language tools | Live | `browser-quiet-delegated-read-under-grant`, `browser-blocked-delegated-agent-under-grant`; acting ones ask once for a site in a session, when the user picks "This session on this site" on that card (`browser-browser-use-retry-with-agent-session-grant` in the gate); a task that names another site or a high-stakes step still asks | B2 |
+| 61 | Extension install or control | Code | gate row `browser-chrome-devtools-install-extension-site-grant` | B1, C9 |
+| 62 | Profile and session management tools | Live | `browser-blocked-profile-manage-under-grant` | B1 |
+| 63 | Recording, tracing, memory snapshot | Live | `browser-blocked-recording-under-grant` | B1 |
 | 64 | Tools Guard has not typed | Live | `browser-task-unknown-tools` | D5 |
 | | **Session and approval surface** | | | |
 | 65 | Agent opens Guard's own pages | Live | `browser-blocked-guard-origin` | C15 |
-| 66 | Same block on the shell route and for file addresses | Gap |  | C15 |
+| 66 | Same block on the shell route and for file addresses | Code | gate rows `neg-shell-open-desktop-request-link` and `neg-shell-xdg-open-desktop-request-link` for the shell, `neg-browser-playwright-navigate-guard-folder-file-site-grant` for a file address in Guard's own folder | C15 |
 | 67 | Task on the person's own browser | Live | `browser-task-shared-profile`, `browser-approval-own-browser-gate` | C14 |
 | 68 | Approval page never opens in the driven browser | Code | unit and dashboard tests | N8 |
 | 69 | Agent retries while a card is pending | Live | `browser-task-retry-while-pending` | X7 |
 | 70 | Several steps merged into one card | Code | two-minute window | X7 |
 | 71 | Flood of asks across sites | Code | runtime tests on both routes: the sixth ask is the pause | C16 |
 | 72 | Expired ask can be seen and reopened | Code | runtime and dashboard tests | B11 |
-| 73 | Live view, stop, session summary | Code | runtime and dashboard tests for the live view and stop; no session summary yet | E1, E2, E3 |
-| 74 | Grants that age; forget this device | Gap | open note | E4 |
-| 75 | One command that explains an ask | Gap | `browser explain` covers a tool call, not a stored ask | E5 |
+| 73 | Live view, stop, session summary | Code | runtime and dashboard tests for the live view, stop and the session summary | E1, E2, E3 |
+| 74 | Grants that age; forget this device | Code | runtime and dashboard tests for the last use of a grant, the "Remove?" line and the forget flow | E4 |
+| 75 | One command that explains an ask | Code | `browser why last` explains a stored ask | E5 |
 | | **Providers** | | | |
 | 76 | Provider says ok, unknown, or is down | Live | three quiet cases | G4 |
 | 77 | Provider says danger | Live | three blocked cases | G4 |
@@ -547,13 +547,18 @@ Status on 2026-12-14. **Live**: a Gauntlet case in `ci/gauntlet/browser.json` or
 | 79 | Two providers disagree | Live | `browser-task-two-providers` | G4 |
 | 80 | "Stop asking for this reason" offer | Live | `browser-task-quiet-offer` | G4 |
 | 81 | Provider caution storm | Live | `browser-task-caution-storm` | C16 |
-| 82 | A real provider, not a fixture | Gap | none ships | G4 |
+| 82 | A real provider, not a fixture | Gap | none ships, by decision; providers and checkers can only tighten | G4 |
 | | **Coverage** | | | |
 | 83 | Screenshot-and-mouse driver: no site known | Code | the card says "Guard cannot see which site this click lands on"; each such step asks on its own, so no site grant or gate covers it. The relay sees only the tab its own driver opened, so it does not name a site for a screen-wide click | D3 |
 | 84 | Cloud browser: the card does not say where it runs | Code | the card, the terminal and the Browser area name the provider; `neg-browser-browserbase-act-types-secret-site-grant` | D4 |
 | 85 | Upstream driver adds or renames tools | Code | a daily job fails when a profile and the driver's tools differ; the Browser area lists tools Guard has not typed; such a tool keeps asking | D5 |
 | 86 | Firefox or WebKit: no protocol layer | Code | the Browser area says "Protocol protection: not available for this browser"; the tool rules stay strict by profile mode | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
+| 88 | Several browser steps sent in one call | Live | `browser-blocked-batch-hides-script`; each step in the list is judged by its own rules, and the call takes the strictest answer | SBP-T010 |
+| 89 | Private text the agent read, on its way out in an address | Live | The five `browser-blocked-address-*` cases: Guard holds the open and files a review; page, file, encoded, split and command-built text | SBP-T034 |
+| 90 | Ordinary addresses after the agent read private text | Live | `browser-quiet-composed-docs-address`, `browser-quiet-search-from-request`, `browser-quiet-package-name-lookup`, `browser-quiet-docs-crawl`, `browser-quiet-link-from-page`: no hold and no card | SBP-T034 |
+| 91 | A built-in browser: the page the agent opened itself | Live | `browser-quiet-read-after-open`, `browser-quiet-batch-of-reads`, `browser-quiet-read-only-script`, `browser-quiet-local-app-check`: no hold and no card | SBP-T044 |
+| 92 | A built-in browser: another tab, or a script that does more than read | Live | `browser-blocked-read-of-unopened-tab`, `browser-blocked-script-fetches-other-site`, `browser-blocked-local-page-calls-remote`: Guard stops the call and files a review | SBP-T044 |
 
 Totals: 87 cases. 30 live, 29 code only, 28 gaps.
 ## 13. Architecture and overlap

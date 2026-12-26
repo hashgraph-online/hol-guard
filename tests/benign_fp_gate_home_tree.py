@@ -16,6 +16,7 @@ from ci.gauntlet.fixtures import (
     HOME_TOOLCHAIN_LAUNCHER_TEXT,
 )
 from ci.gauntlet.storefront_fixtures import write_storefront
+from tests.benign_fp_gate_browser_checks import write_browser_checks
 from tests.benign_fp_gate_configs import (
     KUBECONFIG,
     LFS_GITCONFIG,
@@ -235,8 +236,9 @@ def write_home_tree(home: Path) -> None:
     # Installed after the baseline commit, as an untracked `npm install` leaves it.
     _sibling_test_runner(home / "other-project")
     _uv_venv_checkout(home)
-    write_linked_venvs(home)
+    write_linked_venvs(home, _git)
     write_name_lists(home, _git)
+    write_browser_checks(home, _git)
 
 
 def _linked_skill_folders(home: Path) -> None:

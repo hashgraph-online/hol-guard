@@ -3,6 +3,7 @@
 //! check alone, so it does not depend on a workspace sandbox to run the `cat`,
 //! which Windows does not have.
 
+use crate::plain_paths;
 use guard_command::pretool::evaluate_pre_tool_envelope_with_context;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -36,8 +37,8 @@ fn fixture(name: &str) -> Fixture {
     }
     std::fs::create_dir_all(project.join(".git/hooks")).unwrap();
     Fixture {
-        home: std::fs::canonicalize(&home).unwrap(),
-        project: std::fs::canonicalize(&project).unwrap(),
+        home: plain_paths::canonicalize(&home).unwrap(),
+        project: plain_paths::canonicalize(&project).unwrap(),
         root,
     }
 }
@@ -95,13 +96,29 @@ fn expanding_bodies_and_protected_targets_keep_their_review() {
 #[test]
 fn a_leading_cd_keeps_a_quoted_heredoc_into_a_temporary_file_proven() {
     let fixture = fixture("cd-temporary");
-    let project = fixture.project.display();
+    // A shell on Windows takes `/` in a path and drops a bare `\`.
+    let project = fixture.project.display().to_string().replace('\\', "/");
+    let temporary = if cfg!(windows) {
+        plain_paths::canonicalize(std::env::temp_dir())
+            .unwrap()
+            .display()
+            .to_string()
+            .replace('\\', "/")
+    } else {
+        "/tmp".to_owned()
+    };
     let allowed = [
-        format!("cd {project} && cat > /tmp/test_scratch.py << 'EOF'\nimport sys\nprint(1)\nEOF"),
-        format!("cd {project} && cat > /tmp/notes.txt <<'EOF'\n$HOME stays literal\nEOF"),
+        format!(
+            "cd {project} && cat > {temporary}/test_scratch.py << 'EOF'\nimport sys\nprint(1)\nEOF"
+        ),
+        format!("cd {project} && cat > {temporary}/notes.txt <<'EOF'\n$HOME stays literal\nEOF"),
     ];
     for command in &allowed {
-        assert!(permitted(&fixture, command), "{command:?}");
+        // Windows has no shared `/tmp`: a write to the profile's own temporary
+        // folder may ask, and the `cd` must not change that answer.
+        let alone = command.split_once(" && ").unwrap().1;
+        let expected = !cfg!(windows) || permitted(&fixture, alone);
+        assert_eq!(permitted(&fixture, command), expected, "{command:?}");
     }
     let reviewed = [
         format!("cd {project} && cat > /tmp/notes.txt <<EOF\n$(id)\nEOF"),

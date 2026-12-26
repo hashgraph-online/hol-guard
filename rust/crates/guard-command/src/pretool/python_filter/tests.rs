@@ -71,6 +71,34 @@ fn programs_that_reach_past_their_input_fail() {
     }
 }
 
+/// Python reads a format spec as text, so neither a `#` nor a quote in one
+/// hides the field after it, and a backslash does not escape a brace.
+#[test]
+fn a_field_inside_a_format_spec_is_read() {
+    for source in [
+        "x = 1\nprint(f'{x:#{open(1)}}')",
+        "x = 1\nprint(f'{x:# {x:#{open(1)}}}')",
+        "x = 1\nprint(f\"{x:'{open(1)}'}\")",
+        "x = 1\nprint(f'''{x:\"{open(1)}\"}''')",
+        "x = 1\nprint(f'{x:{{open(1)}}}')",
+        "x = 1\nprint(f'{x!r:#{open(1)}}')",
+        "print(f'\\{open(1)}')",
+        "print(rf'\\{open(1)}')",
+        "x = 1\nprint(f'''{x # {open(1)}\n}''')",
+        "print(f'{(1]}')",
+        "print(f'{1:>3')",
+    ] {
+        assert!(!program::screened(source), "{source}");
+    }
+    for source in [
+        "x = 255\nprint(f'{x:#x} {x:#06x} {x:>{x}}')",
+        "x = {'a': [1, 2]}\nprint(f\"{x['a'][0:1]} {(lambda y: y)(1):>4} {{x}}\")",
+        "print(f'{1:,} # {2:%}')",
+    ] {
+        assert!(program::screened(source), "{source}");
+    }
+}
+
 #[test]
 fn carriage_return_ends_a_comment_before_a_hidden_import() {
     // CPython treats bare CR and CRLF as line boundaries; a scanner must
@@ -126,6 +154,8 @@ fn only_variables_that_steer_the_interpreter_count() {
         "pythonpath",
         "PYTHONWARNINGS",
         "PYTHONUSERBASE",
+        "PYTHON_ROOT",
+        "PYTHONLOCATIONS",
     ] {
         assert!(names::steering_variable(name), "{name}");
     }
@@ -133,6 +163,10 @@ fn only_variables_that_steer_the_interpreter_count() {
         "PYTHONUNBUFFERED",
         "PYTHONIOENCODING",
         "PYTHONDONTWRITEBYTECODE",
+        "pythonLocation",
+        "Python_ROOT_DIR",
+        "Python2_ROOT_DIR",
+        "Python3_ROOT_DIR",
         "PATH",
         "PY",
         "\u{e9}PYTHON",

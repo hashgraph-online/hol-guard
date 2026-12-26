@@ -174,7 +174,7 @@ test("installed Protection Center keeps canonical routes and real-daemon inspect
 
   await page.goto("/extensions");
   await expectSecretSafeUrl(page);
-  await expect(page.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Extensions", level: 1 })).toBeVisible({ timeout: 30_000 });
   // The first catalog read on a fresh installed daemon prepares the native
   // runtime, so it gets longer than the default wait. If it never loads, the
   // failure names what the workspace showed and what the daemon answered.
@@ -225,7 +225,7 @@ test("installed Protection Center keeps canonical routes and real-daemon inspect
   await expect(page.getByRole("button", { name: "Remove External trust filter" })).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(filtersTrigger).toHaveAttribute("aria-expanded", "false");
-  await expect(page.getByRole("heading", { name: /^(Protected|Finish setup|Needs repair|Protection limited|Emergency Lockdown active)$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^(Protected|Finish setup|Protection needs repair|Protection is limited|Emergency Lockdown active)$/ })).toBeVisible();
   // The landing is a catalog: no activity feed, no cloud status box, no health
   // check, and no second search surface.
   await expect(page.getByRole("heading", { name: "Recent decisions" })).toHaveCount(0);

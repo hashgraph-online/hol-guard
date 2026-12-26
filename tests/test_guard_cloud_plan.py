@@ -18,10 +18,19 @@ def _profile(**entitlement: object) -> dict[str, str]:
     return profile
 
 
-def test_a_level_names_the_plan_and_its_credits() -> None:
+def test_a_level_names_the_plan_and_its_usage() -> None:
     profile = _profile(hol_level="gold", usage={"included": 2000, "left": 1480})
     assert cloud_plan_name(profile, "pro") == "HOL Gold"
-    assert cloud_plan_credits(profile) == "1,480 of 2,000 included credits left, checked just now"
+    assert cloud_plan_credits(profile) == "26% of plan usage used, checked just now"
+
+
+@pytest.mark.parametrize(
+    ("left", "used"),
+    [(2000, "0%"), (1999, "Less than 1%"), (1, "99%"), (0, "100%")],
+)
+def test_usage_is_a_percent_rounded_down(left: int, used: str) -> None:
+    profile = _profile(hol_level="gold", usage={"included": 2000, "left": left})
+    assert cloud_plan_credits(profile) == f"{used} of plan usage used, checked just now"
 
 
 @pytest.mark.parametrize(

@@ -27,7 +27,7 @@ pub(super) fn call(
         return Ok(None);
     };
     let intent = serde_json::to_value(&intent).map_err(|_| IDENTITY_FAILED)?;
-    Ok(Call::of(
+    let call = Call::of(
         Path::new(&request.guard_home),
         key,
         &request.build.harness,
@@ -35,7 +35,19 @@ pub(super) fn call(
         &intent,
         &crate::browser_grant_scope::arguments_map(&subject.arguments),
         page_url,
-    ))
+    );
+    let folder = request.cwd.as_deref();
+    Ok(call.map(|call| call.launched_from(&request.launcher_home, folder, &request.environment)))
+}
+
+/// Empties the sessions' read lists when the user forgot this device since they were filled. It
+/// runs before the policy, which a list can answer.
+pub(super) fn forget_lists(connection: Option<&Connection>) -> Result<(), &'static str> {
+    if let Some(connection) = connection {
+        let forgotten = crate::browser_live::history::forgets(connection);
+        crate::browser_read_sites::forgotten(forgotten.map_err(|_| store::STORE_UNREADABLE)?);
+    }
+    Ok(())
 }
 
 /// The refusal a stop or a pause of this call's session leaves, or a stop of every session given
@@ -92,6 +104,9 @@ pub(super) fn refuse(
     policy_store: &PolicySnapshotStore,
 ) -> Result<Answer, &'static str> {
     let (reason, line) = refusal;
+    if let Some(call) = resolved.live.as_ref() {
+        call.refused_soon();
+    }
     let decision = &mut resolved.decision;
     decision.action = guard_command::effect_decision::GuardAction::Block;
     decision.source = reason.to_owned();

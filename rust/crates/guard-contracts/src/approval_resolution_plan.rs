@@ -45,6 +45,10 @@ pub struct ApprovalResolutionPlanEnvelopeV1 {
     /// the repository finds it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub package_approval: Option<crate::PackageApprovalKeyV1>,
+    /// The key a review for text that is leaving carries, so its Always allow is also saved for
+    /// the pair of places or the site it names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_leaving: Option<String>,
 }
 
 /// Browser-intent fields the plan reads. Present only when the stored browser

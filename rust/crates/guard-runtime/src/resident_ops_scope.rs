@@ -55,6 +55,7 @@ pub(super) fn operation_guard_home(operation: &ResidentOperationV1) -> Option<&s
         ResidentOperationV1::McpRelayCommit(request) => Some(&request.guard_home),
         ResidentOperationV1::McpRelayReady(request) => Some(&request.guard_home),
         ResidentOperationV1::McpRelayClaim(request) => Some(&request.guard_home),
+        ResidentOperationV1::BrowserLeak(request) => Some(&request.guard_home),
         ResidentOperationV1::McpRelayServerReport(request) => Some(&request.guard_home),
         ResidentOperationV1::ApprovalReuseDiagnostic(request) => Some(&request.guard_home),
         ResidentOperationV1::ClaimApprovalReuseDecisions(request) => Some(&request.guard_home),

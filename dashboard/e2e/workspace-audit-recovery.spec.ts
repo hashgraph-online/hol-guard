@@ -102,12 +102,10 @@ for (const width of [390, 1440]) {
     await page.goto(`/audit?${DAEMON}`);
     const runAudit = page.getByTestId("workspace-audit-run");
     await expect(runAudit).toBeVisible();
-    await runAudit.click();
-
-    await expect(page.getByTestId("workbench-audit-error")).toContainText("Workspace audit could not start");
     const workspaceInput = page.getByTestId("workspace-audit-folder-input");
     await expect(workspaceInput).toBeVisible();
     await expect(runAudit).toBeDisabled();
+    expect(auditRequests).toEqual([]);
 
     await workspaceInput.fill("/workspace/missing");
     await expect(runAudit).toBeEnabled();
@@ -118,10 +116,9 @@ for (const width of [390, 1440]) {
     await expect(runAudit).toBeEnabled();
     await runAudit.click();
 
-    await expect.poll(() => auditRequests.length).toBe(3);
-    expect(auditRequests[0]).toEqual({});
-    expect(auditRequests[1]).toEqual({ workspace_dir: "/workspace/missing" });
-    expect(auditRequests[2]).toEqual({ workspace_dir: projectFolder });
+    await expect.poll(() => auditRequests.length).toBe(2);
+    expect(auditRequests[0]).toEqual({ workspace_dir: "/workspace/missing" });
+    expect(auditRequests[1]).toEqual({ workspace_dir: projectFolder });
     await expect(page.getByTestId("workbench-audit-error")).toHaveCount(0);
     await expect(page.locator("body")).not.toHaveCSS("overflow-x", "scroll");
     await page.screenshot({ path: testInfo.outputPath(`workspace-audit-recovery-${width}.png`), fullPage: true });

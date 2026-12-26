@@ -26,7 +26,7 @@ app.run(transport="stdio")
 """
 
 
-def _source(root: Path, server: dict, algorithm="sha1", *, script=_SERVER, plugin_only=False):
+def _source(root: Path, server: dict, algorithm="sha1", *, script=_SERVER, plugin_only=False, root_skill=None):
     if not runtime_offers("native-scanner-release-binding-v1"):
         if os.environ.get("HOL_GUARD_NATIVE_REGRESSION") == "1":
             pytest.fail("release binding unavailable")
@@ -54,6 +54,11 @@ def _source(root: Path, server: dict, algorithm="sha1", *, script=_SERVER, plugi
     }
     if plugin_only:
         files = {".codex-plugin/plugin.json": files["assistant/.codex-plugin/plugin.json"], "server.txt": script}
+    if root_skill is not None:
+        files = {
+            "SKILL.md": f"---\nname: {root_skill}\ndescription: Record garden observations\n---\nWrite a note.\n",
+            "main.js": script,
+        }
     for relative, text in files.items():
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)

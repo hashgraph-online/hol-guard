@@ -28,6 +28,10 @@ impl RelayAuthority for ResidentRelayAuthority {
     ) -> ToolCallVerdict {
         let id = message.get("id");
         let no_decision = || ToolCallVerdict::Respond(no_decision_response(id, params));
+        if !self.await_feed() {
+            defer::note(defer::ANSWER_UNRECORDED);
+            return no_decision();
+        }
         let Some(facts) = self.facts.as_ref() else {
             defer::note(defer::FACTS_UNAVAILABLE);
             return no_decision();
@@ -37,12 +41,14 @@ impl RelayAuthority for ResidentRelayAuthority {
         let answer = self.inline_answer.take();
         // A decide carrying an answer never offers the probe: the probe's
         // offer returns before the answer is read, which would drop it.
+        self.page.aim(params);
         let may_probe = self.page.may_probe() && answer.is_none();
         let inline = json!({
             "available": self.inline_available,
             "answer": answer,
         });
         let started = self.page.started_package();
+        let relayed = self.page.relayed();
         let page = self.page.for_decide();
         // The site to remember as allowed, when the answer says a site grant
         // allowed the call: a mock or a saved secret is probed for as well.
@@ -59,6 +65,12 @@ impl RelayAuthority for ResidentRelayAuthority {
         if crate::browser_fill_relay::ready(started, params) {
             request["browser_fill_ready"] = Value::Bool(true);
         }
+        if relayed
+            && crate::guard_config_load::browser_team_policy(Path::new(&facts.guard_home))
+                .relay_required
+        {
+            request["browser_relayed"] = Value::Bool(true);
+        }
         let Some(payload) = request::decide_payload(&request) else {
             defer::note(defer::REQUEST_UNSENDABLE);
             return no_decision();
@@ -68,21 +80,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         // session's catalog covers, so a report still in flight lands first.
         self.await_report();
         self.warm_up();
-        let mut output = self.exchange(&guard_home, &payload);
-        // Retries share one budget: each is bounded by it, and none starts
-        // without the time a resident needs to answer.
-        // A defer the daemon's republish clears is waited on for longer: an
-        // approval re-signs the store and the daemon republishes it unasked,
-        // closing the lane meanwhile, and the call then reads it.
-        let mut window = crate::mcp_relay_lane::RetryWindow::starting(Instant::now());
-        while reply_of(output.as_deref()).is_none() {
-            let code = output.as_deref().and_then(defer::defer_code);
-            let deadline = window.deadline(code.as_deref());
-            if !self.rekick(output.as_deref(), deadline) || remaining(deadline) < MINIMUM_TIMEOUT {
-                break;
-            }
-            output = self.exchange_until(&guard_home, &payload, deadline);
-        }
+        let mut output = self.decided(&guard_home, &payload);
         // A package call is decided from an evaluation whose archive and
         // registry rounds this relay performs, which the decide round trip
         // cannot hold. The resident asks for it once and the same call is sent
@@ -136,7 +134,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         match &verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
             ToolCallVerdict::Forward(ticket) => {
-                self.page.cover(&ticket.message);
+                self.forwarding(&ticket.message);
                 match granted_page {
                     Some(url) => self.page.forwarding_on_confirmed(&url),
                     None => self.page.forwarding(),
@@ -151,7 +149,8 @@ impl RelayAuthority for ResidentRelayAuthority {
         let Some(payload) = self.claim_payload(&ticket.claim, None) else {
             return unsettled(&ticket);
         };
-        let mut answered = self.send_claim(&payload);
+        let answered = self.send_claim(&payload);
+        let mut answered = self.reclaimed(&ticket.request, answered);
         let asked = answered.as_deref().and_then(reply);
         // A package call's claim is spent against an evaluation the authority
         // runs after the claim, whose archive and registry rounds this relay
@@ -177,7 +176,7 @@ impl RelayAuthority for ResidentRelayAuthority {
                     evidence: Some(evidence),
                 }));
                 if let ToolCallVerdict::Forward(ticket) = &verdict {
-                    self.page.cover(&ticket.message);
+                    self.forwarding(&ticket.message);
                     self.page.forwarding();
                 }
                 verdict
@@ -228,7 +227,12 @@ impl RelayAuthority for ResidentRelayAuthority {
         self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
         self.page.answered(&response);
+        self.feed_answer(&ticket.message, &response);
         response
+    }
+
+    fn load_leaves(&mut self, url: &str, redirected: bool) -> Option<bool> {
+        self.ask_load(url, redirected)
     }
 
     fn settle(&mut self) {

@@ -211,7 +211,8 @@ fn an_existing_stat_format_name_keeps_its_route_check() {
     std::fs::write(skill.join(".private/notes.md"), "# Notes\n").unwrap();
     std::os::unix::fs::symlink(skill.join(".private/notes.md"), skill.join("%N")).unwrap();
     std::os::unix::fs::symlink(home.join(".ssh/id_ed25519"), skill.join("%s")).unwrap();
-    std::fs::write(skill.join("%n"), "# Rules\n").unwrap();
+    // Not `%n`: a Mac's disk reads it as the `%N` link above.
+    std::fs::write(skill.join("%z"), "# Rules\n").unwrap();
     for harness in ["claude-code", "codex", "omp"] {
         for command in [
             "cd ~/.agents/skills/release-notes && stat %N SKILL.md",
@@ -225,7 +226,7 @@ fn an_existing_stat_format_name_keeps_its_route_check() {
             action(
                 &home,
                 harness,
-                "cd ~/.agents/skills/release-notes && stat %n SKILL.md"
+                "cd ~/.agents/skills/release-notes && stat %z SKILL.md"
             ),
             "allow",
             "{harness}: visible format-shaped file"

@@ -97,10 +97,16 @@ def test_command_inspection_maps_existing_sensitive_actions_to_extensions(
 def test_command_inspection_preserves_existing_safe_command_classification(command: str, tmp_path: Path) -> None:
     payload = inspect_command(command, cwd=tmp_path, home_dir=tmp_path)
 
-    assert payload["status"] == "no_match"
-    assert payload["classification"]["matched"] is False
     assert payload["extensions"] == []
     assert payload["rules"] == []
+    if command.startswith("bunx vitest") and payload["status"] == "review":
+        # A host with Guard's sandbox runs a test runner there. That is where
+        # the command goes, not a rule that matched it.
+        assert "protected read-only execution" in payload["classification"]["reason"]
+        assert payload["classification"]["action_class"] is None
+        return
+    assert payload["status"] == "no_match"
+    assert payload["classification"]["matched"] is False
 
 
 @pytest.mark.parametrize(

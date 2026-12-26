@@ -13,6 +13,7 @@ use guard_command::browser_action_project::{
 };
 use guard_command::browser_call_facts::{call_facts, CallPlaces};
 use guard_command::browser_card::browser_card;
+use guard_command::browser_card_text::always_allow_label;
 use guard_command::browser_driver_compile::CompiledBrowserDriverV1;
 use guard_command::browser_driver_match::{
     match_browser_driver, BrowserDriverMatch, BrowserToolCallIdentity,
@@ -22,7 +23,7 @@ use guard_command::browser_hook_mcp::cursor_hook_server;
 use guard_command::browser_upload_files::upload_files_marking;
 use guard_contracts::{
     BrowserCardProviderFindingV1, BrowserCardRequestV1, BrowserInputPreviewClassV1,
-    BrowserSecretKindV1, BrowserVerbV1,
+    BrowserProfileModeV1, BrowserSecretKindV1, BrowserVerbV1,
 };
 
 /// The cached provider rows for one origin. The approval read model passes the provider cache;
@@ -114,7 +115,7 @@ fn holds_redaction(value: &Value) -> bool {
 }
 
 /// The user-facing name of a harness id, as the approval copy names it.
-fn agent_name(harness: &str) -> &'static str {
+pub(crate) fn agent_name(harness: &str) -> &'static str {
     match harness {
         "claude-code" => "Claude Code",
         "codex" => "Codex",
@@ -246,6 +247,17 @@ pub(crate) fn approval_browser_card(
         .cloned()
         .and_then(|kind| serde_json::from_value(kind).ok());
     action.step_kind = filed_step.or(action.step_kind);
+    // The stored call does not say how its browser was started. The hook read that from the launch
+    // and filed it, and grants already go by the filed value.
+    let filed_profile = browser_intent
+        .get("profile_mode")
+        .cloned()
+        .and_then(|mode| serde_json::from_value(mode).ok());
+    if let (BrowserProfileModeV1::Unknown, Some(mode)) =
+        (action.session.profile_mode, filed_profile)
+    {
+        action.session.profile_mode = mode;
+    }
     // The filed secret wins the same way, and the stored text may be redacted.
     let filed_secret = browser_intent
         .get("secret_kind")
@@ -254,15 +266,20 @@ pub(crate) fn approval_browser_card(
     action.secret_kind = filed_secret.or(action.secret_kind);
     // A step's Always allow is bound to the site it was filed on, so its card names that site too.
     // A card for a secret always names the site that receives it (PRD N4).
-    let names_filed_site = left_granted_site
+    let always_covers_site = left_granted_site
         || first_visit_in_task
         || action.step_kind.is_some()
         || action.secret_kind.is_some();
-    if names_filed_site && action.target.origin.is_none() {
+    // Any other step on a page the relay looked at shows the site too, but its Always allow covers
+    // the exact step only.
+    let mut site_from_page_only = false;
+    if action.target.origin.is_none() {
         action.target.origin = browser_intent
             .get("target_origin")
             .and_then(Value::as_str)
+            .filter(|origin| !origin.is_empty())
             .map(str::to_owned);
+        site_from_page_only = action.target.origin.is_some() && !always_covers_site;
     }
     let provider_findings = action
         .target
@@ -274,6 +291,8 @@ pub(crate) fn approval_browser_card(
         .secret_kind
         .zip(action.target.origin.as_deref())
         .is_some_and(|(kind, origin)| first_secret(kind, origin));
+    let exact_step_label = site_from_page_only
+        .then(|| always_allow_label(action.verb, action.step_kind, action.secret_kind, &[], None));
     let request = BrowserCardRequestV1 {
         action: *action,
         agent: agent_name(harness).to_owned(),
@@ -289,6 +308,9 @@ pub(crate) fn approval_browser_card(
         provider_findings,
     };
     let mut card = browser_card(&request).ok()?;
+    if let Some(label) = exact_step_label {
+        card.always_allow_label = label;
+    }
     if redacted {
         card.detail.input_length = None;
     }

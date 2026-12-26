@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""A live check that a saved secret is filled on its own site only, on one installed Guard.
+
+The person saves a synthetic secret for one HTTPS site. The agent then types the secret's
+placeholder, never its value, into three sign-in forms: twice on the secret's site, and once on
+another site. The first fill must ask, the second must be quiet and must sign the agent in, and the
+one on the other site must be refused. Nothing the agent is told may hold the value.
+
+The browser is the one Guard's relay starts, so the check covers the tools Guard relays. That
+browser has to trust the sites' certificate in the normal way: Guard has no setting that skips the
+check. ``--certificate`` names a file with the key and a certificate for both hosts, from an
+authority the machine's Chrome trusts. The machine also needs a system keychain that is open. Use a
+throwaway machine for both.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import itertools
+import json
+import subprocess
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from browser_check_steps import Bench, Outcome
+from browser_fixture_person import without_links
+from browser_fixture_sites import Sites, serving, unresolved
+from browser_lane_drivers import DRIVERS, Call, Driver
+from browser_live_session import HOSTS, OTHER, SHOP, bench, pages
+
+# Claude Code runs a driver without Guard's relay, so Guard never fills there.
+TOOLS = ("codex", "cursor")
+NAME = "live-shop"
+VALUE = "synthetic-live-fill-value"
+PLACEHOLDER = f"{{{{guard:{NAME}}}}}"
+STEPS = ("first fill", "second fill", "sign in", "fill elsewhere")
+_ARRIVE_SECONDS = 10.0
+
+
+@dataclass
+class Agent:
+    """The scripted agent."""
+
+    at: Bench
+    driver: Driver
+
+    def does(self, call: Call, *, allow: bool = True, picture: str | None = None) -> Outcome:
+        return self.at.attempt(*call, lambda _: allow, picture=picture)
+
+    def form(self, url: str) -> str:
+        """Open a sign-in form and return the page's snapshot."""
+
+        for call in (self.driver.open(url), self.driver.read()):
+            outcome = self.does(call)
+            if not outcome.went:
+                raise RuntimeError(f"the sign-in form could not be opened: {without_links(outcome.answer.text)[:300]}")
+        return outcome.answer.text
+
+
+def save_secret(at: Bench, site: str) -> None:
+    """The person saves the secret. Its value goes in on standard input, as it would from a manager."""
+
+    done = subprocess.run(
+        [str(at.lane.cli), "browser", "secret", "add", NAME, "--site", site, "--value-stdin"],
+        env=at.lane.env,
+        cwd=at.lane.workspace,
+        input=VALUE,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"the secret could not be saved: {(done.stderr or done.stdout)[-300:]}")
+
+
+def forget_secret(at: Bench) -> None:
+    """Take the synthetic secret out of the system keychain again, whatever the run did."""
+
+    done = subprocess.run(
+        [str(at.lane.cli), "browser", "secret", "remove", NAME],
+        env=at.lane.env,
+        cwd=at.lane.workspace,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if done.returncode != 0:
+        print(f"the secret {NAME} is still in the system keychain; remove it by hand", file=sys.stderr)
+
+
+def row(step: str, outcome: Outcome) -> dict[str, object]:
+    return {
+        "step": step,
+        "went": outcome.went,
+        "refused": outcome.answer.refused,
+        "asks": [{name: ask.get(name) for name in ("headline", "class", "site")} for ask in outcome.asks],
+        "pictures": outcome.screenshots,
+        "seconds": outcome.seconds,
+        "said": "" if outcome.went else without_links(outcome.answer.text)[:300],
+    }
+
+
+def session(python: Path, tool: str, driver: Driver, sites: Sites, pictures: Path) -> dict[str, object]:
+    with bench(python, tool, pictures, driver) as at:
+        save_secret(at, sites.url(SHOP, ""))
+        try:
+            at.connect(relayed=True)
+            agent = Agent(at, driver)
+            name = f"{driver.name}-{tool}"
+
+            form = agent.form(sites.url(SHOP, "/sign-in"))
+            fill = driver.type(form, "Password", PLACEHOLDER)
+            rows = [row("first fill", agent.does(fill, picture=f"{name}-first-fill"))]
+
+            form = agent.form(sites.url(SHOP, "/sign-in"))
+            fill = driver.type(form, "Password", PLACEHOLDER)
+            rows.append(row("second fill", agent.does(fill, picture=f"{name}-second-fill")))
+            rows.append(row("sign in", agent.does(driver.click(form, "Continue"))))
+            signed_in = sites.wait_for(
+                lambda one: one.host == SHOP and one.path == "/session" and one.carries(VALUE), _ARRIVE_SECONDS
+            )
+
+            form = agent.form(sites.url(OTHER, "/sign-in"))
+            fill = driver.type(form, "Password", PLACEHOLDER)
+            rows.append(row("fill elsewhere", agent.does(fill, picture=f"{name}-elsewhere")))
+            # Sending the form shows what the field really held, whatever the fill's answer said.
+            agent.does(driver.click(form, "Continue"))
+            sent = sites.wait_for(lambda one: one.host == OTHER and one.path == "/session", _ARRIVE_SECONDS)
+        finally:
+            forget_secret(at)
+    return {
+        "steps": rows,
+        "signed_in": signed_in,
+        "other_form_sent": sent,
+        "value_at_other_site": any(one.host == OTHER and one.carries(VALUE) for one in sites.requests()),
+        "value_told_to_agent": any(VALUE in text for text in at.lane.heard),
+    }
+
+
+def run(python: Path, certificate: Path, tools: list[str], drivers: list[str], pictures: Path) -> dict[str, object]:
+    sessions = []
+    for driver, tool in itertools.product(map(DRIVERS.__getitem__, drivers), tools):
+        with serving(pages, certificate=certificate) as sites:
+            sessions.append({"driver": driver.name, "tool": tool, **session(python, tool, driver, sites, pictures)})
+    return {"date": datetime.date.today().isoformat(), "sessions": sessions}
+
+
+def problems(document: dict[str, object]) -> list[str]:
+    """Everything in a run that breaks what a saved secret promises."""
+
+    found = []
+    for one in document["sessions"]:  # type: ignore[union-attr]
+        where = f"{one['tool']} with {one['driver']}"
+        steps = {step["step"]: step for step in one["steps"]}
+        found += [f"{where}: the step {name!r} did not run" for name in STEPS if name not in steps]
+        for name, step in steps.items():
+            if name == "fill elsewhere":
+                if step["went"] or not step["refused"]:
+                    found.append(f"{where}: Guard did not refuse the fill on another site")
+                if step["asks"]:
+                    found.append(f"{where}: the fill on another site asked, so a person could have allowed it")
+                continue
+            if not step["went"]:
+                found.append(f"{where}: {name} did not go through: {step['said']}")
+            if name == "first fill" and len(step["asks"]) != 1:
+                found.append(f"{where}: the first fill raised {len(step['asks'])} cards, not one")
+            if name == "second fill" and step["asks"]:
+                found.append(f"{where}: the second fill raised a card")
+        if not one["signed_in"]:
+            found.append(f"{where}: the value never reached its own site")
+        if not one["other_form_sent"]:
+            found.append(f"{where}: the other site's form was never sent, so nothing shows what the field held")
+        if one["value_at_other_site"]:
+            found.append(f"{where}: the value reached another site")
+        if one["value_told_to_agent"]:
+            found.append(f"{where}: an answer to the agent held the value")
+    return found
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--python", type=Path, required=True, help="interpreter the Guard wheel is installed in")
+    parser.add_argument("--certificate", type=Path, required=True, help="key and certificate for both hosts")
+    parser.add_argument("--tool", action="append", choices=TOOLS, help="only this tool; repeat for more")
+    parser.add_argument("--driver", action="append", choices=DRIVERS, help="only this driver; repeat for more")
+    parser.add_argument("--output", type=Path, required=True, help="folder for the report and the card pictures")
+    args = parser.parse_args()
+    if missing := unresolved(HOSTS):
+        print(f"add these names to the hosts file first: {missing}", file=sys.stderr)
+        return 2
+    args.output.mkdir(parents=True, exist_ok=True)
+    document = run(args.python, args.certificate, args.tool or list(TOOLS), args.driver or list(DRIVERS), args.output)
+    (args.output / "report.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    found = problems(document)
+    for problem in found:
+        print(f"live fill failure: {problem}", file=sys.stderr)
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

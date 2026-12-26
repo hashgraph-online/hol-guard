@@ -4,9 +4,11 @@
 use super::provider;
 use super::store;
 use super::POLICY_NEED;
+use crate::browser_live::grant_uses::Use;
 use crate::mcp_tool_policy_decision::Decision;
 use crate::mcp_tool_policy_flow::{evaluate_pass, Ctx, Pass, PassMemo, Phase, Stop};
 use crate::provider_noise_session::NoiseCall;
+use guard_command::effect_decision::GuardAction;
 use guard_contracts::McpToolPolicyObservationV1;
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -14,10 +16,21 @@ use serde_json::{json, Value};
 /// Saved lookups one decision may name before it is left to the proxy. Each round answers one
 /// lookup, and a browser call alone can name one per site-deny selector, the driver scope, one per
 /// site-grant target (the session-site target comes first, BP-T065), the three MCP grant
-/// selectors, and then the policy, provider and claim lookups. The bound leaves room for all of
-/// them, so it only stops a pass that never settles.
-const MAX_POLICY_ROUNDS: usize = 32;
+/// selectors, and then the policy, provider and claim lookups. A batch names the site-deny
+/// selectors of every site its parts open. The bound leaves room for all of them, so it only stops
+/// a pass that never settles.
+const MAX_POLICY_ROUNDS: usize =
+    32 + guard_command::browser_batch::MAX_PARTS * crate::browser_site_deny::DENY_TARGETS.len();
 const POLICY_FAILED: &str = "mcp_relay_policy_failed";
+
+/// What the relay knows of the browser one call drives.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Browser<'a> {
+    /// How the call stands when it types saved secrets.
+    pub(super) fill: Option<&'a crate::browser_fill::Fill>,
+    /// Guard's protocol relay covers the browser.
+    pub(super) relayed: bool,
+}
 
 /// Run the tool policy, answering each saved lookup it names from the store:
 /// the saved rows when there are any, the empty store's answer otherwise.
@@ -34,7 +47,12 @@ const POLICY_FAILED: &str = "mcp_relay_policy_failed";
 /// here: only the decide path writes it, once the call is answered with a
 /// review.
 /// A session handoff the hook recorded for the call is the one exception:
-/// asking for it claims it for this relay (`relay_session_handoff.rs`).
+/// asking for it claims it for this relay (`relay_session_handoff.rs`), and so does allowing the
+/// call.
+///
+/// Guard's own approval center is looked for on the ports of the call's Guard
+/// home. The resident is started without one, so it would otherwise read the
+/// default home of the user it runs as.
 pub(super) fn run_policy(
     subject: &guard_contracts::McpToolPolicySubjectV1,
     saved: Option<&store::Saved<'_>>,
@@ -42,10 +60,22 @@ pub(super) fn run_policy(
     catalog: &crate::contributed_mcp_decision_op::Catalog<'_>,
     page_url: Option<&str>,
     page_script_hashes: &[String],
-    fill: Option<&crate::browser_fill::Fill>,
-) -> Result<(Decision, Option<NoiseCall>), &'static str> {
+    browser: Browser<'_>,
+) -> Result<(Decision, Option<NoiseCall>, Option<Use>), &'static str> {
+    let _guard_home =
+        guard_command::browser_guard_origin::scope_call_guard_home(Some(catalog.guard_home));
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
-    let memo = PassMemo::with_catalog(subject, catalog).with_fill(fill);
+    let memo = PassMemo::with_catalog(subject, catalog)
+        .with_fill(browser.fill)
+        .with_relayed(browser.relayed)
+        .with_leaving(
+            crate::browser_leak::relay::Relayed::of_subject(catalog.guard_home, subject, page_url)
+                .and_then(|call| {
+                    call.reason(|key| {
+                        saved.is_some_and(|saved| saved.lets_leave(&subject.harness, key))
+                    })
+                }),
+        );
     for _ in 0..MAX_POLICY_ROUNDS {
         memo.reset_noise();
         let ctx = Ctx {
@@ -59,7 +89,16 @@ pub(super) fn run_policy(
         };
         let pass = evaluate_pass(&ctx, subject, Phase::Initial, false);
         match pass {
-            Ok(Pass::Final(decision)) => return Ok((*decision, memo.into_noise())),
+            Ok(Pass::Final(decision)) => {
+                let used = used_grants(catalog.guard_home, &decision, &observations);
+                let home = std::path::Path::new(catalog.guard_home);
+                if matches!(decision.action, GuardAction::Allow | GuardAction::Warn)
+                    && !catalog.guard_home.is_empty()
+                {
+                    crate::browser_grant_scope::pair_allowed(home, subject);
+                }
+                return Ok((*decision, memo.into_noise(), used));
+            }
             Ok(Pass::Claimed { .. }) | Err(Stop::Fail(_)) => return Err(POLICY_FAILED),
             Err(Stop::Need(need)) => {
                 let scope =
@@ -87,6 +126,35 @@ pub(super) fn run_policy(
     Err(POLICY_NEED)
 }
 
+/// The saved grants that allowed the call, which `settle` records once it is let through, so the
+/// Browser area can say when each was last used.
+fn used_grants(
+    guard_home: &str,
+    decision: &Decision,
+    seen: &[McpToolPolicyObservationV1],
+) -> Option<Use> {
+    if decision.action != GuardAction::Allow || decision.source != "temporary-mcp-grant" {
+        return None;
+    }
+    let mut used: Option<Use> = None;
+    for observation in seen {
+        let row = &observation.result["decision"];
+        let text = |key| row.get(key).and_then(Value::as_str);
+        if observation.need["kind"] != "grant_lookup"
+            || text("action") != Some("allow")
+            || text("source") != Some(crate::browser_routes::GRANT_SOURCE)
+        {
+            continue;
+        }
+        if let (Some(harness), Some(selector)) = (text("harness"), text("artifact_id")) {
+            used.get_or_insert_with(|| Use::new(guard_home, harness))
+                .selectors
+                .push(selector.to_owned());
+        }
+    }
+    used
+}
+
 /// What the proxy observes for a saved lookup against a store with no saved
 /// policy rows and no one-shot approvals. Any other effect defers.
 pub(super) fn empty_store_answer(need: &Value) -> Result<Value, &'static str> {
@@ -107,14 +175,25 @@ mod rounds_tests;
 
 #[cfg(test)]
 mod tests {
+    /// What the relay sends about the server behind a call.
+    fn extension(home: &std::path::Path, tool: &str) -> guard_contracts::McpExtensionInputV1 {
+        use serde_json::json;
+        guard_contracts::McpExtensionInputV1 {
+            store_path:home.join("guard.db").to_string_lossy().into_owned(),guard_home:home.to_string_lossy().into_owned(),
+            harness:"codex".into(),tool_name:tool.into(),server:guard_contracts::LocalMcpServerMaterialV1::default(),
+            connection_identity_hash:None,tool_authority_hash:None,launcher_path:None,launcher_home:None,local_unavailable:false,
+            server_identity:json!({"package_name":"@modelcontextprotocol/server-filesystem","command":"npx","transport":"stdio",
+                "package_source":"default","package_version":null,"env_keys":[]}).as_object().cloned(),
+            artifact_transport:None,server_name:None,contributed_tool_name:Some(json!(tool)),
+            layers:vec![],layers_unavailable:true,
+        }
+    }
 
     #[test]
     fn relay_policy_uses_the_captured_active_mcp_collection() {
         use crate::contributed_mcp_decision_op::Catalog;
-        use guard_contracts::{
-            LocalMcpServerMaterialV1, McpExtensionInputV1, McpToolPolicySubjectV1,
-        };
-        use serde_json::{json, Value};
+        use guard_contracts::McpToolPolicySubjectV1;
+        use serde_json::Value;
         let home =
             std::env::temp_dir().join(format!("hol-guard-mcp-relay-active-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
@@ -126,15 +205,7 @@ mod tests {
         .unwrap();
         let mut subject: McpToolPolicySubjectV1 =
             serde_json::from_value(document["subjects"]["r0"].clone()).unwrap();
-        subject.extension = Some(McpExtensionInputV1 {
-            store_path:home.join("guard.db").to_string_lossy().into_owned(),guard_home:home.to_string_lossy().into_owned(),
-            harness:"codex".into(),tool_name:"write_file".into(),server:LocalMcpServerMaterialV1::default(),
-            connection_identity_hash:None,tool_authority_hash:None,launcher_path:None,launcher_home:None,local_unavailable:false,
-            server_identity:json!({"package_name":"@modelcontextprotocol/server-filesystem","command":"npx","transport":"stdio",
-                "package_source":"default","package_version":null,"env_keys":[]}).as_object().cloned(),
-            artifact_transport:None,server_name:None,contributed_tool_name:Some(json!("write_file")),
-            layers:vec![],layers_unavailable:true,
-        });
+        subject.extension = Some(extension(&home, "write_file"));
         let active = Catalog {
             guard_home: home.to_str().unwrap(),
             controls: Some(&controls),
@@ -144,18 +215,77 @@ mod tests {
             controls: None,
         };
         assert_eq!(
-            super::run_policy(&subject, None, None, &active, None, &[], None)
-                .unwrap()
-                .0
-                .to_value()["action"],
+            super::run_policy(
+                &subject,
+                None,
+                None,
+                &active,
+                None,
+                &[],
+                super::Browser::default()
+            )
+            .unwrap()
+            .0
+            .to_value()["action"],
             "block"
         );
         assert_ne!(
-            super::run_policy(&subject, None, None, &inactive, None, &[], None)
-                .unwrap()
-                .0
-                .to_value()["action"],
+            super::run_policy(
+                &subject,
+                None,
+                None,
+                &inactive,
+                None,
+                &[],
+                super::Browser::default()
+            )
+            .unwrap()
+            .0
+            .to_value()["action"],
             "block"
         );
+    }
+    #[test]
+    fn a_page_on_the_approval_centers_port_is_judged_by_the_calls_guard_home() {
+        use crate::contributed_mcp_decision_op::Catalog;
+        use serde_json::{json, Value};
+        let document: Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/mcp_tool_policy/parity_vectors.json"
+        ))
+        .unwrap();
+        let mut subject: guard_contracts::McpToolPolicySubjectV1 =
+            serde_json::from_value(document["subjects"]["r0"].clone()).unwrap();
+        subject.artifact = serde_json::from_value(json!({
+            "name": "playwright:browser_navigate", "command": "browser_navigate",
+            "metadata": {"server_name": "playwright",
+                "mcp_tool_identity": {"tool_name": "browser_navigate"}},
+        }))
+        .unwrap();
+        subject.arguments = guard_contracts::McpToolArgumentsV1::Mapping {
+            entries: vec![("url".into(), json!("http://localhost:51234/approvals"))],
+        };
+        let action = |port: u16| {
+            let home = tempfile::tempdir().unwrap();
+            let state = json!({"port": port}).to_string();
+            std::fs::write(home.path().join("daemon-state.json"), state).unwrap();
+            let mut subject = subject.clone();
+            subject.extension = Some(extension(home.path(), "browser_navigate"));
+            let catalog = Catalog {
+                guard_home: home.path().to_str().unwrap(),
+                controls: None,
+            };
+            let decided = super::run_policy(
+                &subject,
+                None,
+                None,
+                &catalog,
+                None,
+                &[],
+                super::Browser::default(),
+            );
+            decided.unwrap().0.to_value()["action"].clone()
+        };
+        assert_eq!(action(51234), "block");
+        assert_ne!(action(51235), "block");
     }
 }

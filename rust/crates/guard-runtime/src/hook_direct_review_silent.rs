@@ -34,13 +34,20 @@ pub(super) fn silent(
     } = flags;
     let reason = falsy_or_text(result.get("reason"), BLOCKED_REASON)?;
     let reason_code = falsy_or_text(result.get("reason_code"), "unknown")?;
-    let safe_reason = safe_alternative_reason_with_retry(
-        reason,
-        Some(reason_code),
-        Some(true),
-        retry_reuses_approval,
-        exact_action_allowable,
-    );
+    // A quiet hold already names the safe other way, so the agent goes on with that: no link to
+    // send the person to, and no approval to wait for.
+    let held = crate::browser_leak::is_quiet_hold(result);
+    let safe_reason = if held {
+        reason.to_owned()
+    } else {
+        safe_alternative_reason_with_retry(
+            reason,
+            Some(reason_code),
+            Some(true),
+            retry_reuses_approval,
+            exact_action_allowable,
+        )
+    };
     // The unlinked block renders before the write, so a block the resident
     // cannot render leaves the queue to the daemon. A review the lookup may
     // give a connector also renders with the longest setup reason it could get.
@@ -64,12 +71,13 @@ pub(super) fn silent(
         None => unlinked,
     };
     let mut reason = setup_reason.unwrap_or(safe_reason);
-    let links = connector::links(
-        setup.as_ref(),
-        ask,
-        retry_reuses_approval,
-        exact_action_allowable,
-    );
+    let links = !held
+        && connector::links(
+            setup.as_ref(),
+            ask,
+            retry_reuses_approval,
+            exact_action_allowable,
+        );
     use crate::blocked_request_mode::NextStep;
     let step = if retry_reuses_approval && links {
         crate::blocked_request_mode::suggest_next_step(
@@ -108,7 +116,7 @@ pub(super) fn silent(
     let notice = setup
         .as_ref()
         .map(|setup| setup.stored(context, oauth_source, &stored_id));
-    let hint = if retry_reuses_approval && !redirected {
+    let hint = if retry_reuses_approval && !redirected && !held {
         crate::blocked_request_mode::approval_wait_hint_for_home(
             &stored_id,
             context.guard_home,
@@ -155,7 +163,7 @@ pub(super) fn silent(
     let mut blocked = linked.unwrap_or(unlinked);
     // Extensions can watch the handle; other harnesses see the read-only wait
     // command in their reason. Only a bound retry gets this notification.
-    if retry_reuses_approval && step != NextStep::Replacement {
+    if retry_reuses_approval && !held && step != NextStep::Replacement {
         blocked.insert(
             "approval_resume".to_owned(),
             json!({"request_id": stored_id, "poll_path": format!("/v1/requests/{stored_id}")}),

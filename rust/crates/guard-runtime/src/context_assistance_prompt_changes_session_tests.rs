@@ -29,7 +29,10 @@ fn a_prompt_about_a_push_gets_the_newest_commit() {
             prompt,
             later(),
         )
-        .map(|changed| changed.text)
+        .map(|changed| {
+            assert_eq!(changed.files, ["src/core.py"], "{}", changed.text);
+            changed.text
+        })
     };
     let pushed = "A teammate pushed a fix and tests fail";
     let review = repo.session("first-prompt-is-a-review");

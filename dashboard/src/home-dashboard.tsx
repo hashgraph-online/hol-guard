@@ -149,6 +149,8 @@ export function HomeWorkspace(props: {
   onOpenCommands: () => void;
   onOpenSettings: () => void;
   onOpenCigar?: () => void;
+  cigarStopFailed: boolean;
+  onCigarStopFailed: (failed: boolean) => void;
   onRefreshRuntime?: () => Promise<void> | void;
   onReconnectSession?: () => Promise<void> | void;
   onOpenRecovery?: () => RecoveryHandoffResult | void | Promise<RecoveryHandoffResult | void>;
@@ -437,7 +439,8 @@ export function HomeWorkspace(props: {
             onOpenFleet={props.onOpenFleet}
             onOpenSupplyChain={props.onOpenSupplyChain}
           />
-          <ContextHomeStatus onOpenSettings={props.onOpenCigar ?? props.onOpenSettings} />
+          <ContextHomeStatus onOpenSettings={props.onOpenCigar ?? props.onOpenSettings}
+            stopFailed={props.cigarStopFailed} onStopFailed={props.onCigarStopFailed} />
 
           {dailyStory && (
             <CollapsibleCard

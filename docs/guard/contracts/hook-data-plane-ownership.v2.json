@@ -288,6 +288,7 @@
     "src/codex_plugin_scanner/guard/hook_failure_bridge.py",
     "src/codex_plugin_scanner/guard/native_hook_bridge.py",
     "src/codex_plugin_scanner/guard/codex_hook_launch_runtime.py",
+    "src/codex_plugin_scanner/guard/hook_launch_refusals.py",
     "src/codex_plugin_scanner/guard/hook_launch_trace.py",
     "src/codex_plugin_scanner/guard/codex_hook_windows_job.py"
    ],
@@ -712,6 +713,7 @@
    "class": "rust_io",
    "paths": [
     "rust/crates/guard-hook-core/**",
+    "rust/crates/guard-folder-read/**",
     "rust/crates/guard-secure-fs/**",
     "rust/crates/guard-cigar-artifacts/**",
     "rust/crates/guard-seatbelt/**",

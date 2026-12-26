@@ -39,7 +39,7 @@ fn scratch(label: &str) -> String {
     ));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
-    fs::canonicalize(root).unwrap().to_str().unwrap().to_owned()
+    crate::test_paths::real(root).to_str().unwrap().to_owned()
 }
 
 /// A workspace whose package scripts are a local CLI, and a Guard home whose
@@ -330,7 +330,8 @@ fn a_cli_run_after_cd_reads_its_own_grant() {
         review_verdict(&request)
     };
     let allowed = Case::new("after-cd", Some("allowed"));
-    let ws = allowed.workspace.clone();
+    // Forward slashes: a bare `\` escapes the next letter in a shell command.
+    let ws = allowed.workspace.replace('\\', "/");
     let unrecognised = "native_command_review_required";
     assert_eq!(
         read(&allowed, &format!("cd {ws} && npm run build"), unrecognised),
@@ -361,7 +362,7 @@ fn a_cli_run_after_cd_reads_its_own_grant() {
         RuleVerdict::None
     );
     let blocked = Case::new("after-cd-block", Some("blocked"));
-    let ws = blocked.workspace.clone();
+    let ws = blocked.workspace.replace('\\', "/");
     assert_eq!(
         read(
             &blocked,

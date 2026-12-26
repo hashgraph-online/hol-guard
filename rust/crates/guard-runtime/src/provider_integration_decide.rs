@@ -75,6 +75,8 @@ pub struct ProviderAnswer {
     pub verified: bool,
     /// The signal version the noise caps count.
     pub revision: u64,
+    /// The capability only records findings (`observe`), so the answer changed no decision.
+    pub observed_only: bool,
 }
 
 /// What the provider signals did to the decision.
@@ -119,6 +121,9 @@ struct Candidate<'a> {
     signal: Option<StoredSignal>,
     fresh: bool,
     connected: bool,
+    /// The capability itself is set to only record. A quieted reason lowers one answer's level and
+    /// does not make the capability a trial.
+    observing: bool,
 }
 
 fn is_fresh(state: Option<ProviderConnectionStateV1>, signal: &StoredSignal, now_ms: u64) -> bool {
@@ -165,6 +170,11 @@ fn candidates<'a>(
             .get(&request.capability)
             .copied()
             .unwrap_or_default();
+        let observing = request
+            .managed
+            .effective(provider.provider_id, request.capability, stored)
+            .effect_level
+            == ProviderEffectLevelV1::Observe;
         let signal = cached.remove(provider.provider_id);
         if let Some(signal) = signal.as_ref() {
             stored.effect_level = quieted_effect_level(
@@ -186,6 +196,7 @@ fn candidates<'a>(
             signal,
             fresh,
             connected: state == Some(ProviderConnectionStateV1::Connected),
+            observing,
         });
     }
     Ok(candidates)
@@ -255,6 +266,7 @@ pub fn decide(
             fresh: candidate.fresh,
             verified: candidate.provider.verified,
             revision: signal.revision,
+            observed_only: candidate.observing,
         });
     }
     let outcome = ledger.admit_subject(&noise);

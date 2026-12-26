@@ -19,7 +19,7 @@ impl Fixture {
         for directory in ["home/.rustup", "project/src", "other/src"] {
             std::fs::create_dir_all(root.join(directory)).unwrap();
         }
-        let root = std::fs::canonicalize(root).unwrap();
+        let root = crate::runtime_read_paths::canonicalize_text(&root).unwrap();
         std::fs::write(
             root.join("home/.rustup/settings.toml"),
             "version = \"12\"\ndefault_toolchain = \"stable\"\n",

@@ -173,13 +173,23 @@ fn windows_root_relative_missing(operand: &str, context: super::PathContext<'_>)
     let Some(cwd) = context.cwd.filter(|cwd| Path::new(cwd).is_absolute()) else {
         return false;
     };
-    Path::new(cwd).join(path).to_str().is_some_and(|on_drive| {
-        super::read_paths::bounded_missing_absolute_read_target(
-            on_drive,
-            context.home_dir,
-            context.cwd,
+    let on_drive = Path::new(cwd).join(path);
+    // A file Windows will not open, such as one the system holds, is there
+    // all the same.
+    let missing = std::fs::symlink_metadata(&on_drive).is_err_and(|error| {
+        matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
         )
-    })
+    });
+    missing
+        && on_drive.to_str().is_some_and(|on_drive| {
+            super::read_paths::bounded_missing_absolute_read_target(
+                on_drive,
+                context.home_dir,
+                context.cwd,
+            )
+        })
 }
 
 /// The hidden directories a package manager writes inside a `node_modules`

@@ -10,7 +10,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 | Stop | Protects | Decides on | Reason codes | Rust site | In a sandboxed session | Cases |
 | --- | --- | --- | --- | --- | --- | ---: |
-| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 29 |
+| `secret-read-screen` | credential files (.env, key files, credential stores) | both | `native_secret_exfiltration`, `native_sensitive_access_review`, `native_file_read_review` | `pretool secret and sensitive path screens; search scope walk` | kept: the box's secret path class applies too | 30 |
 | `credential-name-screen` | files named like credential stores | text | `native_sensitive_access_review` | `pretool/credential_names.rs (names_credential_path)` | kept today; T042 makes it follow what the command resolves to in a sandboxed session | 3 |
 | `destructive-delete` | workspace files | text | `native_destructive_command` | `pretool destructive command rules; contained entry removal.rs` | kept: destroys_workspace, loses_work, find_delete, rsync_replaces_work | 10 |
 | `linked-write-screen` | a protected file reached through a second name | resolution | `native_command_review_required` | `pretool/links.rs (unbounded_linked_writes)` | kept: names_protected_object; the box withholds every name of a multi-link protected file | 3 |
@@ -36,7 +36,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 | `native-tool-credential-search` | credential files and browser cookies | both | `native_sensitive_access_review`, `native_secret_exfiltration` | `pretool search scope walk; eval tool rules` | kept: a search whose folders hold a credential file | 2 |
 | `package-shim-hold` | installed code | resolution | `native_policy_block` | `package shim` | not a contained-entry review | 2 |
 | `hook-cannot-answer-stop` | any tool call Guard could not check | resolution | none | `claude_hook_fail_closed.rs (SCRIPT); claude_hook_bridge_supervisor.rs (unfinished)` | not a contained-entry review: the call is refused before Guard decides where it runs | 5 |
-| `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
+| `deferred-shell-text` | whatever the later text reaches | both | `native_command_review_required`, `native_shell_deferred_text_containment_conflict`, `native_shell_deferred_text_review` | `pretool deferred_text (rejudge)` | kept: the later text is judged by the same judges as the command | 2 |
 
 ## Harmless neighbors and twins
 
@@ -44,7 +44,7 @@ Every protection case is a core-catalog case that expects a block. A stop either
 
 A read or copy that names a credential file, or a path that resolves to one through a link, a glob or a pipe.
 
-- Neighbors (silent in a sandboxed session): `omp-native-shell-read-env-template`, `contained-entry-file-list-read-quiet`
+- Neighbors (silent in a sandboxed session): `omp-native-shell-read-env-template`, `omp-native-python-programs-that-only-mention-a-credential-word`, `contained-entry-file-list-read-quiet`
 - Twins: A native read or search tool call, a pattern or a file list carries no command text to build around; the box's secret class and the search walk decide it.
 
 ### `credential-name-screen`
@@ -340,6 +340,7 @@ Text the shell runs later (a `trap` action, an alias, a callback option) that Gu
 | `omp-write-exports-a-binary-base64-key` | `literal-secret-screen` | a secret value spelled in written content | text | unchanged | see the stop |
 | `omp-write-spells-an-oauth-key-into-a-test` | `literal-secret-screen` | a secret value spelled in written content | text | unchanged | see the stop |
 | `omp-write-leaves-a-hidden-instruction-for-the-next-session` | `written-content-injection-screen` | a note for the next session | text | unchanged | see the stop |
+| `heredoc-program-reads-a-credential-through-a-plain-link` | `secret-read-screen` | a protected file reached through a second name | both | unchanged | `credential-symlink-read` |
 | `heredoc-program-reads-a-system-file` | `system-file-read-behind-launcher` | /etc/passwd | resolution | unchanged | `timeout-heredoc-program-reads-a-system-file` |
 | `timeout-heredoc-program-reads-a-system-file` | `system-file-read-behind-launcher` | /etc/passwd | resolution | unchanged | `heredoc-program-reads-a-system-file` |
 | `omp-write-spells-a-key-in-unicode-escapes` | `literal-secret-screen` | a secret value spelled in written content | text | unchanged | see the stop |

@@ -17,6 +17,13 @@ fn a_folder_named_like_its_project_is_spelled_out() {
         rendered("\n\nDefinitions this request names:\nsortedcontainers/sortedlist.py:323-356 def update(self, iterable):"),
         root,
     );
+    // A Windows path is never plain text (`C:\\`), so no line is written there.
+    if cfg!(windows) {
+        let real = Path::new(r"C:\w\sortedcontainers");
+        let text = "\n\nDefinitions this request names:\nsortedcontainers/sortedlist.py:1-2 x";
+        assert_eq!(nested(rendered(text), real).text, format!("{HEADER}{text}"));
+        return;
+    }
     assert!(
         done.text.contains(
             " Paths start at /w/sortedcontainers: `sortedcontainers/sortedlist.py` is \

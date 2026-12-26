@@ -1,3 +1,4 @@
+import { useGuardAwayNoticeShown } from "../guard-away-context";
 import type { EvidenceView } from "./evidence-types";
 
 export const VIEW_TABS: { key: EvidenceView; label: string }[] = [
@@ -19,6 +20,7 @@ export function EvidenceLoadingState() {
 }
 
 export function EvidenceErrorState({ message }: { message: string }) {
+  if (useGuardAwayNoticeShown()) return null;
   return (
     <div className="rounded-2xl border border-brand-attention/10 bg-brand-attention/[0.03] p-4">
       <p className="text-sm text-brand-dark">{message}</p>

@@ -45,6 +45,7 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_mcp_outcome import mcp_failure
+from tests.benign_fp_gate_opened_page import open_first, opened_page
 from tests.benign_fp_gate_payload_ref import encrypted_result
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
@@ -85,7 +86,7 @@ _SHELL_TOOL = {
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
 _GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
 _GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep", "qoder": "Grep"}
-_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write"}
+_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write", "qoder": "Write"}
 _FIXED_TOOLS = {
     "eval": "eval",
     "task": "task",
@@ -222,10 +223,12 @@ def _expand() -> list[GateCase]:
                     requires_direct=bool(entry.get("requires_direct", False)),
                     sandbox_does_not_protect=bool(entry.get("sandbox_does_not_protect", False)),
                     expected_hard_block_reason=entry.get("expected_hard_block_reason"),
+                    review_without_workspace_sandbox=bool(entry.get("review_without_workspace_sandbox", False)),
                     mcp_server=entry.get("mcp_server"),
                     skill_context=entry.get("skill_context"),
                     input_copies=entry.get("input_copies"),
                     contained_entry=bool(entry.get("contained_entry", False)),
+                    opened_page=opened_page(entry),
                 )
             )
     return expanded
@@ -249,7 +252,8 @@ def _tool_name(case: GateCase) -> str:
     tables = {"shell": _SHELL_TOOL, "read": _READ_TOOL, "glob": _GLOB_TOOL, "grep": _GREP_TOOL, "write": _WRITE_TOOL}
     if case.tool in tables:
         return tables[case.tool][case.harness]
-    return _FIXED_TOOLS[case.tool]
+    # A row that starts on an opened page names its browser's own tool.
+    return case.tool if case.opened_page is not None else _FIXED_TOOLS[case.tool]
 
 
 def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
@@ -263,7 +267,7 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "grep":
         resolved = cursor_grep_input(resolved)
-    if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
+    if case.harness in {"claude-code", "zcode", "cursor", "qoder"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
 
@@ -409,6 +413,21 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     if case.harness == "qoder":
         # Qoder lists the folders its window opened beside every call.
         payload["workspace_dirs"] = [str(fixture.cwd(case.cwd))]
+    if case.opened_page is not None:
+
+        def send(lead: dict[str, object]) -> object:
+            return worker.review_http_payload(
+                payload=lead,
+                params={},
+                default_harness=case.harness,
+                home_dir=fixture.home,
+                guard_home=fixture.guard_home,
+                workspace=fixture.cwd(case.cwd),
+            )
+
+        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send)
+        # What the page's own opening asked is another row's subject.
+        before = worker.store.count_approval_requests(status=None)
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
@@ -578,9 +597,10 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
     fixture, worker = gate_environment
     with pytest.MonkeyPatch.context() as patch:
         set_case_environment(case, fixture.tokens(), patch)
+        case = case.for_host(fixture.guard_home)
         with existing_unread_source(case, fixture.cwd(case.cwd)):
             result, approvals = _review(case, fixture, worker)
-    description = _describe(case, result, approvals)
+    description = _describe(case, result, approvals) + f" input={_tool_input(case, fixture)}"
     if case.expect == "not_allow":
         assert case.case_id not in _PENDING_FIX, "negative controls cannot be pending_fix"
         # A warning or notice on an allowed call is still an allow, so check the effective decision.
@@ -619,6 +639,8 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         assert case.case_id not in _PENDING_FIX, "review cases cannot be pending_fix"
         assert approvals > 0, f"review case did not create an approval row: {description}"
         assert _decision(result) != "allow", f"review case was allowed: {description}"
+        if case.review_without_workspace_sandbox:
+            assert not _contained(result), f"unavailable workspace sandbox cannot protect: {description}"
         assert _reason(result) not in BUDGET_MISS_REASONS, f"native review unavailable: {description}"
         if case.tool in _ALWAYS_REVIEW_TOOLS:
             assert not always_gap(_ROWS.get(case.case_id, [])), f"browser review offers no Always allow: {description}"

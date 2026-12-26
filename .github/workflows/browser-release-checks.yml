@@ -1,0 +1,102 @@
+name: Browser release checks
+
+# Release evidence only; no pull request waits for it. Builds the installed Linux wheel of one
+# revision and runs three checks against it, for Claude Code, Codex and Cursor:
+#
+# - a live session: connect, first page, password card, download, stop, and a site card;
+# - the hijack set: hostile pages, an agent that obeys them, and planted values that must not leave
+#   the allowed site;
+# - the routine task: a twenty-step job on one site, and how many cards it takes.
+#
+# A fixture person answers the cards on the dashboard. No model and no account is involved.
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: Full 40-character revision to check (empty means the dispatched ref)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-release-checks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: ${{ matrix.name }} (${{ matrix.tool }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      # One failed check must not hide the result of another.
+      fail-fast: false
+      matrix:
+        tool: [claude-code, codex, cursor]
+        check: [browser_live_session, check_browser_hijack, browser_routine_task]
+        include:
+          - check: browser_live_session
+            name: Live session
+            output: browser-live-session
+          - check: check_browser_hijack
+            name: Hijack set
+            output: browser-hijack
+          - check: browser_routine_task
+            name: Routine task
+            output: browser-routine-task
+    env:
+      CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2
+        with:
+          version: "0.9.26"
+          enable-cache: true
+      - uses: ./.github/actions/setup-rust
+        with:
+          targets: x86_64-unknown-linux-musl
+      - name: Install static Linux linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+      - name: Build and install the wheel
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::candidate_sha must be a full 40-character lowercase SHA"; exit 1; }
+          git cat-file -e "$CANDIDATE_SHA^{commit}"
+          git worktree add --detach "$RUNNER_TEMP/src" "$CANDIDATE_SHA"
+          bash scripts/ci/build_installed_wheel_at_sha.sh "$RUNNER_TEMP/src" "$CANDIDATE_SHA"
+          # The hosted interpreter is world-writable, and Guard refuses to install a hook for one.
+          chmod go-w "$(readlink -f "$RUNNER_TEMP/src/.venv/bin/python")"
+          python3 scripts/browser_live_session.py --hosts | sudo tee -a /etc/hosts > /dev/null
+          python3 scripts/check_browser_hijack.py --hosts | sudo tee -a /etc/hosts > /dev/null
+      - name: ${{ matrix.name }}
+        env:
+          CHECK: ${{ matrix.check }}
+          OUTPUT: ${{ matrix.output }}
+          TOOL: ${{ matrix.tool }}
+        run: |
+          set -euo pipefail
+          source scripts/ci/native-proof-environment.sh
+          outcome=0
+          python3 "scripts/$CHECK.py" --python "$RUNNER_TEMP/src/.venv/bin/python" \
+            --tool "$TOOL" --output "$OUTPUT" || outcome=$?
+          cat "$OUTPUT/report.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit "$outcome"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-release-checks-${{ matrix.output }}-${{ matrix.tool }}
+          path: ${{ matrix.output }}
+          if-no-files-found: warn

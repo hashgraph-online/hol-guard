@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 use super::{add, artifact, generations, Object, REPAIR};
 use crate::codex_hook_manifest_build::bridge_argv_sha256;
+use crate::test_paths::absolute;
 use crate::transition_files::dispatch;
 use crate::transition_files::Fault;
 
@@ -70,7 +71,7 @@ fn a_retained_generation_is_repaired_only_when_install_registered_it() {
 fn identity(role: &str) -> Object {
     object(json!({
         "role": role,
-        "path": "/opt/guard/bin/runtime",
+        "path": absolute("/opt/guard/bin/runtime"),
         "mode": 0o755,
         "sha256": "a".repeat(64),
         "size": 10,
@@ -81,10 +82,10 @@ fn identity(role: &str) -> Object {
 #[test]
 fn an_artifact_is_pinned_by_digest_with_its_invocation() {
     let interpreter = object(json!({
-        "invocation_path": "/usr/bin/runtime",
+        "invocation_path": absolute("/usr/bin/runtime"),
         "invocation_mode": 0o755,
         "invocation_owner_uid": 0,
-        "link_target": "/opt/guard/bin/runtime",
+        "link_target": absolute("/opt/guard/bin/runtime"),
     }));
     let pinned = artifact(&identity("interpreter"), Some(&interpreter)).unwrap();
     assert_eq!(pinned["before"], Value::Null);
@@ -92,7 +93,7 @@ fn an_artifact_is_pinned_by_digest_with_its_invocation() {
     assert_eq!(pinned["artifact_identity"]["role"], json!("interpreter"));
     assert_eq!(
         pinned["invocation_identity"]["path"],
-        json!("/usr/bin/runtime")
+        json!(absolute("/usr/bin/runtime"))
     );
     let mut boolean = identity("bridge");
     boolean.insert("mode".into(), json!(true));
@@ -104,7 +105,8 @@ fn an_artifact_is_pinned_by_digest_with_its_invocation() {
 
 #[test]
 fn shared_artifacts_merge_and_the_manifest_cannot_be_pinned() {
-    let manifest = Path::new("/opt/guard/managed/hooks-x.manifest.json");
+    let manifest = absolute("/opt/guard/managed/hooks-x.manifest.json");
+    let manifest = Path::new(&manifest);
     let mut files = Vec::new();
     add(
         &mut files,

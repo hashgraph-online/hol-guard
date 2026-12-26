@@ -108,6 +108,7 @@ fn resolved(live: Option<Call>) -> Resolved {
         noise: None,
         live,
         fill: None,
+        used: None,
     }
 }
 
@@ -195,4 +196,44 @@ fn a_stop_of_every_session_refuses_a_relay_no_call_has_named() {
     assert_eq!(answered(Some(0)), stopped, "started before the stop");
     assert_eq!(answered(Some(1)), None, "started after it");
     assert_eq!(answered(None), None, "a relay that sends no count");
+}
+
+#[test]
+fn a_calls_risks_name_the_approval_center_of_its_own_guard_home() {
+    use guard_command::browser_guard_origin::{
+        current_guard_home, guard_daemon_ports, scope_call_guard_home,
+    };
+    let (own, other) = (home(), home());
+    let own_ports = guard_daemon_ports(Some(own.path()), None);
+    let other_ports = guard_daemon_ports(Some(other.path()), None);
+    let view = super::super::view::HarnessView {
+        config: Map::new(),
+        hash_config: Map::new(),
+        mode: "prompt".to_owned(),
+        layers: Vec::new(),
+        layers_unavailable: false,
+        receipt_redaction_level: None,
+    };
+    let names_guard = |port: u16| {
+        let mut request = request(own.path(), None);
+        request.arguments = serde_json::from_value(json!({
+            "format": "mapping",
+            "entries": [["url", format!("http://127.0.0.1:{port}/")]],
+        }))
+        .unwrap();
+        super::super::resolve::identity(&request, &view, "control".to_owned(), None)
+            .unwrap()
+            .risk_categories
+            .iter()
+            .any(|risk| risk == "browser_guard_origin")
+    };
+    // The resident that answers was started for another Guard home.
+    let _resident = scope_call_guard_home(other.path().to_str());
+    for port in &own_ports {
+        assert!(names_guard(*port), "{port} is the call's own");
+    }
+    for port in other_ports.iter().filter(|port| !own_ports.contains(port)) {
+        assert!(!names_guard(*port), "{port} is another home's");
+    }
+    assert_eq!(current_guard_home().as_deref(), Some(other.path()));
 }

@@ -14,9 +14,13 @@
 //! reads from the harness's own MCP configuration (`policy_enforcement_browser_launch.rs`), so a
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
+pub(crate) use super::browser_launch::own_executable;
 use super::browser_launch::{declared_entries, env_names, server_launches, server_relayed};
 use crate::browser_cli_session;
 use guard_command::browser_cli_driver::{as_mcp_payload, cli_browser_call};
+use guard_command::browser_hook_mcp::{
+    hook_browser_decision, hook_browser_mcp_call, HookBrowserDecision,
+};
 use guard_command::hook_adapter_browser::{
     hook_browser_launch_args, hook_browser_routine, ServerLaunch,
 };
@@ -25,13 +29,31 @@ use guard_command::hook_adapter_paths::PathEnv;
 use guard_command::hook_adapter_value::parse_python_json;
 use std::collections::BTreeMap;
 
+use super::policy_enforcement_facts::PolicyFacts;
+use super::policy_enforcement_helpers::{policy_floor_with_cause_and_delivery, FloorInput};
+use super::policy_enforcement_mcp_provider::mcp_tool_name;
+use super::policy_enforcement_policy::policy_map_action;
 use super::AdmittedPolicySnapshot;
+use crate::browser_delegated_task::DELEGATION_CATEGORY;
+use crate::browser_fill::hook_types_saved_secret;
+use crate::browser_grant_eligibility::grant_tier;
 use guard_command::local_supply_chain::{posture_risk_actions, security_level_risk_actions};
 use guard_contracts::{NativeHookRequestV1, PreToolResultV1};
 use guard_policy_snapshot::EffectiveNativePolicyV3;
 use serde_json::Value;
 
+#[path = "policy_enforcement_browser_saved.rs"]
+mod saved;
+use saved::blocked_or_unknown;
+#[path = "policy_enforcement_browser_opened.rs"]
+mod opened;
+pub(crate) use opened::{product_asked, ships_with_product};
+
 const MCP_TOOL_RISK: &str = "mcp_dangerous_tool";
+
+/// The reason code of a browser call's generic review that only the shipped unreviewed-MCP-tool
+/// setting raised to a reapproval. A site grant answers it as it answers the generic review.
+pub(crate) const BROWSER_REAPPROVAL_REASON: &str = "native_browser_reapproval_required";
 
 /// The reason code a hook browser call the shipped browser policy allows is reported with.
 pub(super) const BROWSER_ROUTINE_REASON: &str = "native_browser_routine";
@@ -49,8 +71,9 @@ pub(super) fn routine_browser_call(
     session_cwd: Option<&str>,
     home_dir: Option<&str>,
 ) -> bool {
-    // Product permission modes do not prove Guard's stored site decisions.
-    // Do not lift a built-in browser's review before the site-decision path.
+    if product_asked(payload, harness, session_cwd, home_dir) {
+        return true;
+    }
     with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
         hook_browser_routine(request, |server| {
             match cli_launch(payload, harness, cwd, home_dir) {
@@ -135,6 +158,35 @@ pub(crate) fn hook_launch_relayed(
             server_launches(harness, server, cwd, home_dir)
         });
         relayed && matches!(args, Ok(Some(_)))
+    })
+    .unwrap_or(false)
+}
+
+/// Whether every launch the harness declares for a hook browser call's server names one exact
+/// version of its package. A bare command, a range, a tag, a remote server and a
+/// command-line driver name none.
+pub(crate) fn hook_launch_pinned(
+    payload: &Value,
+    harness: &str,
+    event: &str,
+    session_cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    if cli_browser_call(payload).is_some() {
+        return false;
+    }
+    with_hook_request(payload, harness, event, session_cwd, |request, cwd| {
+        let mut pinned = false;
+        let args = hook_browser_launch_args(request, |server| {
+            let launches = server_launches(harness, server, cwd, home_dir)?;
+            pinned = !launches.is_empty()
+                && launches.iter().all(|launch| {
+                    let version = launch.version.as_deref().unwrap_or_default();
+                    crate::browser_driver_update::exact_version(version)
+                });
+            Some(launches)
+        });
+        pinned && matches!(args, Ok(Some(_)))
     })
     .unwrap_or(false)
 }
@@ -273,12 +325,121 @@ pub(super) fn liftable(result: &PreToolResultV1) -> bool {
         || (result.minimum_action == "review" && result.reason_code == "native_mcp_tool_review")
 }
 
+/// Whether `payload` is a browser step whose own risks let a site grant cover it. A script, an
+/// upload, a read of sign-in data and a takeover of a running browser never are. Handing a task to
+/// the tool's own agent is (BPN-T041a). So is typing a saved secret: no grant covers it at the hook,
+/// but Guard's relay swaps the value in and decides the call by the secret's own site (BPN-T077).
+fn site_grantable(harness: &str, payload: &Value) -> bool {
+    let Some(call) = hook_browser_mcp_call(harness, payload) else {
+        return false;
+    };
+    match hook_browser_decision(&call) {
+        Some(HookBrowserDecision::Routine) => true,
+        Some(HookBrowserDecision::Review(_)) if hook_types_saved_secret(&call) => true,
+        Some(HookBrowserDecision::Review(risks)) => {
+            let delegated = call.delegates_task();
+            [
+                "browser_navigation",
+                "browser_inspection",
+                "browser_interaction",
+            ]
+            .into_iter()
+            .chain(delegated.then_some(DELEGATION_CATEGORY))
+            .any(|category| grant_tier(category, &risks).is_some())
+        }
+        Some(HookBrowserDecision::GuardOrigin) | None => false,
+    }
+}
+
+fn asks(action: &str) -> bool {
+    matches!(action, "review" | "require-reapproval")
+}
+
+/// Whether the shipped unreviewed-MCP-tool setting alone raised the generic review of a browser
+/// call to the reapproval `effective`: the same policy without that setting asks for a review at
+/// most. A custom setting for the tool, a setting the user chose for the AI tool, the artifact or its
+/// publisher, a sensitive target, a changed artifact and an extension's own finding are each some
+/// other reason to ask.
+pub(super) fn shipped_reapproval(
+    snapshot: &AdmittedPolicySnapshot,
+    payload: &Value,
+    harness: &str,
+    result: &PreToolResultV1,
+    facts: &PolicyFacts,
+    effective: &str,
+) -> Result<bool, String> {
+    let policy = &snapshot.effective_policy;
+    if effective != "require-reapproval"
+        || result.minimum_action != "review"
+        || !liftable(result)
+        || !extension_evidence_clear(result)
+        || facts.sensitive_target
+        || facts.changed_hash
+        || !shipped_mcp_tool_setting(policy, snapshot.compiled.harness_risk_actions.get(harness))
+        || !site_grantable(&result.action.harness, payload)
+    {
+        return Ok(false);
+    }
+    let tool = mcp_tool_name(payload, harness)?;
+    if tool.is_some_and(|tool| {
+        guard_policy_snapshot::observed_mcp_tool_action(&policy.mcp_tool_actions, harness, &tool)
+            .is_some()
+    }) {
+        return Ok(false);
+    }
+    let set = |map, key: &Option<String>| {
+        key.as_deref()
+            .map_or(Ok(None), |key| policy_map_action(map, key))
+    };
+    let chosen = [
+        snapshot.compiled.harness_actions.get(harness).cloned(),
+        set(&policy.artifact_actions, &facts.artifact)?,
+        set(&policy.publisher_actions, &facts.publisher)?,
+    ];
+    if chosen.iter().flatten().any(|action| asks(action)) {
+        return Ok(false);
+    }
+    let (rest, _) = policy_floor_with_cause_and_delivery(
+        policy,
+        &snapshot.compiled,
+        harness,
+        result.action.action_type,
+        &FloorInput {
+            facts,
+            reason_code: &result.reason_code,
+            prompt_classes: &result.prompt_risk_classes,
+            benign_prompt: false,
+            package_scripts_disabled: false,
+            operator_allowed_mcp_tool: true,
+        },
+        false,
+        false,
+    )?;
+    Ok(matches!(rest.as_str(), "allow" | "warn" | "review"))
+}
+
+/// Record the browser decision on `result`, unless a block the user saved in Guard may cover the
+/// call (`policy_enforcement_browser_saved.rs`) or the AI tool still runs an older server
+/// ([`lift_unless_stale`]). Whether lifted.
+pub(super) fn lift_unless_held(
+    result: &mut PreToolResultV1,
+    payload: &Value,
+    cwd: Option<&str>,
+    home_dir: Option<&str>,
+) -> bool {
+    let harness = result.action.harness.as_str();
+    let product = product_asked(payload, harness, cwd, home_dir);
+    let event = result.action.event.as_str();
+    !blocked_or_unknown(payload, harness, event, cwd, home_dir, product)
+        && lift_unless_stale(result, home_dir)
+}
+
 /// BP-T023: record the browser decision on `result`, unless the AI tool still runs the browser
 /// server it had before connect. The settings file then declares the connected entry while the
 /// old server answers the call, so the generic review stays and says to restart the tool. The
 /// review keeps its reason code and choices; only its text changes. `home_dir` is the user home
 /// the hook reports, whose settings also declared the launch. Whether lifted.
-pub(super) fn lift_unless_stale(result: &mut PreToolResultV1, home_dir: Option<&str>) -> bool {
+fn lift_unless_stale(result: &mut PreToolResultV1, home_dir: Option<&str>) -> bool {
     let restart = (result.minimum_action == "review")
         .then(|| crate::browser_driver_running::restart_for(&result.action.harness, home_dir))
         .flatten();

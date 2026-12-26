@@ -14,7 +14,9 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import warnings
 from collections.abc import Iterator
+from dataclasses import replace
 
 import pytest
 
@@ -24,9 +26,10 @@ from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.benign_fp_gate_case import contained_entry
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
-from tests.benign_fp_gate_connectors import allow_ready_cli
+from tests.benign_fp_gate_connectors import UNSET_CLI, allow_ready_cli, setup_lookup_ran_late
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
 from tests.benign_fp_gate_launchers import host_tool_path
+from tests.benign_fp_gate_opened_page import open_first
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
 from tests.gauntlet_replay import (
     ENVIRONMENTS,
@@ -161,22 +164,79 @@ def _replay_once(case: ReplayCase, fixture: BenignFixture, worker: HookWorker) -
     # The baseline stays from before the first attempt, so an added row is never hidden, and a
     # retried case sets aside what the interrupted attempt queued: those rows say nothing about
     # the answer being judged.
-    result = review_with_unavailable_retry(
-        case.case_id,
-        lambda deadline: worker.review_http_payload(
-            payload=payload,
-            params={},
-            default_harness=case.harness,
-            home_dir=fixture.home,
-            guard_home=fixture.guard_home,
-            workspace=fixture.cwd(case.cwd),
-            deadline=deadline,
-        ),
-        on_retry=approvals.mark_retry,
-    )
+
+    def send(call: dict[str, object]) -> dict[str, object]:
+        return review_with_unavailable_retry(
+            case.case_id,
+            lambda deadline: worker.review_http_payload(
+                payload=call,
+                params={},
+                default_harness=case.harness,
+                home_dir=fixture.home,
+                guard_home=fixture.guard_home,
+                workspace=fixture.cwd(case.cwd),
+                deadline=deadline,
+            ),
+            on_retry=approvals.mark_retry,
+        )
+
+    if case.opened_page is not None:
+        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send)
+        # What the page's own opening asked is another row's subject.
+        approvals = RetryApprovals(worker.store)
+
+    def review() -> dict[str, object]:
+        return send(payload)
+
+    result = review()
+    if case.expect == "setup" and setup_lookup_ran_late(approvals.rows(), result):
+        warnings.warn(
+            f"{case.case_id}: the connector lookup answered nothing; re-running once",
+            NativeUnavailableRetryWarning,
+            stacklevel=2,
+        )
+        approvals.mark_retry()
+        result = review()
     if case.harness == "codex":
         result = route_codex(result, payload, fixture)
     return result, approvals.rows()
+
+
+@pytest.mark.usefixtures("native_hook_force")
+@pytest.mark.parametrize("stays_late", (False, True))
+def test_a_connector_lookup_that_answered_nothing_is_run_once_more(
+    stays_late: bool,
+    replay_environment: tuple[str, BenignFixture, HookWorker],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hiding the CLI leaves the lookup empty, as running out of time does, and the call stays held."""
+    _, fixture, worker = replay_environment
+    status = next(case for case in _CASES if case.case_id == "lanectl-status@zcode")
+    # A command of its own, so the row this queues is never the one a replayed case is judged on.
+    command = f"{status.tool_input['command']} --late-{str(stays_late).lower()}"
+    case = replace(status, tool_input={**status.tool_input, "command": command})
+    program = fixture.home / ".local" / "bin" / UNSET_CLI
+    hidden = program.with_name(f"{UNSET_CLI}.hidden")
+    review = worker.review_http_payload
+    calls = 0
+
+    def late(**kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        if calls > 1 and not stays_late:
+            return review(**kwargs)
+        program.rename(hidden)
+        try:
+            return review(**kwargs)
+        finally:
+            hidden.rename(program)
+
+    monkeypatch.setattr(worker, "review_http_payload", late)
+    with pytest.warns(NativeUnavailableRetryWarning, match="connector lookup answered nothing"):
+        result, rows = _replay(case, fixture, worker)
+    assert calls == 2
+    failure = judge(case, result, rows)
+    assert failure == ("not connector setup: not worded as setup" if stays_late else None)
 
 
 @pytest.mark.usefixtures("native_hook_force")

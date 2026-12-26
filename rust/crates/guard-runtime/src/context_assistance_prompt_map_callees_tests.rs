@@ -137,7 +137,7 @@ def _expired(key):
 #[test]
 fn a_helper_in_a_withheld_file_is_not_shown() {
     let caller = "def build(env):\n    session = make_session(env)\n    return session\n";
-    let held = concat!("to", "ken = self.stream.current");
+    let held = concat!("to", "ken = 'stream.current-Xv9Rt4Kp8Wz'");
     let kept_out = format!("def make_session(env):\n    {held}\n    return env.open()\n");
     let clean = "def make_session(env):\n    return env.open()\n";
     let prompt = "build should log env before make_session opens it";

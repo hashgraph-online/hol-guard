@@ -3,7 +3,8 @@ from __future__ import annotations
 import subprocess
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -284,12 +285,15 @@ def test_probe_cleans_both_homes_without_masking_failures(
     closed: list[Path] = []
     stopped: list[Path] = []
 
-    def smoke(root: Path) -> None:
+    health = SimpleNamespace(state="healthy", reason="native_ready", resident_failures=0, oneshot_failures=0)
+
+    def smoke(root: Path) -> SimpleNamespace:
         roots.append(root)
         (root / "guard-home").mkdir()
         (root / "hook-home").mkdir()
         if smoke_fails:
             raise RuntimeError("smoke check failed")
+        return health
 
     def close_clients(home: Path) -> bool:
         closed.append(home)
@@ -303,10 +307,8 @@ def test_probe_cleans_both_homes_without_masking_failures(
         stopped.append(home)
         return subprocess.CompletedProcess(command, returncode=0)
 
-    health = SimpleNamespace(state="healthy", reason="native_ready", resident_failures=0, oneshot_failures=0)
     monkeypatch.setattr(probe, "_short_temp_parent", lambda: str(tmp_path))
     monkeypatch.setattr(probe, "_run_native_smoke", smoke)
-    monkeypatch.setattr(probe, "native_runtime_health", lambda home: health)
     monkeypatch.setattr(probe, "_native_state_files", lambda home: [tmp_path / "generation.json"])
     monkeypatch.setattr(probe, "_installed_hook_corpus", lambda root: {"route_count": 21})
     monkeypatch.setattr(probe, "close_native_residents", close_clients)
@@ -417,3 +419,29 @@ def test_probe_loads_from_a_script_under_scripts() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_smoke_reads_health_before_its_publisher_closes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Closing the publisher cuts off its own reads, which count as failures."""
+    from ci.native_runtime import probe_native_default_auto as probe
+
+    serving = True
+
+    @contextmanager
+    def snapshot(home: Path) -> Iterator[dict[str, object]]:
+        nonlocal serving
+        yield {}
+        serving = False
+
+    responses = iter(
+        (
+            SimpleNamespace(decision="allow"),
+            SimpleNamespace(decision="deny", reason_code="output_secret_match"),
+        )
+    )
+    monkeypatch.setattr(probe, "native_policy_snapshot", snapshot)
+    monkeypatch.setattr(probe, "review_post_tool_native", lambda *args, **kwargs: next(responses))
+    monkeypatch.setattr(probe, "native_runtime_health", lambda home: "healthy" if serving else "degraded")
+
+    assert probe._run_native_smoke(tmp_path) == "healthy"
+    assert not serving

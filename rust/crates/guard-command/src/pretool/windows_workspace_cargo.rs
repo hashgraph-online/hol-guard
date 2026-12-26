@@ -6,7 +6,7 @@
 //! the review: a crate that needs a registry or Git source, a `.cargo`
 //! configuration or toolchain file that changes what cargo runs, and every
 //! option that moves cargo's configuration, manifest or output.
-use super::{plain, Program};
+use super::{plain, Action, Chain, Program};
 use std::path::{Component, Path};
 
 /// The verbs that compile or test the crate in place.
@@ -82,6 +82,29 @@ pub(super) fn program<'a>(
     arguments_admitted(arguments)?;
     workspace_admitted(arguments, current, root)?;
     Some((Program::Cargo { toolchain }, arguments))
+}
+
+/// Whether the sandbox can run a compiler on this machine. Cargo and Go start
+/// theirs with the null device as its input, and Windows Server 2025 does not
+/// let a low-privilege container open that device.
+pub fn builds_start_in_the_sandbox() -> bool {
+    #[cfg(windows)]
+    {
+        guard_runtime_windows_process::low_privilege_container_opens_null_device()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
+}
+
+/// Whether `chain` holds a Cargo or Go step this machine's sandbox cannot run.
+/// Such a list keeps the review it has outside the sandbox.
+pub(in crate::pretool) fn has_unstartable_build(chain: &Chain) -> bool {
+    chain.steps.iter().any(|step| {
+        matches!(&step.action, Action::Run(run)
+            if matches!(run.program, Program::Cargo { .. } | Program::Go))
+    }) && !builds_start_in_the_sandbox()
 }
 
 fn toolchain_name(name: &str) -> Option<&str> {

@@ -112,13 +112,7 @@ impl Scope {
     }
 }
 
-#[cfg(all(test, target_os = "macos"))]
-#[path = "context_assistance_engine_cleanup_test.rs"]
-mod cleanup_test;
-
 pub(crate) struct Engine {
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) cleanup_test: cleanup_test::Hook,
     home: PathBuf,
     runtime_id: String,
     storage_mode: guard_context_assistance::StorageMode,
@@ -188,8 +182,6 @@ impl Engine {
         notifications: Option<Arc<Notifications>>,
     ) -> Self {
         Self {
-            #[cfg(all(test, target_os = "macos"))]
-            cleanup_test: Default::default(),
             home,
             runtime_id: config.runtime_id.clone(),
             storage_mode: config.storage.mode,

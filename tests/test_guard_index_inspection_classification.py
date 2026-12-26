@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from tests.native_command_test_support import inspect_command_native_test as inspect_command
+
+# What a program needs to start on each platform, and where its files are.
+KEPT_ENVIRONMENT = frozenset(
+    {"HOME", "XDG_CONFIG_HOME", "PATH", "PATHEXT", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "COMSPEC"}
+    | {"SYSTEMDRIVE", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PROGRAMDATA"}
+)
 
 _INDEX_SCAN = """git diff --cached --check; echo "CHECK_EXIT=$?"
 
@@ -151,7 +158,10 @@ def test_present_pathspec_operands_leave_the_decision_to_the_read_proof(tmp_path
         "git diff --cached origin/main",
         "git diff --cached ../other-project",
         "git diff --cached missing/report.json",
-        "git diff --cached --output=staged.diff package.json",
+        # A file outside the workspace, or one Git runs, is not a plain save.
+        "git diff --cached --output=../escaped.diff package.json",
+        "git diff --cached --output=.git/hooks/pre-commit package.json",
+        "git diff --cached --output=staged.diff missing/report.json",
     ),
 )
 def test_unbounded_cached_diff_operands_keep_the_index_owner(tmp_path: Path, command: str) -> None:
@@ -161,3 +171,20 @@ def test_unbounded_cached_diff_operands_keep_the_index_owner(tmp_path: Path, com
 
     assert payload["status"] == "review"
     assert any(rule["rule_id"] == "command.git.index-inspection" for rule in payload["rules"])
+
+
+def test_saving_the_staged_diff_into_the_workspace_is_judged_as_a_redirect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `--output=FILE` is the same write as `> FILE`. A plain new file in the
+    # workspace needs no index review; the held targets are listed above. The
+    # runner's own variables can keep Git's context unproven, so none are kept.
+    for name in tuple(os.environ):
+        if name.upper() not in KEPT_ENVIRONMENT and not name.startswith(("HOL_GUARD_", "PYTEST_")):
+            monkeypatch.delenv(name)
+    home, repository = _repository(tmp_path)
+    (repository / "package.json").write_text("{}\n", encoding="utf-8")
+    payload = inspect_command("git diff --cached --output=staged.diff package.json", cwd=repository, home_dir=home)
+
+    assert payload["classification"]["action_class"] != "git index inspection"
+    assert all(rule["rule_id"] != "command.git.index-inspection" for rule in payload["rules"])

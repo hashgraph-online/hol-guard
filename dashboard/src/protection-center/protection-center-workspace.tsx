@@ -6,6 +6,7 @@ import {
   readExtensionDetailUrlState,
   type ExtensionDetailUrlState,
 } from "../extension-control-center-model";
+import { guardIsUnreachable } from "../home-runtime-error";
 import { parseProtectionRoute, localCliHref, addCustomExtensionHref, type ProtectionRoute } from "../local-cli-links";
 import { addCustomExtensionPrefillHref, connectorSetupLinkFromSearch } from "./custom-extension-profile";
 import { AddCustomExtensionWorkspace, LocalCliDetail, useLocalCliCatalog } from "./local-clis-panel";
@@ -24,15 +25,23 @@ import { CatalogExtensionDetail } from "./catalog-extension-detail";
 import { CATALOG_PREPARATION_DEGRADED_MESSAGE, PROTECTION_DATA_UNSETTLED_MESSAGE, PROTECTION_SAVE_UNSETTLED_MESSAGE, loadConsistentProtectionData, reusableCatalogModel } from "./consistent-protection-load";
 import { buildExtensionMutation, randomToken } from "./extension-mutation";
 
-export { buildExtensionMutation };
+import { authorityActionErrorMessage, DEFAULT_AUTHORITY_RECOVERY_COMMAND, requiresExtensionRecoveryApproval } from "./authority-action-error";
+
+export { authorityActionErrorMessage, buildExtensionMutation, requiresExtensionRecoveryApproval };
 import type { GuardRuntimeSnapshot } from "../guard-types";
+import { PAGE_READ_LIMIT_MS } from "../page-read";
+import { useGuardReturnCount } from "../guard-away-context";
+import { createAnswerOrder } from "../use-automatic-retry";
 import { useResolvedApprovalGate } from "../use-resolved-approval-gate";
 import { protectionCenterLoadError } from "./copy/protection-copy";
 import { ProtectionAuthorityNotice } from "./components/protection-authority-notice";
+import { effectiveStatusKey } from "./effective-status-key";
 import { ExtensionsOverview } from "./extensions-overview";
+import { OpenPolicyWorkContext, samePolicyBase } from "./open-policy-work";
 import { pushExtensionHistory, replaceExtensionHistory } from "./extension-navigation";
 import {
   ExtensionsLoadError,
+  RefreshWhileShown,
   ExtensionsLoadingState,
   ExtensionsNotFound,
 } from "./protection-workspace-states";
@@ -49,48 +58,11 @@ type RouteState = { route: ProtectionRoute; detail: ExtensionDetailUrlState };
 // that the review dialog still reads as one save in progress.
 const RETRY_PREPARATION_DELAY_MS = 1_200;
 
-const DEFAULT_AUTHORITY_RECOVERY_COMMAND = "hol-guard command controls recover-authority";
-
 export function currentExtensionRouteState(): RouteState {
   return {
     route: parseProtectionRoute(window.location.pathname),
     detail: readExtensionDetailUrlState(window.location.search),
   };
-}
-
-export function requiresExtensionRecoveryApproval(error: unknown): boolean {
-  return error instanceof ExtensionControlApiError &&
-    (error.code === "approval_required" || error.code?.startsWith("approval_gate_") === true);
-}
-
-/**
- * Never surface a raw protocol code for authority actions. Every failure gets
- * a plain-language cause and a next step so the operator is never stuck.
- */
-export function authorityActionErrorMessage(
-  error: unknown,
-  recoveryCommand?: string,
-  recoveryShell?: "powershell",
-): string {
-  const command = recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND;
-  const terminalName = recoveryShell === "powershell" ? "PowerShell" : "your terminal";
-  if (error instanceof ExtensionControlApiError) {
-    if (error.code === "authority_not_recoverable") {
-      return `Guard could not start this repair because the protection state changed underneath it. Guard reloaded the latest status. If protection still needs attention, run \`${command}\` in ${terminalName}.`;
-    }
-    if (error.code === "authority_recovery_failed" || error.code === "authority_recovery_incomplete") {
-      return `Guard started the repair but could not verify a fully protected state. Protection stays fail-safe. Try again, or run \`${command}\` in ${terminalName}.`;
-    }
-    if (error.code === "authority_not_degraded") {
-      return "The limited state already changed. Guard reloaded the latest status.";
-    }
-    if (requiresExtensionRecoveryApproval(error)) {
-      return "Guard needs your approval password to continue. Enter it and try again.";
-    }
-  }
-  return error instanceof Error && error.message && !/^authority_|^approval_/.test(error.message)
-    ? error.message
-    : `Guard could not complete this action. Local protection continues. Try again, or run \`${command}\` in ${terminalName}.`;
 }
 
 export function ProtectionCenterWorkspace(props: {
@@ -113,28 +85,48 @@ export function ProtectionCenterWorkspace(props: {
   const aliasRedirected = useRef<string | null>(null);
   const overviewKeepAlive = useRef(false);
   const loadInFlightRef = useRef<Promise<EffectiveExtensionControls | null> | null>(null);
+  const loadStartedAtRef = useRef(0);
+  const answerOrderRef = useRef(createAnswerOrder());
   const unsettledRef = useRef(false);
   const catalogRef = useRef<CatalogReadModel | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshStartedAtRef = useRef(0);
   const localClis = useLocalCliCatalog();
+  const shownRef = useRef(state);
+  shownRef.current = state;
+  const reviewingRef = useRef(false);
+  reviewingRef.current = pending !== null || busy || recoveryBusy;
+  const openWorkRef = useRef(0);
+  const reportOpenWork = useCallback(() => {
+    openWorkRef.current += 1;
+    return () => { openWorkRef.current -= 1; };
+  }, []);
+  const show = useCallback((read: { catalog: CatalogReadModel; effective: EffectiveExtensionControls; consistent: boolean }) => {
+    // An unchanged catalog keeps its model (and loaded details); effective state always refreshes.
+    const catalog = reusableCatalogModel(catalogRef.current, read.catalog);
+    catalogRef.current = catalog;
+    // A pair that never agreed still renders. The daemon refuses a mutation
+    // carrying the wrong catalog digest, so the list is shown with a notice
+    // rather than withheld behind a retry the user cannot win.
+    unsettledRef.current = !read.consistent;
+    setState({ kind: "ready", catalog, effective: read.effective, unsettled: !read.consistent });
+  }, []);
   const startLoad = useCallback((): Promise<EffectiveExtensionControls | null> => {
+    const mayShow = answerOrderRef.current.begin();
+    const startedAt = Date.now();
+    loadStartedAtRef.current = startedAt;
     const request = (async (): Promise<EffectiveExtensionControls | null> => {
-      // Keep the already-rendered protection data mounted while a refresh is in
-      // flight so an applied change's confirmation toast survives the reload.
-      setState((current) => (current.kind === "ready" ? current : { kind: "loading" }));
+      // Whatever is on screen stays mounted while a read is in flight: loaded data,
+      // so an applied change's confirmation toast survives the reload, and the
+      // error card, which runs the automatic retries.
       try {
-        const { catalog: fresh, effective, consistent } = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
-        // An unchanged catalog keeps its model (and loaded details); effective state always refreshes.
-        const previous = catalogRef.current;
-        const catalog = reusableCatalogModel(previous, fresh);
-        catalogRef.current = catalog;
-        // A pair that never agreed still renders. The daemon refuses a mutation
-        // carrying the wrong catalog digest, so the list is shown with a notice
-        // rather than withheld behind a retry the user cannot win.
-        unsettledRef.current = !consistent;
-        setState({ kind: "ready", catalog, effective, unsettled: !consistent });
-        return effective;
+        const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls);
+        // A read that hung and was replaced may still answer after the newer one.
+        if (mayShow()) show(read);
+        return read.effective;
       } catch (error) {
+        // A hung read that was replaced says nothing about the newer one.
+        if (loadStartedAtRef.current !== startedAt) return null;
         // A failed refresh after an authority action must not unmount the page
         // (and with it the mapped action error); only an initial load may fall
         // back to the full-page error state.
@@ -148,7 +140,7 @@ export function ProtectionCenterWorkspace(props: {
       () => { if (loadInFlightRef.current === request) loadInFlightRef.current = null; },
     );
     return request;
-  }, []);
+  }, [show]);
   // Callers share a read already in flight. One that must see state newer
   // than an event it just observed (a refusal on stale grounds) asks for a
   // fresh read: a read that started before that event cannot vouch for it, so
@@ -224,10 +216,59 @@ export function ProtectionCenterWorkspace(props: {
     openLocalCliDetail(cliId);
   }, [localClis.load, openLocalCliDetail]);
 
-  const retryLocalClis = useCallback(() => { void localClis.load(); }, [localClis.load]);
-  const retryLoad = useCallback(() => { void load(); }, [load]);
+  const addingCustom = routeState.route.kind === "add-custom";
+  const localClisMissing = localClis.data === null && localClis.error !== null;
+  // The list on screen refreshes by itself, so an outage needs no browser wording and no step.
+  const localClisNotice = localClis.error !== null && guardIsUnreachable(localClis.error)
+    ? "Guard is not answering. This list updates on its own when Guard is back."
+    : localClis.error;
+  const retryLocalClis = useCallback(() => localClis.recover(addingCustom), [addingCustom, localClis.recover]);
+  const refreshLocalClis = useCallback(() => localClis.recover(false), [localClis.recover]);
+  // An automatic try must not join a read that hung. A late answer from it is dropped by its age.
+  const forgetHungReads = useCallback(() => {
+    const oldest = Date.now() - PAGE_READ_LIMIT_MS;
+    if (loadStartedAtRef.current <= oldest) loadInFlightRef.current = null;
+    if (refreshStartedAtRef.current <= oldest) refreshInFlightRef.current = null;
+  }, []);
+  const retryLoad = useCallback(() => {
+    forgetHungReads();
+    // One outage fails both reads, so one card brings both back.
+    return Promise.all([load(), localClisMissing ? retryLocalClis() : null]);
+  }, [forgetHungReads, load, localClisMissing, retryLocalClis]);
+  // Nobody asked for this read, so it never gets in the way of one somebody did. A save
+  // cannot join it and be handed the policy from before the save, and its answer is dropped
+  // when it would change what an open edit or review is based on. The next try looks again.
+  const refreshReducedList = useCallback(async (): Promise<boolean> => {
+    forgetHungReads();
+    if (loadInFlightRef.current !== null) return false;
+    const mayShow = answerOrderRef.current.begin();
+    const read = await loadConsistentProtectionData(loadCatalogReadModel, fetchEffectiveExtensionControls).catch(() => null);
+    const shown = shownRef.current;
+    // Counted even if it has to wait below, so no older answer is shown after it.
+    if (read === null || shown.kind !== "ready" || !mayShow()) return false;
+    const workIsOpen = reviewingRef.current || openWorkRef.current > 0;
+    if (workIsOpen && !samePolicyBase(shown, read)) return false;
+    show(read);
+    return true;
+  }, [forgetHungReads, show]);
+  // What was read before an outage is read again until an answer is on screen: a save, an open
+  // edit or a failed read only puts that off.
+  const guardReturns = useGuardReturnCount();
+  const seenReturnRef = useRef(guardReturns);
+  const [catchingUp, setCatchingUp] = useState(false);
+  const catchUp = useCallback(async (): Promise<void> => {
+    const done = shownRef.current.kind === "ready" ? await refreshReducedList() : (await retryLoad())[0] !== null;
+    if (done) setCatchingUp(false);
+  }, [refreshReducedList, retryLoad]);
+  useEffect(() => {
+    if (seenReturnRef.current === guardReturns) return;
+    seenReturnRef.current = guardReturns;
+    setCatchingUp(true);
+    void catchUp();
+  }, [catchUp, guardReturns]);
   const refreshProtection = useCallback((): Promise<void> => {
     if (refreshInFlightRef.current !== null) return refreshInFlightRef.current;
+    refreshStartedAtRef.current = Date.now();
     const request = (async () => {
       const [refreshed] = await Promise.all([load(), props.onRefreshRuntime()]);
       if (refreshed === null) {
@@ -247,10 +288,13 @@ export function ProtectionCenterWorkspace(props: {
 
   const requestChange = useCallback((change: ProtectionPendingChange) => {
     setMutationError(null);
+    // The review starts with the click, not once its dialog can open.
+    const done = reportOpenWork();
     void resolveApprovalGate({ failClosed: true })
-      .then(() => setPending(change))
-      .catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again."));
-  }, [resolveApprovalGate]);
+      .then(() => { reviewingRef.current = true; setPending(change); })
+      .catch(() => setMutationError("Guard could not load local approval settings. Check the local connection and try again."))
+      .finally(done);
+  }, [reportOpenWork, resolveApprovalGate]);
 
   const handleRequestExtensionChange = useCallback((extension: ExtensionCatalogSummary, enabled: boolean) => {
     requestChange({ extension: { extension_id: extension.extension_id, name: extension.name }, enabled });
@@ -325,6 +369,10 @@ export function ProtectionCenterWorkspace(props: {
         if (effective.health !== "protected") throw new Error("Guard could not verify repaired protection.");
         setRecoveryStatus("Local protection repaired and verified.");
       }
+      // A read that started before this result would bring the old state back.
+      answerOrderRef.current.begin()();
+      loadInFlightRef.current = null;
+      refreshInFlightRef.current = null;
       if (state.kind === "ready") setState({ ...state, effective });
     } catch (error) {
       const fresh = await load();
@@ -357,17 +405,23 @@ export function ProtectionCenterWorkspace(props: {
     void runAuthorityAction(kind, credentials);
   }, [runAuthorityAction]);
 
+  const approvalSettingsError = `Guard could not load the local approval settings yet and keeps trying. You can also run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`;
+  // Runs by itself while the notice is shown, so it stays silent: it reloads the page's
+  // data only when something changed, and leaves the result of a repair on screen.
   const handleCheckAgain = useCallback(async (): Promise<void> => {
-    setRecoveryError(null);
-    const [protectionResult, approvalResult] = await Promise.allSettled([
-      refreshProtection(),
-      refreshApprovalGate({ failClosed: true }),
-    ]);
-    if (approvalResult.status === "rejected") {
-      setRecoveryError(`Guard could not load the local approval settings yet. Check the connection and try again, or run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`);
+    if (state.kind !== "ready") return;
+    const shown = effectiveStatusKey(state.effective);
+    void refreshApprovalGate({ failClosed: true }).then(
+      () => setRecoveryError((current) => (current === approvalSettingsError ? null : current)),
+      () => undefined,
+    );
+    const effective = await fetchEffectiveExtensionControls();
+    // A list that did not match the settings yet is read again until it does.
+    if (state.unsettled || effectiveStatusKey(effective) !== shown) {
+      forgetHungReads();
+      await refreshProtection();
     }
-    if (protectionResult.status === "rejected") throw protectionResult.reason;
-  }, [refreshApprovalGate, refreshProtection, recoveryCommand, recoveryTerminal]);
+  }, [approvalSettingsError, forgetHungReads, refreshApprovalGate, refreshProtection, state]);
 
   const handleOpenApprovalSettings = useCallback(() => {
     props.onNavigate("/settings?section=approval&returnTo=extensions");
@@ -376,10 +430,8 @@ export function ProtectionCenterWorkspace(props: {
   const authorityNeedsAttention = state.kind === "ready" && state.effective.health !== "protected";
   useEffect(() => {
     if (!authorityNeedsAttention) return;
-    void resolveApprovalGate({ failClosed: true }).catch(() => {
-      setRecoveryError(`Guard could not load the local approval settings yet. Check the connection and try again, or run \`${recoveryCommand ?? DEFAULT_AUTHORITY_RECOVERY_COMMAND}\` in ${recoveryTerminal}.`);
-    });
-  }, [authorityNeedsAttention, recoveryCommand, recoveryTerminal, resolveApprovalGate]);
+    void resolveApprovalGate({ failClosed: true }).catch(() => setRecoveryError(approvalSettingsError));
+  }, [approvalSettingsError, authorityNeedsAttention, resolveApprovalGate]);
 
   const showOverview = state.kind === "ready" && routeState.route.kind === "overview";
   if (showOverview) overviewKeepAlive.current = true;
@@ -413,6 +465,7 @@ export function ProtectionCenterWorkspace(props: {
   const catalogDegraded = state.kind === "ready" && state.catalog.degraded === CATALOG_PREPARATION_FAILED;
 
   return (
+    <OpenPolicyWorkContext.Provider value={reportOpenWork}>
     <div className="w-full" data-testid="extensions-workspace">
       {state.kind === "loading" ? <ExtensionsLoadingState label="Loading Extensions" /> : null}
       {state.kind === "error" && loadError ? (
@@ -435,6 +488,8 @@ export function ProtectionCenterWorkspace(props: {
           onOpenApprovalSettings={handleOpenApprovalSettings}
         />
       ) : null}
+      {/* An older list and both notices below end when Guard has caught up, so the page looks again by itself. */}
+      {state.kind === "ready" && (catalogDegraded || dataUnsettled || catchingUp) && !pending && !busy && !recoveryBusy ? <RefreshWhileShown run={catchUp} /> : null}
       {catalogDegraded ? (
         <p
           role="status"
@@ -464,7 +519,7 @@ export function ProtectionCenterWorkspace(props: {
           localCliItems={localClis.data?.items ?? []}
           seededItems={localClis.data?.seeded_items ?? []}
           hostInventory={localClis.data?.host_inventory}
-          localCliError={localClis.error}
+          localCliError={localClisNotice}
           localCliNotice={localClis.discoveryNotice}
           mutationError={mutationError && !pending ? mutationError : null}
           recoveryStatus={recoveryStatus}
@@ -479,25 +534,26 @@ export function ProtectionCenterWorkspace(props: {
           onAddCustom={openAddCustom}
         />
       ) : null}
-      {showLocalCli && localClis.error && !localClis.data ? (
+      {(showLocalCli || addingCustom) && localClisMissing && state.kind !== "error" ? (
         <ExtensionsLoadError
           title="Custom extension unavailable"
-          detail={localClis.error}
+          detail={localClis.error ?? ""}
           onRetry={retryLocalClis}
         />
       ) : null}
+      {localClis.error && localClis.data && !localClis.discovering ? <RefreshWhileShown run={refreshLocalClis} /> : null}
       {showLocalCli && localClis.error && localClis.data ? (
-        <p role="alert" className="mb-3 text-sm font-medium text-rose-800">{localClis.error}</p>
+        <p role="alert" className="mb-3 text-sm font-medium text-rose-800">{localClisNotice}</p>
       ) : null}
       {(showLocalCli || routeState.route.kind === "add-custom") && localClis.discoveryNotice && localClis.data ? (
         <p role="status" className="mb-3 rounded-xl border border-brand-blue/20 bg-brand-blue/5 p-3 text-sm text-brand-dark">
           {localClis.discoveryNotice}
         </p>
       ) : null}
-      {showLocalCli && !localClis.data && !localClis.error ? (
+      {showLocalCli && !localClis.data && !localClis.error && state.kind === "ready" ? (
         <ExtensionsLoadingState label="Loading custom extension" />
       ) : null}
-      {routeState.route.kind === "add-custom" && state.kind === "ready" ? (
+      {addingCustom && state.kind === "ready" && !localClisMissing ? (
         <AddCustomExtensionWorkspace
           items={localClis.data?.items ?? []}
           revision={localClis.data?.revision ?? 0}
@@ -552,5 +608,6 @@ export function ProtectionCenterWorkspace(props: {
         />
       ) : null}
     </div>
+    </OpenPolicyWorkContext.Provider>
   );
 }

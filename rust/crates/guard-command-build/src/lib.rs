@@ -91,6 +91,8 @@ pub mod contained_argv;
 #[cfg(unix)]
 #[path = "../../guard-command/src/contained_box_fit.rs"]
 pub mod contained_box_fit;
+#[path = "../../guard-command/src/contained_box_refusal.rs"]
+pub mod contained_box_refusal;
 #[path = "../../guard-command/src/contained_box_view.rs"]
 pub mod contained_box_view;
 #[path = "../../guard-command/src/contained_entry.rs"]
@@ -436,7 +438,6 @@ use guard_hook_payload::{
 pub use guard_hook_payload::{
     hook_adapter_prepare, hook_adapter_prepare_cline, hook_adapter_value,
 };
-
 #[path = "../../guard-command/src/command_parse_surface.rs"]
 mod command_parse_surface;
 #[path = "../../guard-command/src/harness_delivery.rs"]

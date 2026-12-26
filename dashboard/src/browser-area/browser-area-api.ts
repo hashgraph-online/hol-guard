@@ -1,6 +1,10 @@
+import { normalizeHolds, type BrowserHold } from "./browser-area-holds";
+import { normalizeHistory, type BrowserHistory } from "./browser-area-history";
 import { fetchBrowserProtectionApi } from "../guard-api";
+import { normalizeBrowserRoutes, type BrowserRoutesRead } from "./browser-area-routes";
 import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 import { normalizeUnlistedSample, type UnlistedToolRow } from "./browser-area-unlisted";
+import { isRecord, text, whole, type Json } from "./browser-area-fields";
 
 /** Mirrors the `profile_mode` text of `/v1/browser/sessions`. */
 export type BrowserProfileMode = "isolated" | "dedicated" | "remote-debugging" | "shared" | "unknown";
@@ -27,6 +31,10 @@ export type BrowserGrantRow = {
   serverIdentityHash: string | null;
   expiresAt: string | null;
   remainingSeconds: number | null;
+  /** When it last answered a call, or null when it never did or Guard was not counting yet. */
+  lastUsedUnix: number | null;
+  /** Whole days without a use, once Guard suggests removing the grant. Null before that. */
+  staleDays: number | null;
 };
 
 export type BrowserSiteRow = {
@@ -88,20 +96,6 @@ export class BrowserProtectionApiError extends Error {
 
 const PROFILE_MODES: readonly BrowserProfileMode[] = ["isolated", "dedicated", "remote-debugging", "shared", "unknown"];
 
-type Json = Record<string, unknown>;
-
-function isRecord(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() !== "" ? value : null;
-}
-
-function whole(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) ? value : null;
-}
-
 /** Rows with a missing required field are dropped, so one bad row never hides the rest. */
 function rows<T>(payload: unknown, key: string, read: (row: Json) => T | null): T[] {
   if (!isRecord(payload) || !Array.isArray(payload[key])) {
@@ -153,6 +147,8 @@ export function normalizeGrants(payload: unknown): BrowserGrantRow[] {
       serverIdentityHash: text(row.server_identity_hash),
       expiresAt: text(row.expires_at),
       remainingSeconds: remaining === null ? null : Math.max(0, remaining),
+      lastUsedUnix: whole(row.last_used_unix),
+      staleDays: row.unused === true ? whole(row.unused_days) : null,
     };
   });
 }
@@ -243,8 +239,8 @@ async function readJson(response: Response): Promise<unknown> {
   return payload;
 }
 
-async function get(path: string): Promise<unknown> {
-  return readJson(await fetchBrowserProtectionApi(path));
+async function get(path: string, signal?: AbortSignal): Promise<unknown> {
+  return readJson(await fetchBrowserProtectionApi(path, { signal }));
 }
 
 async function post(path: string, body: Json): Promise<Json> {
@@ -259,11 +255,16 @@ async function post(path: string, body: Json): Promise<Json> {
 }
 
 export type BrowserAreaData = {
+  /** Which browsers Guard answers for. */
+  routes: BrowserRoutesRead;
   sessions: BrowserSessionRow[];
   grants: BrowserGrantRow[];
   sites: BrowserSiteRow[];
   drivers: BrowserDriverRow[];
   promptCounts: BrowserPromptCountRow[];
+  /** Steps Guard held without asking anyone. A Core without the route lists nothing. */
+  holds: BrowserHold[];
+  holdsError: string | null;
   expiredAsks: BrowserExpiredAsk[];
   /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
   expiredAsksError: string | null;
@@ -272,14 +273,22 @@ export type BrowserAreaData = {
   connectionsError: string | null;
   /** Recent approval identities that matched a profile alias, not a live driver listing. */
   unlistedTools: UnlistedToolRow[];
+  /** The sessions of the last 30 days, or null for a Core that keeps none. */
+  history: BrowserHistory | null;
+  /** Why the sessions could not be read, or null. */
+  historyError: string | null;
   unlistedStatus?: "partial" | "unavailable";
 };
 
 /** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
-async function getOptional(path: string): Promise<{ present: boolean; payload: unknown; error: string | null }> {
+async function getOptional(path: string, signal?: AbortSignal): Promise<{ present: boolean; payload: unknown; error: string | null }> {
   try {
-    return { present: true, payload: await get(path), error: null };
+    const payload = await get(path, signal);
+    signal?.throwIfAborted();
+    return { present: true, payload, error: null };
   } catch (failure: unknown) {
+    // A cancelled read is no answer at all, not a page with one list missing.
+    signal?.throwIfAborted();
     if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
       return { present: false, payload: null, error: null };
     }
@@ -288,13 +297,24 @@ async function getOptional(path: string): Promise<{ present: boolean; payload: u
 }
 
 /** The connected drivers. A list this page cannot read never hides the rest of the page. */
-async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
-  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+async function getConnections(signal?: AbortSignal): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections", signal);
   if (!present) return { connections: [], connectionsError: error };
   try {
     return { connections: normalizeConnections(payload), connectionsError: null };
   } catch {
     return { connections: [], connectionsError: "browser_answer_invalid" };
+  }
+}
+
+/** Whether Guard protects each browser. An answer this page cannot read is an error, never "protected". */
+async function getRoutes(signal?: AbortSignal): Promise<BrowserRoutesRead> {
+  const { present, payload, error } = await getOptional("/v1/browser/routes", signal);
+  if (!present) return error === null ? null : { error };
+  try {
+    return { status: normalizeBrowserRoutes(payload) };
+  } catch {
+    return { error: "browser_answer_invalid" };
   }
 }
 
@@ -307,29 +327,48 @@ function unlistedStatus(
   return undefined;
 }
 
-export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted] = await Promise.all([
-    get("/v1/browser/sessions"),
-    get("/v1/browser/grants"),
-    get("/v1/browser/sites"),
-    get("/v1/browser/drivers"),
-    getOptional("/v1/browser/asks/expired"),
-    getConnections(),
-    getOptional("/v1/browser/drivers/unlisted"),
+/** The kept sessions. A failed read keeps the section, so it can say why and still offer to forget them. */
+function recentSessions(answer: { present: boolean; payload: unknown; error: string | null }): Pick<BrowserAreaData, "history" | "historyError"> {
+  if (!answer.present) return { history: null, historyError: answer.error };
+  const history = normalizeHistory(answer.payload);
+  return { history, historyError: history === null ? "browser_answer_invalid" : null };
+}
+
+export async function fetchBrowserArea(signal?: AbortSignal): Promise<BrowserAreaData> {
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds] = await Promise.all([
+    get("/v1/browser/sessions", signal),
+    get("/v1/browser/grants", signal),
+    get("/v1/browser/sites", signal),
+    get("/v1/browser/drivers", signal),
+    getOptional("/v1/browser/asks/expired", signal),
+    getConnections(signal),
+    getOptional("/v1/browser/drivers/unlisted", signal),
+    getOptional("/v1/browser/history", signal),
+    getRoutes(signal),
+    getOptional("/v1/browser/holds", signal),
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
+    routes,
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
+    holds: normalizeHolds(holds.payload),
+    holdsError: holds.error,
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
+    ...recentSessions(history),
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample),
   };
+}
+
+/** Save a report on this device that Guard was wrong to hold a step. It allows nothing. */
+export async function reportHold(requestId: string): Promise<void> {
+  await post("/v1/browser/holds/wrong", { request_id: requestId });
 }
 
 /** Put an expired card back in the queue. Guard does this once per card. */
@@ -344,11 +383,12 @@ export async function fetchBrowserDrivers(): Promise<BrowserDriverRow[]> {
 
 /** A change Guard previewed: what it will do and the one-use proof that applies exactly that. */
 export type BrowserChangePreview = {
-  kind: "revoke" | "forget" | "block";
+  kind: "revoke" | "forget" | "block" | "history" | "device";
   subject: string;
   /** Nothing to change: the site has nothing remembered, or is already blocked. */
   settled: boolean;
   rowCount: number;
+  /** The proof Confirm spends. Forgetting the history needs none, because it changes no decision. */
   challenge: string | null;
   /** The grant id a revoke applies to; the site text a forget or block applies to. */
   body: Json;
@@ -395,14 +435,34 @@ export async function previewBlock(site: string): Promise<BrowserChangePreview> 
   };
 }
 
+/** Nothing to ask Guard first: the page already lists what goes. */
+export function previewHistory(): BrowserChangePreview {
+  return { kind: "history", subject: "the recent sessions", settled: false, rowCount: 0, challenge: null, body: {} };
+}
+
+export async function previewDevice(): Promise<BrowserChangePreview> {
+  const payload = await post("/v1/browser/forget-device/preview", {});
+  return {
+    kind: "device",
+    subject: "this device",
+    settled: false,
+    rowCount: whole(payload.grants) ?? 0,
+    challenge: challengeOf(payload),
+    body: {},
+  };
+}
+
 const APPLY_PATHS: Record<BrowserChangePreview["kind"], string> = {
   revoke: "/v1/browser/grants/revoke",
   forget: "/v1/browser/sites/forget",
   block: "/v1/browser/sites/block",
+  history: "/v1/browser/history/forget",
+  device: "/v1/browser/forget-device",
 };
 
 /** Applies a preview with its proof. A spent or expired proof answers `browser_proof_invalid`. */
 export async function applyBrowserChange(preview: BrowserChangePreview): Promise<Json> {
+  if (preview.kind === "history") return post(APPLY_PATHS.history, {});
   if (preview.settled || preview.challenge === null) {
     throw new BrowserProtectionApiError("browser_nothing_to_change", 400);
   }

@@ -53,6 +53,16 @@ sandbox bounds) runs in the sandbox instead. The sandbox is the boundary:
 - writes only to the workspace, a private temporary root and a private scratch home;
 - Git's execution configuration, hooks and workflow files write-denied.
 
+A command that starts with a `cd` into another project runs in the sandbox of that project. Guard
+judges what follows the `cd` as it would from a session there, so saving a listing, a program's
+output or a note in that project needs no request. A note written that way and followed by anything
+but a program that prints keeps its review, because the next step could run it. So does a Python
+program spelled out in the command, together with the local modules it imports, unless all it does is
+compute, read files and write to that project. Writing elsewhere, to Git's hooks, to a startup file
+or to a credential file such as `.env` keeps its review there too, and so does saving a file version
+that Git prints, as in `git show HEAD:notes.md > saved.md`. Name the project by its full path or from
+`~`. After a relative `cd`, a command that saves keeps its review.
+
 Work outside the workspace fails inside the sandbox with an ordinary error, which the agent reads
 like any other failed command. When the output shows what the sandbox blocked, Guard adds one
 sentence after it that names the rule and what to do instead, for example:
@@ -224,7 +234,8 @@ holds it.
   (`expands_braces_into_an_edit`).
 - `deferred-shell-text`: text the shell runs later, such as a `trap` action, judged as the command it
   becomes (`later_text_written_out`). An alias, a callback option and text the shell would still
-  expand cannot be written out, so they keep their review.
+  expand cannot be written out, so they keep their review unless the raw command requires
+  containment. A review cannot replace mandatory containment; an unproven combined lane is blocked.
 - `session-definition-lookup`: a lookup of the session's shell definitions
   (`looks_up_session_definitions`).
 - `supply-chain-admission` (class 2): package installs and one-shot executions.
@@ -335,8 +346,8 @@ keep their reviews there.
 | Cursor | the `preToolUse` shell route only | the same, where the probe passes | no |
 
 Cursor's `beforeShellExecution` hook cannot rewrite a call, so a command that arrives there keeps
-its review. Windows has no workspace-write sandbox yet (PRD phase 6), so the setting has no effect
-there.
+its review. Windows has a workspace-write sandbox that is off for every harness and still being
+tested ([ADR 0031](adr/0031-windows-workspace-write-box.md)).
 
 ### What Linux needs
 
@@ -357,6 +368,13 @@ setuid. With one that cannot, Guard mounts it: a short step makes a user and a m
 mounts the overlay there, gives up every capability, rules out gaining a new one, and then starts
 bubblewrap, which builds the same box. Both ways record the same changes, and Guard checks them the
 same way. Guard ships no bubblewrap and never needs root.
+
+A command in the box may read the system's libraries. Guard looks at every file of those folders
+before the start. Where only root can change a folder and everything in it, one rule covers the
+folder; otherwise each file gets its own. A folder's rule holds until the run ends, so if root adds
+or replaces a file there in the meantime, as a package update does, the command can read that file
+too. It never covers a folder that another account can change, or one that holds a file Guard
+withholds.
 
 Guard tries the whole mount, writes and removals included, before it sends any command to the box. If
 that fails, the box is not available on the machine: a command that would have gone to it keeps its
@@ -411,7 +429,7 @@ for every harness. `entry off` records itself even before anything else created 
 | Cursor | only the `preToolUse` shell route can rewrite a call |
 | Devin, OpenCode | their hooks cannot name contained entry |
 | Every harness on Linux | the box may not start, for example where AppArmor blocks it (see [What Linux needs](#what-linux-needs)). Ordinary work has not been measured with contained entry on there, and a few protection cases cannot be proven there |
-| Every harness on Windows | there is no box |
+| Every harness on Windows | no floor gate and no live lane has run with the Windows sandbox yet |
 
 Codex runs its own sandbox by default. That sandbox does not withhold credential files and Guard's box
 cannot start inside it, so such a turn keeps its reviews. Contained entry takes effect for Codex only

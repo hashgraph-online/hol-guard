@@ -347,6 +347,9 @@
         }
       }
     },
+    "findingReviewGap": {
+      "enum": ["git-callers", "git-bindings", "git-environment", "credential-destination"]
+    },
     "findingRef": {
       "type": "object",
       "additionalProperties": false,
@@ -360,6 +363,7 @@
         "filePath": {"type": ["string", "null"]},
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
+        "reviewGap": {"$ref": "#/$defs/findingReviewGap"},
         "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },
@@ -377,6 +381,7 @@
         "lineNumber": {"type": ["integer", "null"], "minimum": 1},
         "source": {"type": "string", "minLength": 1},
         "category": {"type": "string", "minLength": 1},
+        "reviewGap": {"$ref": "#/$defs/findingReviewGap"},
         "explanation": {"$ref": "#/$defs/findingExplanation"}
       }
     },

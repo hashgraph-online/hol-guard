@@ -14,6 +14,8 @@ use crate::mcp_relay_decide::ask_row::{
 pub(super) struct Filed<'a> {
     pub(super) guard_home: &'a str,
     pub(super) risk_categories: &'a [String],
+    /// The intent a prompted row would file, when the record carries it.
+    pub(super) browser_intent: Option<&'a Value>,
 }
 
 /// `_record_unprompted_review`: the `queue_blocked_approvals` arguments of a
@@ -38,22 +40,25 @@ pub(super) fn silent_review(
         risk_summary: "MCP tool call requires review.".to_owned(),
         browser_intent: None,
     });
-    let arguments = plain
-        .params
-        .get("arguments")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    // The relay record carries no reported page or session, so a silent row
-    // files no page origin and no session: its site offer is narrower, never
-    // wider.
-    scope_intent(
-        &mut projection,
-        filed.guard_home,
-        &arguments,
-        plain.harness,
-        (None, None),
-    );
+    let arguments = match plain.params.get("arguments") {
+        Some(Value::Object(arguments)) => arguments.clone(),
+        // Some clients send the arguments as JSON text, which the decision reads too.
+        Some(Value::String(text)) => serde_json::from_str(text).unwrap_or_default(),
+        _ => Map::new(),
+    };
+    match filed.browser_intent {
+        // The decision already scoped it to the page and session it judged.
+        Some(intent) => projection.browser_intent = Some(intent.clone()),
+        // A record that names neither files no page origin and no session:
+        // its site offer is narrower, never wider.
+        None => scope_intent(
+            &mut projection,
+            filed.guard_home,
+            &arguments,
+            plain.harness,
+            (None, None),
+        ),
+    }
     let artifact: McpToolCallArtifactV1 =
         serde_json::from_value(Value::Object(plain.artifact.clone())).ok()?;
     // `str(Path.cwd())`, the writing process's, or null when it is gone.
@@ -80,10 +85,25 @@ pub(super) fn silent_review(
         evidence.to_vec(),
     );
     if let Some(Value::Object(item)) = args.get_mut("items").and_then(|items| items.get_mut(0)) {
-        file_risk(item, filed.risk_categories);
+        let said = |key: &str| plain.decision[key].as_str().unwrap_or_default();
+        crate::browser_leak_key::name_in_item(item, said("source"), said("summary"));
+        // The decision also knows what the session did before this call, which the projection
+        // cannot see. Losing that would offer a site grant that never covers the retry.
+        let mut categories = filed.risk_categories.to_vec();
+        for found in strings(&plain.decision["risk_categories"]) {
+            if !categories.iter().any(|category| category == found) {
+                categories.push(found.to_owned());
+            }
+        }
+        file_risk(item, &categories);
+        crate::relay_row_browser_call::name_call(item, &arguments, &artifact.metadata);
     }
     if let Some(group) = queue_group_id {
         args["items"][0]["queue_group_id"] = json!(group);
     }
     Some(args)
 }
+
+#[cfg(test)]
+#[path = "mcp_relay_receipt_row_tests.rs"]
+mod tests;

@@ -31,6 +31,8 @@ use crate::daemon_policy_authority::{canonical_discovery_payload, hmac_sha256_ra
 mod exit_records;
 #[path = "daemon_edge_resident_prewarm.rs"]
 mod resident_prewarm;
+#[path = "daemon_edge_resident_watch.rs"]
+mod resident_watch;
 #[path = "daemon_edge_runtime_copy.rs"]
 mod runtime_copy;
 #[path = "daemon_edge_workers.rs"]
@@ -359,6 +361,7 @@ fn start_and_serve(home: &Path, config: &LaunchConfig) -> i32 {
     super::lifecycle::record(&home, "hook_worker_warming", None, None, None);
     if config.workers {
         resident_prewarm::prewarm_resident(&home);
+        resident_watch::start(&home);
         resident_prewarm::ensure_native_schema_beside(&home);
     }
     // Off the decision path, and a no-op with no served provider. It runs without the workers
@@ -431,6 +434,9 @@ fn warm_hook_worker(reads: &Arc<NativeReads>, port: u16, pid: u32, home: &Path) 
                 std::time::Duration::from_secs(60),
             );
             super::reads::set_hook_worker_warming(false);
+            if warmed.is_ok() {
+                super::library::start_evidence_writer(&config);
+            }
             let outcome = match warmed {
                 Ok(_) => "ok",
                 Err(super::library::CallError::NoAnswer) => "timeout",

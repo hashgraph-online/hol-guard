@@ -377,3 +377,25 @@ pub fn git(home: &std::path::Path, directory: &std::path::Path, arguments: &[&st
         .unwrap();
     assert!(status.success(), "git {arguments:?}");
 }
+
+/// Whether a command a Unix host runs in the workspace sandbox is held the way
+/// this host holds it. Windows has a sandbox of its own that takes fewer
+/// command shapes, so there the command may keep its review instead. It never
+/// becomes a plain run on either.
+#[allow(dead_code)]
+pub fn contained_here(action: &str, reason: &str) -> bool {
+    if cfg!(windows) {
+        matches!(action, "review" | "sandbox-required")
+    } else {
+        action == "sandbox-required" && reason == "native_workspace_containment_required"
+    }
+}
+
+/// Whether a list of Git steps runs without a question. On Windows the runner
+/// may take such a list step by step: it proves each step again on its own,
+/// under the same permissions, and then starts Git outside the sandbox.
+#[allow(dead_code)]
+pub fn runs_git_steps(result: &guard_contracts::PreToolResultV1) -> bool {
+    result.decision == "allow"
+        || (cfg!(windows) && result.reason_code == "native_workspace_containment_required")
+}

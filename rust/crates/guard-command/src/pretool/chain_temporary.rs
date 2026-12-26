@@ -14,9 +14,13 @@ mod directory_copies;
 pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
 #[path = "chain_temporary_readers.rs"]
 mod readers;
+use readers::gh_only_reads;
+#[path = "chain_workspace_files.rs"]
+mod workspace_files;
 pub(super) use readers::{gh_read, git_read, temporary_peers};
+pub(super) use workspace_files::{lone_file_step, only_reads};
 
-use crate::CanonicalCommandV1;
+use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path, PathBuf};
 
 /// Segments that print, filter or copy a file, or set a limit or a
@@ -104,10 +108,24 @@ const PIPE_FILTERS: &[&str] = &[
 ];
 
 /// Commands that may only start the pipeline: they print text or fetched
-/// content. `gh` qualifies only for `gh api`, which never touches the tree.
-fn pipe_source(executable: &str, arguments: &[String]) -> bool {
-    matches!(executable, "curl" | "echo" | "printf")
-        || (executable == "gh" && arguments.first().is_some_and(|value| value == "api"))
+/// content. `gh` qualifies only for its reads, which never touch the tree.
+fn pipe_source(executable: &str, segment: &CommandSegmentV1) -> bool {
+    matches!(executable, "curl" | "echo" | "printf") || (executable == "gh" && gh_read(segment))
+}
+
+/// A [`final_pipeline_write`] that starts with a GitHub read, as in
+/// `gh pr view 7 --json files | jq .files > files.json`. The read saved
+/// without a filter may go to a file in the project, and a stream filter adds
+/// nothing the target check has to know, so the filtered copy may go there
+/// too. A call that changes something on GitHub earns no write here even when
+/// the call itself is allowed, and a page `curl` fetched stays limited to
+/// temporary files.
+pub(super) fn github_pipeline_write(model: &CanonicalCommandV1) -> bool {
+    model
+        .segments
+        .first()
+        .is_some_and(|first| first.executable.as_deref() == Some("gh") && gh_only_reads(first))
+        && final_pipeline_write(model)
 }
 
 /// One pipeline, `a | b | c`, whose last command alone carries the file
@@ -131,7 +149,7 @@ pub(super) fn final_pipeline_write(model: &CanonicalCommandV1) -> bool {
                 && !segment.path_overridden
                 && segment.executable.as_deref().is_some_and(|executable| {
                     PIPE_FILTERS.contains(&executable)
-                        || (index == 0 && pipe_source(executable, &segment.arguments))
+                        || (index == 0 && pipe_source(executable, segment))
                 })
         })
 }
@@ -341,13 +359,18 @@ fn fetch_then_read(model: &CanonicalCommandV1) -> bool {
 /// `safe_copy_arguments` still holds the source to the ordinary read proof.
 /// The destination still passes every check a single `cp` gets. A third
 /// shape, a copy into a directory an earlier `mkdir` creates, is described in
-/// `chain_directory_copies.rs`.
+/// `chain_directory_copies.rs`, and a fourth, copies between checked files
+/// beside steps that only print, in `chain_workspace_files.rs`.
 pub(super) fn copy_segments_allowed(
     model: &CanonicalCommandV1,
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    if model.segments.len() == 1 || directory_copies::copies_beside_mkdir(model, segment, context) {
+    if model.segments.len() == 1
+        || directory_copies::copies_beside_mkdir(model, segment, context)
+        || workspace_files::copies_beside_reads(model, context)
+        || lone_file_step(model, segment, context)
+    {
         return true;
     }
     let (source, destination) = match segment.arguments.as_slice() {

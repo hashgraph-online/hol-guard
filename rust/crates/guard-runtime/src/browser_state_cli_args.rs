@@ -1,4 +1,4 @@
-//! The arguments of `hol-guard browser status|sites|grants|stop`: `--guard-home`, `--json` and
+//! The arguments of `hol-guard browser status|asks|sites|grants|stop|state|forget-device`: `--guard-home`, `--json` and
 //! `--yes` anywhere, then the subcommand and its own arguments.
 
 /// What a parsed command line asks for.
@@ -19,6 +19,8 @@ pub(super) struct Command {
 #[derive(Debug, PartialEq)]
 pub(super) enum Action {
     Status,
+    /// The browser calls that wait for an answer.
+    Asks,
     SitesList,
     SitesAllow(String),
     SitesBlock(String),
@@ -27,11 +29,16 @@ pub(super) enum Action {
     GrantsRevoke(i64),
     /// One session by the id `status` shows, or every session.
     Stop(Option<String>),
+    History,
+    HistoryForget,
+    ForgetDevice,
 }
 
-const USAGE: &str = "usage: hol-guard browser {status,sites,grants,stop} ...";
+const USAGE: &str =
+    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device} ...";
 
-const HELP: &str = "usage: hol-guard browser {status,sites,grants,stop} ...
+const HELP: &str =
+    "usage: hol-guard browser {status,asks,sites,grants,stop,state,forget-device} ...
 
 What Guard remembers about browser use, and removing it. The daemon owns every rule: which rows
 are live, what a block or forget covers, and the one-use proofs. Each change previews first,
@@ -39,6 +46,7 @@ asks, then presents the preview's proof.
 
 commands:
   status                 Show live browser sessions and how many grants are live
+  asks                   List the browser calls that wait for your answer
   sites list             List saved site blocks and remembered site allows
   sites allow SITE       Say where a site is allowed: on its approval card, never from here
   sites block SITE       Block a site for every agent until you forget it
@@ -47,6 +55,9 @@ commands:
   grants revoke ID       Revoke one live browser grant
   stop SESSION           Stop one agent session's browser use for good
   stop --all             Stop every agent session's browser use for good
+  state                  Print each browser session of the last 30 days as text
+  state --forget         Remove that history
+  forget-device          Remove every browser grant, the history and connected providers
 
 SESSION is the id status shows. A stop drops the browser connection, refuses every later browser
 call of that session and removes its session grants. A new agent session starts afresh.
@@ -56,8 +67,9 @@ SITE is an origin such as https://shop.example.test, or a site such as example.t
 options:
   -h, --help             show this help message and exit
   --json                 Print the daemon answer as JSON
-  --yes                  Apply a block, forget or revoke without asking after the preview
+  --yes                  Apply a block, forget or revoke without asking
   --all                  With stop: every session
+  --forget               With state: remove the history
 ";
 
 pub(super) fn usage_line() -> &'static str {
@@ -70,6 +82,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
     let mut json = false;
     let mut yes = false;
     let mut all = false;
+    let mut forget = false;
     let mut words: Vec<&str> = Vec::new();
     let mut items = argv.iter();
     while let Some(item) = items.next() {
@@ -78,6 +91,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
             "--json" => json = true,
             "--yes" => yes = true,
             "--all" => all = true,
+            "--forget" => forget = true,
             "--guard-home" => match items.next() {
                 Some(home) if !home.is_empty() && !home.starts_with('-') => {
                     guard_home = Some(home.clone());
@@ -94,14 +108,20 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
             },
         }
     }
-    let action = match (words.as_slice(), all) {
-        (["stop"], true) => Action::Stop(None),
-        (_, true) => return Err("unrecognized arguments: --all".to_owned()),
-        (words, false) => action(words)?,
+    let action = match (words.as_slice(), all, forget) {
+        (["stop"], true, false) => Action::Stop(None),
+        (["state"], false, true) => Action::HistoryForget,
+        (_, true, _) => return Err("unrecognized arguments: --all".to_owned()),
+        (_, _, true) => return Err("unrecognized arguments: --forget".to_owned()),
+        (words, false, false) => action(words)?,
     };
     let changes = matches!(
         action,
-        Action::SitesBlock(_) | Action::SitesForget(_) | Action::GrantsRevoke(_)
+        Action::SitesBlock(_)
+            | Action::SitesForget(_)
+            | Action::GrantsRevoke(_)
+            | Action::HistoryForget
+            | Action::ForgetDevice
     );
     if yes && !changes {
         return Err("unrecognized arguments: --yes".to_owned());
@@ -117,6 +137,7 @@ pub(super) fn parse(argv: &[String]) -> Result<Parsed, String> {
 fn action(words: &[&str]) -> Result<Action, String> {
     match words {
         ["status"] => Ok(Action::Status),
+        ["asks"] => Ok(Action::Asks),
         ["sites", "list"] => Ok(Action::SitesList),
         ["sites", "allow", site] => Ok(Action::SitesAllow((*site).to_owned())),
         ["sites", "block", site] => Ok(Action::SitesBlock((*site).to_owned())),
@@ -126,6 +147,8 @@ fn action(words: &[&str]) -> Result<Action, String> {
             .parse::<i64>()
             .map(Action::GrantsRevoke)
             .map_err(|_| format!("argument decision_id: invalid int value: '{id}'")),
+        ["state"] => Ok(Action::History),
+        ["forget-device"] => Ok(Action::ForgetDevice),
         ["stop", session] => Ok(Action::Stop(Some((*session).to_owned()))),
         ["stop"] => Err("the following arguments are required: SESSION or --all".into()),
         ["sites", "allow" | "block" | "forget"] => {
@@ -134,7 +157,10 @@ fn action(words: &[&str]) -> Result<Action, String> {
         ["grants", "revoke"] => Err("the following arguments are required: decision_id".into()),
         ["sites"] => Err("the following arguments are required: {list,allow,block,forget}".into()),
         ["grants"] => Err("the following arguments are required: {list,revoke}".into()),
-        [] => Err("the following arguments are required: {status,sites,grants,stop}".into()),
+        [] => Err(
+            "the following arguments are required: {status,asks,sites,grants,stop,state,forget-device}"
+                .into(),
+        ),
         _ => Err(format!("unrecognized arguments: {}", words.join(" "))),
     }
 }

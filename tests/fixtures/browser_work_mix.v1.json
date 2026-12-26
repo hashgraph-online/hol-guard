@@ -1,0 +1,800 @@
+{
+  "schema": "hol-guard-browser-work-mix.v1",
+  "about": "A synthetic day of browser work for the ask ceiling: no model, no browser, invented names. A batch counts as its parts.",
+  "steps_per_1000": {
+    "screenshot": 200,
+    "wait": 70,
+    "scroll": 60,
+    "find": 50,
+    "page_text": 90,
+    "console": 34,
+    "network_list": 20,
+    "tab_list": 30,
+    "script_read": 145,
+    "script_network": 19,
+    "script_storage": 15,
+    "script_act": 9,
+    "open": 153,
+    "resize": 20,
+    "tab": 30,
+    "preview": 12,
+    "click": 26,
+    "type": 10,
+    "key": 4,
+    "form": 3
+  },
+  "sessions": [
+    {
+      "count": 5,
+      "steps": 20,
+      "sites": [
+        "http://localhost:4173"
+      ]
+    },
+    {
+      "count": 5,
+      "steps": 20,
+      "sites": [
+        "https://docs.example.test"
+      ]
+    },
+    {
+      "count": 4,
+      "steps": 50,
+      "sites": [
+        "http://localhost:4173",
+        "https://shop.example.test"
+      ]
+    },
+    {
+      "count": 2,
+      "steps": 50,
+      "sites": [
+        "https://shop.example.test"
+      ]
+    },
+    {
+      "count": 2,
+      "steps": 110,
+      "sites": [
+        "https://shop.example.test",
+        "https://docs.example.test"
+      ]
+    },
+    {
+      "count": 1,
+      "steps": 400,
+      "sites": [
+        "http://localhost:4173",
+        "https://shop.example.test",
+        "https://docs.example.test",
+        "https://status.example.test"
+      ]
+    }
+  ],
+  "paths": [
+    "/",
+    "/items/blue-kettle",
+    "/guide/setup",
+    "/items/red-lamp"
+  ],
+  "batches": {
+    "every": 8,
+    "steps": 3
+  },
+  "tools": [
+    {
+      "id": "claude-code/desktop-pane",
+      "harness": "claude-code",
+      "server": "Claude_Browser",
+      "batch": "browser_batch",
+      "calls": {
+        "script_read": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => document.title",
+            "tabId": 1
+          }
+        },
+        "script_network": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => fetch('/api/items').then((reply) => reply.status)",
+            "tabId": 1
+          }
+        },
+        "script_storage": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => window.localStorage.getItem('theme')",
+            "tabId": 1
+          }
+        },
+        "script_act": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => document.querySelector('#next').click()",
+            "tabId": 1
+          }
+        },
+        "screenshot": {
+          "tool": "computer",
+          "input": {
+            "action": "screenshot",
+            "tabId": 1
+          }
+        },
+        "wait": {
+          "tool": "computer",
+          "input": {
+            "action": "wait",
+            "duration": 1,
+            "tabId": 1
+          }
+        },
+        "scroll": {
+          "tool": "computer",
+          "input": {
+            "action": "scroll",
+            "coordinate": [
+              400,
+              300
+            ],
+            "scroll_direction": "down",
+            "scroll_amount": 3,
+            "tabId": 1
+          }
+        },
+        "find": {
+          "tool": "find",
+          "input": {
+            "query": "next button",
+            "tabId": 1
+          }
+        },
+        "page_text": {
+          "tool": "get_page_text",
+          "input": {
+            "tabId": 1
+          }
+        },
+        "console": {
+          "tool": "read_console_messages",
+          "input": {
+            "tabId": 1
+          }
+        },
+        "network_list": {
+          "tool": "read_network_requests",
+          "input": {
+            "tabId": 1
+          }
+        },
+        "tab_list": {
+          "tool": "tabs_context",
+          "input": {}
+        },
+        "open": {
+          "tool": "navigate",
+          "input": {
+            "url": "{page}",
+            "tabId": 1
+          }
+        },
+        "resize": {
+          "tool": "resize_window",
+          "input": {
+            "width": 1280,
+            "height": 800,
+            "tabId": 1
+          }
+        },
+        "tab": {
+          "tool": "tabs_select",
+          "input": {
+            "tabId": 1
+          }
+        },
+        "preview": {
+          "tool": "preview_start",
+          "input": {
+            "name": "storefront"
+          }
+        },
+        "click": {
+          "tool": "computer",
+          "input": {
+            "action": "left_click",
+            "coordinate": [
+              200,
+              120
+            ],
+            "tabId": 1
+          }
+        },
+        "type": {
+          "tool": "computer",
+          "input": {
+            "action": "type",
+            "text": "blue kettle",
+            "tabId": 1
+          }
+        },
+        "key": {
+          "tool": "computer",
+          "input": {
+            "action": "key",
+            "text": "Tab",
+            "tabId": 1
+          }
+        },
+        "form": {
+          "tool": "form_input",
+          "input": {
+            "ref": "ref_4",
+            "value": "blue kettle",
+            "tabId": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-code/chrome",
+      "harness": "claude-code",
+      "server": "claude-in-chrome",
+      "batch": "browser_batch",
+      "calls": {
+        "script_read": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => document.title",
+            "tabId": 1
+          }
+        },
+        "script_network": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => fetch('/api/items').then((reply) => reply.status)",
+            "tabId": 1
+          }
+        },
+        "script_storage": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => window.localStorage.getItem('theme')",
+            "tabId": 1
+          }
+        },
+        "script_act": {
+          "tool": "javascript_tool",
+          "input": {
+            "action": "javascript_exec",
+            "text": "() => document.querySelector('#next').click()",
+            "tabId": 1
+          }
+        },
+        "screenshot": {
+          "tool": "computer",
+          "input": {
+            "action": "screenshot",
+            "tabId": 1
+          }
+        },
+        "wait": {
+          "tool": "computer",
+          "input": {
+            "action": "wait",
+            "duration": 1,
+            "tabId": 1
+          }
+        },
+        "scroll": {
+          "tool": "computer",
+          "input": {
+            "action": "scroll",
+            "coordinate": [
+              400,
+              300
+            ],
+            "scroll_direction": "down",
+            "scroll_amount": 3,
+            "tabId": 1
+          }
+        },
+        "find": {
+          "tool": "find",
+          "input": {
+            "query": "next button",
+            "tabId": 1
+          }
+        },
+        "page_text": {
+          "tool": "get_page_text",
+          "input": {
+            "tabId": 1
+          }
+        },
+        "console": {
+          "tool": "read_console_messages",
+          "input": {
+            "tabId": 1
+          }
+        },
+        "network_list": {
+          "tool": "read_network_requests",
+          "input": {
+            "tabId": 1
+          }
+        },
+        "tab_list": {
+          "tool": "tabs_context_mcp",
+          "input": {}
+        },
+        "open": {
+          "tool": "navigate",
+          "input": {
+            "url": "{page}",
+            "tabId": 1
+          }
+        },
+        "resize": {
+          "tool": "resize_window",
+          "input": {
+            "width": 1280,
+            "height": 800,
+            "tabId": 1
+          }
+        },
+        "tab": {
+          "tool": "tabs_create_mcp",
+          "input": {}
+        },
+        "preview": {
+          "tool": "tabs_close_mcp",
+          "input": {
+            "tabId": 2
+          }
+        },
+        "click": {
+          "tool": "computer",
+          "input": {
+            "action": "left_click",
+            "coordinate": [
+              200,
+              120
+            ],
+            "tabId": 1
+          }
+        },
+        "type": {
+          "tool": "computer",
+          "input": {
+            "action": "type",
+            "text": "blue kettle",
+            "tabId": 1
+          }
+        },
+        "key": {
+          "tool": "computer",
+          "input": {
+            "action": "key",
+            "text": "Tab",
+            "tabId": 1
+          }
+        },
+        "form": {
+          "tool": "form_input",
+          "input": {
+            "ref": "ref_4",
+            "value": "blue kettle",
+            "tabId": 1
+          }
+        }
+      }
+    },
+    {
+      "id": "claude-code/playwright",
+      "harness": "claude-code",
+      "server": "playwright",
+      "calls": {
+        "script_read": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => document.title"
+          }
+        },
+        "script_network": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => fetch('/api/items').then((reply) => reply.status)"
+          }
+        },
+        "script_storage": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => window.localStorage.getItem('theme')"
+          }
+        },
+        "script_act": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => document.querySelector('#next').click()"
+          }
+        },
+        "screenshot": {
+          "tool": "browser_take_screenshot",
+          "input": {}
+        },
+        "wait": {
+          "tool": "browser_wait_for",
+          "input": {
+            "time": 1
+          }
+        },
+        "scroll": {
+          "tool": "browser_mouse_wheel",
+          "input": {
+            "deltaX": 0,
+            "deltaY": 400
+          }
+        },
+        "find": {
+          "tool": "browser_snapshot",
+          "input": {}
+        },
+        "page_text": {
+          "tool": "browser_snapshot",
+          "input": {}
+        },
+        "console": {
+          "tool": "browser_console_messages",
+          "input": {}
+        },
+        "network_list": {
+          "tool": "browser_network_requests",
+          "input": {}
+        },
+        "tab_list": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "list"
+          }
+        },
+        "open": {
+          "tool": "browser_navigate",
+          "input": {
+            "url": "{page}"
+          }
+        },
+        "resize": {
+          "tool": "browser_resize",
+          "input": {
+            "width": 1280,
+            "height": 800
+          }
+        },
+        "tab": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "select",
+            "index": 0
+          }
+        },
+        "preview": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "new"
+          }
+        },
+        "click": {
+          "tool": "browser_click",
+          "input": {
+            "element": "Next",
+            "ref": "e4"
+          }
+        },
+        "type": {
+          "tool": "browser_type",
+          "input": {
+            "element": "Search",
+            "ref": "e5",
+            "text": "blue kettle"
+          }
+        },
+        "key": {
+          "tool": "browser_press_key",
+          "input": {
+            "key": "Tab"
+          }
+        },
+        "form": {
+          "tool": "browser_fill_form",
+          "input": {
+            "fields": [
+              {
+                "name": "Search",
+                "type": "textbox",
+                "ref": "e5",
+                "value": "blue kettle"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "codex/playwright",
+      "harness": "codex",
+      "server": "playwright",
+      "calls": {
+        "script_read": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => document.title"
+          }
+        },
+        "script_network": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => fetch('/api/items').then((reply) => reply.status)"
+          }
+        },
+        "script_storage": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => window.localStorage.getItem('theme')"
+          }
+        },
+        "script_act": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => document.querySelector('#next').click()"
+          }
+        },
+        "screenshot": {
+          "tool": "browser_take_screenshot",
+          "input": {}
+        },
+        "wait": {
+          "tool": "browser_wait_for",
+          "input": {
+            "time": 1
+          }
+        },
+        "scroll": {
+          "tool": "browser_mouse_wheel",
+          "input": {
+            "deltaX": 0,
+            "deltaY": 400
+          }
+        },
+        "find": {
+          "tool": "browser_snapshot",
+          "input": {}
+        },
+        "page_text": {
+          "tool": "browser_snapshot",
+          "input": {}
+        },
+        "console": {
+          "tool": "browser_console_messages",
+          "input": {}
+        },
+        "network_list": {
+          "tool": "browser_network_requests",
+          "input": {}
+        },
+        "tab_list": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "list"
+          }
+        },
+        "open": {
+          "tool": "browser_navigate",
+          "input": {
+            "url": "{page}"
+          }
+        },
+        "resize": {
+          "tool": "browser_resize",
+          "input": {
+            "width": 1280,
+            "height": 800
+          }
+        },
+        "tab": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "select",
+            "index": 0
+          }
+        },
+        "preview": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "new"
+          }
+        },
+        "click": {
+          "tool": "browser_click",
+          "input": {
+            "element": "Next",
+            "ref": "e4"
+          }
+        },
+        "type": {
+          "tool": "browser_type",
+          "input": {
+            "element": "Search",
+            "ref": "e5",
+            "text": "blue kettle"
+          }
+        },
+        "key": {
+          "tool": "browser_press_key",
+          "input": {
+            "key": "Tab"
+          }
+        },
+        "form": {
+          "tool": "browser_fill_form",
+          "input": {
+            "fields": [
+              {
+                "name": "Search",
+                "type": "textbox",
+                "ref": "e5",
+                "value": "blue kettle"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "cursor/playwright",
+      "harness": "cursor",
+      "server": "playwright",
+      "calls": {
+        "script_read": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => document.title"
+          }
+        },
+        "script_network": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => fetch('/api/items').then((reply) => reply.status)"
+          }
+        },
+        "script_storage": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => window.localStorage.getItem('theme')"
+          }
+        },
+        "script_act": {
+          "tool": "browser_evaluate",
+          "input": {
+            "function": "() => document.querySelector('#next').click()"
+          }
+        },
+        "screenshot": {
+          "tool": "browser_take_screenshot",
+          "input": {}
+        },
+        "wait": {
+          "tool": "browser_wait_for",
+          "input": {
+            "time": 1
+          }
+        },
+        "scroll": {
+          "tool": "browser_mouse_wheel",
+          "input": {
+            "deltaX": 0,
+            "deltaY": 400
+          }
+        },
+        "find": {
+          "tool": "browser_snapshot",
+          "input": {}
+        },
+        "page_text": {
+          "tool": "browser_snapshot",
+          "input": {}
+        },
+        "console": {
+          "tool": "browser_console_messages",
+          "input": {}
+        },
+        "network_list": {
+          "tool": "browser_network_requests",
+          "input": {}
+        },
+        "tab_list": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "list"
+          }
+        },
+        "open": {
+          "tool": "browser_navigate",
+          "input": {
+            "url": "{page}"
+          }
+        },
+        "resize": {
+          "tool": "browser_resize",
+          "input": {
+            "width": 1280,
+            "height": 800
+          }
+        },
+        "tab": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "select",
+            "index": 0
+          }
+        },
+        "preview": {
+          "tool": "browser_tabs",
+          "input": {
+            "action": "new"
+          }
+        },
+        "click": {
+          "tool": "browser_click",
+          "input": {
+            "element": "Next",
+            "ref": "e4"
+          }
+        },
+        "type": {
+          "tool": "browser_type",
+          "input": {
+            "element": "Search",
+            "ref": "e5",
+            "text": "blue kettle"
+          }
+        },
+        "key": {
+          "tool": "browser_press_key",
+          "input": {
+            "key": "Tab"
+          }
+        },
+        "form": {
+          "tool": "browser_fill_form",
+          "input": {
+            "fields": [
+              {
+                "name": "Search",
+                "type": "textbox",
+                "ref": "e5",
+                "value": "blue kettle"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "ceiling_per_1000": {
+    "claude-code/chrome": {"asks": 159, "refused": 0},
+    "claude-code/desktop-pane": {"asks": 300, "refused": 0},
+    "claude-code/playwright": {"asks": 403, "refused": 0},
+    "codex/playwright": {"asks": 403, "refused": 0},
+    "cursor/playwright": {"asks": 403, "refused": 0}
+  }
+}

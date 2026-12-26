@@ -133,6 +133,13 @@ fn respond(
     link: impl FnOnce(&str, &str, &str) -> Option<String>,
 ) -> Result<SilentReviewBlockV1, String> {
     let result: &Object = &inputs.result;
+    if crate::browser_leak::is_quiet_hold(result) {
+        // The hold names the safe other way, so the agent goes on: no link, and nothing to wait for.
+        let reason = falsy_or_text(result.get("reason"), BLOCKED_REASON).ok_or(INVALID)?;
+        return Ok(SilentReviewBlockV1 {
+            response: safe_alternative_block(&inputs.harness, result, reason),
+        });
+    }
     // A review that never reached the inbox has no setup row to point at.
     let setup = inputs.setup_reason.as_deref().filter(|_| inputs.queued);
     let mut reason = match setup.filter(|text| !text.is_empty()) {
@@ -216,3 +223,7 @@ fn respond(
 #[cfg(test)]
 #[path = "hook_decision_review_response_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "hook_decision_review_held_tests.rs"]
+mod held_tests;

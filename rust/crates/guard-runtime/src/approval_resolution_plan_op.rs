@@ -458,7 +458,11 @@ fn evaluate(request: &ApprovalResolutionPlanRequestV1) -> Result<Value, String> 
         Value::Null
     };
     let saved = allow && persistence == "persisted" && scope == "artifact";
-    let package_decision = crate::package_approval_key::decision(approval, saved);
+    // A review is for a package install or for text that is leaving, never for both.
+    let package_decision = match crate::package_approval_key::decision(approval, saved) {
+        Value::Null => crate::browser_leak_key::decision(approval, saved),
+        package => package,
+    };
     Ok(json!({
         "decision": decision,
         "persistence": persistence,

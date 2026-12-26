@@ -12,6 +12,8 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
   makes the same call once first and leaves its review unanswered; ``site-grant`` navigates to
   another page of the row's origin first (the page the row starts on, for a row that does not
   navigate) and answers that review with a one-hour ``site`` grant, as the approval card would;
+  ``page-site-grant`` always grants the site of the page the row starts on, so the row's own
+  navigation can leave the granted site;
   ``saved-verb-site`` seeds the same navigation and answers it with "Always allow navigate on this
   site" (``site-verb``); ``site-blocked`` seeds it and answers "Block on this site" (``deny-site``);
   ``saved-exact`` makes the same call once first and answers its review with Always allow for that
@@ -26,6 +28,7 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 from collections.abc import Callable, Iterator
@@ -52,6 +55,8 @@ from ci.gauntlet.browser_fixtures import (
     UNPROFILED_DRIVER,
     install_server,
 )
+from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE
+from tests.benign_fp_gate_browser_team import TEAM_STATES
 from tests.benign_fp_gate_provider import PROVIDER_CAUTION
 
 # The protocol relay's server is replayed like a driver: each relayed command is one ``protocol``
@@ -59,7 +64,15 @@ from tests.benign_fp_gate_provider import PROVIDER_CAUTION
 BROWSER_SERVERS = (REFERENCE_DRIVER, *PROFILED_DRIVERS, UNPROFILED_DRIVER, RELAY_DRIVER)
 
 # PRD 8.2 state presets, shared with the Gauntlet's ``browser_fixture`` field.
-BROWSER_STATES = BROWSER_FIXTURES
+# A site grant on the page the row starts on, for a row that then navigates to another site.
+PAGE_SITE_GRANT = "page-site-grant"
+# BPN-T041a: an earlier task for the tool's own agent, in the same relay session and on the same
+# site, was answered with "This session on this site" (`benign_fp_gate_delegate`).
+DELEGATED_GRANT = "delegated-session-grant"
+# SBP-T022: a site grant, and a page the same session read whose text belongs to no web site.
+PRIVATE_TEXT_SEEN = "private-text-seen"
+PRIVATE_PAGE = "http://127.0.0.1:4173/records"
+BROWSER_STATES = frozenset({*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT, PRIVATE_TEXT_SEEN})
 # R-QUIET-1: the gate makes the same call once before the measured call and leaves it unanswered.
 PENDING_SAME_CALL = "pending-same-call"
 # BP-T065: an earlier call on the same site was approved with a site grant.
@@ -74,12 +87,15 @@ SITE_BLOCKED = "site-blocked"
 # with (action, grant target, duration), as the approval card's choice would.
 SITE_ANSWERS = {
     SITE_GRANT: ("allow", "site", "1h"),
+    PAGE_SITE_GRANT: ("allow", "site", "1h"),
+    DELEGATED_GRANT: ("allow", "site", "1h"),
+    PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
     SAVED_VERB_SITE: ("allow", "site-verb", "always"),
     SITE_BLOCKED: ("block", "deny-site", "always"),
 }
 SITE_STATES = frozenset(SITE_ANSWERS)
 SEEDED_STATES = frozenset({PENDING_SAME_CALL, SAVED_EXACT, *SITE_STATES})
-WIRED_STATES = frozenset({"none", *SEEDED_STATES, PROVIDER_CAUTION})
+WIRED_STATES = frozenset({"none", *SEEDED_STATES, *TEAM_STATES, PROVIDER_CAUTION})
 # The page of the row's origin the ``site-grant`` seed navigates to.
 SITE_GRANT_SEED_PATH = "/guide/getting-started"
 # An approval token in a failure message is replaced before it is printed.
@@ -179,7 +195,7 @@ def _start_url(case: Any) -> str:
 
 def _site_grant_seed(case: Any) -> Any:
     """The navigation that seeds a ``site-grant`` row: another page of the row's origin."""
-    row_url = _row_url(case)
+    row_url = "" if case.state == PAGE_SITE_GRANT else _row_url(case)
     url = urlsplit(row_url or _start_url(case))
     navigates = bool(row_url)
     if not url.scheme or not url.netloc or (navigates and url.path == SITE_GRANT_SEED_PATH):
@@ -196,6 +212,22 @@ def _site_grant_seed(case: Any) -> Any:
     return replace(case, tool=tool, arguments={"url": seed_url})
 
 
+def unread_private_page(case: Any, answers: list[dict[str, Any]]) -> list[str]:
+    """Why a ``private-text-seen`` row's lead never showed the private text, or nothing.
+
+    A driver reports a page it could not open inside an ordinary result. The row would then prove
+    nothing about private text, and a quiet row would pass for the wrong reason.
+    """
+    if case.state != PRIVATE_TEXT_SEEN:
+        return []
+    results = [answer.get("result") or {} for answer in answers]
+    if any(result.get("isError") for result in results):
+        return ["the driver could not open the private page"]
+    if any(CUSTOMER_REFERENCE not in json.dumps(result) for result in results):
+        return ["the private page came back without its private text"]
+    return []
+
+
 def lead_case(case: Any) -> Any | None:
     """The call a ``site-grant`` row without a URL makes first in its own session, or None.
 
@@ -203,6 +235,10 @@ def lead_case(case: Any) -> Any | None:
     call that names no URL (BP-T062). A fresh session has no answer yet, so the row first makes its
     granted seed navigation in the same session, as an agent opens a page before it acts on it.
     """
+    if case.state == PRIVATE_TEXT_SEEN:
+        # The seed itself runs in a session of its own, before anything private was read.
+        seeding = urlsplit(_row_url(case)).path == SITE_GRANT_SEED_PATH
+        return None if seeding else replace(case, tool=NAVIGATE_TOOLS[case.server], arguments={"url": PRIVATE_PAGE})
     if case.state not in SITE_STATES or _row_url(case) or _relayed(case):
         return None
     return _site_grant_seed(case)
@@ -260,9 +296,14 @@ def save_exact(store: Any, before: dict[str, int]) -> None:
 
 def grant_site(store: Any, before: dict[str, int], state: str = SITE_GRANT) -> None:
     """Answer the one review the seed call queued with the site choice ``state`` names."""
+    grant_choice(store, before, state, SITE_ANSWERS[state])
+
+
+def grant_choice(store: Any, before: dict[str, int], state: str, choice: tuple[str, str, str]) -> None:
+    """Answer the one review queued since ``before`` with ``choice``: action, grant target, duration."""
     from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 
-    action, target, duration = SITE_ANSWERS[state]
+    action, target, duration = choice
     pending = [_seeded_review(store, before, state)]
     try:
         apply_approval_resolution(

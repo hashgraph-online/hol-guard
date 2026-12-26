@@ -1,8 +1,8 @@
 //! Python steps of the Windows workspace sandbox: an inline program, a
 //! workspace script and the standard library test runner. Each starts the
-//! same all-users Python on the run's private copy of the root, with no
-//! network, no host home and no credential files; the runner copies the
-//! changes back. There is no install to stage.
+//! same Python on the run's private copy of the root, with no network, no
+//! host home and no credential files; the runner copies the changes back. It
+//! starts an all-users Python in place and a per-user one from a copy.
 use crate::windows_readonly::{resolve_executable, BACKEND};
 use crate::windows_workspace::PROFILE;
 use guard_command::pretool::windows_workspace::{Program, Run};
@@ -55,7 +55,9 @@ pub(crate) fn plan(
             } => (
                 interpreter,
                 runtime_arguments,
-                vec![script.clone()],
+                std::iter::once(script.clone())
+                    .chain(run.arguments.iter().cloned())
+                    .collect(),
                 Value::Null,
                 Map::new(),
                 Value::Null,
@@ -78,7 +80,7 @@ pub(crate) fn plan(
             ),
             _ => return None,
         };
-    Some(resolve_executable(interpreter, search_path).map(|executable| {
+    Some(resolve_executable(interpreter, search_path, workspace).map(|executable| {
         let mut command = vec![executable.to_string_lossy().into_owned()];
         command.extend(runtime_arguments.iter().cloned());
         command.extend(tail);

@@ -1,5 +1,6 @@
 //! Current recommendation precedence over raw config, independent of saved approvals.
-use crate::browser_loopback_quiet::{loopback_dev_quiet, LoopbackQuietFacts};
+use crate::browser_frame_scope::frame_scoped;
+use crate::browser_loopback_quiet::quiet_call;
 use crate::local_supply_chain::{default_risk_action, DEFAULT_SECURITY_LEVEL};
 use crate::mcp_tool_risk::evaluate_tool_risk;
 use guard_contracts::{
@@ -190,6 +191,10 @@ pub(crate) fn loopback_dev_quiet_artifact(
     let Some(facts) = crate::browser_mcp_intent::browser_risk_facts(artifact, arguments) else {
         return false;
     };
+    // The page is the top one; a frame in it may belong to another site.
+    if arguments.as_object().is_some_and(frame_scoped) {
+        return false;
+    }
     if facts.mocks_dev_server {
         // A page nobody can name may be any site, so the mock is quiet only on a known one.
         let named = artifact.metadata.get("browser_current_page_url");
@@ -206,12 +211,7 @@ pub(crate) fn loopback_dev_quiet_artifact(
             )
         });
     }
-    loopback_dev_quiet(&LoopbackQuietFacts {
-        categories,
-        target: facts.destination.as_deref(),
-        profile: facts.profile,
-        debugging_or_shared_launch: facts.debugging_or_shared_launch,
-    })
+    quiet_call(&facts, artifact, arguments, categories, page)
 }
 
 /// R-SELF: a browser action on Guard's own approval center is blocked. No configured action,
@@ -239,8 +239,9 @@ fn unverified_product_browser(request: &McpToolPolicyRequestV1) -> bool {
             })
 }
 
-/// [`evaluate_tool_policy`] for a call on a page the relay knows. Only a mocked development server
-/// depends on it: it is quiet on a loopback development page, not on a remote or unknown one.
+/// [`evaluate_tool_policy`] for a call on a page the relay knows. Only the loopback development
+/// quiet set depends on it: a step that names no address is quiet on such a page, not on a remote
+/// or unknown one.
 pub fn evaluate_tool_policy_on_page(
     request: &McpToolPolicyRequestV1,
     page: Option<&str>,

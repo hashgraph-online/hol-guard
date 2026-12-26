@@ -105,6 +105,7 @@ fn the_routes_need_the_token_and_stay_off_the_hosted_list() {
         "/v1/browser/sites/block/preview",
         "/v1/browser/sites/block",
         "/v1/browser/drivers",
+        "/v1/browser/routes",
     ] {
         assert!(requires_header_token(path), "{path}");
         assert!(!hosted_dashboard_api_path(path), "{path}");
@@ -339,6 +340,81 @@ fn a_stop_clears_the_grants_of_the_stopped_session() {
     assert_eq!(answer.status, 200);
     assert_eq!(answer.body["sessions"], 1);
     assert_eq!(*cleared.borrow(), [json!([id])]);
+}
+
+#[test]
+fn an_ended_session_loses_its_own_grants_only() {
+    let edge = Edge::new();
+    let ended = edge.file_grant();
+    let session = "0123456789abcdef0123456789abcdef";
+    let name = crate::browser_grant_scope::session_ref_digest(Some(session)).unwrap();
+    let store = edge.store();
+    store
+        .execute(
+            "update policy_decisions set artifact_id = ?1",
+            [format!("browser-grant:v2:driver:own:session:{name}")],
+        )
+        .unwrap();
+    drop(store);
+    edge.file_grant();
+    let cleared = std::cell::RefCell::new(Vec::new());
+    let clear = |filters: &Map<String, Value>| {
+        cleared.borrow_mut().push(filters["decision_ids"].clone());
+        Some(1)
+    };
+    let path = "/v1/browser/session/ended";
+    let answer = edge.call("POST", path, json!({"session": session}), &clear);
+    assert_eq!(answer.status, 200);
+    assert_eq!(answer.body, json!({"grants_removed": 1, "grants_left": 0}));
+    assert_eq!(*cleared.borrow(), [json!([ended])]);
+    for wrong in [
+        json!({}),
+        json!({"session": "abc"}),
+        json!({"session": session, "all": true}),
+    ] {
+        assert_eq!(edge.call("POST", path, wrong, &no_clear).status, 400);
+    }
+}
+
+#[test]
+fn forgetting_the_device_clears_every_grant_and_says_what_is_left() {
+    let edge = Edge::new();
+    edge.file_grant();
+    edge.file_grant();
+    let path = "/v1/browser/forget-device";
+    let forget = |clear: Clear<'_>| {
+        let preview = edge.call("POST", &format!("{path}/preview"), json!({}), &no_clear);
+        assert_eq!(preview.body["grants"], 2);
+        let proof = preview.body["challenge"].clone();
+        edge.call("POST", path, json!({"proof": proof}), clear)
+    };
+    let failed = forget(&|_| None);
+    assert_eq!(failed.body["forgotten"], false);
+    assert_eq!(failed.body["grants_left"], 2);
+    let remove = |filters: &Map<String, Value>| {
+        let id = filters["decision_ids"][0].as_i64().unwrap();
+        let removed = edge
+            .store()
+            .execute("delete from policy_decisions where decision_id = ?1", [id]);
+        i64::try_from(removed.unwrap()).ok()
+    };
+    // An approval saves one more grant while the listed ones are being removed.
+    let saved = std::cell::Cell::new(false);
+    let raced = forget(&|filters| {
+        let removed = remove(filters);
+        if !saved.replace(true) {
+            edge.file_grant();
+        }
+        removed
+    });
+    assert_eq!(raced.body["forgotten"], false);
+    assert_eq!(raced.body["grants_left"], 1);
+    edge.file_grant();
+    let done = forget(&remove);
+    assert_eq!(done.status, 200);
+    assert_eq!(done.body["forgotten"], true);
+    assert_eq!(done.body["grants_removed"], 2);
+    assert_eq!(done.body["grants_left"], 0);
 }
 
 #[test]

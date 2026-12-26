@@ -5,11 +5,12 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from codex_plugin_scanner.guard import native_guard_store, store_review_event_outbox
+from codex_plugin_scanner.guard import native_guard_store, native_runtime_resilience, store_review_event_outbox
 from codex_plugin_scanner.guard.cli.connect_flow import build_connect_status_payload
 from codex_plugin_scanner.guard.cloud_control.cloud_review_settings import cloud_review_settings_status
 from codex_plugin_scanner.guard.native_guard_store import NativeGuardStoreUnavailable
@@ -319,3 +320,129 @@ def test_a_store_call_resolves_the_runtime_status_once(tmp_path: Path, monkeypat
 
     assert resolved == [status]
     assert seen["status"] is status
+
+
+@pytest.mark.parametrize(
+    "malformed",
+    [
+        "payload",
+        "envelope",
+        "success-generation",
+        "error-null-code",
+        "error-ok-code",
+        "error-unknown-code",
+        "error-payload",
+        "error-message",
+        "error-generation",
+        "error-extra",
+        "error-missing-field",
+    ],
+)
+def test_cloud_cli_status_only_records_health_after_validation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, malformed: str
+) -> None:
+    identity = "a" * 64
+    now = "2026-01-01T00:00:00Z"
+    payload = {
+        "generated_at": now,
+        "last_sync_at": None,
+        "fleet_posture": {
+            "reporting": "minimal",
+            "managed": False,
+            "opt_out_ignored": False,
+            "full_inventory_requested": False,
+            "last_sent": None,
+        },
+    }
+    runtime_status = SimpleNamespace(
+        identity=SimpleNamespace(sha256=identity),
+        capabilities=SimpleNamespace(
+            features={native_guard_store.GUARD_STORE_FEATURE, native_guard_store.CLOUD_CLI_STATUS_FEATURE}
+        ),
+    )
+    monkeypatch.setattr(native_guard_store, "native_runtime_status", lambda: runtime_status)
+    monkeypatch.setattr(native_guard_store, "ensure_resident_prerequisite", lambda *_args, **_kwargs: True)
+
+    bad = True
+    application_error = False
+
+    def request(**kwargs: Any) -> dict[str, object]:
+        sent = kwargs["request"]
+        response: dict[str, object] = {
+            "schema": native_guard_store._RESULT_SCHEMA,
+            "request_id": sent["request_id"],
+            "request_sha256": "sha256:"
+            + native_guard_store._canonical_request_sha256(native_guard_store._digest_material(sent)),
+            "status": "ok",
+            "code": "ok",
+            "payload": payload,
+        }
+        if application_error or (bad and malformed.startswith("error-")):
+            response.update(
+                status="error",
+                code="native_guard_store_runtime_error",
+                payload={"message": "fixture store error"},
+            )
+        if bad:
+            if malformed == "payload":
+                response["payload"] = {}
+            elif malformed == "envelope":
+                response["code"] = "invalid"
+            elif malformed == "success-generation":
+                response["outbox_generation"] = 1
+            elif malformed == "error-null-code":
+                response["code"] = None
+            elif malformed == "error-ok-code":
+                response["code"] = "ok"
+            elif malformed == "error-unknown-code":
+                response["code"] = "native_guard_store_unknown_error"
+            elif malformed == "error-payload":
+                response["payload"] = []
+            elif malformed == "error-message":
+                response["payload"] = {"message": 1}
+            elif malformed == "error-generation":
+                response["outbox_generation"] = 1
+            elif malformed == "error-extra":
+                response["extra"] = "unexpected"
+            elif malformed == "error-missing-field":
+                response.pop("payload")
+        return response
+
+    monkeypatch.setattr(native_guard_store, "_resident_request", request)
+
+    def read() -> tuple[Any, int | None]:
+        return native_guard_store.native_guard_store_call(
+            store_path=tmp_path / "guard.db",
+            guard_home=tmp_path,
+            source="default",
+            method="cloud_cli_status",
+            args={"managed": False, "generated_at": now},
+            deadline_monotonic=native_guard_store.time.monotonic() + 30,
+        )
+
+    native_runtime_resilience.native_record_resident_failure(identity, tmp_path, reason="native_previous_failure")
+    with pytest.raises(NativeGuardStoreUnavailable):
+        read()
+    health = native_runtime_resilience.native_runtime_health_snapshot(identity, tmp_path)
+    assert health.state == "degraded"
+    assert health.consecutive_failures == health.resident_failures == 2
+    assert health.reason == (
+        "native_guard_store_cloud_cli_status_invalid" if malformed == "payload" else "native_guard_store_response_invalid"
+    )
+
+    bad = False
+    assert read() == (payload, None)
+    recovered = native_runtime_resilience.native_runtime_health_snapshot(identity, tmp_path)
+    assert recovered.state == "healthy"
+    assert recovered.consecutive_failures == 0
+    assert recovered.resident_failures == 2
+
+    # A genuine bound application error is still an answer from the resident.
+    native_runtime_resilience.native_record_resident_failure(identity, tmp_path, reason="native_previous_failure")
+    application_error = True
+    with pytest.raises(RuntimeError, match="fixture store error"):
+        read()
+    health = native_runtime_resilience.native_runtime_health_snapshot(identity, tmp_path)
+    assert health.state == "healthy"
+    assert health.consecutive_failures == 0
+    assert health.resident_failures == 3

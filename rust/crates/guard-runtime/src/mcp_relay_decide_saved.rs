@@ -186,6 +186,21 @@ impl Saved<'_> {
         .map_err(|_| SAVED_LOOKUP)
     }
 
+    /// Whether the person allowed for good what the leak key `key` stands for
+    /// (`browser_leak_key.rs`). A key that cannot be read allows nothing.
+    pub(super) fn lets_leave(&self, harness: &str, key: &str) -> bool {
+        self.probe(&Probe {
+            harness,
+            artifact_id: key,
+            artifact_hash: None,
+            workspace: None,
+            publisher: None,
+            exact_match_context: None,
+            exception_workspace: None,
+        })
+        .is_ok_and(|found| crate::hook_direct::saved_decision::site_grant::covers(&found, key))
+    }
+
     /// `approval_reuse_diagnostic`'s reason for the selectors `need` names.
     fn diagnosis(&self, need: &Value) -> Result<Value, &'static str> {
         self.diagnosed(&Probe {

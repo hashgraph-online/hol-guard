@@ -54,6 +54,7 @@ class NormalizedPackage:
     manifest_parse_error: bool = False
     manifest_parse_error_reason: str | None = None
     component_manifests: tuple[dict[str, object], ...] = ()
+    portable_hook_capabilities: tuple[str, ...] = ()
     manifest_entry_index: int | None = None
     marketplace_manifest_path: Path | None = None
     marketplace_entry_name: str | None = None

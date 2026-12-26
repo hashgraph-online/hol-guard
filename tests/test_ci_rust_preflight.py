@@ -165,9 +165,9 @@ def test_fast_rust_workspace_profile(tmp_path: Path) -> None:
             (
                 f"test-runtime-{shard}",
                 ["--lib", "--package", "hol-guard-runtime"],
-                ["--filterset", RUNTIME_LIBRARY_TESTS, "--partition", f"hash:{shard}/4"],
+                ["--filterset", RUNTIME_LIBRARY_TESTS, "--partition", f"hash:{shard}/6"],
             )
-            for shard in range(1, 5)
+            for shard in range(1, 7)
         ),
         (
             "test-runtime-programs",

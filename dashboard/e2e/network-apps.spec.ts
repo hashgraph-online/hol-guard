@@ -146,7 +146,7 @@ for (const gated of [false, true]) test("a closed app can open a private project
   const use = page.getByRole("button", { name: "Use this folder" });
   await use.click();
   await expect(page.getByText(workspace, { exact: true })).toBeVisible();
-  const readNotes = page.getByRole("radio", { name: /^Read only/ });
+  const readNotes = page.getByRole("radio", { name: /^Read without replying/ });
   const suggest = page.getByRole("radio", { name: /^Read and reply/ });
   const noNotes = page.getByRole("radio", { name: /^Keep notes off/ });
   await expect(page.getByRole("button", { name: "Use project for Codex" })).toBeDisabled();
@@ -401,7 +401,7 @@ test("session lookup failure clears stale runs and retries without a registratio
   await expect(panel.getByLabel("Managed agent")).toBeVisible();
   await page.route("**/v1/swarm", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await panel.getByRole("button", { name: "Refresh agents" }).click();
-  await expect(panel.getByRole("alert")).toContainText("couldn’t check Swarm sessions");
+  await expect(panel.getByRole("alert")).toContainText("couldn’t load your connected apps");
   await expect(panel.getByLabel("Managed agent")).toHaveCount(0);
   await expect(panel.getByText("Check saved registration")).toHaveCount(0);
   await expect(checks).not.toContainText("1 managed session");
@@ -427,11 +427,11 @@ test("restoring a paid receipt also refreshes local session counts", async ({ pa
   await panel.getByRole("button", { name: "Check saved registration" }).click();
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   await expect(checks).not.toContainText("1 managed session");
-  await expect(panel.getByRole("status").filter({ hasText: "couldn’t check Swarm sessions" })).toBeVisible();
+  await expect(panel.getByRole("status").filter({ hasText: "couldn’t load your connected apps" })).toBeVisible();
   const before = calls.slice();
   await panel.getByRole("button", { name: "Refresh agents" }).click();
   await expect(checks).toContainText("1 managed session");
-  await expect(panel.getByText(/couldn’t check Swarm sessions/)).toHaveCount(0);
+  await expect(panel.getByText(/couldn’t load your connected apps/)).toHaveCount(0);
   await expect(panel.getByLabel("Registration ID")).toHaveValue(runtimeId);
   expect(calls).toEqual(before);
   expect(calls.filter(c => c.action === "register")).toHaveLength(1);

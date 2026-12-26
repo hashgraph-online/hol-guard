@@ -11,6 +11,7 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use super::search_scope_ignore::{IgnoreTiers, ScopeUnproven, MAX_IGNORE_RULES};
+use super::search_scope_late::out_of_time;
 
 /// One entry of a directory listing: its name and its own kind, as the
 /// listing reports it, so a link is never followed.
@@ -51,6 +52,19 @@ pub(super) fn read_listing(
     limit: usize,
     stop: Option<Instant>,
 ) -> Option<Rc<[Listed]>> {
+    read_listing_with_clock(directory, limit, || out_of_time(stop))
+}
+
+/// Check the clock between enumeration and metadata operations. An expired
+/// or interrupted listing must never be returned or cached as complete.
+fn read_listing_with_clock(
+    directory: &Path,
+    limit: usize,
+    mut expired: impl FnMut() -> bool,
+) -> Option<Rc<[Listed]>> {
+    if expired() {
+        return None;
+    }
     let cached = LISTINGS.with(|listings| {
         listings
             .borrow()
@@ -59,23 +73,33 @@ pub(super) fn read_listing(
     });
     if let Some((listed, complete)) = cached {
         if complete || listed.len() >= limit {
-            return Some(listed);
+            return (!expired()).then_some(listed);
         }
     }
     #[cfg(test)]
     super::search::count_walk("dir-listing", directory);
-    let listed: Rc<[Listed]> = std::fs::read_dir(directory)
-        .ok()?
-        .take(limit)
-        .map(|entry| {
-            let entry = entry.ok().filter(|_| !out_of_time(stop))?;
-            Some(Listed {
-                name: entry.file_name(),
-                file_type: entry.file_type().ok()?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?
-        .into();
+    let mut entries = std::fs::read_dir(directory).ok()?.take(limit);
+    let mut rows = Vec::new();
+    loop {
+        if expired() {
+            return None;
+        }
+        let Some(entry) = entries.next() else {
+            break;
+        };
+        let entry = entry.ok()?;
+        if expired() {
+            return None;
+        }
+        rows.push(Listed {
+            name: entry.file_name(),
+            file_type: entry.file_type().ok()?,
+        });
+    }
+    if expired() {
+        return None;
+    }
+    let listed: Rc<[Listed]> = rows.into();
     let complete = listed.len() < limit;
     LISTINGS.with(|listings| {
         if let Some(listings) = listings.borrow_mut().as_mut() {
@@ -83,11 +107,6 @@ pub(super) fn read_listing(
         }
     });
     Some(listed)
-}
-
-/// Whether a walk held to `stop` has none of its time left.
-pub(super) fn out_of_time(stop: Option<Instant>) -> bool {
-    stop.is_some_and(|stop| Instant::now() >= stop)
 }
 
 /// Whether a directory listing may hold an entry the file system would open

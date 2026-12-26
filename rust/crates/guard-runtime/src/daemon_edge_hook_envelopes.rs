@@ -30,7 +30,7 @@ pub(super) use crate::codex_hook_response::STARTING_REASON;
 /// ran out of time or room while they did. Other refusals that reach no
 /// verdict, such as a Guard home mismatch or a command extension that failed
 /// to evaluate, are not cured by waiting and keep their own reasons.
-const STARTUP_TRANSIENT_CODES: [&str; 7] = [
+pub(super) const STARTUP_TRANSIENT_CODES: [&str; 7] = [
     "native_policy_not_ready",
     "native_policy_update_in_progress",
     "native_hook_worker_unavailable",
@@ -105,15 +105,30 @@ fn claude_recovery(
     })
 }
 
+/// Whether `prepare_refusal` has a recovery answer for this call. Such a call
+/// keeps that answer even when the policy wait used up the hook's deadline.
+pub(super) fn has_recovery_answer(
+    harness: &str,
+    event: &str,
+    refused: &Value,
+    payload: &Map<String, Value>,
+) -> bool {
+    refusal(refused)
+        .is_some_and(|(_, code)| claude_recovery(harness, event, code, payload).is_some())
+}
+
 /// Whether a `native_policy_not_ready` refusal only means the policy wait
-/// used up the hook's own deadline: no time is left and the publisher reports
-/// no error. Under a burst the barrier waits in the admitted slot, so a hook
-/// that queued behind others can run out of time while the next ACK is a
-/// moment away. That is deadline exhaustion, and naming it so keeps the
-/// "policy not ready" reason for a publisher that actually failed. The
-/// verdict is the same deny either way.
+/// used up the hook's own deadline: too little time is left for another wait
+/// and the publisher reports no error. Waits are whole milliseconds, so one
+/// can end in the last fraction of a millisecond before the deadline. Under a
+/// burst the barrier waits in the admitted slot, so a hook that queued behind
+/// others can run out of time while the next ACK is a moment away. That is
+/// deadline exhaustion, and naming it so keeps the "policy not ready" reason
+/// for a publisher that actually failed. The verdict is the same deny either
+/// way; the caller answers a recovery command first (`has_recovery_answer`).
 pub(super) fn policy_wait_outlived_deadline(refused: &Value, remaining_seconds: f64) -> bool {
-    if remaining_seconds > 0.0
+    let shortest_wait = crate::hook_workspace_convergence::MIN_PUBLICATION_WAIT;
+    if remaining_seconds >= shortest_wait.as_secs_f64()
         || refusal(refused).map(|(_, code)| code) != Some("native_policy_not_ready")
     {
         return false;

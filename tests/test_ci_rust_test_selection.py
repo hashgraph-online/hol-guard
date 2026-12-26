@@ -107,7 +107,7 @@ def test_unit_tests_that_start_the_built_runtime_run_where_it_is_built() -> None
     )
 
 
-@pytest.mark.parametrize("check", ["clippy", "test-command-3", "test-runtime-5", "core", ""])
+@pytest.mark.parametrize("check", ["clippy", "test-command-3", "test-runtime-7", "core", ""])
 def test_an_unknown_check_is_refused(check: str, capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(ValueError, match="unsupported"):
         selection(check)

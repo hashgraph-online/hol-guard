@@ -181,6 +181,7 @@ pub(super) fn review_item(
     );
     file_risk(&mut item, &decision.risk_categories);
     bind_exact_tool_target(&mut item, artifact_hash);
+    crate::browser_leak_key::name_in_item(&mut item, &decision.source, &decision.summary);
     item
 }
 
@@ -303,12 +304,14 @@ pub(super) fn scanner_evidence(decision: &Decision) -> Vec<Value> {
 /// The `queue_blocked_approvals` arguments for this one item.
 pub(super) fn args(
     request: &McpRelayDecideRequestV1,
-    item: Map<String, Value>,
+    mut item: Map<String, Value>,
     artifact: &McpToolCallArtifactV1,
     center: &str,
     now: &str,
     redaction_level: &str,
 ) -> Map<String, Value> {
+    let arguments = crate::browser_grant_scope::arguments_map(&request.arguments);
+    crate::relay_row_browser_call::name_call(&mut item, &arguments, &artifact.metadata);
     queue_args(
         request,
         item,
