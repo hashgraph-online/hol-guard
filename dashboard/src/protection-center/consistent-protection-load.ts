@@ -3,9 +3,10 @@ import { refreshEffectiveExtensionControls } from "../extension-controls-api";
 // Shown beside the extension list, never in place of it. The daemon refuses a
 // mutation whose catalog digest is not its own (409 `catalog_conflict`), and a
 // split pair always carries one digest it does not hold, so the page reads
-// fine but cannot save until a reload lands a pair that agrees.
+// fine but cannot save until a reload lands a pair that agrees. The page runs
+// that reload itself while it shows this.
 export const PROTECTION_DATA_UNSETTLED_MESSAGE =
-  "Guard is still settling a protection update, so a few extensions may read as out of date and changes cannot be saved yet. Reload this page in a few seconds.";
+  "Guard is still settling a protection update, so a few extensions may read as out of date and changes cannot be saved yet. This page updates on its own in a few seconds. If you have a change open here, it stays until you save or discard it.";
 
 // Shown beside the extension list, never in place of it. The daemon failed to
 // prepare its verified catalog, so the page reads the catalog the daemon
@@ -16,7 +17,7 @@ export const PROTECTION_DATA_UNSETTLED_MESSAGE =
 // reduced and promises neither completeness nor a successful save; it keeps
 // the page in reach instead of taking it away.
 export const CATALOG_PREPARATION_DEGRADED_MESSAGE =
-  "Guard could not rebuild its extension list, so this page is showing the list Guard already had. It may not have every extension, and a policy change can still be refused until Guard rebuilds. Updating HOL Guard restores the rebuilt list; Guard writes the reason to its log at ~/.hol-guard/logs/daemon.log.";
+  "Guard could not rebuild its extension list, so this page is showing the list Guard already had. It may not have every extension, and a policy change can still be refused until Guard rebuilds. This page keeps checking and updates on its own. If you have a change open here, it stays until you save or discard it. If this message stays, update HOL Guard.";
 
 export const PROTECTION_SAVE_UNSETTLED_MESSAGE =
   "Guard could not save this protection change, so your current protection is unchanged. Guard is still settling a protection update; reload this page in a few seconds, then make the change again.";
