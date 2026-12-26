@@ -640,6 +640,7 @@ jobs:
       release_repair: ${{ steps.version.outputs.release_repair }}
       native_wheel_matrix: ${{ steps.native_wheel_matrix.outputs.matrix }}
       native_wheel_targets: ${{ steps.native_wheel_matrix.outputs.targets }}
+      canary_artifacts_only: ${{ steps.canary_storage.outputs.full }}
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
         with:
@@ -1238,6 +1239,19 @@ jobs:
             --version "$VERSION" \
             --source-sha "$SOURCE_SHA" \
             --output installed-canary-subject.json
+      - name: Check TestPyPI capacity before reserving public releases
+        id: canary_storage
+        if: github.event_name == 'pull_request' && steps.version.outputs.channel == 'canary'
+        run: |
+          set -euo pipefail
+          used=$(curl --proto-default https --fail --silent --show-error --retry 3 test.pypi.org/pypi/hol-guard/json |
+            jq -er '[.releases[][] | .size] | add | select(type == "number" and . >= 0)')
+          # The source archive alone is a lower bound before platform builds finish.
+          pending=$(du --bytes --total dist/hol_guard-*.tar.gz | tail -1 | cut -f1)
+          if (( used + pending > 10 * 1024 * 1024 * 1024 )); then
+            echo "full=true" >> "$GITHUB_OUTPUT"
+            echo "TestPyPI is full. Verify the attested PR artifacts without creating public releases." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -1613,6 +1627,7 @@ jobs:
           path: release-source-compiler/
       - name: Verify and publish every immutable data release
         env:
+          ARTIFACTS_ONLY: ${{ needs.build.outputs.canary_artifacts_only }}
           GH_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
           PYTHONPATH: src
@@ -1622,8 +1637,10 @@ jobs:
           export HOL_GUARD_NATIVE_SOURCE_COMPILER="$PWD/release-source-compiler/guard-command-source"
           wheels=(dist/hol_guard-*-py3-none-any.whl)
           test "${#wheels[@]}" -eq 1
+          options=()
+          if [[ "$ARTIFACTS_ONLY" == true ]]; then options+=(--verify-only); fi
           python scripts/publish_installed_bundle_assets.py --directory installed-bundle-assets \
-            --wheel "${wheels[0]}" --source-sha "$SOURCE_SHA"
+            --wheel "${wheels[0]}" --source-sha "$SOURCE_SHA" "${options[@]}"
 
   assemble-native-guard-distributions:
     name: Assemble native Guard distributions
@@ -1833,7 +1850,7 @@ jobs:
   publish-testpypi:
     name: Prepare PR canary for installation
     outputs:
-      quota_full: ${{ steps.storage.outputs.full }}
+      quota_full: ${{ needs.build.outputs.canary_artifacts_only || steps.storage.outputs.full }}
     if: >-
       needs.publish-main-assets.result == 'success' &&
       always() && !cancelled() && needs.build.result == 'success' && needs.assemble-native-guard-distributions.result == 'success' &&
@@ -1855,6 +1872,7 @@ jobs:
         run: rm -f dist/plugin_scanner-* dist/plugin-scanner-*
       - name: Check TestPyPI storage before uploading the canary
         id: storage
+        if: needs.build.outputs.canary_artifacts_only != 'true'
         run: |
           set -euo pipefail
           used=$(curl --proto-default https --fail --silent --show-error --retry 3 test.pypi.org/pypi/hol-guard/json |
@@ -1865,11 +1883,11 @@ jobs:
             echo "TestPyPI lacks space for the complete canary. Verify the platform wheels against the assembled distributions from this run." >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: pypa/gh-action-pypi-publish@cef221092ed1bacb1cc03d23a2d87d1d172e277b
-        if: steps.storage.outputs.full != 'true'
+        if: needs.build.outputs.canary_artifacts_only != 'true' && steps.storage.outputs.full != 'true'
         with:
           repository-url: https://test.pypi.org/legacy/
       - name: Show canary install command
-        if: steps.storage.outputs.full != 'true'
+        if: needs.build.outputs.canary_artifacts_only != 'true' && steps.storage.outputs.full != 'true'
         env:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
@@ -3143,6 +3161,7 @@ jobs:
       - name: Publish and remotely verify immutable package inputs
         id: core-inputs
         env:
+          CANARY_ARTIFACTS_ONLY: ${{ needs.build.outputs.canary_artifacts_only }}
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
           SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
