@@ -21,8 +21,8 @@ use guard_contracts::GuardHookEnvelopeV2;
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde_json::{json, Value};
 
-use super::call::{Call, HOOK_ROUTE};
-use super::history::KEPT_SECONDS;
+use super::call::{since, Call, HOOK_ROUTE};
+use super::history::{self, KEPT_SECONDS};
 use super::words::OTHER_DRIVER;
 use crate::browser_driver_connect::{plan, Environment, DRIVERS, SETTINGS_VARIABLES};
 use crate::hook_direct::saved_decision::review_request::browser::session_ref_digest;
@@ -156,6 +156,42 @@ pub(crate) fn note_hook_answer(
 }
 
 impl Answer {
+    /// The same call, with the driver of a server the user named themselves looked up.
+    pub(super) fn named(mut self) -> Self {
+        let renamed = self.renamed.take();
+        self.driver = renamed
+            .and_then(|renamed| renamed.driver(&self.harness))
+            .unwrap_or(self.driver);
+        self
+    }
+
+    /// Counts a call that happened at `at_ms`, unless the user cleared this device's browser
+    /// memory since.
+    pub(super) fn write_unless_forgotten(
+        &self,
+        connection: &Connection,
+        at_ms: i64,
+    ) -> rusqlite::Result<()> {
+        if since(history::device_forgotten_ms(connection), at_ms) {
+            return Ok(());
+        }
+        let listed = !since(history::forgotten_ms(connection), at_ms);
+        self.write(connection, listed, at_ms / 1_000)
+    }
+
+    #[cfg(test)]
+    pub(super) fn of_hook_for_test(guard_home: &Path, lane: &'static str, session: &str) -> Self {
+        Self {
+            guard_home: guard_home.to_owned(),
+            harness: "claude-code".to_owned(),
+            driver: OTHER_DRIVER,
+            renamed: None,
+            lane,
+            session: Some(session.to_owned()),
+            held: false,
+        }
+    }
+
     /// Adds the call to its route. `listed` is false once the user forgot the history since the
     /// call: the route still counts it, under no session.
     pub(super) fn write(
