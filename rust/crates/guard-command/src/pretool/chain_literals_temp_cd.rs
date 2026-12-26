@@ -422,7 +422,7 @@ fn redirects_a_group(chars: &[char]) -> bool {
             "{" | "do" | "then" | "else" | "case" | "coproc" | "exec" | "eval" | "source" | "."
         )
     };
-    text.split(|c: char| matches!(c, '\n' | ';' | '&' | '|' | '(' | ')' | '`'))
+    text.split(['\n', ';', '&', '|', '(', ')', '`'])
         .any(|command| {
             let mut words = command
                 .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>'))
