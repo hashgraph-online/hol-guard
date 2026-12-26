@@ -11,8 +11,9 @@ ONEDIR_RESULT="${4:?onedir result path}"
 : "${APPLE_ID:?}"
 : "${APPLE_PASSWORD:?}"
 : "${APPLE_TEAM_ID:?}"
-# Shorter than the job's own limit, so a slow review fails here instead of cancelling the job.
-NOTARY_WAIT="60m"
+# Leaves the job 40 of its 90 minutes for the builds before this and the publishing after it,
+# so a slow review fails here instead of cancelling the job.
+NOTARY_WAIT="50m"
 notarize() {
   xcrun notarytool submit "$1" \
     --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" \
@@ -40,10 +41,11 @@ ONEDIR_STATUS=0
 wait "$ONEDIR_NOTARY" || ONEDIR_STATUS=$?
 REJECTED=0
 for result in "$ONEFILE_RESULT" "$ONEDIR_RESULT"; do
-  jq -e '.status == "Accepted"' "$result" >/dev/null || {
+  # Compared as text: jq 1.6 reports success for an empty result file.
+  if [[ "$(jq -r '.status // empty' "$result" 2>/dev/null)" != "Accepted" ]]; then
     explain "$result"
     REJECTED=1
-  }
+  fi
 done
 if [[ "$REJECTED" -ne 0 || "$ONEFILE_STATUS" -ne 0 || "$ONEDIR_STATUS" -ne 0 ]]; then
   echo "notarytool failed: onefile=$ONEFILE_STATUS onedir=$ONEDIR_STATUS" >&2

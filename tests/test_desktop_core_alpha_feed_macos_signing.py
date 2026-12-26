@@ -356,4 +356,4 @@ def test_the_wait_for_apple_ends_before_the_job_does() -> None:
     minutes = int(script.split('NOTARY_WAIT="', 1)[1].split('m"', 1)[0])
     job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["publish-macos-arm64"]
     assert '--timeout "$NOTARY_WAIT"' in script
-    assert minutes + 20 <= job["timeout-minutes"]
+    assert minutes + 40 <= job["timeout-minutes"]
