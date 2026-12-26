@@ -12,13 +12,13 @@ import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
 import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import {setupClusterTeam} from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig, GuardSettings } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { ClusterAppSetup } from "./network-app-setup";
-
+import { CloudConnector } from "./network-cloud-connector";
 const NO_PROJECT_FILES: string[] = [];
-
 export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }: {
   nativeSetup?: boolean;
   approved?: ApprovedSuggestion; onApproved: (note: ApprovedSuggestion) => void;
@@ -87,11 +87,13 @@ export function ProjectConnection({ scope, name, settings, checking, reload, dra
   else if (notes?.read) noteAccess = "Can read approved notes only.";
   return <>
     <p>{noteAccess} {scope.sources.length ? "Selected files are included." : "No project files selected."}</p>
-    <ContextAgentsPanel key={scope.scope_id} target={name} ready enabled dirty={checking} generation={scope.policy_revision}
+    {nativeSetup && ["grok-bot", "muse-cloud"].includes(scope.app)
+      ? <CloudConnector key={scope.scope_id} scope={scope} name={name} network={network} device={device} gate={gate} disabled={checking} />
+      : <ContextAgentsPanel key={scope.scope_id} target={name} ready enabled dirty={checking} generation={scope.policy_revision}
       setup={nativeSetup && ["claude-code", "cursor", "codex", "gemini", "grok", "muse", "omp"].includes(scope.app)
         ? help => <ClusterAppSetup key={scope.scope_id} app={scope.app} name={name} network={network} device={device} gate={gate} disabled={checking}>{help}</ClusterAppSetup>
         : undefined}
-      scopes={[scope]} gate={gate} managing={false} />
+      scopes={[scope]} gate={gate} managing={false} />}
     {!scope.revoked && scope.sharing?.mode === "shared_broker" && scope.sharing.notes.read && <>
       <ActionButton type="button" variant="outline" aria-expanded={review} onClick={() => setReview(!review)}>
         {review ? "Hide suggestions" : "Review suggestions from " + name}
@@ -114,7 +116,8 @@ function canEnableNotes(status: ContextAssistanceStatus, settings: GuardSettings
     && !settings.managed_locked_settings?.some(k => k === "context_assistance" || k.startsWith("context_assistance."));
 }
 
-export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional }: {
+export default function ProjectSetup({ app, name, settings, ready, refreshing, existing, suggestedFolder, previousFolder, additional, team }: {
+  team?: {network:string;device:string;apps:string[]};
   additional?: boolean;
   previousFolder?: string;
   existing?: ContextWorkspaceScope;
@@ -125,7 +128,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
   const sending = app === "dashboard";
   const [recent, setRecent] = useState(() => sending ? [] : readRecentProjects());
   const [expanded, setExpanded] = useState(false);
-  const shortcut = !additional && !existing && !previousFolder && !suggestedFolder
+  const shortcut = !team && !additional && !existing && !previousFolder && !suggestedFolder
     ? recent.find(item => item.app === app && !item.files.length)?.workspace : undefined;
   const [remember, setRemember] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -172,8 +175,12 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       const [status, config] = await Promise.all([fetchContextAssistance(signal), fetchSettings({ signal })]);
       if (signal.aborted) return;
       const { features, storage } = status.effective_preferences;
-      if (!sending && canEnableNotes(status, config.settings) &&
-          (!status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
+      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings)
+        && (await listContextWorkspaces(signal)).length + (team?.apps.length ?? 1) > 2;
+      if (signal.aborted) return;
+      if ((!sending || capacity) && canEnableNotes(status, config.settings) &&
+          (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
+        setExtraSlot(canExpand(status));
         setGate(config.settings.approval_gate ?? null);
         setPrior(status);
       } else if (!status.effective_enabled) setHelp("Turn on CIGAR to use project notes.");
@@ -221,8 +228,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
           resource_profile: "custom" as const,
           limits: { ...old.limits, max_active_workspaces: 4 },
         } : {}),
-        features: { ...old.features, agent_context: true, shared_agents: true },
-        storage: { ...old.storage, mode: "sqlite" as const } };
+        ...(sending ? {} : {
+          features: { ...old.features, agent_context: true, shared_agents: true },
+          storage: { ...old.storage, mode: "sqlite" as const },
+        }) };
       if (!sameCigarPreferences(old, next)) {
         const saved = await saveCigarPreference(next, proof, signal);
         if (!sameCigarPreferences(saved, next)) throw new Error("Settings changed");
@@ -262,13 +271,18 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setShowFiles(false);
     setFiles([]);
     setPath(folder);
-    setAccessMode(undefined);
+    setAccessMode(team ? "reply" : undefined);
     setStep("checking");
     request.current = new AbortController();
     const { signal } = request.current;
     try {
       const scopes = await listContextWorkspaces(signal);
       if (signal.aborted) return;
+      if (team && scopes.some(s => s.workspace === folder && team.apps.includes(s.app))) {
+        setHelp("One of these agents has used this folder. Choose another folder or set up the remaining agents individually.");
+        setStep("idle");
+        return;
+      }
       const active = scopes.find(s => s.workspace === folder && s.app === app && !s.revoked);
       if (active && !sending) {
         setHelp("This app already has access to that folder. Check its permissions in CIGAR before connecting.");
@@ -291,6 +305,12 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     request.current = new AbortController();
     const { signal } = request.current;
     try {
+      if (team && step !== "revoked") {
+        const result=await setupClusterTeam(team,path,step==="unknown",proof,signal);
+        if (signal.aborted) return;
+        if (typeof result==="string") setStep(result); else ready(result);
+        return;
+      }
       if (step === "revoked") {
         const current = await listContextWorkspaces(signal);
         if (!signal.aborted && current.some(s => s.scope_id === revokedId && s.revoked && s.workspace === path && s.app === app)) {
@@ -344,30 +364,33 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     setStep("unknown");
   }
 
-  const label = sending ? "Use folder for sending" : "Use project for " + name;
+  const label = team ? "Set up separate memories" : sending ? "Use folder for sending" : "Use project for " + name;
   function canExpand(status: ContextAssistanceStatus) {
-    return !status.preferences.enabled && status.preferences.resource_profile === "balanced"
+    return status.preferences.resource_profile === "balanced"
       && status.preferences.limits.max_active_workspaces === 2;
   }
   if (prior) {
-    const extra = "Make room for three apps and Guard to share notes. This increases active projects from two to four and can use more memory.";
+    const extra = "Make room for three apps and Guard. This raises the limit from two to four active projects and can use more memory.";
+    const addingRoom = sending || (prior.effective_enabled && prior.effective_preferences.features.agent_context
+      && prior.effective_preferences.features.shared_agents && prior.effective_preferences.storage.mode === "sqlite");
+    const action = addingRoom ? "Make room for " + name : "Turn on project notes";
     const detail = "This turns on CIGAR for supported apps on this device. Paired sessions of the same app can share project context. Guard saves evidence locally for " +
       prior.preferences.storage.retention_hours + " hours. Existing connections may need to reconnect.";
     return <div className="space-y-2 py-2">
-      <h5 className="font-semibold">Use project notes with {name}?</h5>
-      <p>{detail}</p>
-      {canExpand(prior) && <label className="flex min-h-11 items-center gap-2">
-        <input type="checkbox" checked={extraSlot} disabled={step !== "idle" || confirm}
+      <h5 className="font-semibold">{addingRoom ? "Make room for your agents" : "Use project notes with " + name + "?"}</h5>
+      <p>{addingRoom ? extra + " Existing connections may need to reconnect." : detail}</p>
+      {!addingRoom && canExpand(prior) && <label className="flex min-h-11 items-center gap-2">
+        <input type="checkbox" checked={extraSlot} disabled={!!team || step !== "idle" || confirm}
           onChange={event => setExtraSlot(event.target.checked)} />
         {extra}
       </label>}
       <p>{prior.preferences.sources.workspace_documents ? "Your existing file settings still apply." : "Project files stay off."} {existing ? "You’ll review access to this folder before connecting." : "You’ll choose a folder and review access separately."}</p>
       <ActionButton autoFocus disabled={refreshing || step !== "idle"} onClick={() => gate?.enabled ? setConfirm(true) : void enableNotes(prior)}>
-        {step === "checking" ? "Starting project notes…" : "Turn on project notes"}
+        {step === "checking" ? "Starting project notes…" : action}
       </ActionButton>
       <ActionButton disabled={step !== "idle"} variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
-      <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title="Turn on project notes"
-        detail={extraSlot ? detail + " " + extra : detail} confirmLabel="Turn on project notes" error={proofError} pending={refreshing || step !== "idle"}
+      <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title={action}
+        detail={addingRoom ? extra : detail + (extraSlot ? " " + extra : "")} confirmLabel={action} error={proofError} pending={refreshing || step !== "idle"}
         onCancel={() => { setProofError(null); setConfirm(false); }} onConfirm={credentials => void enableNotes(prior, credentials)} />
     </div>;
   }
@@ -377,7 +400,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     <ActionButton disabled={refreshing} onClick={() => void save()}>Remove inactive entry</ActionButton>
     <ActionButton variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
   </div>;
-  const detail = sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending."
+  const detail = team ? name+" will each have their own memory for this folder. Once connected, each can read its own approved notes and suggest new ones. No files are shared. You choose which notes go to other agents." : sending ? "Guard will save this folder as a project. No files are selected. You’ll review the recipient and message before sending."
     : name + " can use Guard’s safety facts for this folder.";
   const fileAccess = files.length ? " Files available to " + name + " on this device: " + files.join(", ") + "."
     : " No project files are shared.";
@@ -400,7 +423,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     <p className="break-all font-semibold" dir="auto">{path}</p>
     <p>{detail}</p>
     {!sending && (showFiles || files.length > 0) && <p>The app may send excerpts to its provider.</p>}
-    {!sending && (filesAllowed ? <details className="space-y-2" onToggle={event => setShowFiles(event.currentTarget.open)}>
+    {!team && !sending && (filesAllowed ? <details className="space-y-2" onToggle={event => setShowFiles(event.currentTarget.open)}>
       <summary className="cursor-pointer py-2 font-semibold">
         Choose files for {name} {files.length ? `(${files.length} selected)` : "(optional)"}
       </summary>
@@ -413,7 +436,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         {files.map(file => <li key={file} className="break-all" dir="auto">{file}</li>)}
       </ul>
     </div>}
-    {!sending && <fieldset disabled={refreshing || step !== "review"} className="space-y-2">
+    {!team && !sending && <fieldset disabled={refreshing || step !== "review"} className="space-y-2">
       <legend className="font-semibold">How should {name} work with notes?</legend>
       <p>If you allow {name} to read notes, it could follow instructions in them, like editing files it already has permission to change.</p>
       {([
@@ -427,7 +450,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         <span><strong className="block">{title}</strong>{description}</span>
       </label>)}
     </fieldset>}
-    {!sending && !recent.some(item => item.workspace === path) && <label className="flex min-h-11 items-center gap-2">
+    {!team && !sending && !recent.some(item => item.workspace === path) && <label className="flex min-h-11 items-center gap-2">
       <input type="checkbox" checked={remember} disabled={step !== "review"} onChange={event => setRemember(event.target.checked)} />
       Save this folder path in CIGAR’s recent projects in this browser. You’ll still approve access after a restart.
     </label>}
@@ -473,7 +496,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
         const sameFolder = reviewedFolder.current === (previousFolder || suggestedFolder || shortcut);
         (sameFolder && reviewButton.current ? reviewButton.current : node).focus();
       }}>
-      {setupLabel}
+      {team ? "Choose one folder for all three" : setupLabel}
     </ActionButton>
     {additional && <ActionButton variant="quiet" disabled={step !== "idle"} onClick={() => setExpanded(false)}>Cancel</ActionButton>}
     <FolderPickerDialog forCluster open={step === "pick"} initialPath={null} onCancel={cancel}
