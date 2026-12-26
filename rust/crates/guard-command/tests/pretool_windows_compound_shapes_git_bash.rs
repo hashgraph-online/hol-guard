@@ -88,6 +88,29 @@ fn action(home: &Path, harness: &str, command: &str) -> String {
     .minimum_action
 }
 
+/// `command` with `path` for `mark`, quoted where the checkout needs it.
+fn named(command: &str, mark: &str, path: &str) -> String {
+    let quoted = format!("'{path}'");
+    let bare = if path.contains(' ') {
+        quoted.as_str()
+    } else {
+        path
+    };
+    command
+        .replace(&format!("'{mark}'"), &quoted)
+        .replace(mark, bare)
+}
+
+/// Whether this host has a folder such as `C:\c`, which leaves the Git Bash
+/// spelling with two meanings, so that it keeps its review.
+fn two_meanings(f: &Fixture) -> bool {
+    let (_, shell) = spellings(&f.home);
+    f.home
+        .ancestors()
+        .last()
+        .is_some_and(|root| root.join(&shell[1..2]).exists())
+}
+
 /// Each command in both spellings, with `P` for the project, `O` for the one
 /// beside it and `H` for the home.
 fn answers(f: &Fixture, harness: &str, command: &str) -> (String, String) {
@@ -99,8 +122,8 @@ fn answers(f: &Fixture, harness: &str, command: &str) -> (String, String) {
         ("{H}", f.home.clone()),
     ] {
         let (as_drive, as_shell) = spellings(&path);
-        drive = drive.replace(mark, &as_drive);
-        shell = shell.replace(mark, &as_shell);
+        drive = named(&drive, mark, &as_drive);
+        shell = named(&shell, mark, &as_shell);
     }
     (
         action(&f.home, harness, &drive),
@@ -123,7 +146,7 @@ fn a_folder_in_the_git_bash_spelling_is_read_without_review() {
             "cd {P} && ls -la && cat README.md && git status --short",
         ] {
             let (drive, shell) = answers(&f, harness, command);
-            if drive != "allow" || shell != "allow" {
+            if drive != "allow" || (shell == "allow") == two_meanings(&f) {
                 wrong.push(format!("{harness}: {drive} {shell}: {command}"));
             }
         }
@@ -142,7 +165,11 @@ fn a_program_in_a_folder_in_the_git_bash_spelling_takes_the_same_answer() {
             "cd {P}; python3 - <<'PY'\nprint(1)\nPY\nhead -3 README.md",
         ] {
             let (drive, shell) = answers(&f, harness, command);
-            assert_eq!(shell, drive, "{harness}: {command}");
+            if two_meanings(&f) {
+                assert_ne!(shell, "allow", "{harness}: {command}");
+            } else {
+                assert_eq!(shell, drive, "{harness}: {command}");
+            }
         }
     }
 }
