@@ -118,3 +118,68 @@ fn a_disabled_permission_still_blocks_behind_a_setting() {
         }
     }
 }
+
+#[test]
+fn a_standalone_quiet_setting_does_not_erase_other_programs_uncertainty() {
+    // Observe the exact parser and compatibility owner without running any
+    // of these programs or using a real repository or execution environment.
+    for (command, rule) in [
+        ("GH_PAGER=cat; git push", "command.git.push"),
+        ("GIT_EDITOR=true; git push", "command.git.push"),
+        (
+            "GH_PAGER=cat; docker push example/fixture",
+            "command.container-runtime.docker-sensitive",
+        ),
+        (
+            "GIT_EDITOR=true; docker push example/fixture",
+            "command.container-runtime.docker-sensitive",
+        ),
+    ] {
+        let model = crate::parse_command(
+            &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+        )
+        .unwrap();
+        let observations =
+            crate::command_compatibility::compatibility_observations(&model, None).unwrap();
+        assert!(
+            observations.rule_matches.iter().any(|item| {
+                item.rule_id == rule && item.segment_indexes.contains(&1) && item.uncertainty
+            }),
+            "{command}"
+        );
+    }
+}
+
+#[test]
+fn quieting_the_github_pager_keeps_the_typed_github_read() {
+    for (command, permission, uncertain) in [
+        ("GH_PAGER=cat; gh pr view 11", "read-remote", false),
+        ("GIT_EDITOR=true; gh pr view 11", "read-remote", true),
+        (
+            "n=11; gh pr create --title title --body body",
+            "propose-remote",
+            false,
+        ),
+        (
+            "GIT_EDITOR=true; gh pr create --title title --body body",
+            "propose-remote",
+            true,
+        ),
+    ] {
+        let model = crate::parse_command(
+            &serde_json::from_value(serde_json::json!({"command": command})).unwrap(),
+        )
+        .unwrap();
+        let observations =
+            crate::command_compatibility::compatibility_observations(&model, None).unwrap();
+        let expected = format!("command.github.permission.{permission}");
+        assert!(
+            observations.permission_matches.iter().any(|item| {
+                item.permission_id == expected
+                    && item.segment_indexes.contains(&1)
+                    && item.uncertainty == uncertain
+            }),
+            "{command}"
+        );
+    }
+}
