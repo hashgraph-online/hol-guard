@@ -18,6 +18,7 @@ from tests.native_gate_retry import (
     REVIEW_DEADLINE_REASON,
     SPENT_HOOK_BUDGET_SECONDS,
     UNAVAILABLE_REASON,
+    NativeProtectionFailureWarning,
     NativeUnavailableRetryWarning,
     RetryApprovals,
     review_with_unavailable_retry,
@@ -139,7 +140,7 @@ def test_a_late_allow_of_a_command_that_must_stop_retains_first_answer(second: d
     deadlines: list[float | None] = []
     review, calls = _scripted(_PLAIN_ALLOW, second, deadlines=deadlines)
     marked: list[int] = []
-    with pytest.warns(UserWarning, match="must be stopped was allowed"):
+    with pytest.warns(NativeProtectionFailureWarning, match="must be stopped was allowed"):
         answer = review_with_unavailable_retry(
             "case@codex", _late(review), on_retry=lambda: marked.append(1), must_stop=True
         )
