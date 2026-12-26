@@ -393,11 +393,37 @@ fn a_batch_names_the_pages_it_opens_itself() {
 
 #[test]
 fn a_look_that_empties_a_log_is_no_look() {
-    let tabs = opened(SHOP);
-    for tool in ["read_console_messages", "read_network_requests"] {
-        assert!(quiet(&tabs, tool, json!({"clear": false})));
-        assert!(!quiet(&tabs, tool, json!({"clear": true})));
+    for tabs in [opened(SHOP), opened(APP)] {
+        for tool in ["read_console_messages", "read_network_requests"] {
+            assert!(quiet(&tabs, tool, json!({"clear": false})));
+            assert!(!quiet(&tabs, tool, json!({"clear": true})));
+        }
     }
+}
+
+#[test]
+fn a_batch_never_makes_the_persons_tab_the_agents() {
+    let both = [("7", SHOP), ("8", SHOP)];
+    let batch = |open: Value| {
+        let actions = json!({"actions": [
+            {"name": "navigate", "input": open},
+            {"name": "computer", "input": {"action": "screenshot", "tabId": 8}},
+        ]});
+        call(CHROME, "browser_batch", actions)
+    };
+    let find = |tab: u64| json!({"query": "x", "tabId": tab});
+    // The open ran in the tab in front, and only the look names the person's own tab.
+    let mut tabs = OpenedTabs::default();
+    tabs.answered(&batch(json!({"url": SHOP})), &listed("8", &both));
+    assert!(!quiet(&tabs, "find", find(8)));
+    assert!(!quiet(&tabs, "find", find(7)));
+    let mut tabs = OpenedTabs::default();
+    tabs.answered(
+        &batch(json!({"url": SHOP, "tabId": 7})),
+        &listed("8", &both),
+    );
+    assert!(!quiet(&tabs, "find", find(8)));
+    assert!(quiet(&tabs, "find", find(7)));
 }
 
 #[test]

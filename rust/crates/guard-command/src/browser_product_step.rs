@@ -238,8 +238,9 @@ fn kind_of(tool: &str, arguments: &Map<String, Value>) -> ProductStepKind {
     if tool == "javascript_tool" && !script_of(arguments).is_some_and(stays_on_page) {
         return ProductStepKind::Script;
     }
+    // Not an act on the page either: the person loses the log, on the agent's own app as well.
     if empties_the_log(tool, arguments) {
-        return ProductStepKind::Act(ActTarget::Unknown);
+        return ProductStepKind::Other;
     }
     if PAGE_ACTS.contains(&tool) && (tool == "javascript_tool" || ordinary_act(tool, arguments)) {
         return ProductStepKind::Act(ActTarget::of(tool, arguments));

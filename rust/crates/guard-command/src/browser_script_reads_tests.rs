@@ -225,6 +225,12 @@ fn text_that_could_be_read_two_ways_is_unproven() {
         "for (const [a, b] of [[1, 2]]) { a + b }",
         "for (const { href } of document.links) { href }",
     ]);
+    // These are names outside their own places too, so nobody can say what the slash does.
+    for word in ["await", "async", "let"] {
+        let script = format!("(() => typeof {word} / fetch(document.title) / 1)()");
+        assert!(!only_reads_page(&script), "{script}");
+    }
+    proven(&["(async () => { await null; return document.title })()"]);
     // What a template holds is read as code.
     unproven(&["`${fetch('/x')}`", "`a ${`b ${document.cookie}`}`"]);
 }

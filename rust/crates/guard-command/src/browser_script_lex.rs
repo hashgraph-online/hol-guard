@@ -44,6 +44,8 @@ const KEYWORDS: [&str; 30] = [
 ];
 /// Keywords that are a value, so what follows them is an operator.
 const VALUES: [&str; 3] = ["true", "false", "null"];
+/// Keywords in one place and names in another.
+const CONTEXTUAL: [&str; 3] = ["async", "await", "let"];
 /// Operators, longest first.
 const OPERATORS: [&str; 54] = [
     ">>>=", ">>>", "...", "===", "!==", "**=", "<<=", ">>=", "&&=", "||=", "??=", "=>", "==", "!=",
@@ -333,6 +335,8 @@ impl Lexer<'_> {
             None => false,
             // After a block a pattern starts; after an object it is a division.
             Some(last) if last.is("}") || last.is("++") || last.is("--") => return None,
+            // Each of these is also an ordinary name in some places, and then the slash divides.
+            Some(last) if CONTEXTUAL.iter().any(|word| last.is_word(word)) => return None,
             Some(last) if last.is(")") => {
                 let opener = self.group_start(self.tokens.len() - 1)?;
                 let before = opener.checked_sub(1).map(|at| &self.tokens[at].kind);

@@ -195,11 +195,15 @@ impl OpenedTabs {
         let Some(report) = report else {
             return self.unlisted(call, answer);
         };
+        // Without an id, an open among steps on several tabs may have run in any of them. Its page
+        // stays one the agent did not open.
+        let ran_on = stays_in_one_tab(call).then_some(report.tab());
         for step in &call.steps {
             if let ProductStepKind::Open(address) = &step.kind {
-                let tab = step.tab.as_deref().unwrap_or(report.tab());
-                self.elements.remove(tab);
-                self.open(tab, address);
+                if let Some(tab) = step.tab.as_deref().or(ran_on) {
+                    self.elements.remove(tab);
+                    self.open(tab, address);
+                }
             }
         }
         self.active = Some(report.tab().to_owned());
@@ -218,8 +222,7 @@ impl OpenedTabs {
     /// Notes what the acts of `call` used, each on its own tab. The product names only the tab of
     /// the last step, so an act without one is certain only when no step chose another.
     fn used(&mut self, call: &ProductCall, ran_on: &str) {
-        let one_tab = (call.steps.iter())
-            .all(|step| step.tab.is_none() && !matches!(step.kind, ProductStepKind::Tabs(_)));
+        let one_tab = stays_in_one_tab(call);
         for step in &call.steps {
             let ProductStepKind::Act(target) = &step.kind else {
                 continue;
@@ -417,6 +420,13 @@ impl OpenedTabs {
             self.tabs.insert(tab.to_owned(), page);
         }
     }
+}
+
+/// Whether every step ran in the tab the product names in its answer: no step names or changes one.
+fn stays_in_one_tab(call: &ProductCall) -> bool {
+    (call.steps.iter())
+        .all(|step| step.tab.is_none() && !matches!(step.kind, ProductStepKind::Tabs(_)))
+        || call.steps.len() == 1
 }
 
 /// The tab id in the pane's own answer to an open: a JSON object first, then prose.
