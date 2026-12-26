@@ -2,9 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{
-    basename, lowercase_for_ascii_comparison, Matcher, NativeCommandProgram, MAX_DEPTH,
-};
+use super::{basename, lowercase_for_ascii_comparison, Matcher, NativeCommandProgram, MAX_DEPTH};
 
 /// The program names an extension's own rules settle.
 #[derive(Debug)]
