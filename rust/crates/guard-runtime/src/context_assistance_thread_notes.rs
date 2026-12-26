@@ -31,6 +31,14 @@ impl Engine {
             .as_str()
             .ok_or(RuntimeError::ScopeDenied)?;
         let path = PathBuf::from(folder);
+        let expected = record["roots"][index]
+            .as_str()
+            .ok_or(RuntimeError::ContextStale)?;
+        let root = SourceRoot::inspect(&path)?;
+        if root.path() != path || root.identity_digest() != expected {
+            return Err(RuntimeError::ContextStale);
+        }
+        let mut created = false;
         let id = if let Some((id, _)) = self
             .scopes
             .iter()
@@ -39,9 +47,7 @@ impl Engine {
             id.clone()
         } else {
             // The explicit dashboard grant can reopen notes, never files or bot sessions.
-            if SourceRoot::inspect(&path)?.path() != path {
-                return Err(RuntimeError::ScopeDenied);
-            }
+            created = true;
             let grant = self.grant(
                 runtime,
                 path,
@@ -57,13 +63,27 @@ impl Engine {
                 .ok_or(RuntimeError::ScopeDenied)?
                 .to_owned()
         };
-        self.save_reviewed_note(
-            runtime,
-            &id,
-            app,
-            &format!("reply:{thread}"),
-            &format!("Cluster reply from {app}\n{text}"),
-        )
+        let result = self
+            .scopes
+            .get(&id)
+            .filter(|s| s.root.identity_digest() == expected)
+            .ok_or(RuntimeError::ContextStale)
+            .and_then(|s| s.root.revalidate())
+            .and_then(|()| {
+                self.save_reviewed_note(
+                    runtime,
+                    &id,
+                    app,
+                    &format!("reply:{thread}"),
+                    &format!("Cluster reply from {app}\n{text}"),
+                )
+            });
+        if created && result.is_err() {
+            if let Some(mut scope) = self.scopes.remove(&id) {
+                scope.graph.close(runtime)?;
+            }
+        }
+        result
     }
 
     pub(in super::super) fn save_cluster_brief(

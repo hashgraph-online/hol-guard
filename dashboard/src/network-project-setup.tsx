@@ -11,15 +11,14 @@ import { ContextNotesPanel, type ApprovedSuggestion } from "./context-assistance
 import { FolderPickerDialog } from "./context-assistance/folder-picker";
 import { ProjectFilesPicker } from "./context-assistance/project-files-picker";
 import { forgetProject, readRecentProjects, rememberProject } from "./context-assistance/recent-projects";
-import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, requestContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import { grantContextWorkspace, listContextWorkspaces, manageContextWorkspace, type ContextProof, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import {setupClusterTeam} from "./network-project-sessions";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig, GuardSettings } from "./guard-types";
 import { SettingsSaveProofModal } from "./settings-save-proof-modal";
 import { ClusterAppSetup } from "./network-app-setup";
 import { CloudConnector } from "./network-cloud-connector";
-
 const NO_PROJECT_FILES: string[] = [];
-
 export function ProjectConnection({ scope, name, settings, checking, reload, draft, removed, network, device, approved, onApproved, nativeSetup }: {
   nativeSetup?: boolean;
   approved?: ApprovedSuggestion; onApproved: (note: ApprovedSuggestion) => void;
@@ -177,7 +176,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       if (signal.aborted) return;
       const { features, storage } = status.effective_preferences;
       const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings)
-        && (await listContextWorkspaces(signal)).filter(scope => !scope.revoked).length + (team?.apps.length ?? 1) > 2;
+        && (await listContextWorkspaces(signal)).length + (team?.apps.length ?? 1) > 2;
       if (signal.aborted) return;
       if ((!sending || capacity) && canEnableNotes(status, config.settings) &&
           (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
@@ -301,19 +300,10 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
     request.current = new AbortController();
     const { signal } = request.current;
     try {
-      if (team) {
-        if (step !== "unknown") {
-          await requestContextWorkspace("workspace-grant",{
-            action:"grant_cluster_projects", network_id:team.network, device_ref:team.device,
-            workspace:path, apps:team.apps
-          },proof,signal);
-        }
-        const scopes=await listContextWorkspaces(signal);
+      if (team && step !== "revoked") {
+        const result=await setupClusterTeam(team,path,step==="unknown",proof,signal);
         if (signal.aborted) return;
-        const confirmed=team.apps.map(id=>scopes.find(s=>s.app===id && s.workspace===path &&
-          !s.revoked && s.network_context_admission && !s.sources.length && s.sharing?.notes.propose));
-        if (confirmed[0] && confirmed.every(Boolean)) ready(confirmed[0]);
-        else setStep("unknown");
+        if (typeof result==="string") setStep(result); else ready(result);
         return;
       }
       if (step === "revoked") {
@@ -395,7 +385,7 @@ export default function ProjectSetup({ app, name, settings, ready, refreshing, e
       </ActionButton>
       <ActionButton disabled={step !== "idle"} variant="quiet" onClick={cancel}>Cancel project setup</ActionButton>
       <SettingsSaveProofModal open={confirm} mode="verify-save" gate={gate} title={action}
-        detail={addingRoom ? extra : extraSlot ? detail + " " + extra : detail} confirmLabel={action} error={proofError} pending={refreshing || step !== "idle"}
+        detail={addingRoom ? extra : detail + (extraSlot ? " " + extra : "")} confirmLabel={action} error={proofError} pending={refreshing || step !== "idle"}
         onCancel={() => { setProofError(null); setConfirm(false); }} onConfirm={credentials => void enableNotes(prior, credentials)} />
     </div>;
   }

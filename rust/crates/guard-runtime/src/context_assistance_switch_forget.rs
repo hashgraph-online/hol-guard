@@ -72,6 +72,7 @@ impl DataRemoval {
             return Err(RuntimeError::StorageOutcomeUnknown);
         }
         EvidenceGenerationStore::forget_existing(&self.home)?;
+        forget_cluster_transcripts(&self.home).map_err(|_| RuntimeError::StorageOutcomeUnknown)?;
         self.finish()
     }
     fn finish(self) -> Result<(), RuntimeError> {
@@ -86,6 +87,29 @@ impl DataRemoval {
         lock.complete_saved_erasure(&self.intent)
             .map_err(|_| RuntimeError::StorageRepairRequired)
     }
+}
+// A stable build must also clear transcripts left by an earlier alpha.
+fn forget_cluster_transcripts(home: &Path) -> std::io::Result<()> {
+    let dir = home.join("secrets");
+    if !dir.try_exists()? {
+        return Ok(());
+    }
+    crate::policy_store::validate_private_directory(&dir).map_err(std::io::Error::other)?;
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(key) = name
+            .to_str()
+            .and_then(|s| s.strip_prefix("cluster_round_v1_"))
+            .and_then(|s| s.strip_suffix(".enc"))
+        else {
+            continue;
+        };
+        if key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    Ok(())
 }
 fn data_error(code: String) -> RuntimeError {
     if code.ends_with("_busy") {

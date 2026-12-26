@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
-import { fetchWithGuardAuth } from "./guard-api";
+import { fetchWithGuardAuth, withLocalProtectionDeadline } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import {
   authorizeContextAgentSession,
@@ -95,8 +95,7 @@ export function CloudConnector({
   const [retrying, setRetrying] = useState(false);
   const [message, setMessage] = useState("");
   const title = open ? "Stop connection" : "Create private connection";
-  const actionTitle =
-    typeof proof === "object" ? "Connect " + name : proof === "stop" ? "Stop connection" : title;
+  const actionTitle = typeof proof === "object" ? "Connect " + name : title;
   const grok = scope.app === "grok-bot";
   useEffect(() => {
     if (busy || proof) return;
@@ -144,31 +143,36 @@ export function CloudConnector({
     setMessage("");
     try {
       if (typeof action === "object") {
-        await authorizeContextAgentSession(
-          action.session,
-          scope.scope_id,
-          credentials,
-          AbortSignal.timeout(12000),
-        );
+        await authorizeContextAgentSession(action.session, scope.scope_id, credentials);
         setPending(undefined);
         onChange?.();
         return;
       }
-      const response = await fetchWithGuardAuth("/v1/agent-network/app-setup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(20_000),
-        body: JSON.stringify({
-          network_id: network,
-          device_ref: device,
-          app: scope.app,
-          scope_id: scope.scope_id,
-          action: action === "stop" ? "close_connector" : "open_connector",
-          approval_password: credentials?.currentPassword,
-          approval_totp_code: credentials?.totpCode,
-        }),
-      });
-      const result = await response.json();
+      const { response, result } = await withLocalProtectionDeadline(
+        async (signal, deadline) => {
+          const response = await fetchWithGuardAuth(
+            "/v1/agent-network/app-setup",
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal,
+              body: JSON.stringify({
+                network_id: network,
+                device_ref: device,
+                app: scope.app,
+                scope_id: scope.scope_id,
+                action: action === "stop" ? "close_connector" : "open_connector",
+                approval_password: credentials?.currentPassword,
+                approval_totp_code: credentials?.totpCode,
+              }),
+            },
+            { onPending: deadline.pause, onApproved: deadline.restart },
+          );
+          return { response, result: await response.json() };
+        },
+        20000,
+        "Guard couldn’t confirm the connection.",
+      );
       if (!response.ok) throw new Error();
       if (action === "stop" && result.state === "closed") {
         setOpen(false);

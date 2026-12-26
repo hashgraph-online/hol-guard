@@ -51,7 +51,7 @@ impl Engine {
                             .as_str()
                             .and_then(|id| self.scopes.remove(id))
                         {
-                            close_graph(runtime, &mut scope.graph)?;
+                            scope.graph.close(runtime)?;
                         }
                     }
                     return Err(error);

@@ -338,7 +338,11 @@ fn rpc(
                 } else {
                     return Some(error());
                 };
-                break json!({"content":[{"type":"text","text":reply["text"]}]});
+                let success = reply["text"]
+                    .as_str()
+                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                    .is_some_and(|value| value["ok"] == true);
+                break json!({"isError":!success,"content":[{"type":"text","text":reply["text"]}]});
             }
         }
         _ => return Some(error()),

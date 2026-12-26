@@ -254,7 +254,6 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
   useEffect(() => {
     if (!props.alphaEligible || !props.enabled || !rosterVisible) return;
     setRosterState('loading');
-    setAgents([]);
     const request = ++collectionRequests.current.agents;
     void fetchAgentNetworkAgents().then((response) => {
       if (request !== collectionRequests.current.agents) return;
@@ -418,9 +417,9 @@ export function NetworkWorkspace(props: { localApps?: LocalApps; onCheckApp?: (h
     </p>}
     {activeTab === 'swarm' && selectedNetwork && (
       <section className="space-y-4 rounded-2xl border border-blue-100 bg-gradient-to-br from-blue-50 to-white p-3 sm:p-8" aria-label="Cluster overview">
-        {localPicker && canAdd && selectedNetwork.device_enrollment_ref && roster.filter(a=>a.state==="local").length>=2 &&
+        {localPicker && canAdd && selectedNetwork.device_enrollment_ref &&
           <Suspense fallback={null}><OverviewConversation key={selectedNetwork.network_id} network={selectedNetwork.network_id}
-            nativeSetup={selectedNetwork.local_app_setup === true} device={selectedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
+            canStart={selectedNetwork.can_start_codex === true} rosterReady={rosterState==="ready"} nativeSetup={selectedNetwork.local_app_setup === true} device={selectedNetwork.device_enrollment_ref} apps={roster.filter(a=>a.state==="local").map(a=>a.provider)} /></Suspense>}
         <NetworkSwarm key={selectedNetwork.network_id} clusterName={networkLabel(selectedNetwork)} agents={roster}
           canAdd={canAdd} manageApp={localPicker && canAdd ? app => openAgentPicker(route, app) : undefined} retry={() => setRosterRevision(v => v + 1)}
           loading={rosterState === 'loading'} unavailable={rosterState === 'failed' || !!status?.recovery_required} />

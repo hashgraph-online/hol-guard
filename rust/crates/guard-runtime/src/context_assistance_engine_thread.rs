@@ -31,6 +31,7 @@ pub(super) struct Conversation {
     ids: Vec<String>,
     participants: Vec<(String, String)>,
     folders: Vec<PathBuf>,
+    roots: Vec<String>,
     apps: Vec<String>,
     message: String,
     attachment: Option<Attachment>,
@@ -55,7 +56,7 @@ impl Conversation {
     // Only a dashboard transcript survives restart. Never restore session
     // identifiers, grants or a right to send from disk.
     fn save(&self, home: &std::path::Path, network: &str) -> Result<(), RuntimeError> {
-        let record = json!({"network":network,"device":self.device,"ids":self.ids,"thread":self.dashboard_view()});
+        let record = json!({"network":network,"device":self.device,"ids":self.ids,"roots":self.roots,"thread":self.dashboard_view()});
         EncryptedFileSecretStore::new(home)
             .set_secret(&record_key(network), &record.to_string())
             .map_err(|_| RuntimeError::TransportFailed)
@@ -189,9 +190,12 @@ impl Engine {
         self.retire_threads(runtime);
         let mut apps = Vec::new();
         let mut folders = Vec::new();
+        let mut roots = Vec::new();
         for (session, id) in &participants {
             let scope = self.scopes.get(id).ok_or(RuntimeError::ScopeDenied)?;
             folders.push(scope.root.path().to_owned());
+            scope.root.revalidate()?;
+            roots.push(scope.root.identity_digest());
             let app = &scope.app;
             if apps.contains(app) || self.thread_for(session).is_some_and(|n| n != network) {
                 return Err(RuntimeError::ScopeDenied);
@@ -265,6 +269,7 @@ impl Engine {
                 ids,
                 participants,
                 folders,
+                roots,
                 apps,
                 message,
                 attachment,
@@ -313,10 +318,10 @@ impl Engine {
             .iter()
             .filter(|(_, t)| {
                 t.replies.len() == t.apps.len()
-                    || t.participants
-                        .iter()
-                        .skip(t.replies.len())
-                        .any(|(s, id)| !self.agents.paired(s, id))
+                    || t.participants.iter().skip(t.replies.len()).any(|(s, id)| {
+                        !self.agents.paired(s, id)
+                            || self.scopes.get(id).is_none_or(|scope| scope.revoked)
+                    })
             })
             .map(|(network, _)| network.clone())
             .collect();
@@ -349,14 +354,7 @@ impl Engine {
     ) -> Result<Value, RuntimeError> {
         crate::agent_network_local::require_networks(&self.home)
             .map_err(|_| RuntimeError::ScopeDenied)?;
-        if self.threads.get(network).is_some_and(|t| {
-            t.participants
-                .iter()
-                .skip(t.replies.len())
-                .any(|(s, id)| !self.agents.paired(s, id))
-        }) {
-            self.remove_thread(runtime, network);
-        }
+        self.retire_threads(runtime);
         if !self.threads.contains_key(network) {
             return Ok(json!({"thread":previous(&self.home,network)?}));
         }

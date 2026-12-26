@@ -8,6 +8,7 @@ import { CONNECTABLE_APPS } from "./context-assistance/connectable-apps";
 import { ActionButton, Badge } from "./approval-center-primitives";
 import { ContextAssistanceApiError } from "./context-assistance/api";
 import { listContextAgentSessions, listContextWorkspaces, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
+import { projectSessions } from "./network-project-sessions";
 import type { ApprovedSuggestion } from "./context-assistance/notes-panel";
 
 const ProjectSetup = lazy(() => import("./network-project-setup"));
@@ -134,19 +135,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]);
       const sessions = await listContextAgentSessions(signal).catch(() => []);
       if (controller.signal.aborted || request !== revision) return;
-      const ids = new Map<string,string>();
-      let next = 30_000;
-      for (const session of sessions) {
-        const remaining = session.expires_in_seconds * 1000 - (Date.now() - started);
-        if (session.phase !== "authorized" || !session.scope_id || remaining <= 0 ||
-            !projects?.some(p => p.scope_id === session.scope_id)) continue;
-        ids.set(session.scope_id, ids.has(session.scope_id) ? "" : session.session_id);
-        next = Math.min(next, remaining);
-      }
-      for (const project of projects ?? []) {
-        if (project.app==="codex" && !ids.has(project.scope_id))
-          ids.set(project.scope_id,"start:codex:"+project.scope_id);
-      }
+      const {ids,next}=projectSessions(sessions,started);
       setAuthorized(ids);
       timer = window.setTimeout(() => { if (!document.hidden) void check(); }, next);
     }
@@ -172,7 +161,8 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
     </div>
     {openConversation && projects && projects.filter(p => attached.has(p.app) && p.sharing?.notes.propose).length >= 2 &&
       <ActionButton onClick={openConversation}>Back to conversation</ActionButton>}
-    {nativeSetup && projects && !hasProjects && <div className="rounded-xl bg-white p-4 space-y-2">
+    {nativeSetup && projects && !projects.some(p=>starterApps.every(app=>attached.has(app) &&
+      projects.some(s=>s.workspace===p.workspace && s.app===app && !s.revoked && s.network_context_admission && s.sharing?.notes.propose))) && <div className="rounded-xl bg-white p-4 space-y-2">
       <h4 className="font-semibold">{starterNames}</h4>
       <p>Choose a project once. Each agent gets its own memory on this Mac. You’ll connect the two cloud accounts separately.</p>
       {starterApps.every(app=>attached.has(app)) ?
@@ -228,7 +218,7 @@ export function LocalAgentProjects({ choose, setup, refresh, apps, roster, faile
               {!open && <p className="break-all">{scope.workspace}</p>}
               <ActionButton type="button" variant="outline" disabled={!roster || checking} aria-expanded={open}
                 onClick={() => setConnecting(open ? undefined : scope.scope_id)}>
-                {open ? "Hide connection" : authorized.has(scope.scope_id) && !authorized.get(scope.scope_id)?.startsWith("start:")
+                {open ? "Hide connection" : authorized.has(scope.scope_id)
                   ? <>Manage access for {name}{folders.length > 1 && <span className="sr-only"> in {scope.workspace}</span>}</>
                   : <>Connect {name}{folders.length === 1 ? " to a project" : <span className="sr-only"> to {scope.workspace}</span>}</>}
               </ActionButton>

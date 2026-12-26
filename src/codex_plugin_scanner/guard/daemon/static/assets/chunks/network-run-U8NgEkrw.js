@@ -1,4 +1,4 @@
-import { r as reactExports, l as listContextWorkspaces, F as fetchSettings, j as jsxRuntimeExports, bR as GuardModalLayer, A as ActionButton, z as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { r as reactExports, l as listContextWorkspaces, F as fetchSettings, j as jsxRuntimeExports, bR as GuardModalLayer, A as ActionButton, s as ask, S as SettingsSaveProofModal, C as ContextAssistanceApiError } from "../guard-dashboard.js";
 import { r as readSwarm } from "./api-Cg5mW65z.js";
 import { AgentComposer } from "./composer-BykxqFpQ.js";
 import "./swarm-Ca_1fpkG.js";

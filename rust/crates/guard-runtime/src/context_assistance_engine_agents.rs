@@ -56,6 +56,7 @@ impl Engine {
                     Input::ReadClusterThread { .. } | Input::ReplyClusterThread { .. }
                 ) {
                     let result = self.take_turn(runtime, &id, input)?;
+                    self.agents.require_live(&id, Instant::now())?;
                     return Ok(
                         json!({"schema":"guard-cigar-agent-data.v1","data_role":true,"result":result}),
                     );

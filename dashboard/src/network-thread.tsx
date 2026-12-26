@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { CloudConnector, WakeInstructions } from "./network-cloud-connector";
 import { requestContextWorkspace, type ContextWorkspaceScope } from "./context-assistance/workspaces-api";
@@ -7,20 +7,24 @@ import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
 
 import { cloud, useWaitingBots, useProjects } from "./network-thread-connections";
-import { Transcript, type Thread, name } from "./network-thread-transcript";
+import { Transcript, type Thread, name, useTranscript } from "./network-thread-transcript";
 type Attachment = { scope_id: string; revision: unknown; note_id: string; text: string };
 export default function OverviewConversation({
   network,
   device,
   apps,
   nativeSetup,
+  canStart,
+  rosterReady,
 }: {
   network: string;
   device: string;
   apps: string[];
   nativeSetup: boolean;
+  canStart: boolean;
+  rosterReady: boolean;
 }) {
-  const { projects: all, sessions, connection } = useProjects(nativeSetup);
+  const { projects: all, sessions, connection, failed, retry } = useProjects(nativeSetup, canStart);
   const projects = all.filter((p) => apps.includes(p.app));
   const [order, setOrder] = useState<string[]>([]);
   const [message, setMessage] = useState("");
@@ -31,11 +35,10 @@ export default function OverviewConversation({
   const [notes, setNotes] = useState<Attachment[]>([]);
   const [loadingNote, setLoadingNote] = useState(false);
   const [noteError, setNoteError] = useState("");
-  const [thread, setThread] = useState<Thread | null>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy);
   const [gate, setGate] = useState<{ config: GuardApprovalGatePublicConfig; recipients: string }>();
-  const [revision, refresh] = useState(0);
   const [connecting, setConnecting] = useState<Record<string, boolean>>({});
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
@@ -44,6 +47,9 @@ export default function OverviewConversation({
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
   const valid =
+    rosterReady &&
+    !failed &&
+    !readFailed &&
     selected.length >= 2 &&
     selected.every(Boolean) &&
     new Set(selected.map((p) => p?.app)).size === selected.length &&
@@ -118,37 +124,10 @@ export default function OverviewConversation({
           : "No current approved note is available. Check the project’s notes and refresh.",
       );
     } finally {
-      setBriefGate(undefined);
+      if (proof) setBriefGate(undefined);
       setLoadingNote(false);
     }
   }
-  useEffect(() => {
-    if (busy) return;
-    const controller = new AbortController();
-    let timer: number;
-    async function read() {
-      try {
-        const data = await requestContextWorkspace(
-          "workspace",
-          { action: "cluster_thread", network_id: network },
-          undefined,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
-        const current = data.thread as Thread | null;
-        setThread(current);
-        if (current) setError("");
-        if (current?.next && !current.ended) timer = window.setTimeout(read, 3000);
-      } catch {
-        if (!controller.signal.aborted) setError("Check that everyone is still connected, then refresh.");
-      }
-    }
-    void read();
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [network, busy, revision]);
   async function stop() {
     if (busy || !thread?.next || thread.ended) return;
     setBusy(true);
@@ -160,6 +139,7 @@ export default function OverviewConversation({
       });
       if (result.stopped !== true) throw new Error();
       setThread({ ...thread, ended: true });
+      setError("");
     } catch {
       setError("Couldn’t confirm the stop. Refresh to check progress.");
     } finally {
@@ -194,7 +174,7 @@ export default function OverviewConversation({
           attachment,
           participants: selected.map((p) => {
             const id = sessions.get(p!.scope_id)!;
-            return [id.startsWith("start:codex:") ? "start:codex" : id, p!.scope_id];
+            return [id, p!.scope_id];
           }),
         },
         proof,
@@ -212,7 +192,8 @@ export default function OverviewConversation({
       setBusy(false);
     }
   }
-  if (projects.length < 2 && !thread) return null;
+  const composing = projects.length >= 2 || !!message || !!order.length || !!brief;
+  if (!composing && !thread && !(failed && apps.length >= 2)) return null;
   return (
     <section aria-label="Group conversation" className="space-y-3 rounded-xl bg-white p-4">
       <h4 className="font-semibold">{thread ? "Latest conversation" : "Ask your agents"}</h4>
@@ -222,9 +203,30 @@ export default function OverviewConversation({
           {error} <button onClick={() => refresh((v) => v + 1)}>Refresh</button>
         </p>
       )}
-      {projects.length >= 2 && thread !== undefined && (!thread?.next || thread.ended) && (
+      {failed && (
+        <p role="alert">
+          Couldn’t check project access. <button onClick={retry}>Try again</button>
+        </p>
+      )}
+      {readFailed && <p role="status">Checking the conversation again…</p>}
+      {composing && thread !== undefined && (!thread?.next || thread.ended) && (
         <fieldset disabled={busy || !!gate || loadingNote} className="space-y-2">
           <legend>Choose who replies, in order</legend>
+          {selected.includes(undefined) && (
+            <ActionButton
+              variant="outline"
+              onClick={() => {
+                setOrder(order.filter((_, i) => selected[i]));
+                if (!source) {
+                  setAttachment(undefined);
+                  setNotes([]);
+                }
+                if (!localProject) setWriting(false);
+              }}
+            >
+              Remove unavailable agents
+            </ActionButton>
+          )}
           {team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !order.length && (
             <ActionButton variant="outline" onClick={() => setOrder(team.map((p) => p.scope_id))}>
               Ask Grok Bot, Muse and Codex
@@ -252,7 +254,7 @@ export default function OverviewConversation({
                 />
                 {" " +
                   (index >= 0 ? index + 1 + ". " : "") +
-                  (sessions.get(id)?.startsWith("start:codex:") ? "Start Codex" : name(p.app)) +
+                  (sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)) +
                   " · " +
                   p.workspace}
               </label>
@@ -356,7 +358,7 @@ export default function OverviewConversation({
             onChange={(e) => setMessage(e.target.value)}
             placeholder="What should they work on together?"
           />
-          {order.some((id) => sessions.get(id)?.startsWith("start:codex:")) && (
+          {order.some((id) => sessions.get(id) === "start:codex") && (
             <p>
               On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex
               receives this request, the selected note and earlier replies. Your plan’s usage limits apply.
@@ -431,7 +433,8 @@ export default function OverviewConversation({
             disabled={!valid || !message.trim() || new TextEncoder().encode(message).length > 4096}
             onClick={() => void send()}
           >
-            {!reachable ? "Waiting for connections" : missing.length ? "Queue for next check-in" : "Send"}
+            {!reachable && "Waiting for connections"}
+            {reachable && (missing.length ? "Queue for next check-in" : "Send")}
           </ActionButton>
         </fieldset>
       )}

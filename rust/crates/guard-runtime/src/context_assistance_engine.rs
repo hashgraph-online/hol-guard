@@ -375,6 +375,8 @@ impl Engine {
                 #[cfg(target_os = "macos")]
                 self.close_execution_lane(runtime)?;
                 self.scopes.clear();
+                #[cfg(feature = "agent_network_mls")]
+                self.threads.clear();
                 self.forget_saved(removal)?;
                 self.forget_picks();
                 self.agents = Default::default();

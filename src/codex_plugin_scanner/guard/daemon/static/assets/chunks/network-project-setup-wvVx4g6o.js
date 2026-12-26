@@ -1,8 +1,12 @@
-import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, l as listContextWorkspaces, a4 as controlContextAssistance, z as ask, ce as manageContextWorkspace, cd as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
-import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-HUvuXkS-.js";
-import { C as CloudConnector } from "./network-cloud-connector-lDf5yq_j.js";
-import "./index-CO3dmh9K.js";
+import { r as reactExports, j as jsxRuntimeExports, A as ActionButton, S as SettingsSaveProofModal, q as fetchWithGuardAuth, f as fetchContextAssistance, F as fetchSettings, l as listContextWorkspaces, a4 as controlContextAssistance, ce as manageContextWorkspace, cd as grantContextWorkspace, C as ContextAssistanceApiError } from "../guard-dashboard.js";
+import { f as readRecentProjects, P as ProjectFilesPicker, g as forgetProject, F as FolderPickerDialog, j as ContextAgentsPanel, C as ContextNotesPanel, o as loadCigarVersionsData, I as cigarBusyHold, E as sameCigarPreferences, s as saveCigarPreference, J as activateAndVerifyCigar, K as isCigarProofError, h as rememberProject } from "./selection-settings-B7vP8lUo.js";
+import { s as setupClusterTeam } from "./network-workspace-B2jAYIAK.js";
+import { C as CloudConnector } from "./network-cloud-connector-C9wuVtlE.js";
+import "./index-CJapioCL.js";
 import "./workspace-model-BB4u2Iu2.js";
+import "./connect-guard-cloud-button-hNfKwsxV.js";
+import "./app-catalog-QSejsdJy.js";
+import "./api-Cg5mW65z.js";
 function ClusterAppSetup({ app, name, network, device, gate, disabled, children }) {
   const [review, setReview] = reactExports.useState();
   const [proof, setProof] = reactExports.useState(false);
@@ -295,7 +299,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
       const [status, config] = await Promise.all([fetchContextAssistance(signal), fetchSettings({ signal })]);
       if (signal.aborted) return;
       const { features, storage } = status.effective_preferences;
-      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings) && (await listContextWorkspaces(signal)).filter((scope) => !scope.revoked).length + (team?.apps.length ?? 1) > 2;
+      const capacity = !existing && canExpand(status) && status.effective_enabled && canEnableNotes(status, config.settings) && (await listContextWorkspaces(signal)).length + (team?.apps.length ?? 1) > 2;
       if (signal.aborted) return;
       if ((!sending || capacity) && canEnableNotes(status, config.settings) && (capacity || !status.effective_enabled || !features.agent_context || !features.shared_agents || storage.mode !== "sqlite")) {
         setExtraSlot(canExpand(status));
@@ -422,21 +426,11 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
     request.current = new AbortController();
     const { signal } = request.current;
     try {
-      if (team) {
-        if (step !== "unknown") {
-          await ask("workspace-grant", {
-            action: "grant_cluster_projects",
-            network_id: team.network,
-            device_ref: team.device,
-            workspace: path,
-            apps: team.apps
-          }, proof, signal);
-        }
-        const scopes2 = await listContextWorkspaces(signal);
+      if (team && step !== "revoked") {
+        const result = await setupClusterTeam(team, path, step === "unknown", proof, signal);
         if (signal.aborted) return;
-        const confirmed2 = team.apps.map((id) => scopes2.find((s) => s.app === id && s.workspace === path && !s.revoked && s.network_context_admission && !s.sources.length && s.sharing?.notes.propose));
-        if (confirmed2[0] && confirmed2.every(Boolean)) ready(confirmed2[0]);
-        else setStep("unknown");
+        if (typeof result === "string") setStep(result);
+        else ready(result);
         return;
       }
       if (step === "revoked") {
@@ -522,7 +516,7 @@ function ProjectSetup({ app, name, settings, ready, refreshing, existing, sugges
           mode: "verify-save",
           gate,
           title: action,
-          detail: addingRoom ? extra : extraSlot ? detail2 + " " + extra : detail2,
+          detail: addingRoom ? extra : detail2 + (extraSlot ? " " + extra : ""),
           confirmLabel: action,
           error: proofError,
           pending: refreshing || step !== "idle",

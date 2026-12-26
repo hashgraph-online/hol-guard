@@ -5,6 +5,7 @@ import {
   type ContextWorkspaceScope,
 } from "./context-assistance/workspaces-api";
 import { connectorStatus } from "./network-cloud-connector";
+import { projectSessions } from "./network-project-sessions";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { fetchSettings } from "./guard-api";
 
@@ -29,13 +30,18 @@ export function useWaitingBots(
     let timer: number;
     async function check() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+      const live = await listContextAgentSessions(signal)
+        .then((rows) => projectSessions(rows, Date.now()).ids)
+        .catch(() => null);
       const active = await Promise.all(
         bots.map(async (p) => {
+          if (!live) return "unknown";
           try {
             const status = await connectorStatus(network, device, p, signal);
             if (
               status.state !== "open" ||
               !status.session_id ||
+              live.get(p.scope_id) !== status.session_id ||
               status.session_id !== sessions.get(p.scope_id)
             )
               return "disconnected";
@@ -64,7 +70,8 @@ export function useWaitingBots(
   };
 }
 
-export function useProjects(nativeSetup: boolean) {
+export function useProjects(nativeSetup: boolean, canStart: boolean) {
+  const [failed, setFailed] = useState(false);
   const [revision, reload] = useState(0);
   const [approval, setApproval] = useState<GuardApprovalGatePublicConfig | null>();
   const [sessions, setSessions] = useState(new Map<string, string>());
@@ -73,7 +80,10 @@ export function useProjects(nativeSetup: boolean) {
     const controller = new AbortController();
     const { signal } = controller;
     let request = 0;
+    let timer: number;
     async function refresh() {
+      window.clearTimeout(timer);
+      const started = Date.now();
       const current = ++request;
       try {
         const [all, active, settings] = await Promise.all([
@@ -83,14 +93,12 @@ export function useProjects(nativeSetup: boolean) {
         ]);
         if (signal.aborted || current !== request) return;
         setApproval(settings?.settings.approval_gate ?? null);
-        const ids = new Map<string, string>();
-        for (const s of active) {
-          if (s.phase === "authorized" && s.scope_id && s.expires_in_seconds > 0)
-            ids.set(s.scope_id, ids.has(s.scope_id) ? "" : s.session_id);
-        }
+        setFailed(false);
+        const { ids, next } = projectSessions(active, started);
+        timer = window.setTimeout(refresh, next);
         for (const project of all) {
-          if (project.app === "codex" && !ids.has(project.scope_id)) {
-            ids.set(project.scope_id, "start:codex:" + project.scope_id);
+          if (canStart && project.app === "codex" && !ids.has(project.scope_id)) {
+            ids.set(project.scope_id, "start:codex");
           }
         }
         setSessions(ids);
@@ -104,7 +112,11 @@ export function useProjects(nativeSetup: boolean) {
           ),
         );
       } catch {
-        if (!signal.aborted && current === request) setApproval(undefined);
+        if (!signal.aborted && current === request) {
+          setFailed(true);
+          setApproval(undefined);
+          timer = window.setTimeout(refresh, 5000);
+        }
       }
     }
     void refresh();
@@ -112,11 +124,14 @@ export function useProjects(nativeSetup: boolean) {
     return () => {
       controller.abort();
       window.removeEventListener("focus", refresh);
+      window.clearTimeout(timer);
     };
-  }, [revision, nativeSetup]);
+  }, [revision, nativeSetup, canStart]);
 
   return {
     projects,
+    failed,
+    retry: () => reload((v) => v + 1),
     sessions,
     connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : undefined,
   };

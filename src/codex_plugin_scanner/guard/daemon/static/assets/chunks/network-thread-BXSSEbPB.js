@@ -1,9 +1,9 @@
-import { r as reactExports, l as listContextWorkspaces, v as listContextAgentSessions, F as fetchSettings, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, S as SettingsSaveProofModal, z as ask } from "../guard-dashboard.js";
-import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-lDf5yq_j.js";
-import { l as localName } from "./network-workspace-CnYBikjQ.js";
+import { r as reactExports, l as listContextWorkspaces, w as listContextAgentSessions, F as fetchSettings, j as jsxRuntimeExports, A as ActionButton, n as harnessDisplayName, s as ask, S as SettingsSaveProofModal } from "../guard-dashboard.js";
+import { c as connectorStatus, C as CloudConnector, W as WakeInstructions } from "./network-cloud-connector-C9wuVtlE.js";
+import { p as projectSessions, l as localName } from "./network-workspace-B2jAYIAK.js";
 import "./connect-guard-cloud-button-hNfKwsxV.js";
 import "./app-catalog-QSejsdJy.js";
-import "./index-CO3dmh9K.js";
+import "./index-CJapioCL.js";
 import "./api-Cg5mW65z.js";
 const cloud = (p) => p?.app === "grok-bot" || p?.app === "muse-cloud";
 function useWaitingBots(network, device, selected, sessions) {
@@ -19,11 +19,13 @@ function useWaitingBots(network, device, selected, sessions) {
     let timer;
     async function check() {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5e3)]);
+      const live = await listContextAgentSessions(signal).then((rows) => projectSessions(rows, Date.now()).ids).catch(() => null);
       const active = await Promise.all(
         bots.map(async (p) => {
+          if (!live) return "unknown";
           try {
             const status = await connectorStatus(network, device, p, signal);
-            if (status.state !== "open" || !status.session_id || status.session_id !== sessions.get(p.scope_id))
+            if (status.state !== "open" || !status.session_id || live.get(p.scope_id) !== status.session_id || status.session_id !== sessions.get(p.scope_id))
               return "disconnected";
             return status.waiting ? "ready" : "idle";
           } catch {
@@ -49,7 +51,8 @@ function useWaitingBots(network, device, selected, sessions) {
     retrying: bots.filter((_, i) => states[i] === "unknown")
   };
 }
-function useProjects(nativeSetup) {
+function useProjects(nativeSetup, canStart) {
+  const [failed, setFailed] = reactExports.useState(false);
   const [revision, reload] = reactExports.useState(0);
   const [approval, setApproval] = reactExports.useState();
   const [sessions, setSessions] = reactExports.useState(/* @__PURE__ */ new Map());
@@ -58,7 +61,10 @@ function useProjects(nativeSetup) {
     const controller = new AbortController();
     const { signal } = controller;
     let request = 0;
+    let timer;
     async function refresh() {
+      window.clearTimeout(timer);
+      const started = Date.now();
       const current = ++request;
       try {
         const [all, active, settings] = await Promise.all([
@@ -68,14 +74,12 @@ function useProjects(nativeSetup) {
         ]);
         if (signal.aborted || current !== request) return;
         setApproval(settings?.settings.approval_gate ?? null);
-        const ids = /* @__PURE__ */ new Map();
-        for (const s of active) {
-          if (s.phase === "authorized" && s.scope_id && s.expires_in_seconds > 0)
-            ids.set(s.scope_id, ids.has(s.scope_id) ? "" : s.session_id);
-        }
+        setFailed(false);
+        const { ids, next } = projectSessions(active, started);
+        timer = window.setTimeout(refresh, next);
         for (const project of all) {
-          if (project.app === "codex" && !ids.has(project.scope_id)) {
-            ids.set(project.scope_id, "start:codex:" + project.scope_id);
+          if (canStart && project.app === "codex" && !ids.has(project.scope_id)) {
+            ids.set(project.scope_id, "start:codex");
           }
         }
         setSessions(ids);
@@ -85,7 +89,11 @@ function useProjects(nativeSetup) {
           )
         );
       } catch {
-        if (!signal.aborted && current === request) setApproval(void 0);
+        if (!signal.aborted && current === request) {
+          setFailed(true);
+          setApproval(void 0);
+          timer = window.setTimeout(refresh, 5e3);
+        }
       }
     }
     void refresh();
@@ -93,13 +101,52 @@ function useProjects(nativeSetup) {
     return () => {
       controller.abort();
       window.removeEventListener("focus", refresh);
+      window.clearTimeout(timer);
     };
-  }, [revision, nativeSetup]);
+  }, [revision, nativeSetup, canStart]);
   return {
     projects,
+    failed,
+    retry: () => reload((v) => v + 1),
     sessions,
     connection: nativeSetup ? { approval, refresh: () => reload((v) => v + 1) } : void 0
   };
+}
+function useTranscript(network, busy) {
+  const [thread, setThread] = reactExports.useState();
+  const [readFailed, setReadFailed] = reactExports.useState(false);
+  const [revision, refresh] = reactExports.useState(0);
+  reactExports.useEffect(() => {
+    if (busy) return;
+    const controller = new AbortController();
+    let timer;
+    async function read() {
+      try {
+        const data = await ask(
+          "workspace",
+          { action: "cluster_thread", network_id: network },
+          void 0,
+          controller.signal
+        );
+        if (controller.signal.aborted) return;
+        const current = data.thread;
+        setThread(current);
+        setReadFailed(false);
+        timer = window.setTimeout(read, current?.next && !current.ended ? 3e3 : 15e3);
+      } catch {
+        if (!controller.signal.aborted) {
+          setReadFailed(true);
+          timer = window.setTimeout(read, 5e3);
+        }
+      }
+    }
+    void read();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [network, busy, revision]);
+  return { thread, setThread, readFailed, refresh };
 }
 const name = (app) => localName(app, harnessDisplayName(app));
 function Transcript({
@@ -130,7 +177,11 @@ function Transcript({
       ] }),
       thread.folders?.[i] && /* @__PURE__ */ jsxRuntimeExports.jsx(SaveReply, { network, thread: thread.thread_id, folder: thread.folders[i], ...r })
     ] }, thread.thread_id + r.app)),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: !thread.next ? "Everyone replied" : thread.ended ? "Conversation ended before " + name(thread.next) + " replied." : "Waiting for " + name(thread.next) }),
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
+      !thread.next && "Everyone replied",
+      thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied.",
+      thread.next && !thread.ended && "Waiting for " + name(thread.next)
+    ] }),
     thread.next && !thread.ended && /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-slate-50 p-3", children: [
       thread.requested ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { children: [
         name(thread.next),
@@ -183,7 +234,7 @@ function SaveReply({
     } catch {
       setState("failed");
     } finally {
-      setGate(void 0);
+      if (proof) setGate(void 0);
     }
   }
   if (state === "saved") return /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
@@ -225,9 +276,11 @@ function OverviewConversation({
   network,
   device,
   apps,
-  nativeSetup
+  nativeSetup,
+  canStart,
+  rosterReady
 }) {
-  const { projects: all, sessions, connection } = useProjects(nativeSetup);
+  const { projects: all, sessions, connection, failed, retry } = useProjects(nativeSetup, canStart);
   const projects = all.filter((p) => apps.includes(p.app));
   const [order, setOrder] = reactExports.useState([]);
   const [message, setMessage] = reactExports.useState("");
@@ -238,11 +291,10 @@ function OverviewConversation({
   const [notes, setNotes] = reactExports.useState([]);
   const [loadingNote, setLoadingNote] = reactExports.useState(false);
   const [noteError, setNoteError] = reactExports.useState("");
-  const [thread, setThread] = reactExports.useState();
   const [busy, setBusy] = reactExports.useState(false);
   const [error, setError] = reactExports.useState("");
+  const { thread, setThread, readFailed, refresh } = useTranscript(network, busy);
   const [gate, setGate] = reactExports.useState();
-  const [revision, refresh] = reactExports.useState(0);
   const [connecting, setConnecting] = reactExports.useState({});
   const selected = order.map((id) => projects.find((p) => p.scope_id === id));
   const recipients = JSON.stringify(order.map((id) => [id, sessions.get(id)]));
@@ -250,7 +302,7 @@ function OverviewConversation({
   const reachable = !checking && !disconnected.length && !retrying.length;
   const team = ["grok-bot", "muse-cloud", "codex"].flatMap((app) => projects.filter((p) => p.app === app));
   const source = selected.find((p) => p && p.scope_id === attachment?.scope_id);
-  const valid = selected.length >= 2 && selected.every(Boolean) && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !writing && !loadingNote && (!attachment || !!source);
+  const valid = rosterReady && !failed && !readFailed && selected.length >= 2 && selected.every(Boolean) && new Set(selected.map((p) => p?.app)).size === selected.length && reachable && selected.every((p) => p && sessions.get(p.scope_id)) && !writing && !loadingNote && (!attachment || !!source);
   const localProject = selected.find((p) => p?.app === "codex");
   async function attach(project, draft, proof) {
     setLoadingNote(true);
@@ -305,37 +357,10 @@ function OverviewConversation({
         draft ? "Guard couldn’t confirm the saved brief. Your draft is still here." : "No current approved note is available. Check the project’s notes and refresh."
       );
     } finally {
-      setBriefGate(void 0);
+      if (proof) setBriefGate(void 0);
       setLoadingNote(false);
     }
   }
-  reactExports.useEffect(() => {
-    if (busy) return;
-    const controller = new AbortController();
-    let timer;
-    async function read() {
-      try {
-        const data = await ask(
-          "workspace",
-          { action: "cluster_thread", network_id: network },
-          void 0,
-          controller.signal
-        );
-        if (controller.signal.aborted) return;
-        const current = data.thread;
-        setThread(current);
-        if (current) setError("");
-        if (current?.next && !current.ended) timer = window.setTimeout(read, 3e3);
-      } catch {
-        if (!controller.signal.aborted) setError("Check that everyone is still connected, then refresh.");
-      }
-    }
-    void read();
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [network, busy, revision]);
   async function stop() {
     if (busy || !thread?.next || thread.ended) return;
     setBusy(true);
@@ -347,6 +372,7 @@ function OverviewConversation({
       });
       if (result.stopped !== true) throw new Error();
       setThread({ ...thread, ended: true });
+      setError("");
     } catch {
       setError("Couldn’t confirm the stop. Refresh to check progress.");
     } finally {
@@ -381,7 +407,7 @@ function OverviewConversation({
           attachment,
           participants: selected.map((p) => {
             const id = sessions.get(p.scope_id);
-            return [id.startsWith("start:codex:") ? "start:codex" : id, p.scope_id];
+            return [id, p.scope_id];
           })
         },
         proof
@@ -399,7 +425,8 @@ function OverviewConversation({
       setBusy(false);
     }
   }
-  if (projects.length < 2 && !thread) return null;
+  const composing = projects.length >= 2 || !!message || !!order.length || !!brief;
+  if (!composing && !thread && !(failed && apps.length >= 2)) return null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs("section", { "aria-label": "Group conversation", className: "space-y-3 rounded-xl bg-white p-4", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx("h4", { className: "font-semibold", children: thread ? "Latest conversation" : "Ask your agents" }),
     thread && /* @__PURE__ */ jsxRuntimeExports.jsx(Transcript, { thread, network, busy, stop }),
@@ -408,8 +435,28 @@ function OverviewConversation({
       " ",
       /* @__PURE__ */ jsxRuntimeExports.jsx("button", { onClick: () => refresh((v) => v + 1), children: "Refresh" })
     ] }),
-    projects.length >= 2 && thread !== void 0 && (!thread?.next || thread.ended) && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!gate || loadingNote, className: "space-y-2", children: [
+    failed && /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "alert", children: [
+      "Couldn’t check project access. ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx("button", { onClick: retry, children: "Try again" })
+    ] }),
+    readFailed && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking the conversation again…" }),
+    composing && thread !== void 0 && (!thread?.next || thread.ended) && /* @__PURE__ */ jsxRuntimeExports.jsxs("fieldset", { disabled: busy || !!gate || loadingNote, className: "space-y-2", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx("legend", { children: "Choose who replies, in order" }),
+      selected.includes(void 0) && /* @__PURE__ */ jsxRuntimeExports.jsx(
+        ActionButton,
+        {
+          variant: "outline",
+          onClick: () => {
+            setOrder(order.filter((_, i) => selected[i]));
+            if (!source) {
+              setAttachment(void 0);
+              setNotes([]);
+            }
+            if (!localProject) setWriting(false);
+          },
+          children: "Remove unavailable agents"
+        }
+      ),
       team.length === 3 && new Set(team.map((p) => p.app)).size === 3 && !order.length && /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setOrder(team.map((p) => p.scope_id)), children: "Ask Grok Bot, Muse and Codex" }),
       projects.map((p) => {
         const id = p.scope_id;
@@ -433,7 +480,7 @@ function OverviewConversation({
               }
             }
           ),
-          " " + (index >= 0 ? index + 1 + ". " : "") + (sessions.get(id)?.startsWith("start:codex:") ? "Start Codex" : name(p.app)) + " · " + p.workspace
+          " " + (index >= 0 ? index + 1 + ". " : "") + (sessions.get(id) === "start:codex" ? "Start Codex" : name(p.app)) + " · " + p.workspace
         ] }, id);
       }),
       localProject && !attachment && (!writing ? /* @__PURE__ */ jsxRuntimeExports.jsx(ActionButton, { variant: "outline", onClick: () => setWriting(true), children: "Write a brief" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "space-y-2 rounded-lg bg-slate-50 p-3", children: [
@@ -522,7 +569,7 @@ function OverviewConversation({
           placeholder: "What should they work on together?"
         }
       ),
-      order.some((id) => sessions.get(id)?.startsWith("start:codex:")) && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex receives this request, the selected note and earlier replies. Your plan’s usage limits apply." }),
+      order.some((id) => sessions.get(id) === "start:codex") && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "On its turn, Guard starts a new read-only Codex chat using your signed-in account. Codex receives this request, the selected note and earlier replies. Your plan’s usage limits apply." }),
       checking && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { role: "status", children: "Checking connections…" }),
       retrying.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { role: "status", children: [
         "Checking ",
@@ -578,12 +625,15 @@ function OverviewConversation({
       ] }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Selected apps can read this message and all replies when they check in. Guard keeps the latest conversation encrypted on this device until you send another." }),
       reachable && missing.length > 0 && /* @__PURE__ */ jsxRuntimeExports.jsx("p", { children: "Queue only if these bots already check Guard for tasks. This won’t wake them. Closing Guard or losing a connection ends the wait." }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
+      /* @__PURE__ */ jsxRuntimeExports.jsxs(
         ActionButton,
         {
           disabled: !valid || !message.trim() || new TextEncoder().encode(message).length > 4096,
           onClick: () => void send(),
-          children: !reachable ? "Waiting for connections" : missing.length ? "Queue for next check-in" : "Send"
+          children: [
+            !reachable && "Waiting for connections",
+            reachable && (missing.length ? "Queue for next check-in" : "Send")
+          ]
         }
       )
     ] }),

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActionButton } from "./approval-center-primitives";
 import { harnessDisplayName } from "./approval-center-utils";
 import { localName } from "./network-app-checks";
@@ -6,6 +6,43 @@ import { requestContextWorkspace } from "./context-assistance/workspaces-api";
 import { fetchSettings } from "./guard-api";
 import type { GuardApprovalGatePublicConfig } from "./guard-types";
 import { SettingsSaveProofModal, type SettingsSaveProofCredentials } from "./settings-save-proof-modal";
+
+export function useTranscript(network: string, busy: boolean) {
+  const [thread, setThread] = useState<Thread | null>();
+  const [readFailed, setReadFailed] = useState(false);
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    if (busy) return;
+    const controller = new AbortController();
+    let timer: number;
+    async function read() {
+      try {
+        const data = await requestContextWorkspace(
+          "workspace",
+          { action: "cluster_thread", network_id: network },
+          undefined,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        const current = data.thread as Thread | null;
+        setThread(current);
+        setReadFailed(false);
+        timer = window.setTimeout(read, current?.next && !current.ended ? 3000 : 15000);
+      } catch {
+        if (!controller.signal.aborted) {
+          setReadFailed(true);
+          timer = window.setTimeout(read, 5000);
+        }
+      }
+    }
+    void read();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [network, busy, revision]);
+  return { thread, setThread, readFailed, refresh };
+}
 
 export type Thread = {
   thread_id: string;
@@ -52,11 +89,9 @@ export function Transcript({
         </div>
       ))}
       <p role="status">
-        {!thread.next
-          ? "Everyone replied"
-          : thread.ended
-            ? "Conversation ended before " + name(thread.next) + " replied."
-            : "Waiting for " + name(thread.next)}
+        {!thread.next && "Everyone replied"}
+        {thread.next && thread.ended && "Conversation ended before " + name(thread.next) + " replied."}
+        {thread.next && !thread.ended && "Waiting for " + name(thread.next)}
       </p>
       {thread.next && !thread.ended && (
         <div className="space-y-2 rounded-lg bg-slate-50 p-3">
@@ -119,7 +154,7 @@ function SaveReply({
     } catch {
       setState("failed");
     } finally {
-      setGate(undefined);
+      if (proof) setGate(undefined);
     }
   }
   if (state === "saved") return <p role="status">Saved to {name(app)}’s memory</p>;
