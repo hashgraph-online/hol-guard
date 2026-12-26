@@ -232,12 +232,18 @@ fn process_folder() -> Option<PathBuf> {
 /// daemon-start command the install would record, which fails with `start`.
 #[cfg(test)]
 pub(crate) fn fake_install(prefix: &Path, start: &str) -> Vec<String> {
-    let bin = prefix.join("bin");
-    let packages = prefix.join("lib/python3/site-packages");
+    // Python lays an environment out differently on Windows.
+    let (scripts, library, suffix) = if cfg!(windows) {
+        ("Scripts", "Lib/site-packages", ".exe")
+    } else {
+        ("bin", "lib/python3/site-packages", "")
+    };
+    let bin = prefix.join(scripts);
+    let packages = prefix.join(library);
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::create_dir_all(&packages).unwrap();
     for (name, body) in [("python", start), ("hol-guard", "exit 0")] {
-        let path = bin.join(name);
+        let path = bin.join(format!("{name}{suffix}"));
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
         #[cfg(unix)]
         {
@@ -251,7 +257,9 @@ pub(crate) fn fake_install(prefix: &Path, start: &str) -> Vec<String> {
     std::fs::create_dir_all(&folder).unwrap();
     FOLDER.with(|path| *path.borrow_mut() = Some(folder));
     vec![
-        bin.join("python").to_string_lossy().into_owned(),
+        bin.join(format!("python{suffix}"))
+            .to_string_lossy()
+            .into_owned(),
         "-c".to_owned(),
         format!("sys.path.insert(0, '{}')", packages.display()),
     ]

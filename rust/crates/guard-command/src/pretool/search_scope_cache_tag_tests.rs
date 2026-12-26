@@ -78,6 +78,18 @@ impl Fixture {
     }
 
     fn glob_from(&self, cwd: &Path, harness: &str, pattern: &str, path: &Path) -> String {
+        self.decide_from(cwd, harness, pattern, path, None)
+            .minimum_action
+    }
+
+    fn decide_from(
+        &self,
+        cwd: &Path,
+        harness: &str,
+        pattern: &str,
+        path: &Path,
+        deadline: Option<std::time::Instant>,
+    ) -> guard_contracts::PreToolResultV1 {
         let env = GuardExecutionEnvironmentV1 {
             home: Some(self.home.to_string_lossy().into_owned()),
             path: UNIX_PATH.to_owned(),
@@ -96,7 +108,7 @@ impl Fixture {
                 "cwd": cwd.to_string_lossy(),
             }),
             Some(&controls),
-            None,
+            deadline,
             crate::pretool::PathContext {
                 home_dir: self.home.to_str(),
                 cwd: cwd.to_str(),
@@ -104,7 +116,6 @@ impl Fixture {
             },
             Some(&env),
         )
-        .minimum_action
     }
 }
 

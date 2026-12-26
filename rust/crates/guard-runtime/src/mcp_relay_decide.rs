@@ -84,7 +84,7 @@ pub(crate) struct McpRelayDecideRequestV1 {
     #[serde(default)]
     pub(crate) cwd: Option<String>,
     /// The proxy's `os.environ`, which only a package call's execution context
-    /// is built from (`_resident_environment`).
+    /// is built from (`_resident_environment`). A browser call sends its settings folders.
     #[serde(default)]
     pub(crate) environment: BTreeMap<String, String>,
     /// The supply-chain evaluation of this call's package request, which the

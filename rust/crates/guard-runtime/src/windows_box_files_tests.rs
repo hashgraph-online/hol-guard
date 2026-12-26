@@ -115,3 +115,26 @@ fn a_list_the_hook_did_not_let_in_keeps_the_narrow_reading() {
     assert!(wide(&bench, "mkdir made")["value"].is_null());
     bench.untouched();
 }
+
+/// Neither name of a file that has two is in the copy, so a step on one fails
+/// there, and the live file keeps both.
+#[test]
+fn a_file_with_a_second_name_is_missing_in_the_box() {
+    let bench = Bench::new(true);
+    let first = bench.workspace.path().join("notes.txt");
+    std::fs::hard_link(first, bench.workspace.path().join("second.txt")).unwrap();
+    let text = "rm second.txt && ls";
+    let ended = bench.run(text);
+    assert_eq!(ended.result.unwrap(), 1, "{}", ended.stderr);
+    assert!(
+        ended
+            .stderr
+            .contains("2 links or files with a second name are missing"),
+        "{}",
+        ended.stderr
+    );
+    assert_eq!(ended.stdout, "");
+    assert_eq!(bench.has("second.txt").as_deref(), Some("first"));
+    assert!(!bench.asks(text));
+    bench.untouched();
+}

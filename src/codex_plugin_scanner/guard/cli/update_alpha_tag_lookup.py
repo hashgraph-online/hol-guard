@@ -21,8 +21,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote
 
@@ -135,24 +135,33 @@ def alpha_tag_is_live(version: str, *, opener: Opener, read_bounded: BoundedRead
 
 
 class AlphaTagAnswers:
-    """Process-wide memory of GitHub's alpha tag answers and its rate-limit pause."""
+    """Process-wide memory of GitHub's release answers and its rate-limit pause.
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+    ``missing_ttl`` bounds how long a "not there" answer is believed, for things
+    that normally appear soon after they were first asked about.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, *, missing_ttl: float | None = None) -> None:
         self._clock = clock
+        self._missing_ttl = missing_ttl
         self._lock = threading.Lock()
         self._answers: dict[str, tuple[bool, float]] = {}
         self._paused_until = 0.0
-        self._in_flight: dict[str, threading.Lock] = {}
+        self._in_flight: dict[str, tuple[threading.Lock, int]] = {}
 
     def clear(self) -> None:
         with self._lock:
             self._answers.clear()
-            self._in_flight.clear()
+            # A lookup already holding or waiting for a gate must keep its identity.
             self._paused_until = 0.0
 
     def _remembered(self, version: str, now: float, max_age: float) -> bool | None:
         entry = self._answers.get(version)
-        if entry is None or now - entry[1] >= max_age:
+        if entry is None:
+            return None
+        if entry[0] is False and self._missing_ttl is not None:
+            max_age = min(max_age, self._missing_ttl)
+        if now - entry[1] >= max_age:
             return None
         return entry[0]
 
@@ -168,38 +177,66 @@ class AlphaTagAnswers:
                 return True, self._remembered(version, now, STALE_ANSWER_LIMIT_SECONDS)
             return False, None
 
-    def _gate(self, version: str) -> threading.Lock:
+    def _retain_gate(self, version: str) -> threading.Lock:
         with self._lock:
-            gate = self._in_flight.get(version)
-            if gate is None:
-                if len(self._in_flight) >= _MAX_REMEMBERED_VERSIONS:
-                    for idle in [name for name, lock in self._in_flight.items() if not lock.locked()]:
-                        del self._in_flight[idle]
-                gate = self._in_flight[version] = threading.Lock()
+            entry = self._in_flight.get(version)
+            gate, users = entry if entry is not None else (threading.Lock(), 0)
+            self._in_flight[version] = (gate, users + 1)
             return gate
 
-    def answer(self, version: str, lookup: Lookup) -> bool | None:
+    def _release_gate(self, version: str) -> None:
+        with self._lock:
+            gate, users = self._in_flight[version]
+            if users == 1:
+                del self._in_flight[version]
+            else:
+                self._in_flight[version] = (gate, users - 1)
+
+    @contextmanager
+    def _gate(self, version: str, deadline: float | None) -> Iterator[bool]:
+        # Reserve the gate before trying to acquire it. An unlocked gate may
+        # have a caller about to acquire it, so lock state alone is not enough.
+        gate = self._retain_gate(version)
+        acquired = False
+        try:
+            if deadline is None:
+                acquired = gate.acquire()
+            else:
+                remaining = deadline - time.monotonic()
+                acquired = remaining > 0 and gate.acquire(timeout=remaining)
+            yield acquired
+        finally:
+            if acquired:
+                gate.release()
+            self._release_gate(version)
+
+    def answer(self, version: str, lookup: Lookup, *, deadline: float | None = None) -> bool | None:
         settled, remembered = self._settled(version)
         if settled:
             return remembered
-        # One lookup per version at a time: callers that arrive while it is in
-        # flight wait for it and reuse its answer or rate-limit pause.
-        with self._gate(version):
+        # One lookup per version at a time. Fresh cached answers are free, but
+        # a caller that needs to wait must not spend another caller's budget.
+        with self._gate(version, deadline) as acquired:
+            if not acquired:
+                return None
             settled, remembered = self._settled(version)
             if settled:
                 return remembered
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
             result, pause = lookup(version)
             now = self._clock()
+            expired = deadline is not None and time.monotonic() >= deadline
             with self._lock:
                 if result is not None:
                     self._answers.pop(version, None)
                     self._answers[version] = (result, now)
                     while len(self._answers) > _MAX_REMEMBERED_VERSIONS:
                         self._answers.pop(next(iter(self._answers)))
-                    return result
+                    return None if expired else result
                 if pause is not None:
                     self._paused_until = max(self._paused_until, now + pause)
-                return self._remembered(version, now, STALE_ANSWER_LIMIT_SECONDS)
+                return None if expired else self._remembered(version, now, STALE_ANSWER_LIMIT_SECONDS)
 
 
 _ANSWERS = AlphaTagAnswers()

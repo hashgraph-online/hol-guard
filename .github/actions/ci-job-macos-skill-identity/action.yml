@@ -53,6 +53,10 @@ runs:
         enable-cache: true
         cache-dependency-glob: ${{ env.CI_UV_CACHE_DEPENDENCY_GLOB }}
         save-cache: false
+    - name: Wait out a failed uv download
+      if: steps.setup-uv-primary.outcome == 'failure'
+      shell: bash
+      run: sleep $((20 + RANDOM % 20))
     - name: Retry uv setup after transient download failure
       if: steps.setup-uv-primary.outcome == 'failure'
       uses: astral-sh/setup-uv@fac544c07dec837d0ccb6301d7b5580bf5edae39
@@ -119,5 +123,5 @@ runs:
         test "$rows" -gt 1000
         test -s gate-shard.txt
         echo "shard $SHARD_INDEX runs $(wc -l < gate-shard.txt) of $(wc -l < gate-nodes.txt) gate cases"
-        uv run --no-sync pytest -q --tb=short --durations=10 -n 3 --dist load --max-worker-restart 0 "@gate-shard.txt"
+        uv run --no-sync pytest -q --tb=short --durations=10 -n 2 --dist load --max-worker-restart 0 "@gate-shard.txt"
       shell: bash

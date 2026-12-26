@@ -12,6 +12,8 @@ Browser rows add two optional fields, each a closed list (PRD 8.2):
   makes the same call once first and leaves its review unanswered; ``site-grant`` navigates to
   another page of the row's origin first (the page the row starts on, for a row that does not
   navigate) and answers that review with a one-hour ``site`` grant, as the approval card would;
+  ``page-site-grant`` always grants the site of the page the row starts on, so the row's own
+  navigation can leave the granted site;
   ``saved-verb-site`` seeds the same navigation and answers it with "Always allow navigate on this
   site" (``site-verb``); ``site-blocked`` seeds it and answers "Block on this site" (``deny-site``);
   ``saved-exact`` makes the same call once first and answers its review with Always allow for that
@@ -60,7 +62,12 @@ from tests.benign_fp_gate_provider import PROVIDER_CAUTION
 BROWSER_SERVERS = (REFERENCE_DRIVER, *PROFILED_DRIVERS, UNPROFILED_DRIVER, RELAY_DRIVER)
 
 # PRD 8.2 state presets, shared with the Gauntlet's ``browser_fixture`` field.
-BROWSER_STATES = frozenset({*BROWSER_FIXTURES, *TEAM_STATES})
+# A site grant on the page the row starts on, for a row that then navigates to another site.
+PAGE_SITE_GRANT = "page-site-grant"
+# BPN-T041a: an earlier task for the tool's own agent, in the same relay session and on the same
+# site, was answered with "This session on this site" (`benign_fp_gate_delegate`).
+DELEGATED_GRANT = "delegated-session-grant"
+BROWSER_STATES = frozenset({*BROWSER_FIXTURES, *TEAM_STATES, PAGE_SITE_GRANT, DELEGATED_GRANT})
 # R-QUIET-1: the gate makes the same call once before the measured call and leaves it unanswered.
 PENDING_SAME_CALL = "pending-same-call"
 # BP-T065: an earlier call on the same site was approved with a site grant.
@@ -75,6 +82,8 @@ SITE_BLOCKED = "site-blocked"
 # with (action, grant target, duration), as the approval card's choice would.
 SITE_ANSWERS = {
     SITE_GRANT: ("allow", "site", "1h"),
+    PAGE_SITE_GRANT: ("allow", "site", "1h"),
+    DELEGATED_GRANT: ("allow", "site", "1h"),
     SAVED_VERB_SITE: ("allow", "site-verb", "always"),
     SITE_BLOCKED: ("block", "deny-site", "always"),
 }
@@ -180,7 +189,7 @@ def _start_url(case: Any) -> str:
 
 def _site_grant_seed(case: Any) -> Any:
     """The navigation that seeds a ``site-grant`` row: another page of the row's origin."""
-    row_url = _row_url(case)
+    row_url = "" if case.state == PAGE_SITE_GRANT else _row_url(case)
     url = urlsplit(row_url or _start_url(case))
     navigates = bool(row_url)
     if not url.scheme or not url.netloc or (navigates and url.path == SITE_GRANT_SEED_PATH):
@@ -261,9 +270,14 @@ def save_exact(store: Any, before: dict[str, int]) -> None:
 
 def grant_site(store: Any, before: dict[str, int], state: str = SITE_GRANT) -> None:
     """Answer the one review the seed call queued with the site choice ``state`` names."""
+    grant_choice(store, before, state, SITE_ANSWERS[state])
+
+
+def grant_choice(store: Any, before: dict[str, int], state: str, choice: tuple[str, str, str]) -> None:
+    """Answer the one review queued since ``before`` with ``choice``: action, grant target, duration."""
     from codex_plugin_scanner.guard.approvals import apply_approval_resolution
 
-    action, target, duration = SITE_ANSWERS[state]
+    action, target, duration = choice
     pending = [_seeded_review(store, before, state)]
     try:
         apply_approval_resolution(

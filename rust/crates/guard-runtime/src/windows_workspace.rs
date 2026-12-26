@@ -13,7 +13,7 @@ use crate::windows_node_build::{
 };
 use crate::windows_readonly::{canonical, first_on_path, workspace_and_cwd, BACKEND};
 use guard_command::pretool::windows_workspace::{
-    is_scratch_target, split_boxed, split_with_hosts, Action, Link, Program, Run, Stderr,
+    admitted, is_scratch_target, Action, Link, Program, Run, Stderr,
 };
 use guard_command::restricted_command::RestrictedPytestError;
 use serde_json::{json, Value};
@@ -275,12 +275,10 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
     let workspace = text(input, "workspace").ok_or_else(invalid)?;
     // Only a list the hook let into the workspace sandbox has the wider
     // reading; `windows_box::required` keeps it from running anywhere else.
-    let read = if input["boxed"] == true {
-        split_boxed
-    } else {
-        split_with_hosts
-    };
-    let chain = read(command, Path::new(workspace), text(input, "home")).ok_or_else(invalid)?;
+    let (home, boxed) = (text(input, "home"), input["boxed"] == true);
+    let chain = admitted(command, Path::new(workspace), home, boxed)
+        .ok_or_else(invalid)?
+        .chain;
     let search_path = text(input, "search_path").unwrap_or_default();
     // Only a list with a Node or shim step needs Node on the path; a Bun or
     // Python list runs on a machine without it.
@@ -404,9 +402,9 @@ pub(crate) fn plan(input: &Value) -> Result<Value, RestrictedPytestError> {
 
 /// Resident `prepare_workspace_contained` on Windows.
 pub(crate) fn prepare(input: &Value) -> Value {
-    let planned = plan(input).map(|mut plan| {
+    let planned = plan(input).and_then(|mut plan| {
         crate::windows_box::mark(input, &mut plan);
-        plan
+        crate::windows_box::without_guard_files(input, plan)
     });
     match crate::windows_box::required(input, planned) {
         Ok(plan) => json!({ "value": plan }),

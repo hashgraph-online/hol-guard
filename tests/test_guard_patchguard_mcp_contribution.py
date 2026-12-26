@@ -12,13 +12,19 @@ from codex_plugin_scanner.guard.runtime.mcp_protection import build_mcp_server_i
 from codex_plugin_scanner.guard.runtime.mcp_server_contribution import validate_mcp_contribution
 from tests.legacy_mcp_driver.legacy_tool_calls import build_tool_call_artifact
 
-from .local_cli_native_fixture import native_local_cli_grant_resident  # noqa: F401
+from . import mcp_policy_catalog_fixture
 from .mcp_extension_driver import apply_contributed_mcp_decision
 from .test_guard_mcp_server_grants import _AuthorityStore, _layer
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_ID = "command.mcp-patchguard"
 MANIFEST = ROOT / "contributions/mcp-servers/mcp.patchguard.json"
+
+
+@pytest.fixture(autouse=True)
+def admit_patchguard_policy(mcp_policy_delivery, monkeypatch):
+    monkeypatch.setattr(mcp_policy_catalog_fixture, "_DELIVERY", [mcp_policy_delivery])
+    monkeypatch.setattr(mcp_policy_catalog_fixture, "_CATALOG_HOMES", {})
 
 
 def artifact(tool: str = "scan_repository", package: str = "patchguard@0.2.4"):

@@ -5,6 +5,8 @@ use guard_contracts::{
 };
 use serde_json::{json, Value};
 
+use crate::test_paths::absolute;
+
 use super::{evaluate_inventory_scan_findings_request, evaluate_request, refusal};
 
 fn request(runs: Vec<Value>, items: Vec<Value>) -> Value {
@@ -12,7 +14,7 @@ fn request(runs: Vec<Value>, items: Vec<Value>) -> Value {
         "schema": INVENTORY_SCAN_FINDINGS_REQUEST_SCHEMA,
         "request_id": "inventory-scan-findings-test",
         "harness": "claude",
-        "home_dir": "/home/operator",
+        "home_dir": absolute("/home/operator"),
         "workspace_dir": "/workspace",
         "cwd": "/workspace",
         "include_symlinks": true,
@@ -55,7 +57,7 @@ fn raw_finding(severity: &str) -> Value {
         "rule_id": "MCP-001",
         "title": "Tool poisoning",
         "description": "A tool description rewrites the agent's instructions.",
-        "file_path": "/home/operator/.claude/mcp.json",
+        "file_path": absolute("/home/operator/.claude/mcp.json"),
         "line_number": 12,
         "severity": severity,
     })
@@ -117,7 +119,7 @@ fn a_finding_path_is_redacted_before_it_leaves() {
         .as_str()
         .expect("filePath");
     assert!(path.starts_with("{home}/"), "{path}");
-    assert!(!path.contains("/home/operator"), "{path}");
+    assert!(!path.contains("operator"), "{path}");
 }
 
 #[test]
@@ -318,7 +320,7 @@ fn wordy_run(count: usize) -> Value {
                 "rule_id": format!("MCP-{index:05}"),
                 "title": title,
                 "description": description,
-                "file_path": "/home/operator/.claude/mcp.json",
+                "file_path": absolute("/home/operator/.claude/mcp.json"),
                 "line_number": index,
                 "severity": "high",
             })

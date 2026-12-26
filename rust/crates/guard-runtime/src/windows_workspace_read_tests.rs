@@ -427,6 +427,12 @@ fn find_empty_on_a_folder_it_cannot_list_fails_instead_of_reading_as_full() {
         }
     }
     let _restore = Restore(icacls);
+    if fs::read_dir(base.join("locked")).is_ok() {
+        // A shell that turned the backup privilege on passes it to this process,
+        // and the deny entry then stops nothing.
+        eprintln!("skipped: this process reads past a deny entry");
+        return;
+    }
     let (out, err, status) = printed(&run(
         base,
         base,

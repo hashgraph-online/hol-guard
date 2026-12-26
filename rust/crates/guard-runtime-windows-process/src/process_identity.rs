@@ -236,8 +236,12 @@ mod tests {
             ])
         );
         assert_eq!(
-            command_line_to_argv(r#""C:\Users\深紫色\Guard Home\nested\\""#),
-            Some(vec![r"C:\Users\深紫色\Guard Home\nested\".to_owned()])
+            // The program's own name takes no escapes, so the folder comes after.
+            command_line_to_argv(r#"guard.exe "C:\Users\深紫色\Guard Home\nested\\""#),
+            Some(vec![
+                "guard.exe".to_owned(),
+                r"C:\Users\深紫色\Guard Home\nested\".to_owned(),
+            ])
         );
         assert_eq!(command_line_to_argv(""), None);
         assert_eq!(command_line_to_argv("guard.exe\0--status"), None);

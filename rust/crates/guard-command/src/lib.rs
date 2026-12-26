@@ -32,6 +32,7 @@ pub mod box_layer_paths;
 pub mod browser_action_project;
 pub(crate) mod browser_action_target;
 pub mod browser_address;
+pub mod browser_batch;
 pub mod browser_call_facts;
 pub mod browser_card;
 pub mod browser_card_provider;
@@ -50,6 +51,7 @@ pub mod browser_first_party_drivers;
 pub mod browser_frame_scope;
 pub mod browser_guard_origin;
 pub mod browser_hook_mcp;
+pub mod browser_hook_route;
 pub(crate) mod browser_launch_args;
 pub mod browser_local_reach;
 pub mod browser_lookalike;
@@ -551,6 +553,8 @@ pub mod shell_secret_reads;
 mod shell_structure;
 mod shell_template_reads;
 pub mod source_cli;
+#[cfg(test)]
+mod test_shell_paths;
 pub mod tool_action_identity;
 #[cfg(test)]
 mod tool_action_identity_tests;

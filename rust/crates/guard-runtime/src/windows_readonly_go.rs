@@ -150,6 +150,7 @@ pub(super) fn launch(
     let words: Vec<&str> = rest.iter().map(String::as_str).collect();
     go_step::arguments_admitted(&words).ok_or_else(invalid)?;
     go_step::workspace_admitted(&cwd, &workspace).ok_or_else(invalid)?;
+    super::cargo::builds_start()?;
     let tools = tools_of(&root).ok_or_else(invalid)?;
     if go.strip_prefix(&root).ok() != Some(Path::new(PROGRAM)) {
         return Err(invalid());
@@ -171,12 +172,14 @@ pub(super) fn launch(
         environment_interpreter: None,
         workspace_writes: true,
         python_path: None,
+        settings: Vec::new(),
         cargo: None,
         go: Some(GoLaunch {
             root,
             tools,
             environment: environment(),
         }),
+        python: None,
     })
 }
 

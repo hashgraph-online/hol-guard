@@ -47,8 +47,8 @@ pub type Withhold<'a> = &'a dyn Fn(&std::path::Path) -> bool;
 pub enum Hold {
     /// More entries, bytes or time than one run may use.
     OverBudget(Limit),
-    /// The roots cannot be copied: one is a link, or holds a file with a
-    /// second name or a link that is not withheld.
+    /// The roots cannot be copied: one is a link, or holds a name Windows
+    /// spells in a second way or something that is no file or folder.
     NotLayerable,
     /// The layer holds a link, a file with a second name, or a name Windows
     /// reads as another file.

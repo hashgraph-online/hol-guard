@@ -12,34 +12,35 @@ import importlib.util
 import json
 import os
 import secrets
-import tempfile
+import sys
 import time
 from pathlib import Path
 
-import codex_plugin_scanner
-from ci.guard_daemon_harness import GuardDaemonServer
-from codex_plugin_scanner.guard.approval_gate import update_settings
-from codex_plugin_scanner.guard.config import update_guard_settings
-from codex_plugin_scanner.guard.native_command_control_authority import AUTHORITY_FILE_NAME
-from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native
-from codex_plugin_scanner.guard.native_policy_snapshot_constants import (
+# The root goes last so that the installed wheel stays the package under test.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.append(str(_REPO_ROOT))
+
+import codex_plugin_scanner  # noqa: E402
+from ci.guard_daemon_harness import GuardDaemonServer  # noqa: E402
+from codex_plugin_scanner.guard.approval_gate import update_settings  # noqa: E402
+from codex_plugin_scanner.guard.config import update_guard_settings  # noqa: E402
+from codex_plugin_scanner.guard.native_command_control_authority import AUTHORITY_FILE_NAME  # noqa: E402
+from codex_plugin_scanner.guard.native_hook_edge import review_raw_hook_native  # noqa: E402
+from codex_plugin_scanner.guard.native_policy_snapshot_constants import (  # noqa: E402
     _PUBLISH_STARTUP_TIMEOUT_SECONDS,
     _PUBLISH_TIMEOUT_SECONDS,
 )
-from codex_plugin_scanner.guard.native_resident_client import (
-    NATIVE_RESIDENT_CLEANUP_RETRY_INTERVAL_SECONDS as _NATIVE_CLEANUP_RETRY_INTERVAL,
-)
-from codex_plugin_scanner.guard.native_resident_client import (
-    NATIVE_RESIDENT_CLEANUP_TIMEOUT_SECONDS as _DAEMON_CLEANUP_TIMEOUT,
-)
-from codex_plugin_scanner.guard.native_resident_client import (
+from codex_plugin_scanner.guard.native_resident_client import (  # noqa: E402
+    NATIVE_RESIDENT_CLEANUP_RETRY_INTERVAL_SECONDS,
+    NATIVE_RESIDENT_CLEANUP_TIMEOUT_SECONDS,
     close_native_residents,
     native_resident_client_failure_code,
 )
-from codex_plugin_scanner.guard.native_runtime import native_runtime_status
-from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY
-from codex_plugin_scanner.guard.runtime.extension_control_authority import AuthorityHealth, layers_to_json
-from codex_plugin_scanner.guard.runtime.extension_control_contract import (
+from codex_plugin_scanner.guard.native_runtime import native_runtime_status  # noqa: E402
+from codex_plugin_scanner.guard.runtime.command_extensions import BUILT_IN_COMMAND_EXTENSION_REGISTRY  # noqa: E402
+from codex_plugin_scanner.guard.runtime.extension_control_authority import AuthorityHealth, layers_to_json  # noqa: E402
+from codex_plugin_scanner.guard.runtime.extension_control_contract import (  # noqa: E402
     CONTROL_SCHEMA_VERSION,
     ControlLayerKind,
     ControlState,
@@ -48,8 +49,9 @@ from codex_plugin_scanner.guard.runtime.extension_control_contract import (
     ExtensionControl,
     ExtensionControlLayer,
 )
-from codex_plugin_scanner.guard.store import GuardStore
-from codex_plugin_scanner.guard.store_base import EncryptedFileSecretStore
+from codex_plugin_scanner.guard.store import GuardStore  # noqa: E402
+from codex_plugin_scanner.guard.store_base import EncryptedFileSecretStore  # noqa: E402
+from scripts.native_probe_home_cleanup import released_folder  # noqa: E402
 
 
 def require(condition: bool, code: str) -> None:
@@ -58,7 +60,7 @@ def require(condition: bool, code: str) -> None:
 
 
 def close_native_residents_with_retry(home: Path) -> bool:
-    deadline = time.monotonic() + _DAEMON_CLEANUP_TIMEOUT
+    deadline = time.monotonic() + NATIVE_RESIDENT_CLEANUP_TIMEOUT_SECONDS
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -71,7 +73,7 @@ def close_native_residents_with_retry(home: Path) -> bool:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return False
-        time.sleep(min(_NATIVE_CLEANUP_RETRY_INTERVAL, remaining))
+        time.sleep(min(NATIVE_RESIDENT_CLEANUP_RETRY_INTERVAL_SECONDS, remaining))
 
 
 def _sibling(name: str, code: str):
@@ -166,10 +168,9 @@ def ready(
     case_label: str | None = None,
 ) -> dict[str, object]:
     worker = daemon._server.hook_worker
-    # This functional fixture awaits a production publication, including a
-    # cold Windows restart. Keep one bound for publication and admission, and
-    # do not expire before the publisher's own platform timeout. Installed
-    # readiness latency is enforced separately by native_slo_contract.
+    # Keep one bound for publication (cold Windows restarts included) and
+    # admission, never shorter than the publisher's own platform timeout.
+    # native_slo_contract enforces installed readiness latency separately.
     require(_PUBLISH_STARTUP_TIMEOUT_SECONDS >= _PUBLISH_TIMEOUT_SECONDS, "publication_timeout_contract")
     deadline = time.monotonic() + _PUBLISH_STARTUP_TIMEOUT_SECONDS
     publisher = worker.policy_snapshot_publisher
@@ -483,7 +484,7 @@ def main() -> int:
         "native_feature_missing",
     )
     authoring = prove_installed_data_only_authoring(package)
-    with tempfile.TemporaryDirectory(prefix="hge-", dir=Path.home() if os.name == "nt" else "/tmp") as temporary:
+    with released_folder(prefix="hge-", parent=Path.home() if os.name == "nt" else "/tmp") as temporary:
         report = exercise(Path(temporary).resolve())
     report["data_only_authoring"] = authoring
     report["data_only_authoring_receipts_authenticated"] = False

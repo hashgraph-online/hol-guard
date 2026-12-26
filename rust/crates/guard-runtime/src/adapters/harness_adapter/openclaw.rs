@@ -11,8 +11,8 @@ use super::files::{self, path_value, shim_notes, text, Change, Doc};
 use super::{common, detection, path_answer, path_text, which, Ctx, Failure, Spec, Step};
 use crate::pyjson::PyVal;
 
-const HOOK_INTERNAL_TIMEOUT_SECONDS: u64 = 3;
-const HOOK_HOST_TIMEOUT_SECONDS: i64 = 5;
+pub(super) const HOOK_INTERNAL_TIMEOUT_SECONDS: u64 = 3;
+pub(super) const HOOK_HOST_TIMEOUT_SECONDS: i64 = 5;
 const INSTALLED_NOTE: &str =
     "Guard generated an OpenClaw overlay bundle for gateway posture and pre-tool protection.";
 const REMOVED_NOTE: &str =

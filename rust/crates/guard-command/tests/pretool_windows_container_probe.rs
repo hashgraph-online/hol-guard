@@ -5,11 +5,8 @@
 //! user gets a review to answer instead of a refused run. The host's answer is
 //! injected here, so both hold on any account.
 
-#[path = "windows_chains/mod.rs"]
-mod windows_chains;
-
+use crate::windows_chains::*;
 use guard_command::pretool::windows_container::answering;
-use windows_chains::*;
 
 const SINKS: [&str; 5] = ["claude-code", "codex", "omp", "oh-my-pi", "pi"];
 /// A harness with no Windows sandbox route: what Guard decides without one.

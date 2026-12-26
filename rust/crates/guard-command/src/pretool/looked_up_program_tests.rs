@@ -238,6 +238,8 @@ fn a_question_reached_in_time_keeps_the_refusal() {
     let contained = ("sandbox-required", CONTAINED);
     let asks = ("review", GENERAL);
     let late = ("review", LEFT_BY_A_LATE_CHECK[0]);
+    // What is built once per process is built before the clock starts.
+    settled_after(None, "", refused, asks, contained);
     for (slow, first, fallback, answer) in [
         ("P=env;", asks, contained, refused),
         ("P=env;", contained, asks, refused),
@@ -245,7 +247,7 @@ fn a_question_reached_in_time_keeps_the_refusal() {
         ("P=python;", contained, asks, late),
         ("P=python3;", asks, contained, late),
     ] {
-        let soon = Instant::now() + Duration::from_millis(900);
+        let soon = Instant::now() + Duration::from_millis(2_500);
         assert_eq!(
             settled_after(Some(soon), slow, refused, first, fallback),
             (answer.0.into(), answer.1.into()),

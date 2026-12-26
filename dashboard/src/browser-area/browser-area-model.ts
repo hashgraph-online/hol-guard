@@ -65,6 +65,7 @@ const TARGET_LABELS: Record<string, string> = {
   "own-browser-session": "Your own browser, this agent session only",
   "own-browser": "Your own browser, until you remove it",
   "session-site-read": "Opening and reading one site, this browser session only",
+  "session-site-delegate": "Handing work on one site to the tool's own agent, this browser session only",
   "site-verb": "One action on one site",
   "deny-site": "Blocked on one site",
   "deny-site-group": "Blocked on a site and its related sites",

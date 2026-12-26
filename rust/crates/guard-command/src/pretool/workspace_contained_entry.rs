@@ -45,8 +45,8 @@
 //! the command is always applied before it runs.
 
 use super::{
-    extensions_contain, find_delete, mark_contained, removal, workspace_admissible,
-    EXTENSION_REVIEW,
+    extensions_contain_when, find_delete, keeps_work, mark_contained, removal,
+    workspace_admissible, EXTENSION_REVIEW,
 };
 use crate::native_command_controls::CompiledNativeCommandControls;
 use crate::pretool::PathContext;
@@ -79,6 +79,8 @@ pub(in crate::pretool) struct Call<'a> {
     pub payload: &'a Value,
     pub command_text: Option<&'a str>,
     pub deadline: Option<Instant>,
+    /// The reason and the action the command had before the Git floor.
+    pub before_git_floor: (&'a str, &'a str),
 }
 
 /// Send a generic review into the sandbox when contained entry is on for
@@ -87,11 +89,7 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
     // The first hook in a folder starts early the search its launch will run.
     #[cfg(unix)]
     launch_folder::prime_session(call);
-    if result.minimum_action != "review"
-        || !matches!(
-            result.reason_code.as_str(),
-            GENERIC_REVIEW | EXTENSION_REVIEW | TIMED_OUT_REVIEW
-        )
+    if !mutation::generic_review(result, call.model, call.before_git_floor)
         || result.action.action_type != PreToolActionTypeV1::Command
         || result.action.sensitive_target
         || !serves(
@@ -148,15 +146,18 @@ pub(in crate::pretool) fn admit(result: &mut PreToolResultV1, call: &Call<'_>) {
         &workspace,
         call.context.home_dir.map(Path::new),
     );
-    // Another agent session's scratch folder is never this session's box.
-    if issued.context.cwd != Some(cwd) && crate::contained_box_view::another_sessions(&workspace) {
+    // Some of what may run in the session's own project may not run elsewhere.
+    if launch_folder::keeps_review(issued, call, model, &workspace) {
         return;
     }
     // A check that finished must find only risks the sandbox bounds. One that
     // ran out of time found nothing either way; the sink's second check
     // settles it before launch.
     let unfinished = unfinished(result);
-    if (!unfinished && !extensions_contain(result, controls, whole, false))
+    if (!unfinished && !extensions_contain_when(result, controls, whole, false, |seen, model| {
+            // The harm screen below holds a write over an existing file.
+            keeps_work::keeps_work(seen, model) || keeps_work::only_prints_to_a_file(seen, model)
+        }))
         || (unfinished && visibly_mutates(model))
         || text_keeps_review(
             model,
@@ -464,7 +465,9 @@ mod redirect;
 #[path = "workspace_contained_entry_remote.rs"]
 mod remote;
 pub(in crate::pretool) use harm::written_over;
-pub(in crate::pretool) use launch_folder::{judge_as_written, judge_written_as};
+pub(in crate::pretool) use launch_folder::{
+    judge_as_written, judge_written_as, judged_beside_a_write,
+};
 pub(in crate::pretool) use protected::searches_a_linked_secret;
 pub(in crate::pretool) use reach_screens::piped_and_redirected_names_keep_review;
 use remote::{acts_on_a_remote_service, hint_program};

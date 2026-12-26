@@ -13,7 +13,7 @@
 //! the command with an error and leaves the live files as they were.
 use crate::windows_readonly::box_run::{self, Withholding};
 use crate::windows_readonly::canonical;
-use guard_command::pretool::windows_workspace::{one_copy_runs, split_boxed, FileStep};
+use guard_command::pretool::windows_workspace::{admitted, one_copy_runs, FileStep};
 use guard_command::pretool::{fits_command_line, reads_past_the_copy};
 use guard_command::restricted_command::RestrictedPytestError;
 use guard_command::{contained_box_refusal, contained_entry};
@@ -87,7 +87,8 @@ fn entry(input: &Value, plan: &Value) -> Option<Value> {
     if !fits_command_line(text) || !eligible(plan, Path::new(guard_home)) {
         return None;
     }
-    if !split_boxed(text, Path::new(workspace), Some(home)).is_some_and(|c| one_copy_runs(&c)) {
+    let list = admitted(text, Path::new(workspace), Some(home), true)?;
+    if !one_copy_runs(&list.chain) {
         return None;
     }
     let count = runs(plan["steps"].as_array()?).count() as u64;
@@ -109,6 +110,30 @@ fn entry(input: &Value, plan: &Value) -> Option<Value> {
         ],
         "timeout_seconds": bound,
     }))
+}
+
+/// Every copy of a project, for one step or for the whole list, would hold
+/// Guard's own files when they sit inside it, and its changes are copied back
+/// over them. Such a project has no sandbox here.
+pub(crate) fn without_guard_files(
+    input: &Value,
+    plan: Value,
+) -> Result<Value, RestrictedPytestError> {
+    let inside = match (plan["root"].as_str(), input["guard_home"].as_str()) {
+        (Some(root), Some(guard_home)) => {
+            contained_entry::guard_home_within(Path::new(root), Path::new(guard_home)).is_some()
+        }
+        _ => false,
+    };
+    if !inside {
+        return Ok(plan);
+    }
+    let refusal =
+        unavailable("Guard's own files are inside this project, so it cannot be sandboxed.");
+    Err(RestrictedPytestError {
+        reason_code: refusal.reason,
+        message: refusal.message,
+    })
 }
 
 /// A list the hook let in unproven (`boxed`) runs in the box or not at all.
@@ -140,14 +165,14 @@ fn note(input: &Value, folder: bool) -> bool {
         return false;
     };
     // The folder the hook reads for the same text.
-    let Some(chain) = split_boxed(text, Path::new(workspace), field("home")) else {
+    let Some(list) = admitted(text, Path::new(workspace), field("home"), true) else {
         return false;
     };
     let guard_home = Path::new(guard_home);
     if folder {
-        contained_box_refusal::record(guard_home, &chain.root)
+        contained_box_refusal::record(guard_home, &list.chain.root)
     } else {
-        contained_box_refusal::record_command(guard_home, &chain.root, text)
+        contained_box_refusal::record_command(guard_home, &list.chain.root, &list.text)
     }
 }
 
@@ -272,9 +297,7 @@ fn launch(run: &Value, timeout: u64) -> Option<Vec<String>> {
         "--timeout-seconds".to_owned(),
         timeout.to_string(),
     ];
-    if let Some(path) = field("python_path") {
-        arguments.extend(["--python-path".to_owned(), path]);
-    }
+    arguments.extend(crate::windows_readonly::python_settings::options(run)?);
     arguments.push("--".to_owned());
     for word in run["command"].as_array()? {
         arguments.push(word.as_str()?.to_owned());
@@ -424,6 +447,13 @@ fn execute(
             "Guard could not make a private copy of the workspace ({hold})."
         ))
     })?;
+    if layer.left_out() > 0 {
+        let note = format!(
+            "hol-guard: {} links or files with a second name are missing in the sandbox\n",
+            layer.left_out()
+        );
+        sinks.err(note.as_bytes());
+    }
     let mut steps = steps::Steps {
         root: &root,
         layer: &layer,

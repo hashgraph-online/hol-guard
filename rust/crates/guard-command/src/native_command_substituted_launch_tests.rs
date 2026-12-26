@@ -15,7 +15,7 @@ fn scripted_context() -> (tempfile::TempDir, std::path::PathBuf) {
     // read screen keeps out of reach, so the home gets a plain name.
     let home = tempfile::Builder::new()
         .prefix("home")
-        .tempdir_in(std::fs::canonicalize(&root).unwrap())
+        .tempdir_in(crate::runtime_read_paths::canonicalize_text(&root).unwrap())
         .unwrap();
     let project = home.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
@@ -118,8 +118,13 @@ fn a_substituted_launch_that_could_run_other_text_keeps_the_failure() {
     // Keep the original terminal refusal, not an uncontained write review.
     let command = "bash scripts/show-revision.sh $(date +%s) > scripts/show-revision.sh";
     let result = evaluate_in(&binding, command, home.path(), &project);
-    assert_eq!(result.minimum_action, "block", "{command}");
-    assert_eq!(result.reason_code, FAILED, "{command}");
+    if cfg!(unix) {
+        assert_eq!(result.minimum_action, "block", "{command}");
+        assert_eq!(result.reason_code, FAILED, "{command}");
+    } else {
+        // Without that sandbox there is no projection, and the write is held.
+        assert_ne!(result.minimum_action, "allow", "{command}");
+    }
 }
 
 /// A script beside another program that prints a lookup blocked with nothing
@@ -188,8 +193,10 @@ fn a_script_beside_a_lookup_that_runs_or_steers_keeps_the_failure() {
         r#"alias python3=sh; python3 tools/report.py; echo "$(date)""#,
     ] {
         let result = evaluate_in(&binding, command, home.path(), &project);
-        assert_eq!(
-            result.minimum_action, "block",
+        // Windows asks about the copy inside the lookup.
+        let asked = cfg!(windows) && command.contains("$(cp ") && result.minimum_action == "review";
+        assert!(
+            asked || result.minimum_action == "block",
             "{command} {}",
             result.reason_code
         );

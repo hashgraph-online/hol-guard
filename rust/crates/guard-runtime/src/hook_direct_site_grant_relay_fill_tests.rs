@@ -20,6 +20,18 @@ fn a_call_that_types_a_saved_secret_is_left_to_the_relay_with_no_grant() {
     let relayed = fill.selectors();
     assert!(relayed.relay && relayed.grant.is_empty(), "{relayed:?}");
     let bound = binding();
+    // Shipped settings raise the review to a reapproval under its own code (BPN-T077), and that one
+    // is handed over too. Any other reapproval stays with the hook.
+    let mut raised = review();
+    raised.insert("minimum_action".to_owned(), json!("require-reapproval"));
+    for (code, left) in [
+        ("native_browser_reapproval_required", true),
+        ("native_policy_reapproval_required", false),
+    ] {
+        raised.insert("reason_code".to_owned(), json!(code));
+        let relay = selectors(&fill.context(&bound), &raised).relay;
+        assert_eq!(relay, left, "{code}");
+    }
     let answered = answer(&fill.context(&bound), &connection, &review(), &relayed)
         .unwrap()
         .expect("the relay decides the fill");

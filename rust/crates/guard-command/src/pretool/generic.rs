@@ -544,7 +544,14 @@ fn evaluate_as_written(
                 omp_bash_session_run_review(harness, event)
             });
     }
-    named_evaluation_failure(result, payload)
+    let mut result = named_evaluation_failure(result, payload);
+    // The reading that would have settled an unmatched text can be the one
+    // that ran out of time.
+    crate::native_command_controls::explain_expired_block(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+    );
+    result
 }
 
 /// The verdict for a call run in the directory `context` names.
@@ -615,6 +622,13 @@ fn judged_in_directory(
         super::venv_links::review_result(&mut result, command.as_deref(), context);
         super::git_data_folder::review_result(&mut result, command.as_deref(), context);
     }
+    // The review of the text as written can stand because a later reading of
+    // it ran out of time, which that review's own check could not know.
+    crate::native_command_controls::explain_expired_proof(
+        &mut result,
+        super::git_probe::probe_budget_spent(deadline),
+        super::search_scope_late::take_search_ran_late(),
+    );
     result
 }
 
@@ -1755,8 +1769,9 @@ fn evaluate_envelope(
                     | "native_node_test_readonly_containment_required"
             )
         ) && matches!(harness, "claude-code" | "codex" | "omp" | "oh-my-pi" | "pi")
-            // The AppContainer runs only a Program Files Python; a virtual
-            // environment of a per-user one keeps its review.
+            // The AppContainer runs a Program Files Python, or a copy of a
+            // complete per-user one; a virtual environment of any other base
+            // keeps its review.
             && !(contained_test_reason == Some("native_pytest_readonly_containment_required")
                 && command_model.is_some_and(|model| {
                     super::windows_pytest_base::base_outside_program_files(
@@ -1866,6 +1881,16 @@ fn evaluate_envelope(
             !super::script_content::inline_uses_network(
                 model,
                 signals.command.as_deref(),
+                super::PathContext {
+                    home_dir,
+                    cwd,
+                    ..context
+                },
+            )
+        })
+        && !signals.command.as_deref().is_some_and(|command| {
+            heredoc_inline_route::timed_program_needs_withheld(
+                command,
                 super::PathContext {
                     home_dir,
                     cwd,
@@ -2090,12 +2115,14 @@ fn evaluate_envelope(
                 payload,
                 command_text: signals.command.as_deref(),
                 deadline,
+                before_git_floor: (&pre_floor.0, &pre_floor.1),
             },
         );
     }
     crate::native_command_controls::explain_expired_proof(
         &mut result,
         super::git_probe::probe_budget_spent(deadline),
+        super::search_scope_late::search_ran_late(),
     );
     result
 }

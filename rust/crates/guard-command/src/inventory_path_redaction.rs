@@ -396,12 +396,26 @@ static COMMAND_URL_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
     .expect("command url pattern")
 });
 
-/// `(^|\s)(/[^\s]+)` — an absolute POSIX path argument.
+/// `(^|\s)(/[^\s]+)` — an absolute path argument; on Windows one may also
+/// start with a drive.
 static COMMAND_PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
+    let root = if cfg!(windows) {
+        r"(?:[A-Za-z]:)?[/\\]"
+    } else {
+        "/"
+    };
     Regex::new(&format!(
-        r"(^|[{PYTHON_SPACE_CLASS}])(/[^{PYTHON_SPACE_CLASS}]+)",
+        r"(^|[{PYTHON_SPACE_CLASS}])({root}[^{PYTHON_SPACE_CLASS}]+)",
     ))
     .expect("command path pattern")
+});
+
+/// A drive or share path in quotes, which Windows needs around one that holds
+/// a space. It ends at its closing quote, or with the text.
+#[cfg(windows)]
+static COMMAND_QUOTED_PATH_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(")((?:[A-Za-z]:[/\\]|\\\\)[^"]*)|(')((?:[A-Za-z]:[/\\]|\\\\)[^']*)"#)
+        .expect("command quoted path pattern")
 });
 
 /// `(?i)(authorization:\s*bearer\s+)\S+`.
@@ -436,6 +450,16 @@ pub fn redact_command_value(
     cwd: &Path,
 ) -> String {
     let redacted = substitute_urls(value);
+    #[cfg(windows)]
+    let redacted =
+        COMMAND_QUOTED_PATH_RE.replace_all(&redacted, |captures: &regex::Captures<'_>| {
+            let quote = if captures.get(1).is_some() { 1 } else { 3 };
+            format!(
+                "{}{}",
+                &captures[quote],
+                redact_known_path(&captures[quote + 1], home_dir, workspace_dir, cwd)
+            )
+        });
     let redacted = COMMAND_PATH_RE.replace_all(&redacted, |captures: &regex::Captures<'_>| {
         format!(
             "{}{}",

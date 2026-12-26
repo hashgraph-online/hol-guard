@@ -87,7 +87,7 @@ pub(crate) fn started_driver(command: &str, args: &[String]) -> Option<&'static 
 }
 
 /// What [`manage`] set up. Dropping it closes the relay and stops the browser Guard started, whose
-/// throwaway profile and debugging port go with it.
+/// throwaway profile and debugging pipe go with it.
 #[derive(Default)]
 pub(crate) struct Managed {
     pub(crate) coverage: Coverage,

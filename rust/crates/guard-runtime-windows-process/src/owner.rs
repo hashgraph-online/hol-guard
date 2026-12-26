@@ -180,7 +180,7 @@ pub(crate) fn descriptor_closed_to_replacement(
     // `mkdir(mode=0o700)` writes such an entry beside LocalSystem and
     // Administrators and none for the user, and an elevated token makes
     // Administrators the owner. No other SID is added to the trusted set.
-    let owner_trusted = descriptor.owner().is_some_and(&trusted);
+    let owner_trusted = descriptor.owner().is_some_and(trusted);
     let owner_rights = "S-1-3-4".parse::<LocalBox<Sid>>().ok();
     owner_trusted
         && (0..dacl.len()).all(|index| {

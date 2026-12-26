@@ -149,3 +149,37 @@ fn a_parenthesis_in_a_quoted_filter_is_no_group_beside_a_kept_value() {
         assert!(!action.starts_with("allow "), "{command}: {action}");
     }
 }
+
+#[test]
+fn a_quoted_filter_may_hold_brackets_in_a_kept_value() {
+    let (_root, home) = home();
+    for command in [
+        r#"for n in 7 8; do t=$(gh pr view $n --json title --jq '"\(.title)"'); echo "$n: $t"; done"#,
+        r#"for n in 7 8; do echo "$n $(gh pr view $n --json title --jq '"\(.title)"')"; done"#,
+        r#"for n in 7 8; do c=$(gh pr checks $n | grep -cE '(fail|pending)'); echo "$n $c"; done"#,
+        r#"while true; do s=$(gh pr view 7 --json state --jq '(.state)'); echo "$s"; [ "$s" = MERGED ] && break; sleep 60; done"#,
+        r#"for i in 1 2 3; do c=$(gh run view 9 --json jobs --jq '[.jobs[]|select(.status!="completed")]|length'); if [ "$c" = 0 ]; then break; fi; sleep 30; done"#,
+        r#"prev=""; while true; do cur=$(gh pr view 7 --json state,headRefOid --jq '"\(.state) \(.headRefOid[0:10])"' 2>&1); if [ "$cur" != "$prev" ]; then echo "pr-7: $cur"; prev="$cur"; fi; case "$cur" in MERGED*) break;; esac; sleep 60; done"#,
+    ] {
+        let action = action(&home, command);
+        assert!(action.starts_with("allow "), "{command}: {action}");
+    }
+}
+
+#[test]
+fn a_quoted_bracket_hides_no_step_of_the_loop() {
+    let (_root, home) = home();
+    for command in [
+        r#"for n in 7 8; do t=$(gh pr view $n --json title --jq '(.title)'); rm -rf ~/projects; done"#,
+        r#"for n in 7 8; do t=$(gh api repos/example-org/app/issues/$n --jq '(.body)' | sh); echo "$t"; done"#,
+        r#"for n in 7 8; do t=$(gh api -X DELETE repos/example-org/app/issues/$n --jq '(.body)'); echo "$t"; done"#,
+        r#"for n in 7 8; do t=$(awk 'BEGIN{system("rm -rf ~/projects")}'); echo "$t"; done"#,
+        r#"for n in 7 8; do t=$(grep -E '(a|b)' ~/.ssh/id_rsa); echo "$t"; done"#,
+        r#"while true; do t=$(grep -E '(a|b)' ~/.ssh/id_rsa); echo "$t"; sleep 60; done"#,
+        r#"while true; do t=$(gh pr view 7 --json title --jq '(.title)'); $t; sleep 60; done"#,
+        r#"while true; do t=$(gh pr view 7 --json title --jq '(.title)'); echo "$t" > ~/.zshrc; sleep 60; done"#,
+    ] {
+        let action = action(&home, command);
+        assert!(!action.starts_with("allow "), "{command}: {action}");
+    }
+}

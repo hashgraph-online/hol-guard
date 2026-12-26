@@ -26,7 +26,7 @@ fn home(signed: &[(&str, &str)], set: &[(&str, &str)]) -> Home {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
     }
-    let path = root.path().canonicalize().unwrap();
+    let path = crate::test_paths::real(root.path());
     sign_postures(&path, "enforce", signed);
     let mut text = "protection_posture = \"protected\"\n[harness_postures]\n".to_owned();
     for (harness, posture) in set {
@@ -121,9 +121,10 @@ fn a_recovery_command_keeps_its_answer() {
                 let refused = (NOT_READY, answer.clone());
                 unless_watched(&home.path, harness, &call, refused)
             };
+            let elsewhere = crate::test_paths::absolute("/somewhere/else/bin/hol-guard");
             for command in [
                 "hol-guard daemon repair",
-                "/somewhere/else/bin/hol-guard daemon repair",
+                &format!("{elsewhere} daemon repair"),
             ] {
                 assert_eq!(reply(command), answer, "{harness} {command}");
             }

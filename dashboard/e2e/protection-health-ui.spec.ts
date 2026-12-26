@@ -260,6 +260,7 @@ test("failed protection checks repair themselves without leaving Protect", async
   await page.goto(`/protect?${DAEMON}`);
 
   await expect(page.getByRole("heading", { name: "Guard is repairing itself" })).toBeVisible();
+  await expect(page.locator("#protection-recovery").getByRole("button")).toHaveCount(0);
   await expect.poll(() => repairs.length).toBeGreaterThan(0);
   await expect(page).toHaveURL(/\/protect/);
   await expect(page.getByRole("heading", { name: "App protection is degraded" })).toBeVisible();

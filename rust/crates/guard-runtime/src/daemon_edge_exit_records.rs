@@ -130,6 +130,7 @@ pub(super) fn drain_settled(reads: &NativeReads) {
     let deadline = drain_deadline();
     reads.close_intake();
     let _ = observe_settled(reads, deadline);
+    crate::browser_live::queue::finish();
 }
 
 /// Query the inherited/current disposition without changing it. A process
@@ -172,6 +173,7 @@ pub(super) fn record_termination(home: PathBuf, reads: Arc<NativeReads>) {
                 reads.close_signal_intake();
                 exiting(&home, "signal_term");
                 let _ = observe_settled(&reads, deadline);
+                crate::browser_live::queue::finish();
                 // The denial collector's log stream would outlive the resident.
                 crate::contained_denial_collector::stop();
             }

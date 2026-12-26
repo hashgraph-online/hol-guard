@@ -324,6 +324,9 @@ fn later_steps_read_the_file_the_run_wrote() {
 #[test]
 fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
     let f = fixture();
+    for folder in ["certs.key/deep", "certs/deep"] {
+        fs::create_dir_all(f.app.join(folder)).unwrap();
+    }
     let run_js = "node node_modules/jest/bin/jest.js";
     let outside = spelled(&f.home.join("x.log"));
     let inside = spelled(&f.app.join("calc.log"));
@@ -356,6 +359,18 @@ fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
         format!("{run_js} > .GIT./config"),
         format!("{run_js} > dashboard"),
         format!("{run_js} > missing/calc.log"),
+        // A name the sandbox withholds: the sink would write the live file.
+        format!("{run_js} > .env"),
+        format!("{run_js} > ./.ENV"),
+        format!("{run_js} > .env.production"),
+        format!("{run_js} > .env."),
+        format!("{run_js} > dashboard/.env"),
+        format!("{run_js} > .npmrc"),
+        format!("{run_js} > server.key"),
+        // A file in a folder with such a name.
+        format!("{run_js} > certs.key/calc.log"),
+        format!("{run_js} > CERTS.KEY./calc.log"),
+        format!("{run_js} > certs.key/deep/calc.log"),
         // Another redirect, or one the sink does not apply.
         format!("{run_js} >> calc.log"),
         format!("{run_js} >| calc.log"),
@@ -381,6 +396,11 @@ fn a_redirect_that_is_not_one_plain_file_inside_the_root_is_not_read() {
     ];
     for command in commands {
         assert!(chain(&f, &command).is_none(), "{command}");
+    }
+    // The same saves in a folder with an ordinary name are read.
+    for target in ["certs/calc.log", "certs/deep/calc.log"] {
+        let command = format!("{run_js} > {target}");
+        assert!(chain(&f, &command).is_some(), "{command}");
     }
 }
 
@@ -738,6 +758,53 @@ fn a_python_heredoc_is_one_python_run_from_the_workspace() {
 
     let isolated = chain(&fixture, "python3 -I - <<'EOF'\nprint('a')\nEOF").expect("isolated");
     assert_eq!(python(&isolated.steps[0]).1, ["-I".to_owned()]);
+}
+
+#[test]
+fn a_python_heredoc_carries_the_harmless_settings_in_front_of_it() {
+    let fixture = fixture();
+    for (settings, carried) in [
+        ("PYTHONHASHSEED=0", vec![("PYTHONHASHSEED", "0")]),
+        (
+            "PYTHONHASHSEED=random PORT=3000",
+            vec![("PYTHONHASHSEED", "random"), ("PORT", "3000")],
+        ),
+        ("SAMPLE_MODE=quick", vec![("SAMPLE_MODE", "quick")]),
+        // Quotes around a plain value change nothing.
+        ("SAMPLE_MODE=\"quick\"", vec![("SAMPLE_MODE", "quick")]),
+        (
+            "PYTHONHASHSEED='0' TZ=UTC timeout 30",
+            vec![("PYTHONHASHSEED", "0"), ("TZ", "UTC")],
+        ),
+        // The last value of a repeated name is the one the shell hands on.
+        ("TZ=UTC TZ=Europe/Paris", vec![("TZ", "Europe/Paris")]),
+        ("PYTHONPATH=src PYTHONPATH=lib", vec![("PYTHONPATH", "lib")]),
+    ] {
+        let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
+        let read = chain(&fixture, &command).unwrap_or_else(|| panic!("not read: {command}"));
+        let carried: Vec<_> = carried
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect();
+        assert_eq!(python(&read.steps[0]).3, carried, "{command}");
+    }
+    for settings in [
+        "PYTHONHASHSEED=x",
+        "PYTHONSTARTUP=a.py",
+        "PATH=src",
+        "TEMP=src",
+        "SAMPLE_MODE=/etc/hosts",
+        "SAMPLE_MODE=../up",
+        "TZ=UTC tz=UTC",
+        "SAMPLE_MODE=\"$HOME\"",
+        "SAMPLE_MODE=\"a b\"",
+        "SAMPLE_MODE=\"qu\"ick",
+        "PYTHONSTARTUP=\"a.py\"",
+        "PYTHONPATH=\"../lib\"",
+    ] {
+        let command = format!("{settings} python3 - <<'PY'\nprint(1)\nPY");
+        assert_eq!(chain(&fixture, &command), None, "{command}");
+    }
 }
 
 #[test]

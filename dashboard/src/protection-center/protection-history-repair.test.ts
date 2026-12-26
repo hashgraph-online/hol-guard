@@ -6,6 +6,7 @@ const policy = fs.readFileSync(path.join(process.cwd(), "src/extension-policy-pa
 const policyDraft = fs.readFileSync(path.join(process.cwd(), "src/use-extension-policy-draft.ts"), "utf8");
 const notice = fs.readFileSync(path.join(process.cwd(), "src/protection-center/components/protection-authority-notice.tsx"), "utf8");
 const workspace = fs.readFileSync(path.join(process.cwd(), "src/protection-center/protection-center-workspace.tsx"), "utf8");
+const authorityErrors = fs.readFileSync(path.join(process.cwd(), "src/protection-center/authority-action-error.ts"), "utf8");
 assert.match(history, /Use this version as draft/);
 assert.doesNotMatch(history, /applyExtensionMutation/);
 assert.match(policyDraft, /historicalLocal/);
@@ -14,6 +15,6 @@ assert.match(policy, /Review \{changeCount\} change/);
 assert.match(notice, /recover-authority/);
 assert.match(notice, /command controls enroll/);
 assert.match(workspace, /authorityActionErrorMessage/);
-assert.match(workspace, /authority_not_recoverable/);
-assert.doesNotMatch(workspace, /error\.message \}\}\$\{recovery/, "authority errors must map to plain language");
+assert.match(authorityErrors, /authority_not_recoverable/);
+assert.doesNotMatch(authorityErrors, /error\.message \}\}\$\{recovery/, "authority errors must map to plain language");
 console.log("protection-history-repair.test.ts: all assertions passed");

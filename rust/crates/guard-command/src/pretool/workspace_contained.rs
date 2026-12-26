@@ -552,6 +552,16 @@ fn extensions_contain(
     model: &CanonicalCommandV1,
     package: bool,
 ) -> bool {
+    extensions_contain_when(result, controls, model, package, keeps_work::keeps_work)
+}
+
+fn extensions_contain_when(
+    result: &PreToolResultV1,
+    controls: &CompiledNativeCommandControls,
+    model: &CanonicalCommandV1,
+    package: bool,
+    keeps_work: fn(&guard_contracts::NativeCommandObservationV1, &CanonicalCommandV1) -> bool,
+) -> bool {
     // Without the loaded extension program there is no risk evidence: keep review.
     let Some(extensions) = result.command_extensions.as_ref() else {
         return false;
@@ -569,7 +579,7 @@ fn extensions_contain(
         && extensions.observations.iter().all(|observation| {
             (observation.uncertainty_reasons.is_empty() || removal::accepted(observation, model))
                 && (!UNRECOVERABLE_RULES.contains(&observation.rule_id.as_str())
-                    || keeps_work::keeps_work(observation, model))
+                    || keeps_work(observation, model))
                 && !REMOTE_RULES.contains(&observation.rule_id.as_str())
                 // A remote listing prints `.git/config` and never dials out,
                 // so the rule's network risk does not apply to it.
@@ -933,6 +943,14 @@ pub(super) fn convert(
         || started::keeps_review(shaped, &workspace, context, execution_environment)
         // Nor may a program start the hook an add typed here is held for.
         || entry::program_adds_hooked_worktree(issued, launch_context, execution_environment)
+        // Nor may Python code change another project under a renamed module.
+        || entry::launch_folder::changes_another_project(
+            Some(cwd),
+            &workspace,
+            shaped,
+            command_text,
+            context,
+        )
     {
         return;
     }
@@ -1152,7 +1170,13 @@ fn windows_python_steps_keep_review(
         let super::windows_workspace::Action::Run(run) = &step.action else {
             return false;
         };
-        let super::windows_workspace::Program::Python { source, .. } = &run.program else {
+        let super::windows_workspace::Program::Python {
+            source,
+            environment,
+            runtime_arguments,
+            ..
+        } = &run.program
+        else {
             return false;
         };
         // The bare heredoc is judged from the session directory, which is
@@ -1162,16 +1186,28 @@ fn windows_python_steps_keep_review(
         if source.lines().any(|line| line.trim() == END) || run.cwd != chain.root {
             return true;
         }
-        let bare = format!("python3 - <<'{END}'\n{source}\n{END}");
-        let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
-            command: bare.clone(),
-            dialect: model.dialect.clone(),
-            transport: model.transport.clone(),
-            extraction_provenance: model.extraction_provenance.clone(),
-        }) else {
-            return true;
-        };
-        windows_content_keeps_review(result, &bare_model, &bare, context)
+        // A search path decides which modules start with the program, so the
+        // program is read with it as well, wherever it stood in the command.
+        let search_path = environment
+            .iter()
+            .rfind(|(name, _)| name == "PYTHONPATH")
+            .filter(|_| !runtime_arguments.iter().any(|flag| flag.contains('I')))
+            .map(|(_, value)| format!("PYTHONPATH={value} "));
+        [Some(String::new()), search_path]
+            .into_iter()
+            .flatten()
+            .any(|setting| {
+                let bare = format!("{setting}python3 - <<'{END}'\n{source}\n{END}");
+                let Ok(bare_model) = crate::parse_command(&crate::CommandModelRequestV1 {
+                    command: bare.clone(),
+                    dialect: model.dialect.clone(),
+                    transport: model.transport.clone(),
+                    extraction_provenance: model.extraction_provenance.clone(),
+                }) else {
+                    return true;
+                };
+                windows_content_keeps_review(result, &bare_model, &bare, context)
+            })
     })
 }
 

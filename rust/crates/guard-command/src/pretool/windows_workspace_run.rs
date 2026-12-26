@@ -120,6 +120,10 @@ fn steps_up(argument: &str) -> bool {
 /// expansion, and nothing that starts like an option. Its directory resolves
 /// inside `root`, and the entry is not Git's own directory, a link or a
 /// directory, by the same reading as the operand of `rm`.
+///
+/// The sink writes the file itself, in the live folder, so no sandbox stands
+/// between the save and a file the sandbox withholds: a credential name keeps
+/// its review, whether the file exists yet or not.
 fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf> {
     let target = target.strip_prefix("./").unwrap_or(target);
     if !plain(target)
@@ -129,7 +133,30 @@ fn redirect_target(target: &str, current: &Path, root: &Path) -> Option<PathBuf>
     {
         return None;
     }
-    remove::removable(target, current, root, false)
+    remove::removable(target, current, root, false).filter(|entry| !withheld(entry, root))
+}
+
+/// Whether the sandbox withholds `entry` or a folder it is in, by its name as
+/// written or as stored: Windows also opens a file by its short name and with
+/// dots after it.
+fn withheld(entry: &Path, root: &Path) -> bool {
+    let named = |path: &Path| {
+        let path = path.to_string_lossy().replace('\\', "/");
+        let trimmed: Vec<&str> = path
+            .split('/')
+            .map(|part| part.trim_end_matches(['.', ' ']))
+            .collect();
+        crate::credential_patterns::withholds(&path)
+            || crate::credential_patterns::withholds(&trimmed.join("/"))
+    };
+    let below = |path: &Path, root: &Path| {
+        path.strip_prefix(root)
+            .map_or(true, |inside| inside.ancestors().any(named))
+    };
+    below(entry, root)
+        || std::fs::canonicalize(entry).is_ok_and(|stored| {
+            std::fs::canonicalize(root).map_or(true, |root| below(&stored, &root))
+        })
 }
 
 /// Whether Windows opens `segment` as a device (`NUL`, `CON.log`, `COM1`)
@@ -315,7 +342,7 @@ fn program<'a>(
     if !first.contains(['/', '\\']) {
         return None;
     }
-    if let Some(launcher) = pytest_launcher(first, current, root) {
+    if let Some(launcher) = pytest_launcher(first, current, root, home) {
         return Some((
             Program::Pytest {
                 launcher,
@@ -340,10 +367,11 @@ const ENVIRONMENT_BINARIES: &[&str] = &["bin", "Scripts"];
 
 /// The launcher a `<environment>/<bin|Scripts>/pytest` word names, when it is
 /// a plain relative path to a file inside `root` whose folder belongs to a
-/// virtual environment (`pyvenv.cfg` beside it). Which interpreter that
-/// environment runs, and whether the profile can contain it, is decided by the
-/// sink's pytest planner, as for the same command on its own.
-fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
+/// virtual environment (`pyvenv.cfg` beside it). One whose base Python is on
+/// this machine and could not start in the sandbox keeps its review. Anything
+/// else about that interpreter is decided by the sink's pytest planner, as for
+/// the same command on its own.
+fn pytest_launcher(first: &str, current: &Path, root: &Path, home: Option<&str>) -> Option<String> {
     let name = first.rsplit('/').next()?;
     if !PYTEST_LAUNCHERS
         .iter()
@@ -369,7 +397,12 @@ fn pytest_launcher(first: &str, current: &Path, root: &Path) -> Option<String> {
         && within(environment, root)
         && python_resolved(environment, environment.to_path_buf())
             != python_resolved(root, root.to_path_buf())
-        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file()))
+        && std::fs::metadata(environment.join("pyvenv.cfg")).is_ok_and(|entry| entry.is_file())
+        && !super::super::windows_pytest_base::records_refused_base(
+            environment,
+            root,
+            home.map(Path::new),
+        ))
     .then(|| first.to_owned())
 }
 

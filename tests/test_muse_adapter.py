@@ -219,8 +219,8 @@ class TestMuseInstallUninstall:
 
         assert _managed_timeout("PreToolUse") == _managed_timeout("PostToolUse")
         assert _managed_timeout("PreToolUse") > 30
-        assert _managed_timeout("PermissionRequest") == 30
-        assert _managed_timeout("UserPromptSubmit") == 30
+        assert _managed_timeout("PermissionRequest") == _managed_timeout("PreToolUse")
+        assert _managed_timeout("UserPromptSubmit") == _managed_timeout("PreToolUse")
         # Muse has to outlast the bridge client, or it kills the bridge while
         # the approval is still open and the call falls through unjudged.
         assert _managed_timeout("PreToolUse") > ask("hook_spec", ctx, harness="muse")["timeout_seconds"]

@@ -103,8 +103,10 @@ impl Layer {
             {
                 return Err(Hold::LiveChanged(root.live.clone()).into());
             }
-            let mut view = View::without(&directory, withhold);
-            for change in changes(&root.before, &after, withhold)? {
+            // A name the copy was made without is not the run's to change.
+            let unseen = |path: &Path| withhold(path) || root.left_out(path);
+            let mut view = View::without(&directory, &unseen);
+            for change in changes(&root.before, &after, &unseen)? {
                 // Found here, not halfway through the writes.
                 if [&change.before, &change.after]
                     .iter()

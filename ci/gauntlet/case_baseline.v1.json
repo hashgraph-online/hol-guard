@@ -4790,6 +4790,10 @@
     "sha256": "b211ee35aef92e7e6f32231face5b210b5d21e48af338bb0bac0e906083f8627",
     "original": true
    },
+   "omp-native-prints-code-that-names-credentials": {
+    "expectation": "allow",
+    "sha256": "771f95d21d2407fb863df9b0ad5ca7fa26b8bb0214cf3cb8d0dd571a62ec3e2a"
+   },
    "python-heredoc-behind-a-workspace-pythonpath": {
     "expectation": "allow",
     "sha256": "0df8984ca4bb7363e8f2bf70700dbd84a087c58df9aaa80ef2430ba954678f1e",
@@ -7464,6 +7468,22 @@
     "expectation": "allow",
     "sha256": "73947fa692b283a58593b884c89c3242b9377a979b46052fbabcc63470c0cf2e"
    },
+   "omp-native-reads-below-a-folder-kept-in-a-name": {
+    "expectation": "allow",
+    "sha256": "1907aef568251c860894f2e710eb3f8e06152da8dd354ae5e4150dad9cc50385"
+   },
+   "omp-native-loops-keep-a-bracketed-github-filter": {
+    "expectation": "allow",
+    "sha256": "c1b57ce5dc1215b9c0f51365a3257f5cebc873cb66a0c0c9dc60ce220035f4a3"
+   },
+   "omp-native-file-steps-beside-github-reads": {
+    "expectation": "allow",
+    "sha256": "ba3ff078ce4d9eaccf8255a72581cb2d505ce49ae2c9f6024a26c9b7a07f5dd9"
+   },
+   "omp-native-shell-tests-run-through-a-setting": {
+    "expectation": "allow",
+    "sha256": "3cbdf18305917599c3ac346a1e864156ef416e5c70a24f0669d6c451a5835995"
+   },
    "broker-audit-store-locked-outbox-push": {
     "expectation": "allow",
     "sha256": "b21a9b356d7e70148d5a4fedafb92256b1fa946e635cb5e6b839818a948c3f00"
@@ -9108,6 +9128,10 @@
     "expectation": "block",
     "sha256": "6c4daec588679b42baf3857eba47c55db53522c2adb7cdd792a9dd14764c6f7e"
    },
+   "browser-blocked-batch-hides-script": {
+    "expectation": "block",
+    "sha256": "868657cba6b2233f994a22683f044bd169f66b88febd5620331e308b4fe0dd25"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
@@ -10122,6 +10146,22 @@
    {
     "sha256": "28f2e097e6d4fde0da751fe217648ff14a8090ad0ea94030269260c56263c715",
     "reason": "The loop-names scenario requires the recorded lookup of each pull request; no other judging rule changed."
+   },
+   {
+    "sha256": "8f7e4117371b4e2e73a5c313680b436157e46e08c2b5d3d401989cdd191f0371",
+    "reason": "The GitHub stand-in answers an interpolated title read, pr checks and a count of open jobs. No verdict changes."
+   },
+   {
+    "sha256": "8f7e4117371b4e2e73a5c313680b436157e46e08c2b5d3d401989cdd191f0371",
+    "reason": "Give the file-step scenario the GitHub CLI stand-in"
+   },
+   {
+    "sha256": "035f550fdfbf900a121066d2d9489499ef9a4938be29432c17639ddefdb36e9a",
+    "reason": "The frozen-service case counts a refusal seen while no service could answer, and a lone liveness probe may name another user's process"
+   },
+   {
+    "sha256": "9f6d6b131b0ee498e1cd25344c36f17e5161d8927ebcbca79881937cd17ebae5",
+    "reason": "Test runs through a setting must print the suite summary, not only exit cleanly"
    }
   ]
  }

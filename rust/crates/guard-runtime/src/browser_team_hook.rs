@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use guard_command::browser_batch::UNREAD_BATCH;
 use guard_command::browser_hook_mcp::hook_browser_mcp_call;
 use guard_contracts::{GuardHookEnvelopeV2, PreToolResultV1};
 use serde_json::{Map, Value};
@@ -21,8 +22,51 @@ use crate::policy_enforcement::{hook_launch_pinned, hook_launch_relayed, ActionF
 /// The reason code of a browser call's ordinary review, so the card shows the call's own facts.
 const BROWSER_REVIEW: &str = "native_mcp_tool_review";
 
-/// Refuses or asks about the browser call in `envelope`, as the team policy says.
+/// The reason code of a batch refused because Guard could not read every step.
+pub(crate) const UNREAD_BATCH_CODE: &str = "browser_batch_unread";
+
+/// Refuses or asks about the browser call in `envelope`, as the team policy says. Every step of a
+/// batched call is held to the policy as a call of its own (SBP-T010), and a batch with a step nobody can read is
+/// refused: that step could open a blocked site.
 pub(crate) fn apply_to_envelope(
+    envelope: &GuardHookEnvelopeV2,
+    harness: &str,
+    result: PreToolResultV1,
+) -> PreToolResultV1 {
+    let result = apply_to_call(envelope, harness, result);
+    let Some(call) = hook_browser_mcp_call(harness, &envelope.raw_payload) else {
+        return result;
+    };
+    if call.batch_unread()
+        && result.action.event != "UserPromptSubmit"
+        && result.minimum_action != "block"
+    {
+        return steered(result, "block", UNREAD_BATCH_CODE, UNREAD_BATCH);
+    }
+    let server = call.artifact.metadata.get("server_name");
+    let server = server.and_then(Value::as_str).unwrap_or_default();
+    call.batch_parts().into_iter().fold(result, |result, part| {
+        let mut alone = envelope.clone();
+        if let Some(payload) = alone.raw_payload.as_object_mut() {
+            for key in [
+                "toolName",
+                "toolInput",
+                "mcpServer",
+                "mcpTool",
+                "mcp_server",
+                "mcp_tool",
+            ] {
+                payload.remove(key);
+            }
+            let name = format!("mcp__{server}__{}", part.tool);
+            payload.insert("tool_name".to_owned(), Value::String(name));
+            payload.insert("tool_input".to_owned(), Value::Object(part.arguments));
+        }
+        apply_to_call(&alone, harness, result)
+    })
+}
+
+fn apply_to_call(
     envelope: &GuardHookEnvelopeV2,
     harness: &str,
     result: PreToolResultV1,
@@ -78,7 +122,7 @@ pub(crate) fn apply_to_envelope(
     let weaker = ActionFloor::parse(&result.minimum_action)
         .is_some_and(|floor| floor <= ActionFloor::Review);
     // The relay raises a saved secret's own ask, on the page it reads right before the value goes in.
-    let relay_asks = || saved_secret(harness, payload, &fields) && launch().relayed;
+    let relay_asks = || site_grant::relay::types_saved_secret(harness, payload) && launch().relayed;
     if weaker && always_asks(&policy, &fields) && !relay_asks() {
         return steered(result, "require-reapproval", BROWSER_REVIEW, ALWAYS_ASK);
     }
@@ -98,12 +142,6 @@ fn steered(
     result.reason = reason.into();
     result.explicitly_benign = false;
     result
-}
-
-/// Whether the call types a saved secret, which only Guard's relay can put in.
-fn saved_secret(harness: &str, payload: &Map<String, Value>, fields: &Map<String, Value>) -> bool {
-    let intent = Value::Object(fields.clone());
-    site_grant::relay::types_saved_secret(harness, payload, &intent)
 }
 
 /// Whether the settings block the site the filed `intent` names.

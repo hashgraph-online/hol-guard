@@ -124,6 +124,7 @@ mod browser_connect_cli;
 mod browser_connect_guidance;
 mod browser_connect_link;
 mod browser_debug_ports;
+mod browser_delegated_task;
 mod browser_doctor;
 mod browser_driver_builder_command;
 mod browser_driver_connect;
@@ -150,6 +151,8 @@ mod browser_live;
 mod browser_live_routes;
 mod browser_memory_routes;
 mod browser_open;
+#[cfg(test)]
+mod browser_outbound_tests;
 mod browser_own_gate;
 mod browser_page_scope;
 mod browser_prompt_counts;
@@ -162,6 +165,7 @@ mod browser_relay_cover;
 mod browser_relay_decider;
 mod browser_relay_download;
 mod browser_report_prompt_command;
+mod browser_route_status;
 mod browser_routes;
 mod browser_secrets;
 mod browser_secrets_cli;
@@ -179,6 +183,8 @@ mod browser_unlisted_tools;
 mod browser_user_request;
 mod browser_why_command;
 mod browser_why_text;
+#[cfg(test)]
+mod browser_work_mix_tests;
 #[cfg(test)]
 mod bundle_parse_reuse_tests;
 mod business_document_compile;
@@ -1604,6 +1610,8 @@ mod supply_chain_eval_transport;
 mod surface_server_handshake;
 mod system_proxies;
 mod temporary_mcp_grant;
+#[cfg(test)]
+mod test_paths;
 mod tool_action_identity_op;
 mod totp;
 mod transition_files;
@@ -1625,6 +1633,8 @@ mod verified_read_execute_op;
 mod verified_read_lines;
 #[cfg(windows)]
 mod windows_box;
+#[cfg(all(test, windows))]
+mod windows_box_activation_tests;
 #[cfg(windows)]
 mod windows_node_build;
 #[cfg(windows)]

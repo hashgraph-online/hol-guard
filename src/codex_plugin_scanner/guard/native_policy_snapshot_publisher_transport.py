@@ -8,6 +8,7 @@ the publisher's resident stream; it makes none of those decisions.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import threading
 import time
@@ -24,6 +25,10 @@ from .native_policy_snapshot_constants import (
     NativePolicySnapshotError,
 )
 from .native_policy_snapshot_direct_lane import DIRECT_LANE_OBSERVATIONS_FEATURE
+from .native_policy_snapshot_direct_lane_hook_state import (
+    DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE,
+    legacy_hook_state_from_observations,
+)
 from .native_policy_snapshot_direct_lane_owner import (
     WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE,
     WORKSPACE_READINESS_LEASE_FEATURE,
@@ -168,6 +173,9 @@ def _publish_snapshot_v3(
     planned_windows_consumer = False
     sent_consumer: str | None = None
     normalize_lane = DIRECT_LANE_OBSERVATIONS_FEATURE in getattr(capabilities, "features", ())
+    normalize_hook_state = normalize_lane and DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE in getattr(
+        capabilities, "features", ()
+    )
 
     def make_head(features: frozenset[str]) -> tuple[bytearray, float]:
         nonlocal planned_consumer, planned_windows_consumer
@@ -210,6 +218,10 @@ def _publish_snapshot_v3(
             }
         if direct_lane is not None and (not normalize_lane or DIRECT_LANE_OBSERVATIONS_FEATURE in features):
             binding = dict(direct_lane)
+            if normalize_hook_state and DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE not in features:
+                # Helper selection has not started a native publication. Keep
+                # the older wire contract with the previous projection.
+                binding = legacy_hook_state_from_observations(binding)
             if WORKSPACE_READINESS_LEASE_FEATURE not in features:
                 binding.pop("workspace_readiness_lease", None)
             if WINDOWS_WORKSPACE_READINESS_LEASE_FEATURE not in features:
@@ -228,6 +240,8 @@ def _publish_snapshot_v3(
             settings["direct_lane"] = binding
             if normalize_lane:
                 settings["normalize_direct_lane"] = True
+            if normalize_hook_state and DIRECT_LANE_HOOK_OBSERVATIONS_FEATURE in features:
+                settings["normalize_direct_hook_state"] = os.name == "nt" and os.path.isabs("\\")
         push_budget = _PUBLISH_STARTUP_TIMEOUT_SECONDS if posture_authority is not None else publish_timeout
         lifetime = available_budget_ms / 1_000 + push_budget + 2 * _PUBLISH_STARTUP_TIMEOUT_SECONDS
         return _publish_head(settings, materialize_scope_request(publication_request, features)), lifetime
@@ -281,6 +295,18 @@ def _publish_snapshot_v3(
 
 def _publish_head(settings: Mapping[str, object], request: Mapping[str, object]) -> bytearray:
     encoded_settings = _canonical_json_bytes_v3(settings)
+    if (
+        len(encoded_settings) > POLICY_SNAPSHOT_MAX_BYTES
+        and "normalize_direct_hook_state" in settings
+        and isinstance(settings.get("direct_lane"), Mapping)
+    ):
+        # Raw invalid optional fields can make the head larger than the old
+        # sanitized binding. Select that previous framing before sending the first
+        # helper input or push, rather than losing an otherwise valid lane.
+        legacy = legacy_hook_state_from_observations(cast(Mapping[str, object], settings["direct_lane"]))
+        settings = {key: value for key, value in settings.items() if key != "normalize_direct_hook_state"}
+        settings = {**settings, "direct_lane": legacy}
+        encoded_settings = _canonical_json_bytes_v3(settings)
     if len(encoded_settings) > POLICY_SNAPSHOT_MAX_BYTES:
         # The direct-lane binding is optional; never let it cost the publication.
         encoded_settings = _canonical_json_bytes_v3({key: settings[key] for key in settings if key != "direct_lane"})

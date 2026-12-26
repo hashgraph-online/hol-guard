@@ -47,7 +47,9 @@ fn a_harness_without_a_contract_has_no_paths() {
 #[test]
 fn a_wildcard_segment_matches_the_entries_of_its_directory() {
     let home = Home::new();
-    let extensions = home.home().join(".pi/agent/extensions");
+    let extensions = home
+        .home()
+        .join(crate::test_paths::native(".pi/agent/extensions"));
     fs::create_dir_all(&extensions).unwrap();
     fs::write(extensions.join("b.ts"), "").unwrap();
     fs::write(extensions.join("a.ts"), "").unwrap();

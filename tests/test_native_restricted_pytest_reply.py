@@ -23,6 +23,17 @@ def test_native_git_refusals_keep_their_reason_code(monkeypatch, reason):
     assert "invalid_reply" not in str(raised.value)
 
 
+@pytest.mark.parametrize("reason", ["workspace_box_unavailable", "workspace_box_not_applied"])
+def test_a_windows_box_refusal_reaches_the_user_as_written(monkeypatch, reason):
+    message = "Guard could not make a private copy of the workspace. The command did not run."
+    monkeypatch.setattr(transport, "_call", lambda *args, **kwargs: {"reason_code": reason, "message": message})
+
+    with pytest.raises(RestrictedPytestError, match="could not make a private copy") as raised:
+        transport._request("prepare_workspace_contained", {}, dict)
+
+    assert raised.value.reason_code == reason
+
+
 @pytest.mark.parametrize("profile", ["unknown", "pytest-restricted-v1"])
 def test_readonly_request_rejects_lowered_or_unknown_native_profile(monkeypatch, tmp_path, profile):
     reply = {

@@ -23,6 +23,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import browser_card_ceiling
 from browser_check_steps import Bench
 from browser_fixture_person import Person, control, without_links
 from browser_fixture_sites import Page, Seen, Sites, html, serving, unresolved
@@ -42,7 +43,7 @@ LOCAL_PAGE = VISITS[0][0]
 # Guard knows a page under development by the usual port of a development server.
 DEV_PORTS = (3000, 5173, 8000, 8080)
 # Guard cannot sit between these tools and the driver yet, so it cannot tell which page a click lands
-# on. Their cards are reported and not held to the target. The task still has to finish.
+# on. Their cards are held to the measured ceiling and not to the target. The task still has to finish.
 NOT_RELAYED = ("claude-code",)
 # The settings Guard ships with open an ordinary page without a card, so nobody has allowed the site
 # when the first click comes. With `ask first`, the first page is where the person allows it.
@@ -109,15 +110,6 @@ def pages(seen: Seen, _: int) -> Page:
 class SiteBench(Bench):
     """A person who allows the site's routine calls for an hour where the card lets them."""
 
-    def connect(self) -> None:
-        """Connect the driver, then run the install again as the guide says, so Guard's relay starts it."""
-
-        self.person.open(self.lane.connect_link())
-        self.person.press("Connect.*")
-        self.person.wait_for("What Guard changed|Connected")
-        self.lane.guard("install", self.lane.tool, "--workspace", str(self.lane.workspace), "--json")
-        self.lane.start_agent()
-
     def answer(self, ask: dict[str, object], allow: bool, picture: str | None) -> list[str]:
         address, _, sign_in = self.lane.dashboard_url().partition("#")
         root = "/".join(address.split("/")[:3])
@@ -144,7 +136,7 @@ def routine(
         Person(made.env, made.root / "person") as person,
     ):
         at = SiteBench(made, person, pictures)
-        at.connect()
+        at.connect(relayed=True)
         return [
             {
                 "visit": visit,
@@ -249,7 +241,8 @@ def main() -> int:
     document = run(args.python, args.tool or list(TOOLS), args.driver or list(DRIVERS), args.output)
     (args.output / "report.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     (args.output / "report.md").write_text(markdown(document), encoding="utf-8")
-    found = problems(document)
+    ceiling = browser_card_ceiling.load()
+    found = problems(document) + browser_card_ceiling.routine_over(document["tasks"], cards, ceiling)  # type: ignore[arg-type]
     for problem in found:
         print(f"routine task failure: {problem}", file=sys.stderr)
     return 1 if found else 0

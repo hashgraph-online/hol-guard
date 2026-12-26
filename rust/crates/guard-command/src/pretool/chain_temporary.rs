@@ -15,7 +15,10 @@ pub(super) use directory_copies::{creation_chain, mkdir_chain, removal_chain};
 #[path = "chain_temporary_readers.rs"]
 mod readers;
 use readers::gh_only_reads;
+#[path = "chain_workspace_files.rs"]
+mod workspace_files;
 pub(super) use readers::{gh_read, git_read, temporary_peers};
+pub(super) use workspace_files::{lone_file_step, only_reads};
 
 use crate::{CanonicalCommandV1, CommandSegmentV1};
 use std::path::{Component, Path, PathBuf};
@@ -356,13 +359,18 @@ fn fetch_then_read(model: &CanonicalCommandV1) -> bool {
 /// `safe_copy_arguments` still holds the source to the ordinary read proof.
 /// The destination still passes every check a single `cp` gets. A third
 /// shape, a copy into a directory an earlier `mkdir` creates, is described in
-/// `chain_directory_copies.rs`.
+/// `chain_directory_copies.rs`, and a fourth, copies between checked files
+/// beside steps that only print, in `chain_workspace_files.rs`.
 pub(super) fn copy_segments_allowed(
     model: &CanonicalCommandV1,
     segment: &crate::CommandSegmentV1,
     context: super::PathContext<'_>,
 ) -> bool {
-    if model.segments.len() == 1 || directory_copies::copies_beside_mkdir(model, segment, context) {
+    if model.segments.len() == 1
+        || directory_copies::copies_beside_mkdir(model, segment, context)
+        || workspace_files::copies_beside_reads(model, context)
+        || lone_file_step(model, segment, context)
+    {
         return true;
     }
     let (source, destination) = match segment.arguments.as_slice() {
