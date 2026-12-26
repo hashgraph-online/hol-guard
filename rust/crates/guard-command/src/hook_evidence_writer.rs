@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::hook_evidence_deferred_post::persist_deferred_post_hook_command_activity;
+use crate::hook_evidence_deferred_post::{persist_deferred_post_hook_command_activity, StartWait};
 use crate::local_supply_chain::utc_now_iso;
 use guard_contracts::{is_guard_action, write_canonical_json_with_limit};
 
@@ -66,12 +66,11 @@ fn retry_backoff(attempt: u32) -> Duration {
 }
 
 /// Whether `record` may be written now: it never failed, or its backoff is
-/// over.
+/// over. A stop does not sit out the pause between two looks for a start.
 fn is_due(state: &EvidenceState, record: &EvidenceRecord, now: Instant) -> bool {
-    state
-        .retry_at
-        .get(&record.record_id())
-        .is_none_or(|at| *at <= now)
+    let record_id = record.record_id();
+    state.retry_at.get(&record_id).is_none_or(|at| *at <= now)
+        || (state.stopping && state.start_waits.contains_key(&record_id))
 }
 
 // ---------------------------------------------------------------------------
@@ -1012,6 +1011,8 @@ struct EvidenceState {
     /// `record_id` → when a record whose write failed may be tried again.
     /// Records that are not due yet stay queued while the rest move on.
     retry_at: HashMap<String, Instant>,
+    /// `record_id` → a finished call waiting for its start to be stored.
+    start_waits: HashMap<String, StartWait>,
     /// `_in_flight`.
     in_flight: bool,
     /// `_stopping`.
@@ -1407,6 +1408,9 @@ pub(crate) enum PersistOutcome {
     /// stays journaled and is retried until the store frees up or a stop
     /// leaves it for the next writer.
     Busy,
+    /// A finished call whose start is not stored yet. It is no failure: the
+    /// record is looked up again shortly, for a bounded time.
+    AwaitStart,
 }
 
 /// How a store error is retried: a lock the store or its storage gate timed
@@ -1510,7 +1514,7 @@ impl EvidenceWorker {
                 }
                 let outcome = match &record {
                     EvidenceRecord::CommandActivity(command_record) => {
-                        self.persist_command_activity(command_record)
+                        self.persist_command_activity(command_record, self.may_wait(&record))
                     }
                     EvidenceRecord::McpDiscovery(discovery_record) => {
                         self.persist_mcp_discovery(discovery_record)
@@ -1529,6 +1533,7 @@ impl EvidenceWorker {
                         state.retry_attempts.remove(&record.record_id());
                         state.retry_at.remove(&record.record_id());
                         state.retry_refusals.remove(&record.record_id());
+                        state.start_waits.remove(&record.record_id());
                         if record.is_receipt() {
                             state.receipt_processed += 1;
                         }
@@ -1540,10 +1545,29 @@ impl EvidenceWorker {
                         state.retry_attempts.remove(&record.record_id());
                         state.retry_at.remove(&record.record_id());
                         state.retry_refusals.remove(&record.record_id());
+                        state.start_waits.remove(&record.record_id());
                         if record.is_receipt() {
                             state.receipt_deduped += 1;
                         }
                         settled.push(record.record_id());
+                    }
+                    PersistOutcome::AwaitStart => {
+                        let record_id = record.record_id();
+                        let now = Instant::now();
+                        let stopping = state.stopping;
+                        let wait = state
+                            .start_waits
+                            .entry(record_id.clone())
+                            .or_insert_with(|| StartWait::begin(now));
+                        wait.defer(stopping);
+                        let pause = if stopping {
+                            Duration::ZERO
+                        } else {
+                            retry_backoff(wait.tries)
+                        };
+                        state.retry_at.insert(record_id, now + pause);
+                        state.queued_bytes += record.payload_bytes();
+                        state.records.push_back(record.clone());
                     }
                     outcome @ (PersistOutcome::Retry | PersistOutcome::Busy) => {
                         // A failed write is most often another writer holding
@@ -1576,6 +1600,7 @@ impl EvidenceWorker {
                             state.retry_attempts.remove(&record_id);
                             state.retry_at.remove(&record_id);
                             state.retry_refusals.remove(&record_id);
+                            state.start_waits.remove(&record_id);
                             state.dropped += 1;
                             if record.is_receipt() {
                                 state.receipt_dropped += 1;
@@ -1686,12 +1711,27 @@ impl EvidenceWorker {
         batch
     }
 
+    /// Whether a finished call may still wait for its start. A queue that is
+    /// filling up keeps its room for new records instead.
+    fn may_wait(&self, record: &EvidenceRecord) -> bool {
+        let state = self.lock_state();
+        state.records.len() < self.max_records / 2
+            && state
+                .start_waits
+                .get(&record.record_id())
+                .is_none_or(|wait| !wait.is_over(Instant::now()))
+    }
+
     /// `_persist_command_activity` (:410-455) under `sqlite_timeout_override`.
     ///
     /// A Pre event carries the whole verdict already: Rust built the evidence,
     /// so the store writes it and never recomputes it. Every other event is a
     /// post observation and goes through the deferred pairing helper.
-    fn persist_command_activity(&self, record: &CommandActivityRecord) -> PersistOutcome {
+    fn persist_command_activity(
+        &self,
+        record: &CommandActivityRecord,
+        may_wait: bool,
+    ) -> PersistOutcome {
         let _timeout_guard = self.deps.sqlite_timeout.sqlite_timeout_override(
             NonZeroU32::new((self.sqlite_timeout_seconds * 1000.0).ceil().max(1.0) as u32)
                 .unwrap_or(NonZeroU32::MIN),
@@ -1701,6 +1741,7 @@ impl EvidenceWorker {
                 self.store.as_ref(),
                 self.deps.as_ref(),
                 record,
+                may_wait,
             );
         }
         let (Some(policy_action), Some(occurred_at)) = (

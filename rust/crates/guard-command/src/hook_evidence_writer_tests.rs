@@ -671,12 +671,15 @@ fn an_unpaired_post_event_is_recorded_as_claiming_no_decision() {
     let (store, writer) = fixture(false);
 
     let calls = post_event_calls(&store, writer);
-    assert_eq!(calls.len(), 2, "{calls:?}");
-    assert_eq!(calls[0], StoreCall::ActivityLookup(BASE_DIGEST.to_owned()));
-    let Some(StoreCall::RecordCommandActivity {
+    let (last, lookups) = calls.split_last().expect("calls");
+    assert!(!lookups.is_empty(), "{calls:?}");
+    for lookup in lookups {
+        assert_eq!(*lookup, StoreCall::ActivityLookup(BASE_DIGEST.to_owned()));
+    }
+    let StoreCall::RecordCommandActivity {
         evidence,
         invocation_preview,
-    }) = calls.get(1)
+    } = last
     else {
         panic!("{calls:?}");
     };
@@ -1477,3 +1480,6 @@ fn the_writer_takes_only_the_events_it_names() {
 
 #[path = "hook_evidence_submission_tests.rs"]
 mod submission_tests;
+
+#[path = "hook_evidence_start_wait_tests.rs"]
+mod start_wait_tests;
