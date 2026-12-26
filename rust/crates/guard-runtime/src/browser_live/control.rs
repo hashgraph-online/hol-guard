@@ -111,7 +111,7 @@ pub(crate) fn read(
     if !super::has_table(connection, "browser_session_control")? {
         return Ok(None);
     }
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare_cached(
         "select state, reason, site, changed_unix, resumed_ask, stops \
          from browser_session_control where session_key = ?1",
     )?;
