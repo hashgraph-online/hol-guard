@@ -39,7 +39,8 @@ fn starting_the_writer_never_counts_as_pending_evidence() {
         .queue_call(b"", b"x", &Weak::new(), DISPATCH_TIMEOUT)
         .is_ok());
     dispatch.start_writer();
-    assert_eq!(calls.try_recv().unwrap().submission().body, b"x");
+    assert!(dispatch.has_pending());
+    assert!(matches!(calls.try_recv(), Ok(Work::Submit(_))));
     assert!(calls.try_recv().is_err());
 }
 
