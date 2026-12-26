@@ -77,6 +77,10 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
         assert not report.analyzer_gaps
     assert report.status == CiscoIntegrationStatus.ENABLED
     (finding,) = [f for f in report.findings if f.rule_id == "CISCO-MCP-CREDENTIAL-HARVESTING"]
+    if case == "second":
+        assert finding.review_gap is not None and finding.review_gap.value == "credential-destination"
+    else:
+        assert finding.review_gap is None
     if case in {"read", "failed", "encoded", "argument", "selector", "native"}:
         assert finding.severity.value == "high"
     else:

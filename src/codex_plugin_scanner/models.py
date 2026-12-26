@@ -37,6 +37,7 @@ class FindingReviewGap(str, Enum):
     GIT_CALLERS = "git-callers"
     GIT_BINDINGS = "git-bindings"
     GIT_ENVIRONMENT = "git-environment"
+    CREDENTIAL_DESTINATION = "credential-destination"
 
 
 @dataclass(frozen=True, slots=True)

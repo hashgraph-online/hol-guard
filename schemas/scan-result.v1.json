@@ -348,7 +348,7 @@
       }
     },
     "findingReviewGap": {
-      "enum": ["git-callers", "git-bindings", "git-environment"]
+      "enum": ["git-callers", "git-bindings", "git-environment", "credential-destination"]
     },
     "findingRef": {
       "type": "object",
