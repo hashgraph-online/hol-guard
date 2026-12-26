@@ -1,6 +1,8 @@
 //! Native discovery and one owner-only fixed-plan snapshot for bubblewrap.
 use super::plan::{Result, DIRECTORY, FILENAME};
-use guard_command::restricted_pytest::venv_record::VenvRecords;
+use super::sealed_folders::{remaining, Shared};
+use crate::contained_box_facts as facts;
+use guard_command::contained_stage_clock::{self as clock, Stage};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -27,8 +29,15 @@ const PHASES: [&str; 8] = [
     "native_budget_spent_after_plan_write",
 ];
 
-fn phase(step: usize) {
-    PHASE.store(step, Ordering::Relaxed);
+/// The stage timer of the current step. It holds no result and decides nothing.
+struct Steps(Option<clock::Timer>);
+impl Steps {
+    /// `step` is done and `stage` begins.
+    fn next(&mut self, step: usize, stage: Stage) {
+        PHASE.store(step, Ordering::Relaxed);
+        drop(self.0.take());
+        self.0 = Some(clock::start(stage));
+    }
 }
 
 /// The reason code for a preparation that ran out of budget in its current step.
@@ -106,7 +115,15 @@ fn admit(
     candidates: &mut super::paths::Candidates,
 ) {
     for (name, parents) in discovered {
-        candidates.entry(name).or_default().extend(parents);
+        let known = candidates.entry(name).or_default();
+        // A name like that of a package's first file is in thousands of folders.
+        let (mut most, least) = if parents.len() > known.len() {
+            (parents, std::mem::take(known))
+        } else {
+            (std::mem::take(known), parents)
+        };
+        most.extend(least);
+        *known = most;
     }
     indexed.extend(
         grants
@@ -127,7 +144,9 @@ pub(super) fn argv_with_system(
     fixed_files: &[&str],
     deadline: Instant,
 ) -> Result<Value> {
-    phase(0);
+    facts::preparing();
+    let mut steps = Steps(None);
+    steps.next(0, Stage::BoxPrograms);
     let input: Input =
         serde_json::from_value(value.clone()).map_err(|_| "Unexpected Linux execution profile.")?;
     if input.platform != "linux"
@@ -169,7 +188,7 @@ pub(super) fn argv_with_system(
         }
     }
     images.extend(loaders);
-    phase(1);
+    PHASE.store(1, Ordering::Relaxed);
     let system_roots: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -187,7 +206,14 @@ pub(super) fn argv_with_system(
     )?;
     let runtime_roots: Vec<PathBuf> =
         serde_json::from_value(runtime_value).map_err(|_| "Invalid Linux runtime roots.")?;
-    phase(2);
+    steps.next(2, Stage::BoxWorkspaceIndex);
+    let home = crate::claude_hook_bridge::home_directory();
+    facts::runtime_roots(
+        &runtime_roots,
+        &input.allowed_executables,
+        &input.workspace,
+        home.as_deref(),
+    );
     let mut mounts: Vec<_> = roots
         .iter()
         .map(PathBuf::from)
@@ -197,7 +223,7 @@ pub(super) fn argv_with_system(
         .collect();
     let mut indexed = Indexed::new();
     let mut candidates = super::paths::Candidates::new();
-    let records_read = Mutex::new(VenvRecords::default());
+    let records_read = Mutex::new(Shared::default());
     let workspace_files = super::paths::walk(
         &input.workspace,
         super::discovery::ENTRY_LIMIT,
@@ -208,7 +234,7 @@ pub(super) fn argv_with_system(
         &records_read,
     )?;
     admit(workspace_files, &mut indexed, &mut candidates);
-    phase(3);
+    steps.next(3, Stage::BoxSystemIndex);
     // What the run cannot start without: the executables with their loaders, and the runtime
     // folders. A system folder is never partly granted over one of these.
     let required: Vec<PathBuf> = images
@@ -233,7 +259,7 @@ pub(super) fn argv_with_system(
         list_roots.push(walk.root.clone());
         mounts.push(walk.root);
     }
-    phase(4);
+    steps.next(4, Stage::BoxMappings);
     let mut files: Vec<_> = fixed_files
         .iter()
         .map(PathBuf::from)
@@ -284,7 +310,7 @@ pub(super) fn argv_with_system(
         &write_roots,
         &mounts,
     )?;
-    phase(5);
+    PHASE.store(5, Ordering::Relaxed);
     let mut module_roots = super::discovery::module_roots(&runtime_roots, &system_roots);
     module_roots.extend(super::discovery::borrowed_packages(&input.read_only_roots));
     let mut records = guard_command::restricted_pytest::mapping_evidence(
@@ -296,7 +322,9 @@ pub(super) fn argv_with_system(
         deadline,
     )
     .map_err(|_| "Linux runtime evidence could not be admitted.")?;
-    phase(6);
+    steps.next(6, Stage::BoxPlan);
+    let sizes = records.as_array().into_iter().flatten();
+    facts::mapped(sizes.filter_map(|record| record["identity"][2].as_u64()));
     for record in records
         .as_array_mut()
         .ok_or("Invalid executable mapping evidence.")?
@@ -335,17 +363,31 @@ pub(super) fn argv_with_system(
             Ok(json!([p, m.dev(), m.ino()]))
         })
         .collect::<Result<Vec<_>>>()?;
-    // The package files read under a second name, for the box to admit.
-    let records_read = records_read
+    let shared = records_read
         .into_inner()
         .map_err(|_| "Linux workspace could not be indexed safely.")?;
+    // One rule for a folder that only root can change stands for one rule for each file in it.
+    // A mapped image keeps its own record, because the box replaces it with a sealed copy.
+    let folders: BTreeMap<_, _> = shared
+        .folders
+        .into_iter()
+        .map(|(path, device, inode)| (path, (device, inode)))
+        .collect();
+    let mapped = records
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|record| record["path"].as_str().map(PathBuf::from))
+        .collect();
+    let indexed = remaining(indexed, &folders, &mapped);
+    // The package files read under a second name, for the box to admit.
     let linked: Vec<_> = indexed
         .iter()
-        .filter(|(path, (device, inode))| records_read.verified(path, *device, *inode))
+        .filter(|(path, (device, inode))| shared.packages.verified(path, *device, *inode))
         .map(|(path, _)| path)
         .collect();
     let payload = json!({"schema":"guard-linux-readonly-plan.v2","mapping_records":records,"command":input.command,
-        "read_roots":[],"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
+        "read_roots":folders.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),"read_files":indexed.keys().collect::<Vec<_>>(),"list_roots":list_roots,"write_roots":write_roots,
         "executables":images,"read_identities":indexed.iter().map(|(p,(d,i))|json!([p,d,i])).collect::<Vec<_>>(),
         "write_identities":writes,"linked_files":linked,"device_files":["/dev/null","/dev/random","/dev/urandom"]});
     let raw =
@@ -365,7 +407,7 @@ pub(super) fn argv_with_system(
         .open(&snapshot)
         .map_err(|_| "Linux execution snapshot could not be created.")?;
     super::index_snapshot::write_bytes(&mut file, &raw, deadline)?;
-    phase(7);
+    PHASE.store(7, Ordering::Relaxed);
     let result = super::argv::compose(
         &input.backend_executable,
         &input.workspace,

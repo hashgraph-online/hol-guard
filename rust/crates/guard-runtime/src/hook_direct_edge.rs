@@ -58,7 +58,11 @@ pub(super) fn pre_tool_answer(edge: &[u8], contained: bool) -> Result<Value, Hoo
 /// caused it: a Git read whose configuration could not be settled, which may
 /// also mean a configured helper, or an extension check that ran out of time.
 pub(super) fn budget_bound_review(edge: &[u8]) -> Option<HookDirectDefer> {
-    let parsed = reviewed_edge(edge, PRE_TOOL_USE).ok()?;
+    budget_bound_reason(&reviewed_edge(edge, PRE_TOOL_USE).ok()?)
+}
+
+/// [`budget_bound_review`] for an edge answer already read.
+pub(super) fn budget_bound_reason(parsed: &Value) -> Option<HookDirectDefer> {
     match parsed.pointer("/result/reason_code")?.as_str()? {
         "native_git_execution_context_review" | "native_git_helper_context_review" => {
             Some(HookDirectDefer::GitContextReview)

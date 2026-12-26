@@ -56,4 +56,7 @@ fn a_connect_link_pins_only_the_version_it_named() {
     let shipped = link(None);
     assert!(allowed(&shipped, None));
     assert!(!allowed(&shipped, Some("1.2.3")));
+    let own = crate::browser_driver_connect::driver("browser.playwright-mcp").unwrap();
+    assert!(allowed(&shipped, Some(own.version())));
+    assert!(!allowed(&pinned, Some(own.version())));
 }

@@ -9,9 +9,13 @@ use crate::browser_driver_connect::{driver, Environment};
 
 /// Whether the hook check passes for Playwright MCP connected as `playwright`.
 fn covered(home: &Path, harness: &str) -> bool {
+    let managed = home.join("managed-settings.json");
     let environment = Environment {
         home: home.to_path_buf(),
-        variables: HashMap::new(),
+        variables: HashMap::from([(
+            "HOL_GUARD_TEST_CLAUDE_MANAGED_SETTINGS".to_owned(),
+            managed.to_string_lossy().into_owned(),
+        )]),
     };
     let playwright = driver("browser.playwright-mcp").unwrap();
     let result = check(
@@ -64,6 +68,34 @@ fn claude_code_needs_both_events_under_a_matcher_for_the_driver() {
     assert!(!claude(
         &json!({"hooks": {"PreToolUse": other, "PermissionRequest": other}})
     ));
+}
+
+/// The organization's settings stand above the person's own.
+#[test]
+fn managed_settings_decide_whether_the_hooks_of_claude_code_run() {
+    let hooks = json!([{"matcher": "*", "hooks": [guard("claude-code")]}]);
+    let hooks = json!({"PreToolUse": hooks, "PermissionRequest": hooks});
+    let on = json!({"hooks": hooks});
+    let off = json!({"hooks": hooks, "disableAllHooks": true});
+    let none = json!({});
+    for (managed, own, runs) in [
+        (json!({}), &on, true),
+        (json!({}), &off, false),
+        (json!({"disableAllHooks": true}), &on, false),
+        (json!({"disableAllHooks": false}), &off, true),
+        (json!({"allowManagedHooksOnly": true}), &on, false),
+        (
+            json!({"allowManagedHooksOnly": true, "hooks": hooks}),
+            &none,
+            true,
+        ),
+        (json!({"hooks": hooks}), &off, true),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        write(home.path(), "managed-settings.json", &managed.to_string());
+        write(home.path(), ".claude/settings.json", &own.to_string());
+        assert_eq!(covered(home.path(), "claude-code"), runs, "{managed} {own}");
+    }
 }
 
 #[test]
@@ -159,5 +191,13 @@ fn cursor_needs_the_event_it_raises_before_an_mcp_call() {
         ".cursor/hooks.json",
         &hooks("beforeMCPExecution"),
     );
+    assert!(covered(home.path(), "cursor"));
+    // The command Guard's own setup writes today.
+    let native = json!({
+        "command": "/guard/native/hol-guard-runtime cursor-hook-bridge --descriptor /home/hooks/guard.v1.json",
+        "failClosed": true,
+    });
+    let hooks = json!({"version": 1, "hooks": {"beforeMCPExecution": [native]}});
+    write(home.path(), ".cursor/hooks.json", &hooks.to_string());
     assert!(covered(home.path(), "cursor"));
 }

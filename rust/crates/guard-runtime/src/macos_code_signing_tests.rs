@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_paths::absolute;
 
 use crate::native_install_verdict::Ran;
 
@@ -108,15 +109,27 @@ fn requests_are_validated() {
 #[test]
 fn a_verified_signature_answers_its_team() {
     let mut runner = FakeRunner::new(verified, team_display);
-    let answer = answer(&team_request("/Applications/Guard.app", true), &mut runner);
+    let answer = answer(
+        &team_request(&absolute("/Applications/Guard.app"), true),
+        &mut runner,
+    );
     assert_eq!(answer, Ok(json!({ "team": "TEAMID" })));
     assert_eq!(
         runner.calls[0].arguments,
-        ["--verify", "--deep", "--strict", "/Applications/Guard.app"]
+        [
+            "--verify",
+            "--deep",
+            "--strict",
+            &absolute("/Applications/Guard.app")
+        ]
     );
     assert_eq!(
         runner.calls[1].arguments,
-        ["--display", "--verbose=4", "/Applications/Guard.app"]
+        [
+            "--display",
+            "--verbose=4",
+            &absolute("/Applications/Guard.app")
+        ]
     );
     assert!(runner
         .calls
@@ -127,7 +140,7 @@ fn a_verified_signature_answers_its_team() {
 #[test]
 fn a_signature_without_a_verified_team_has_none() {
     let mut runner = FakeRunner::new(|_| false, team_display);
-    let rejected = answer(&team_request("/x", false), &mut runner);
+    let rejected = answer(&team_request(&absolute("/x"), false), &mut runner);
     assert_eq!(rejected, Ok(json!({ "team": null })));
     let displays: [fn(&str) -> Option<String>; 4] = [
         |_| Some("TeamIdentifier=not set\n".to_owned()),
@@ -138,7 +151,7 @@ fn a_signature_without_a_verified_team_has_none() {
     for display in displays {
         let mut runner = FakeRunner::new(verified, display);
         assert_eq!(
-            answer(&team_request("/x", false), &mut runner),
+            answer(&team_request(&absolute("/x"), false), &mut runner),
             Ok(json!({ "team": null }))
         );
     }
@@ -146,7 +159,7 @@ fn a_signature_without_a_verified_team_has_none() {
         Some(" TeamIdentifier=A\r\nTeamIdentifier= B \n".to_owned())
     });
     assert_eq!(
-        answer(&team_request("/x", false), &mut runner),
+        answer(&team_request(&absolute("/x"), false), &mut runner),
         Ok(json!({ "team": "B" })),
         "only a line that starts with the field names the team"
     );
@@ -255,7 +268,7 @@ fn a_macho_file_of_another_team_or_none_fails_the_tree() {
     let tree = tree(directory.path());
     fs::write(tree.join("tool"), b"\xcf\xfa\xed\xfetool").expect("tool");
     let (failure, _) = tree_answer(&tree, |path| {
-        Some(if path.ends_with("/tool") {
+        Some(if path.ends_with("tool") {
             "TeamIdentifier=OTHERTEAM\n".to_owned()
         } else {
             SEALED_DISPLAY.to_owned()

@@ -149,3 +149,66 @@ fn the_shipped_reapproval_of_a_click_is_left_to_the_paired_relay() {
         assert!(!relayed(&shipped), "{code}");
     }
 }
+
+#[test]
+fn a_task_for_the_tools_own_agent_is_left_to_the_paired_relay() {
+    let lane = Lane::new("relay-paired-task");
+    // The same relayed launch, for the driver that has such a tool.
+    let config = Path::new(&lane.home).join(".codex/config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    let text = text
+        .replace("@playwright/mcp", "browser-use")
+        .replace("playwright", "browser-use");
+    std::fs::write(&config, &text).unwrap();
+    let make = |tool: &str, input: Value| {
+        let mut call = lane.make(tool, input);
+        call.payload.insert(
+            "tool_name".to_owned(),
+            json!(format!("mcp__browser-use__{tool}")),
+        );
+        call
+    };
+    let task = || {
+        make(
+            "retry_with_browser_use_agent",
+            json!({"task": "Sort the list"}),
+        )
+    };
+    assert!(!task().selectors().relay, "no relay is on the path yet");
+
+    let input = json!({"url": "https://docs.example.test/guide"});
+    let navigate = make("browser_navigate", input.clone());
+    hand_over_allowed(
+        HARNESS,
+        &navigate.payload,
+        &lane.home,
+        lane.launch(),
+        ALLOWED,
+    );
+    let server = hook_server_identity_hash(HARNESS, "browser-use");
+    let digest = call_digest(
+        HARNESS,
+        &server,
+        "browser_navigate",
+        input.as_object().unwrap(),
+    )
+    .unwrap();
+    pair_allowed(Path::new(&lane.home), &digest, "relay-a", &server);
+
+    let chosen = task().selectors();
+    assert!(chosen.relay && chosen.grant.is_empty());
+    // Leaving it to the relay is not the user's approval of the task.
+    assert!(approved_call_admitted(HARNESS, &task().payload, &lane.home, lane.launch()).is_none());
+    // A launch without the relay keeps the hook's review, and so does the person's own browser.
+    declare(Path::new(&lane.home), "npx", &["@playwright/mcp"]);
+    assert!(!task().selectors().relay);
+    let intent = json!({"intent": "browser.privileged", "verb": "delegate"});
+    let risks = |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_owned()).collect() };
+    assert!(pageless_task(&intent, &risks(&["browser_privileged"])));
+    assert!(!pageless_task(
+        &intent,
+        &risks(&["browser_privileged", "browser_shared_profile"])
+    ));
+    let script = json!({"intent": "browser.privileged", "verb": "evaluate"});
+    assert!(!pageless_task(&script, &risks(&["browser_privileged"])));
+}

@@ -34,6 +34,8 @@ hol-guard integrations test provider.<slug> --origin https://storefront.example-
 
 - Only the facts its manifest lists under `shares`, such as the site's origin, plus any opt-in fact
   you choose when you connect. The connect dialog and `hol-guard integrations status` list them.
+- A provider that checks actions can also ask for the line that says what you asked your agent to do.
+  You choose that when you connect. Such a provider never receives page content.
 - Your key, in a header, sent only to the exact HTTPS hosts the manifest names.
 - Nothing about private sites. Loopback, private-network and local origins are never looked up.
 
@@ -74,16 +76,35 @@ When the provider's blocks are enforced, a `danger` answer blocks the call even 
 Always allow for it. Your saved choice is paused, not deleted: once the provider's answer expires,
 it applies again.
 
+## The trial
+
+No provider is on by default, and a newly connected one starts with every check set to
+`observe`. For site reputation and script integrity, the two checks Guard asks about before a browser
+call, that is a trial: Guard records the answers, sets each beside its own decision, and changes
+nothing. The
+provider's page and `hol-guard integrations status provider.<slug>` show how many answers were
+compared, how many agreed with Guard, how many questions the provider would have added, and how many
+stops it had no warning for.
+
+After 20 compared answers the trial is complete. Site reputation counts one answer per site, and script
+integrity one per site and the set of scripts its page loads. You can then let a check ask or block, unless a managed policy locks it. Before that, Guard refuses the change with
+`provider_still_comparing`, and a required fresh check counts as asking. The trial does not raise a
+check for you: you decide after reading the counts. A check you raised and later set back to `observe`
+starts no new trial. An administrator's managed policy can set a level directly.
+Disconnecting a provider drops its counts, and connecting it again starts a new trial.
+
+A provider that was connected before the trial existed keeps the settings it had.
+
 ## Settings
 
 Each capability of a connected provider has two settings:
 
-- **Effect**: `observe` records what the provider would have done and changes nothing; `tighten`
-  (the default) applies the table above; `enforce` also lets `danger` block.
+- **Effect**: `observe` (where a new connection starts) records what the provider would have done and
+  changes nothing; `tighten` applies the table above; `enforce` also lets `danger` block.
 - **Require a fresh check**: when on, a call to a site the provider has no current answer for is
   reviewed instead of decided without it. Off by default.
 
-Change them on the provider's detail page or from a terminal. Guard shows a preview and asks before
+Change them from a terminal; the provider's detail page shows them. Guard shows a preview and asks before
 it applies anything:
 
 ```bash

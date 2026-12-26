@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import sys
 import time
 from collections.abc import Callable
@@ -28,34 +29,15 @@ from .update_desktop_core import (
     pypi_desktop_core_versions,
     select_desktop_core_latest,
 )
+from .update_desktop_core_published import core_build_checker, newest_published_offer
 from .update_desktop_core_start import wait_for_started_core
+from .update_outcome_copy import desktop_core_apply_failure_message
 
 _DAEMON_REFRESH_FAILED = "HOL Guard was updated, but its daemon could not be restarted safely."
 # Guard Desktop's supervisor respawns a retired daemon on its own schedule,
 # which has been observed to take close to half a minute for a onefile Core.
 _DESKTOP_RESPAWN_WAIT_SECONDS = 60.0
 _DESKTOP_RESPAWN_POLL_SECONDS = 0.5
-_APPLY_FAILURE_FALLBACK = "HOL Guard could not apply the signed Core update. The installed version stays in place."
-_APPLY_FAILURE_MESSAGES = {
-    "desktop_core_download_failed": (
-        "This Core build is not available for Desktop yet. The installed version stays in place."
-    ),
-    "desktop_core_asset_missing": (
-        "This Core build is not published for Desktop yet. The installed version stays in place."
-    ),
-    "desktop_core_integrity_mismatch": (
-        "The downloaded Core did not match its signed manifest. The installed version stays in place."
-    ),
-    "desktop_core_signature_invalid": (
-        "Desktop could not verify the Core signature. The installed version stays in place."
-    ),
-    "desktop_core_signature_mismatch": (
-        "Desktop could not verify the Core signature. The installed version stays in place."
-    ),
-    "desktop_core_desktop_too_old": (
-        "This Desktop app is too old for the latest Core. Install the newest Desktop, then update Guard again."
-    ),
-}
 
 
 def desktop_update_status_state(
@@ -117,14 +99,36 @@ def refine_desktop_version_check(
     return refined
 
 
-def desktop_core_apply_failure_message(reason_code: str) -> str:
-    return _APPLY_FAILURE_MESSAGES.get(reason_code, _APPLY_FAILURE_FALLBACK)
-
-
 def _alpha_liveness_checker(network_policy: ManagedNetworkPolicy | None) -> Callable[[str], bool]:
     from . import update_commands as commands
 
     return commands._alpha_liveness_checker(network_policy)
+
+
+def _installable_version_check(
+    current_version: str,
+    version_check: dict[str, object],
+    *,
+    pypi_payload: object,
+    include_alpha: bool,
+    network_policy: ManagedNetworkPolicy | None,
+) -> dict[str, object]:
+    # The liveness check turns every later answer down after one it could not
+    # learn. Remembering its answers lets a second pass keep the confirmed ones.
+    alpha_is_live = functools.cache(_alpha_liveness_checker(network_policy)) if include_alpha else None
+    return newest_published_offer(
+        current_version,
+        version_check,
+        pypi_desktop_core_versions(pypi_payload, include_alpha=include_alpha),
+        refine=lambda check, candidates: refine_desktop_version_check(
+            current_version,
+            check,
+            candidates=candidates,
+            include_alpha=include_alpha,
+            alpha_is_live=alpha_is_live,
+        ),
+        is_published=core_build_checker(network_policy),
+    )
 
 
 def finalize_desktop_update_status(
@@ -138,15 +142,12 @@ def finalize_desktop_update_status(
     version_check = payload.get("version_check")
     if not isinstance(version_check, dict):
         return payload
-    include_alpha = payload.get("release_channel") == "alpha"
-    candidates = pypi_desktop_core_versions(pypi_payload, include_alpha=include_alpha)
-    current_version = str(payload.get("current_version") or "")
-    refined = refine_desktop_version_check(
-        current_version,
+    refined = _installable_version_check(
+        str(payload.get("current_version") or ""),
         version_check,
-        candidates=candidates,
-        include_alpha=include_alpha,
-        alpha_is_live=_alpha_liveness_checker(network_policy) if include_alpha else None,
+        pypi_payload=pypi_payload,
+        include_alpha=payload.get("release_channel") == "alpha",
+        network_policy=network_policy,
     )
     latest_version = refined.get("latest_version")
     payload["version_check"] = refined
@@ -185,20 +186,18 @@ def run_desktop_managed_update(
 
     include_alpha = payload.get("release_channel") == "alpha"
     current_version = str(payload["current_version"])
-    version_check = refine_desktop_version_check(
+    version_check = commands._version_check_payload(
         current_version,
-        commands._version_check_payload(
-            current_version,
-            source_kind="pypi",
-            network_policy=network_policy,
-            include_alpha=include_alpha,
-        ),
-        candidates=pypi_desktop_core_versions(
-            commands._last_pypi_payload,
-            include_alpha=include_alpha,
-        ),
+        source_kind="pypi",
+        network_policy=network_policy,
         include_alpha=include_alpha,
-        alpha_is_live=commands._alpha_liveness_checker(network_policy) if include_alpha else None,
+    )
+    version_check = _installable_version_check(
+        current_version,
+        version_check,
+        pypi_payload=commands._last_pypi_payload,
+        include_alpha=include_alpha,
+        network_policy=network_policy,
     )
     payload["version_check"] = version_check
     if releases.candidate_plan_unavailable(version_check):

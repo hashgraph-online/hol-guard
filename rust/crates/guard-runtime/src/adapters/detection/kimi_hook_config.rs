@@ -14,6 +14,8 @@ use super::runner_authority_op::{KindResult, ERR_INVALID};
 const BEGIN: &str = "# BEGIN HOL GUARD MANAGED HOOKS";
 const END: &str = "# END HOL GUARD MANAGED HOOKS";
 const MARKER: &str = "HOL GUARD MANAGED HOOKS";
+/// Kimi Code's own limit for Guard's hook.
+pub(crate) const HOOK_HOST_TIMEOUT_SECONDS: u64 = 30;
 const EVENTS: [&str; 5] = [
     "PreToolUse",
     "UserPromptSubmit",
@@ -74,7 +76,7 @@ fn managed_block(command: &str) -> String {
         lines.push("[[hooks]]".to_string());
         lines.push(format!("event = \"{event}\""));
         lines.push(format!("command = \"{escaped}\""));
-        lines.push("timeout = 30".to_string());
+        lines.push(format!("timeout = {HOOK_HOST_TIMEOUT_SECONDS}"));
     }
     lines.push(END.to_string());
     lines.join("\n")

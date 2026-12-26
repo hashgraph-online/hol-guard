@@ -3,23 +3,22 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf, Prefix, PrefixComponent};
 
-use winapi::shared::minwindef::{DWORD, FALSE};
-use winapi::um::fileapi::{CreateDirectoryW, GetLongPathNameW};
-use winapi::um::minwinbase::SECURITY_ATTRIBUTES;
+use winapi::um::fileapi::GetLongPathNameW;
 use winapi::um::winnt::{FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ};
 use windows_permissions::SecurityDescriptor;
 
 use super::file_identity::file_information;
 use super::private_files::{
-    create_private_file as create_path_private_file, delete_if_content, mark_handle_for_delete,
-    open_directory_bound, open_inspect_private_file, open_raw, open_raw_directory_bound,
-    open_raw_with_access, open_rename_directory, rename_into_directory, validate_handle,
-    verify_private_access, verify_private_file,
+    create_private_file as create_path_private_file, delete_if_content, open_directory_bound,
+    open_inspect_private_file, open_raw, open_raw_with_access, open_rename_directory,
+    rename_into_directory, validate_handle, verify_private_access, verify_private_file,
 };
 use super::MAX_PATH;
 
-const ERROR_ALREADY_EXISTS: i32 = 183;
-
+#[path = "directory_created.rs"]
+mod created;
+pub use created::create_private_directory;
+use created::{cleanup_created_components, create_private_directory_handle};
 #[path = "directory_inherited.rs"]
 mod inherited;
 #[path = "directory_paths.rs"]
@@ -301,7 +300,7 @@ where
     let final_component = final_component.expect("the path was checked for a normal component");
     let mut current = PathBuf::new();
     let mut handles = Vec::new();
-    let mut created_indices = Vec::new();
+    let mut created_components = Vec::new();
     let mut created_final = false;
     let mut bound_path = path.clone();
     for (index, component) in path.components().enumerate() {
@@ -325,7 +324,7 @@ where
                             (handle, false)
                         } else {
                             let Some(descriptor) = security_descriptor else {
-                                cleanup_created_components(&handles, &created_indices, None);
+                                cleanup_created_components(handles, &created_components, None);
                                 return Err(io::Error::new(
                                     io::ErrorKind::NotFound,
                                     if is_private {
@@ -336,7 +335,7 @@ where
                                 ));
                             };
                             if !is_private {
-                                cleanup_created_components(&handles, &created_indices, None);
+                                cleanup_created_components(handles, &created_components, None);
                                 return Err(io::Error::new(
                                     io::ErrorKind::NotFound,
                                     "trusted directory ancestry is missing",
@@ -350,8 +349,8 @@ where
                                             Ok(handle) => (handle, false),
                                             Err(error) => {
                                                 cleanup_created_components(
-                                                    &handles,
-                                                    &created_indices,
+                                                    handles,
+                                                    &created_components,
                                                     None,
                                                 );
                                                 return Err(error);
@@ -360,8 +359,8 @@ where
                                     }
                                     Err(error) => {
                                         cleanup_created_components(
-                                            &handles,
-                                            &created_indices,
+                                            handles,
+                                            &created_components,
                                             None,
                                         );
                                         return Err(error);
@@ -371,7 +370,7 @@ where
                         }
                     }
                     Err(error) => {
-                        cleanup_created_components(&handles, &created_indices, None);
+                        cleanup_created_components(handles, &created_components, None);
                         return Err(error);
                     }
                 };
@@ -389,21 +388,21 @@ where
                         ) {
                             Ok(durable) => handle = durable,
                             Err(error) => {
-                                cleanup_created_components(&handles, &created_indices, None);
+                                cleanup_created_components(handles, &created_components, None);
                                 return Err(error);
                             }
                         }
                     } else {
                         cleanup_created_components(
-                            &handles,
-                            &created_indices,
-                            created.then_some(&handle),
+                            handles,
+                            &created_components,
+                            created.then_some((current.as_path(), handle)),
                         );
                         return Err(error);
                     }
                 }
                 if created {
-                    created_indices.push(handles.len());
+                    created_components.push((handles.len(), current.clone()));
                 }
                 if is_target {
                     bound_path = reopen_path;
@@ -450,119 +449,6 @@ where
     verified_directory_handle(path, false, is_target, is_private, verify)
 }
 
-/// Delete only directories created by this binding, in reverse ancestry order.
-/// Cleanup is deliberately best effort: the operation that failed remains the
-/// authoritative error, while pre-existing directories are never touched.
-fn cleanup_created_components(
-    handles: &[std::fs::File],
-    created_indices: &[usize],
-    current: Option<&std::fs::File>,
-) {
-    if let Some(handle) = current {
-        let _ = mark_handle_for_delete(handle);
-    }
-    for index in created_indices.iter().rev() {
-        let _ = mark_handle_for_delete(&handles[*index]);
-    }
-}
-
-/// Create one owner-private directory with its security descriptor applied at
-/// creation time. Returns whether this call created the directory.
-pub fn create_private_directory(
-    path: &Path,
-    security_descriptor: &SecurityDescriptor,
-) -> io::Result<bool> {
-    match create_private_directory_handle(path, security_descriptor) {
-        Ok((_directory, created)) => Ok(created),
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-fn create_private_directory_handle(
-    path: &Path,
-    security_descriptor: &SecurityDescriptor,
-) -> io::Result<(std::fs::File, bool)> {
-    let path_w = super::wide_path(path)?;
-    let mut security = SECURITY_ATTRIBUTES {
-        nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as DWORD,
-        lpSecurityDescriptor: security_descriptor as *const _ as *mut _,
-        bInheritHandle: FALSE,
-    };
-    // SAFETY: The path is NUL-terminated; SECURITY_ATTRIBUTES and its
-    // descriptor remain valid through the synchronous CreateDirectoryW call.
-    if unsafe { CreateDirectoryW(path_w.as_ptr(), &mut security) } != FALSE {
-        // A failed reopen has no verified handle to bind cleanup to. Retain
-        // the owner-private directory for recovery; never issue a path-based
-        // delete after creation, even while the parent binding is held.
-        let directory = open_raw_directory_bound(path, true, true, true)?;
-        if let Err(error) = validate_handle(&directory, true) {
-            // Once the handle exists, cleanup is handle-bound and cannot be
-            // redirected by a pathname replacement.
-            let _ = mark_handle_for_delete(&directory);
-            return Err(error);
-        }
-        return Ok((directory, true));
-    }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(ERROR_ALREADY_EXISTS) {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, error));
-    }
-    Err(error)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn verbatim_disk_prefix_matches_drive_prefix() {
-        let path = Path::new(r"\\?\C:\Users\runneradmin\AppData\Local\Temp\home\native-runtime");
-        let prefix = Path::new(r"C:\Users\runneradmin\AppData\Local\Temp\home");
-        assert!(path_has_prefix(path, prefix));
-        assert!(path_has_prefix(
-            prefix,
-            Path::new(r"\\?\C:\Users\runneradmin\AppData\Local\Temp\home")
-        ));
-    }
-
-    #[test]
-    fn windows_prefix_compare_is_case_insensitive_and_rejects_siblings() {
-        let path = Path::new(r"\\?\C:\Users\RUNNERADMIN\AppData\Local\Temp\Home");
-        let prefix = Path::new(r"c:\users\runneradmin\appdata\local\temp\home");
-        assert!(path_has_prefix(path, prefix));
-        assert!(!path_has_prefix(
-            Path::new(r"\\?\C:\Users\runneradmin\AppData\Local\Temp\other"),
-            Path::new(r"C:\Users\runneradmin\AppData\Local\Temp\home")
-        ));
-    }
-
-    #[test]
-    fn verbatim_unc_prefix_matches_unc_prefix() {
-        let path = Path::new(r"\\?\UNC\server\share\home\native-runtime");
-        let prefix = Path::new(r"\\server\share\home");
-        assert!(path_has_prefix(path, prefix));
-        assert!(!path_has_prefix(path, Path::new(r"\\other\share\home")));
-    }
-    #[test]
-    fn win32_child_is_within_verbatim_root() {
-        let root = Path::new(r"\\?\C:\Users\runneradmin\AppData\Local\Temp\home");
-        let child = Path::new(r"C:\Users\runneradmin\AppData\Local\Temp\home\native-runtime");
-        assert!(path_is_within(child, root));
-        assert!(!path_is_within(
-            Path::new(r"C:\Users\runneradmin\AppData\Local\Temp\other"),
-            root
-        ));
-    }
-
-    #[test]
-    fn verbatim_existing_directory_binds() {
-        let directory = std::env::temp_dir().join(format!("hg-bind-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        let display = directory.display().to_string();
-        let verbatim = PathBuf::from(format!(r"\\?\{display}"));
-        let binding = bind_directory(&verbatim, &directory, &directory, |_, _, _, _| Ok(()));
-        let _ = std::fs::remove_dir_all(&directory);
-        binding.expect("verbatim spelling of an existing directory opens");
-    }
-}
+#[path = "directory_binding_tests.rs"]
+mod tests;

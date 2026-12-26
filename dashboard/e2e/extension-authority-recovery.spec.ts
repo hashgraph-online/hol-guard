@@ -34,7 +34,7 @@ async function mountRecoveryFixture(page: Page, setup?: {
   enabled: boolean;
   failSettings: boolean;
   failRecovery?: boolean;
-  initialHealth?: "tampered" | "unenrolled";
+  initialHealth?: "tampered" | "unenrolled" | "protected";
 }): Promise<{ settingsUpdates: Record<string, unknown>[] }> {
   let repaired = false;
   let configured = setup?.configured ?? true;
@@ -135,9 +135,9 @@ for (const configured of [false, true]) {
     await expect(page.getByText("Local approval is ready. Return to Extensions to finish setup.")).toBeVisible();
     await page.getByRole("button", { name: "Back to Extensions", exact: true }).click();
     await expect(page).toHaveURL(/\/extensions(?:\?|$)/);
-    await expect(page.getByRole("button", { name: "Copy setup command", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Copy command", exact: true })).toBeVisible();
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-    await page.getByRole("button", { name: "Copy setup command", exact: true }).click();
+    await page.getByRole("button", { name: "Copy command", exact: true }).click();
     await expect(page.getByRole("button", { name: "Command copied", exact: true })).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("hol-guard command controls enroll");
     await expect(runtimeErrors).toEqual([]);
@@ -145,15 +145,15 @@ for (const configured of [false, true]) {
 }
 }
 
-test("enrollment waits for approval lookup and refreshes on Check again", async ({ page }) => {
+test("enrollment waits for approval lookup and then continues by itself", async ({ page }) => {
   const setup = { configured: true, enabled: true, failSettings: true };
   await mountRecoveryFixture(page, setup);
   await page.goto(`/extensions?${DAEMON}`);
   await expect(page.getByRole("heading", { name: "Checking approval setup" })).toBeVisible();
   await expect(page.getByText("hol-guard command controls enroll", { exact: true })).toHaveCount(0);
   setup.failSettings = false;
-  await page.getByRole("button", { name: "Check again", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Copy setup command", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check again", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Copy command", exact: true })).toBeVisible({ timeout: 15_000 });
 });
 
 test("approval setup cancellation and unsaved changes keep a clear return path", async ({ page }) => {
@@ -241,4 +241,58 @@ test("failed extension recovery keeps the repair banner and explains the failure
   await expect(page.getByRole("button", { name: "Repair protection" })).toHaveCount(2);
   await expect(page.getByText("Local protection repaired and verified.")).toHaveCount(0);
   await expect(runtimeErrors).toEqual([]);
+});
+
+test("a repair finished elsewhere clears the notice without a click", async ({ page }) => {
+  const setup: Parameters<typeof mountRecoveryFixture>[1] & object = {
+    configured: true, enabled: true, failSettings: false, initialHealth: "tampered",
+  };
+  await mountRecoveryFixture(page, setup);
+  await page.goto(`/extensions?${DAEMON}`);
+  const notice = page.getByRole("region", { name: "Protection needs repair" });
+  await expect(notice.getByRole("button")).toHaveCount(1);
+  await expect(notice.getByRole("button", { name: "Repair protection", exact: true })).toBeEnabled();
+  setup.initialHealth = "protected";
+  await expect(notice).toHaveCount(0, { timeout: 15_000 });
+});
+
+test("the repair page loads by itself once Guard answers", async ({ page }) => {
+  await mountRecoveryFixture(page);
+  let down = true;
+  await page.route("**/v1/extension-controls/effective", async (route) => {
+    if (down) await route.abort("connectionrefused");
+    else await route.fallback();
+  });
+  await page.goto(`/protection/repair?${DAEMON}`);
+  const repair = page.getByRole("region", { name: "Repair protection", exact: true });
+  await expect(repair.getByText(/Trying again in/)).toBeVisible();
+  await expect(repair.getByRole("button")).toHaveCount(0);
+  down = false;
+  await expect(page.getByRole("heading", { name: "Trusted protection needs repair" })).toBeVisible({ timeout: 15_000 });
+});
+
+test("the repair page says what is wrong when Guard answers with an error", async ({ page }) => {
+  await mountRecoveryFixture(page);
+  await page.route("**/v1/extension-controls/effective", (route) => route.fulfill({
+    status: 401, contentType: "application/json", body: JSON.stringify({ error: "unauthorized" }),
+  }));
+  await page.goto(`/protection/repair?${DAEMON}`);
+  const repair = page.getByRole("region", { name: "Repair protection", exact: true });
+  await expect(repair.getByText(/signs this session/)).toBeVisible();
+  await expect(repair.getByTestId("service-recovery-panel")).toHaveCount(0);
+});
+
+test("the repair page recovers from a first request that never answers", async ({ page }) => {
+  test.setTimeout(90_000);
+  await mountRecoveryFixture(page);
+  let hang = true;
+  await page.route("**/v1/extension-controls/effective", async (route) => {
+    if (hang) return;
+    await route.fallback();
+  });
+  await page.goto(`/protection/repair?${DAEMON}`);
+  await expect(page.getByTestId("service-recovery-panel")).toBeVisible({ timeout: 30_000 });
+  hang = false;
+  await expect(page.getByTestId("service-recovery-panel")).toHaveCount(0, { timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Repair protection", exact: true })).toBeVisible();
 });

@@ -166,6 +166,35 @@ def test_stage_times_are_read_back_per_run(tmp_path: Path) -> None:
     assert st.read_stage_times(tmp_path / "home") == [{"decision": 4000, "spawn": 900}]
 
 
+def test_a_linux_box_is_ranked_by_step_and_keeps_counts_and_fixed_words_only(tmp_path: Path) -> None:
+    facts = {"preparations": 1, "mapped_files": 90, "mapped_bytes": 4096, "runtime_roots": ["usr_local"]}
+    stages = {"box_system_index": {"count": 1, "micros": 3_000_000}, "spawn": {"count": 1, "micros": 900}}
+    extra = {**facts, "runtime_roots": ["usr_local", "/synthetic/folder"], "folder": "/synthetic/folder"}
+    _store(tmp_path / "home", [json.dumps({"stages": stages, "box_facts": extra})])
+    rows = st.read_stage_times(tmp_path / "home")
+    assert rows == [{"box_system_index": 3_000_000, "spawn": 900, "box_facts": facts}]
+    ranking = st.rank_stages([{"box_stages": rows}])
+    assert (ranking[0]["stage"], ranking[0]["p50_ms"]) == ("box_system_index", 3000.0)
+    assert "box_facts" not in [row["stage"] for row in ranking]
+
+
+def test_every_run_of_a_case_is_waited_for_and_a_refused_one_only_so_long(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    row = json.dumps({"stages": {"spawn": {"count": 1, "micros": 5}}})
+    _store(home, [row])
+
+    def second_record(_seconds: float) -> None:
+        connection = sqlite3.connect(home / st.STORE_FILE)
+        connection.execute(
+            "insert into guard_events values ('contained_run_finished', '2026-12-21T00:00:09Z', ?)", (row,)
+        )
+        connection.commit()
+        connection.close()
+
+    assert st.await_stage_times(home, 2, sleep=second_record) == [{"spawn": 5}, {"spawn": 5}]
+    assert len(st.await_stage_times(home, 3, timeout=0.0)) == 2
+
+
 def test_a_missing_store_reads_as_no_rows(tmp_path: Path) -> None:
     assert st.read_stage_times(tmp_path / "nowhere") == []
 

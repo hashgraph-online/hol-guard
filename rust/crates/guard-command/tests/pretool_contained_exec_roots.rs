@@ -202,10 +202,7 @@ fn a_removal_behind_claude_codes_rm_stand_in_runs_in_the_sandbox() {
     let guard = claude_rm_guard(&root, "0123456789abcdef0123456789abcdef", "rm");
     let search_path = format!("{}:/usr/bin:/bin", guard.display());
 
-    for command in [
-        "rm -rf .gocache",
-        "find . -type d -name .gocache -exec rm -rf {} +",
-    ] {
+    for command in ["rm -rf .gocache", "find . -name '*.pyc' -exec rm -f {} +"] {
         let result = decide(&root, &search_path, command);
 
         assert_ne!(result.reason_code, OUTSIDE_ROOTS, "{command}");
@@ -213,6 +210,11 @@ fn a_removal_behind_claude_codes_rm_stand_in_runs_in_the_sandbox() {
             assert_eq!(result.minimum_action, "sandbox-required", "{command}");
         }
     }
+
+    // A search that removes a folder nothing rebuilds by itself still asks.
+    let command = "find . -type d -name .gocache -exec rm -rf {} +";
+    let result = decide(&root, &search_path, command);
+    assert_eq!(result.minimum_action, "review", "{command}");
 }
 
 #[test]

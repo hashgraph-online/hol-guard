@@ -12,6 +12,11 @@ runtime limits at warm p95 at most 20 ms, cold one-shot p95 at most 150 ms,
 readiness at most 400 ms, and measurable direct c16 p99 at most 100 ms. These
 limits exclude the Python adapter and HTTP scheduling overhead.
 
+The release gate also limits what a browser decision adds to the warm p95. When
+a round misses that limit, the gate measures again, up to three rounds in all,
+because one stalled runner can move the p95 of a single round. The limit is the
+same for every round, and the evidence keeps the added p95 of each missed one.
+
 The installed proof measures the complete adapter-to-decision path. Its
 ordinary warm, size-class, resident-recovery, and c16 p99 limit is the existing
 production `HOOK_ENGINE_NORMAL_BUDGET_MS` of 1,000 ms; the installed cold

@@ -2,6 +2,7 @@ use serde_json::{json, Value};
 
 use super::dispatch;
 use super::tests_publication_repair_plan::Home;
+use crate::test_paths::absolute;
 
 fn ask(home: &Home, kind: &str, payload: Value) -> Result<Value, String> {
     dispatch(&json!({
@@ -20,7 +21,7 @@ fn ask(home: &Home, kind: &str, payload: Value) -> Result<Value, String> {
 }
 
 fn native() -> Value {
-    json!({"path": "/runtime", "size": 1, "mtime_ns": 2, "sha256": "ab"})
+    json!({"path": absolute("/runtime"), "size": 1, "mtime_ns": 2, "sha256": "ab"})
 }
 
 fn repair_payload(home: &Home) -> Value {
@@ -32,7 +33,7 @@ fn repair_payload(home: &Home) -> Value {
         "operation_id": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
         "files": home.files(),
         "native_runtime": native(),
-        "verification_workspace": "/workspace",
+        "verification_workspace": absolute("/workspace"),
     })
 }
 
@@ -95,9 +96,9 @@ fn a_runtime_that_is_not_exactly_a_path_size_mtime_and_digest_is_refused() {
     let home = Home::new();
     for runtime in [
         json!(null),
-        json!({"path": "/runtime", "size": 1, "mtime_ns": 2}),
-        json!({"path": "/runtime", "size": 1.5, "mtime_ns": 2, "sha256": "ab"}),
-        json!({"path": "/runtime", "size": 1, "mtime_ns": 2, "sha256": "ab", "x": 1}),
+        json!({"path": absolute("/runtime"), "size": 1, "mtime_ns": 2}),
+        json!({"path": absolute("/runtime"), "size": 1.5, "mtime_ns": 2, "sha256": "ab"}),
+        json!({"path": absolute("/runtime"), "size": 1, "mtime_ns": 2, "sha256": "ab", "x": 1}),
         json!({"path": 3, "size": 1, "mtime_ns": 2, "sha256": "ab"}),
     ] {
         let mut payload = repair_payload(&home);
@@ -142,11 +143,11 @@ fn an_inverse_binding_needs_its_runtime_operation_and_workspace() {
     let good = json!({
         "native_runtime": native(),
         "operation_id": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
-        "verification_workspace": "/workspace",
+        "verification_workspace": absolute("/workspace"),
     });
     assert_eq!(ask(&home, "inverse", good.clone()).unwrap(), json!(null));
     for (key, value) in [
-        ("native_runtime", json!({"path": "/runtime"})),
+        ("native_runtime", json!({"path": absolute("/runtime")})),
         ("operation_id", json!(1)),
         ("verification_workspace", json!(null)),
     ] {
@@ -240,7 +241,7 @@ fn an_inverse_binding_names_its_operation_as_a_canonical_uuid() {
         let payload = json!({
             "native_runtime": native(),
             "operation_id": operation,
-            "verification_workspace": "/workspace",
+            "verification_workspace": absolute("/workspace"),
         });
         refused(
             &home,

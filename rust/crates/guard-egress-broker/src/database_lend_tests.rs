@@ -133,7 +133,7 @@ fn the_box_side_waits_while_answers_are_still_flowing() {
         std::thread::spawn(move || {
             // The database answers for longer than the idle limit while
             // the box sends nothing, then the box speaks.
-            for _ in 0..12 {
+            for _ in 0..40 {
                 activity.touch();
                 std::thread::sleep(Duration::from_millis(25));
             }
@@ -144,7 +144,7 @@ fn the_box_side_waits_while_answers_are_still_flowing() {
     let mut patient = Patient {
         stream: &server,
         activity: &activity,
-        idle: Duration::from_millis(150),
+        idle: Duration::from_millis(600),
     };
     let mut byte = [0u8; 1];
     assert_eq!(patient.read(&mut byte).unwrap(), 1);

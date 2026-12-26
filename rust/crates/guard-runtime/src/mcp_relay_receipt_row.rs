@@ -85,6 +85,8 @@ pub(super) fn silent_review(
         evidence.to_vec(),
     );
     if let Some(Value::Object(item)) = args.get_mut("items").and_then(|items| items.get_mut(0)) {
+        let said = |key: &str| plain.decision[key].as_str().unwrap_or_default();
+        crate::browser_leak_key::name_in_item(item, said("source"), said("summary"));
         // The decision also knows what the session did before this call, which the projection
         // cannot see. Losing that would offer a site grant that never covers the retry.
         let mut categories = filed.risk_categories.to_vec();

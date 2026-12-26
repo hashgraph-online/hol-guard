@@ -53,7 +53,9 @@ pub(crate) fn browser_intent(
     // The launch of a command-line driver is remembered under this Guard home.
     let _guard_home = guard_command::browser_guard_origin::scope_call_guard_home(Some(guard_home));
     let whole = Value::Object(payload.clone());
-    let call = hook_browser_mcp_call(harness, &whole)?;
+    let mut call = hook_browser_mcp_call(harness, &whole)?;
+    // A product browser's step names no site. The product's own list of tabs does.
+    crate::browser_leak::hook::name_page(harness, &whole, &mut call.artifact, &mut call.arguments);
     let categories = evaluate_tool_risk(&call.artifact, &call.arguments).ok()?;
     let Value::Object(arguments) = &call.arguments else {
         return None;

@@ -43,7 +43,7 @@ fn run_with(
         max_entries: 100,
         max_bytes: 1024 * 1024,
         output_cap: 64 * 1024,
-        deadline: Instant::now() + Duration::from_secs(90),
+        time_limit: Duration::from_secs(90),
         cancel: &cancel,
         job_limits: guard_runtime_windows_process::ResourceLimits {
             active_processes: Some(8),
@@ -52,8 +52,10 @@ fn run_with(
         build: None,
         stage_executable: false,
         staged_environment: None,
+        python: None,
         git_metadata: None,
         winsock,
+        node_preload: None,
     })
 }
 

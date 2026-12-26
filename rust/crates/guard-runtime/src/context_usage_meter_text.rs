@@ -95,6 +95,7 @@ fn meter(state: &Value, lines: &mut Vec<String>) {
                 grouped(int(&week, field))
             ));
         }
+        after_summary(&week, lines);
     }
     let names: Vec<String> = list(state, "unread")
         .iter()
@@ -109,6 +110,47 @@ fn meter(state: &Value, lines: &mut Vec<String>) {
     lines.push(format!(
         "Guard does not read usage records from {unread}, so they are not counted here."
     ));
+}
+
+/// A size to the nearest thousand once it is large enough for that.
+fn rounded(size: u64) -> u64 {
+    if size < 10_000 {
+        size
+    } else {
+        (size + 500) / 1_000 * 1_000
+    }
+}
+
+/// What each request sends again because the chat went on with it after a
+/// summary. The records give only the size of whole requests, so this is an
+/// upper limit and the text says so.
+fn after_summary(week: &Value, lines: &mut Vec<String>) {
+    let (tokens, requests) = (
+        int(week, "after_summary_tokens"),
+        int(week, "after_summary_requests"),
+    );
+    let input: u64 = [
+        "uncached_input_tokens",
+        "cached_input_tokens",
+        "cache_write_tokens",
+    ]
+    .iter()
+    .map(|field| int(week, field))
+    .sum();
+    let share = tokens.saturating_mul(100);
+    if requests == 0 || input == 0 || share < input {
+        return;
+    }
+    // An upper limit is rounded up.
+    let share = share.div_ceil(input);
+    lines.push(format!(
+        "  After a summary, each request sent again what its chat went on with: about {} tokens, at most {share}% of all input.",
+        grouped(rounded(tokens / requests))
+    ));
+    lines.push(
+        "  That part holds the summary, the messages the app kept, your instruction files, and the skills and tools it loads. A new chat starts without the summary."
+            .to_owned(),
+    );
 }
 
 fn savings(report: &Value, lines: &mut Vec<String>) {
@@ -140,15 +182,30 @@ fn savings(report: &Value, lines: &mut Vec<String>) {
             "CIGAR helped, but those sessions' records show no tokens used, so Guard cannot estimate yet."
                 .to_owned(),
         );
+    } else if int(&total, "estimated_saved_tokens") == 0 {
+        lines.push(
+            "CIGAR helped, but Guard has measured no saving for those sessions, so it gives no estimate."
+                .to_owned(),
+        );
     } else {
         let saved = grouped(int(&total, "estimated_saved_tokens"));
         lines.push(format!(
             "CIGAR saved about {saved} tokens in the last {days} days. This is an estimate."
         ));
-        if measured < sessions {
+        // Read sessions of an app Guard has not tested add nothing to it.
+        let covered: u64 = (list(report, "apps").iter())
+            .filter(|app| int(app, "rate_percent") > 0)
+            .map(|app| int(app, "measured_sessions"))
+            .sum();
+        if covered < sessions {
+            let untested = if covered < measured {
+                " or has not tested their app"
+            } else {
+                ""
+            };
             lines.push(format!(
-                "  The estimate covers {} of {} sessions. Guard could not read the rest.",
-                grouped(measured),
+                "  The estimate covers {} of {} sessions. Guard could not read the rest{untested}.",
+                grouped(covered),
                 grouped(sessions)
             ));
         }
@@ -170,17 +227,15 @@ fn savings(report: &Value, lines: &mut Vec<String>) {
     }
     let rates: Vec<String> = list(report, "apps")
         .iter()
-        .map(|app| {
-            let rate = app
-                .get("rate_percent")
-                .map_or(String::new(), Value::to_string);
-            format!("{} {rate}%", name(&text(app, "app")))
-        })
+        .filter(|app| int(app, "rate_percent") > 0)
+        .map(|app| format!("{} {}%", name(&text(app, "app")), int(app, "rate_percent")))
         .collect();
-    lines.push(format!(
-        "  How: the tokens those sessions used, and the share CIGAR saved on Guard's benchmark ({}).",
-        rates.join(", ")
-    ));
+    if !rates.is_empty() {
+        lines.push(format!(
+            "  How: the lowest saving Guard measured on ordinary work ({}), counted for a few model requests per prompt at most.",
+            rates.join(", ")
+        ));
+    }
 }
 
 /// The meter's totals, then the savings estimate (`null` when the resident

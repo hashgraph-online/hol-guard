@@ -13,6 +13,10 @@ use crate::provider_integration_proof::ProofLedger;
 
 #[path = "browser_driver_connect_entries_tests.rs"]
 mod entries;
+// Guard offers the pin only where it can swap files in one step.
+#[cfg(unix)]
+#[path = "browser_driver_connect_floating_tests.rs"]
+mod floating;
 #[path = "browser_driver_connect_routes_protocol_tests.rs"]
 mod protocol;
 #[path = "browser_driver_connect_routes_restart_tests.rs"]

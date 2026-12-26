@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 _MAX_CAPABILITIES = 512
 _MAX_TRAVERSAL_NODES = 4096
 _MAX_VALUE_LENGTH = 180
+_PORTABLE_HOOK_CAPABILITIES = frozenset({"portable_hook_execution", "portable_hook_input"})
 _SECRET_KEY = re.compile(r"(?:api[_-]?key|authorization|credential|password|secret|token|private[_-]?key)", re.I)
 _SECRET_VALUE = re.compile(
     r"(?:bearer\s+|\b(?:gh[pous]_|sk-)[a-z0-9_-]+|(?:secret|token|password|api[_-]?key)(?:\s+|\s*[=:]))",
@@ -259,7 +260,7 @@ def _extract_manifest(
                     _add_value(values, "side_effects", value, key=name, _depth=1, _state=state)
                     continue
                 safe_name = _safe_scalar(name, key="capability", category="capability")
-                if safe_name is None:
+                if safe_name is None or safe_name in _PORTABLE_HOOK_CAPABILITIES:
                     continue
                 values.add(f"capability:{safe_name}")
                 if isinstance(value, (Mapping, list, tuple, set)):
@@ -307,6 +308,7 @@ def extract_declared_capabilities(packages: Iterable[NormalizedPackage]) -> tupl
     values: set[str] = set()
     state = {"nodes": 0}
     for package in packages:
+        values.update(package.portable_hook_capabilities)
         for component, names in package.components.items():
             for name in names:
                 safe = _safe_scalar(name, key=component, category=component)

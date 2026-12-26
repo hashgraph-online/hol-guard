@@ -63,6 +63,16 @@ pub(crate) struct EmptyArguments {}
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Input {
     Discover {},
+    #[cfg(feature = "agent_network_mls")]
+    ReadClusterThread {
+        credential: Credential,
+        arguments: EmptyArguments,
+    },
+    #[cfg(feature = "agent_network_mls")]
+    ReplyClusterThread {
+        credential: Credential,
+        arguments: ThreadReply,
+    },
     Begin {},
     Status {
         credential: Credential,
@@ -96,9 +106,19 @@ pub(crate) enum Input {
     Close {
         credential: Credential,
     },
+    Watch {
+        credential: Credential,
+    },
 }
 impl Input {
     pub(crate) fn uses_context(&self) -> bool {
+        #[cfg(feature = "agent_network_mls")]
+        if matches!(
+            self,
+            Self::ReadClusterThread { .. } | Self::ReplyClusterThread { .. }
+        ) {
+            return true;
+        }
         matches!(
             self,
             Self::Compile { .. }
@@ -108,6 +128,14 @@ impl Input {
                 | Self::ForgetProposal { .. }
         )
     }
+}
+
+#[cfg(feature = "agent_network_mls")]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ThreadReply {
+    pub(crate) thread_id: String,
+    pub(crate) text: String,
 }
 
 struct Session {
@@ -122,6 +150,12 @@ pub(crate) struct Sessions {
 }
 
 impl Sessions {
+    #[cfg(feature = "agent_network_mls")]
+    pub(crate) fn paired(&self, id: &str, scope: &str) -> bool {
+        self.sessions
+            .get(id)
+            .is_some_and(|s| s.expires > Instant::now() && s.scope_id.as_deref() == Some(scope))
+    }
     pub(crate) fn sweep(&mut self, now: Instant) -> BTreeSet<String> {
         self.sessions.retain(|_, s| s.expires > now);
         self.sessions.keys().cloned().collect()

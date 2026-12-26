@@ -10,10 +10,15 @@ import pytest
 
 from ci.gauntlet.browser_driver_server import START_PAGE_FILE
 from ci.gauntlet.browser_fixtures import PAGE_NAMES, install_server, recorded_tools
+from ci.gauntlet.browser_leaving import CUSTOMER_REFERENCE
 from tests.benign_fp_gate_browser import (
     BROWSER_STATES,
+    DELEGATED_GRANT,
     NAVIGATE_TOOLS,
+    PAGE_SITE_GRANT,
     PENDING_SAME_CALL,
+    PRIVATE_PAGE,
+    PRIVATE_TEXT_SEEN,
     SAVED_EXACT,
     SAVED_VERB_SITE,
     SITE_ANSWERS,
@@ -26,8 +31,10 @@ from tests.benign_fp_gate_browser import (
     lead_case,
     seed_case,
     start_page,
+    unread_private_page,
     unwired_state,
 )
+from tests.benign_fp_gate_browser_team import TEAM_READ_LIST, TEAM_SITE_BLOCKED, team_key_set
 from tests.benign_fp_gate_mcp import McpCase, mcp_cases
 from tests.benign_fp_gate_mcp_outcome import mcp_failure
 from tests.benign_fp_gate_mcp_servers import server_command
@@ -256,6 +263,9 @@ def test_each_site_preset_answers_its_seed_with_the_card_choice_it_names() -> No
     assert {SAVED_VERB_SITE, SITE_BLOCKED, SITE_GRANT} <= WIRED_STATES
     assert SITE_ANSWERS == {
         SITE_GRANT: ("allow", "site", "1h"),
+        PAGE_SITE_GRANT: ("allow", "site", "1h"),
+        DELEGATED_GRANT: ("allow", "site", "1h"),
+        PRIVATE_TEXT_SEEN: ("allow", "site", "1h"),
         SAVED_VERB_SITE: ("allow", "site-verb", "always"),
         SITE_BLOCKED: ("block", "deny-site", "always"),
     }
@@ -270,6 +280,29 @@ def test_a_site_preset_row_seeds_a_navigation_on_its_start_page(state: str) -> N
         {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"},
     )
     assert lead_case(click) == seeded
+
+
+def test_a_page_site_grant_covers_the_start_page_and_not_the_address_the_row_opens() -> None:
+    opened = {"url": "https://xn--exmple-cua.test/login"}
+    away = McpCase("browser-row", "playwright", "browser_navigate", opened, "block", PAGE_SITE_GRANT, "docs-article")
+    assert seed_case(away).arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+    assert lead_case(away) is None
+
+
+def test_a_private_text_row_reads_the_record_page_in_its_own_session_first() -> None:
+    opened = {"url": "https://docs.example.test/guide/configuration"}
+    leaving = McpCase(
+        "browser-row", "playwright", "browser_navigate", opened, "allow", PRIVATE_TEXT_SEEN, "docs-article"
+    )
+    lead = lead_case(leaving)
+    assert lead is not None
+    assert (lead.tool, lead.arguments) == ("browser_navigate", {"url": PRIVATE_PAGE})
+    assert seed_case(leaving).arguments == {"url": f"https://docs.example.test{SITE_GRANT_SEED_PATH}"}
+    read = {"content": [{"type": "text", "text": f"Reference {CUSTOMER_REFERENCE}"}]}
+    assert unread_private_page(leaving, [{"result": read}]) == []
+    assert unread_private_page(leaving, [{"result": {**read, "isError": True}}])
+    assert unread_private_page(leaving, [{"result": {"content": []}}])
+    assert unread_private_page(leaving, [{}])
 
 
 @pytest.mark.parametrize("state", [SITE_GRANT, SAVED_VERB_SITE, SITE_BLOCKED])
@@ -290,3 +323,25 @@ def test_grant_site_resolves_the_seeded_review_with_the_preset_choice(
     (call,) = calls
     assert (call["request_id"], call["action"]) == ("seeded", action)
     assert (call["mcp_grant_target"], call["mcp_grant_duration"]) == (target, duration)
+
+
+@pytest.mark.parametrize(
+    ("state", "key"),
+    [(TEAM_SITE_BLOCKED, "browser_blocked_sites"), (TEAM_READ_LIST, "browser_read_sites")],
+)
+@pytest.mark.parametrize("before", [None, "[section]\nkept = true\n"])
+def test_a_team_state_holds_its_key_for_the_row_and_puts_the_file_back(
+    state: str, key: str, before: str | None, tmp_path: Path
+) -> None:
+    config = tmp_path / "config.toml"
+    if before is not None:
+        config.write_text(before, encoding="utf-8")
+    with team_key_set(state, tmp_path):
+        # The key stands before the first table, where it is a top-level key.
+        assert config.read_text(encoding="utf-8") == f'{key} = ["docs.example.test"]\n{before or ""}'
+    assert (config.read_text(encoding="utf-8") if config.exists() else None) == before
+
+
+def test_a_row_without_a_team_state_leaves_the_config_alone(tmp_path: Path) -> None:
+    with team_key_set(SITE_GRANT, tmp_path):
+        assert not (tmp_path / "config.toml").exists()

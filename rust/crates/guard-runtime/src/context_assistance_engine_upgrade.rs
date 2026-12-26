@@ -259,36 +259,4 @@ impl Engine {
                 .is_some_and(|lane| lane.ready.load(std::sync::atomic::Ordering::Acquire)),
         })
     }
-    /// Ordinary compilation may update SDK/manifest timestamps and history.
-    /// Only a real scope, policy, source or reviewed-note change makes this fail.
-    #[cfg(all(test, target_os = "macos"))]
-    pub(crate) fn upgrade_semantic_sha256(
-        &mut self,
-        runtime: &mut VerifiedRuntime,
-        config: &ContextAssistanceConfig,
-        producer: &EvidenceUpgradeProducer,
-    ) -> Result<String, RuntimeError> {
-        let current = crate::guard_config_load::context_assistance_config(&self.home)
-            .map_err(|_| RuntimeError::ScopeDenied)?;
-        if config.runtime_id != self.runtime_id
-            || current.effective != *config
-            || current.diagnostic.is_some()
-            || !current.verification_permitted
-        {
-            return Err(RuntimeError::ContextStale);
-        }
-        let (scopes, _) = self.capture_scope_intent(runtime, producer)?;
-        fingerprint(&scopes, config, producer)
-    }
-}
-#[cfg(all(test, target_os = "macos"))]
-impl UpgradeCapture {
-    pub(crate) fn describe(&self) -> Value {
-        json!({"schema":"guard-cigar-engine-preparation.v1", "scopes":self.scopes.len(),
-            "reviewed_scopes":self.scopes.iter().filter(|s| s.note_semantic_sha256.is_some()).count(),
-            "source_semantic_sha256":self.source_semantic_sha256,
-            "target_producer_sha256":self.target_producer.identity_sha256(),
-            "prepared_data_generation":self.generation.as_ref().map(|g|g.id()),
-            "requires_explicit_reconnect_acknowledgement":true,"authority_restored":false})
-    }
 }

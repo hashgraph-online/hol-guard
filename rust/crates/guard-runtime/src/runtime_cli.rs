@@ -831,15 +831,18 @@ pub(super) fn run() -> Result<(), String> {
             managed_resident::stop_managed(std::path::Path::new(state_dir), false)
         }
         [command, flag, state_dir] if command == "resident-recover" && flag == "--state-dir" => {
-            let recovery =
-                managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), false)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Repair,
+            )?)
         }
         [command, flag, state_dir, dry_run]
             if command == "resident-recover" && flag == "--state-dir" && dry_run == "--dry-run" =>
         {
-            let recovery = managed_resident_recover::recover_stuck(std::path::Path::new(state_dir), true)?;
-            write_json(&recovery)
+            write_json(&managed_resident_recover::recover(
+                std::path::Path::new(state_dir),
+                managed_resident_recover::Action::Report,
+            )?)
         }
         [command, flag, state_dir] if command == "resident-prewarm" && flag == "--state-dir" => {
             managed_resident::prewarm(std::path::Path::new(state_dir), None)

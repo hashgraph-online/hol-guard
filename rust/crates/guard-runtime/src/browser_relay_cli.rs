@@ -139,6 +139,13 @@ pub(crate) fn parse(argv: &[String]) -> Result<Parsed, String> {
     }))
 }
 
+/// The relay server's arguments. They name the harness only.
+pub(crate) fn relay_words(harness: &str) -> Vec<String> {
+    ["browser", WORD, "--harness", harness]
+        .map(str::to_owned)
+        .to_vec()
+}
+
 /// The relay server's identity. Its arguments name the harness and never the upstream, so the
 /// server keeps one identity, and its approvals, whichever browser it relays to.
 pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
@@ -163,9 +170,7 @@ pub(crate) fn relay_args(options: &Options, command: String) -> RelayArgs {
         }
         .to_owned(),
         command,
-        args: ["browser", WORD, "--harness", options.harness]
-            .map(str::to_owned)
-            .to_vec(),
+        args: relay_words(options.harness),
         server_env_keys: Vec::new(),
     }
 }

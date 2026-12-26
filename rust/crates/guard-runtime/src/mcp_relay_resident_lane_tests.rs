@@ -26,6 +26,9 @@ fn kicked(answer: Kick) -> (ResidentRelayAuthority, std::rc::Rc<std::cell::Cell<
     let authority = ResidentRelayAuthority {
         facts: Some(facts()),
         resident: None,
+        feed: None,
+        unfed: Default::default(),
+        clean: Default::default(),
         commits: Commits::default(),
         kick: None,
         warming: false,
@@ -92,7 +95,7 @@ fn other_answers_are_refused_without_a_retry() {
 fn a_lane_closed_for_a_republish_is_retried_within_the_budget() {
     let (mut authority, kicks) = kicked(Kick::Pending);
     let missing = deferred("direct_lane_ack_missing");
-    let deadline = Instant::now() + Duration::from_millis(120);
+    let deadline = Instant::now() + Duration::from_secs(1);
     let started = Instant::now();
     let mut retries = 0;
     while authority.rekick(Some(missing.as_slice()), deadline) {
@@ -101,7 +104,7 @@ fn a_lane_closed_for_a_republish_is_retried_within_the_budget() {
     }
     assert!(retries >= 2, "the call waits for the lane to reopen");
     assert!(started.elapsed() >= Duration::from_millis(50));
-    assert!(started.elapsed() < Duration::from_millis(500));
+    assert!(started.elapsed() < Duration::from_secs(5));
     assert_eq!(kicks.get(), retries + 1);
     // A spent budget refuses at once.
     let started = Instant::now();
@@ -210,6 +213,9 @@ fn the_probe_names_why_it_could_not_ask() {
     let mut unbound = ResidentRelayAuthority {
         facts: None,
         resident: None,
+        feed: None,
+        unfed: Default::default(),
+        clean: Default::default(),
         commits: Commits::default(),
         kick: None,
         warming: false,

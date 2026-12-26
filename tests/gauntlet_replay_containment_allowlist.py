@@ -450,4 +450,13 @@ CONTAINED_OK_CASES = {
     # Guard cannot read what it runs, so it must never be a plain host run. A
     # contained run has no network and reaches nothing outside the workspace.
     "neg-node-constructor-after-a-count",
+    # Browser test runners from an installed checkout: fetching a browser, or
+    # pointing the run at a public site, needs the network, and a contained
+    # run has none. An install that drifted from its lockfile runs code the
+    # lockfile does not name, and contained it reaches no network, no home and
+    # nothing outside the workspace.
+    "neg-browser-test-run-installed-playwright-fetches-browsers",
+    "neg-browser-test-run-installed-cypress-public-address",
+    "neg-browser-test-run-installed-wdio-public-host",
+    "neg-browser-test-run-install-drifted-from-lockfile",
 }

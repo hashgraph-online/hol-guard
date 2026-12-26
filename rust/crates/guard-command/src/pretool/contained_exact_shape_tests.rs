@@ -333,7 +333,7 @@ fn a_program_after_a_plain_setting_plans_as_the_program_alone() {
         ("F=/etc/hosts; cat $F", "cat /etc/hosts"),
         ("F=~/.ssh/id_rsa; cat $F", "cat ~/.ssh/id_rsa"),
         ("F=../other; ls $F", "ls ../other"),
-        ("P=/bin/rm; $P -rf /srv/data", "/bin/rm -rf /srv/data"),
+        ("P=/bin/rm; $P -rf /usr/data", "/bin/rm -rf /usr/data"),
     ] {
         assert!(!shaped(alone, &ws), "{alone}");
         assert!(!shaped(command, &ws), "{command}");

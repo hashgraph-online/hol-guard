@@ -65,6 +65,11 @@ impl SourceRoot {
         &self.path
     }
 
+    /// Compare a saved project with the same path after a restart.
+    pub fn identity_digest(&self) -> String {
+        format!("{:x}", Sha256::digest(format!("{:?}", self.identity)))
+    }
+
     pub fn revalidate(&self) -> Result<(), RuntimeError> {
         let observed = Self::inspect(&self.path)?;
         if self.identity != observed.identity {

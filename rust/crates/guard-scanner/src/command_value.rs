@@ -14,7 +14,7 @@
 //! joined to it after the closing `)`.
 
 /// How far past the match the closing `)` is looked for.
-const MAX_COMMAND_BYTES: usize = 512;
+pub(crate) const MAX_COMMAND_BYTES: usize = 512;
 
 /// A word longer than this that mixes letters and digits reads as key
 /// material (`Kq7xY2mN9pL4`), not a command name or flag (`python3`, `-c`,
@@ -31,7 +31,7 @@ const MAX_JOINED_MIXED_CHARS: usize = 16;
 const MAX_PLAIN_WORD_CHARS: usize = 32;
 
 /// Commands that write their arguments to their output.
-const PRINTERS: [&str; 5] = ["echo", "printf", "print", "yes", "expr"];
+pub(crate) const PRINTERS: [&str; 5] = ["echo", "printf", "print", "yes", "expr"];
 
 /// Whether a credential assignment match assigns the output of a command
 /// substitution that holds no literal. `rest_of_line` is the text after the
@@ -80,7 +80,7 @@ fn closed_command(line: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether the shell word ends right after the substitution.
-fn ends_word(after: &str) -> bool {
+pub(crate) fn ends_word(after: &str) -> bool {
     after.chars().next().is_none_or(|character| {
         character.is_ascii_whitespace() || matches!(character, ';' | ')' | '&' | '|' | '<' | '>')
     })
@@ -106,7 +106,7 @@ fn inert_command(command: &str) -> bool {
 /// material: no part between separators mixes letters and digits for more
 /// than `MAX_MIXED_WORD_CHARS`, and a word that is not a path is not long
 /// once its separators are dropped.
-fn inert_word(word: &str) -> bool {
+pub(crate) fn inert_word(word: &str) -> bool {
     let value = word.split_once('=').map_or(word, |(_, value)| value);
     let separators = ['/', '.', '-', '_', ':', '@', '{', '}', '[', ']', ',', '='];
     let mixed = |text: &str| {

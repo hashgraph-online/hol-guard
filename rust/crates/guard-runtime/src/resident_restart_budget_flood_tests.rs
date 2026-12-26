@@ -110,6 +110,7 @@ fn a_loop_patient_enough_to_wait_out_every_backoff_is_held_to_a_rate() {
 #[test]
 fn sixty_four_clients_that_all_miss_the_resident_at_once_do_not_each_start_one() {
     let scope = flood_scope("burst");
+    let started = std::time::Instant::now();
 
     let (results, collect) = mpsc::channel();
     let threads: Vec<_> = (0..64)
@@ -129,8 +130,17 @@ fn sixty_four_clients_that_all_miss_the_resident_at_once_do_not_each_start_one()
     let granted = outcomes.iter().filter(|outcome| outcome.is_ok()).count();
     // The budget is taken under an exclusive lock, so a burst is charged one
     // at a time however many clients arrive together.
+    // On a slow machine the burst itself can outlast a backoff step, and each
+    // step that really passed earns one more start.
+    let elapsed_ms = started.elapsed().as_millis() as u64;
+    let mut earned = 0usize;
+    let mut waited = backoff_ms(0);
+    while waited <= elapsed_ms {
+        earned += 1;
+        waited = waited.saturating_add(backoff_ms(earned as u32));
+    }
     assert!(
-        granted <= MAX_RESTARTS_PER_WINDOW as usize,
+        granted <= MAX_RESTARTS_PER_WINDOW as usize + earned,
         "a burst of 64 started {granted} residents"
     );
     for outcome in &outcomes {

@@ -145,7 +145,7 @@ mod imp {
 
         pub(super) fn file_len(&self, name: &str) -> Option<u64> {
             let metadata = fs::symlink_metadata(self.0.join(name)).ok()?;
-            metadata.is_file().then(|| metadata.len())
+            metadata.is_file().then_some(metadata.len())
         }
 
         pub(super) fn rename(&self, from: &str, to: &str) -> Option<()> {

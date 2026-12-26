@@ -109,8 +109,7 @@ fn a_bun_run_of_a_sibling_entry_is_contained() {
 
 #[test]
 fn other_shapes_and_harnesses_keep_their_review() {
-    let (_fixture, home, work, other) = project();
-    let other = other.to_str().unwrap().replace('\\', "/");
+    let (_fixture, home, work, _other) = project();
     for command in [
         // A program the sandbox does not run, or one that leaves the root.
         "rm -rf node_modules".to_owned(),

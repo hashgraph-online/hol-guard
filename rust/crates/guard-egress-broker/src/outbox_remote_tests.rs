@@ -40,9 +40,27 @@ fn pinned_remotes_have_stable_distinct_ids() {
     assert_ne!(one.id, other.id);
     assert_eq!(one.id.len(), 32);
     assert!(PinnedRemote::https("127.0.0.1", "/example-org/app").is_none());
-    let local = PinnedRemote::local(Path::new("/srv/example/app.git")).unwrap();
+    let root = if cfg!(windows) { "C:" } else { "" };
+    let path = format!("{root}/srv/example/app.git");
+    let local = PinnedRemote::local(Path::new(&path)).unwrap();
     assert_ne!(local.id, one.id);
     assert!(PinnedRemote::local(Path::new("relative/app.git")).is_none());
+}
+
+#[cfg(windows)]
+#[test]
+fn a_resolved_local_path_is_spelled_as_git_reads_it() {
+    for (resolved, plain) in [
+        (r"\\?\C:\srv\example\app.git", r"C:\srv\example\app.git"),
+        (
+            r"\\?\UNC\files.example.test\srv\app.git",
+            r"\\files.example.test\srv\app.git",
+        ),
+    ] {
+        let local = PinnedRemote::local(Path::new(resolved)).unwrap();
+        assert_eq!(local, PinnedRemote::local(Path::new(plain)).unwrap());
+        assert!(matches!(&local.remote, Remote::Local { path } if path == Path::new(plain)));
+    }
 }
 
 #[test]

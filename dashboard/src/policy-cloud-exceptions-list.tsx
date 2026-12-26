@@ -39,8 +39,10 @@ type PolicyCloudExceptionsListProps = {
   onActionFilterChange: (value: string) => void;
 };
 
+const EXCEPTION_ROW_BORDER = "border-b border-slate-100 last:border-0";
+
 const EXCEPTION_ROW_GRID =
-  "grid grid-cols-[minmax(0,1fr)] items-center gap-x-2 gap-y-2 border-b border-slate-100 px-3 py-2.5 last:border-0 hover:bg-slate-50/80 md:grid-cols-[72px_minmax(140px,1.3fr)_88px_72px_36px_36px_88px_80px_72px]";
+  "grid grid-cols-[minmax(0,1fr)] items-center gap-x-2 gap-y-2 px-3 py-2.5 hover:bg-slate-50/80 md:grid-cols-[72px_minmax(140px,1.3fr)_88px_72px_36px_36px_88px_80px_72px]";
 
 const EXCEPTION_HEADER_GRID =
   "hidden border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-[10px] font-semibold uppercase tracking-wider text-slate-500 md:grid md:grid-cols-[72px_minmax(140px,1.3fr)_88px_72px_36px_36px_88px_80px_72px] md:gap-x-2";
@@ -101,59 +103,60 @@ function ExceptionTableRow({
   const RowIcon = resolveRowIcon(item.scope);
 
   return (
-    <button
-      type="button"
-      role="listitem"
-      onClick={handleSelect}
-      aria-pressed={selected}
-      className={`min-w-0 w-full text-left transition ${EXCEPTION_ROW_GRID} ${
-        selected ? "bg-brand-blue/[0.04] ring-1 ring-inset ring-brand-blue/20" : ""
-      }`}
-    >
-      <div className="flex items-center gap-2 md:col-start-1">
-        <RowIcon className="hidden h-4 w-4 shrink-0 text-slate-400 md:block" aria-hidden="true" />
-        <Badge tone="success">{effectLabel}</Badge>
-      </div>
-      <div className="min-w-0 md:col-start-2">
-        <p className="truncate text-sm font-semibold text-brand-dark">{headline}</p>
-        <p className="mt-0.5 truncate text-xs text-slate-500">{resolveCloudExceptionSubtitle(item)}</p>
-        <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-500 md:hidden">
-          <span>{scopeLabel(item.scope, "policy")}</span>
-          {item.harness ? <span>{harnessDisplayName(item.harness)}</span> : null}
+    <div role="listitem" className={EXCEPTION_ROW_BORDER}>
+      <button
+        type="button"
+        onClick={handleSelect}
+        aria-current={selected ? "true" : undefined}
+        className={`min-w-0 w-full text-left transition ${EXCEPTION_ROW_GRID} ${
+          selected ? "bg-brand-blue/[0.04] ring-1 ring-inset ring-brand-blue/20" : ""
+        }`}
+      >
+        <div className="flex items-center gap-2 md:col-start-1">
+          <RowIcon className="hidden h-4 w-4 shrink-0 text-slate-400 md:block" aria-hidden="true" />
+          <Badge tone="success">{effectLabel}</Badge>
         </div>
-      </div>
-      <div className="hidden md:col-start-3 md:block">
-        <Tag tone="blue">{scopeLabel(item.scope, "policy")}</Tag>
-      </div>
-      <div className="hidden truncate text-sm text-brand-dark md:col-start-4 md:block">
-        {item.harness ? harnessDisplayName(item.harness) : "—"}
-      </div>
-      <div className="hidden md:col-start-5 md:flex md:justify-center">
-        <PersonAvatar label={item.owner} />
-      </div>
-      <div className="hidden md:col-start-6 md:flex md:justify-center">
-        <PersonAvatar label={item.approver} />
-      </div>
-      <div className="hidden whitespace-nowrap text-xs text-slate-500 md:col-start-7 md:block">
-        {expiryValue ? formatRelativeTime(expiryValue) : "—"}
-      </div>
-      <div className="hidden whitespace-nowrap text-xs text-slate-500 md:col-start-8 md:block">
-        {item.last_used_at ? formatRelativeTime(item.last_used_at) : "—"}
-      </div>
-      <div className="hidden md:col-start-9 md:flex md:items-center md:gap-1">
-        {ackStatus.tone === "success" ? (
-          <HiMiniCheckCircle className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-        ) : null}
-        <Badge tone={ackStatus.tone}>{ackStatus.label}</Badge>
-        <HiMiniChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-      </div>
-    </button>
+        <div className="min-w-0 md:col-start-2">
+          <p className="truncate text-sm font-semibold text-brand-dark">{headline}</p>
+          <p className="mt-0.5 truncate text-xs text-slate-500">{resolveCloudExceptionSubtitle(item)}</p>
+          <div className="mt-1 flex flex-wrap gap-2 text-xs text-slate-500 md:hidden">
+            <span>{scopeLabel(item.scope, "policy")}</span>
+            {item.harness ? <span>{harnessDisplayName(item.harness)}</span> : null}
+          </div>
+        </div>
+        <div className="hidden md:col-start-3 md:block">
+          <Tag tone="blue">{scopeLabel(item.scope, "policy")}</Tag>
+        </div>
+        <div className="hidden truncate text-sm text-brand-dark md:col-start-4 md:block">
+          {item.harness ? harnessDisplayName(item.harness) : "—"}
+        </div>
+        <div className="hidden md:col-start-5 md:flex md:justify-center">
+          <PersonAvatar label={item.owner} />
+        </div>
+        <div className="hidden md:col-start-6 md:flex md:justify-center">
+          <PersonAvatar label={item.approver} />
+        </div>
+        <div className="hidden whitespace-nowrap text-xs text-slate-500 md:col-start-7 md:block">
+          {expiryValue ? formatRelativeTime(expiryValue) : "—"}
+        </div>
+        <div className="hidden whitespace-nowrap text-xs text-slate-500 md:col-start-8 md:block">
+          {item.last_used_at ? formatRelativeTime(item.last_used_at) : "—"}
+        </div>
+        <div className="hidden md:col-start-9 md:flex md:items-center md:gap-1">
+          {ackStatus.tone === "success" ? (
+            <HiMiniCheckCircle className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+          ) : null}
+          <Badge tone={ackStatus.tone}>{ackStatus.label}</Badge>
+          <HiMiniChevronRight className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+        </div>
+      </button>
+    </div>
   );
 }
 
 function PendingRequestRow({ item }: { item: GuardCloudExceptionRequestItem }) {
   return (
-    <article className={`${EXCEPTION_ROW_GRID} bg-amber-50/30`} role="listitem">
+    <article className={`${EXCEPTION_ROW_BORDER} ${EXCEPTION_ROW_GRID} bg-amber-50/30`} role="listitem">
       <div className="md:col-start-1">
         <Badge tone="warning">Pending</Badge>
       </div>

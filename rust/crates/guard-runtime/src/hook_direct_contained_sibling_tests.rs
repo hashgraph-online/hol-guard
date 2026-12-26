@@ -136,7 +136,7 @@ fn a_cwd_argument_is_decided_as_the_directory_change_the_sink_runs() {
 fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
     // The default prefix would make a hidden folder, which the box refuses.
     let fixture = tempfile::Builder::new()
-        .prefix("relay-")
+        .prefix("relay_")
         .tempdir_in("/tmp")
         .unwrap();
     let root = fs::canonicalize(fixture.path()).unwrap();
@@ -212,7 +212,7 @@ fn no_admitted_form_reaches_a_launcher_that_refuses_it() {
 #[test]
 fn a_script_or_data_file_outside_the_workspace_takes_the_runtime_sink() {
     let fixture = tempfile::Builder::new()
-        .prefix("outside-reads-")
+        .prefix("outside-reads_")
         .tempdir_in("/tmp")
         .unwrap();
     let root = fs::canonicalize(fixture.path()).unwrap();
@@ -262,7 +262,7 @@ fn a_script_or_data_file_outside_the_workspace_takes_the_runtime_sink() {
 #[test]
 fn a_script_written_and_then_run_takes_the_runtime_sink() {
     let fixture = tempfile::Builder::new()
-        .prefix("written-script-")
+        .prefix("written-script_")
         .tempdir_in("/tmp")
         .unwrap();
     let root = fs::canonicalize(fixture.path()).unwrap();

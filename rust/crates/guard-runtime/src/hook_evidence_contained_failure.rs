@@ -206,6 +206,38 @@ pub(crate) fn run_record_command(reader: impl Read) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&answer).map_err(|_| INVALID.to_owned())
 }
 
+/// A contained run the runtime itself refused, recorded from the process that
+/// refused it: the note to print under the failure's own text.
+#[cfg(windows)]
+pub(crate) fn record_refusal(
+    guard_home: &Path,
+    source: &str,
+    [harness, kind, reason_code]: [&str; 3],
+    exit_code: i32,
+    message: &str,
+    payload: Map<String, Value>,
+) -> &'static str {
+    let request = RecordRequest {
+        guard_home: guard_home.to_string_lossy().into_owned(),
+        source: source.to_owned(),
+        harness: harness.to_owned(),
+        required_execution_profile: Some(json!(kind)),
+        reason_code: reason_code.to_owned(),
+        exit_code,
+        payload: Some(payload),
+        budget_ms: RECORD_BUDGET_MS,
+        diagnosis: Diagnosis {
+            message_digest: Some(message_digest(message)),
+            ..Diagnosis::default()
+        },
+    };
+    match report(request, send_to_live_resident_reporting) {
+        Recording::Recorded => recording_note(true),
+        Recording::Saved => saved_note(true),
+        Recording::Unrecorded | Recording::LegacyRoute => recording_note(false),
+    }
+}
+
 /// Submit the already-settled failure at most once. Lost or unbound replies
 /// cannot authorize a replay, or say that evidence made it to the writer.
 fn report(

@@ -75,7 +75,7 @@ assert(chromeSource.includes("min-h-11"), "policy tabs preserve mobile touch tar
 const listSource = readSource("policy-cloud-exceptions-list.tsx");
 assert(listSource.includes('placeholder="Search exceptions…"'), "exception list exposes search");
 assert(listSource.includes("Active on this device"), "exception list groups active section");
-assert(listSource.includes("aria-pressed"), "exception cards expose selection state");
+assert(listSource.includes("aria-current={selected"), "exception cards expose selection state");
 
 const detailSource = readSource("policy-cloud-exception-detail-panel.tsx");
 assert(detailSource.includes('aria-label="Cloud exception details"'), "detail panel exposes label");

@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import sqlite3
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,6 +20,7 @@ from codex_plugin_scanner.guard.runtime.signals import RiskSignalV2
 from codex_plugin_scanner.guard.store import GuardStore
 from tests.conftest import guard_commands_module
 from tests.guard_cli_facade_isolation import isolate_terminal_block_patches, restore_cli_facade_approval_hooks
+from tests.native_receipt_support import native_receipts
 from tests.package_review_settings import prove_npm_install, review_package_signals
 from tests.support.network import lift_test_loopback_rule
 
@@ -288,9 +288,7 @@ def test_guard_hook_terminal_package_block_is_not_queued_for_browser_approval(
     assert payload["policy_action"] == "block"
     assert payload["prompted"] is False
     assert "/requests/" not in reason
-    with sqlite3.connect(home_dir / "guard.db") as connection:
-        decisions = [row[0] for row in connection.execute("select decision from native_hook_decision_receipts")]
-    assert decisions == ["deny"]
+    assert [decision for _harness, decision in native_receipts(home_dir)] == ["deny"]
     assert store.list_approval_requests(limit=5) == []
 
 

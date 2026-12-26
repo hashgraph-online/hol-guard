@@ -73,7 +73,10 @@ fn lines_typed_into_a_project_program_run_where_piped_lines_run() {
         let piped = outcome(&root, &format!("printf 'a,1\\n' | {program}"));
         // Go and Node may be installed where the sandbox cannot read them.
         if program.starts_with("python3") {
-            assert_eq!((piped.0.as_str(), piped.1.as_str()), CONTAINED, "{program}");
+            assert!(
+                fixture::contained_here(&piped.0, &piped.1),
+                "{program}: {piped:?}"
+            );
         }
         for command in [
             format!("{program} {ROWS}"),
@@ -115,8 +118,12 @@ fn typed_lines_earn_a_program_no_more_than_piped_lines_do() {
                     (held, "review"),
                     "{row}"
                 );
+            } else if cfg!(windows) && typed.1 != CONTAINED.1 && piped.1 != CONTAINED.1 {
+                // The Windows sandbox takes no line after such a program.
+                assert!(matches!(typed.0.as_str(), "review" | "block"), "{row}");
+                assert!(matches!(piped.0.as_str(), "review" | "block"), "{row}");
             } else if program.starts_with("python3") || piped.1 == CONTAINED.1 {
-                assert_eq!((piped.0.as_str(), piped.1.as_str()), CONTAINED, "{row}");
+                assert!(fixture::contained_here(&piped.0, &piped.1), "{row}");
                 assert_eq!(typed, piped, "{row}");
             } else {
                 // Go and Node may be installed where the sandbox cannot read them.

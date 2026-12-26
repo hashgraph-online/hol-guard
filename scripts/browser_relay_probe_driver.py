@@ -174,7 +174,7 @@ def socket_url(endpoint: str) -> str:
 
 
 def chrome_arguments(profile: str) -> list[str]:
-    """Guard's own arguments for a browser it starts, without the debugging pipe."""
+    """Guard's own arguments for a browser it starts, with a debugging port in place of its pipe."""
 
     arguments = [
         "--remote-debugging-port=0",

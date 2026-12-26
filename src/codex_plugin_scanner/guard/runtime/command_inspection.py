@@ -17,6 +17,7 @@ from codex_plugin_scanner.guard.runtime.command_evaluation import evaluate_comma
 from codex_plugin_scanner.guard.runtime.command_extensions import (
     BUILT_IN_COMMAND_EXTENSION_REGISTRY,
     COMMAND_EXTENSION_SCHEMA_VERSION,
+    CommandSafetyExtensionRegistry,
 )
 from codex_plugin_scanner.guard.runtime.command_model import CanonicalCommand
 from codex_plugin_scanner.guard.runtime.command_model import parse_shell_command as parse_shell_command
@@ -252,6 +253,7 @@ def inspect_command(
     home_dir: Path | None = None,
     guard_home: Path | None = None,
     extension_control_snapshot: ExtensionControlRuntimeSnapshot | None = None,
+    registry: CommandSafetyExtensionRegistry | None = None,
 ) -> dict[str, object]:
     """Classify one command without executing it or persisting Guard state."""
 
@@ -270,6 +272,7 @@ def inspect_command(
                 extension_control_snapshot=extension_control_snapshot,
                 timeout_seconds=INSPECTION_NATIVE_TIMEOUT_SECONDS,
                 timeout_ceiling_seconds=INSPECTION_NATIVE_TIMEOUT_SECONDS,
+                registry=registry,
             )
             if reviewed is None:
                 return unavailable_command_inspection(command_text, cwd=workspace, home_dir=home)
@@ -309,6 +312,7 @@ def inspect_command(
                     home_dir=home,
                     extension_control_snapshot=reviewed.snapshot,
                     native_extension_evidence=reviewed.payload,
+                    registry=registry,
                 )
             trace: list[dict[str, object]] = [
                 {

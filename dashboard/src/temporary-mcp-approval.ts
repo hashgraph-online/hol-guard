@@ -165,6 +165,9 @@ export function temporaryMcpTargetLabel(
   if (target === "site-category") return `${browserCapabilityLabel(options.category)} on ${site}`;
   if (target === "site") return `Routine calls on ${site}`;
   if (target === "site-group") return `${site} and its related sites`;
+  if (target === "session-site" && options.category === DELEGATION_CATEGORY) {
+    return `Work handed over on ${site}, this session`;
+  }
   if (target === "session-site") return `${site} in this browser session`;
   if (target === GATE_SESSION_TARGET) return "Your own browser, this session";
   if (target === GATE_ALWAYS_TARGET) return "Your own browser, always";
@@ -176,9 +179,13 @@ export function browserCapabilityLabel(category: string): string {
     browser_navigation: "Navigate",
     browser_inspection: "Inspect",
     browser_interaction: "Interact",
+    [DELEGATION_CATEGORY]: "Hand over work",
   };
   return labels[category] ?? category.replace(/^browser_/, "").replaceAll("_", " ");
 }
+
+/** The category of a call that hands work on a site to the browser tool's own agent. */
+export const DELEGATION_CATEGORY = "browser_privileged";
 
 /** Whether the card opens or reads a page. Its session grant then covers opening and reading only. */
 export function browserCategoryReadsOnly(category: string): boolean {
@@ -242,6 +249,7 @@ export function temporaryMcpExpiryLabel(
 function summaryCoverage(options: TemporaryMcpApprovalOptions, target: GuardTemporaryMcpGrantTarget): string {
   if (target === DURABLE_TARGET) return browserVerbLabel(options.verb);
   if (target === "session-site" && browserCategoryReadsOnly(options.category)) return "Open and read pages";
+  if (options.category === DELEGATION_CATEGORY) return browserCapabilityLabel(options.category);
   if (target === "server" || target === "site" || target === "site-group" || target === "session-site") {
     return "Routine tools";
   }

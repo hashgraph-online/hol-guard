@@ -10,13 +10,18 @@
 //! one to the sandbox. The launch checks run outside a call and are not
 //! limited here.
 
+use super::TIMED_OUT_REVIEW;
 use crate::pretool::post_merge_hook::memo;
+use guard_contracts::PreToolResultV1;
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 /// What every screen of one call may take together. A hook answers within
 /// about six seconds, and the ordinary decision needs up to two of them.
 const CALL_BUDGET: Duration = Duration::from_millis(if cfg!(test) { 60_000 } else { 2_000 });
+
+/// How long the entry screens may run once the decision's own budget is spent.
+const UNFINISHED_SCREEN_BUDGET: Duration = Duration::from_millis(250);
 
 thread_local! {
     /// What the open call has left. None outside a call.
@@ -125,6 +130,22 @@ pub(in crate::pretool) fn within(deadline: Option<Instant>) -> Option<Instant> {
     match (deadline, LIMIT.with(Cell::get)) {
         (Some(deadline), Some(limit)) => Some(deadline.min(limit)),
         (deadline, limit) => deadline.or(limit),
+    }
+}
+
+/// The deadline the entry screens run under. A review that stands because
+/// its check ran out of time arrives with the budget spent, and a screen
+/// with no time left keeps the review, so the screens get a short budget of
+/// their own.
+pub(in crate::pretool) fn screen_deadline(
+    result: &PreToolResultV1,
+    deadline: Option<Instant>,
+) -> Option<Instant> {
+    let now = Instant::now();
+    if result.reason_code == TIMED_OUT_REVIEW && deadline.is_some_and(|limit| limit <= now) {
+        Some(now + UNFINISHED_SCREEN_BUDGET)
+    } else {
+        deadline
     }
 }
 

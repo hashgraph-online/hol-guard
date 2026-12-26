@@ -34,6 +34,7 @@ def test_macos_native_runtime_builds_early_and_publishes_the_binary() -> None:
         "rust/target/release/hol-guard-runtime",
         "rust/target/release/hol-guard-runtime.bundle.zst",
         "rust/target/release/download-mark-tests.bundle.zst",
+        "rust/target/release/folder-read-tests.bundle.zst",
     ]
 
 

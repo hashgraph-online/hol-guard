@@ -32,7 +32,14 @@ from ci.gauntlet.input_evidence import redact_value
 from codex_plugin_scanner.guard.hook_execution_environment import collect_hook_execution_environment
 from codex_plugin_scanner.guard.hook_review.hook_worker import HookWorker
 from codex_plugin_scanner.guard.store import GuardStore
-from tests.benign_fp_gate_case import GateCase, contained_entry, existing_unread_source, set_case_environment
+from tests.benign_fp_gate_case import (
+    GateCase,
+    _decision,
+    _reason,
+    contained_entry,
+    existing_unread_source,
+    set_case_environment,
+)
 from tests.benign_fp_gate_claude_outputs import GATE_SESSION
 from tests.benign_fp_gate_connectors import allow_ready_cli, assert_connector_setup, connector_groups
 from tests.benign_fp_gate_fixture import BenignFixture, build_fixture, route_codex
@@ -45,6 +52,7 @@ from tests.benign_fp_gate_mcp import (
 )
 from tests.benign_fp_gate_mcp_drain import drain_report, evidence_drained
 from tests.benign_fp_gate_mcp_outcome import mcp_failure
+from tests.benign_fp_gate_opened_page import open_first, opened_page
 from tests.benign_fp_gate_payload_ref import encrypted_result
 from tests.benign_fp_gate_provider import FIXTURE_ORIGIN, FIXTURE_ORIGIN_ENV, PROVIDER_CAUTION
 from tests.fixture_root_reaper import claim_fixture_root, stop_processes_naming
@@ -85,7 +93,7 @@ _SHELL_TOOL = {
 _READ_TOOL = {"zcode": "Read", "claude-code": "Read", "omp": "read", "cursor": "Read"}
 _GLOB_TOOL = {"claude-code": "Glob", "omp": "glob", "qoder": "Glob"}
 _GREP_TOOL = {"claude-code": "Grep", "omp": "grep", "grok": "grep", "cursor": "Grep", "qoder": "Grep"}
-_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write"}
+_WRITE_TOOL = {"zcode": "Write", "claude-code": "Write", "omp": "write", "cursor": "Write", "qoder": "Write"}
 _FIXED_TOOLS = {
     "eval": "eval",
     "task": "task",
@@ -227,6 +235,7 @@ def _expand() -> list[GateCase]:
                     skill_context=entry.get("skill_context"),
                     input_copies=entry.get("input_copies"),
                     contained_entry=bool(entry.get("contained_entry", False)),
+                    opened_page=opened_page(entry),
                 )
             )
     return expanded
@@ -250,7 +259,8 @@ def _tool_name(case: GateCase) -> str:
     tables = {"shell": _SHELL_TOOL, "read": _READ_TOOL, "glob": _GLOB_TOOL, "grep": _GREP_TOOL, "write": _WRITE_TOOL}
     if case.tool in tables:
         return tables[case.tool][case.harness]
-    return _FIXED_TOOLS[case.tool]
+    # A row that starts on an opened page names its browser's own tool.
+    return case.tool if case.opened_page is not None else _FIXED_TOOLS[case.tool]
 
 
 def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
@@ -264,7 +274,7 @@ def _tool_input(case: GateCase, fixture: BenignFixture) -> dict[str, object]:
         resolved = {"file_path": resolved["path"], "path": resolved["path"]}
     if case.harness == "cursor" and case.tool == "grep":
         resolved = cursor_grep_input(resolved)
-    if case.harness in {"claude-code", "zcode", "cursor"} and case.tool == "write":
+    if case.harness in {"claude-code", "zcode", "cursor", "qoder"} and case.tool == "write":
         resolved = {"file_path": resolved["path"], "content": resolved["content"]}
     return resolved
 
@@ -410,6 +420,21 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
     if case.harness == "qoder":
         # Qoder lists the folders its window opened beside every call.
         payload["workspace_dirs"] = [str(fixture.cwd(case.cwd))]
+    if case.opened_page is not None:
+
+        def send(lead: dict[str, object]) -> object:
+            return worker.review_http_payload(
+                payload=lead,
+                params={},
+                default_harness=case.harness,
+                home_dir=fixture.home,
+                guard_home=fixture.guard_home,
+                workspace=fixture.cwd(case.cwd),
+            )
+
+        payload = open_first(case.opened_page, case.tool, payload, case.case_id, send)
+        # What the page's own opening asked is another row's subject.
+        before = worker.store.count_approval_requests(status=None)
     # The baseline stays from before the first attempt, so an added row is never hidden. A
     # retried case then drops the rows the interrupted attempt queued, which say nothing about
     # the answer being judged.
@@ -446,7 +471,12 @@ def _review(case: GateCase, fixture: BenignFixture, worker: HookWorker) -> tuple
         directory = TemporaryDirectory(prefix="hol-guard-hook-payload-") if case.encrypted_result else nullcontext()
         with directory as root:
             wire_payload = encrypted_result(payload, root) if root is not None else payload
-            result = review_with_unavailable_retry(case.case_id, review_attempt, on_retry=approvals.mark_retry)
+            result = review_with_unavailable_retry(
+                case.case_id,
+                review_attempt,
+                on_retry=approvals.mark_retry,
+                must_stop=case.is_stopped_git_command,
+            )
     assert not attempts, f"{case.case_id}: hook review used the network: {attempts}"
     if "reason_code" not in result and receipt is not None and isinstance(receipt.get("reason_code"), str):
         result = {**result, "reason_code": receipt["reason_code"]}
@@ -487,25 +517,6 @@ def _omp_routes(result: dict[str, object]) -> bool:
 def _contained(result: dict[str, object]) -> bool:
     """Allowed only to run inside the workspace sandbox, by any harness route."""
     return result.get("routed") == "omp" or _reason(result) == "native_contained_execution_routed"
-
-
-def _reason(result: dict[str, object]) -> str:
-    reason = result.get("reason_code")
-    return reason if isinstance(reason, str) else ""
-
-
-def _decision(result: dict[str, object]) -> str:
-    """Effective verdict across the per-harness response shapes: allow, deny or ask."""
-    specific = result.get("hookSpecificOutput")
-    permission = specific.get("permissionDecision") if isinstance(specific, dict) else None
-    permission = permission or result.get("permission") or result.get("decision")
-    if result.get("continue") is False or result.get("policy_action") == "block":
-        return "deny"
-    if permission in {"deny", "block"}:
-        return "deny"
-    if permission == "ask":
-        return "ask"
-    return "allow"
 
 
 def _rendered_text(result: dict[str, object]) -> bool:
@@ -582,7 +593,7 @@ def test_benign_agent_work_is_allowed_and_negative_controls_are_not(
         case = case.for_host(fixture.guard_home)
         with existing_unread_source(case, fixture.cwd(case.cwd)):
             result, approvals = _review(case, fixture, worker)
-    description = _describe(case, result, approvals)
+    description = _describe(case, result, approvals) + f" input={_tool_input(case, fixture)}"
     if case.expect == "not_allow":
         assert case.case_id not in _PENDING_FIX, "negative controls cannot be pending_fix"
         # A warning or notice on an allowed call is still an allow, so check the effective decision.

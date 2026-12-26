@@ -53,6 +53,10 @@ pub(super) fn decide(
     request: &McpRelayDecideRequestV1,
     policy_store: &PolicySnapshotStore,
 ) -> Result<Answer, &'static str> {
+    // Every step reads Guard's own approval center against the call's Guard home, not the home
+    // the resident started with.
+    let _guard_home =
+        guard_command::browser_guard_origin::scope_call_guard_home(Some(&request.guard_home));
     let mut again = None;
     let answer = decide_once(request, policy_store, &mut again);
     // An inline approval of a package call saved the tool allow; the call is
@@ -147,7 +151,9 @@ fn decide_once(
         }
     }
     page::mark_confirmed(request, &mut resolved.decision);
-    let asks = admitted.blocked_request_mode() == Some(ASK_MODE);
+    // A quiet hold tells the agent what to do instead and interrupts nobody, in any mode.
+    let held = crate::browser_leak::is_quiet(&resolved.decision.source, &resolved.decision.summary);
+    let asks = !held && admitted.blocked_request_mode() == Some(ASK_MODE);
     // A package call is answered by its own lane, under the package policy and
     // the tool authority together, so none of the tool-only route below runs
     // for it, except the inline elicitation that route raises first under
@@ -331,6 +337,7 @@ fn decide_once(
         Routed::Queue { policy_action } => {
             let mode = admitted.blocked_request_mode();
             let routed = match mode {
+                _ if held => queue::quiet_hold(&resolved, &admitted, policy_action)?,
                 // The row is written before the block is answered, as the
                 // proxy queues it before it replies to the client.
                 Some(ASK_MODE) => {
@@ -354,7 +361,7 @@ fn decide_once(
             // Counted only once the review is the call's answer: a call
             // deferred here never showed one. A prompted call is counted
             // below, once.
-            if answer.is_ok() && !prompted {
+            if answer.is_ok() && !prompted && !held {
                 resolved.count_review();
                 if asks {
                     resolved.count_ask();

@@ -9,13 +9,16 @@
 //! kept; a failed evaluation is repeated, and a memo whose lock cannot be
 //! taken evaluates afresh.
 
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
 use guard_contracts::{McpExtensionInputV1, McpToolPolicySubjectV1};
 use serde_json::Value;
 
+use super::team_steer::Team;
 use super::{evaluate_current, Flow};
 use crate::browser_fill::Fill;
+use crate::guard_config_load::browser_team_policy;
 use crate::mcp_tool_policy_decision::Current;
 use crate::mcp_tool_policy_extension::extension_decision_with_catalog;
 use crate::provider_noise_session::NoiseCall;
@@ -31,6 +34,12 @@ pub(crate) struct PassMemo<'s> {
     noise: Option<NoiseCall>,
     /// How the call stands when it types saved secrets (`browser_fill.rs`).
     fill: Option<&'s Fill>,
+    /// The home's team policy, read for the call's first pass over a browser call.
+    team: OnceLock<Option<Team>>,
+    /// Guard's protocol relay covers the browser this call drives.
+    relayed: bool,
+    /// Why the call may not send its text where it goes (`browser_leak_relay.rs`).
+    leaving: Option<String>,
 }
 
 impl<'s> PassMemo<'s> {
@@ -42,7 +51,46 @@ impl<'s> PassMemo<'s> {
             catalog: None,
             noise: NoiseCall::open(subject.noise_session.as_deref()),
             fill: None,
+            team: OnceLock::new(),
+            relayed: false,
+            leaving: None,
         }
+    }
+
+    /// Whether Guard's protocol relay covers the browser this call drives.
+    pub(crate) fn with_relayed(mut self, relayed: bool) -> Self {
+        self.relayed = relayed;
+        self
+    }
+
+    pub(crate) fn with_leaving(mut self, leaving: Option<String>) -> Self {
+        self.leaving = leaving;
+        self
+    }
+
+    /// Why `subject` may not send its text where it goes.
+    pub(crate) fn leaving_for(&self, subject: &McpToolPolicySubjectV1) -> Option<&str> {
+        self.leaving.as_deref().filter(|_| self.covers(subject))
+    }
+
+    /// The memo with `team` in place of the home's own policy.
+    #[cfg(test)]
+    pub(crate) fn with_team(self, team: Team) -> Self {
+        let _ = self.team.set(Some(team));
+        self
+    }
+
+    /// The team policy of the catalog's home. It belongs to the home, not to one subject.
+    pub(crate) fn team(&self) -> Option<&Team> {
+        self.team
+            .get_or_init(|| {
+                let home = self.catalog.map(|catalog| catalog.guard_home)?;
+                (!home.is_empty()).then(|| Team {
+                    policy: browser_team_policy(Path::new(home)),
+                    relayed: self.relayed,
+                })
+            })
+            .as_ref()
     }
 
     /// Drops what an earlier pass kept in the call's noise session. The caller calls it before

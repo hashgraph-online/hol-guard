@@ -229,3 +229,43 @@ fn a_guard_page_never_loads() {
     assert!(is_held(&decision), "{decision:?}");
     assert!(asked(&mut decider).is_empty());
 }
+
+#[test]
+fn a_load_that_would_send_private_text_away_is_asked_even_during_an_allowed_navigation() {
+    let mut decider = gate(&[], &["block", "forward"], true);
+    decider.authority.leaves = Some(true);
+    assert!(is_held(&decider.page_load(&load(OPENED))));
+    // The question is the driver's own call, so an approval of it lets the same load go on.
+    assert_eq!(decider.page_load(&load(OPENED)), RelayDecision::Forward);
+    let call = json!({"name": "browser_navigate", "arguments": {"url": OPENED}});
+    assert_eq!(asked(&mut decider), vec![call.clone(), call]);
+}
+
+#[test]
+fn a_leaking_load_no_call_covers_is_asked_about_once() {
+    let mut decider = gate(&[], &["forward"], false);
+    decider.authority.leaves = Some(true);
+    assert_eq!(decider.page_load(&load(OPENED)), RelayDecision::Forward);
+    assert_eq!(asked(&mut decider).len(), 1);
+}
+
+#[test]
+fn a_load_nothing_could_check_in_time_is_held() {
+    let mut decider = gate(&[], &[], true);
+    decider.authority.leaves = None;
+    assert_eq!(decider.page_load(&load(OPENED)), hold(LEAVES));
+    // With no driver call to ask with, a leaking load is held too.
+    let mut decider = super::tests::decider(&[]);
+    decider.authority.leaves = Some(true);
+    assert!(is_held(&decider.page_load(&load(OPENED))));
+}
+
+#[test]
+fn a_page_of_this_computer_needs_no_answer_from_the_resident() {
+    let mut decider = gate(&[], &["forward"], false);
+    decider.authority.leaves = None;
+    assert_eq!(
+        decider.page_load(&load("http://localhost:3000/")),
+        RelayDecision::Forward
+    );
+}

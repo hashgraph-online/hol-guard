@@ -38,6 +38,31 @@ fn absolute_path_stays_local(path: &str) -> bool {
         || resolved.starts_with("/private/tmp/")
 }
 
+/// Whether a string in `program`, read as the value Python gives it, starts
+/// with a path in the shared temporary directory, which
+/// [`absolute_path_stays_local`] lets a program name. Strings that are joined
+/// are also read as the one they make, and one with no value to read counts.
+pub(in crate::pretool::script_content) fn names_shared_temporary(program: &str) -> bool {
+    let shared = |text: &str| {
+        text.starts_with('/') && !text.starts_with("/dev/") && absolute_path_stays_local(text)
+    };
+    let mut unread = false;
+    let found = super::literals(program, &mut unread);
+    let (mut joined, mut end) = (String::new(), None);
+    unread
+        || found.iter().any(|literal| {
+            let Some(value) = literal.value.as_deref() else {
+                return true;
+            };
+            if !end.is_some_and(|end| super::joins(&program[end..literal.start])) {
+                joined.clear();
+            }
+            end = Some(literal.end);
+            joined.push_str(value);
+            shared(value) || shared(&joined)
+        })
+}
+
 /// Whether a relative path climbs above the directory it starts from once
 /// its `..` components are applied, as `..`, `../x` and `pkg/../..` do.
 fn climbs_out(path: &str) -> bool {

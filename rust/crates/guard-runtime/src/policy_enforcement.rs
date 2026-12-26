@@ -477,11 +477,10 @@ pub(crate) fn apply_pre_tool_policy_with_inspection(
 mod alternative;
 #[path = "policy_enforcement_browser.rs"]
 mod browser;
-pub(crate) use browser::BROWSER_REAPPROVAL_REASON;
+pub(crate) use browser::{ships_with_product, BROWSER_REAPPROVAL_REASON};
 #[path = "policy_enforcement_browser_launch.rs"]
 mod browser_launch;
-pub(crate) use browser_launch::every_entry as every_server_entry;
-pub(crate) use browser_launch::{relayed_launch, Relayed};
+pub(crate) use browser_launch::{every_entry as every_server_entry, relayed_launch, Relayed};
 #[path = "policy_enforcement_omp_eval.rs"]
 mod eval_output;
 #[path = "policy_enforcement_post.rs"]
@@ -489,7 +488,8 @@ mod post;
 #[path = "policy_enforcement_prompt.rs"]
 mod prompt;
 pub(crate) use browser::{
-    extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_relayed,
+    extension_evidence_clear, hook_launch_args, hook_launch_env_names, hook_launch_pinned,
+    hook_launch_relayed, own_executable,
 };
 #[cfg(test)]
 pub(crate) use post::apply_post_tool_policy;

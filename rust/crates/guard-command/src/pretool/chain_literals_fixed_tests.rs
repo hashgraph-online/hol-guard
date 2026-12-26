@@ -5,7 +5,7 @@ use crate::native_command_program::packaged_command_program;
 use guard_contracts::NativeCommandControlBindingV1;
 use serde_json::json;
 
-fn controls() -> CompiledNativeCommandControls {
+pub(super) fn controls() -> CompiledNativeCommandControls {
     let program = packaged_command_program().unwrap();
     let mut binding: NativeCommandControlBindingV1 = serde_json::from_value(json!({
         "schema": "guard.native-command-control-binding.v1",
@@ -19,6 +19,10 @@ fn controls() -> CompiledNativeCommandControls {
 }
 
 pub(super) fn verdict(command: &str) -> (String, String) {
+    verdict_for_home("/Users/nobody", command)
+}
+
+pub(super) fn verdict_for_home(home: &str, command: &str) -> (String, String) {
     let controls = controls();
     let result = crate::pretool::evaluate_pre_tool_envelope_with_context(
         "omp",
@@ -26,7 +30,7 @@ pub(super) fn verdict(command: &str) -> (String, String) {
         &json!({"tool_name": "bash", "tool_input": {"command": command}}),
         Some(&controls),
         None,
-        Some("/Users/nobody"),
+        Some(home),
         std::env::temp_dir().to_str(),
     );
     (result.minimum_action, result.reason_code)

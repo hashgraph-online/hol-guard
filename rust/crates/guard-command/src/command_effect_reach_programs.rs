@@ -143,12 +143,43 @@ fn sed_runs_programs(args: &[&str]) -> bool {
         .any(|command| {
             command.starts_with('e')
                 || command.strip_prefix('s').is_some_and(|body| {
-                    body.chars().next().is_some_and(|delimiter| {
-                        body.rsplit(delimiter)
-                            .next()
-                            .is_some_and(|flags| flags.contains('e'))
-                    })
+                    !only_writes_a_file(body)
+                        && body.chars().next().is_some_and(|delimiter| {
+                            body.rsplit(delimiter)
+                                .next()
+                                .is_some_and(|flags| flags.contains('e'))
+                        })
                 })
+        })
+}
+
+/// Whether the flags of an `s` command, given from its delimiter on, end in a
+/// `w` before any `e`: the rest of the line is then the name of a file, and an
+/// `e` in that name runs nothing. Seds differ on a delimiter in brackets, so a
+/// pattern that holds one is left to the caller, and so is a name with a
+/// character that ends a command in some seds and is part of the name in others.
+fn only_writes_a_file(body: &str) -> bool {
+    let mut characters = body.chars();
+    // The delimiters the harm screen reads a written file's name after.
+    let Some(delimiter) = characters.next().filter(|c| "/|#,@:".contains(*c)) else {
+        return false;
+    };
+    for _ in 0..2 {
+        loop {
+            match characters.next() {
+                None | Some('[') => return false,
+                Some('\\') if characters.next().is_none() => return false,
+                Some(c) if c == delimiter => break,
+                Some(_) => {}
+            }
+        }
+    }
+    let flags = characters.as_str();
+    flags
+        .trim_start_matches(|c: char| c.is_ascii_digit() || "gpIiMm".contains(c))
+        .strip_prefix('w')
+        .is_some_and(|name| {
+            name.starts_with([' ', '\t']) && !name.contains([';', '{', '}', '\'', '"', '\\'])
         })
 }
 

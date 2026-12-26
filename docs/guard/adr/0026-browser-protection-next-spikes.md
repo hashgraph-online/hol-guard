@@ -1,7 +1,7 @@
 # ADR 0026: Browser Protection Next spikes and pinned tests
 
 Status: proposed. Records the findings of the spike slice (BPN-T006 to BPN-T011) before the work
-that depends on them starts. Each section says what was measured, what was read in code, and what is
+that depends on them starts, and two later decisions (BPN-T102 and BPN-T103). Each section says what was measured, what was read in code, and what is
 still unverified. An unverified line is a question for the slice that needs the answer, not a fact.
 
 ## 1. Pausing top-level page loads in the relay (BPN-T006)
@@ -160,23 +160,163 @@ stages a prompt note for the next tool call (`context_assistance_prompt_pretool.
 
 | Agent tool | Prompt hook (request text) | Built-in browser tool reaches Guard |
 | --- | --- | --- |
-| Claude Code | `UserPromptSubmit` | No built-in browser tool. |
+| Claude Code | `UserPromptSubmit` | Two product browsers, the browser pane and Claude in Chrome, call through MCP tool names. The profiles `browser.claude-browser-pane` and `browser.claude-in-chrome` read them. |
 | Codex | `UserPromptSubmit` | No built-in browser tool known. Unverified. |
 | Cursor | `beforeSubmitPrompt` | Guard maps `browser_action`, `open_url` and `visit_url` on `preToolUse`. Whether Cursor's own browser sends its calls to `preToolUse` is unverified. |
 | Cline | `UserPromptSubmit`, `TaskStart` | `browser_action` on `PreToolUse`, mapped by the built-in profile. |
 | Oh My Pi | `before_agent_start` in the managed extension | `browser` tool, mapped by the built-in profile. |
-| Grok, Kimi, Qoder, Z Code | `UserPromptSubmit` | None known. Unverified. |
+| Grok, Kimi, Qoder | `UserPromptSubmit` | None known. Unverified. |
+| Z Code | `UserPromptSubmit` | An official `browser-use` plugin with a `control-browser` skill appears in Guard's inventory. Which tool names its calls carry is unverified. |
 
 The tool mappings are covered by `guard-command/tests/hook_browser_action.rs`. No live payload was
 captured for this record; BPN-T010 stays open until one is captured per row.
 
 ## 6. Presence and clipboard (BPN-T011)
 
-Unverified. No measurement has been taken. Questions for the spike:
+**Presence.** Two different questions, with different answers:
 
-- Can Guard tell that a person is at the machine (screen unlocked, recent input) on macOS, Windows
-  and Linux, without new permissions?
-- Does a headless browser started by a driver share the system clipboard, so that a page's copy
-  reaches the person's clipboard?
+| System | Is somebody probably there? | Confirm that the owner is there |
+| --- | --- | --- |
+| macOS | Console session, screen lock and seconds since the last input can all be read. No permission was asked for. Measured on one host with an unlocked screen; the locked state was not tried. | The system's own prompt for a fingerprint or the account password |
+| Windows | Not measured | The Windows Hello prompt |
+| Linux | Not measured | None that the Desktop app can use, so it reports "unavailable" |
 
-BPN-T011 stays open.
+Decision: only the system's own prompt counts as a person. Recent input proves nothing, because a
+program can send input too. The Desktop app already asks this way before it opens a strict card from
+a notification. The third column is read from its code; the prompts were not clicked for this record.
+
+**Clipboard.** Measured on 2026-12-23 on one macOS host, and on 2026-12-24 on one Windows and one
+Linux host. A page on a loopback address had clipboard permission. It reported only the length of the
+text it read, which was compared with the system's. The Windows and Linux tests ran twice with the
+same result.
+
+| Browser | Page can read the system clipboard | A page's copy reaches the system clipboard |
+| --- | --- | --- |
+| Playwright headless shell 148.0.7778.96 | No, it reads empty text | No |
+| Chromium 148.0.7778.96, new headless mode | No, it reads empty text | No |
+| Installed Chrome 159.0.8154.113, headless | No, it reads empty text | No |
+| Chromium 148.0.7778.96 with a window (control) | Yes | Not tried |
+| Windows: Edge 159.0.4402.78, headless | No, it reads empty text | No |
+| Windows: Edge 159.0.4402.78 with a window (control) | Yes | Yes |
+| Linux: Chromium 156.0.8078.159, new headless mode | No, it reads empty text | No |
+| Linux: Chromium 156.0.8078.159 with a window (control) | Yes | Yes |
+
+In each headless browser the page read its own copied text back, so the copy worked inside that
+browser only. On all three systems, then, a clipboard step matters to the person only when the browser
+has a window. Guard does not relax the clipboard rules for this: a call does not prove which mode its
+browser runs in.
+
+Limits: the Windows test ran in a remote session with nobody signed in at the screen, and the Linux
+test ran in a container on an X11 virtual display. Wayland, and the Playwright headless shell on
+Windows and Linux, were not tried.
+
+## 7. The companion extension: go or no-go (BPN-T102)
+
+Question: now that the relay, the driver profiles and the own-browser gate exist, is the extension
+designed in [ADR 0020](0020-browser-companion-extension.md) worth building?
+
+Decision: **no-go for this program.** ADR 0020 stays accepted as a design. No extension code is
+written, and no store listing is made.
+
+The numbers from phases 3 and 4:
+
+| What the extension would add | What covers it now | Measured |
+| --- | --- | --- |
+| Which page an action lands on, in a browser Guard starts | The relay's own page connection | At most 11 ms median added per page load on a busy host (section 1) |
+| What a protocol call does, in a browser Guard starts | The relay's per-command decision | 0.150 ms and 0.109 ms added per round trip at the 95th percentile, against a 2 ms target (BPN-T056) |
+| That a field is a password field, in a browser Guard starts | The relay reads the field before it types a saved password (BPN-T074) | Tested on real Chrome; no time was recorded |
+| The same facts in the person's own browser | The own-browser gate, and a card for each strict step | Not measured. This is the gap that remains |
+
+Why no-go:
+
+- **It would help in one place only.** The relay already answers these questions for browsers Guard
+  starts. The extension would matter only for the person's own browser when Guard did not start it.
+- **It could not remove a card there.** A fact from the extension can only tighten a decision. The
+  person's own browser already asks before its first use and at every strict step.
+- **It costs more than it returns.** It is code running in every page of a real profile, with its own
+  update channel, store reviews and signing keys.
+
+What this decision does not rest on: nobody has measured how often a person's own browser is used
+through an agent, or how often a page fact would have changed a decision there.
+
+Look at it again if either of these becomes true:
+
+1. The fatigue table (BPN-T108) shows that the person's own browser is a large share of browser work.
+2. A reported miss in the person's own browser could have been stopped only by a fact from the page.
+
+## 8. A browser inside the Silent Sandbox box (BPN-T103)
+
+Question: can Guard start the driver's browser inside the box that contained commands use, with its
+network going only through Guard's egress broker?
+
+Decision: **possible on macOS with the headless shell build, not ready to plan.** No code in this
+program. The sandbox program's owner has not reviewed this record yet.
+
+Measured on 2026-12-22 on one macOS host. The profile was written by hand after Guard's own: deny by
+default, read access to system folders and the browser, write access to one work folder, and network
+to one loopback port. It is not the profile Guard composes. The browsers were Playwright's headless
+shell 148.0.7778.96 and installed Chrome 159.0.8154.113. Each row is a single run.
+
+| Run | Result |
+| --- | --- |
+| Headless shell, box that allows everything, browser sandbox on | Fails: "sandbox initialization failed: Operation not permitted" |
+| Headless shell, box that allows everything, browser sandbox off | Page loads |
+| Headless shell, deny-by-default box, browser sandbox off | Crashes at start |
+| The same, plus the two rules below | Page loads, and the DevTools pipe answers in 0.26 s |
+| The same, page on the internet, no proxy | Blocked. The page loads when the box allows everything |
+| Boxed headless shell, loopback proxy set | Plain and secure requests both arrive at the proxy, without proxy credentials |
+| Installed Chrome, three variants of the box | Does not start. It starts outside the restrictions in 1.9 s |
+
+The two extra rules are looking up and registering Mach service names that start with
+`org.chromium.` or `com.google.`, and opening the power management user client
+(`RootDomainUserClient`).
+
+What stands in the way:
+
+- **The browser's own sandbox has to be off on macOS.** A process that is already in a Seatbelt box
+  cannot start a second one. Every page would then run with the rights of the whole box, so one
+  broken page could read all that the box can read. The box would need a profile of its own, with no
+  workspace in it.
+- **The broker expects a credential per session.** Chrome did not send one by itself. Guard would
+  have to answer the proxy's challenge over the DevTools connection, or give the browser a listener
+  of its own.
+- **The broker's web-read rule does not fit a browser.** For a host the project has not pinned, it
+  admits one bounded `GET` or `HEAD` per connection and drops upgrade headers. Forms, sign-ins and
+  web sockets need a pin, and the browser would have to trust the box's own certificate authority.
+
+Unverified:
+
+- Installed Chrome, which most drivers use, inside any restricted profile.
+- Linux. The box there uses namespaces, and whether Chrome's sandbox can nest in it was not tried.
+- Windows, which has no box for workspace writes yet.
+- A real driver, downloads, and a window that a person can see.
+
+Before a slice is planned, the sandbox program would have to agree on a browser profile and a broker
+route that lets a listed site do more than read.
+
+## 9. A relay lane for Claude Code (BPN-T054a)
+
+**Decision: no relay lane in this program.** Browser drivers connected in Claude Code stay decided at
+the tool call, by the hook. The Browser area shows protocol protection as "Not available" for them.
+
+For the other AI tools, `hol-guard install` rewrites the tool's own list of MCP servers so each entry
+starts through Guard, and keeps a backup that it puts back on uninstall. Three things keep that from
+being safe for Claude Code today:
+
+- **The file is not only a list of servers.** Claude Code keeps its user-level servers in the same file
+  as its own running state, and it rewrites that file while it works. An install that edits the file can
+  lose to a running session, and an uninstall that restores a backup would put old state back.
+- **Servers also come from other places.** Project files and plugins add servers too. Wrapping one list
+  would leave the others direct, and the page would say "on" when only part is covered.
+- **A page memory in the hook is weaker, not equal.** The hook could remember the last page from a tool's
+  result. It would miss timed moves, moves by the page itself and moves made in another tab, so a click
+  could be allowed for a site the browser has already left.
+
+What this costs: the hook does not know which page a click lands on. A click or typing step in Claude
+Code can therefore ask again on a site you already allowed, where the same step in a relayed tool is
+quiet. The [fatigue record](../evidence/browser/2026-12-22-fatigue.md) counts the difference.
+
+What would change the decision: an install that never edits that file by hand. Claude Code has its own
+commands for adding and removing a server, and they are the likely route. They have not been tried for
+this. A lane built on them also has to say plainly which project and plugin servers it leaves direct,
+and its uninstall has to remove only Guard's entry. That is follow-up work.

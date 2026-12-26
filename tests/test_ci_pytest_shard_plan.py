@@ -15,6 +15,7 @@ from scripts.ci.build_pytest_shard_plan import (
     build_affinity_node_shards,
     estimate_node_durations,
     node_file,
+    order_for_workers,
     write_shard_plan,
 )
 from scripts.ci.pytest_duration_manifest import node_id_digest
@@ -325,6 +326,19 @@ def test_affinity_plan_rejects_duplicate_or_invalid_nodes() -> None:
         build_affinity_node_shards(["outside/test_a.py::test_a"], 1, {})
     with pytest.raises(ValueError, match="invalid pytest node"):
         build_affinity_node_shards(["tests/test_a.py::test_a\ninjected"], 1, {})
+
+
+def test_slowest_files_of_a_shard_start_first() -> None:
+    seconds = {f"tests/test_{index:02}.py::test_case": float(index) for index in range(1, 13)}
+    nodes = [*seconds, "tests/test_12.py::test_another"]
+    estimates = {**seconds, "tests/test_12.py::test_another": 0.5}
+
+    ordered = order_for_workers(nodes, estimates)
+
+    assert sorted(ordered) == sorted(nodes)
+    assert ordered[:2] == ["tests/test_12.py::test_another", "tests/test_12.py::test_case"]
+    # The four slowest, then the four shortest beside them, then the others from the slowest down.
+    assert [int(node[11:13]) for node in ordered[1:]] == [12, 11, 10, 9, 4, 3, 2, 1, 8, 7, 6, 5]
 
 
 def test_write_shard_plan_emits_response_files_and_metadata(tmp_path: Path) -> None:

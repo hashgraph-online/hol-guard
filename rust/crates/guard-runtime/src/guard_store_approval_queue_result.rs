@@ -298,7 +298,7 @@ fn pending_summaries(connection: &Connection, guard_home: &str) -> StoreResult<(
     let mut summaries = rows
         .iter()
         .zip(&projections)
-        .map(|(row, projection)| summary(row, projection).map(Value::Object))
+        .map(|(row, projection)| summary(row, projection, connection).map(Value::Object))
         .collect::<StoreResult<Vec<_>>>()?;
     summaries.truncate(REMAINING_SUMMARIES);
     let total = query_one(

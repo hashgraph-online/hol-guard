@@ -1,5 +1,7 @@
+import { normalizeHolds, type BrowserHold } from "./browser-area-holds";
 import { normalizeHistory, type BrowserHistory } from "./browser-area-history";
 import { fetchBrowserProtectionApi } from "../guard-api";
+import { normalizeBrowserRoutes, type BrowserRoutesRead } from "./browser-area-routes";
 import { normalizeConnections, type BrowserConnectionRow } from "./browser-area-connections";
 import { normalizeUnlistedSample, type UnlistedToolRow } from "./browser-area-unlisted";
 import { isRecord, text, whole, type Json } from "./browser-area-fields";
@@ -237,8 +239,8 @@ async function readJson(response: Response): Promise<unknown> {
   return payload;
 }
 
-async function get(path: string): Promise<unknown> {
-  return readJson(await fetchBrowserProtectionApi(path));
+async function get(path: string, signal?: AbortSignal): Promise<unknown> {
+  return readJson(await fetchBrowserProtectionApi(path, { signal }));
 }
 
 async function post(path: string, body: Json): Promise<Json> {
@@ -253,11 +255,16 @@ async function post(path: string, body: Json): Promise<Json> {
 }
 
 export type BrowserAreaData = {
+  /** Which browsers Guard answers for. */
+  routes: BrowserRoutesRead;
   sessions: BrowserSessionRow[];
   grants: BrowserGrantRow[];
   sites: BrowserSiteRow[];
   drivers: BrowserDriverRow[];
   promptCounts: BrowserPromptCountRow[];
+  /** Steps Guard held without asking anyone. A Core without the route lists nothing. */
+  holds: BrowserHold[];
+  holdsError: string | null;
   expiredAsks: BrowserExpiredAsk[];
   /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
   expiredAsksError: string | null;
@@ -274,10 +281,14 @@ export type BrowserAreaData = {
 };
 
 /** Read a list newer than the page's other ones. Only a Core without the route (404) answers an empty list. */
-async function getOptional(path: string): Promise<{ present: boolean; payload: unknown; error: string | null }> {
+async function getOptional(path: string, signal?: AbortSignal): Promise<{ present: boolean; payload: unknown; error: string | null }> {
   try {
-    return { present: true, payload: await get(path), error: null };
+    const payload = await get(path, signal);
+    signal?.throwIfAborted();
+    return { present: true, payload, error: null };
   } catch (failure: unknown) {
+    // A cancelled read is no answer at all, not a page with one list missing.
+    signal?.throwIfAborted();
     if (failure instanceof BrowserProtectionApiError && failure.status === 404) {
       return { present: false, payload: null, error: null };
     }
@@ -286,13 +297,24 @@ async function getOptional(path: string): Promise<{ present: boolean; payload: u
 }
 
 /** The connected drivers. A list this page cannot read never hides the rest of the page. */
-async function getConnections(): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
-  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections");
+async function getConnections(signal?: AbortSignal): Promise<Pick<BrowserAreaData, "connections" | "connectionsError">> {
+  const { present, payload, error } = await getOptional("/v1/browser/drivers/connections", signal);
   if (!present) return { connections: [], connectionsError: error };
   try {
     return { connections: normalizeConnections(payload), connectionsError: null };
   } catch {
     return { connections: [], connectionsError: "browser_answer_invalid" };
+  }
+}
+
+/** Whether Guard protects each browser. An answer this page cannot read is an error, never "protected". */
+async function getRoutes(signal?: AbortSignal): Promise<BrowserRoutesRead> {
+  const { present, payload, error } = await getOptional("/v1/browser/routes", signal);
+  if (!present) return error === null ? null : { error };
+  try {
+    return { status: normalizeBrowserRoutes(payload) };
+  } catch {
+    return { error: "browser_answer_invalid" };
   }
 }
 
@@ -312,24 +334,29 @@ function recentSessions(answer: { present: boolean; payload: unknown; error: str
   return { history, historyError: history === null ? "browser_answer_invalid" : null };
 }
 
-export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history] = await Promise.all([
-    get("/v1/browser/sessions"),
-    get("/v1/browser/grants"),
-    get("/v1/browser/sites"),
-    get("/v1/browser/drivers"),
-    getOptional("/v1/browser/asks/expired"),
-    getConnections(),
-    getOptional("/v1/browser/drivers/unlisted"),
-    getOptional("/v1/browser/history"),
+export async function fetchBrowserArea(signal?: AbortSignal): Promise<BrowserAreaData> {
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds] = await Promise.all([
+    get("/v1/browser/sessions", signal),
+    get("/v1/browser/grants", signal),
+    get("/v1/browser/sites", signal),
+    get("/v1/browser/drivers", signal),
+    getOptional("/v1/browser/asks/expired", signal),
+    getConnections(signal),
+    getOptional("/v1/browser/drivers/unlisted", signal),
+    getOptional("/v1/browser/history", signal),
+    getRoutes(signal),
+    getOptional("/v1/browser/holds", signal),
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
+    routes,
     sessions: normalizeSessions(sessions),
     grants: normalizeGrants(grants),
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
+    holds: normalizeHolds(holds.payload),
+    holdsError: holds.error,
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
@@ -337,6 +364,11 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample),
   };
+}
+
+/** Save a report on this device that Guard was wrong to hold a step. It allows nothing. */
+export async function reportHold(requestId: string): Promise<void> {
+  await post("/v1/browser/holds/wrong", { request_id: requestId });
 }
 
 /** Put an expired card back in the queue. Guard does this once per card. */

@@ -116,7 +116,9 @@ pub(super) fn answer(
     let request = build(&input, result, receipt).ok_or(HookDirectDefer::ReviewQueue)?;
     let lookup = connector::prepare(context, result, facts.environment, facts.oauth_source)?;
     let bound = review_binding.is_some();
-    if !facts.ask || (!bound && token.is_err()) {
+    // A hold that has a safe other way interrupts nobody, whatever the mode is.
+    let held = crate::browser_leak::is_quiet_hold(result);
+    if !facts.ask || held || (!bound && token.is_err()) {
         return silent(
             context,
             result,

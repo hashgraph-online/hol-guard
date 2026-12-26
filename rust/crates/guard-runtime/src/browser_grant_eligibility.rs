@@ -1,6 +1,6 @@
 //! BP-T061: which grants a filed browser intent may carry.
 //!
-//! Two tiers:
+//! Three tiers:
 //! - `Routine`: the call's risk is its routine category, plus at most the
 //!   informational external-domain flag. Every target may be offered, as
 //!   before; the site targets also need a clean surface (below).
@@ -8,6 +8,9 @@
 //!   remote-debugging profile (`browser_shared_profile`). Only `session-site`
 //!   and, once the gate on the user's own browser is open, `site-verb` may be
 //!   offered, and only with a clean surface.
+//! - `Delegated`: the call hands a task to another agent (BPN-T041a) and carries no risk beyond
+//!   that. Only `session-site` may be offered, and only with a clean surface. In a shared profile
+//!   it has no tier, so it asks on every call.
 //!
 //! A clean surface means the filed intent names no sensitive surface flag, no
 //! password or payment element and no input that looks like a secret or a
@@ -16,11 +19,12 @@
 //! present in any other shape is read as unclean, never as absent.
 //!
 //! Transfer, privileged, sensitive-surface, Guard-origin and every other
-//! hard-excluded risk fails both tiers, because neither tier allows a risk
+//! hard-excluded risk fails every tier, because no tier allows a risk
 //! beyond those named above.
 
 use serde_json::{Map, Value};
 
+use crate::browser_delegated_task::DELEGATION_CATEGORY;
 use crate::mcp_tool_policy_grants::risks_allow_grant;
 
 /// The risk a shared or remote-debugging profile adds to a call.
@@ -40,6 +44,7 @@ const SHARED_TARGETS: [&str; 2] = ["session-site", "site-verb"];
 pub(crate) enum GrantTier {
     Routine,
     SharedSession,
+    Delegated,
 }
 
 impl GrantTier {
@@ -49,13 +54,18 @@ impl GrantTier {
         match self {
             Self::Routine => LEGACY_TARGETS.contains(&target) || surface_clean,
             Self::SharedSession => SHARED_TARGETS.contains(&target) && surface_clean,
+            Self::Delegated => target == "session-site" && surface_clean,
         }
     }
 }
 
-/// The tier of a call whose routine category is `category` and whose
+/// The tier of a call whose grant category is `category`
+/// ([`crate::browser_delegated_task::intent_category`]) and whose
 /// projected risks are `risks`, or none when no grant may cover it.
 pub(crate) fn grant_tier<S: AsRef<str>>(category: &str, risks: &[S]) -> Option<GrantTier> {
+    if category == DELEGATION_CATEGORY {
+        return risks_allow_grant(category, risks).then_some(GrantTier::Delegated);
+    }
     if risks_allow_grant(category, risks) {
         return Some(GrantTier::Routine);
     }

@@ -118,7 +118,7 @@ mod hermes_hooks;
 mod hermes_install;
 mod hermes_uninstall;
 mod hook_config;
-mod hook_render;
+pub(crate) mod hook_render;
 mod install_apply;
 mod isolated_python;
 mod kimi;
