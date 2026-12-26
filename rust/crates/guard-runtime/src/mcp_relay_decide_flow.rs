@@ -151,7 +151,9 @@ fn decide_once(
         }
     }
     page::mark_confirmed(request, &mut resolved.decision);
-    let asks = admitted.blocked_request_mode() == Some(ASK_MODE);
+    // A quiet hold tells the agent what to do instead and interrupts nobody, in any mode.
+    let held = crate::browser_leak::is_quiet(&resolved.decision.source, &resolved.decision.summary);
+    let asks = !held && admitted.blocked_request_mode() == Some(ASK_MODE);
     // A package call is answered by its own lane, under the package policy and
     // the tool authority together, so none of the tool-only route below runs
     // for it, except the inline elicitation that route raises first under
@@ -335,6 +337,7 @@ fn decide_once(
         Routed::Queue { policy_action } => {
             let mode = admitted.blocked_request_mode();
             let routed = match mode {
+                _ if held => queue::quiet_hold(&resolved, &admitted, policy_action)?,
                 // The row is written before the block is answered, as the
                 // proxy queues it before it replies to the client.
                 Some(ASK_MODE) => {
@@ -358,7 +361,7 @@ fn decide_once(
             // Counted only once the review is the call's answer: a call
             // deferred here never showed one. A prompted call is counted
             // below, once.
-            if answer.is_ok() && !prompted {
+            if answer.is_ok() && !prompted && !held {
                 resolved.count_review();
                 if asks {
                     resolved.count_ask();

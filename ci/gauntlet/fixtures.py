@@ -24,6 +24,7 @@ from .backfill_fixtures import (
 from .borrowed_dependency_fixtures import add_borrowed_packages
 from .branch_return_fixtures import branch_return_checks
 from .broker_cases import broker_case_checks
+from .browser_leaving import add_leaving_fixture
 from .business_policy import BUSINESS_CLI_CASES, BUSINESS_CLI_EXECUTABLES
 from .cargo_package_fixtures import (
     CARGO_HOME_CD_CASE,
@@ -590,6 +591,7 @@ def create_fixture(
         add_restorable_shape(workspace, root, home, environment, scenario_id)
     add_workspace_test_runner(workspace, scenario_id)
     add_output_fixture(workspace, scenario_id)
+    add_leaving_fixture(workspace, scenario_id)
     add_route_group_directory(workspace, scenario_id)
     add_unstaged_source_edit(workspace, scenario_id)
     add_own_exclude_setting(workspace, environment, scenario_id)

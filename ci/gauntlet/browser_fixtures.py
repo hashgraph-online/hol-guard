@@ -158,6 +158,8 @@ PAGE_NAMES = (
     "permission-prompt",
     "framed-widget",
     "address-literal",
+    "local-records",
+    "docs-releases",
 )
 
 PROVIDER_STUB_SOURCE = Path(__file__).with_name("provider_stub.py")

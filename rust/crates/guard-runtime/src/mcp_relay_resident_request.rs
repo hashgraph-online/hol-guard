@@ -332,7 +332,7 @@ pub(super) fn decide_request(
 
 /// Whether `name` on `server` is a browser call: a browser MCP tool, or the protocol relay's one
 /// tool.
-fn is_browser_call(name: &str, server: &str) -> bool {
+pub(super) fn is_browser_call(name: &str, server: &str) -> bool {
     classify_operation(name, server).is_some()
         || (server == RELAY_SERVER_NAME && name == RELAY_TOOL)
 }

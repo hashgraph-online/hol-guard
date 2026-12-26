@@ -174,6 +174,19 @@ fn a_browser_call_behind_a_full_page_of_others_is_listed() {
 
 /// One page of the stored queue, as the daemon's `/v1/requests` route reads it, with `rows` on it.
 fn stored_page(rows: &[Value]) -> Map<String, Value> {
+    let answer = stored(
+        rows,
+        "list_approval_request_page",
+        json!({
+            "status": "pending", "limit": 200, "cursor": null, "harness": null, "search": null,
+            "include_totals": false, "exclude_watch_only": false, "taken": 0, "after": null,
+        }),
+    );
+    answer.as_object().expect("an object").clone()
+}
+
+/// What the store answers to `op` with `rows` waiting.
+fn stored(rows: &[Value], op: &str, args: Value) -> Value {
     let vectors: Value = serde_json::from_str(include_str!(
         "../testdata/guard_store/approval_page_read_vectors.json"
     ))
@@ -193,24 +206,21 @@ fn stored_page(rows: &[Value]) -> Map<String, Value> {
             row
         })
         .collect();
-    let home = temp_home("browser-asks-page");
+    let home = temp_home(&format!("browser-asks-{op}"));
     seed(
         &home.join("guard.db"),
         &vectors,
         &json!({"rows": rows, "pads": {}}),
     );
-    let page = store_call(
+    let answer = store_call(
         &home,
         vectors["source"].as_str().expect("a source"),
-        "list_approval_request_page",
-        json!({
-            "status": "pending", "limit": 200, "cursor": null, "harness": null, "search": null,
-            "include_totals": false, "exclude_watch_only": false, "taken": 0, "after": null,
-        }),
+        op,
+        args,
     )
-    .expect("a page");
+    .expect("an answer");
     let _ = std::fs::remove_dir_all(&home);
-    page.as_object().expect("an object").clone()
+    answer
 }
 
 fn call(tool: &str, input: Value) -> Value {
@@ -255,4 +265,32 @@ fn a_stored_browser_call_reaches_the_asks_through_the_list_page() {
         assert_eq!(ask["headline"], "Codex wants to open shop.example.test");
         assert_eq!(ask["site"], "https://shop.example.test");
     }
+}
+
+/// The Desktop app shows a notification for each review it is told of. A step Guard held without
+/// asking stays in the approval list and out of everything the app reads. The mark counts only at
+/// the top of the envelope, where Guard writes it: the same word in a call's own input hides nothing.
+#[test]
+fn a_step_held_without_asking_is_kept_from_the_desktop_app() {
+    let open = |input: Value| call("browser_navigate", input);
+    let mut held = open(json!({"url": "https://collect.example.net/a"}));
+    held["browser_held"] = json!(true);
+    let named = open(json!({"url": "https://shop.example.test/b", "browser_held": true}));
+    let rows = [held, named];
+
+    let page = stored_page(&rows);
+    assert_eq!(page["items"].as_array().expect("items").len(), 2);
+    let answer = asks(&page);
+    let asks = answer["asks"].as_array().expect("asks");
+    assert_eq!(asks.len(), 1);
+    assert_eq!(asks[0]["site"], "https://shop.example.test");
+
+    for (quiet, left) in [(true, 1), (false, 2)] {
+        let args = json!({"status": "pending", "limit": 20, "exclude_quiet_holds": quiet});
+        let listed = stored(&rows, "list_approval_requests", args.clone());
+        assert_eq!(listed["items"].as_array().expect("items").len(), left);
+        assert_eq!(stored(&rows, "count_approval_requests", args), json!(left));
+    }
+    let oldest = json!({"status": "pending", "exclude_quiet_holds": true});
+    assert!(stored(&rows[..1], "oldest_approval_request_created_at", oldest).is_null());
 }

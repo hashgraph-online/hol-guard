@@ -28,6 +28,10 @@ impl RelayAuthority for ResidentRelayAuthority {
     ) -> ToolCallVerdict {
         let id = message.get("id");
         let no_decision = || ToolCallVerdict::Respond(no_decision_response(id, params));
+        if !self.await_feed() {
+            defer::note(defer::ANSWER_UNRECORDED);
+            return no_decision();
+        }
         let Some(facts) = self.facts.as_ref() else {
             defer::note(defer::FACTS_UNAVAILABLE);
             return no_decision();
@@ -130,7 +134,7 @@ impl RelayAuthority for ResidentRelayAuthority {
         match &verdict {
             ToolCallVerdict::Respond(_) => self.flush_direct_evidence(&guard_home),
             ToolCallVerdict::Forward(ticket) => {
-                self.page.cover(&ticket.message);
+                self.forwarding(&ticket.message);
                 match granted_page {
                     Some(url) => self.page.forwarding_on_confirmed(&url),
                     None => self.page.forwarding(),
@@ -172,7 +176,7 @@ impl RelayAuthority for ResidentRelayAuthority {
                     evidence: Some(evidence),
                 }));
                 if let ToolCallVerdict::Forward(ticket) = &verdict {
-                    self.page.cover(&ticket.message);
+                    self.forwarding(&ticket.message);
                     self.page.forwarding();
                 }
                 verdict
@@ -223,7 +227,12 @@ impl RelayAuthority for ResidentRelayAuthority {
         self.commits.due.extend(ticket.evidence);
         self.page.uncover(&ticket.message);
         self.page.answered(&response);
+        self.feed_answer(&ticket.message, &response);
         response
+    }
+
+    fn load_leaves(&mut self, url: &str, redirected: bool) -> Option<bool> {
+        self.ask_load(url, redirected)
     }
 
     fn settle(&mut self) {

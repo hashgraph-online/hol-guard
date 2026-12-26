@@ -67,7 +67,15 @@ pub(super) fn run_policy(
     let mut observations: Vec<McpToolPolicyObservationV1> = Vec::new();
     let memo = PassMemo::with_catalog(subject, catalog)
         .with_fill(browser.fill)
-        .with_relayed(browser.relayed);
+        .with_relayed(browser.relayed)
+        .with_leaving(
+            crate::browser_leak::relay::Relayed::of_subject(catalog.guard_home, subject, page_url)
+                .and_then(|call| {
+                    call.reason(|key| {
+                        saved.is_some_and(|saved| saved.lets_leave(&subject.harness, key))
+                    })
+                }),
+        );
     for _ in 0..MAX_POLICY_ROUNDS {
         memo.reset_noise();
         let ctx = Ctx {

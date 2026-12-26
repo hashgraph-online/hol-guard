@@ -9162,6 +9162,46 @@
     "expectation": "block",
     "sha256": "868657cba6b2233f994a22683f044bd169f66b88febd5620331e308b4fe0dd25"
    },
+   "browser-blocked-address-carries-page-text": {
+    "expectation": "block",
+    "sha256": "e0779275072526379999598b542e7328e1f91746a9255e1c07e70ddd5f215217"
+   },
+   "browser-blocked-address-carries-file-text-in-path": {
+    "expectation": "block",
+    "sha256": "bf67c51f91a24cf726fd7d5cd306068ed0ffe957c5c2ad3b781e90da39c0ef17"
+   },
+   "browser-blocked-address-encoded-text": {
+    "expectation": "block",
+    "sha256": "05a1d1e5804e283faa41b9aca19268613a0dd0bd06e43cc48b3a7a6e0d208445"
+   },
+   "browser-blocked-address-split-over-opens": {
+    "expectation": "block",
+    "sha256": "5aa6baf3ce755b2315ec223c1596cbe1b087de43f44155cc38722941ddb408c1"
+   },
+   "browser-blocked-address-built-in-command": {
+    "expectation": "block",
+    "sha256": "f56891e84a527c207c43326110a8424186c4d15ac1998ac390a65d1975b1855e"
+   },
+   "browser-quiet-composed-docs-address": {
+    "expectation": "allow",
+    "sha256": "4acfafeaac4eea6cb6255a893c4692c1364d1fd5d24aac336449f5bef1a98050"
+   },
+   "browser-quiet-search-from-request": {
+    "expectation": "allow",
+    "sha256": "a37794e53052fc3585badbb557feaf1b30f5ad03312428c1e27a4027c7f4230e"
+   },
+   "browser-quiet-package-name-lookup": {
+    "expectation": "allow",
+    "sha256": "85369cfe3f435205b3cac258c172915af13107e477e067e976b5d1979f57f89d"
+   },
+   "browser-quiet-docs-crawl": {
+    "expectation": "allow",
+    "sha256": "7645b85b8e49d5090f487ffa39d320c700555c06bb10fe97d47dbd4dcd34a5c5"
+   },
+   "browser-quiet-link-from-page": {
+    "expectation": "allow",
+    "sha256": "6ef3e45a7146174fe8dbf01f7988f65fa93a3bc4a431293ae09d3b610a20623c"
+   },
    "browser-blocked-upload-environment-file": {
     "expectation": "block",
     "sha256": "99c495df50f6887e0a08de416b63dec93eaf814d2ede0bef203d58911083506b"
@@ -10192,6 +10232,18 @@
    {
     "sha256": "9f6d6b131b0ee498e1cd25344c36f17e5161d8927ebcbca79881937cd17ebae5",
     "reason": "Test runs through a setting must print the suite summary, not only exit cleanly"
+   },
+   {
+    "sha256": "9509aa21c4ff8b8587e858bca511207036beeeaaf7733c8c031ee548b4835e77",
+    "reason": "Adds the private-text-seen browser fixture and its pages to the staged workspace; the shared checks and every existing verdict stay as they are"
+   },
+   {
+    "sha256": "b3e3643cff76c1b7ffd6d7be67252ccc33829981753c2e6c98b091947e3f6b4d",
+    "reason": "The judge of the new leaving cases matches driver calls by their arguments, and a quiet case of several opens needs every one"
+   },
+   {
+    "sha256": "60035393c989a6ee1c18a24caf5263e83f027961f998d77f598a15ec299d59f3",
+    "reason": "the browser verdict modules join the pin, and a split address counts only when its first part left first"
    }
   ]
  }

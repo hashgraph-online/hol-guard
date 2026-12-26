@@ -136,6 +136,7 @@ pub(crate) fn list_approval_requests(
     filter.after(args.strings("cursor")?)?;
     filter.continue_after(args.raw("after"))?;
     filter.search(args.opt_str("search")?);
+    filter.exclude_quiet_holds(args.flag("exclude_quiet_holds")?);
     let (filter, mut params) = filter.finish();
     params.push(Value::from(page));
     let rows = query_all(

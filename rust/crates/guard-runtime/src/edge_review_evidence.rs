@@ -41,6 +41,7 @@ pub(crate) fn beside<T>(
     // A browser card shows the person's last request (BPN-T081).
     crate::browser_user_request::note(harness, event_name, result, &envelope.raw_payload);
     crate::browser_live::routes::note_hook_answer(envelope, harness, event_name, result);
+    crate::browser_leak::feed::note(envelope, harness, event_name, result);
     let receipt = match serde_json::to_value(receipt) {
         Ok(Value::Object(receipt)) => Some(receipt),
         _ => None,

@@ -312,3 +312,5 @@ f0566e71450b681b18abb517f2ecbf756ec77d67:rust/crates/guard-scanner/src/status_va
 549b48d5c460a13a32fec949eb7c866b10e2bac7:rust/crates/guard-scanner/src/number_token.rs:generic-api-key:89
 549b48d5c460a13a32fec949eb7c866b10e2bac7:rust/crates/guard-scanner/src/number_token.rs:generic-api-key:101
 98c23232de22d072babd8d7a234ec0ef82a935cb:rust/crates/guard-scanner/src/number_token.rs:generic-api-key:166
+# Invented link value in a browser relay test, built at run time in the next commit; not a secret.
+e9331c0e69fdc4c9f4b5894eb79fe87563753f68:rust/crates/guard-runtime/src/mcp_relay_resident_clean.rs:generic-api-key:130

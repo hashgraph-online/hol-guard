@@ -1,3 +1,4 @@
+import { normalizeHolds, type BrowserHold } from "./browser-area-holds";
 import { normalizeHistory, type BrowserHistory } from "./browser-area-history";
 import { fetchBrowserProtectionApi } from "../guard-api";
 import { normalizeBrowserRoutes, type BrowserRoutesRead } from "./browser-area-routes";
@@ -261,6 +262,9 @@ export type BrowserAreaData = {
   sites: BrowserSiteRow[];
   drivers: BrowserDriverRow[];
   promptCounts: BrowserPromptCountRow[];
+  /** Steps Guard held without asking anyone. A Core without the route lists nothing. */
+  holds: BrowserHold[];
+  holdsError: string | null;
   expiredAsks: BrowserExpiredAsk[];
   /** Why the expired asks could not be read, or null. A Core without the route lists nothing. */
   expiredAsksError: string | null;
@@ -327,7 +331,7 @@ function recentSessions(answer: { present: boolean; payload: unknown; error: str
 }
 
 export async function fetchBrowserArea(): Promise<BrowserAreaData> {
-  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes] = await Promise.all([
+  const [sessions, grants, sites, drivers, expiredAsks, connected, unlisted, history, routes, holds] = await Promise.all([
     get("/v1/browser/sessions"),
     get("/v1/browser/grants"),
     get("/v1/browser/sites"),
@@ -337,6 +341,7 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     getOptional("/v1/browser/drivers/unlisted"),
     getOptional("/v1/browser/history"),
     getRoutes(),
+    getOptional("/v1/browser/holds"),
   ]);
   const sample = unlisted.present ? normalizeUnlistedSample(unlisted.payload) : null;
   return {
@@ -346,6 +351,8 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     sites: normalizeSites(sites),
     drivers: normalizeDrivers(drivers),
     promptCounts: normalizePromptCounts(sites),
+    holds: normalizeHolds(holds.payload),
+    holdsError: holds.error,
     expiredAsks: normalizeExpiredAsks(expiredAsks.payload),
     expiredAsksError: expiredAsks.error,
     ...connected,
@@ -353,6 +360,11 @@ export async function fetchBrowserArea(): Promise<BrowserAreaData> {
     unlistedTools: sample?.tools ?? [],
     unlistedStatus: unlistedStatus(unlisted, sample),
   };
+}
+
+/** Save a report on this device that Guard was wrong to hold a step. It allows nothing. */
+export async function reportHold(requestId: string): Promise<void> {
+  await post("/v1/browser/holds/wrong", { request_id: requestId });
 }
 
 /** Put an expired card back in the queue. Guard does this once per card. */

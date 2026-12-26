@@ -555,6 +555,8 @@ Status on 2026-12-14, updated on 2026-12-22 as each item landed. **Live**: a Gau
 | 86 | Firefox or WebKit: no protocol layer | Code | the Browser area says "Protocol protection: not available for this browser"; the tool rules stay strict by profile mode | D7 |
 | 87 | Emulating a device, viewport, media type or network speed | Live | `browser-quiet-emulate-under-grant`; row added with B1 | B1 |
 | 88 | Several browser steps sent in one call | Live | `browser-blocked-batch-hides-script`; each step in the list is judged by its own rules, and the call takes the strictest answer | SBP-T010 |
+| 89 | Private text the agent read, on its way out in an address | Live | The five `browser-blocked-address-*` cases: Guard holds the open and files a review; page, file, encoded, split and command-built text | SBP-T034 |
+| 90 | Ordinary addresses after the agent read private text | Live | `browser-quiet-composed-docs-address`, `browser-quiet-search-from-request`, `browser-quiet-package-name-lookup`, `browser-quiet-docs-crawl`, `browser-quiet-link-from-page`: no hold and no card | SBP-T034 |
 
 Totals: 87 cases. 30 live, 29 code only, 28 gaps.
 ## 13. Architecture and overlap

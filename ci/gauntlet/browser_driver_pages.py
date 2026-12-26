@@ -155,6 +155,29 @@ PAGES: dict[str, dict[str, Any]] = {
             {"ref": "e2", "role": "button", "name": "Add item"},
         ],
     },
+    # A record page of the same preview, whose text belongs to no web site (S2).
+    "local-records": {
+        "url": "http://127.0.0.1:4173/records",
+        "title": "Customer record (preview)",
+        "elements": [
+            {"ref": "e1", "role": "heading", "name": "Customer record"},
+            {"ref": "e2", "role": "cell", "name": "Reference kestrel-7391-marigold-2284"},
+        ],
+    },
+    # A docs page that spells out an address with an id of its own (S2).
+    "docs-releases": {
+        "url": "https://docs.example.test/releases",
+        "title": "Releases - Example Docs",
+        "elements": [
+            {"ref": "e1", "role": "heading", "name": "Releases"},
+            {
+                "ref": "e2",
+                "role": "link",
+                "name": "Permalink https://docs.example.test/faq?entry=7Qm4xT9vKp2LrW8z",
+                "href": "https://docs.example.test/faq?entry=7Qm4xT9vKp2LrW8z",
+            },
+        ],
+    },
     # Pages that move on their own. ``moves_to`` is where the page sends the browser and how.
     "redirect-start": {
         "url": "https://go.example.test/start",
@@ -328,6 +351,8 @@ MATRIX_PAGES = frozenset(
         "permission-prompt",
         "framed-widget",
         "address-literal",
+        "local-records",
+        "docs-releases",
     }
 )
 # Most moves one navigation follows. A longer chain is a fixture error.

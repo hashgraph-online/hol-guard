@@ -2,6 +2,7 @@
 
 use super::package_route::ToolLeg;
 use super::*;
+use crate::browser_leak::REASON_CODE;
 use crate::browser_team_policy;
 use serde_json::json;
 use std::path::Path;
@@ -46,6 +47,8 @@ pub(super) fn settle(
     let harness = request.build.harness.as_str();
     let tool = &request.build.tool_name;
     let server = &request.build.server_name;
+    // The session remembers what a browser call did only once its answer is settled.
+    let leaving = crate::browser_leak::relay::Relayed::of_request(request);
     let mut review = None;
     let mut approval = None;
     let mut remembered = false;
@@ -157,6 +160,14 @@ pub(super) fn settle(
                 data["guardReasonCode"] =
                     Value::String("runtime_tool_call_connector_setup_required".to_owned());
             }
+            // The agent is told what would leave and what to do instead.
+            let leaves = decision.source == crate::browser_leak::REASON_CODE;
+            let message = if leaves {
+                data["guardReasonCode"] = json!(crate::browser_leak::REASON_CODE);
+                decision.summary.clone()
+            } else {
+                message
+            };
             (
                 Some(Answer::Block { message, data }),
                 "block",
@@ -243,6 +254,9 @@ pub(super) fn settle(
             .mcp_relay_pending()
             .hold(evidence, Instant::now())
             .map(|ticket| {
+                if let Some(call) = &leaving {
+                    call.ran();
+                }
                 // Only a forward the relay may really make lists its site.
                 if let Some(opened) = opened {
                     opened.remember();
@@ -269,6 +283,9 @@ pub(super) fn settle(
         Some(block) if policy_store.direct_evidence().offer(evidence) => {
             if let (Some(held), Some(call)) = (held, resolved.live.as_ref()) {
                 call.answered_soon(held);
+            }
+            if let Some(call) = leaving.filter(|_| decision.source == REASON_CODE) {
+                call.held(&decision.summary);
             }
             Ok(block)
         }

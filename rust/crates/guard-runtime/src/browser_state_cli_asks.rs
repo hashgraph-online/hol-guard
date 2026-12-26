@@ -9,6 +9,7 @@ use serde_json::{json, Map, Value};
 
 use super::render::rows;
 use super::{Daemon, Failure, Session};
+use crate::browser_leak_key::HELD_FIELD;
 use crate::daemon_cli_reply::show;
 
 const PENDING_PATH: &str = "/v1/requests?status=pending&include_totals=false&limit=200";
@@ -59,8 +60,11 @@ fn listed(asks: Vec<Value>) -> Map<String, Value> {
 }
 
 /// One waiting browser call. A row without a card this build can read is left out: the approval
-/// list still shows it.
+/// list still shows it. So is a step Guard held without asking, which must never pop up.
 fn ask(row: &Map<String, Value>) -> Option<Value> {
+    if row.get(HELD_FIELD) == Some(&Value::Bool(true)) {
+        return None;
+    }
     let request_id = row.get("request_id")?.as_str()?;
     let created_at = row.get("created_at")?.as_str()?;
     let plain_id = request_id.len() == 32

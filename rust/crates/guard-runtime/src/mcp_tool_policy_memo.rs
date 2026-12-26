@@ -38,6 +38,8 @@ pub(crate) struct PassMemo<'s> {
     team: OnceLock<Option<Team>>,
     /// Guard's protocol relay covers the browser this call drives.
     relayed: bool,
+    /// Why the call may not send its text where it goes (`browser_leak_relay.rs`).
+    leaving: Option<String>,
 }
 
 impl<'s> PassMemo<'s> {
@@ -51,6 +53,7 @@ impl<'s> PassMemo<'s> {
             fill: None,
             team: OnceLock::new(),
             relayed: false,
+            leaving: None,
         }
     }
 
@@ -58,6 +61,16 @@ impl<'s> PassMemo<'s> {
     pub(crate) fn with_relayed(mut self, relayed: bool) -> Self {
         self.relayed = relayed;
         self
+    }
+
+    pub(crate) fn with_leaving(mut self, leaving: Option<String>) -> Self {
+        self.leaving = leaving;
+        self
+    }
+
+    /// Why `subject` may not send its text where it goes.
+    pub(crate) fn leaving_for(&self, subject: &McpToolPolicySubjectV1) -> Option<&str> {
+        self.leaving.as_deref().filter(|_| self.covers(subject))
     }
 
     /// The memo with `team` in place of the home's own policy.

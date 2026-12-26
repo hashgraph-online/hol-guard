@@ -23,7 +23,7 @@ CATALOGS = {
     "approval_retry": ROOT / "ci" / "gauntlet" / "approval_retry.json",
 }
 GATE = ROOT / "tests" / "fixtures" / "benign_false_positive_gate.json"
-ROW_COUNT = 88
+ROW_COUNT = 90
 PLAN = ROOT / "docs" / "guard" / "browser-protection-next-prd.md"
 PLAN_ROW = re.compile(r"^\| (\d+) \| [^|]+ \| (\w+) \|", re.MULTILINE)
 SOURCES = ("rust/crates", "dashboard/src", "scripts", ".github/workflows")

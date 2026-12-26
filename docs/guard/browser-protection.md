@@ -36,17 +36,68 @@ For each browser call Guard works out:
 
 ## Three kinds of answer
 
-Every browser action falls into one of three classes:
+Every browser action falls into one of these classes:
 
 | Class | What happens | Typical actions |
 | --- | --- | --- |
 | Quiet | Runs with no card and no notice | An action covered by a grant or a saved allow. A routine action on a local development page in an `isolated` or `dedicated` profile. |
+| Held | Does not run. The agent is told why and what to do instead, and nobody is interrupted. | Text from one place on its way to another in an address or a search. A script on a page when the browser has its own reading tool. |
 | One card | Asks once and offers a choice that covers the rest of the task | The first routine action on a new site. The first action after the agent moves to another site. The first routine action in a shared profile. A tool Guard does not recognise. |
 | Protect | Reviewed or blocked every time | Sensitive surfaces, file transfer, privileged actions, Guard's own pages and debugging ports, and a site you blocked. |
 
 A routine browser task should cost at most one card per site. If Guard asks more often than that, or
 asks about something that should have been quiet, please report it (see
 [Report a prompt that should not have asked](#report-a-prompt-that-should-not-have-asked)).
+
+### Private text on its way out
+
+Guard remembers what the agent read in a session: pages, files, command output, cookies, storage and
+saved passwords. When a value from there is about to leave for a site it does not belong to, the step
+does not run. A value is an email address, an identifier, a long number, a path in your home folder or
+a stretch of copied text. Guard also finds it reversed, encoded, split over parts of an address or split
+over several addresses. Words from your own request, package names, versions, dates and public ids are not
+private, and text from public pages you fetch without a sign-in is not either. A page is not public when its
+name is an internal one, or when the name leads to an address inside a private network, such as a company
+site that only answers there.
+
+Two more kinds of address are held: one with a random part that nothing in the session gave, on a site
+the session has not used, and more than 15 addresses the agent wrote itself on one unfamiliar site. A
+random part is a long run of mixed letters and digits, or a name with a short random ending such as
+`ticket-page-4f1b`. Plain names, versions, dates and ticket numbers are not random.
+
+- In an address, a search or a page script, the step is held quietly. When the agent tries the same step
+  again, you get a card.
+- In typed text, a form or an upload, you get a card at once, because copying from one site to another is
+  often the job.
+- After three holds in one session you get one card that says a page may be steering the agent.
+- **Allow once** lets that step run. **Always allow** also covers text from that place to that site, or
+  the agent's own addresses on that site.
+
+The memory lives in Guard's running process only. What was read is kept as keyed fingerprints. To notice
+text sent in pieces, Guard also keeps the last few short parts of what the agent sent to each site, as they
+were written, and your own requests. None of it is written to disk, and it is gone when Guard stops. After
+a restart Guard treats every open session as one that has read something private.
+
+This check has limits:
+
+- A few plain words can still leave.
+- A picture of a page has no text Guard can compare.
+- Text sent to a local service (`localhost` or another loopback address) is not compared. A service on this
+  computer can pass it on, so do not rely on this check there.
+- For an upload named by its path, Guard compares the file's name, not what is in the file. The upload itself
+  still gets its own review, as described above.
+- A page inside a company network that is reached over a proxy or has a public address looks public to Guard.
+- A web fetch tool may follow a redirect to a page inside your network. Guard sees that only when the tool
+  reports the address it ended on.
+- Guard compares the first 512 KiB of one answer. After a longer one it also holds an address with a long
+  piece of text on a site the session has not used, unless your own request names that site.
+- Some drivers save a page's text to a file and the agent reads that file. Guard then treats the text as
+  a file's, so taking an identifier from it back to the same site can be held once.
+- When a very long session fills the memory, the oldest half of the place with the most text is forgotten.
+- Guard checks the agent's own steps, and page loads in the browsers Guard runs. A request a page's own
+  script sends in the background is not compared.
+- Cursor names a browser server only by the command that starts it. When Cursor reaches one by its web
+  address, Guard cannot tell that the call is a browser step, and does not compare what it sends.
 
 ## The approval card
 
@@ -168,6 +219,10 @@ one is a click from the other. The page uses the same full-width layout as the E
   the tool does. **Anonymized report** holds driver names, tool names and counts, with no sites and
   no arguments. Guard sends nothing; copy the report into a public issue if you want the tools added.
   The section is hidden when there is nothing to list.
+- **Held by Guard.** The newest 50 steps Guard did not run without asking you, each with the reason and
+  the two places it names. **Review and allow** opens the step, where you can allow it once or always.
+  **This was wrong** saves a report on this computer, with every value of the step replaced by a
+  placeholder. Saving a report allows nothing, and Guard sends it nowhere.
 - **Expired asks.** Browser cards that expired before anyone answered. **Ask again** puts a card
   back in the approval queue as pending. Guard does this once per card; it never allows the action.
   A card that a newer card for the same action replaced is not listed, and the list shows the newest
@@ -655,6 +710,6 @@ See [provider-integrations.md](provider-integrations.md) for every setting.
   [provider integration authority](adr/0018-provider-integration-authority.md) and
   [browser driver identity](adr/0019-browser-driver-identity.md).
 - [Browser release checks](browser-release-checks.md): the live session and the hijack set that run
-  against an installed build, and a known gap for private text in an address.
+  against an installed build.
 - Contributing: [browser driver profiles](extensions/browser-driver-contributing.md) and
   [provider integrations](extensions/provider-integration-contributing.md).
