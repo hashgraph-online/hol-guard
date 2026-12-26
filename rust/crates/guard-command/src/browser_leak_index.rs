@@ -214,7 +214,8 @@ impl PrivateTextIndex {
             }
         }
         // Older requests make room. The one the agent works on now always stays.
-        if self.released.len() + marks.len() > CAPACITY / 2 {
+        let new = marks.difference(&self.released).count();
+        if self.released.len() + new > CAPACITY / 2 {
             self.released.clear();
         }
         self.released.extend(marks);

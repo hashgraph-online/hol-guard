@@ -26,6 +26,8 @@ use serde_json::{Map, Value};
 pub(crate) mod feed;
 #[path = "browser_leak_hook.rs"]
 pub(crate) mod hook;
+#[path = "browser_leak_inside.rs"]
+pub(crate) mod inside;
 #[path = "browser_leak_relay.rs"]
 pub(crate) mod relay;
 #[path = "browser_leak_route.rs"]

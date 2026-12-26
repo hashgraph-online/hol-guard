@@ -31,6 +31,7 @@ fn a_person_an_account_and_a_key_are_values() {
 fn packages_versions_dates_commits_and_words_are_not_values() {
     for text in [
         "npm install left-pad@1.3.0 @scope/widget-kit@15.0.2",
+        "npm install widget-kit@1.3.0-b85c",
         "serde 1.0.219 released 2026-12-25 10:30:00",
         "x86_64-unknown-linux-gnu aarch64-apple-darwin",
         "fix in 1089e952a9 and 2fd4e1c67a2d28fced849ee1bb76e7391b93eb12",
