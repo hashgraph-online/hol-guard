@@ -70,6 +70,7 @@ mod browser_new_tab;
 pub mod browser_omp_eval_action;
 pub mod browser_opened_tabs;
 pub mod browser_page_origin;
+pub mod browser_page_tool;
 pub mod browser_permission;
 pub mod browser_product_prompt;
 pub mod browser_product_step;

@@ -123,6 +123,9 @@ pub fn plain(name: &str) -> String {
 /// What the browser call `tool` sends with `arguments`. A batch is read part by part by its
 /// caller ([`crate::browser_batch::browser_batch_parts`]).
 pub fn browser_steps(tool: &str, arguments: &Value) -> Vec<LeakStep> {
+    if crate::browser_page_tool::is_page_tool(tool) {
+        return page_tool_steps(arguments);
+    }
     let tool = plain(tool);
     let tool = tool.strip_prefix("browser").unwrap_or(&tool);
     let call = Call {
@@ -168,6 +171,49 @@ pub fn web_steps(tool: &str, arguments: &Value) -> Option<Vec<LeakStep>> {
     };
     let steps: Vec<LeakStep> = steps;
     (!steps.is_empty()).then_some(steps)
+}
+
+/// What a call of a tool the page offers sends: all of it but the tab. The page gets every name and
+/// text as written, so no key only points at something here.
+fn page_tool_steps(arguments: &Value) -> Vec<LeakStep> {
+    let mut steps = Vec::new();
+    for (key, value) in arguments.as_object().into_iter().flatten() {
+        // A number that names the tab is the driver's own. The page never gets it.
+        if value.is_number() && crate::browser_page_tool::TAB_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        if key == "name" || !POINTER_KEYS.contains(&plain(key).as_str()) {
+            page_texts(value, 0, &mut steps);
+        }
+    }
+    steps
+}
+
+fn page_texts(value: &Value, depth: usize, steps: &mut Vec<LeakStep>) {
+    if depth > MAX_DEPTH || steps.len() >= MAX_STEPS {
+        return;
+    }
+    match value {
+        Value::Object(fields) => {
+            for (name, value) in fields {
+                steps.push(LeakStep::Text(name.clone()));
+                page_texts(value, depth + 1, steps);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                page_texts(item, depth + 1, steps);
+            }
+        }
+        Value::String(text) if !text.trim().is_empty() => {
+            steps.push(LeakStep::Text(text.clone()));
+            if let Some(inner) = crate::browser_page_tool::inner_json(text) {
+                page_texts(&inner, depth + 1, steps);
+            }
+        }
+        Value::Number(number) => steps.push(LeakStep::Text(number.to_string())),
+        _ => {}
+    }
 }
 
 fn is_web(text: &str) -> bool {
