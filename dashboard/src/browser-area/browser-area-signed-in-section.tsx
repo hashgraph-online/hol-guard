@@ -11,6 +11,8 @@ const codeOf = (failure: unknown) => (failure instanceof BrowserProtectionApiErr
 function SignedInRow(props: { held: SignedInSite; onForgotten: (site: string) => void }) {
   const { held } = props;
   const [state, setState] = useState<"idle" | "confirm" | "forgetting">("idle");
+  // After "Keep" or an error the first button takes the focus back, so the keyboard keeps its place.
+  const [asked, setAsked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const forget = async () => {
     setState("forgetting");
@@ -28,7 +30,16 @@ function SignedInRow(props: { held: SignedInSite; onForgotten: (site: string) =>
       icon={HiMiniUserCircle}
       action={
         state === "idle" ? (
-          <button type="button" className={ACTION} onClick={() => setState("confirm")} aria-label={`Forget the sign-in for ${held.site}`}>
+          <button
+            type="button"
+            autoFocus={asked}
+            className={ACTION}
+            onClick={() => {
+              setAsked(true);
+              setState("confirm");
+            }}
+            aria-label={`Forget the sign-in for ${held.site}`}
+          >
             Forget
           </button>
         ) : (

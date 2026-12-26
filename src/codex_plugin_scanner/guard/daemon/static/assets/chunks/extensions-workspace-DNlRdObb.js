@@ -10852,6 +10852,7 @@ const codeOf$1 = (failure) => failure instanceof BrowserProtectionApiError ? fai
 function SignedInRow(props) {
   const { held } = props;
   const [state, setState] = reactExports.useState("idle");
+  const [asked, setAsked] = reactExports.useState(false);
   const [error, setError] = reactExports.useState(null);
   const forget = async () => {
     setState("forgetting");
@@ -10868,7 +10869,20 @@ function SignedInRow(props) {
     Row,
     {
       icon: HiMiniUserCircle,
-      action: state === "idle" ? /* @__PURE__ */ jsxRuntimeExports.jsx("button", { type: "button", className: ACTION, onClick: () => setState("confirm"), "aria-label": `Forget the sign-in for ${held.site}`, children: "Forget" }) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
+      action: state === "idle" ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          autoFocus: asked,
+          className: ACTION,
+          onClick: () => {
+            setAsked(true);
+            setState("confirm");
+          },
+          "aria-label": `Forget the sign-in for ${held.site}`,
+          children: "Forget"
+        }
+      ) : /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-wrap gap-2", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(
           "button",
           {

@@ -5,7 +5,7 @@
 //! page it read itself. The agent's own words for it can only make the answer stricter.
 //! The resident still decides: this only tells it what the relay saw.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use guard_command::browser_leak_address::{has_unknown_part, site_of, text_has_unknown_part};
 use guard_command::browser_mcp_intent::classify_operation;
@@ -14,6 +14,11 @@ use guard_contracts::BrowserIntentV1;
 use serde_json::{Map, Value};
 
 use crate::browser_secrets::mentions_placeholder;
+
+#[path = "mcp_relay_resident_snapshot.rs"]
+mod snapshot;
+
+use snapshot::{controls_in, devtools_page, Control};
 
 /// The request field, sent only when it is true.
 const FIELD: &str = "browser_first_click";
@@ -37,20 +42,6 @@ const PLAIN_ARGUMENTS: [&str; 8] = [
     "element", "ref", "target", "uid", "text", "value", "submit", "pageId",
 ];
 const REFERENCES: [&str; 3] = ["ref", "target", "uid"];
-/// The roles of a control a person clicks on. A picture inside a button is not one: the button's
-/// own name would be missing.
-const CONTROLS: [&str; 10] = [
-    "button",
-    "link",
-    "tab",
-    "menuitem",
-    "checkbox",
-    "radio",
-    "switch",
-    "option",
-    "searchbox",
-    "textbox",
-];
 /// Words on a control that sends, keeps or starts something, next to the strict steps every
 /// site grant leaves out.
 const COMMITS: [&str; 24] = [
@@ -105,12 +96,6 @@ enum Throwaway {
     /// in on, if it is on the site named here.
     Handed(Option<String>),
     Over,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Control {
-    role: String,
-    name: String,
 }
 
 pub(super) struct FirstClick {
@@ -363,6 +348,8 @@ impl FirstClick {
 
     /// The browser answered `tool` with `text` while `page` was open.
     pub(super) fn answered(&mut self, tool: &str, page: Option<&str>, text: &str, cut: bool) {
+        // The DevTools driver names a snapshot's page in the snapshot itself, not in a page list.
+        let page = page.or_else(|| SNAPSHOTS.contains(&tool).then(|| devtools_page(text))?);
         // Playwright names no page after typing. What the page showed then still counts, but
         // only for a step on that same page once the browser has confirmed it.
         let only_typed = page.is_none() && TYPES.contains(&tool);
@@ -388,73 +375,6 @@ impl FirstClick {
         };
         self.shown_on = page.map(str::to_owned);
     }
-}
-
-/// The controls a snapshot names, by their reference. A reference the text holds twice is left
-/// out: page text could have written the second one.
-fn controls_in(text: &str) -> HashMap<String, Control> {
-    let mut controls = HashMap::new();
-    let mut seen = HashSet::new();
-    let mut twice = HashSet::new();
-    for line in text.lines() {
-        for reference in references(line) {
-            if !seen.insert(reference.to_owned()) {
-                twice.insert(reference.to_owned());
-            }
-        }
-        if let Some((reference, control)) = playwright_line(line).or_else(|| devtools_line(line)) {
-            controls.insert(reference.to_owned(), control);
-        }
-    }
-    controls.retain(|reference, _| !twice.contains(reference));
-    controls
-}
-
-fn references(line: &str) -> impl Iterator<Item = &str> {
-    let bracketed = line
-        .split("[ref=")
-        .skip(1)
-        .filter_map(|rest| rest.split_once(']').map(|(reference, _)| reference));
-    let plain = line
-        .split("uid=")
-        .skip(1)
-        .filter_map(|rest| rest.split_whitespace().next());
-    bracketed.chain(plain)
-}
-
-/// `- button "Continue" [ref=e5] [cursor=pointer]:`, which YAML may put in single quotes.
-fn playwright_line(line: &str) -> Option<(&str, Control)> {
-    let item = line.trim_start().strip_prefix("- ")?;
-    let item = item.strip_prefix('\'').unwrap_or(item);
-    let (control, rest) = role_and_name(item)?;
-    let (attributes, _) = rest.rsplit_once(']')?;
-    let reference = attributes.split("[ref=").nth(1)?.split(']').next()?;
-    Some((reference, control))
-}
-
-/// `uid=1_2 button "Continue"`.
-fn devtools_line(line: &str) -> Option<(&str, Control)> {
-    let (reference, item) = line.trim_start().strip_prefix("uid=")?.split_once(' ')?;
-    Some((reference, role_and_name(item)?.0))
-}
-
-fn role_and_name(item: &str) -> Option<(Control, &str)> {
-    let (role, quoted) = item.split_once(' ')?;
-    if !CONTROLS.contains(&role) || !quoted.starts_with('"') {
-        return None;
-    }
-    let mut escaped = false;
-    let end = quoted.char_indices().skip(1).find_map(|(index, letter)| {
-        let closes = letter == '"' && !escaped;
-        escaped = letter == '\\' && !escaped;
-        closes.then_some(index)
-    })?;
-    let name = quoted[1..end].trim();
-    let control = Control {
-        role: role.to_owned(),
-        name: name.to_owned(),
-    };
-    (!name.is_empty()).then_some((control, &quoted[end + 1..]))
 }
 
 /// What the agent itself calls the control.
