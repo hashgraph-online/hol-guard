@@ -3,7 +3,7 @@
   "id": "mcp.rattle-guard",
   "version": "1.0.0",
   "name": "Rattle Guard",
-  "description": "Static checker for Anthropic's Rattle language. Finds contracts that say too little, builds that skip proofs, and wrong answers a contract would accept. All 11 tools only read inside the project folder and inherit Guard policy; unknown tools require review. Off until you turn it on.",
+  "description": "Static checker for Anthropic's Rattle language. Project inspection uses local files and, for some tools, local Git history. Project inspection and unknown tools require review. A local administrator must enable this contribution.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -28,39 +28,39 @@
   "tools": [
     {
       "name": "scan",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "passes",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "cheat",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "says",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "suggest",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "allows",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "history",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "review",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "deps",
-      "state": "inherit"
+      "state": "review"
     },
     {
       "name": "explain",
@@ -77,13 +77,13 @@
   ],
   "referenceUrls": [
     "https://github.com/Krshs90/rattle-guard",
-    "https://github.com/Krshs90/rattle-guard/blob/main/src/mcp.rs",
+    "https://github.com/Krshs90/rattle-guard/blob/5dc9e07470066554378cf282666d7cd27fe9d5d8/src/mcp.rs",
     "https://krshs90.github.io/rattle-guard/",
     "https://crates.io/crates/rattle-guard",
-    "https://github.com/Krshs90/rattle-guard/blob/main/server.json"
+    "https://github.com/Krshs90/rattle-guard/blob/5dc9e07470066554378cf282666d7cd27fe9d5d8/server.json"
   ],
   "saferAlternatives": [
-    "All 11 declared tools only read files inside the folder passed to rattle-guard mcp, make no network calls, and do not execute target builds.",
+    "Use rules and explain to inspect built-in rules without scanning a repository. Review the project configuration and Git context before approving tools that inspect project data.",
     "Keep other on review so any future tool added in a later release requires approval before running.",
     "This entry matches the rattle-guard executable basename over stdio; stronger host floors and device-local grants still apply."
   ]

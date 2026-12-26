@@ -1510,8 +1510,7 @@ def test_infundo_device_local_grant_takes_precedence(tmp_path: Path) -> None:
     assert blocked.source == "local-mcp-extension"
 
 
-def test_rattle_guard_contribution_is_external_opt_in_and_inherits_read_only_tools() -> None:
-    """Keep mcp.rattle-guard external and opt-in, with 11 read-only tools on inherit and other on review."""
+def test_rattle_guard_contribution_is_external_opt_in_and_reviews_project_access() -> None:
     manifest = _FILESYSTEM.with_name("mcp.rattle-guard.json")
     payload = json.loads(manifest.read_text(encoding="utf-8"))
     validate_mcp_contribution(payload, filename=manifest.name)
@@ -1524,7 +1523,7 @@ def test_rattle_guard_contribution_is_external_opt_in_and_inherits_read_only_too
     }
     declared = {tool["name"]: tool["state"] for tool in payload["tools"]}
     assert len(declared) == len(payload["tools"])
-    read_only_tools = (
+    project_tools = (
         "scan",
         "passes",
         "cheat",
@@ -1534,17 +1533,22 @@ def test_rattle_guard_contribution_is_external_opt_in_and_inherits_read_only_too
         "history",
         "review",
         "deps",
-        "explain",
-        "rules",
     )
-    assert declared == {**{name: "inherit" for name in read_only_tools}, "other": "review"}
-    for name in read_only_tools:
+    assert declared == {
+        **dict.fromkeys(project_tools, "review"),
+        "explain": "inherit",
+        "rules": "inherit",
+        "other": "review",
+    }
+    for name in project_tools:
+        assert mcp_tool_state(payload, name) == "review"
+    for name in ("explain", "rules"):
         assert mcp_tool_state(payload, name) == "inherit"
     assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
 
 
 def test_rattle_guard_defaults_are_inert_until_local_enablement() -> None:
-    """Keep unlisted rattle-guard tools on review only after a local admin enables command.mcp-rattle-guard."""
+    """Review project inspection and unlisted tools only after local administrator enablement."""
     catalog_id = "command.mcp-rattle-guard"
     disabled = _AuthorityStore()
     cloud_only = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
@@ -1566,8 +1570,10 @@ def test_rattle_guard_defaults_are_inert_until_local_enablement() -> None:
     )
     assert apply_contributed_mcp_decision(disabled, scan_artifact, "allow") is None
     assert apply_contributed_mcp_decision(cloud_only, scan_artifact, "allow") is None
-    assert apply_contributed_mcp_decision(enabled, scan_artifact, "allow") is None
     assert apply_contributed_mcp_decision(enabled, scan_artifact, "block") is None
+    scan_decision = apply_contributed_mcp_decision(enabled, scan_artifact, "allow")
+    assert scan_decision is not None
+    assert scan_decision[:2] == ("review", "catalog-mcp-extension")
 
     other_artifact = build_tool_call_artifact(
         harness="codex",
