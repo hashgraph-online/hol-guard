@@ -9,7 +9,7 @@ export function useClusterAgentPicker(
   canFocus: boolean,
   workspace: RefObject<HTMLDivElement | null>,
   navigate: (path: string) => void,
-  showAgents: (route: string) => void,
+  showAgents: (route: string, app?: string) => void,
 ): (target: string, app?: string) => void {
   const [focus, setFocus] = useState<{ route: string; app?: string } | null>(null);
   useLayoutEffect(() => {
@@ -44,7 +44,7 @@ export function useClusterAgentPicker(
       navigate(`${target}?${PICKER_INTENT}=1`);
       return;
     }
-    showAgents(route);
+    showAgents(route, app);
     setFocus({ route, app });
   }, [navigate, route, showAgents]);
 }

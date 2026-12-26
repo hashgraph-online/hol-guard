@@ -216,6 +216,9 @@ fn a_new_session_wakes_project_context_only_when_it_is_on() {
     settings.effective.sources.workspace_documents = true;
     settings.verification_permitted = true;
     service.configure(settings).unwrap();
+    // Refuse the start right after the wake is marked. A started check reads
+    // the saved settings again when it ends and can clear the mark first.
+    std::fs::write(home.path().join("cigar-erasure.json"), "{}").unwrap();
     service.warm_prompt_lane(home.path());
     assert!(lock(&service.state).unwrap().woke.is_some());
     assert_eq!(

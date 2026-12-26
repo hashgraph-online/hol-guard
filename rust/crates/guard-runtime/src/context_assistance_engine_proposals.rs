@@ -77,7 +77,7 @@ impl Engine {
     }
 }
 
-fn check_basis<'a>(
+pub(super) fn check_basis<'a>(
     scope: &Scope,
     detail: &'a Value,
 ) -> Result<&'a serde_json::Map<String, Value>, RuntimeError> {

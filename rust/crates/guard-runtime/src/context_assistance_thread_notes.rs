@@ -1,0 +1,187 @@
+//! Save only the reviewed brief or reply to the selected project's memory.
+use super::*;
+
+impl Engine {
+    // Only a separate dashboard grant can promote a reply to project memory.
+    // Resolve the original project from the encrypted transcript, even after
+    // the replying app closes. Never accept a destination from the caller.
+    pub(in super::super) fn save_cluster_reply(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+        thread: &str,
+        app: &str,
+        text: &str,
+    ) -> Result<Value, RuntimeError> {
+        crate::agent_network_local::require_networks(&self.home)
+            .map_err(|_| RuntimeError::ScopeDenied)?;
+        let record = latest_record(&self.home, network)?;
+        let conversation = &record["thread"];
+        if conversation["thread_id"] != thread || !valid(text) {
+            return Err(RuntimeError::ContextStale);
+        }
+        let index = conversation["replies"]
+            .as_array()
+            .and_then(|rows| {
+                rows.iter()
+                    .position(|row| row["app"] == app && row["text"] == text)
+            })
+            .ok_or(RuntimeError::ScopeDenied)?;
+        let folder = conversation["folders"][index]
+            .as_str()
+            .ok_or(RuntimeError::ScopeDenied)?;
+        let path = PathBuf::from(folder);
+        let expected = record["roots"][index]
+            .as_str()
+            .ok_or(RuntimeError::ContextStale)?;
+        let root = SourceRoot::inspect(&path)?;
+        if root.path() != path || root.identity_digest() != expected {
+            return Err(RuntimeError::ContextStale);
+        }
+        let mut created = false;
+        let id = if let Some((id, _)) = self
+            .scopes
+            .iter()
+            .find(|(_, s)| s.app == app && s.root.path() == path)
+        {
+            id.clone()
+        } else {
+            // The explicit dashboard grant can reopen notes, never files or bot sessions.
+            created = true;
+            let grant = self.grant(
+                runtime,
+                path,
+                app.to_owned(),
+                Vec::new(),
+                NotesAccess {
+                    read: true,
+                    propose: true,
+                },
+            )?;
+            grant["scope_id"]
+                .as_str()
+                .ok_or(RuntimeError::ScopeDenied)?
+                .to_owned()
+        };
+        let result = self
+            .scopes
+            .get(&id)
+            .filter(|s| s.root.identity_digest() == expected)
+            .ok_or(RuntimeError::ContextStale)
+            .and_then(|s| s.root.revalidate())
+            .and_then(|()| {
+                self.save_reviewed_note(
+                    runtime,
+                    &id,
+                    app,
+                    &format!("reply:{thread}"),
+                    &format!("Cluster reply from {app}\n{text}"),
+                )
+            });
+        if created && result.is_err() {
+            if let Some(mut scope) = self.scopes.remove(&id) {
+                scope.graph.close(runtime)?;
+            }
+        }
+        result
+    }
+
+    pub(in super::super) fn save_cluster_brief(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        network: &str,
+        device: &str,
+        id: &str,
+        text: &str,
+    ) -> Result<Value, RuntimeError> {
+        let app = self
+            .scopes
+            .get(id)
+            .ok_or(RuntimeError::ScopeDenied)?
+            .app
+            .clone();
+        if !valid(text)
+            || !valid(&format!("Shared by {app}\n{text}"))
+            || local_app_ids(&self.home, network, device, &[&app]).is_none()
+        {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        let key = hex::encode(crate::encrypted_secret_store::random_bytes(16));
+        self.save_reviewed_note(runtime, id, &app, &format!("brief:{key}"), text)
+    }
+
+    fn save_reviewed_note(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        id: &str,
+        app: &str,
+        key: &str,
+        copy: &str,
+    ) -> Result<Value, RuntimeError> {
+        let notes = self.cluster_notes(runtime, id)?;
+        let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
+        if scope.app != app || !scope.graph.access().propose {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        if !notes["notes"]
+            .as_array()
+            .is_some_and(|docs| docs.iter().any(|d| d["text"] == copy))
+        {
+            let view = "cluster-review";
+            // Existing notes may depend on current policy and receipt facts.
+            // Keep exactly the sources already allowed by this project's policy.
+            scope.graph.create_view(
+                runtime,
+                view,
+                allowed(&scope.sources, &scope.policy),
+                &scope.revision,
+                true,
+            )?;
+            let result = save_note(scope, runtime, view, None, key, copy);
+            scope.graph.remove_view(runtime, view)?;
+            result?;
+        }
+        Ok(json!({"saved":true}))
+    }
+    pub(in super::super) fn cluster_notes(
+        &mut self,
+        runtime: &mut VerifiedRuntime,
+        id: &str,
+    ) -> Result<Value, RuntimeError> {
+        crate::agent_network_local::require_networks(&self.home)
+            .map_err(|_| RuntimeError::ScopeDenied)?;
+        let scope = self.scopes.get_mut(id).ok_or(RuntimeError::ScopeDenied)?;
+        policy_current(&self.home, scope, runtime)?;
+        if scope.revoked || !scope.policy.features.agent_context || scope.app == "dashboard" {
+            return Err(RuntimeError::ScopeDenied);
+        }
+        current_sources(scope)?;
+        scope
+            .graph
+            .cluster_notes(allowed(&scope.sources, &scope.policy))
+    }
+}
+
+pub(super) fn save_note(
+    scope: &mut Scope,
+    runtime: &mut VerifiedRuntime,
+    view: &str,
+    expires: Option<Instant>,
+    key: &str,
+    text: &str,
+) -> Result<(), RuntimeError> {
+    current_sources(scope)?;
+    let context = scope
+        .graph
+        .compile(runtime, view, "Shared Cluster note", vec![], expires)?;
+    let result = scope.graph.propose(runtime, &context, view, key, text)?;
+    let proposal = result["proposal_id"]
+        .as_str()
+        .ok_or(RuntimeError::ContextStale)?;
+    let detail = scope.graph.proposal_detail(runtime, proposal)?;
+    current_sources(scope)?;
+    proposals::check_basis(scope, &detail)?;
+    scope.graph.decide_proposal(runtime, proposal, true)?;
+    scope.clear_contexts();
+    Ok(())
+}
