@@ -1,10 +1,6 @@
 use super::*;
 use guard_context_assistance::ContextAssistanceConfig;
 
-const PROJECT_CONTEXT_ON: &str = "[context_assistance]\nenabled=true\nruntime_id='selected'\n\
-[context_assistance.features]\nagent_context=true\n\
-[context_assistance.sources]\nworkspace_documents=true\nsource_set_id='selected-workspaces'\n";
-
 fn saved_on(service: &Service) -> AssistanceSettings {
     let config = ContextAssistanceConfig {
         enabled: true,
@@ -210,30 +206,21 @@ fn a_command_hook_reaches_the_wake_only_for_resting_execution_context() {
 fn a_new_session_wakes_project_context_only_when_it_is_on() {
     let home = home();
     let service = Service::default();
-    saved_on(&service);
+    let mut settings = saved_on(&service);
     service.warm_prompt_lane(home.path());
     assert!(
         lock(&service.state).unwrap().woke.is_none(),
         "project context off: nothing starts"
     );
-    // Run with the saved settings, as the daemon does. The started check reads
-    // them again when it ends; a difference would open a new retry window.
-    std::fs::write(home.path().join("config.toml"), PROJECT_CONTEXT_ON).unwrap();
-    let mut source = crate::managed_policy_load::ManagedPolicySource::native();
-    source.machine_root = Some(home.path().join("machine-root"));
-    source.write_cache = false;
-    let settings =
-        crate::guard_config_load::context_assistance_from_source(home.path(), &source).unwrap();
-    assert!(settings.effective.features.agent_context);
+    settings.effective.features.agent_context = true;
+    settings.effective.sources.workspace_documents = true;
+    settings.verification_permitted = true;
     service.configure(settings).unwrap();
-    let before = lock(&service.state).unwrap().generation;
+    // Refuse the start right after the wake is marked. A started check reads
+    // the saved settings again when it ends and can clear the mark first.
+    std::fs::write(home.path().join("cigar-erasure.json"), "{}").unwrap();
     service.warm_prompt_lane(home.path());
-    let state = lock(&service.state).unwrap();
-    // A start adds one to the generation. The wake mark may be gone only when
-    // the check already ended and this computer's own policy changed the
-    // settings, which adds one more.
-    assert!(state.woke.is_some() || state.generation == before + 2);
-    drop(state);
+    assert!(lock(&service.state).unwrap().woke.is_some());
     assert_eq!(
         service.status().unwrap()["requested_enabled"],
         true,
