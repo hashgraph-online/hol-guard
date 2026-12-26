@@ -34,7 +34,7 @@ pub(crate) struct Relayed<'a> {
 }
 
 impl<'a> Relayed<'a> {
-    fn new(
+    pub(crate) fn new(
         guard_home: &'a str,
         session: Option<&str>,
         server: &str,
