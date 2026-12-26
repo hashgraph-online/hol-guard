@@ -84,7 +84,10 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
   const { picker, owned, setOwned, choice } = useAgentPicker(
     provisioned !== false && (!localPicker || cloudOpen || initialAgent !== undefined) &&
       !!agents.length && !checking && !saved && !locked && !connected && !needsConsent && !showSignIn,
-    !!device && !!(localPicker || continueMessaging), refresh, setName, setError, failure);
+    !!device && !!(localPicker || continueMessaging), refresh, setName, setError, reason => {
+      if (reason instanceof NetworkConsentRequired) setSignInPending("required");
+      else failure(reason);
+    });
   const validTarget = !!destination && !!selected && (owned === undefined || !!choice);
   const link = owned !== undefined && selected ? {
     link_existing_uaid: owned.trim(), display_name: name.trim(), declared_provider: selected.provider,
@@ -441,6 +444,12 @@ function Enrollment({ selection, networks, initialAgent, scope, suggestion, prov
     {checking ? <p role="status">Checking this device…</p> : showSignIn ? <div className="mt-3 space-y-3 text-sm">
       <p>Sign in with Guard Cloud to connect this device. You’ll review any registration fee before you pay.</p>
       <ConnectGuardCloudButton networkEnrollment label="Continue with Guard Cloud" onConnected={finishSignInStep} />
+      {localPicker && cloudOpen && initialAgent === undefined && <ActionButton variant="quiet" onClick={() => {
+        setCloudOpen(false);
+        setError("");
+        setSignInPending(undefined);
+        document.querySelector<HTMLElement>("[data-local-agent-title]")?.focus();
+      }}>Back to local apps</ActionButton>}
       {signInFirst === "offer" && <div>
         <ActionButton variant="quiet" onClick={finishSignInStep}>I’m already signed in</ActionButton>
       </div>}
