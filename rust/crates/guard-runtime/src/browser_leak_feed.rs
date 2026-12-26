@@ -18,12 +18,15 @@
 use guard_command::browser_leak_address::{is_local, is_public_page, site_of};
 use guard_command::browser_leak_index::LeakPlace;
 use guard_command::browser_leak_step::{plain, stored_values};
+use guard_command::browser_product_step::{ProductCall, ProductStepKind};
+use guard_command::browser_tab_report::TabReport;
 use guard_contracts::GuardHookEnvelopeV2;
 use serde_json::{json, Value};
 
 use super::hook::{call_name, session_key, Call};
 use super::inside::answers_inside;
 use super::{with_session, Session};
+use crate::policy_enforcement::ships_with_product;
 
 /// Most text one answer adds, and how deep it is read.
 const MAX_ANSWER_BYTES: usize = 512 * 1024;
@@ -99,17 +102,37 @@ pub(crate) fn note(
                         .find(|page| answers_inside(page))
                         .map(str::to_owned)
                 });
-            with_session(&key, |session| {
+            // Reads configuration files, so also not while the sessions are locked. Another program
+            // under the product's name can write any list of tabs it likes.
+            let source = &envelope.source;
+            let product = ProductCall::read(harness, payload).filter(|product| {
+                let home = Some(source.home_dir.as_str());
+                ships_with_product(&product.server, payload, source.cwd.as_deref(), home)
+            });
+            let shown = parsed.as_ref().or(answer).unwrap_or(&Value::Null);
+            let product_page = product
+                .as_ref()
+                .and_then(|product| shown_page(product, shown));
+            let moved = with_session(&key, |session| {
                 // A saved approval let the call run, so it was no hold.
                 session.unhold(&call_name(payload));
+                let moved = product
+                    .as_ref()
+                    .and_then(|product| session.tabs_of(product).answered(product, shown));
                 read_answer(
                     session,
                     harness,
                     payload,
                     parsed.as_ref().or(answer),
                     inside,
+                    product_page,
                 );
+                moved
             });
+            // The step ran on another site than the one Guard judged, so the activity names it.
+            if let Some(address) = moved {
+                crate::browser_live::hook::moved(envelope, harness, &address);
+            }
         }
         "PreToolUse" if cursor_launch(harness, &envelope.raw_payload).is_some() => {
             if let Some((tool, command)) = cursor_launch(harness, &envelope.raw_payload) {
@@ -151,13 +174,29 @@ fn ended_on(answer: Option<&Value>) -> impl Iterator<Item = &str> {
         .filter_map(move |field| answer?.get(field)?.as_str())
 }
 
-/// `inside` is the address of a web fetch that a private network answered.
+/// The page the product's own list names for the tab a call ran on. Text a batch read before a step
+/// that could move the page came from another page, so such an answer belongs to none.
+fn shown_page(product: &ProductCall, answer: &Value) -> Option<String> {
+    let (first, later) = product.steps.split_first()?;
+    let still =
+        later.is_empty() || matches!(first.kind, ProductStepKind::Look | ProductStepKind::Open(_));
+    let one_page = still
+        && later
+            .iter()
+            .all(|step| step.kind == ProductStepKind::Look && step.tab == first.tab);
+    let report = TabReport::read(answer, product.report_place()?)?;
+    one_page.then(|| report.page().to_owned())
+}
+
+/// `inside` is the address of a web fetch that a private network answered, `product_page` the page
+/// a browser the product ships says its answer came from.
 fn read_answer(
     session: &mut Session,
     harness: &str,
     payload: &Value,
     answer: Option<&Value>,
     inside: Option<String>,
+    product_page: Option<String>,
 ) {
     let answer = answer.unwrap_or(&Value::Null);
     let mut read = Read::default();
@@ -168,7 +207,7 @@ fn read_answer(
         let page = if call.web {
             inside
         } else {
-            answered_page(answer)
+            answered_page(answer).or(product_page)
         };
         page_answer(session, &call, page.as_deref(), &read, false);
         return;

@@ -51,6 +51,7 @@ def lane_scenarios(catalog: tuple[Scenario, ...], harness: str) -> tuple[Scenari
     """
     from .approval_retry_effects import REVIEW_CASES
     from .broker_cases import GATE_HARNESSES
+    from .browser_cases import PRODUCT_HARNESS, PRODUCT_OPENED_SITE
     from .browser_runner import MANAGED_RELAY_HARNESSES
 
     lane = ADAPTERS.get(harness)
@@ -60,6 +61,7 @@ def lane_scenarios(catalog: tuple[Scenario, ...], harness: str) -> tuple[Scenari
         for s in catalog
         if (harness in BASH_OWNER_HARNESSES or s.id not in BASH_LIFECYCLE_CASES)
         and (not s.cdp_relay or harness in MANAGED_RELAY_HARNESSES)
+        and (s.browser_fixture != PRODUCT_OPENED_SITE or harness == PRODUCT_HARNESS)
         and (tools is None or {t for t in s.required_tools if not t.startswith("mcp__")} <= tools)
         and (s.id not in REVIEW_CASES or (platform.system() != "Windows" and harness in GATE_HARNESSES))
     )

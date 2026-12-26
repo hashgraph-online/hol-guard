@@ -62,20 +62,30 @@ pub(super) fn blocked_or_unknown(
     };
     let intent = browser_intent(harness, fields, home, launch);
     let text = |key: &str| intent.as_ref()?.get(key)?.as_str();
-    let sites = call_deny_selectors(text("target_origin"), text("target_url"));
-    let site = |index: usize| sites.get(index).map_or(NOTHING, String::as_str);
+    let mut places = vec![call_deny_selectors(
+        text("target_origin"),
+        text("target_url"),
+    )];
+    places.extend(
+        super::opened::opened_pages(harness, payload)
+            .iter()
+            .map(|page| call_deny_selectors(None, Some(page))),
+    );
     let tool = fields
         .get("tool_name")
         .and_then(Value::as_str)
         .filter(|tool| !tool.trim().is_empty())
         .unwrap_or(NOTHING);
-    connection
-        .query_row(
-            BLOCK_SQL,
-            params![harness, site(0), site(1), tool, exact],
-            |row| row.get(0),
-        )
-        .unwrap_or(true)
+    places.iter().any(|sites| {
+        let site = |index: usize| sites.get(index).map_or(NOTHING, String::as_str);
+        connection
+            .query_row(
+                BLOCK_SQL,
+                params![harness, site(0), site(1), tool, exact],
+                |row| row.get(0),
+            )
+            .unwrap_or(true)
+    })
 }
 
 #[cfg(test)]

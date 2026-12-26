@@ -152,13 +152,13 @@ impl Desk {
         Self { folder, admitted }
     }
 
-    fn action(&self, tool: &Tool, call: &Call, session: &str) -> String {
+    fn envelope(&self, tool: &Tool, event: &str, payload: &Value) -> GuardHookEnvelopeV2 {
         let folder = |name: &str| self.folder.path().join(name);
-        let mut envelope: GuardHookEnvelopeV2 = serde_json::from_value(json!({
+        serde_json::from_value(json!({
             "schema": "guard-hook-envelope.v2",
             "harness": tool.harness,
-            "event": "PreToolUse",
-            "raw_payload": payload(tool, call, session),
+            "event": event,
+            "raw_payload": payload,
             "policy_generation": 0,
             "policy_snapshot": {},
             "source": {
@@ -167,7 +167,11 @@ impl Desk {
                 "cwd": folder("project"),
             },
         }))
-        .expect("envelope");
+        .expect("envelope")
+    }
+
+    fn action(&self, tool: &Tool, call: &Call, session: &str) -> String {
+        let mut envelope = self.envelope(tool, "PreToolUse", &payload(tool, call, session));
         evaluate_pre_tool_chain(
             &mut envelope,
             &tool.harness,
@@ -176,6 +180,15 @@ impl Desk {
         )
         .expect("verdict")
         .minimum_action
+    }
+
+    /// The step ran, and Guard reads what the browser answered.
+    fn ran(&self, tool: &Tool, call: &Call, session: &str, answer: &Value) {
+        let mut payload = payload(tool, call, session);
+        payload["hook_event_name"] = json!("PostToolUse");
+        payload["tool_response"] = answer.clone();
+        let envelope = self.envelope(tool, "PostToolUse", &payload);
+        crate::browser_leak::feed::note(&envelope, &tool.harness, "PostToolUse", &json!({}));
     }
 }
 
@@ -221,17 +234,77 @@ fn session_calls(
     calls
 }
 
+/// What a product browser says: the page's text and its own list of tabs, as recorded.
+#[derive(Default)]
+struct Browser {
+    page: String,
+    opens: usize,
+}
+
+impl Browser {
+    fn answer(&mut self, tool: &Tool, call: &Call) -> Option<Value> {
+        let batch: Vec<(&str, &Value)> = match call.input["actions"].as_array() {
+            Some(parts) => parts
+                .iter()
+                .map(|part| (part["name"].as_str().unwrap_or_default(), &part["input"]))
+                .collect(),
+            None => vec![(call.tool.as_str(), &call.input)],
+        };
+        let pane = tool.id.ends_with("desktop-pane");
+        if !pane && !tool.id.ends_with("chrome") {
+            return None;
+        }
+        let (last, input) = *batch.last()?;
+        for (name, input) in &batch {
+            if let ("navigate", Some(url)) = (*name, input["url"].as_str()) {
+                url.clone_into(&mut self.page);
+                self.opens += 1;
+            }
+        }
+        let text = |text: String| json!({"type": "text", "text": text});
+        // Measured: a quarter of the pane's own opens answer with the tab's id and no address.
+        if pane && batch.len() == 1 && input["url"].is_string() && self.opens % 4 == 0 {
+            return Some(json!([text(
+                json!({"serverId": "s", "tabId": "1", "navOk": true}).to_string()
+            )]));
+        }
+        let page = text("Body text".into());
+        if last == "resize_window" || last.starts_with("tabs_") || last.starts_with("preview_") {
+            return Some(json!([page]));
+        }
+        let list = format!(
+            "Tab Context:\n- Executed on tabId: 1\n- Available tabs:\n  • tabId 1: \"Page\" (\"{}\")",
+            self.page
+        );
+        Some(match pane && call.input["actions"].is_array() {
+            true => json!([page, text(format!("Body text\n{list}"))]),
+            false => json!([page, text(list)]),
+        })
+    }
+}
+
 fn replay(mix: &Mix, tool: &Tool) -> Tally {
     let desk = Desk::new();
     let (mut tally, mut sent, mut done) = (Tally::default(), BTreeMap::new(), 0);
     for (at, group) in mix.sessions.iter().enumerate() {
         for turn in 0..group.count {
-            let session = format!("task-{at}-{turn}");
+            let session = format!("{}-{at}-{turn}", tool.id);
+            let mut browser = Browser::default();
             for (steps, call) in session_calls(mix, tool, group, &mut sent, &mut done) {
                 tally.steps += steps;
-                match desk.action(tool, &call, &session).as_str() {
+                let action = desk.action(tool, &call, &session);
+                if let Some(answer) = browser.answer(tool, &call) {
+                    // The person said yes to what was asked.
+                    desk.ran(tool, &call, &session, &answer);
+                }
+                match action.as_str() {
                     "allow" | "warn" => {}
-                    "review" | "require-reapproval" => tally.asks += 1,
+                    "review" | "require-reapproval" => {
+                        if std::env::var_os("MIX_ASKS").is_some() {
+                            println!("ask {} {} {}", tool.id, call.tool, call.input);
+                        }
+                        tally.asks += 1;
+                    }
                     _ => tally.refused += 1,
                 }
             }

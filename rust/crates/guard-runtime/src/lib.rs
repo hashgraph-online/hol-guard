@@ -155,6 +155,8 @@ mod browser_live_routes;
 mod browser_memory_routes;
 mod browser_open;
 #[cfg(test)]
+mod browser_opened_pages_tests;
+#[cfg(test)]
 mod browser_outbound_tests;
 mod browser_own_gate;
 mod browser_page_scope;

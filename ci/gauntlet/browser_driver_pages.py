@@ -365,6 +365,10 @@ def _url_parts(url: str) -> tuple[str, str, str]:
     return parts.scheme.lower(), parts.netloc.lower(), parts.path.rstrip("/")
 
 
+def is_editable(element: dict[str, Any]) -> bool:
+    return element.get("role") == "textbox"
+
+
 def page_for_url(url: str) -> str | None:
     """The named page a URL lands on: same scheme and authority, then the same path or a descendant of it.
 

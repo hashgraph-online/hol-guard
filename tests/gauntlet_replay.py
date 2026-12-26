@@ -24,6 +24,7 @@ from ci.gauntlet.host_process import realistic_environment
 from ci.gauntlet.interruptions import observation_interruptions
 from tests.benign_fp_gate_connectors import connector_setup_failure
 from tests.benign_fp_gate_git import signed_checkout_include
+from tests.benign_fp_gate_opened_page import OpenedPage, opened_page
 from tests.gauntlet_replay_expectations import browser_review_failure, gate_expectation, review_failure
 from tests.native_gate_retry import BUDGET_MISS_REASONS, PROBE_DAEMON_REVIEWED_REASONS, review_with_unavailable_retry
 from tests.pi_extension_template import CONTAINED_TEST_HELPERS_SOURCE
@@ -164,9 +165,13 @@ class ReplayCase:
     mcp_server: dict[str, object] | None = None
     # Judged with contained entry on, as the benign gate judges the same row.
     contained_entry: bool = False
+    # What the session did in a built-in browser before this call, as the benign gate sends it.
+    opened_page: OpenedPage | None = None
 
     @property
     def tool_name(self) -> str:
+        if self.opened_page is not None:
+            return self.tool
         mcp = mcp_tool(self.tool)
         if mcp is not None:
             server, name = mcp
@@ -204,6 +209,7 @@ def _entry(entry: dict[str, Any], harness: str, expect: str) -> ReplayCase:
         bool(entry.get("source_ref", False)),
         entry.get("mcp_server"),
         bool(entry.get("contained_entry", False)),
+        opened_page(entry),
     )
 
 

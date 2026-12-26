@@ -16,6 +16,7 @@ from typing import Protocol
 import pytest
 
 from ci.gauntlet.contained_entry_cases import GATE_FILE, GATE_HARNESSES, GATE_SCHEMA
+from tests.benign_fp_gate_opened_page import OpenedPage
 
 
 @dataclass(frozen=True)
@@ -57,6 +58,8 @@ class GateCase:
     input_copies: dict[str, object] | None = None
     # Run the case with contained entry on for its harness, as a user who turned it on has it.
     contained_entry: bool = False
+    # What the session did in a built-in browser before this call (`benign_fp_gate_opened_page`).
+    opened_page: OpenedPage | None = None
     # Some negative controls must refuse without creating an approval row.
     # Pin their native reason so a fail-safe outage cannot satisfy the proof.
     expected_hard_block_reason: str | None = None

@@ -15,15 +15,12 @@
 //! shared-profile or remote-debugging launch keeps its review as on the relay.
 
 pub(crate) use super::browser_launch::own_executable;
-use super::browser_launch::{
-    claude_code_declares, declared_entries, env_names, server_launches, server_relayed,
-};
+use super::browser_launch::{declared_entries, env_names, server_launches, server_relayed};
 use crate::browser_cli_session;
 use guard_command::browser_cli_driver::{as_mcp_payload, cli_browser_call};
 use guard_command::browser_hook_mcp::{
     hook_browser_decision, hook_browser_mcp_call, HookBrowserDecision,
 };
-use guard_command::browser_product_prompt::product_asked_server;
 use guard_command::hook_adapter_browser::{
     hook_browser_launch_args, hook_browser_routine, ServerLaunch,
 };
@@ -48,6 +45,9 @@ use serde_json::Value;
 #[path = "policy_enforcement_browser_saved.rs"]
 mod saved;
 use saved::blocked_or_unknown;
+#[path = "policy_enforcement_browser_opened.rs"]
+mod opened;
+pub(crate) use opened::{product_asked, ships_with_product};
 
 const MCP_TOOL_RISK: &str = "mcp_dangerous_tool";
 
@@ -84,27 +84,6 @@ pub(super) fn routine_browser_call(
         .unwrap_or(false)
     })
     .unwrap_or(false)
-}
-
-/// Whether `payload` names a navigation destination in a browser the product ships, in a mode
-/// where the product asks the user about the site itself (BPN-T089). A targetless read cannot use
-/// this path. A server of that name in the user's or a project's configuration is some other
-/// program, so the call keeps its review. [`lift_unless_held`] then reads Guard's own saved blocks.
-fn product_asked(
-    payload: &Value,
-    harness: &str,
-    session_cwd: Option<&str>,
-    home_dir: Option<&str>,
-) -> bool {
-    let Some(server) = product_asked_server(harness, payload) else {
-        return false;
-    };
-    let cwd = payload
-        .get("cwd")
-        .and_then(Value::as_str)
-        .filter(|cwd| !cwd.trim().is_empty())
-        .or(session_cwd);
-    claude_code_declares(&server, cwd, home_dir) == Some(false)
 }
 
 /// The launch arguments the harness's own MCP configuration declares for a hook browser call's
