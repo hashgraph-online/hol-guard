@@ -6,6 +6,7 @@
 
 use super::regular_file::read_small_regular_no_follow;
 use super::worktree_writes::{bounded_git_metadata, linked_worktree_dirs};
+use crate::runtime_read_paths::canonicalize_text;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -43,7 +44,7 @@ pub(super) fn worktrees_around(reported: &Path, resolved: &Path) -> Option<Vec<P
             continue;
         }
         let kind = fs::symlink_metadata(&marker).ok()?;
-        let root = fs::canonicalize(folder).ok()?;
+        let root = canonicalize_text(folder).ok()?;
         let common = if kind.is_dir() {
             root.join(".git")
         } else if kind.is_file() {
@@ -89,7 +90,7 @@ fn registered_worktrees(common: &Path, worktrees: &mut Vec<PathBuf>) -> Option<(
         // A worktree that was moved or removed leaves a record that no longer
         // leads to it, and where its files are now is unknown.
         let marker = record.join(bounded_git_metadata(&record.join("gitdir"))?.trim());
-        let root = fs::canonicalize(marker.parent()?).ok()?;
+        let root = canonicalize_text(marker.parent()?).ok()?;
         if !absent(&record.join("config.worktree"))
             || linked_worktree_dirs(&root)? != (common.to_path_buf(), record)
         {

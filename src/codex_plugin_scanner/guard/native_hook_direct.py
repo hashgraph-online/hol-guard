@@ -29,6 +29,10 @@ _HOOK_WORKER_CONTINUATION_FEATURE = "hook-worker-continuation-v1"
 _VIA_DAEMON_FEATURE = "hook-direct-via-daemon-v1"
 
 
+# A caller on the hook's clock moves on to the daemon after this long.
+DIRECT_ANSWER_SECONDS = 0.75
+
+
 def native_hook_direct(
     *,
     harness: str,
@@ -42,13 +46,19 @@ def native_hook_direct(
     via_daemon: bool = False,
     post_tool_evidence: PostToolEvidenceAttempt | None = None,
     on_uncertain: Callable[[], None] | None = None,
+    answer_seconds: float = DIRECT_ANSWER_SECONDS,
+    on_ask: Callable[[], None] | None = None,
 ) -> dict[str, object] | None:
-    """Ask Rust to answer or defer one direct hook request."""
+    """Ask Rust to answer or defer one direct hook request.
+
+    ``answer_seconds`` is the longest the resident gets, within ``deadline``.
+    ``on_ask`` runs as that time starts, after the runtime was checked.
+    """
 
     status = native_runtime_status(deadline_monotonic=deadline)
     if status.identity is None:
         return None
-    timeout_seconds = 0.75 if deadline is None else min(0.75, deadline - time.monotonic())
+    timeout_seconds = answer_seconds if deadline is None else min(answer_seconds, deadline - time.monotonic())
     if timeout_seconds <= 0:
         return None
     deadline_at_unix_micros = time.time_ns() // 1_000 + int(timeout_seconds * 1_000_000)
@@ -90,6 +100,8 @@ def native_hook_direct(
         post_tool_evidence is not None and POST_TOOL_EVIDENCE_ACK_FEATURE in features
     )
     send_options: _ResidentSendOptions = {"on_send": mark_sent} if record_attempt else {}
+    if on_ask is not None:
+        on_ask()
     try:
         response = _resident_request(
             operation="hook_direct",

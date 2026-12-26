@@ -499,7 +499,13 @@ fn test_path(place: &Place<'_>, reported: &str) -> Option<String> {
         let relative = here.strip_prefix(place.root).ok()?;
         let candidate = relative.join(reported);
         if place.root.join(&candidate).is_file() {
-            return candidate.to_str().map(str::to_owned);
+            // The maps and marks name files with `/` on every system.
+            let shown = candidate.to_str()?;
+            return Some(if cfg!(windows) {
+                shown.replace('\\', "/")
+            } else {
+                shown.to_owned()
+            });
         }
         if here == place.root {
             return None;

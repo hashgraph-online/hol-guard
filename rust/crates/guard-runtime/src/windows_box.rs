@@ -297,9 +297,7 @@ fn launch(run: &Value, timeout: u64) -> Option<Vec<String>> {
         "--timeout-seconds".to_owned(),
         timeout.to_string(),
     ];
-    if let Some(path) = field("python_path") {
-        arguments.extend(["--python-path".to_owned(), path]);
-    }
+    arguments.extend(crate::windows_readonly::python_settings::options(run)?);
     arguments.push("--".to_owned());
     for word in run["command"].as_array()? {
         arguments.push(word.as_str()?.to_owned());

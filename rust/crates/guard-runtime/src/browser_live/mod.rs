@@ -10,6 +10,7 @@
 //! | `history` | what each session did, for 30 days after it ends                             |
 //! | `routes`  | which browser routes Guard has answered a call from, and how often         |
 //! | `words`   | the fixed words a call is recorded under                                    |
+//! | `queue`   | the one thread that writes them, and when                                 |
 //! | `call`    | the facts of one browser call the other modules record                      |
 //! | `hook`    | the stop, the cap and the records for calls the agent's hook reports         |
 //!
@@ -40,6 +41,7 @@ pub(crate) mod grant_uses;
 pub(crate) mod history;
 pub(crate) mod hook;
 pub(crate) mod ledger;
+pub(crate) mod queue;
 pub(crate) mod relay;
 pub(crate) mod routes;
 pub(crate) mod strip;

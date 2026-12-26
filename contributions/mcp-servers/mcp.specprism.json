@@ -3,7 +3,7 @@
   "id": "mcp.specprism",
   "version": "1.0.0",
   "name": "specprism",
-  "description": "Checks API contract changes in the current repository: breaking changes in OpenAPI specs, drift between spec and code, and the team's know-how that explains them. Read-only: never writes files, reads only inside the project root, no network. Off until you turn it on.",
+  "description": "Checks OpenAPI contracts and repository guidance. Its tools can read local files and require review after local enablement. Use the upstream MCP setup instructions to configure the stdio server.",
   "trustClass": "external",
   "activation": "opt-in",
   "publisher": {
@@ -25,48 +25,49 @@
   },
   "riskClasses": [
     "local-file-read",
-    "local-source-read"
+    "local-source-read",
+    "package-or-source-installation"
   ],
   "tools": [
     {
       "name": "check",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "diff",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "show",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "list_nodes",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "validate_knowhow",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "lint_knowhow",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "stale_knowhow",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "test_rules",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "lint_rules",
-      "state": "allow"
+      "state": "review"
     },
     {
       "name": "other",
-      "state": "inherit"
+      "state": "review"
     }
   ],
   "referenceUrls": [
@@ -76,6 +77,6 @@
   ],
   "saferAlternatives": [
     "Run specprism check in CI (or the yamaceay/specprism GitHub Action) when no agent needs it; the CLI reports the same results without an MCP server.",
-    "Start the server with --root set to the repository, so its tools can only read inside that folder."
+    "Use the upstream stdio launch instructions and set --root to the intended repository. Review tool input paths before approving a call."
   ]
 }

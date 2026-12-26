@@ -67,7 +67,7 @@ fn an_older_publisher_refusal_keeps_its_preformatted_reason() {
 #[test]
 fn the_native_daemon_checks_the_path_harness_against_managed_installs() {
     let home = tempfile::tempdir().unwrap();
-    let guard_home = home.path().canonicalize().unwrap();
+    let guard_home = crate::test_paths::real(home.path());
     let store = guard_home.join("guard.db");
     let connection = rusqlite::Connection::open(&store).unwrap();
     connection

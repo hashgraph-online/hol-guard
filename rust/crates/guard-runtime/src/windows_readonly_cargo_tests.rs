@@ -59,6 +59,21 @@ fn run(workspace: &Path, cargo: &Path, words: &[&str]) -> Result<i32, Restricted
     crate::windows_readonly::launch(&arguments(workspace, cargo, words))
 }
 
+/// Whether this machine's sandbox can start a compiler. Where it cannot, the
+/// launch must be refused by name before anything runs.
+fn starts_or_is_refused(workspace: &Path, cargo: &Path) -> bool {
+    if cargo_step::builds_start_in_the_sandbox() {
+        return true;
+    }
+    let refused = run(workspace, cargo, &["test"]).unwrap_err();
+    assert_eq!(refused.reason_code, UNAVAILABLE);
+    assert!(
+        refused.message.contains("sandboxed compiler"),
+        "{refused:?}"
+    );
+    false
+}
+
 #[test]
 fn a_contained_cargo_test_runs_the_crates_tests_in_the_snapshot() {
     let (_directory, workspace) = workspace(Some(LOCK));
@@ -66,6 +81,9 @@ fn a_contained_cargo_test_runs_the_crates_tests_in_the_snapshot() {
         eprintln!("skipped: no Rust toolchain for this host");
         return;
     };
+    if !starts_or_is_refused(&workspace, &cargo) {
+        return;
+    }
     for words in [
         vec!["test", "secret_scan", "--", "--test-threads", "1"],
         vec![
@@ -103,6 +121,9 @@ fn a_build_script_reaches_neither_the_network_nor_the_host() {
         eprintln!("skipped: no Rust toolchain for this host");
         return;
     };
+    if !starts_or_is_refused(&workspace, &cargo) {
+        return;
+    }
     let host = tempfile::tempdir().unwrap();
     let secret = canonical(host.path()).unwrap().join("host-secret.txt");
     std::fs::write(&secret, "host file").unwrap();
@@ -141,6 +162,9 @@ fn a_cargo_launch_the_hook_would_not_admit_is_refused() {
         eprintln!("skipped: no Rust toolchain for this host");
         return;
     };
+    if !starts_or_is_refused(&workspace, &cargo) {
+        return;
+    }
     assert!(parse(&arguments(&workspace, &cargo, &["test"])).is_ok());
     for words in [
         vec!["install", "log_scrubber"],

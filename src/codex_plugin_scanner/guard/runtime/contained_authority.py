@@ -5,6 +5,8 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Mapping
 
+from ..native_hook_direct import DIRECT_ANSWER_SECONDS
+
 # A contained run re-asks native authority from its own short-lived process.
 # That process starts its own policy publisher and waits for the resident to
 # acknowledge the snapshot, so a loaded host can leave it without an answer
@@ -19,6 +21,14 @@ AUTHORITY_UNAVAILABLE_REASONS = frozenset(
         "native_pre_tool_unavailable",
     }
 )
+
+# How long the direct lane gets for one answer to a contained run: what the
+# resident gives a hook that names no budget. The lane's usual 0.75 s left the Git
+# proofs under 0.4 s, too short on Windows, where each question to Git starts
+# two processes. `git status` and `git diff` then went to a worker that often
+# outlasted the whole ask, and a command the hook had allowed did not run.
+CONTAINED_DIRECT_ANSWER_SECONDS = 2.5
+
 _SETTLE_ATTEMPTS = 3
 _SETTLE_PAUSE_SECONDS = 0.75
 # An ask that came back unavailable within this window found the runtime
@@ -27,7 +37,8 @@ _SETTLE_PAUSE_SECONDS = 0.75
 # window with no acknowledgement, and asking twice more only turns a 27 second
 # failure into a minute and a half of a backgrounded job that has nothing to
 # report. That time is not "a moment".
-_SETTLE_RETRY_WITHIN_SECONDS = 5.0
+# The direct lane's longer turn is no sign of that, so its extra time is added.
+_SETTLE_RETRY_WITHIN_SECONDS = 5.0 + CONTAINED_DIRECT_ANSWER_SECONDS - DIRECT_ANSWER_SECONDS
 
 
 def authority_unavailable(response: object) -> bool:

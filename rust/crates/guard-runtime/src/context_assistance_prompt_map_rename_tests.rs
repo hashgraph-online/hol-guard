@@ -450,7 +450,8 @@ fn a_rename_list_is_whole_when_only_longer_names_are_left_unread() {
         ),
         "{text}"
     );
-    assert!(text.contains("sed -i"), "{text}");
+    // The one-command rename is not offered on Windows.
+    assert_eq!(text.contains("sed -i"), !cfg!(windows), "{text}");
 }
 
 /// In reStructuredText `.. _cache algorithm:` opens a link labelled
@@ -476,7 +477,7 @@ fn a_rename_leaves_a_link_label_alone() {
     );
     assert!(!text.contains("README.rst:6"), "{text}");
     assert!(
-        text.contains("sed -i") && !text.contains("README.rst "),
+        text.contains("sed -i") != cfg!(windows) && !text.contains("README.rst "),
         "{text}"
     );
     // Renaming `cache`, the label's `_cache` is a longer word, not the name.

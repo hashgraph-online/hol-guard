@@ -11,6 +11,7 @@ import {
   type ExtensionMutationPreview,
 } from "./extension-controls-api";
 import { loadCatalogReadModel } from "./extension-catalog-v2";
+import { useReportOpenPolicyWork } from "./protection-center/open-policy-work";
 import {
   buildExtensionPolicyDraftMutation,
   extensionPolicyDraftIsDirty,
@@ -89,10 +90,12 @@ export function useExtensionPolicyDraft(props: {
   const draftGeneration = useRef(0);
   const { onRefresh } = props;
   const dirty = useMemo(() => extensionPolicyDraftIsDirty(baseEffective, draftLayers), [baseEffective, draftLayers]);
+  useReportOpenPolicyWork(dirty || previewBusy || applyBusy || reviewOpen || pendingRebase !== null);
 
-  // Integrity health and lockdown transitions can change the effective layers
-  // without advancing the revision or digest; both must re-seed the draft so
-  // lock notices and editing gates never go stale on a health-only change.
+  // Integrity health, lockdown and managed updates can change the effective
+  // layers without advancing the revision or digest; each must re-seed the draft
+  // so lock notices, editing gates and the next save never use old layers.
+  const layersKey = useMemo(() => JSON.stringify(props.effective.layers), [props.effective.layers]);
   useEffect(() => {
     draftGeneration.current += 1;
     setBaseEffective(props.effective);
@@ -104,7 +107,7 @@ export function useExtensionPolicyDraft(props: {
     setError(null);
     setStale(false);
     setPendingRebase(null);
-  }, [props.effective.revision, props.effective.catalog_digest, props.effective.health, props.effective.global_lockdown]);
+  }, [props.effective.revision, props.effective.catalog_digest, props.effective.health, props.effective.global_lockdown, layersKey]);
 
   const changeCountFor = useCallback((permissionIds: readonly string[]) => {
     return permissionIds.filter((permissionId) =>

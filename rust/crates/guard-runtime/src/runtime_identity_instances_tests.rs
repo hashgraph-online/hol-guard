@@ -56,14 +56,16 @@ fn a_stored_artifact_the_assessment_would_reject_is_refused() {
     }
 }
 
-const MISSING: &str = "/nonexistent/guard-runtime-probe/node";
+fn missing() -> String {
+    crate::test_paths::absolute("/nonexistent/guard-runtime-probe/node")
+}
 
 #[test]
 fn a_known_instance_from_another_boot_has_exited() {
-    let location = probe(json!({"paths": [MISSING]}))["locations"][0]["location_id"].clone();
+    let location = probe(json!({"paths": [missing()]}))["locations"][0]["location_id"].clone();
     let mut item = known("self_reported");
     item["location_id"] = location.clone();
-    let result = probe(json!({"paths": [MISSING], "instances": true, "known_instances": [item]}));
+    let result = probe(json!({"paths": [missing()], "instances": true, "known_instances": [item]}));
     let instance = &result["instances"][0];
     assert_eq!(instance["state"], "exited");
     assert_eq!(instance["artifact_id"], "artifact:old");
@@ -80,7 +82,7 @@ fn a_known_instance_outside_the_probed_locations_is_left_out() {
     let mut unplaced = known("self_reported");
     unplaced["location_id"] = Value::Null;
     let result = probe(json!({
-        "paths": [MISSING], "instances": true,
+        "paths": [missing()], "instances": true,
         "known_instances": [known("self_reported"), unplaced],
     }));
     assert_eq!(result["instances"], json!([]));
