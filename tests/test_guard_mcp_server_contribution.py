@@ -598,6 +598,52 @@ def test_apple_docs_only_inherits_policy_for_tools_in_the_pinned_release() -> No
     assert decision[:2] == ("review", "catalog-mcp-extension")
 
 
+def test_cae_lanes_plate_tools_and_unlisted_tools() -> None:
+    """Generating a command keeps host policy. Reading study results or invoking other tools needs review."""
+    manifest = _FILESYSTEM.with_name("mcp.cae-lanes.json")
+    payload = json.loads(manifest.read_text(encoding="utf-8"))
+    validate_mcp_contribution(payload, filename=manifest.name)
+    assert payload["trustClass"] == "external"
+    assert payload["activation"] == "opt-in"
+    assert payload["launch"] == {"kind": "direct-command", "command": "cae-lanes-mcp"}
+    assert {tool["name"]: tool["state"] for tool in payload["tools"]} == {
+        "plate_cmd": "inherit",
+        "plate_check": "review",
+        "other": "review",
+    }
+    assert mcp_tool_state(payload, "unlisted_future_tool") == "review"
+
+
+def test_cae_lanes_result_access_requires_local_opt_in_for_review() -> None:
+    identity = build_mcp_server_identity(config_path=".mcp.json", command="cae-lanes-mcp", args=(), transport="stdio")
+
+    def call(tool_name: str):
+        return build_tool_call_artifact(
+            harness="codex",
+            server_name="cae-lanes",
+            tool_name=tool_name,
+            source_scope="project",
+            config_path=".mcp.json",
+            transport="stdio",
+            server_identity=identity,
+        )
+
+    catalog_id = "command.mcp-cae-lanes"
+    check = call("plate_check")
+    cloud = _AuthorityStore((_layer(ControlLayerKind.SIGNED_CLOUD, catalog_id, ControlState.ENABLED),))
+    disabled = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.DISABLED),))
+    for store in (_AuthorityStore(), cloud, disabled):
+        assert apply_contributed_mcp_decision(store, check, "allow") is None
+
+    local = _AuthorityStore((_layer(ControlLayerKind.LOCAL_ADMIN, catalog_id, ControlState.ENABLED),))
+    for tool in (check, call("unlisted_future_tool")):
+        decision = apply_contributed_mcp_decision(local, tool, "allow")
+        assert decision is not None
+        assert decision[:2] == ("review", "catalog-mcp-extension")
+    assert apply_contributed_mcp_decision(local, call("plate_cmd"), "allow") is None
+    assert apply_contributed_mcp_decision(local, check, "block") is None
+
+
 def test_cairnmind_contribution_is_external_opt_in_and_gates_stateful_tools() -> None:
     """Keep Cairnmind external, opt-in, direct-command, and review-gated for writes and unlisted tools."""
     manifest = _FILESYSTEM.with_name("mcp.cairnmind.json")
