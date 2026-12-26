@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "guard.mcp-server-contribution.v1",
+  "id": "mcp.omma",
+  "version": "1.0.0",
+  "name": "OMMA MCP",
+  "description": "Local-first Rust image perception MCP server for text-only models. Reads local image or PDF paths or inline base64 to return OCR, layout, WCAG contrast, QR codes, colour grids, and visual diffs; optional vision calls send the image to a configured local or remote endpoint. Off until enabled locally.",
+  "trustClass": "external",
+  "activation": "opt-in",
+  "publisher": {
+    "id": "io.github.dopethedev",
+    "displayName": "Dopethedev",
+    "url": "https://github.com/Dopethedev"
+  },
+  "icon": {
+    "kind": "none"
+  },
+  "homepage": "https://github.com/Dopethedev/omma",
+  "license": "MIT OR Apache-2.0",
+  "launch": {
+    "kind": "direct-command",
+    "command": "omma"
+  },
+  "riskClasses": [
+    "local-data-access",
+    "external-content-ingestion",
+    "external-model-request",
+    "external-command-execution"
+  ],
+  "tools": [
+    { "name": "analyze_image", "state": "review" },
+    { "name": "analyze_images", "state": "review" },
+    { "name": "compare_images", "state": "review" },
+    { "name": "omma_capabilities", "state": "inherit" },
+    { "name": "other", "state": "review" }
+  ],
+  "referenceUrls": [
+    "https://github.com/Dopethedev/omma/releases/tag/v0.4.0",
+    "https://github.com/Dopethedev/omma/blob/v0.4.0/README.md",
+    "https://github.com/Dopethedev/omma/blob/v0.4.0/docs/mcp.md",
+    "https://github.com/Dopethedev/omma/blob/v0.4.0/src/mcp.rs"
+  ],
+  "saferAlternatives": [
+    "Set [mcp] allowed_directories in config.toml so image_path, before_path, and after_path can only read inside approved folders after symlink canonicalization.",
+    "Pass image_base64 instead of image_path when the client already holds the bytes so no filesystem read occurs.",
+    "Pass redact_auto: true to redact detected credentials and personal data before output or a vision request. The tool returns an error if local OCR cannot complete.",
+    "Keep [vision] allow_remote = false (the default) and use an on-device vision endpoint to keep image processing on the machine."
+  ]
+}
