@@ -8,7 +8,7 @@ import {
   ExtensionPromoteActions,
   ExtensionsAreaNav,
 } from "../protection-center/extensions-area";
-import { ExtensionsLoadError, ExtensionsLoadingState } from "../protection-center/protection-workspace-states";
+import { ExtensionsLoadError, ExtensionsLoadingState, RefreshWhileShown } from "../protection-center/protection-workspace-states";
 import { BrowserProtectionApiError, fetchBrowserArea, type BrowserAreaData } from "./browser-area-api";
 import { BrowserHero, BrowserSettingsAction, DensityControl } from "./browser-area-chrome";
 import { BrowserChangePanel, useBrowserChange, type ChangeRequest } from "./browser-area-change";
@@ -37,15 +37,22 @@ export function BrowserAreaWorkspace() {
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [density, setDensity] = useState<BrowserAreaDensity>("simple");
   const showLoading = useCallback(() => setLoad({ kind: "loading" }), []);
-  const { fresh, again } = usePageRead(fetchBrowserArea, showLoading, (answer) => setLoad(
-    "value" in answer
-      ? { kind: "ready", data: answer.value }
-      : {
-          kind: "error",
-          code: answer.error instanceof BrowserProtectionApiError ? answer.error.code : "browser_request_failed",
-          unreachable: answer.error instanceof Error && guardIsUnreachable(answer.error.message),
-        },
-  ));
+  // What is on screen stays there when a later read fails, and is read again until it is up to date.
+  const [behind, setBehind] = useState(false);
+  const { fresh, again } = usePageRead(fetchBrowserArea, showLoading, (answer) => {
+    if ("value" in answer) {
+      setBehind(false);
+      setLoad({ kind: "ready", data: answer.value });
+      return;
+    }
+    const { error } = answer;
+    setBehind(true);
+    setLoad((current) => (current.kind === "ready" ? current : {
+      kind: "error",
+      code: error instanceof BrowserProtectionApiError ? error.code : "browser_request_failed",
+      unreachable: error instanceof Error && guardIsUnreachable(error.message),
+    }));
+  });
   const reload = useCallback(() => { void fresh(); }, [fresh]);
   const change = useBrowserChange(reload);
   const asks = useAskAgain(reload);
@@ -80,6 +87,12 @@ export function BrowserAreaWorkspace() {
         <ExtensionsLoadError title="Guard could not load browser protection" detail={browserErrorMessage(load.code)} reference={load.code} unreachable={load.unreachable} onRetry={again} />
       ) : (
         <>
+          {behind ? (
+            <>
+              <RefreshWhileShown run={again} />
+              <p role="status" className="text-sm text-brand-dark/75">Guard could not refresh this page yet. It keeps trying on its own.</p>
+            </>
+          ) : null}
           <BrowserHero summary={withRouteStatus(browserHeroSummary(load.data), load.data.routes)} />
           <div className="flex justify-end">
             <DensityControl density={density} onSelect={setDensity} />
