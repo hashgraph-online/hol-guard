@@ -95,6 +95,15 @@ impl Tracker {
         tracker
     }
 
+    /// The sessions of every page and frame with its own connection; `None` is the socket's own
+    /// page.
+    pub(crate) fn page_sessions(&self) -> Vec<Option<String>> {
+        let own = self.own_target.as_ref().map(|_| None);
+        let mut sessions: Vec<_> = self.sessions.keys().cloned().map(Some).collect();
+        sessions.sort();
+        own.into_iter().chain(sessions).collect()
+    }
+
     /// The page `session_id` shows is the browser's own error page, and no navigation is under
     /// way that could replace it.
     pub fn error_page(&self, session_id: Option<&str>) -> bool {

@@ -23,8 +23,8 @@ use crate::command::{
 use crate::downloads::Downloads;
 use crate::frame::Sender;
 use crate::message::Message;
-use crate::pump::{Reader, Stop, Writer};
 use crate::targets::origin;
+use crate::wire::{Reader, Stop, Writer};
 
 /// The only address a new tab may open on: the browser requests any other before the gate is
 /// attached to the tab.

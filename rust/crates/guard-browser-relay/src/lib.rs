@@ -37,7 +37,9 @@ pub mod serve;
 pub mod sign_in;
 pub mod stop;
 pub mod targets;
+pub mod turn;
 pub mod upstream;
+mod wire;
 
 /// Caps from ADR 0017. Each one fails closed.
 pub mod caps {
@@ -112,5 +114,7 @@ mod soak_tests;
 mod stop_tests;
 #[cfg(test)]
 mod targets_tests;
+#[cfg(test)]
+mod turn_tests;
 #[cfg(test)]
 mod upstream_tests;
