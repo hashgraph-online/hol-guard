@@ -102,3 +102,41 @@ fn a_status_guard_cannot_read_is_empty_and_never_good() {
     assert_eq!(answer["weekly_note"], Value::Null);
     assert_eq!(answer["live"], json!([]));
 }
+
+/// A Guard that repeats what it was sent.
+struct Echo(std::rc::Rc<std::cell::RefCell<Vec<Value>>>);
+
+impl Daemon for Echo {
+    fn get(&mut self, _: &str) -> Reply {
+        panic!("a change needs no read")
+    }
+
+    fn post(&mut self, path: &str, body: Value) -> Reply {
+        assert_eq!(path, "/v1/browser/weekly-note");
+        let on = body.get("on").and_then(Value::as_bool).unwrap_or(true);
+        self.0.borrow_mut().push(body);
+        Ok(Map::from_iter([("on".to_owned(), Value::Bool(on))]))
+    }
+}
+
+#[test]
+fn the_weekly_note_is_closed_and_turned_off_with_one_command() {
+    for (word, sent, shown) in [
+        ("seen", json!({"seen": true}), "The weekly note is on.\n"),
+        ("off", json!({"on": false}), "The weekly note is off.\n"),
+        ("on", json!({"on": true}), "The weekly note is on.\n"),
+    ] {
+        let posts = std::rc::Rc::default();
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        let code = run_command(
+            &command(&["--guard-home", "/tmp/g", "weekly-note", word]),
+            |_: &str| Ok(Echo(std::rc::Rc::clone(&posts))),
+            &mut prompt(false, ""),
+            &mut out,
+            &mut err,
+        );
+        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+        assert_eq!(*posts.borrow(), [sent]);
+        assert_eq!(String::from_utf8(out).expect("utf8"), shown);
+    }
+}

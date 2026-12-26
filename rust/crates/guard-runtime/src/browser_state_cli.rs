@@ -193,6 +193,15 @@ impl Session<'_> {
                 let answer = daemon.post(&format!("{LIVE_PATH}/control"), body)?;
                 self.emit(&answer, render::stopped)
             }
+            Action::WeeklyNote(change) => {
+                let body = match change {
+                    args::WeeklyNote::On => json!({"on": true}),
+                    args::WeeklyNote::Off => json!({"on": false}),
+                    args::WeeklyNote::Seen => json!({"seen": true}),
+                };
+                let answer = daemon.post(crate::browser_weekly_note::PATH, body)?;
+                self.emit(&answer, render::weekly_note)
+            }
         }
     }
 

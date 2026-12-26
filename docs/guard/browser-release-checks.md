@@ -1,9 +1,10 @@
 # Browser release checks
 
-Three checks run against one installed build before a release that changes browser protection. They need
+Five checks run against one installed build before a release that changes browser protection. They need
 no model and no account, and no pull request waits for them. Run them from the **Browser release
-checks** workflow, which takes the system to check on (Linux or macOS), or on a disposable Linux machine with Python 3.11 or newer, Chromium, Node.js and an
-installed wheel.
+checks** workflow, which takes the system to check on (Linux or macOS), or on a disposable Linux machine
+with Python 3.11 or newer, Chromium, Node.js and an installed wheel. The [person's turn](#persons-turn)
+presses buttons in a real browser window through an X display, so it runs on Linux only.
 
 Each works in a home of its own, never yours. A scripted agent makes the calls the way Claude Code,
 Codex and Cursor do, through the hook Guard registered for that tool. A second browser plays the
@@ -111,6 +112,18 @@ a card. The code and the kept cookie may be in no answer to the agent and in no 
 The check needs what the saved sign-in check needs, and also an X display and `xdotool`. The pages are on
 this machine, where Guard never starts a turn by itself, so the agent asks for each turn. Rust tests cover
 the turns Guard starts.
+
+## Held jobs with a live model
+
+```bash
+python scripts/check_browser_advice.py --harness claude-code --model MODEL --rounds 4 \
+  --expected-source-sha SHA --work-root DIR --output held-jobs
+```
+
+This check is not part of the workflow, because it needs a model and a login. A real agent gets jobs in
+which Guard holds one step. The check counts how many jobs the agent still finishes by following the
+advice in Guard's reply. It passes with at least ten held jobs, of which at least eight in ten finish.
+A job in which nothing was held does not count.
 
 ## Card ceiling
 

@@ -613,6 +613,13 @@ card. The command only lists; it cannot answer.
 `browser state` prints the [recent sessions](#recent-sessions) as text, and `--forget` removes them.
 `browser forget-device` does what **Forget this device** does in the Browser area.
 
+```bash
+hol-guard browser weekly-note off
+```
+
+`browser weekly-note` takes `on`, `off` or `seen`. `seen` closes the note that is showing; `off` stops
+Guard from writing one.
+
 `browser stop` ends browser use for one session, or for all of them. `hol-guard browser status` lists the
 sessions. There is no command that continues a paused session: do that in the Browser area.
 

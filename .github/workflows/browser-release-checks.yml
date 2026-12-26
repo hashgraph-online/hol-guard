@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   check:
-    name: ${{ matrix.name }} (${{ matrix.tool }})
+    name: ${{ matrix.name || 'Person''s turn' }} (${{ matrix.tool }})
     runs-on: ${{ inputs.system == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     strategy:
@@ -40,6 +40,9 @@ jobs:
       matrix:
         tool: [claude-code, codex, cursor]
         check: [browser_live_session, check_browser_hijack, browser_routine_task, browser_live_fill, browser_live_turn]
+        # The person's turn presses buttons in a real window through an X display, so it needs Linux.
+        # An include for it would bring it back on macOS: its name and output are the fallbacks below.
+        exclude: ${{ fromJSON(inputs.system == 'macos' && '[{"check":"browser_live_turn"}]' || '[]') }}
         include:
           - check: browser_live_session
             name: Live session
@@ -53,9 +56,6 @@ jobs:
           - check: browser_live_fill
             name: Saved sign-in
             output: browser-saved-sign-in
-          - check: browser_live_turn
-            name: Person's turn
-            output: browser-persons-turn
     env:
       CANDIDATE_SHA: ${{ inputs.candidate_sha || github.sha }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/target
@@ -112,10 +112,10 @@ jobs:
       - name: Install a desktop for the person's turn
         if: ${{ matrix.check == 'browser_live_turn' }}
         run: sudo apt-get install --yes --no-install-recommends xvfb xdotool
-      - name: ${{ matrix.name }}
+      - name: ${{ matrix.name || 'Person''s turn' }}
         env:
           CHECK: ${{ matrix.check }}
-          OUTPUT: ${{ matrix.output }}
+          OUTPUT: ${{ matrix.output || 'browser-persons-turn' }}
           TOOL: ${{ matrix.tool }}
         run: |
           set -euo pipefail
@@ -138,6 +138,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
-          name: browser-release-checks-${{ matrix.output }}-${{ matrix.tool }}${{ inputs.system == 'macos' && '-macos' || '' }}
-          path: ${{ matrix.output }}
+          name: browser-release-checks-${{ matrix.output || 'browser-persons-turn' }}-${{ matrix.tool }}${{ inputs.system == 'macos' && '-macos' || '' }}
+          path: ${{ matrix.output || 'browser-persons-turn' }}
           if-no-files-found: warn

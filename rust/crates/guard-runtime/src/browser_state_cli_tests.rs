@@ -154,7 +154,7 @@ fn parse_refuses_what_argparse_refused() {
     );
     assert_eq!(
         refused(&[]),
-        "the following arguments are required: {status,asks,sites,grants,stop,state,forget-device}"
+        "the following arguments are required: {status,asks,sites,grants,stop,state,forget-device,weekly-note}"
     );
     assert_eq!(
         refused(&["--guard-home"]),

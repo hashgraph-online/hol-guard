@@ -214,3 +214,8 @@ pub(super) fn forget_preview(preview: &Map<String, Value>) -> String {
     }
     text
 }
+
+pub(super) fn weekly_note(answer: &Map<String, Value>) -> String {
+    let on = answer.get("on").and_then(Value::as_bool) == Some(true);
+    format!("The weekly note is {}.\n", if on { "on" } else { "off" })
+}
